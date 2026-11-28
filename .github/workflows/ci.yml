@@ -518,7 +518,7 @@ jobs:
       # ones SECURITY.md accepts, each for the exact package version reviewed.
       - name: Scan the image (Grype, vulnerabilities with a fix)
         id: grype
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: ctiparsor:ci
           only-fixed: true
@@ -529,7 +529,7 @@ jobs:
       # A pull request from a fork gets no write token: its scan stays in the log.
       - name: Upload the image scan to Code scanning
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: ${{ steps.grype.outputs.sarif }}
           category: container-image
@@ -661,7 +661,7 @@ jobs:
           echo "digest=$TESTED" >> "$GITHUB_OUTPUT"
 
       - name: SBOM of the pushed image (CycloneDX, syft)
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ steps.image.outputs.name }}@${{ steps.push.outputs.digest }}
           format: cyclonedx-json
