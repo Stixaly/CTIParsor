@@ -42,6 +42,11 @@ _MAX_STREAM_SECONDS = 2700  # 45 minutes
 # With authentication on, the session or token that opened the stream is checked again this often,
 # and the stream ends when it no longer holds (signed out, disabled, revoked, expired).
 _REAUTH_SECONDS = 60.0
+# The worker sets a job's terminal status, then stores its `done` event (with the error, for a failed
+# run) in a second write.  A poll that lands between the two sees the status without the event: it waits
+# this long for the stored one before sending a `done` of its own, which carries no reason.
+_DONE_GRACE_SECONDS = 2.0
+_DONE_GRACE_STEP_SECONDS = 0.1
 
 
 def _fetch_events_after(job_id: str, last_id: int) -> list[dict]:
@@ -85,7 +90,6 @@ async def progress_stream(job_id: str, request: Request):
         # Resume from the client's Last-Event-ID on reconnect (0 on first connect)
         """Yield the events of the stream: connected first, then each stored progress event with its id, then done."""
         last_id = _parse_last_event_id(request)
-        done_sent = False
         # Send initial connection confirmation
         yield f"event: {EVENT_CONNECTED}\ndata: {json.dumps({'job_id': job_id})}\n\n"
 
@@ -109,13 +113,23 @@ async def progress_stream(job_id: str, request: Request):
                 last_id = ev["id"]
 
                 if ev["event_type"] == EVENT_DONE:
-                    done_sent = True
                     return
 
             status = await asyncio.to_thread(_fetch_job_status, job_id)
             if status in ("for_review", "completed", "failed"):
-                if not done_sent:
-                    yield f"event: {EVENT_DONE}\ndata: {json.dumps({'status': status})}\n\n"
+                # The stored done event may land just after the status: forward it when it does.
+                waited = 0.0
+                while True:
+                    for ev in await asyncio.to_thread(_fetch_events_after, job_id, last_id):
+                        yield f"id: {ev['id']}\nevent: {ev['event_type']}\ndata: {ev['data']}\n\n"
+                        last_id = ev["id"]
+                        if ev["event_type"] == EVENT_DONE:
+                            return
+                    if waited >= _DONE_GRACE_SECONDS:
+                        break
+                    await asyncio.sleep(_DONE_GRACE_STEP_SECONDS)
+                    waited += _DONE_GRACE_STEP_SECONDS
+                yield f"event: {EVENT_DONE}\ndata: {json.dumps({'status': status})}\n\n"
                 return
             if status is None:
                 _not_found_retries += 1
