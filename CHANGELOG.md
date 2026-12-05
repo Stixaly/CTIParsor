@@ -9,6 +9,11 @@ theme.
 
 ## [Unreleased]
 
+- **A failed job's progress stream keeps the reason.** The worker sets a job's terminal status, then
+  stores its `done` event, with the error, in a second write. A progress stream that read the job between
+  the two sent a `done` of its own carrying only the status, so the reason was lost (the cause of an
+  intermittent failure of the `failed-job` browser test). The stream now waits up to 2 seconds for the
+  stored `done` before making one up.
 - **The technique retrieval of the select path covers ATT&CK Mobile and ICS (#979).** Its corpus held
   Enterprise only, so a Mobile or ICS technique could never be a candidate. The corpus of both tracks is
   rebuilt from the three domains: 19.2 gains 1,465 Mobile and 364 ICS entries, its 17,350 Enterprise ones

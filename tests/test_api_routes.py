@@ -188,6 +188,49 @@ class TestProgressEndpoint:
         assert '"stage": 1' not in body2
         assert "event: done" in body2
 
+    @staticmethod
+    def _failed_job(temp_db, job_id):
+        with temp_db.get_conn() as conn:
+            conn.execute(
+                "INSERT INTO jobs (id, original_filename, status, created_at, updated_at) "
+                "VALUES (?,'r.txt','failed',?,?)",
+                (job_id, temp_db.now_iso(), temp_db.now_iso()),
+            )
+            conn.commit()
+
+    def test_progress_forwards_a_done_stored_just_after_the_status(self, temp_db, temp_db_client, monkeypatch):
+        """The worker sets the failed status, then stores the done event with the reason.  A stream that
+        reads the events before that second write and the status after it must still send the stored
+        done (with its error), not one of its own without a reason."""
+        import api.routes.progress as progress
+
+        self._failed_job(temp_db, "jrace")
+        real_fetch = progress._fetch_events_after
+        calls = {"n": 0}
+
+        def fetch(job_id, last_id):
+            calls["n"] += 1
+            rows = real_fetch(job_id, last_id)
+            if calls["n"] == 1:     # the worker's second write lands after this read
+                temp_db.emit_progress(job_id, "done", {"status": "failed", "error": "the report is refused"})
+            return rows
+
+        monkeypatch.setattr(progress, "_fetch_events_after", fetch)
+        body = temp_db_client.get("/api/jobs/jrace/progress").text
+        assert body.count("event: done") == 1
+        assert '"error": "the report is refused"' in body
+
+    def test_progress_makes_up_done_when_none_is_stored(self, temp_db, temp_db_client, monkeypatch):
+        """A terminal job with no stored done event (a worker that died between the two writes) still
+        ends the stream, after the grace window, with a done that carries the status."""
+        import api.routes.progress as progress
+
+        monkeypatch.setattr(progress, "_DONE_GRACE_SECONDS", 0.2)
+        self._failed_job(temp_db, "jnodone")
+        body = temp_db_client.get("/api/jobs/jnodone/progress").text
+        assert body.count("event: done") == 1
+        assert 'data: {"status": "failed"}' in body
+
 
 # ── Policy endpoint ────────────────────────────────────────────────────────────
 
