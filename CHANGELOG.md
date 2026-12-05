@@ -25,6 +25,9 @@ theme.
   - **`/metrics` asks for the token on any request carrying a proxy header.** That means
     `X-Forwarded-For`, `X-Real-IP` and `Forwarded`, even from loopback. Behind the `proxy` profile,
     nginx sets `X-Forwarded-For`, so a scraper there now needs `METRICS_TOKEN`.
+  - **The `proxy` profile lets the metrics token through.** nginx's password gate took Basic credentials
+    only, so a Prometheus sending its `METRICS_TOKEN` bearer got nginx's 401 and never reached the app.
+    `/metrics` alone is now forwarded without the password, and the app's token check gates it.
   - **Secrets on disk are owner-only.** `setup.sh` sets `.env` to 600, on a new install as on an
     existing one; the dev container reads its variables through `env_file`
     (`PYTHON_DOTENV_DISABLED`). The secret directories of `check_opencti_candidate.sh` and

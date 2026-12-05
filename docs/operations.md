@@ -391,8 +391,11 @@ on the stack by the project: check the scrape before relying on it.
 From another host, set `METRICS_TOKEN` in `.env` (generate it with
 `openssl rand -hex 32`), and send it as a bearer. The token is accepted from
 any address; without it, only loopback without a proxy header is. Serve the
-scrape through the `proxy` profile (TLS), never on a plain port, since the token travels in each
-request. Keep the token in a file that only Prometheus reads:
+scrape through the `proxy` profile (TLS), never on a plain port, since the token
+travels in each request. There, nginx's password does not apply to `/metrics`
+alone (its basic auth would refuse the bearer): the app's token check is that
+path's gate, and with `METRICS_TOKEN` empty it refuses every scrape through
+nginx. Keep the token in a file that only Prometheus reads:
 
 ```yaml
 scrape_configs:

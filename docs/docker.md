@@ -395,9 +395,11 @@ The host-install nginx setup in `docs/deployment.md` Option C does not need
 this: there, nginx and the app share the same loopback interface, so the peer
 already is `127.0.0.1` and the default applies.
 
-Through this profile, `GET /metrics` is proxied like every other path, and nginx
-sets `X-Forwarded-For` on it. So the app answers it only with the `METRICS_TOKEN`
-bearer, even from the host ([operations.md](operations.md#monitoring-and-alerts)).
+Through this profile, `/metrics` is the one path nginx forwards without its
+password, since a Prometheus bearer is not the Basic credential nginx checks.
+nginx sets `X-Forwarded-For` on it, so the app answers it only with the
+`METRICS_TOKEN` bearer, even from the host, and refuses it when the token is
+unset ([operations.md](operations.md#monitoring-and-alerts)).
 
 ## Security model
 
