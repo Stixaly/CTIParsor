@@ -25,9 +25,13 @@ cd "$(dirname "$0")/../requirements"
 HASHES="python3 ../scripts/lock_pypi_hashes.py"
 
 TORCH_INDEX="https://download.pytorch.org/whl/cpu"
+# A private directory for what this script puts on disk (uv, its .in files), not fixed
+# names in the shared /tmp that another local user could plant first: removed on exit.
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
 if [ -z "${UV:-}" ]; then
-    pip install --quiet --require-hashes --no-deps --target /tmp/uv -r requirements-uv.lock.txt
-    UV=/tmp/uv/bin/uv
+    pip install --quiet --require-hashes --no-deps --target "$WORK/uv" -r requirements-uv.lock.txt
+    UV="$WORK/uv/bin/uv"
 fi
 common() {
     "$UV" pip compile --universal --python-version 3.14 --generate-hashes \
@@ -52,15 +56,15 @@ $HASHES requirements.lock.txt
 
 TORCH="$(sed -n 's/^torch==\([^ ;]*+cpu\).*/\1/p' requirements.lock.txt)"
 [ -n "$TORCH" ] || { echo "no torch +cpu pin in requirements.lock.txt" >&2; exit 1; }
-printf "torch==%s ; sys_platform != 'darwin'\n" "$TORCH" > /tmp/torch.in
-common /tmp/torch.in --index-url "$TORCH_INDEX" --no-deps -o requirements-torch.lock.txt
+printf "torch==%s ; sys_platform != 'darwin'\n" "$TORCH" > "$WORK/torch.in"
+common "$WORK/torch.in" --index-url "$TORCH_INDEX" --no-deps -o requirements-torch.lock.txt
 
 # CI's fast tests: the light runtime and the dev tools, at the image's versions.
 common requirements.txt requirements-dev.txt -c requirements.lock.txt $NOT_SHIPPED -o requirements-ci.lock.txt
 common requirements-audit.txt -o requirements-audit.lock.txt
 common requirements-opencti.txt -o requirements-opencti.lock.txt
-printf "uv\n" > /tmp/uv.in
-common /tmp/uv.in -o requirements-uv.lock.txt
+printf "uv\n" > "$WORK/uv.in"
+common "$WORK/uv.in" -o requirements-uv.lock.txt
 $HASHES requirements-ci.lock.txt requirements-audit.lock.txt requirements-uv.lock.txt requirements-opencti.lock.txt
 
 for f in requirements.lock.txt requirements-torch.lock.txt requirements-ci.lock.txt requirements-audit.lock.txt requirements-uv.lock.txt requirements-opencti.lock.txt; do

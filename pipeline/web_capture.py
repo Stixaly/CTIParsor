@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from api.logging_config import get_logger
-from pipeline.env_flags import env_bool
+from pipeline.env_flags import env_bool, env_int
 
 if TYPE_CHECKING:
     # Type-only: `new_context(viewport=…)` wants the ViewportSize TypedDict, and
@@ -114,8 +114,16 @@ _MAX_REDIRECT_HOPS = 10
 # Content-Length belongs to the request whose body was dropped or replaced.
 _HOP_DROPPED_REQUEST_HEADERS = frozenset({"host", "content-length"})
 
-# Response headers not copied when the body is rewritten: the body is handed to
-# the browser already decoded, so the encoding and length of the original are wrong.
+# Request headers that carry the caller's credentials.  A followed hop to another
+# origin is sent without them, as a browser sends them only to the origin they
+# belong to; a hop within the same origin keeps them.
+_CROSS_ORIGIN_DROPPED_REQUEST_HEADERS = frozenset({"cookie", "authorization", "proxy-authorization"})
+
+# Default ports of the schemes a capture follows, to compare origins by.
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+# Response headers not copied when the body is handed to the browser: the body is
+# already decoded, so the encoding and length of the original are wrong.
 _REWRITTEN_RESPONSE_HEADERS = frozenset({"content-length", "content-encoding", "transfer-encoding"})
 
 # Resource types Chromium may fetch while rendering.  `script` is added only
@@ -191,6 +199,12 @@ _ALLOW_DIRECT_ENV = "CTIPARSOR_CAPTURE_ALLOW_DIRECT"
 
 _DEFAULT_TIMEOUT_MS = 30_000
 _MAX_PDF_BYTES = 50 * 1024 * 1024
+
+# Largest response the capture keeps, in bytes (CAPTURE_MAX_RESPONSE_BYTES).  Playwright
+# holds a body in memory before the capture can measure it, so this bounds what is
+# rendered and kept, not what the driver has received; the timeout bounds the reception.
+_DEFAULT_MAX_RESPONSE_BYTES = 50 * 1024 * 1024
+
 _VIEWPORT: ViewportSize = {"width": 1280, "height": 1696}
 
 # A client-rendered page yields a PDF that is a valid file and a blank sheet.
@@ -776,7 +790,44 @@ class _RedirectRefused(Exception):
     """A redirect hop, or the redirect chain as a whole, was refused by the capture policy."""
 
 
-def _fetch_following_redirects(route, request, *, timeout_ms: int):
+class _ResponseTooLarge(Exception):
+    """A response is larger than CAPTURE_MAX_RESPONSE_BYTES, as declared or as read."""
+
+
+def _origin(url: str) -> tuple[str, str, int | None]:
+    """The (scheme, host, port) that make up the origin of `url`, with the default port filled in."""
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    port = parts.port
+    if port is None:
+        port = _DEFAULT_PORTS.get(scheme)
+    return scheme, (parts.hostname or "").lower(), port
+
+
+def _refuse_declared_length(response, max_bytes: int) -> None:
+    """Refuse a response whose Content-Length is above `max_bytes`, without reading its body."""
+    declared = response.headers.get("content-length", "").strip()
+    if declared.isdigit() and int(declared) > max_bytes:
+        raise _ResponseTooLarge(f"declared {declared} bytes, above the {max_bytes}-byte limit")
+
+
+def _decoded_body_headers(response) -> dict[str, str]:
+    """The headers to fulfil with a body Playwright has already decoded (see _REWRITTEN_RESPONSE_HEADERS)."""
+    return {
+        name: value for name, value in response.headers.items()
+        if name.lower() not in _REWRITTEN_RESPONSE_HEADERS
+    }
+
+
+def _read_bounded_body(response, max_bytes: int) -> bytes:
+    """The body of `response`, refused when it is above `max_bytes` once read."""
+    body = response.body()
+    if len(body) > max_bytes:
+        raise _ResponseTooLarge(f"{len(body)} bytes read, above the {max_bytes}-byte limit")
+    return body
+
+
+def _fetch_following_redirects(route, request, *, timeout_ms: int, max_bytes: int):
     """
     Fetch the final response to `request`, checking every redirect hop first.
 
@@ -787,6 +838,14 @@ def _fetch_following_redirects(route, request, *, timeout_ms: int):
     which is resolved against the URL that answered it and passed through
     `validate_url` before it is followed.  The fetch runs in the Playwright
     driver, so the hostnames in it are resolved there (see `_dns_pin_arg`).
+
+    A hop to another origin (scheme, host or port differing from the URL of the
+    hop before it) is sent without Cookie, Authorization and Proxy-Authorization,
+    and so is every hop after it: a redirect cannot hand the caller's credentials
+    to a host the page never named.  A hop within the same origin keeps them.
+
+    A response whose Content-Length, or whose body once read, is above `max_bytes`
+    raises _ResponseTooLarge.
 
     Returns (response, final_url, hops).  Raises _RedirectRefused when a hop fails
     the policy or the chain is longer than _MAX_REDIRECT_HOPS.
@@ -804,6 +863,7 @@ def _fetch_following_redirects(route, request, *, timeout_ms: int):
             url=url, method=method, headers=headers, post_data=post_data,
             max_redirects=0, timeout=timeout_ms,
         )
+        _refuse_declared_length(response, max_bytes)
         location = response.headers.get("location")
         if response.status not in _REDIRECT_STATUSES or not location:
             return response, url, hops
@@ -811,9 +871,15 @@ def _fetch_following_redirects(route, request, *, timeout_ms: int):
             raise _RedirectRefused(f"more than {_MAX_REDIRECT_HOPS} redirects from {request.url}")
         target = urljoin(url, location)
         try:
-            url = validate_url(target)
+            next_url = validate_url(target)
         except CaptureError as exc:
             raise _RedirectRefused(f"redirect to {target} refused: {exc}") from exc
+        if _origin(next_url) != _origin(url):
+            headers = {
+                name: value for name, value in headers.items()
+                if name.lower() not in _CROSS_ORIGIN_DROPPED_REQUEST_HEADERS
+            }
+        url = next_url
         hops += 1
         # As a browser does: 303 always, and 301/302 after a POST, become a GET.
         if response.status == 303 or (response.status in (301, 302) and method == "POST"):
@@ -880,6 +946,11 @@ def capture_url_to_pdf(
     # The main document's URL after its redirects were followed; empty until the
     # filter sees the navigation.
     document_final: list[str] = []
+    # Read once per capture, as the other capture settings are.
+    # A value of 0 or below would block every request: it is taken as unset.
+    max_response = env_int("CAPTURE_MAX_RESPONSE_BYTES", default=_DEFAULT_MAX_RESPONSE_BYTES)
+    if max_response <= 0:
+        max_response = _DEFAULT_MAX_RESPONSE_BYTES
 
     def _route_filter(route, request):
         try:
@@ -908,13 +979,16 @@ def capture_url_to_pdf(
 
             # Every redirect hop is checked too (#801): the response is fetched
             # here, not by Chromium, so Chromium never follows a 3xx unchecked.
+            # The body is read here too, once, so its size is measured before the
+            # browser gets it (CAPTURE_MAX_RESPONSE_BYTES).
             try:
                 response, final_url, hops = _fetch_following_redirects(
-                    route, request, timeout_ms=timeout_ms,
+                    route, request, timeout_ms=timeout_ms, max_bytes=max_response,
                 )
-            except _RedirectRefused as exc:
+                body = _read_bounded_body(response, max_response)
+            except (_RedirectRefused, _ResponseTooLarge) as exc:
                 blocked[0] += 1
-                logger.info(f"[capture] redirect refused: {exc}")
+                logger.info(f"[capture] request refused: {exc}")
                 route.abort("blockedbyclient")
                 return
 
@@ -929,18 +1003,22 @@ def capture_url_to_pdf(
                 and request.resource_type == "document"
                 and "html" in response.headers.get("content-type", "").lower()
             ):
-                rewritten = _with_base_href(response.body(), final_url)
+                rewritten = _with_base_href(body, final_url)
                 if rewritten is not None:
                     route.fulfill(
                         status=response.status,
-                        headers={
-                            name: value for name, value in response.headers.items()
-                            if name.lower() not in _REWRITTEN_RESPONSE_HEADERS
-                        },
+                        headers=_decoded_body_headers(response),
                         body=rewritten,
                     )
                     return
-            route.fulfill(response=response)
+            # With the body passed in, not response=: fulfill(response=) would read the
+            # body a second time from the driver.  The body is decoded, so the encoding
+            # and length headers are dropped here too.
+            route.fulfill(
+                status=response.status,
+                headers=_decoded_body_headers(response),
+                body=body,
+            )
         except Exception as exc:
             logger.debug(f"[capture] request refused after an error in the route filter: {exc}")
             try:

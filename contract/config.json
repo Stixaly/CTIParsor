@@ -141,6 +141,12 @@
         "true"
       ]
     },
+    "env CAPTURE_MAX_RESPONSE_BYTES": {
+      "set": false,
+      "values": [
+        "52428800"
+      ]
+    },
     "env CHECKPOINT_EVERY": {
       "set": true,
       "values": [

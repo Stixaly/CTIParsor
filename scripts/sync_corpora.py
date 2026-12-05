@@ -15,7 +15,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -26,19 +25,21 @@ if str(_ROOT) not in sys.path:
 
 from pipeline.detection.registry import load_corpora  # noqa: E402
 from pipeline.detection.sync import (  # noqa: E402
-    GIT_ENV,
     clone_mismatch,
     fetch_tarball,
     git_command,
+    git_environment,
     git_remote_refusal,
+    git_resolve_pin,
 )
+from pipeline.web_capture import CaptureError  # noqa: E402
 
 
 def _run(cmd: list[str]) -> bool:
     print("  $ " + " ".join(cmd))
     try:
         # Same transport policy as the API's sync: https only, no prompt.
-        subprocess.run(cmd, check=True, env={**os.environ, **GIT_ENV})
+        subprocess.run(cmd, check=True, env=git_environment())
         return True
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         print(f"  ! failed: {e}")
@@ -82,8 +83,15 @@ def main() -> int:
                 print(f"  ! {name}: {mismatch}")
                 failed += 1
                 continue
+        # git connects to the address checked here, not to a second lookup (as the API's sync).
         try:
-            cmd = git_command(corpus)
+            pin = git_resolve_pin(str(corpus["git"])) if corpus.get("git") else None
+        except CaptureError as e:
+            print(f"  ! {name}: git remote refused: {e}")
+            failed += 1
+            continue
+        try:
+            cmd = git_command(corpus, pin=pin)
         except ValueError as e:
             print(f"[sync] {name}: {e} — skipped")
             continue

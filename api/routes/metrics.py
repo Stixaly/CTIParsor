@@ -3,8 +3,9 @@
 Text format 0.0.4, rendered here with the standard library only: no
 `prometheus_client`. The route is left out of the OpenAPI schema.
 
-Access: a client on loopback (127.0.0.0/8 or ::1) gets the metrics. Any other
-client gets 403, unless METRICS_TOKEN is set and it sends that token as a
+Access: a client on loopback (127.0.0.0/8 or ::1) gets the metrics, unless the
+request carries a proxy header (X-Forwarded-For, X-Real-IP, Forwarded). Any
+other client gets 403, unless METRICS_TOKEN is set and it sends that token as a
 bearer (see `_may_read`). Work item 14 adds the admin token next to it. See
 docs/operations.md (*Monitoring and alerts*).
 
@@ -43,6 +44,8 @@ CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 BACKUP_STATUS_ENV = "BACKUP_STATUS_FILE"
 METRICS_TOKEN_ENV = "METRICS_TOKEN"  # noqa: S105 - the name of the setting, not a secret
 DEFAULT_BACKUP_STATUS_FILE = "/app/backup-status/status.json"
+# Headers a reverse proxy adds. Their presence means the client address may come from the header.
+PROXY_HEADERS = ("X-Forwarded-For", "X-Real-IP", "Forwarded")
 
 # Every status a job can hold (api/response_models/jobs.py). Emitted even at 0,
 # so a series does not disappear when its count falls to zero.
@@ -273,13 +276,25 @@ def _bearer_credential(request: Request) -> str | None:
     return credential.strip()
 
 
+def _through_a_proxy(request: Request) -> bool:
+    """True when the request carries a proxy header, so its client address is not proof of anything."""
+    return any(name in request.headers for name in PROXY_HEADERS)
+
+
 def _may_read(request: Request) -> bool:
-    """Loopback always; any address with the METRICS_TOKEN bearer.
+    """Loopback without a proxy header; any address with the METRICS_TOKEN bearer.
 
     METRICS_TOKEN empty (the default) keeps the loopback rule alone, and the
     Authorization header is ignored. Once it is set, a bearer that does not
     match is refused from every address, even loopback. The comparison is in
     constant time. The token is never logged or put in a response.
+
+    A request with X-Forwarded-For, X-Real-IP or Forwarded came through a proxy.
+    With FORWARDED_ALLOW_IPS=* uvicorn takes its client address from that header,
+    so a container on the frontend network could send `X-Forwarded-For: 127.0.0.1`
+    straight to the app. Such a request gets the endpoint only with the token.
+    Behind nginx (docker/nginx/default.conf sets X-Forwarded-For on every request)
+    that means the token, even from the host.
     Work item 14 adds the admin token next to this one.
     """
     expected = os.environ.get(METRICS_TOKEN_ENV, "")
@@ -287,13 +302,15 @@ def _may_read(request: Request) -> bool:
         credential = _bearer_credential(request)
         if credential is not None:
             return hmac.compare_digest(credential.encode("utf-8"), expected.encode("utf-8"))
+    if _through_a_proxy(request):
+        return False
     client = request.client.host if request.client else None
     return _is_loopback(client)
 
 
 @router.get("/metrics", include_in_schema=False)
 def get_metrics(request: Request):
-    """Prometheus text format. Loopback clients, or a client with METRICS_TOKEN."""
+    """Prometheus text format. Loopback clients without a proxy header, or a client with METRICS_TOKEN."""
     if not _may_read(request):
         return JSONResponse(
             {"detail": "metrics are served to loopback clients or with the metrics token"}, status_code=403

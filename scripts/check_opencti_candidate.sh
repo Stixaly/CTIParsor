@@ -211,7 +211,9 @@ if [ -n "$IMAGE" ]; then
 
     say "starting the candidate ($CANDIDATE_PROJECT, 127.0.0.1:$CANDIDATE_PORT, offline)"
     t0=$SECONDS
-    secret 24 >"$TMP/db_password" && chmod 644 "$TMP/db_password"
+    # The directory is 700 (other local accounts cannot traverse it); the daemon, root, binds the file, and the file stays 644 for the containers' uids.
+    mkdir -m 700 "$TMP/secrets"
+    secret 24 >"$TMP/secrets/db_password" && chmod 644 "$TMP/secrets/db_password"
     cat >"$TMP/candidate.env" <<EOF
 SKIP_HEAVY_MODELS=1
 PIPELINE_DISABLED_STAGES=$DISABLED_STAGES
@@ -233,11 +235,11 @@ EOF
     cat >"$TMP/override.yaml" <<EOF
 services:
   app:
-    volumes: ["$TMP/db_password:/run/secrets/db_password:ro"]
+    volumes: ["$TMP/secrets/db_password:/run/secrets/db_password:ro"]
   worker:
-    volumes: ["$TMP/db_password:/run/secrets/db_password:ro"]
+    volumes: ["$TMP/secrets/db_password:/run/secrets/db_password:ro"]
   postgres:
-    volumes: ["$TMP/db_password:/run/secrets/db_password:ro"]
+    volumes: ["$TMP/secrets/db_password:/run/secrets/db_password:ro"]
 EOF
     # Compose never pulls the candidate (--pull never): it is local, by digest.  The
     # database and the proxy, pinned by digest in compose.yaml, are pulled if absent.

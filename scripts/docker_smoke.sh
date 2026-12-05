@@ -134,6 +134,7 @@ cd "$(dirname "$0")/.."
 . scripts/offline_lib_docker.sh
 CTI_ENV_FILE="${CTI_ENV_FILE:-.env}"
 mkdir -p .secrets
+chmod 700 .secrets
 # The settings the smoke takes from .env, as compose does: the shell's value when it
 # is set, else the one in .env, read as data and never sourced, so that a CRLF file
 # gives no carriage return (#543).

@@ -23,7 +23,7 @@ def tarball_corpus(name: str) -> dict:
     return {"name": name, "tarball": f"https://example.org/{name}.tar.gz", "path": f"/corpora/{name}"}
 
 
-def sync(monkeypatch, capsys, corpora, *, command=lambda corpus: ["git", "clone", corpus["name"]],
+def sync(monkeypatch, capsys, corpora, *, command=lambda corpus, **kw: ["git", "clone", corpus["name"]],
          run=lambda cmd: True, tarball=lambda corpus: (True, "fetched")):
     """main() on `corpora` with every fetch replaced; returns (exit status, output).
     A git remote's host resolves to a public address, without the network."""
@@ -62,7 +62,7 @@ def test_a_tarball_that_fails_exits_1_and_prints_the_bang_line_the_packager_grep
 
 
 def test_a_corpus_managed_by_hand_is_skipped_and_is_not_a_failure(monkeypatch, capsys):
-    status, out = sync(monkeypatch, capsys, [git_corpus("manual")], command=lambda corpus: None)
+    status, out = sync(monkeypatch, capsys, [git_corpus("manual")], command=lambda corpus, **kw: None)
 
     assert status == 0
     assert "managed manually — skipped" in out
@@ -70,7 +70,7 @@ def test_a_corpus_managed_by_hand_is_skipped_and_is_not_a_failure(monkeypatch, c
 
 
 def test_a_corpus_git_cannot_describe_is_skipped_and_is_not_a_failure(monkeypatch, capsys):
-    def command(corpus):
+    def command(corpus, **kw):
         raise ValueError("no path configured")
 
     status, out = sync(monkeypatch, capsys, [git_corpus("nopath")], command=command)
@@ -124,13 +124,31 @@ def test_a_folder_that_is_not_its_remotes_clone_fails_before_git_runs_issue_367(
     stray ={"name": "stray", "git": "https://example.org/stray.git", "path": str(plain)}
     good = {"name": "good", "git": "https://example.org/good.git", "path": str(tmp_path / "good")}
 
-    status, out = sync(monkeypatch, capsys, [stray, good], command=lambda corpus: ["git", "pull", corpus["name"]],
+    status, out = sync(monkeypatch, capsys, [stray, good], command=lambda corpus, **kw: ["git", "pull", corpus["name"]],
                        run=lambda cmd: ran.append(cmd) or True)
 
     assert status == 1
     assert f"! stray: {plain} exists but is not a git clone of its own" in out
     assert ran == [["git", "pull", "good"]]
     assert out.splitlines()[-1] == f"[sync] 1/2 corpora synced, 1 failed. {LAST}"
+
+
+def test_git_connects_to_the_address_checked_before_it_runs(monkeypatch, capsys, tmp_path):
+    """Sunfire F2, on the CLI path as on the API's: git is told, with
+    http.curloptResolve, to connect to the address validate_url checked, so a
+    second lookup by git's libcurl cannot be answered with a private address."""
+    ran: list = []
+    monkeypatch.setattr(sc.subprocess, "run", lambda cmd, **kwargs: ran.append(cmd))
+    good = {"name": "good", "git": "https://example.org/good.git", "path": str(tmp_path / "good")}
+
+    status, _ = sync(monkeypatch, capsys, [good], command=sc.git_command, run=sc._run)
+
+    assert status == 0
+    assert len(ran) == 1
+    cmd = ran[0]
+    at = cmd.index("http.curloptResolve=example.org:443:93.184.216.34")
+    assert cmd[at - 1] == "-c"
+    assert at < cmd.index("clone")
 
 
 def test_no_corpus_at_all_exits_0(monkeypatch, capsys):

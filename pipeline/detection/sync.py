@@ -13,10 +13,12 @@ from __future__ import annotations
 import gzip
 import hashlib
 import http.client
+import ipaddress
 import json
 import lzma
 import os
 import shutil
+import socket
 import subprocess
 import tarfile
 import tempfile
@@ -28,6 +30,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit, urlunsplit
 
 from api.logging_config import get_logger
+from pipeline import web_capture
 from pipeline.env_flags import env_int
 from pipeline.regex_safety import compile_pattern
 from pipeline.security import is_contained
@@ -70,11 +73,13 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     A server that legitimately passes the scheme/host/public-IP check on the
     first request can still redirect to file://, localhost, or an internal
     address on the next one. This closes that gap by applying the same check
-    to every redirect target. DNS rebinding between validation and connection
-    (the remaining gap pipeline/web_capture.py closes for its own fetches via
-    Chromium's --host-resolver-rules) is not closed here -- it needs control
-    of the domain's authoritative DNS, a narrower and higher-effort attack
-    than an open redirect.
+    to every redirect target.
+
+    DNS rebinding (validate_url resolves the host, then urllib resolves it
+    again when connecting) is closed by _PinnedHTTPConnection and
+    _PinnedHTTPSConnection below: every hop, the first request included, is
+    connected to an address _verified_addresses checked, never to a second
+    lookup.
     """
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -85,7 +90,84 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_SAFE_OPENER = urllib.request.build_opener(_SafeRedirectHandler)
+def _verified_addresses(host: str) -> list[str]:
+    """The addresses a connection to `host` may be opened on: every answer of one
+    lookup, once each passes `_ip_is_public` (the rule validate_url applies). The
+    connection goes to one of these and to nothing looked up later, so a nameserver
+    that answers differently afterwards changes nothing (F1). The lookup bypasses
+    `_resolve_all`'s per-process cache: the API runs for weeks, and a corpus host
+    that moves would otherwise stay on its old address until a restart. Raises
+    CaptureError for a host that does not resolve or has a non-public answer."""
+    resolve = web_capture._resolve_all   # looked up at call time: tests patch it there, as for validate_url
+    ips = getattr(resolve, "__wrapped__", resolve)(host)
+    if not ips or not all(web_capture._ip_is_public(ip) for ip in ips):
+        raise CaptureError(f"Host '{host}' resolves to a non-public address")
+    return list(ips)
+
+
+def _open_socket(host: str, port: int, timeout) -> socket.socket:
+    """The TCP socket for a corpus download, opened on a verified address: each in
+    turn, as create_connection does with a name, so an IPv6 answer first on a host
+    without an IPv6 route still connects over IPv4. urllib turns an OSError raised
+    while connecting into a URLError, which _download handles; a CaptureError would
+    escape it, so it is converted here."""
+    try:
+        ips = _verified_addresses(host)
+    except CaptureError as e:
+        raise OSError(str(e)) from e
+    for ip in ips[:-1]:
+        try:
+            return socket.create_connection((ip, port), timeout)
+        except OSError:
+            continue
+    return socket.create_connection((ips[-1], port), timeout)   # its error is the one reported
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    """Plain HTTP connection whose socket goes to the verified address."""
+
+    def connect(self) -> None:
+        self.sock = _open_socket(self.host, self.port, self.timeout)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPS connection whose socket goes to the verified address, then gets TLS
+    wrapped with the host NAME: the certificate is checked against the name and
+    SNI sends it, never the IP the socket was opened on."""
+
+    def connect(self) -> None:
+        sock = _open_socket(self.host, self.port, self.timeout)
+        try:
+            # typeshed does not declare _context on HTTPSConnection; http.client sets it in __init__.
+            self.sock = self._context.wrap_socket(sock, server_hostname=self.host)  # type: ignore[attr-defined]
+        except BaseException:
+            sock.close()   # a refused certificate or handshake must not leak the socket
+            raise
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_PinnedHTTPConnection, req)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_PinnedHTTPSConnection, req, context=self._context)  # type: ignore[attr-defined]
+
+
+class _NoProxyHandler(urllib.request.ProxyHandler):
+    """Takes the place of the default ProxyHandler, which reads the environment's
+    *_proxy variables: this one registers no proxy, and add_handler then leaves it out
+    of the opener. A proxy resolves the target's name itself, where _verified_addresses
+    cannot check the answer: a corpus is fetched over a direct connection only, and a
+    proxy-only network cannot fetch one."""
+
+    def __init__(self):
+        super().__init__({})
+
+
+_SAFE_OPENER = urllib.request.build_opener(
+    _SafeRedirectHandler, _PinnedHTTPHandler, _PinnedHTTPSHandler, _NoProxyHandler)
 
 
 # git is told, on its own command line, which transports a corpus may use:
@@ -102,6 +184,18 @@ GIT_HARDENING: tuple[str, ...] = (
 )
 GIT_ENV: dict[str, str] = {"GIT_ALLOW_PROTOCOL": "https", "GIT_TERMINAL_PROMPT": "0"}
 
+# Environment variables through which libcurl would send git's request to a proxy.
+# A proxy resolves the remote's name itself, past the address git_resolve_pin
+# checked, so git runs without them, as the urllib downloads do (_NoProxyHandler).
+_PROXY_ENV = frozenset({"http_proxy", "https_proxy", "all_proxy"})
+
+
+def git_environment() -> dict[str, str]:
+    """The environment git runs in: this process's, without the proxy variables
+    (either case), plus GIT_ENV."""
+    env = {k: v for k, v in os.environ.items() if k.lower() not in _PROXY_ENV}
+    return {**env, **GIT_ENV}
+
 
 def _is_empty_dir(path: Path) -> bool:
     """An existing folder with nothing in it: what an interrupted clone leaves behind.
@@ -109,22 +203,42 @@ def _is_empty_dir(path: Path) -> bool:
     return path.is_dir() and not any(path.iterdir())
 
 
-def git_command(corpus: dict) -> list[str] | None:
+def git_resolve_pin(remote: str) -> str | None:
+    """The `-c` value that makes git's libcurl connect to an address checked here,
+    not to a second lookup of the host (F2): `http.curloptResolve=HOST:PORT:IP[,IP...]`
+    (git 2.37+; the image has a newer one), every verified address, PORT 443 unless
+    the remote names one (git_remote_refusal admits https only), IPv6 in brackets.
+    None for a remote whose host is a literal IP: there is no name to resolve.
+    Raises CaptureError when the host does not resolve to public addresses only."""
+    parts = urlsplit(_without_credentials(remote))
+    host = parts.hostname or ""
+    try:
+        ipaddress.ip_address(host)
+        return None
+    except ValueError:
+        pass
+    shown = ",".join(f"[{ip}]" if ":" in ip else ip for ip in _verified_addresses(host))
+    return f"http.curloptResolve={host}:{parts.port or 443}:{shown}"
+
+
+def git_command(corpus: dict, *, pin: str | None = None) -> list[str] | None:
     """The git command to fetch one corpus: `clone --depth 1` when the local
     `path` is missing or an empty folder, else `pull --ff-only`, both with
-    GIT_HARDENING. Returns None when the corpus has no `git` remote (its path is
-    managed manually). The pull is only safe once clone_mismatch(corpus) is None:
-    callers check it first (#367)."""
+    GIT_HARDENING. `pin` (from git_resolve_pin) goes on the command line as one
+    more `-c`, for both subcommands. Returns None when the corpus has no `git`
+    remote (its path is managed manually). The pull is only safe once
+    clone_mismatch(corpus) is None: callers check it first (#367)."""
     remote = corpus.get("git")
     if not remote:
         return None
     path = Path(str(corpus.get("path") or ""))
     if str(path) in ("", "."):
         raise ValueError("no path configured")
+    pinned = ["-c", pin] if pin else []
     if path.exists() and not _is_empty_dir(path):
-        return ["git", *GIT_HARDENING, "-C", str(path), "pull", "--ff-only"]
+        return ["git", *GIT_HARDENING, *pinned, "-C", str(path), "pull", "--ff-only"]
     path.parent.mkdir(parents=True, exist_ok=True)
-    return ["git", *GIT_HARDENING, "clone", "--depth", "1", remote, str(path)]
+    return ["git", *GIT_HARDENING, *pinned, "clone", "--depth", "1", remote, str(path)]
 
 
 def git_remote_refusal(remote: str) -> str | None:
@@ -158,7 +272,7 @@ def _git_query(path: Path, *args: str) -> subprocess.CompletedProcess:
     """A local git query run in `path`, with the fetch's hardening and environment."""
     return subprocess.run(["git", *GIT_HARDENING, "-C", str(path), *args],  # noqa: S603, S607 — local query, git from PATH
                           capture_output=True, text=True, timeout=_CHECK_TIMEOUT,
-                          env={**os.environ, **GIT_ENV})
+                          env=git_environment())
 
 
 def _without_credentials(remote: str) -> str:
@@ -456,9 +570,17 @@ def sync_corpus(corpus: dict, *, timeout: int = 900) -> tuple[bool, str]:
     mismatch = clone_mismatch(corpus)
     if mismatch:
         return False, mismatch
+    # The host is checked here, before git runs: git's own lookup is closed by the pin (F2).
+    try:
+        pin = git_resolve_pin(str(corpus.get("git") or ""))
+    except CaptureError as e:
+        return _failed("git remote refused: not a safe remote to fetch", e)
+    cmd = git_command(corpus, pin=pin)
+    if cmd is None:   # not reached: the remote is set, checked above
+        return False, "no git remote or tarball URL — this corpus's path is managed manually"
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,  # noqa: S603 — https remote
-                              env={**os.environ, **GIT_ENV})
+                              env=git_environment())
     except FileNotFoundError as e:
         return _failed("git is not installed", e)
     except subprocess.TimeoutExpired as e:

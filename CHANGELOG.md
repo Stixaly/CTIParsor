@@ -9,6 +9,33 @@ theme.
 
 ## [Unreleased]
 
+- **Security review fixes (F1–F11).**
+  - **Corpus downloads and git fetches connect to the address they checked.** They used to resolve the
+    host a second time, so a nameserver could answer an internal address to the connection after a
+    public one to the check (DNS rebinding). The archive download connects to a checked address, with
+    TLS still verified against the host name. git gets the same addresses through
+    `http.curloptResolve`, in the API's sync and in `scripts/sync_corpora.py`.
+  - **Proxy variables no longer apply to corpus fetches.** A proxy resolves the name itself, so the
+    downloads and git now ignore `http_proxy`, `https_proxy` and `all_proxy`. A network that reaches
+    the internet only through a proxy can no longer fetch corpora; use the offline corpus bundle there.
+  - **The URL capture drops the caller's credentials on a cross-origin redirect.** A redirect hop to
+    another origin is sent without Cookie, Authorization and Proxy-Authorization.
+  - **The URL capture refuses an oversized response.** A response above `CAPTURE_MAX_RESPONSE_BYTES`
+    (default 50 MB), by its Content-Length or once read, is now refused.
+  - **`/metrics` asks for the token on any request carrying a proxy header.** That means
+    `X-Forwarded-For`, `X-Real-IP` and `Forwarded`, even from loopback. Behind the `proxy` profile,
+    nginx sets `X-Forwarded-For`, so a scraper there now needs `METRICS_TOKEN`.
+  - **The `proxy` profile lets the metrics token through.** nginx's password gate took Basic credentials
+    only, so a Prometheus sending its `METRICS_TOKEN` bearer got nginx's 401 and never reached the app.
+    `/metrics` alone is now forwarded without the password, and the app's token check gates it.
+  - **Secrets on disk are owner-only.** `setup.sh` sets `.env` to 600, on a new install as on an
+    existing one; the dev container reads its variables through `env_file`
+    (`PYTHON_DOTENV_DISABLED`). The secret directories of `check_opencti_candidate.sh` and
+    `docker_smoke.sh` are 700.
+  - **`lock.sh` works in a private temporary directory.** It no longer uses fixed names under `/tmp`.
+  - **`check_clean_install.sh` checks its version string.** It refuses a version read from the
+    candidate's tree that is not a semantic version.
+
 - **A failed job's progress stream keeps the reason.** The worker sets a job's terminal status, then
   stores its `done` event, with the error, in a second write. A progress stream that read the job between
   the two sent a `done` of its own carrying only the status, so the reason was lost (the cause of an
