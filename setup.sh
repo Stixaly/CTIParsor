@@ -248,6 +248,11 @@ else
     fi
     ok "CTI_DB_PASSWORD generated and written to .env"
 fi
+# .env holds the database password and the LLM API keys: owner only, on a new
+# install as on an existing one.  Compose reads it as this user; the dev profile's
+# container (uid 1001) gets the variables through env_file and does not read the
+# file (PYTHON_DOTENV_DISABLED in compose.yaml).
+chmod 600 .env
 
 # =============================================================================
 # [3/3]  DB PASSWORD SECRET

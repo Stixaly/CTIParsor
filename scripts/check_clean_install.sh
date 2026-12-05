@@ -424,6 +424,8 @@ COMMIT="$("$DOCKER_BIN" image inspect --format '{{index .Config.Labels "org.open
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || unusable "$DIGEST_REF has no commit in its label org.opencontainers.image.revision (found: '$COMMIT')"
 "${GIT[@]}" cat-file -e "$COMMIT^{commit}" 2>/dev/null || unusable "the checkout does not have the candidate's commit $COMMIT: git fetch origin"
 tree_version="$("${GIT[@]}" show "$COMMIT:pipeline/__init__.py" | sed -nE 's/^__version__ = "([^"]+)"$/\1/p')"
+# The version names a directory and an archive, and reaches a sed expression run as root: a version, or none (0.0.0 below).
+[ -z "$tree_version" ] || [[ "$tree_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]] || unusable "$COMMIT's pipeline/__init__.py has a __version__ that is not a semantic version (got '$tree_version')"
 NEW_VERSION="${tree_version:-0.0.0}+g${COMMIT:0:7}"
 mkdir -p "$STANDIN/v$NEW_VERSION"
 "${GIT[@]}" archive --format=tar.gz --prefix="ctiparsor-$NEW_VERSION/" -o "$STANDIN/v$NEW_VERSION/ctiparsor-$NEW_VERSION.tar.gz" "$COMMIT" \

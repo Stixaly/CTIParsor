@@ -978,6 +978,13 @@ Two settings govern the URL-capture tab (ADR-0029):
 # Development and tests only: capture without the proxy.  The DNS-rebinding gap
 # is then open, and each capture logs a warning saying so.
 # CTIPARSOR_CAPTURE_ALLOW_DIRECT=false
+# Largest response the capture keeps, in bytes (default 52428800, 50 MB).  A
+# response whose Content-Length is above it is refused without its body being
+# read; one that is larger once read is refused too.  Either way the request is
+# blocked and counted, like a filtered resource.  Playwright holds the body in
+# memory before the capture can measure it, so this bounds what is rendered and
+# kept, not what the driver received; the 30 s timeout still bounds the reception.
+# CAPTURE_MAX_RESPONSE_BYTES=52428800
 ```
 
 ### Why the proxy is required

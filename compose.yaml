@@ -385,6 +385,9 @@ services:
       # the real job/rule store, nothing touches the default schema.
       CTIPARSOR_TEST_DATABASE_URL: postgresql://${CTI_DB_USER:-ctiparsor}@postgres:5432/${CTI_DB_NAME:-ctiparsor}
       SKIP_HEAVY_MODELS: "1"
+      # env_file above gives the variables; the mounted checkout's .env is the host
+      # user's, mode 600 (setup.sh), which this user (uid 1001) cannot open.
+      PYTHON_DOTENV_DISABLED: "1"
       # The tools' caches and coverage data go to the container's /tmp: this
       # user (uid 1001) cannot write the host user's .ruff_cache/.mypy_cache
       # in the checkout, and should not leave files of its own there.

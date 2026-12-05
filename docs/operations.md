@@ -373,9 +373,12 @@ An anonymous request refused with 401 (no session, no token) is written as a JSO
 `GET /metrics` serves Prometheus text format (0.0.4). It is left out of the
 API schema. It answers a client on loopback (127.0.0.0/8 or ::1), and a client
 from anywhere that sends the `METRICS_TOKEN` bearer. Any other request gets
-403. A connection through Docker's published port usually arrives from the
-Docker network's gateway instead, so such a scraper needs the token. Verify the
-scrape first:
+403. A request that carries `X-Forwarded-For`, `X-Real-IP` or `Forwarded` is
+not taken for loopback, whatever its address: it needs the token. Behind the
+`proxy` profile, nginx sets `X-Forwarded-For` on every request, so `/metrics`
+asks for the token there, even from the host. A connection through Docker's
+published port usually arrives from the Docker network's gateway instead, so
+such a scraper needs the token. Verify the scrape first:
 
 ```bash
 curl -fsS http://127.0.0.1:8000/metrics
@@ -387,8 +390,8 @@ on the stack by the project: check the scrape before relying on it.
 
 From another host, set `METRICS_TOKEN` in `.env` (generate it with
 `openssl rand -hex 32`), and send it as a bearer. The token is accepted from
-any address; without it, only loopback is. Serve the scrape through the
-`proxy` profile (TLS), never on a plain port, since the token travels in each
+any address; without it, only loopback without a proxy header is. Serve the
+scrape through the `proxy` profile (TLS), never on a plain port, since the token travels in each
 request. Keep the token in a file that only Prometheus reads:
 
 ```yaml
