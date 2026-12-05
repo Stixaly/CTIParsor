@@ -90,6 +90,18 @@ ignore:
       version: 3.14.10
       type: binary
 
+  # tarfile's "tar" and "data" extraction filters let a member or link named
+  # with a drive but no root (C:foo) out of a relative destination: Windows
+  # only, fixed in 3.16 only (NVD).  The image runs on Linux, where C:foo is an
+  # ordinary relative name inside the destination.  The one extraction is
+  # pipeline/detection/sync.py, which also checks each member itself.
+  - vulnerability: CVE-2026-107784
+    reason: "Unreachable: Windows-only drive-relative paths; the image runs on Linux (SECURITY.md, reviewed 2026-12-05)"
+    package:
+      name: python
+      version: 3.14.10
+      type: binary
+
   # hashlib's FIPS enforcement regressed in 3.14.10 only, fixed in 3.14.11.  It
   # matters only with OpenSSL in FIPS mode; the image's OpenSSL 3.0.22 (Debian
   # bookworm) runs with FIPS mode off and CTIParsor sets no OpenSSL configuration.
