@@ -334,7 +334,7 @@ def test_run_config_filters_every_secret_looking_env_key(temp_db_client, temp_db
             "LLM_TIMEOUT": "30", "PIPELINE_DISABLED_STAGES": "2d"}
     # The filter is a substring search on the key name: `..._TOKENS` contains
     # TOKEN, so it is dropped too (fail-closed, pinned here).
-    also_dropped = {"LLM_MAX_OUTPUT_TOKENS": "512"}
+    also_dropped = {"LLM_MAX_OUTPUT_TOKENS": "512-EDGE939"}
     _insert(temp_db, "e939-s", {"stage_report": [], "env": {**secrets, **keep, **also_dropped},
                                 "manifest": {"llm": {"model": "m"}}})
 
