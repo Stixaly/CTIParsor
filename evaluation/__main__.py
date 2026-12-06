@@ -4,6 +4,8 @@
   run             run the application's pipeline on a split (resumable)
   score           score a run: TTPs, entities, evidence
   ttp-errors      where a run's technique errors arise: never retrieved, not selected, origin of FPs
+  funnel          pertes and bruit per stage and layer of a run against its gold (ADR-0109)
+  funnel-compare  line-by-line diff of two funnel reports: what a change moved, row by row
   compare         paired bootstrap between two runs on the same documents
   attack-diff     what changed between two ATT&CK releases, technique by technique
   release-effect  two runs' technique differences split into taxonomy and system effects
@@ -27,6 +29,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -326,7 +329,9 @@ def cmd_run(args) -> None:
         try:
             result = run_document(Document(text=d.text, original_filename=f"{d.doc_id}.txt"), options)
             record = {"doc_id": d.doc_id, "seconds": round(time.monotonic() - t0, 1),
-                      "stages": result.stage_report(), **_predictions(result)}
+                      "stages": result.stage_report(), **_predictions(result),
+                      # #967: the mapping ledger too, so "funnel" can say what Stage 4 did per element.
+                      "ledger": getattr(result, "ledger", None)}
             consecutive_required = 0
         except StageRequired as exc:
             # One report whose LLM answers were all unusable is recorded and
@@ -361,6 +366,21 @@ def _load_run(name: str) -> tuple[dict, dict[str, dict]]:
     meta = _read_meta(name)
     preds = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (run_dir / "docs").glob("*.json")}
     return meta, preds
+
+
+_RUN_NAME = re.compile(r"[\w.-]+")
+
+
+def _run_dir(base: Path, name: str) -> Path:
+    """The folder of a run under `base` (OUT/runs or OUT/inhouse-runs).  A run name is
+    a folder name, never a path: word characters, dots and hyphens only, no "..", and
+    the resolved path must stay under `base` — checked before any read or write."""
+    if not _RUN_NAME.fullmatch(name or "") or ".." in name or name == ".":
+        sys.exit(f"invalid run name {name!r}: expected [A-Za-z0-9_.-]+ without '..'")
+    d = (base / name).resolve()
+    if not d.is_relative_to(base.resolve()):
+        sys.exit(f"invalid run name {name!r}: escapes {base}")
+    return d
 
 
 def run_release(meta: dict) -> str:
@@ -602,6 +622,107 @@ def cmd_ttp_errors(args) -> None:
     print(f"  candidate ceiling        {report['candidate_ceiling']}")
     if reasons:
         print(f"  held back by review      {reasons}")
+
+
+# ── funnel, funnel-compare (ADR-0109) ────────────────────────────────────────
+
+def cmd_funnel(args) -> None:
+    """Pertes and bruit per stage and layer, of one run against its gold (ADR-0109).
+
+    --name reads a run under runs/<name>/ (AnnoCTR split of run.json); --inhouse a
+    run under inhouse-runs/<name>/ (the in-house gold).  Writes funnel.json beside
+    the run (funnel-attack-<release>.json when the gold is mapped with another
+    ATT&CK release), prints the two tables per layer with the causes, the per-stage
+    volumes and any removal left without a reason.  --markdown also writes the
+    tables as Markdown, for docs/eval/."""
+    from evaluation import funnel as fn
+
+    if args.inhouse:
+        run_dir = _run_dir(OUT / "inhouse-runs", args.inhouse)
+        meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+        preds = {p.stem: json.loads(p.read_text(encoding="utf-8"))
+                 for p in (run_dir / "docs").glob("*.json")}
+        canonical, cat = _canonical_fn(args.attack_release or run_release(meta))
+        golds = {d.doc_id: {"layers": fn.inhouse_gold(d), "entity_types": fn.inhouse_entity_types(d)}
+                 for d in inhouse.load()}
+        report = fn.run_funnel(args.inhouse, "inhouse", preds, golds, canonical, cat.summary())
+        out_path, name = run_dir / "funnel.json", args.inhouse
+    else:
+        if not args.name:
+            sys.exit("funnel needs --name <run> (AnnoCTR) or --inhouse <run> (in-house set)")
+        run_dir = _run_dir(OUT / "runs", args.name)     # validates before any read
+        meta, preds = _load_run(args.name)
+        _modified_files(args.name, meta)
+        canonical, cat = _canonical_fn(args.attack_release or run_release(meta))
+        golds = {d.doc_id: {"layers": fn.annoctr_gold(d), "entity_types": fn.annoctr_entity_types(d)}
+                 for d in _docs(meta["split"])}
+        report = fn.run_funnel(args.name, "annoctr", preds, golds, canonical, cat.summary(),
+                               split=meta["split"])
+        release = report["attack_mapping"]["release"]
+        out_path = run_dir / ("funnel.json" if release == run_release(meta)
+                              else f"funnel-attack-{release}.json")
+        name = args.name
+    _write(out_path, report)
+    if args.markdown:
+        md = Path(args.markdown)
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text(fn.markdown(report), encoding="utf-8")
+    print(f"{name}: {report['documents']} documents funnelled ({report['set']}"
+          + (f", split {report['split']}" if report.get("split") else "") + f") -> {out_path}")
+    for layer, rows in report["layers"].items():
+        print(f"  {layer:<11} pertes {rows['totals']['pertes']:>3}  bruit {rows['totals']['bruit']:>3}")
+        causes: dict[str, int] = {}
+        for r in rows["pertes"]:
+            causes[r["cause"]] = causes.get(r["cause"], 0) + 1
+        if causes:
+            print("    causes: " + ", ".join(f"{k}={v}" for k, v in sorted(causes.items(), key=lambda kv: -kv[1])))
+    if report["removal_audit"]:
+        print(f"  RETRAITS SANS RAISON ENREGISTRÉE: {len(report['removal_audit'])}")
+        for p in report["removal_audit"][:10]:
+            print(f"    {p}")
+    print("  volumes par étape (sans gold):")
+    for v in report["volumes"]:
+        rem = ", ".join(f"{k}:{n}" for k, n in v["removed"].items()) or "-"
+        print(f"    {v['stage']:<5} {v['label']:<24} out={v['out']}  retirés {rem}")
+    if args.markdown:
+        print(f"  markdown -> {args.markdown}")
+
+
+def _funnel_path(arg: str) -> Path:
+    """A funnel.json path, or a run name with one under data/eval/."""
+    p = Path(arg)
+    if p.is_file():
+        return p
+    for base in (OUT / "runs", OUT / "inhouse-runs"):
+        cand = _run_dir(base, arg) / "funnel.json"
+        if cand.is_file():
+            return cand
+    sys.exit(f"no funnel report for {arg!r}: pass a funnel.json path, or a run name with one "
+             "under data/eval/ (run: python -m evaluation funnel --name <run>)")
+
+
+def cmd_funnel_compare(args) -> None:
+    """Line-by-line diff of two funnel reports: per layer and table, the rows only
+    in a, only in b, and the rows whose stage, cause, reason, source or barriers
+    changed.  Writes compare/funnel__<a>__vs__<b>.json under data/eval/ and prints
+    the summary — the needs-eval PR's before/after."""
+    from evaluation import funnel as fn
+
+    pa, pb = _funnel_path(args.a), _funnel_path(args.b)
+    a = json.loads(pa.read_text(encoding="utf-8"))
+    b = json.loads(pb.read_text(encoding="utf-8"))
+    if a.get("format") != "funnel/1" or b.get("format") != "funnel/1":
+        sys.exit(f"both reports must have format funnel/1 (got {a.get('format')!r}, {b.get('format')!r})")
+    diff = fn.compare(a, b)
+    out = OUT / "compare" / f"funnel__{pa.stem}__vs__{pb.stem}.json"
+    _write(out, diff)
+    print(f"{b.get('run')} − {a.get('run')} -> {out}")
+    for layer, tables in diff["layers"].items():
+        for table, d in tables.items():
+            print(f"  {layer:<11} {table:<7} +{len(d['only_b'])} (only b)  "
+                  f"−{len(d['only_a'])} (only a)  ~{len(d['changed'])} (changed)")
+            for row in d["changed"][:10]:
+                print(f"    ~ {row['doc_id']} {row['element']}: {row['fields']}")
 
 
 # ── compare ──────────────────────────────────────────────────────────────────
@@ -1052,6 +1173,8 @@ def cmd_inhouse_run(args) -> None:
                             if p.is_file()), None)
             record = {"doc_id": d.doc_id, "seconds": round(time.monotonic() - t0, 1),
                       "stages": result.stage_report(), **_predictions(result),
+                      # #967: the ledger, for "funnel" (Stage 4 runs on the in-house set).
+                      "ledger": getattr(result, "ledger", None),
                       "validation": result.validation,
                       "bundle_file": written.relative_to(run_dir).as_posix() if written else None,
                       "bundle_sha256": hashlib.sha256(written.read_bytes()).hexdigest() if written else None}
@@ -1383,6 +1506,18 @@ def main() -> None:
     p.add_argument("--name", required=True)
     _attack_release_option(p, "the run's; another one is written to ttp-errors-attack-<release>.json")
     p.set_defaults(fn=cmd_ttp_errors)
+
+    p = sub.add_parser("funnel")
+    p.add_argument("--name", help="run under data/eval/runs/<name> (its split's AnnoCTR gold)")
+    p.add_argument("--inhouse", metavar="NAME", help="run under data/eval/inhouse-runs/<name> (the in-house gold)")
+    _attack_release_option(p, "the run's; another one is written to funnel-attack-<release>.json")
+    p.add_argument("--markdown", help="also write the tables to this Markdown file (e.g. docs/eval/funnel-<run>.md)")
+    p.set_defaults(fn=cmd_funnel)
+
+    p = sub.add_parser("funnel-compare")
+    p.add_argument("--a", required=True, help="funnel.json path, or a run name with one under data/eval/")
+    p.add_argument("--b", required=True, help="the candidate run's funnel.json or name")
+    p.set_defaults(fn=cmd_funnel_compare)
 
     p = sub.add_parser("compare")
     p.add_argument("--a", required=True, help="reference run")

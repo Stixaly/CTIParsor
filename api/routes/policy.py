@@ -18,7 +18,9 @@ Policy shape:
     "completion": {                 # optional — Stage 4b graph completion
       "transitive": bool,           # deterministic transitive inference (default on)
       "alias": bool,                # same-object alias merge (default on)
-      "reference": bool,            # ATT&CK curated-edge grounding (default on)
+      "reference": bool,            # ATT&CK curated-edge grounding — opt-in for the
+                                    # exported bundle (default off, ADR-0106); the
+                                    # candidates stay in the ledger for Review
       "long_distance": bool,        # LLM long-distance prediction (default off)
       "fuzzy_alias": bool,          # fuzzy name matching in alias merge (default off)
       "semantic_alias": bool,       # embedding-based alias matching (default off)

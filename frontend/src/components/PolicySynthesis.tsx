@@ -411,6 +411,8 @@ export function LastRunPanel({
             Graph completion: +{completion.transitive_added} transitive, +
             {completion.reference_added} reference, {completion.aliases_merged} aliases
             merged
+            {typeof completion.reference_withheld === 'number' && completion.reference_withheld > 0 &&
+              ` — ${completion.reference_withheld} ATT&CK reference edges withheld (policy off, ADR-0106)`}
           </span>
           {completion.capped === true && (
             <span style={{ color: 'var(--warn)' }}> — capped</span>

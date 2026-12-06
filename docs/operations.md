@@ -422,6 +422,7 @@ The endpoint answers while the database is down: `ctiparsor_database_up` is
 | `ctiparsor_failed_jobs` | jobs in status `failed` |
 | `ctiparsor_jobs_with_degraded_stages` | jobs whose stage report holds a `degraded` stage (it ran, on incomplete input: a missing optional dependency, pages OCR could not read) |
 | `ctiparsor_jobs_with_failed_stages` | jobs whose stage report holds a `failed` stage |
+| `ctiparsor_jobs_with_partial_reads{stage}` | jobs whose stage report holds a `partial_reads` entry for that stage — a bound made the stage read the document only in part (#940, ADR-0110); every stage id is listed, at 0 when none |
 | `ctiparsor_oldest_queued_job_age_seconds` | age of the oldest `queued` job; 0 when the queue is empty |
 | `ctiparsor_workers{state}` | worker loops: `busy`, `idle`, `stale` (the rule of `GET /api/queue/status`) |
 | `ctiparsor_database_up` | 1 when PostgreSQL answers `SELECT 1`, else 0 |

@@ -13,7 +13,7 @@ import MarkdownPreview from '../components/MarkdownPreview'
 import SourceViewer from '../components/SourceViewer'
 
 import {
-  fetchJob, fetchEntities, fetchRelationships,
+  fetchJob, fetchEntities, fetchRelationships, fetchJobFunnel,
   updateEntity, createEntity,
   createRelationship, updateRelationship, bulkUpdateRelationships,
   finalizeJob, finalizeJobQuick, sourceUrl, bulkUpdateEntities,
@@ -28,6 +28,8 @@ import TopChrome from '../components/review/TopChrome'
 import PipelineRibbon, { type StageInfo } from '../components/review/PipelineRibbon'
 import AutoAcceptBanner from '../components/review/AutoAcceptBanner'
 import StageRefusals from '../components/review/StageRefusals'
+import PartialReads from '../components/review/PartialReads'
+import StageVolumes from '../components/review/StageVolumes'
 import TypeRail from '../components/review/TypeRail'
 import DocumentReader from '../components/review/DocumentReader'
 import DetectionsPanel from '../components/review/DetectionsPanel'
@@ -136,6 +138,13 @@ export default function Review() {
   } = useQuery({
     queryKey: ['job', jobId],
     queryFn: () => fetchJob(jobId!),
+    enabled: !!jobId,
+  })
+
+  // Per-stage volumes of the report (ADR-0109): the no-gold half of the funnel.
+  const { data: funnel } = useQuery({
+    queryKey: ['job-funnel', jobId],
+    queryFn: () => fetchJobFunnel(jobId!),
     enabled: !!jobId,
   })
 
@@ -1050,6 +1059,11 @@ export default function Review() {
 
       {/* ── stages that did not run ── */}
       <StageRefusals stages={job?.stages} />
+
+      {/* ── stages that read the document only in part (#940) ── */}
+      <PartialReads stages={job?.stages} />
+      {/* ── per-stage volumes (ADR-0109), no gold needed ── */}
+      <StageVolumes funnel={funnel} />
 
       {/* ── auto-accept banner ── */}
       <AutoAcceptBanner

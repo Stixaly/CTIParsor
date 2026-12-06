@@ -396,6 +396,65 @@ execution order, the order of the CLI's stage ids too:
 `1 1f 2 2b 2c 2d 2e 2g 3 3d 3f 3e 3doc 3r 2f 4 4b 4c 5` (3b and 3c have no id of
 their own: 3b is part of Stage 3, 3c always runs).
 
+## Read bounds: when a stage does not read the whole document (#940, ADR-0110)
+
+Several stages read a bounded prefix or sample of a long document — a cost
+choice, not a fault.  When a bound actually cuts, the stage's entry of the
+stage report carries a `partial_reads` list (bound, quantity read / quantity
+total, limit, and the variable that sets it), the review page shows it as a
+warning, and `/metrics` counts the reports that carry one per stage
+(`ctiparsor_jobs_with_partial_reads{stage=…}`).  A document under every bound
+produces no entry.
+
+| Stage | Bound | Unit | Default | Variable | Signaled on |
+|---|---|---|---|---|---|
+| 2 (spaCy NER, per `extract_entities()` call) | text cut to its first N characters | characters | 100 000 | `SPACY_MAX_TEXT_CHARS` | stage `2` |
+| 3doc (document-level relations prompt; the document-mode 3d verify shares it) | prompt ceiling, the report is cut inside it | characters | 300 000 | `LLM_DOC_MAX_PROMPT_LENGTH` | stage `3doc` |
+| 1f (figure reading) | first N figure candidates of the PDF | figures | 40 | `FIGURES_MAX_READ` | stage `1f` |
+| 2c verify mode (`detect_ttps_semantic`) | strided sample of the keyword-gated candidate sentences | candidate sentences | 200 | `TTP_MAX_CANDIDATES` | stage `2c` |
+| 2c select mode (retrieval) | candidates kept per chunk after the per-technique merge | candidates | 40 per chunk | `TTP_CANDIDATES_PER_CHUNK` | stage `2c` |
+| 2e (GLiNER) | the model reads only the first 384 tokens of each 1 600-char chunk | chunks | 384 tokens | — (the model's own limit) | stage `2e` |
+
+Bounds that are not document reads and are therefore not signaled here:
+
+- Stage 3 sends only the chunks that carry a CTI signal (`chunk_has_signals`);
+  the skipped ones are already counted (`skipped_chunks`) in stage `3`'s entry.
+- Per-chunk LLM prompts are capped at `LLM_MAX_PROMPT_LENGTH` (32 000), but
+  chunks are at most ~5 400 characters, so the cap never cuts a chunk.
+- Retrieval takes the top `TTP_CANDIDATES_PER_PASSAGE` (10) techniques per
+  passage — a ranking depth, not a cut of the document.
+- 2b (gazetteer), 2d (CyNER), 2g (alias lists) read the whole text; 2d and 2e
+  chunk it at `CYNER_CHUNK_CHARS` / `GLINER_CHUNK_CHARS` (1 600) with overlap,
+  which covers the whole document.
+- Stage 1 reads every page (OCR batches of 10); a page OCR cannot read already
+  makes stage `1` `degraded` (#982).  The upload body limit and
+  `CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES` refuse oversized input instead of reading it
+  in part.  The 2 000-character `global_context` handed to figure prompts is
+  a context hint, not a read of the document.
+
+## The funnel: what each stage kept and removed (ADR-0109)
+
+Every report carries the two journals the funnel reads: the **stage report**
+(what each stage ran, skipped or failed, with its counts — `jobs.run_config_json`,
+shown on the report page) and the **mapping ledger** (what Stage 4 did with each
+row, with a reason — `jobs.bundle_ledger_json`, served at `/api/jobs/{id}/bundle/ledger`).
+From them, with no gold:
+
+- `GET /api/jobs/{id}/funnel` returns one row per stage in pipeline order — status,
+  output count (`out`) and removals by reason (`removed`): Stage 2's regex refusals
+  (values kept as `discarded_ioc_examples`), the gazetteer's ordinary-word policy,
+  Stage 3b's hallucination filter (`dropped_by_3b`: names, relationships, IoC
+  associations, each with its reason), 3d/3f's holds and refusals, and the ledger's
+  Stage 4 / 4b removals (`alias_merge` attributed to 4b). The report page shows these
+  volumes (the `StageVolumes` panel); a brutal gap between two versions is a
+  regression signal.
+- `pipeline.funnel.audit_removals` names every removal that carries no reason; no
+  stage may remove an element silently (tested).
+
+Against a gold, `python -m evaluation funnel` (see [eval/funnel.md](eval/funnel.md))
+renders the pertes and bruit tables per layer. Evaluation run records carry the
+ledger too, so the same tables are computed on benchmark runs.
+
 ## Extraction quality layers
 
 ### 0. What a figure read returns (Stage 1f)

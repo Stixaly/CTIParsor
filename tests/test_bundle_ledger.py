@@ -352,17 +352,30 @@ def test_pin_and_completion_edges_are_classified_from_their_provenance():
                        _rel("WINELOADER", "uses", "PowerShell")],
     )
 
-    def origins(completion):
+    def build(completion):
         pol = {"version": 1, "global": "enforce", "completion": completion,
                "rules": [{"src": "threat-actor", "verb": "uses", "tgt": "tool",
                           "mode": "pin", "enabled": True}]}
-        bundle, led = _build(llm=llm, relationship_policy=pol)
+        return _build(llm=llm, relationship_policy=pol)
+
+    def origins(completion):
+        bundle, led = build(completion)
         return {led["objects"][o.id]["origin"] for o in bundle.objects if o.type == "relationship"}
 
-    # ATT&CK curates "APT29 uses PowerShell" (G0016 > T1059.001): the reference
-    # step adds it, which leaves the transitive step nothing new to compose.
-    with_reference = origins({})
+    # ATT&CK curates "APT29 uses PowerShell" (G0016 > T1059.001).  With the
+    # policy on, the reference step adds it, which leaves the transitive step
+    # nothing new to compose.  Off (the default since #666/ADR-0106) the edge
+    # is withheld to the ledger as a candidate and the transitive step
+    # composes instead.
+    with_reference = origins({"reference": True})
     assert {"policy_pin", "completion_reference", "extracted"} <= with_reference
+    off_bundle, off_led = build({})
+    off = {off_led["objects"][o.id]["origin"] for o in off_bundle.objects if o.type == "relationship"}
+    assert {"policy_pin", "extracted", "completion_transitive"} <= off
+    assert "completion_reference" not in off
+    withheld = off_led.get("withheld", [])
+    assert any(w["rule"] == "attack-reference:G0016>T1059.001" and w["reason"] == "reference_policy_off"
+               for w in withheld)
     assert "completion_transitive" in origins({"reference": False})
 
 
@@ -470,6 +483,46 @@ def test_a_refused_edge_follows_the_baseline_object_that_replaced_its_end():
                                          "target_ref": "malware--c", "rule": "transitive:uses+uses",
                                          "origin": "completion_transitive",
                                          "reason": "rejected_by_analyst"}]
+
+
+def test_a_withheld_reference_edge_follows_the_baseline_object_that_replaced_its_end():
+    """#666/ADR-0106: `withheld` names the objects Stage 4b saw; after the baseline
+    merge (ADR-0090) it names the ones that ship, so the ghost edge Review draws
+    still hangs from a node the bundle holds."""
+    from types import SimpleNamespace
+
+    led = MappingLedger()
+    led.withheld_reference_edges([{"source_ref": "threat-actor--a", "relationship_type": "uses",
+                                   "target_ref": "tool--m", "rule": "attack-reference:G0016>S0002",
+                                   "reason": "reference_policy_off"}])
+    led.apply_baseline_merge(SimpleNamespace(
+        remap={"threat-actor--a": "threat-actor--baseline"}, removed_relationships=[],
+        remapped_relationships={}, dropped={}))
+    assert led.to_dict()["withheld"] == [{"source_ref": "threat-actor--baseline",
+                                          "relationship_type": "uses", "target_ref": "tool--m",
+                                          "rule": "attack-reference:G0016>S0002",
+                                          "origin": "completion_reference",
+                                          "reason": "reference_policy_off"}]
+
+
+def test_a_withheld_reference_edge_follows_the_alias_merge():
+    """Same after Stage 4b's alias merge: the absorbed endpoint is followed onto
+    the canonical node, and two entries the merge makes one keep the first."""
+    led = MappingLedger()
+    led.withheld_reference_edges([
+        {"source_ref": "threat-actor--dup", "relationship_type": "uses",
+         "target_ref": "tool--m", "rule": "attack-reference:G0016>S0002",
+         "reason": "reference_policy_off"},
+        {"source_ref": "threat-actor--canon", "relationship_type": "uses",
+         "target_ref": "tool--m", "rule": "attack-reference:G0016>S0002",
+         "reason": "reference_policy_off"},
+    ])
+    led.apply_alias_merge({"threat-actor--dup": "threat-actor--canon"}, [], {})
+    assert led.to_dict()["withheld"] == [{"source_ref": "threat-actor--canon",
+                                          "relationship_type": "uses", "target_ref": "tool--m",
+                                          "rule": "attack-reference:G0016>S0002",
+                                          "origin": "completion_reference",
+                                          "reason": "reference_policy_off"}]
 
 
 def test_an_edge_stage4_did_not_build_is_listed_once_and_follows_the_alias_merge():

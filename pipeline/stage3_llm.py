@@ -14,6 +14,7 @@ import os
 import re
 import threading
 import time
+from contextvars import ContextVar
 from datetime import datetime
 from typing import cast
 
@@ -28,7 +29,8 @@ from api.logging_config import get_logger
 from models.schemas import EvidenceLabel, RawEntity
 from pipeline import attack_data
 from pipeline.env_flags import env_int
-from pipeline.llm_parse import SPOTLIGHT_RULE, JsonScan, ScanExhausted, fit_report, strip_reasoning
+from pipeline.llm_parse import SPOTLIGHT_RULE, JsonScan, ScanExhausted, fit_report, fit_report_kept, strip_reasoning
+from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.stage3f_ttp_select import TtpReview
 from pipeline.temporal import (
     ROLES as _TIME_ROLES,
@@ -143,6 +145,16 @@ _MAX_PROMPT_LENGTH = env_int("LLM_MAX_PROMPT_LENGTH", default=32000)
 # rather than rely on the default — this feature was validated against
 # Anthropic only.
 _DOC_MAX_PROMPT_LENGTH = env_int("LLM_DOC_MAX_PROMPT_LENGTH", default=300000)
+
+# What the last enrich_document_relations() call read under that ceiling: a
+# PartialRead when the ceiling cut the report, None when the whole report fit.
+# Per call, so a parallel chunk pass cannot mix runs (#940, ADR-0110).
+_doc_read: ContextVar[PartialRead | None] = ContextVar("stage3_doc_read", default=None)
+
+
+def document_partial_read() -> PartialRead | None:
+    """The LLM_DOC_MAX_PROMPT_LENGTH cut of the last document-level pass, or None."""
+    return _doc_read.get()
 # Maximum response length (characters) to prevent overly large responses.
 #
 # This cap TRUNCATES the string, so a value below what the token ceiling allows
@@ -2004,6 +2016,9 @@ def enrich_document_relations(
     entities are known yet, or the call/parse fails — a caller can always
     append the result unconditionally without checking first.
     """
+    # #940: reset first, so an early return below never leaves a previous call's
+    # cut readable by document_partial_read() (a long-lived worker runs many jobs).
+    _doc_read.set(None)
     if not _provider_ready(provider):
         return LLMEnrichmentResult()
     if not known_entities:
@@ -2015,13 +2030,19 @@ def enrich_document_relations(
 
     # Past the ceiling the REPORT is cut, never the entity list and answer
     # format that follow it: without them the model has nothing to answer.
-    prompt, spotlight = fit_report(_DOC_RELATIONS_USER_PROMPT_TEMPLATE, full_text,
-                                   _DOC_MAX_PROMPT_LENGTH, entity_list=entity_list)
+    # #940: when the ceiling cuts, the stage report says how much of the report
+    # the model was sent (document_partial_read()).
+    prompt, spotlight, kept = fit_report_kept(_DOC_RELATIONS_USER_PROMPT_TEMPLATE, full_text,
+                                              _DOC_MAX_PROMPT_LENGTH, entity_list=entity_list)
+    _doc_read.set(partial_read(
+        "llm_doc_max_prompt_length", "document-level relations (3doc)", "characters",
+        read=kept, total=len(full_text), limit=_DOC_MAX_PROMPT_LENGTH,
+        env="LLM_DOC_MAX_PROMPT_LENGTH"))
     if full_text not in prompt:
         logger.warning(
             f"[Stage 3 doc-relations] Report too long for LLM_DOC_MAX_PROMPT_LENGTH="
-            f"{_DOC_MAX_PROMPT_LENGTH} — its end is not sent. Raise the limit if "
-            "this report should fit whole."
+            f"{_DOC_MAX_PROMPT_LENGTH} — its end is not sent ({kept:,} of {len(full_text):,} "
+            f"characters). Raise the limit if this report should fit whole."
         )
 
     logger.info(f"[Stage 3 doc-relations] Calling LLM ({len(prompt)} prompt chars, "
