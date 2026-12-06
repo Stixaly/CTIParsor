@@ -9,6 +9,7 @@ from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -32,6 +33,13 @@ from api.routes._common import require_job, storable_text
 from api.worker import BundleInvalidError, FinalizeOvertaken, FinalizeRefused, re_run_final_stages
 from pipeline.env_flags import env_int
 from pipeline.orchestrator import STAGE_LABELS
+from pipeline.summary import (
+    collect_summary,
+    render_html,
+    render_markdown,
+    summary_filename,
+    summary_filename_ascii,
+)
 
 logger = get_logger(__name__)
 
@@ -814,3 +822,65 @@ def get_bundle_ledger(job_id: str):
         return json.loads(row["bundle_ledger_json"])
     except Exception as exc:
         raise HTTPException(500, "Bundle ledger JSON is corrupted") from exc
+
+
+# The printable summary's page policy, also set as a <meta> in the HTML itself:
+# inline styles only, no script, image, font or form — the page renders from a
+# download just as from the API (#695).
+_SUMMARY_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+
+
+@router.get("/{job_id}/summary", responses={**_BUNDLE_REFUSED, 200: {
+    "description": "The readable summary of the report (ADR-0114): `format=markdown` (the default) "
+                   "answers text/markdown as a download, `format=html` a standalone printable HTML "
+                   "page (inline, with a CSP).",
+    "content": {"text/markdown": {}, "text/html": {}},
+    "headers": {"X-Bundle-Validation": {
+        "description": "validated, unverified (JSON schemas missing) or unknown (built before the verdict was stored).",
+        "schema": {"type": "string", "enum": list(BUNDLE_VALIDATION_VALUES)},
+    }},
+}})
+def get_summary(job_id: str, format: str = Query("markdown", pattern="^(markdown|html)$")):
+    """A readable synthesis of the report, faithful to the stored bundle and the review decisions
+    (ADR-0114): identity/TLP/PAP, provenance, review state, what ships in the bundle, the proofs
+    (quoted evidence) and the coverage limits. Built by pipeline/summary.py from the job row, the
+    parsed bundle and the entities/relationships read with the same SHIPS/WITHHELD filters as every
+    other reader — a pending row ships marked "pending — not reviewed", rejected and held rows are
+    listed as not in the bundle, never as approved.
+
+    `format=markdown` (default) answers `text/markdown` as an attachment named
+    `<report>_summary.md`; `format=html` answers `text/html` inline (printable; the page carries a
+    CSP header and meta tag).  The `X-Bundle-Validation` header carries Stage 5's verdict, and the
+    summary states it too — an `unverified` or `unknown` bundle is displayed as such, never as
+    validated.  404 when the job does not exist or has no bundle yet, 409 when Stage 5 refused the
+    stored bundle (the same refusal as GET /{job_id}/bundle), 422 for a `format` other than
+    markdown/html."""
+    with get_conn() as conn:
+        require_job(conn, job_id)
+        row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row["bundle_json"]:
+            raise HTTPException(404, "Bundle not yet available")
+        if row["bundle_validation"] == "invalid":
+            raise _bundle_refused(_stored_errors(row["bundle_validation_errors"]))
+        try:
+            bundle = json.loads(row["bundle_json"])
+        except Exception as exc:
+            raise HTTPException(500, "Bundle JSON is corrupted") from exc
+        summary = collect_summary(conn, job_id, row, bundle, _stage_report(row["run_config_json"]))
+
+    validation = row["bundle_validation"] or "unknown"
+    if format == "html":
+        return Response(render_html(summary), media_type="text/html; charset=utf-8",
+                        headers={"Content-Security-Policy": _SUMMARY_CSP,
+                                 "X-Bundle-Validation": validation})
+    # `filename=` is ASCII (a header is latin-1, so a Unicode report name would
+    # fail to encode — #922, ADR-0103); `filename*` (RFC 5987) carries the
+    # report's own name, percent-encoded, for clients that read it.
+    name = summary_filename(row["original_filename"], "markdown")
+    ascii_name = summary_filename_ascii(row["original_filename"], "markdown")
+    disposition = f'attachment; filename="{ascii_name}"'
+    if name != ascii_name:
+        disposition += f"; filename*=UTF-8''{quote(name, safe='')}"
+    return Response(render_markdown(summary), media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": disposition,
+                             "X-Bundle-Validation": validation})

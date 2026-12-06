@@ -19,6 +19,7 @@ import {
   finalizeJob, finalizeJobQuick, sourceUrl, bulkUpdateEntities,
   fetchCoverageReportRules, detectionsExportUrl,
   errorDetail, fetchThresholds, BundleRefusedError, apiFetch,
+  summaryUrl, summaryFilename,
 } from '../api/client'
 import { downloadBundle } from '../stix/downloadBundle'
 import type { ClientDecisionOrigin, Entity, Job, Relationship } from '../types'
@@ -812,6 +813,23 @@ export default function Review() {
     }
   }, [jobId, job?.original_filename])
 
+  // ── export the readable summary (ADR-0114) ───────────────────────────────
+  // The Markdown downloads; the printable HTML opens in a new tab (Ctrl+P
+  // there). Both are reads, so a reader sees the buttons too.
+  const handleDownloadSummary = useCallback(() => {
+    if (!jobId) return
+    const a = document.createElement('a')
+    a.href = summaryUrl(jobId, 'markdown')
+    a.download = summaryFilename(job?.original_filename)
+    document.body.appendChild(a); a.click()
+    document.body.removeChild(a)
+  }, [jobId, job?.original_filename])
+
+  const handlePrintSummary = useCallback(() => {
+    if (!jobId) return
+    window.open(summaryUrl(jobId, 'html'), '_blank', 'noopener')
+  }, [jobId])
+
   // ── download all detected Sigma rules (ZIP) ───────────────────────────────
   // The server builds the archive on the fly (can be tens of MB), so we fetch it
   // with an explicit loading state rather than a bare anchor click — the button
@@ -1016,6 +1034,8 @@ export default function Review() {
         onCoverage={() => navigate(`/coverage/${jobId}`)}
         onFinalize={handleFinalize}
         onDownload={handleDownload}
+        onDownloadSummary={handleDownloadSummary}
+        onPrintSummary={handlePrintSummary}
         onDownloadSigma={handleDownloadSigma}
         sigmaRuleCount={sigmaRuleCount}
         sigmaDownloading={downloadingSigma}
