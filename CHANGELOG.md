@@ -9,6 +9,25 @@ theme.
 
 ## [Unreleased]
 
+- **The funnel accounts for losses and noise per stage, for every layer (#967, ADR-0109).**
+  - **`python -m evaluation funnel`** writes `funnel.json` beside a run (`--name` for an AnnoCTR
+    split, `--inhouse` for the in-house set) and prints, per layer (entities, IoCs, techniques,
+    relations), the **pertes** (a gold element absent from the run: last stage where it existed,
+    cause and reason) and the **bruit** (a run element absent from the gold: introducing stage and
+    source, barriers passed), each row with the element's stage-by-stage trace. `--markdown` writes
+    the tables for `docs/eval/`; `funnel-compare --a A --b B` diffs two reports line by line
+    (what a change moved) — the `needs-eval` PR template now asks for it.
+  - **No second journal:** the tables are rebuilt from the stage report and the mapping ledger, both
+    now stored in every evaluation run record. Stage 3b's hallucination filter and Stage 2's regex
+    refusals now record *what* they removed (values, with the reason) in the stage report, and
+    `pipeline.funnel.audit_removals` — printed by `funnel`, tested — fails on any removal left
+    without a reason.
+  - **Without a gold:** per-stage volumes (outputs and removals by reason) for any report, at
+    `GET /api/jobs/{id}/funnel` (recorded in `contract/openapi.json`) and on the report page
+    (new `StageVolumes` panel); a brutal gap between two versions is a regression signal.
+  - The first pertes/bruit tables of the current runs are published under `docs/eval/`:
+    `funnel-baseline-dev.md` (AnnoCTR dev) and `funnel-inhouse-bundle-0.6.0.md`
+    (in-house set, all four layers).
 - **Security review fixes (F1–F11).**
   - **Corpus downloads and git fetches connect to the address they checked.** They used to resolve the
     host a second time, so a nameserver could answer an internal address to the connection after a
