@@ -1607,12 +1607,16 @@ class _Run:
         logger.info(f"[Stage 4] STIX mapping complete — {n_objects} objects")
 
         # Every regex/defang-extracted IoC must have become an SCO + Indicator.
-        cov = verify_ioc_coverage(r.entities, r.bundle)
+        cov = verify_ioc_coverage(r.entities, r.bundle, report_text=r.text)
         r.ioc_coverage = cov
         if cov["benign"]:
             logger.info(f"[Stage 4] {len(cov['benign'])} IoCs shipped as observables without an "
                         "Indicator: named without being accused (reference links, popular "
                         "domains, non-routable addresses)")
+        if cov.get("held_by_role"):
+            logger.info(f"[Stage 4] {len(cov['held_by_role'])} IoCs held back from an Indicator "
+                        "by their role in the report (#958): victim, sinkholed, reference, "
+                        "legitimate abused")
         if cov["ok"]:
             logger.info(f"[Stage 4] IoC coverage OK — all {cov['total_iocs']} regex/defang "
                         f"IoCs have a STIX observable, and an Indicator unless benign")
@@ -1677,6 +1681,7 @@ class _Run:
             "stage": 4, "label": "STIX mapping", "objects": n_objects,
             "ioc_coverage": {"total": cov["total_iocs"],
                              "with_indicator": cov["with_indicator"], "benign": len(cov["benign"]),
+                             "held_by_role": len(cov.get("held_by_role", [])),
                              "ok": cov["ok"]},
             "synthesis": r.synthesis,
         })

@@ -266,6 +266,8 @@ The boxes below give each stage in detail, in execution order.
 │  Identity → SDO (targeted sector, identity_class=class)             │
 │  CourseOfAction → SDO (recommended remediations)                    │
 │  All accepted IoCs → Indicator → based-on → SCO   (ADR-0061)        │
+│  IoC whose role in its citing sentence is not malicious → SCO only,  │
+│  no Indicator; the ledger says the role and why (ADR-0116, #958)     │
 │  IoC linked to malware → indicates SRO                              │
 │  Threat actor → targets → Location / Identity SROs                 │
 │  Semantic relations → Relationship SRO (deduplicated, spec-valid)    │

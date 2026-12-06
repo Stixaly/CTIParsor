@@ -636,6 +636,19 @@ ledger records why each value has no Indicator. On by default.
 # BENIGN_IOC_FILTER=true
 ```
 
+## Observable roles from the citing sentence (Stage 4, #958)
+
+A value the report cites as the victim's, sinkholed, a reference link or a
+legitimate service abused gets no Indicator either: Stage 4 reads each
+observable's role in the window around its mention, under the nearest section
+title (rules only, `pipeline/ioc_role.py`, ADR-0116), after the list filter
+above. The SCO still ships and the ledger records the role and why. On by
+default.
+
+```env
+# IOC_ROLE_FILTER=true
+```
+
 ## Analyst feedback
 
 Besides `THRESHOLD_CALIBRATION_ENABLED` and `ENTITY_OVERRIDES_ENABLED` above:
