@@ -293,6 +293,24 @@ export function buildBundleGraph(
     edgeInfo.set(o.id, { sro: o, origin, rows })
   }
 
+  // ── Withheld reference edges (ADR-0106): ghosts where they would be ─────
+  // ATT&CK reference-grounding edges the export policy keeps out of the bundle
+  // (completion.reference off, the default) stay visible as candidates: the
+  // analyst accepts one by enabling the policy or adding the row by hand.
+  for (const w of ledger?.withheld ?? []) {
+    const src = w.source_ref, tgt = w.target_ref
+    if (!inBundle(src) || !inBundle(tgt) || src === tgt) continue
+    const id = `withheld:${w.rule ?? w.relationship_type}:${src}:${tgt}`
+    if (edgeInfo.has(id)) continue
+    edges.push({ id, source: src, target: tgt, rel: w.relationship_type, confidence: 0.85,
+                 accepted: true, evidence: '', kind: 'dropped' })
+    edgeInfo.set(id, { sro: null, origin: w.origin ?? 'completion_reference', rows: [] })
+    const sObj = nodeInfo.get(src)?.object, tObj = nodeInfo.get(tgt)?.object
+    diff.push({ kind: 'dropped', subject: 'relationship',
+                title: `${sObj ? stixLabel(sObj) : src} ${w.relationship_type} ${tObj ? stixLabel(tObj) : tgt}`,
+                reason: w.reason ?? 'reference_policy_off', edgeId: id })
+  }
+
   // ── Edges: objects' own reference properties ─────────────────────────────
   for (const o of objects) {
     if (o.type === 'relationship' || !inBundle(o.id)) continue

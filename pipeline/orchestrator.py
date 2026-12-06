@@ -1649,6 +1649,7 @@ class _Run:
                         if pairs_problem else "", 0.0,
                         aliases_merged=comp.get("aliases_merged", 0),
                         reference_added=comp.get("reference_added", 0),
+                        reference_withheld=comp.get("reference_withheld", 0),
                         transitive_added=comp.get("transitive_added", 0))
         ld_policy = ((r.policy or {}).get("completion") or {}).get("long_distance")
         if "4c" in self.opts.disabled:

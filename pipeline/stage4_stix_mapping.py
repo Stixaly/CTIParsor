@@ -2049,8 +2049,12 @@ def build_stix_bundle(
     # ones the report does not state (MITRE's, and those composed from two
     # others) ship in the bundle but stay out of the Report's object_refs:
     # OpenCTI would otherwise file them as contained in this report (audit
-    # B 8.4.2, 8.4.3).  Append-only + spec-guarded: see stage4b_graph_completion
-    # and ADR-0013.  Governed by the policy "completion" block; pinned rules win.
+    # B 8.4.2, 8.4.3).  MITRE's reference edges ship only when the policy's
+    # completion.reference is on (default off since #666/ADR-0106); when off
+    # they are withheld to the ledger as candidates for Review, so no export
+    # path carries them.  Append-only + spec-guarded: see
+    # stage4b_graph_completion and ADR-0013.  Governed by the policy
+    # "completion" block; pinned rules win.
     if graph_completion:
         # No engine adds a forbidden triple back (see `_forbidden` above).
         _completion_stats = complete_graph(
@@ -2071,6 +2075,9 @@ def build_stix_bundle(
                           _completion_stats.remapped_relationships,
                           _completion_stats.merged_names)
     led.refused_inferences(_completion_stats.refused)
+    # ATT&CK reference edges the policy keeps out of the exported bundle
+    # (#666, ADR-0106): candidates in the ledger, for Review to show.
+    led.withheld_reference_edges(_completion_stats.reference_withheld)
 
     # --- Targets product with several actors, after the alias merge ---
     # Two spellings of one actor are one actor once Stage 4b has merged them:
@@ -2199,6 +2206,7 @@ def build_stix_bundle(
             "completion": {
                 "aliases_merged":        _completion_stats.aliases_merged,
                 "reference_added":       _completion_stats.reference_added,
+                "reference_withheld":    len(_completion_stats.reference_withheld),
                 "transitive_added":      _completion_stats.transitive_added,
                 "long_distance_added":   _completion_stats.long_distance_added,
                 "skipped_not_suggested": _completion_stats.skipped_not_suggested,

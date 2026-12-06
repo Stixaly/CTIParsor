@@ -313,3 +313,18 @@ the same malware, an accepted row with the same triple, a policy that rewrites
 Indicator shipping either way, then accepted); each fails with the check
 disabled, except the one with nothing refused and the one with an accepted
 row, which fails when that row does not lift the refusal.
+
+## Amendment (2026-12-05): reference edges are opt-in for the exported bundle
+
+Issue #666 measured MITRE's curated edges at 316 of the 2,041 relation false
+positives of the in-house run (15.5 %, precision 0.006
+[`docs/eval/relation-false-positives-2026-11.md`](../eval/relation-false-positives-2026-11.md)):
+facts MITRE states, not the report, yet they shipped in every bundle. Decided in
+[ADR-0106](0106-attack-reference-edges-are-opt-in-for-the-exported-bundle.md):
+`completion.reference` defaults to off, so the exported bundle carries no
+`attack-reference:` edge unless the policy enables it, and the pass records its
+candidates in the ledger's `withheld` list for Review to show instead. With the
+policy on, the edges ship exactly as this ADR amended them, provenance intact.
+
+The policy example above (`"reference": true`) shows the default this ADR was
+written under; it is superseded by ADR-0106 — the default is now `false`.

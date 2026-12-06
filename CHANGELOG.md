@@ -9,6 +9,19 @@ theme.
 
 ## [Unreleased]
 
+- **BREAKING (before 1.0): the exported bundle no longer carries Stage 4b's ATT&CK
+  reference-grounding edges by default (#666, ADR-0106).** Those `attack-reference:`
+  SROs (`x_evidence_label="external-reference"`, `x_inference_rule="attack-reference:<idA>><idB>"`)
+  are facts MITRE states, not the report — 316 of the 2,041 relation false positives
+  (15.5 %, precision 0.006) of the in-house eval. The completion policy's
+  `"reference"` switch now defaults to `false`: the grounding pass still runs and its
+  candidates are recorded in the mapping ledger's new `withheld` list, drawn as ghost
+  edges in Review and counted in `x_synthesis_stats.completion.reference_withheld` and
+  the 4b stage record, so an analyst can accept them explicitly — by setting
+  `"completion": {"reference": true}` in the relationship policy (the edges then ship
+  with their provenance intact, as before) or by adding the row in Review. Bundle
+  consumers that want the old behaviour must opt in; stored bundles are marked stale
+  (`BUNDLE_AFFECTING`, scope `mapping`) and a finalize rebuilds them without the edges.
 - **Security review fixes (F1–F11).**
   - **Corpus downloads and git fetches connect to the address they checked.** They used to resolve the
     host a second time, so a nameserver could answer an internal address to the connection after a

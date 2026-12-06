@@ -273,6 +273,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Technique retrieval (select mode) also proposes Mobile and ICS candidates for a report that "
      "names those domains; the revoked table covers the three domains (#979)",
      "extraction"),
+    ("d225f28", "2026-12-05",
+     "Stage 4b's ATT&CK reference-grounding edges are opt-in: completion.reference defaults to off, "
+     "so the exported bundle no longer carries attack-reference edges; they are withheld to the "
+     "mapping ledger as Review candidates instead (ADR-0106; #666)",
+     "mapping"),
 )
 
 
