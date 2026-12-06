@@ -36,6 +36,7 @@ from api.logging_config import get_logger
 from api.paths import state_dir
 from api.response_models.jobs import JobStatus
 from api.routes.queue import _seconds_since, load_workers
+from pipeline.orchestrator import STAGES
 
 router = APIRouter(tags=["metrics"])
 logger = get_logger(__name__)
@@ -130,21 +131,34 @@ def _job_families(conn) -> list[Family]:
 
     # The stage report (ADR-0059) sits in run_config_json, a TEXT column. The rows are picked with LIKE and read
     # in Python: a `::jsonb` cast would fail the whole scrape on one unreadable value (#982).
-    stage_statuses = [
-        _stage_statuses(row["run_config_json"])
-        for row in conn.execute(
-            "SELECT run_config_json FROM jobs WHERE run_config_json LIKE ? OR run_config_json LIKE ?",
-            # json.dumps writes `"status": "failed"`; a bare `"failed"` would also pick
-            # every 3d/3f counter named failed, and read nearly every job.
-            ('%"status": "degraded"%', '%"status": "failed"%'),
-        ).fetchall()
-    ]
+    stage_rows = conn.execute(
+        "SELECT run_config_json FROM jobs "
+        "WHERE run_config_json LIKE ? OR run_config_json LIKE ? OR run_config_json LIKE ?",
+        # json.dumps writes `"status": "failed"`; a bare `"failed"` would also pick
+        # every 3d/3f counter named failed, and read nearly every job.  The stage
+        # report writes `partial_reads` only when a bound cut (#940): `[]` never appears.
+        ('%"status": "degraded"%', '%"status": "failed"%', '%"partial_reads": [%'),
+    ).fetchall()
+    stage_statuses = [_stage_statuses(row["run_config_json"]) for row in stage_rows]
     degraded_stages = Family(
         "ctiparsor_jobs_with_degraded_stages", "Jobs whose stage report holds a degraded stage (#982)."
     )
     degraded_stages.add(sum("degraded" in statuses for statuses in stage_statuses))
     failed_stages = Family("ctiparsor_jobs_with_failed_stages", "Jobs whose stage report holds a failed stage.")
     failed_stages.add(sum("failed" in statuses for statuses in stage_statuses))
+    # #940 (ADR-0110): jobs whose stage report says a stage read the document only
+    # in part, counted once per stage, one sample per known stage id (0 included, so
+    # a series does not disappear when its count falls to zero).
+    cut_stages = {stage: 0 for stage in STAGES}
+    for row in stage_rows:
+        for stage in _partial_read_stages(row["run_config_json"]):
+            cut_stages[stage] = cut_stages.get(stage, 0) + 1
+    partial_reads = Family(
+        "ctiparsor_jobs_with_partial_reads",
+        "Jobs whose stage report records a document read in part, by stage (#940, ADR-0110).",
+    )
+    for stage in STAGES:
+        partial_reads.add(cut_stages.get(stage, 0), stage=stage)
 
     oldest = conn.execute(
         "SELECT created_at FROM jobs WHERE status='queued' ORDER BY created_at ASC LIMIT 1"
@@ -181,20 +195,30 @@ def _job_families(conn) -> list[Family]:
     for verdict in BUNDLE_VALIDATIONS:
         bundles.add(bundle_counts[verdict], validation=verdict)
 
-    return [jobs, failed, degraded_stages, failed_stages, oldest_age, worker_family, bundles]
+    return [jobs, failed, degraded_stages, failed_stages, partial_reads, oldest_age, worker_family,
+            bundles]
+
+
+def _stage_report(run_config_json: str | None) -> list:
+    """The stage report held in a job's run config; empty when there is none or it does not parse."""
+    if not run_config_json:
+        return []
+    try:
+        report = json.loads(run_config_json).get("stage_report")
+    except (ValueError, AttributeError):
+        return []
+    return report if isinstance(report, list) else []
 
 
 def _stage_statuses(run_config_json: str | None) -> set[str]:
     """The statuses in a job's stage report; empty when the run config holds no readable report."""
-    if not run_config_json:
-        return set()
-    try:
-        report = json.loads(run_config_json).get("stage_report")
-    except (ValueError, AttributeError):
-        return set()
-    if not isinstance(report, list):
-        return set()
-    return {str(entry.get("status")) for entry in report if isinstance(entry, dict)}
+    return {str(entry.get("status")) for entry in _stage_report(run_config_json) if isinstance(entry, dict)}
+
+
+def _partial_read_stages(run_config_json: str | None) -> set[str]:
+    """The stage ids whose entry of a job's stage report holds a `partial_reads` list (#940)."""
+    return {str(entry.get("stage")) for entry in _stage_report(run_config_json)
+            if isinstance(entry, dict) and entry.get("partial_reads")}
 
 
 def _existing_directory(path: Path) -> Path | None:

@@ -49,7 +49,11 @@ Controlled by an optional ``completion`` block on the relationship policy::
 
     "completion": {
         "transitive":    true,     # step 2 (default on)
-        "reference":     true,     # ATT&CK curated-edge grounding (default on)
+        "reference":     false,    # ATT&CK curated-edge grounding — opt-in for
+                                   # the exported bundle (default off, #666 /
+                                   # ADR-0106): the pass still runs and its
+                                   # candidates go to the ledger for Review,
+                                   # but the edges ship only when this is on
         "alias":         false,    # step 1 fallback — aliases.py handles the
                                    #   MITRE-known case at SDO-creation time
         "long_distance": false,    # step 3 (default off; needs an LLM inferer)
@@ -99,7 +103,13 @@ _DEFAULTS = {
     # aliases at SDO-creation time, so this post-hoc merge is only a fallback for
     # names absent from the gazetteer.  It is also the only destructive engine.
     "alias": False,
-    "reference": True,        # ATT&CK curated-edge grounding
+    # Off by default for the exported bundle (#666, ADR-0106): MITRE's curated
+    # edges are facts MITRE states, not the report — 15.5 % of the relation
+    # false positives of the in-house eval (docs/eval).  The pass still runs
+    # and records its candidates in the ledger, where Review shows them as
+    # candidates an analyst accepts by turning this on (or adding the row);
+    # the edges ship in the bundle only when it is on.
+    "reference": False,
     "long_distance": False,
     "fuzzy_alias": False,
     "semantic_alias": False,  # embedding-based alias matching (needs the model)
@@ -154,6 +164,12 @@ _TRANSITIVE_RULES: dict[tuple[str, str], str] = {
 REJECTED_BY_ANALYST = "rejected_by_analyst"
 HELD_FOR_REVIEW = "held_for_review"
 NOT_REVIEWED = "not_reviewed"
+
+#: Why a reference-grounding edge is recorded but not shipped: the export
+#: policy keeps ATT&CK's edges out of the bundle unless ``reference`` is on
+#: (#666, ADR-0106).  A withheld candidate, not a refused triple: no analyst
+#: ruled it out.
+REFERENCE_POLICY_OFF = "reference_policy_off"
 
 # Verbs that name no direction (STIX 2.1 §3.7): ruling out "A related-to B"
 # rules out "B related-to A" too, which the long-distance inferer may answer.
@@ -213,6 +229,11 @@ class CompletionStats:
     # Edges an engine would have added and did not, the triple being forbidden:
     # one entry per triple and rule, for the mapping ledger.
     refused: list[dict] = field(default_factory=list)
+    # Reference-grounding edges the pass found and did not ship because the
+    # export policy's `reference` is off (#666, ADR-0106): same shape as
+    # `refused` entries, with reason REFERENCE_POLICY_OFF.  Candidates for the
+    # ledger/Review, not forbidden triples.
+    reference_withheld: list[dict] = field(default_factory=list)
 
     @property
     def total_added(self) -> int:
@@ -573,6 +594,9 @@ def _rewrite_refs(stix_objects: list, remap: dict[str, str],
 # report: labelled "external-reference" (they were "reported", the grade for
 # what the source says, audit B 8.4.2), with the ATT&CK pair recorded in
 # x_inference_rule for provenance.  Stage 4 leaves them out of the Report.
+# Since #666/ADR-0106 they ship in the exported bundle only when the policy's
+# completion.reference is on (default off); otherwise the pass records them as
+# withheld candidates in the ledger, where Review shows them.
 
 _ATTACK_REL_PATH = Path(__file__).parent / "data" / "attack_relationships.json"
 
@@ -720,6 +744,22 @@ def _ground_reference(
                 continue
             rule = f"attack-reference:{aid_a}>{aid_b}"
             if _refuse(key, rule, [], forbidden or {}, stats):
+                continue
+            if not cfg["reference"]:
+                # Opt-in for the exported bundle (#666, ADR-0106): the edge is
+                # recorded as a withheld candidate for the ledger/Review, not
+                # appended, so no export path ships it — and transitive
+                # inference cannot use it as a premise either.  `reference:
+                # true` ships it below, with its provenance intact, as before.
+                # Withheld candidates count toward the same max_new_edges
+                # budget as added edges: the ledger never lists more.
+                if stats.total_added + len(stats.reference_withheld) >= cfg["max_new_edges"]:
+                    stats.capped = True
+                    return
+                stats.reference_withheld.append({
+                    "source_ref": _oid(a), "relationship_type": verb,
+                    "target_ref": _oid(b), "rule": rule, "reason": REFERENCE_POLICY_OFF,
+                })
                 continue
             if stats.total_added >= cfg["max_new_edges"]:
                 stats.capped = True
@@ -997,12 +1037,13 @@ def complete_graph(
     forbidden = both_directions(forbidden)
 
     # Reference grounding runs BEFORE transitive inference so curated edges can
-    # also serve as premises for compositions.
-    if cfg["reference"]:
-        try:
-            _ground_reference(stix_objects, pol_index, cfg, stats, forbidden)
-        except Exception as exc:
-            stats.notes.append(f"reference grounding failed: {exc}")
+    # also serve as premises for compositions.  It always runs: with the policy
+    # off (the default, #666/ADR-0106) its edges are withheld to the ledger as
+    # candidates instead of being appended, so they are no premises either.
+    try:
+        _ground_reference(stix_objects, pol_index, cfg, stats, forbidden)
+    except Exception as exc:
+        stats.notes.append(f"reference grounding failed: {exc}")
 
     if cfg["transitive"]:
         try:
@@ -1020,10 +1061,10 @@ def complete_graph(
             stats.notes.append(f"long-distance inference failed: {exc}")
 
     logger.info(
-        "[Stage 4b] graph completion: merged=%d, reference=+%d, transitive=+%d, "
-        "long_distance=+%d, skipped_not_suggested=%d, refused=%d%s",
-        stats.aliases_merged, stats.reference_added, stats.transitive_added,
-        stats.long_distance_added, stats.skipped_not_suggested, len(stats.refused),
-        " (capped)" if stats.capped else "",
+        "[Stage 4b] graph completion: merged=%d, reference=+%d (withheld=%d), "
+        "transitive=+%d, long_distance=+%d, skipped_not_suggested=%d, refused=%d%s",
+        stats.aliases_merged, stats.reference_added, len(stats.reference_withheld),
+        stats.transitive_added, stats.long_distance_added, stats.skipped_not_suggested,
+        len(stats.refused), " (capped)" if stats.capped else "",
     )
     return stats

@@ -26,7 +26,17 @@ from api.logging_config import get_logger
 logger = get_logger(__name__)
 
 from api.baseline_store import baseline_sha256, load_baseline, objects_by_id, validate_in_worker
-from api.db import EVENT_DONE, EVENT_QUEUED, _lock, emit_progress, get_conn, now_iso, set_job_status, transaction
+from api.db import (
+    EVENT_DONE,
+    EVENT_QUEUED,
+    _insert_progress_event,
+    _lock,
+    emit_progress,
+    get_conn,
+    now_iso,
+    set_job_status,
+    transaction,
+)
 from api.paths import output_dir, uploads_dir
 from api.run_config import BuildKind, build_record, run_build_record, utc_stamp
 from models.schemas import EntityType, RawEntity
@@ -138,6 +148,7 @@ def _finalize_job(
     job_id: str, status: str, owner_worker_id: str | None, *, bundle_json: str | None = None,
     ledger_json: str | None = None, validation: str | None = None,
     validation_errors: list[str] | None = None, build_json: str | None = None,
+    done: dict | None = None,
 ) -> bool:
     """Set a job's terminal status, but only if `owner_worker_id` still owns it.
 
@@ -161,6 +172,10 @@ def _finalize_job(
     `build_json`, what built the bundle (ADR-0086), and the job's current
     `review_revision` as the revision it was built from: a finalize that read
     the rows before this write is then refused.
+
+    `done` is the payload of the job's `done` event.  It is stored in the same transaction as the
+    status, and only when the update applied: the SSE stream then never sees a terminal status
+    without the reason, and a result that was discarded emits no event.
     """
     # Two UPDATE forms, each in two variants. With a bundle, the bundle columns and the
     # status change in one statement, so the bundle is never visible without its status.
@@ -169,44 +184,48 @@ def _finalize_job(
     errors_json = _validation_errors_json(validation_errors)
     with _lock:
         with get_conn() as conn:
-            if owner_worker_id is None:
-                if bundle_json is not None:
-                    conn.execute(
-                        "UPDATE jobs SET bundle_json=?, bundle_ledger_json=?, bundle_validation=?, "
-                        "bundle_validation_errors=?, bundle_build_json=?, bundle_review_revision=review_revision, "
-                        "status=?, updated_at=? WHERE id=?",
-                        (bundle_json, ledger_json, validation, errors_json, build_json, status, now_iso(),
-                         job_id),
-                    )
+            with transaction(conn):
+                if owner_worker_id is None:
+                    if bundle_json is not None:
+                        conn.execute(
+                            "UPDATE jobs SET bundle_json=?, bundle_ledger_json=?, bundle_validation=?, "
+                            "bundle_validation_errors=?, bundle_build_json=?, "
+                            "bundle_review_revision=review_revision, status=?, updated_at=? WHERE id=?",
+                            (bundle_json, ledger_json, validation, errors_json, build_json, status, now_iso(),
+                             job_id),
+                        )
+                    else:
+                        conn.execute(
+                            "UPDATE jobs SET status=?, updated_at=? WHERE id=?",
+                            (status, now_iso(), job_id),
+                        )
+                    updated = True
                 else:
-                    conn.execute(
-                        "UPDATE jobs SET status=?, updated_at=? WHERE id=?",
-                        (status, now_iso(), job_id),
-                    )
-                conn.commit()
-                return True
-            if bundle_json is not None:
-                cur = conn.execute(
-                    "UPDATE jobs SET bundle_json=?, bundle_ledger_json=?, bundle_validation=?, "
-                    "bundle_validation_errors=?, bundle_build_json=?, bundle_review_revision=review_revision, "
-                    "status=?, updated_at=? WHERE id=? AND worker_id=?",
-                    (bundle_json, ledger_json, validation, errors_json, build_json, status, now_iso(), job_id,
-                     owner_worker_id),
-                )
-            else:
-                cur = conn.execute(
-                    "UPDATE jobs SET status=?, updated_at=? WHERE id=? AND worker_id=?",
-                    (status, now_iso(), job_id, owner_worker_id),
-                )
-            conn.commit()
-            updated = (cur.rowcount or 0) > 0
-    if not updated:
-        logger.warning(
-            f"[Worker] job {job_id} was reclaimed by another worker before this "
-            f"subprocess (worker_id={owner_worker_id}) could finalize "
-            f"status={status!r} - discarding this result"
-        )
-    return updated
+                    if bundle_json is not None:
+                        cur = conn.execute(
+                            "UPDATE jobs SET bundle_json=?, bundle_ledger_json=?, bundle_validation=?, "
+                            "bundle_validation_errors=?, bundle_build_json=?, "
+                            "bundle_review_revision=review_revision, status=?, updated_at=? "
+                            "WHERE id=? AND worker_id=?",
+                            (bundle_json, ledger_json, validation, errors_json, build_json, status, now_iso(),
+                             job_id, owner_worker_id),
+                        )
+                    else:
+                        cur = conn.execute(
+                            "UPDATE jobs SET status=?, updated_at=? WHERE id=? AND worker_id=?",
+                            (status, now_iso(), job_id, owner_worker_id),
+                        )
+                    updated = (cur.rowcount or 0) > 0
+                if updated and done is not None:
+                    _insert_progress_event(conn, job_id, EVENT_DONE, done)
+    if updated:
+        return True
+    logger.warning(
+        f"[Worker] job {job_id} was reclaimed by another worker before this "
+        f"subprocess (worker_id={owner_worker_id}) could finalize "
+        f"status={status!r} - discarding this result"
+    )
+    return False
 
 
 def bundle_output_path(job_id: str, report_name: str) -> Path:
@@ -830,29 +849,25 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
                                  hooks.run_config,
                                  baseline_sha256=baseline_sha256(job_id) if loaded is not None else None,
                                  # A run builds from every extracted row: mode "all" (ADR-0111).
-                                 export_mode=decisions.EXPORT_MODE_ALL))):
+                                 export_mode=decisions.EXPORT_MODE_ALL)),
+                             done={"status": "for_review"}):
             return
-
-        emit_progress(job_id, EVENT_DONE, {"status": "for_review"})
 
     except RunAborted:
         return
     except BaselineError as exc:
         # The baseline cannot be used (ADR-0090): the analyst's bundle is at fault, not the
         # code, so the reason is the message and there is no traceback to read.
-        if _finalize_job(job_id, "failed", _owner_worker_id):
-            emit_progress(job_id, EVENT_DONE, {"status": "failed", "error": str(exc)})
+        _finalize_job(job_id, "failed", _owner_worker_id, done={"status": "failed", "error": str(exc)})
         logger.warning(f"[Worker] job {job_id}: the baseline cannot be used: {exc}")
     except TimeoutError as exc:
         error_msg = str(exc)
-        if _finalize_job(job_id, "failed", _owner_worker_id):
-            emit_progress(job_id, EVENT_DONE, {"status": "failed", "error": error_msg})
+        _finalize_job(job_id, "failed", _owner_worker_id, done={"status": "failed", "error": error_msg})
         logger.error(f"[Worker TIMEOUT] job {job_id}: {error_msg}")
     except Exception as exc:
         import traceback
         error_msg = traceback.format_exc()
-        if _finalize_job(job_id, "failed", _owner_worker_id):
-            emit_progress(job_id, EVENT_DONE, {"status": "failed", "error": str(exc)})
+        _finalize_job(job_id, "failed", _owner_worker_id, done={"status": "failed", "error": str(exc)})
         logger.error(f"[Worker ERROR] job {job_id}: {error_msg}")
     finally:
         # No need to reset RLIMIT_AS — this subprocess is about to exit.  The
@@ -972,17 +987,16 @@ def _spawn_job(job_id: str, file_path: str, original_filename: str,
             )
             logger.error(f"[Worker] Subprocess for job {jid} crashed: {reason}")
             try:
-                if _finalize_job(jid, "failed", owner_worker_id):
-                    emit_progress(jid, EVENT_DONE, {
-                        "status": "failed",
-                        "error": (
-                            f"Pipeline worker process terminated unexpectedly ({reason}). "
-                            "The document may require more memory than is available. "
-                            "Try a smaller file, lower WORKER_MAX_CONCURRENT or raise the container's "
-                            "memory limit, or set "
-                            "SKIP_HEAVY_MODELS=1 to disable ML models and use regex-only extraction."
-                        ),
-                    })
+                _finalize_job(jid, "failed", owner_worker_id, done={
+                    "status": "failed",
+                    "error": (
+                        f"Pipeline worker process terminated unexpectedly ({reason}). "
+                        "The document may require more memory than is available. "
+                        "Try a smaller file, lower WORKER_MAX_CONCURRENT or raise the container's "
+                        "memory limit, or set "
+                        "SKIP_HEAVY_MODELS=1 to disable ML models and use regex-only extraction."
+                    ),
+                })
             except Exception as exc:
                 logger.error(
                     f"[Worker] Could not update job {jid} status after subprocess crash: {exc}"
@@ -1019,16 +1033,15 @@ def run_pipeline_async(job_id: str, file_path: str, original_filename: str) -> s
     from api import queue_loop
 
     if _QUEUE_MAX_DEPTH > 0 and queue_loop.count_queued() >= _QUEUE_MAX_DEPTH:
-        set_job_status(job_id, "failed")
+        set_job_status(job_id, "failed", done={
+            "status": "failed",
+            "error": f"Queue is full ({_QUEUE_MAX_DEPTH} jobs waiting) — try again later"
+        })
         # A job that never runs keeps no baseline (up to 20 MB) in the store.
         with _lock:
             with get_conn() as conn:
                 conn.execute("DELETE FROM job_baselines WHERE job_id=?", (job_id,))
                 conn.commit()
-        emit_progress(job_id, EVENT_DONE, {
-            "status": "failed",
-            "error": f"Queue is full ({_QUEUE_MAX_DEPTH} jobs waiting) — try again later"
-        })
         logger.warning(f"[Worker] Job {job_id} rejected — queue full")
         return "rejected"
 

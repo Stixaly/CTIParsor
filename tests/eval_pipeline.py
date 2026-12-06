@@ -2298,6 +2298,9 @@ def _load_rel_fixture_samples() -> list[RelSample]:
         ),
         RelSample(
             description="reference grounding APT29+Mimikatz",
+            # Off by default for the exported bundle since #666/ADR-0106, so
+            # this sample enables it to measure the engine.
+            completion={"reference": True},
             objects=[{"type": "threat-actor", "name": "APT29"},
                      {"type": "malware", "name": "Mimikatz"}],
             edges=[],

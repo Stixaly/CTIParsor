@@ -23,7 +23,7 @@ detection rule quoted in the report itself is represented.
 | User account † | `user-account` SCO |
 | Network traffic † | `network-traffic` SCO |
 | CVE | `vulnerability` SDO |
-| MITRE ATT&CK TTP (internal type `ttp`) | `attack-pattern` SDO. Its `external_references` holds the ATT&CK id as `external_id` and its URL (`/techniques/…`, or `/tactics/…` for a `TA…` tactic); a CAPEC id uses source `capec` |
+| MITRE ATT&CK TTP (internal type `ttp`) | `attack-pattern` SDO. Its `external_references` holds the ATT&CK id as `external_id` and its URL (`/techniques/…`, or `/tactics/…` for a `TA…` tactic); a CAPEC id uses source `capec`. A technique the run's ATT&CK release holds also carries its `kill_chain_phases` — **all** its tactics, as MITRE's official bundle lists them, `kill_chain_name` per domain (`mitre-attack`, `mitre-mobile-attack`, `mitre-ics-attack`) — and `x_mitre_id`, `x_mitre_is_subtechnique`, `x_mitre_domains` (plus `x_mitre_platforms` once the index is rebuilt with them); its `description` quotes the report (below). A tactic (`TA…`), a CAPEC id or an unknown id ships with none of these, as before (ADR-0107) |
 | Malware family | `malware` SDO (`is_family: true`) |
 | Threat actor | `threat-actor` SDO |
 | Offensive tool | `tool` SDO |
@@ -41,7 +41,7 @@ detection rule quoted in the report itself is represented.
 | Threat actor → country / sector | `targets` SRO, built when the report names one threat actor (two spellings that Stage 4b merges are one); with several, only the `targets` rows the report states (the other pairs are in the ledger `refused`) |
 | Semantic relationship | `relationship` SRO (confidence score). Its `description` is Markdown that says why the link exists, with the sentence the report quotes above it when there is one (ADR-0093) |
 | Relationship evidence grade | `x_evidence_label` custom property on each `relationship` (`observed` / `reported` / `assessed` / `inferred` / `gap`), also written in the `description` (ADR-0093). The quoted sentence of an extracted relationship is in `x_evidence_text` (ADR-0093) |
-| TTP evidence (ADR-0028) | each extracted technique keeps a **verbatim quote** from the report (`evidence_text`), its `evidence_label`, and the resolved character offsets (`evidence_start`, `evidence_end`) on its `entities` row in the database, which the entities API reads (`api/routes/entities.py`). The `attack-pattern` object in the bundle does not carry these fields; its `description` is the extractor's summary, not the quote. Measured across four reports, quotes locate to a sentence **85.6%** of the time and descriptions **38.9%**. A quote that cannot be located stores a NULL offset and demotes the grade one step; the technique is never dropped. The quote of a relationship is on the relationship (`x_evidence_text`, above), not the technique's |
+| TTP evidence (ADR-0028) | each extracted technique keeps a **verbatim quote** from the report (`evidence_text`), its `evidence_label`, and the resolved character offsets (`evidence_start`, `evidence_end`) on its `entities` row in the database, which the entities API reads (`api/routes/entities.py`). The quote Stage 3f verified also goes into the `attack-pattern`'s `description` in the bundle: a blockquote, then the extractor's summary marked `**Model summary:**` (ADR-0107) — see "Named objects" below. Measured across four reports, quotes locate to a sentence **85.6%** of the time and descriptions **38.9%**. A quote that cannot be located stores a NULL offset and demotes the grade one step; the technique is never dropped. The quote of a relationship is on the relationship (`x_evidence_text`, above), not the technique's; what the actor did concretely (the procedure) stays on the `uses` relationship's `description`, which already carries its own evidence (ADR-0107) |
 | Completed edge (Stage 4b/4c) | `relationship` SRO + `x_inference_rule` (`transitive:uses+uses`, `attack-reference:G0016>S0002`, `long-distance`) and `x_inferred_from` (premise edge ids); long-distance edges also carry `x_evidence_text` (the quoted sentence), and are built only when the model answers `related: true` and that sentence is found in the report text. MITRE's edges are graded `x_evidence_label: "external-reference"`; they and the transitive ones are in the bundle but not in the Report's `object_refs`, since the report does not state them (ADR-0013 amendment) |
 | Policy-materialised edge | `relationship` SRO + `x_evidence_label="assessed"` and `x_policy_rule` (`"malware uses attack-pattern"`) — the analyst's link model, not a claim the document made, so it fails the review auto-accept gate |
 | Synthesis accounting | `x_synthesis_stats` on the `report` SDO that CTIParsor builds (in a re-issued baseline Report, the same figures sit under `x_ctiparsor_enrichment.synthesis`) — per-rule `candidates / emitted / truncated` for the pin pass, plus Stage 4b's completion counters |
@@ -76,14 +76,25 @@ descriptions Stage 4 writes are Markdown. The code is in
   `## Document text` (the extracted text, one line at a time, escaped). A
   Markdown source file (`.md`) is made literal too, so its links and images do
   not become live in OpenCTI.
-- **Named objects.** A malware, threat actor, intrusion set, campaign, tool or
-  infrastructure without a description of its own gets `Mentioned in *<report
-  name>*:` and up to three sentences of the report that name it, one of its
-  aliases, or a form ATT&CK knows for it ("Cozy Bear" for APT29). A name the
-  gazetteer policy reviewed as an ordinary word follows its rule: a CONTEXT form
-  ("ping") is not searched, a CASE form ("Silence") needs an initial capital.
-  Names under three characters are ignored, and a sentence is cut at 400
-  characters. An object kept from a baseline (ADR-0090) keeps its own description.
+- **Named objects.** A malware, threat actor, intrusion set, campaign, tool,
+  infrastructure or attack-pattern without a description of its own gets
+  `Mentioned in *<report name>*:` and up to three sentences of the report that
+  name it, one of its aliases, or a form ATT&CK knows for it ("Cozy Bear" for
+  APT29). A technique is also searched by its bare ATT&CK id ("T1059.001"). A
+  name the gazetteer policy reviewed as an ordinary word follows its rule: a
+  CONTEXT form ("ping") is not searched, a CASE form ("Silence") needs an
+  initial capital. Names under three characters are ignored, and a sentence is
+  cut at 400 characters. An object kept from a baseline (ADR-0090) keeps its
+  own description.
+- **Techniques.** An attack-pattern's `description` always combines the two
+  kinds of text a consumer must not confuse (ADR-0107): the report's sentences
+  that justify the technique — the quote Stage 3f verified first, then the
+  mention sentences above, each a blockquote — followed by the extractor's own
+  summary under `**Model summary:**`, marked as the model's, not a claim of the
+  report. The summary is escaped, defanged and cut at 400 characters like a
+  quote: the model can copy hostile report content into it (raw HTML, a
+  `javascript:` link), and the description is rendered as Markdown (security
+  review of #976).
 - **Escaping.** What GFM would turn into a link is defanged as CTI reports do
   (`hxxp://`, `www[.]`, `a[@]b.c`): a backslash alone does not stop remark-gfm's
   autolinks. Every other Markdown character of the report that would act is

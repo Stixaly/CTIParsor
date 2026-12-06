@@ -39,12 +39,54 @@ export interface EgressRecord {
   allowed: boolean
 }
 
+/** One bound that made a stage read the document only in part (#940, ADR-0110). */
+export interface PartialRead {
+  /** Machine id of the bound, e.g. "spacy_max_chars". */
+  bound: string
+  /** What reads, human label, e.g. "spaCy NER". */
+  label: string
+  /** What is counted: "characters", "figures", "chunks", "candidates", … */
+  unit: string
+  /** How much was read. */
+  read: number
+  /** How much there was. */
+  total: number
+  /** The bound's value. */
+  limit: number
+  /** The env var that sets the bound, when there is one. */
+  env?: string | null
+  /** A readable one-liner, e.g. "spaCy NER read 100,000 of 412,300 characters (SPACY_MAX_TEXT_CHARS=100000)". */
+  message: string
+}
+
 export interface StageRecord {
   stage: string
   label?: string
   status: 'ran' | 'skipped' | 'failed' | 'degraded' | string
   reason?: string
   egress?: EgressRecord
+  /** Bounds that cut this stage's read of the document; absent when nothing was cut (#940). */
+  partial_reads?: PartialRead[]
+}
+
+/** One stage's funnel row (ADR-0109): its output count and its removals by reason,
+ *  computed from the stage report and the mapping ledger. */
+export interface StageVolume {
+  stage: string
+  label?: string
+  status?: string
+  reason?: string
+  seconds?: number
+  out?: number | null
+  removed?: Record<string, number>
+  counts?: Record<string, number>
+}
+
+/** GET /api/jobs/{id}/funnel — the per-stage volumes of one report, without a gold. */
+export interface JobFunnel {
+  job_id: string
+  stages: StageVolume[]
+  removal_audit?: string[]
 }
 
 /** GET /api/llm/egress: may a report with this marking go to the configured providers? */
@@ -634,12 +676,27 @@ export interface LedgerRemoval {
   error?: string
 }
 
+export interface LedgerWithheld {
+  source_ref: string
+  relationship_type: string
+  target_ref: string
+  /** 'completion_reference' for ATT&CK reference-grounding edges. */
+  origin?: string
+  /** The x_inference_rule the edge would have carried, e.g. 'attack-reference:G0016>S0002'. */
+  rule?: string
+  /** 'reference_policy_off': the export policy keeps ATT&CK's edges out of the bundle (ADR-0106). */
+  reason?: string
+}
+
 export interface BundleLedger {
   version: number
   objects: Record<string, LedgerObjectInfo>
   entities: LedgerEntity[]
   relationships: LedgerRelationship[]
   removed: LedgerRemoval[]
+  /** Present only when non-empty: reference-grounding edges withheld by the export
+   *  policy (ADR-0106) — candidates drawn as ghosts in the graph, not refusals. */
+  withheld?: LedgerWithheld[]
 }
 
 // STIX 2.1 object type → brand color (used in STIX graph nodes and badges).
@@ -835,6 +892,9 @@ export interface PinStats {
 export interface CompletionStats {
   aliases_merged: number
   reference_added: number
+  /** ATT&CK reference edges withheld because completion.reference is off (ADR-0106);
+   *  absent from bundles built before that change. */
+  reference_withheld?: number
   transitive_added: number
   long_distance_added: number
   skipped_not_suggested: number

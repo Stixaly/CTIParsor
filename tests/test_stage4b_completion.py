@@ -206,12 +206,37 @@ def test_reference_grounding_adds_curated_edge():
     objs = [actor, mw]
 
     stats = complete_graph(objs, policy={"completion": {"transitive": False,
-                                                        "alias": False}})
+                                                        "alias": False, "reference": True}})
 
     assert stats.reference_added >= 1
     refs = [o for o in _rels(objs) if o.get("x_evidence_label") == "external-reference"]
     assert any(o.get("x_inference_rule") == "attack-reference:G0016>S0002"
                for o in refs)
+
+
+def test_reference_grounding_is_opt_in_by_default():
+    """#666/ADR-0106: with no policy the reference pass runs but its edges are
+    withheld (recorded as candidates), not appended — the exported bundle gets
+    none.  reference: true ships them, provenance intact."""
+    import pipeline.stage4b_graph_completion as s4b
+    if not s4b._attack_pairs():
+        pytest.skip("attack_relationships.json not built")
+
+    actor = stix2.ThreatActor(name="APT29")
+    mw = stix2.Malware(name="Mimikatz", is_family=True)
+    objs = [actor, mw]
+
+    stats = complete_graph(objs, policy={"completion": {"transitive": False, "alias": False}})
+    assert stats.reference_added == 0
+    assert not [o for o in _rels(objs) if str(o.get("x_inference_rule", "")).startswith("attack-reference:")]
+    assert [(w["rule"], w["reason"]) for w in stats.reference_withheld] == [
+        ("attack-reference:G0016>S0002", s4b.REFERENCE_POLICY_OFF)]
+
+    objs2 = [stix2.ThreatActor(name="APT29"), stix2.Malware(name="Mimikatz", is_family=True)]
+    stats2 = complete_graph(objs2, policy={"completion": {"reference": True, "transitive": False}})
+    assert stats2.reference_added >= 1 and stats2.reference_withheld == []
+    refs = [o for o in _rels(objs2) if o.get("x_evidence_label") == "external-reference"]
+    assert any(o.get("x_inference_rule") == "attack-reference:G0016>S0002" for o in refs)
 
 
 def test_reference_grounding_can_be_disabled():
@@ -220,6 +245,12 @@ def test_reference_grounding_can_be_disabled():
     objs = [actor, mw]
     stats = complete_graph(objs, policy={"completion": {"reference": False}})
     assert stats.reference_added == 0
+    # The candidate is still recorded for the ledger/Review (#666).
+    import pipeline.stage4b_graph_completion as s4b
+    if s4b._attack_pairs():
+        assert [w["reason"] for w in stats.reference_withheld] == [s4b.REFERENCE_POLICY_OFF]
+    else:
+        assert stats.reference_withheld == []
 
 
 def test_reference_grounding_no_edge_for_unknown_names():
@@ -429,6 +460,7 @@ def test_edges_the_report_does_not_state_ship_outside_the_report():
     )
     ledger = MappingLedger()
     bundle = build_stix_bundle([], llm, "r", report_text="APT29 used WellMess and Mimikatz.",
+                               relationship_policy={"completion": {"reference": True}},
                                ledger=ledger)
     [report] = [o for o in bundle.objects if o["type"] == "report"]
     rels = [o for o in bundle.objects if o["type"] == "relationship"]
@@ -441,6 +473,122 @@ def test_edges_the_report_does_not_state_ship_outside_the_report():
         assert r.id not in report["object_refs"]
         assert ledger.to_dict()["objects"][r.id]["outside_report"] is True
     assert all(r.id in report["object_refs"] for r in extracted)
+
+
+# ── #666 / ADR-0106: ATT&CK reference edges are opt-in for the exported bundle ─
+
+def _reference_llm():
+    return LLMEnrichmentResult(
+        threat_actors=["APT29"], malware_families=["Mimikatz", "WellMess"],
+        relationships=[
+            RelationshipExtracted(source_value="APT29", relationship_type="uses",
+                                  target_value="WellMess", confidence=0.8,
+                                  evidence_text="APT29 used WellMess."),
+        ],
+    )
+
+
+def _reference_edges(bundle):
+    return [o for o in bundle.objects if o.get("type") == "relationship"
+            and str(o.get("x_inference_rule", "")).startswith("attack-reference:")]
+
+
+def test_exported_bundle_has_no_reference_edges_by_default():
+    """Default policy: the exported bundle carries no attack-reference edge, the
+    ledger lists them as withheld candidates, and the synthesis stats count them."""
+    import pipeline.stage4b_graph_completion as s4b
+    from pipeline.bundle_ledger import MappingLedger
+
+    if not s4b._attack_pairs():
+        pytest.skip("attack_relationships.json not built")
+    ledger = MappingLedger()
+    bundle = build_stix_bundle([], _reference_llm(), "rpt", report_text="APT29 used WellMess.",
+                               ledger=ledger)
+
+    assert _reference_edges(bundle) == []
+    # The report-stated edge still ships: no regression on extracted uses.
+    extracted = [o for o in bundle.objects if o.get("type") == "relationship"
+                 and not o.get("x_inference_rule")]
+    assert any(o.get("relationship_type") == "uses" for o in extracted)
+
+    led = ledger.to_dict()
+    withheld = led.get("withheld", [])
+    assert withheld, "the reference candidates should be listed as withheld"
+    assert all(w["reason"] == s4b.REFERENCE_POLICY_OFF for w in withheld)
+    assert all(w["origin"] == "completion_reference" for w in withheld)
+    assert any(w["rule"] == "attack-reference:G0016>S0002" for w in withheld)
+    # Withheld edges are candidates, not refusals.
+    assert "refused" not in led or all(
+        r.get("reason") != s4b.REFERENCE_POLICY_OFF for r in led["refused"])
+    # The Report's synthesis accounting says how many were withheld.
+    [report] = [o for o in bundle.objects if o["type"] == "report"]
+    comp = report["x_synthesis_stats"]["completion"]
+    assert comp["reference_added"] == 0
+    assert comp["reference_withheld"] == len(withheld)
+
+
+def test_reference_edges_ship_in_bundle_and_ledger_when_policy_on():
+    """completion.reference=true: the edges are built into the bundle with their
+    x_inference_rule provenance intact, and the ledger records them as
+    completion_reference / outside_report — what Review reads."""
+    import pipeline.stage4b_graph_completion as s4b
+    from pipeline.bundle_ledger import MappingLedger
+
+    if not s4b._attack_pairs():
+        pytest.skip("attack_relationships.json not built")
+    ledger = MappingLedger()
+    bundle = build_stix_bundle([], _reference_llm(), "rpt", report_text="APT29 used WellMess.",
+                               relationship_policy={"completion": {"reference": True}},
+                               ledger=ledger)
+
+    refs = _reference_edges(bundle)
+    assert refs
+    assert any(o.get("x_inference_rule") == "attack-reference:G0016>S0002" for o in refs)
+    assert all(o["x_evidence_label"] == "external-reference" for o in refs)
+    led = ledger.to_dict()
+    assert "withheld" not in led
+    for r in refs:
+        assert led["objects"][r.id]["origin"] == "completion_reference"
+        assert led["objects"][r.id]["outside_report"] is True
+    [report] = [o for o in bundle.objects if o["type"] == "report"]
+    comp = report["x_synthesis_stats"]["completion"]
+    assert comp["reference_added"] == len(refs) >= 1
+    assert comp["reference_withheld"] == 0
+
+
+def test_reference_withheld_is_capped_by_max_new_edges():
+    """#666/ADR-0106: withheld candidates count toward the same max_new_edges
+    budget as added edges — the ledger never lists more than the cap."""
+    import pipeline.stage4b_graph_completion as s4b
+    if not s4b._attack_pairs():
+        pytest.skip("attack_relationships.json not built")
+
+    actor = stix2.ThreatActor(name="APT29")
+    mw = stix2.Malware(name="Mimikatz", is_family=True)
+    ap = stix2.AttackPattern(name="PowerShell", external_references=[
+        stix2.ExternalReference(source_name="mitre-attack", external_id="T1059.001")])
+    objs = [actor, mw, ap]
+
+    stats = complete_graph(objs, policy={"completion": {"reference": False, "transitive": False,
+                                                        "max_new_edges": 1}})
+    # Two curated pairs exist (G0016>S0002, G0016>T1059.001); the cap keeps one.
+    assert stats.reference_added == 0
+    assert len(stats.reference_withheld) == 1
+    assert stats.capped
+    assert not [o for o in _rels(objs) if str(o.get("x_inference_rule", "")).startswith("attack-reference:")]
+
+
+def test_stage5_validates_a_bundle_built_without_reference_edges():
+    """Stage 5 validation passes on the default (no attack-reference edges) bundle."""
+    import pipeline.stage4b_graph_completion as s4b
+    from pipeline.stage5_validation import UNVERIFIED, VALIDATED, validate_bundle
+
+    if not s4b._attack_pairs():
+        pytest.skip("attack_relationships.json not built")
+    bundle = build_stix_bundle([], _reference_llm(), "rpt", report_text="APT29 used WellMess.")
+    assert _reference_edges(bundle) == []
+    result = validate_bundle(bundle.serialize())
+    assert result.status in (VALIDATED, UNVERIFIED), result.errors
 
 
 # ── A rejected relationship stays rejected (ADR-0013, amendment 2026-10-26) ───
@@ -635,7 +783,8 @@ def test_build_stix_bundle_refuses_a_rejected_row_to_reference_grounding():
                 and str(o.get("x_inference_rule", "")).startswith("attack-reference:G0016>S0002")]
 
     llm = LLMEnrichmentResult(threat_actors=["APT29"], malware_families=["Mimikatz"])
-    assert _reference_edges(build_stix_bundle([], llm, "rpt"))
+    assert _reference_edges(build_stix_bundle(
+        [], llm, "rpt", relationship_policy={"completion": {"reference": True}}))
 
     ledger = MappingLedger()
     bundle = build_stix_bundle(
