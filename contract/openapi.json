@@ -1326,6 +1326,12 @@
         "any"
       ]
     },
+    "GET /api/jobs/{} response:200.stages[].partial_reads": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
     "GET /api/jobs/{} response:200.stages[].reason": {
       "required": false,
       "types": [
