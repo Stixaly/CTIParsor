@@ -53,7 +53,7 @@ meaning is documented in [stix-output.md](stix-output.md).
 
 | Property | On | JSON type (recorded) | Meaning | Where it is documented |
 |---|---|---|---|---|
-| `x_evidence_label` | relationship | string | the evidence grade: `observed`, `reported`, `assessed`, `inferred` or `gap`; MITRE's edges from graph completion carry `external-reference` | [stix-output.md](stix-output.md) |
+| `x_evidence_label` | relationship | string | the evidence grade: `observed`, `reported`, `assessed`, `inferred` or `gap`; MITRE's edges from graph completion carry `external-reference` (opt-in since ADR-0106: not in the exported bundle by default) | [stix-output.md](stix-output.md) |
 | `x_evidence_text` | relationship | string | the sentence of the report that supports an extracted relationship | [stix-output.md](stix-output.md), ADR-0093 |
 | `x_inference_rule` | relationship | string | how graph completion derived the edge, for example `transitive:uses+uses` | [stix-output.md](stix-output.md) |
 | `x_inferred_from` | relationship | array | the ids of the premise edges | [stix-output.md](stix-output.md) |
