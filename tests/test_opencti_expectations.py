@@ -143,6 +143,7 @@ def test_a_faithful_import_passes_every_check():
         "each object's author (created_by_ref) attached",
         "each object's markings (TLP, PAP) as the bundles set them",
         "no description emptied (objects and relationships)",
+        "every attack-pattern keeps its tactics (kill_chain_phases)",
         "the Report holds the bundle's references",
         "the Report's description kept",
         "the Report's file attached once (x_opencti_files)",
@@ -612,6 +613,24 @@ def test_a_description_emptied_fails_and_a_changed_one_is_recorded():
         "no description emptied (objects and relationships)"] is True
     assert (MALWARE, "description", "changed") in {(t["id"], t["field"], t["change"])
                                                    for t in x.transformations(b, rewritten)}
+
+
+TECHNIQUE = "attack-pattern--b4d20430-6a7e-59fd-b2e4-8d3f6be56a6a"
+PHASES = [{"kill_chain_name": "mitre-attack", "phase_name": "execution"}]
+
+
+def test_an_attack_pattern_keeping_its_tactics_passes_and_losing_them_fails():
+    # #976: the check expects OpenCTI to keep an attack-pattern's kill_chain_phases.
+    ap = {"type": "attack-pattern", "id": TECHNIQUE, "name": "PowerShell",
+          "kill_chain_phases": PHASES,
+          "external_references": [{"source_name": "mitre-attack", "external_id": "T1059.001"}]}
+    b = {"type": "bundle", "id": "bundle--5d0a3b1e-6c2f-4b8a-9e1d-7f3c2a1b0e9d", "objects": [ap]}
+    name = "every attack-pattern keeps its tactics (kill_chain_phases)"
+    kept = x.Platform([raw(ap)], [], MARKINGS)
+    lost = x.Platform([raw({k: v for k, v in ap.items() if k != "kill_chain_phases"})], [], MARKINGS)
+
+    assert results(x.bundle_checks("3", "full", b, [b], kept))[name] is True
+    assert results(x.bundle_checks("3", "full", b, [b], lost))[name] is False
 
 
 def test_transformations_keep_whole_values_and_what_a_list_lost(tmp_path):

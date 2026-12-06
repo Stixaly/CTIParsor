@@ -335,6 +335,26 @@ theme.
   counts), and reads the required `CodeQL` check of code scanning on the merged pull request's head,
   the only commit it is posted on. The long-id test of `tests/test_baseline_stix.py` has short ids.
 
+- **An exported ATT&CK technique carries its tactics and the report sentence that justifies it (#976,
+  ADR-0107).** An `attack-pattern` the run's ATT&CK release holds now ships with `kill_chain_phases` —
+  all its tactics, as MITRE's official bundle lists them, `kill_chain_name` per domain — and with
+  `x_mitre_id`, `x_mitre_is_subtechnique`, `x_mitre_domains` (`x_mitre_platforms` once the index is
+  rebuilt with them; `scripts/build_indexes.py` records them). Its `description` quotes the report
+  first — the sentence Stage 3f verified, then the mention sentences that name the technique or its
+  bare ATT&CK id, each a blockquote — followed by the extractor's summary marked `**Model summary:**`
+  (escaped, defanged and cut at 400 characters like a quote: the model can copy hostile report
+  content into it);
+  `attack-pattern` joined the mention types of ADR-0093. The object id is unchanged (ADR-0066), so
+  OpenCTI resolves the same technique, now with its tactics. What the actor did concretely stays on
+  the `uses` relationship's description. The Stage 4 reference fixtures and `contract/stix.json` were
+  regenerated; the OpenCTI candidate check now expects every phased attack-pattern to keep its tactics
+  after import. The landing commit is listed in `BUNDLE_AFFECTING` (scope `mapping`).
+- **Index builder supply chain (#976 security review, CWE-345).** `/tmp` is no longer a bundle
+  search directory of `scripts/build_indexes.py` (world-writable), and the check is fail closed:
+  when the output track's `attack_manifest.json` exists, every bundle used must be pinned in it —
+  a sha256 mismatch is refused, and so is a bundle with no entry (the default manifest pins
+  Enterprise/Mobile/ICS but not CAPEC), with a message saying to pin its sha256 there. Without a
+  manifest, nothing is checked.
 - **A domain followed by a path, written without a scheme, keeps its path (#1006).** `evil-c2[.]com/gate.php`
   gave only `domain evil-c2.com` at Stage 2; the path — often the most discriminating part of a network
   indicator — was lost, and the "out of scope" note of #972 is lifted. Stage 2 now also emits the
