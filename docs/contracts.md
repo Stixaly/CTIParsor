@@ -30,7 +30,7 @@ difference, a compatible one included, so a file always equals the code
 |---|---|---|---|
 | [`contract/openapi.json`](../contract/openapi.json) | each operation of the API schema: parameters, request body, responses, field by field | 1352 | the schema the app publishes at `/openapi.json` |
 | [`contract/cli.json`](../contract/cli.json) | the arguments of `main.py`, the stage ids, the container commands, `make db-upgrade` | 36 | `build_parser()`, `docker/entrypoint.sh`, the Makefile |
-| [`contract/config.json`](../contract/config.json) | the variables of `.env.example` (set or shown, and their values), the Compose project, services with their profiles, named volumes | 177 (162 variables, 9 services, 5 volumes, 1 project) | `.env.example`, `compose.yaml` |
+| [`contract/config.json`](../contract/config.json) | the variables of `.env.example` (set or shown, and their values), the Compose project, services with their profiles, named volumes | 181 (166 variables, 9 services, 5 volumes, 1 project) | `.env.example`, `compose.yaml` |
 | [`contract/stix.json`](../contract/stix.json) | the custom STIX properties with their JSON types, and the deterministic ids of the reference bundles' objects | 103 (13 properties, 90 ids) | the Stage 4 reference bundles, `tests/fixtures/stage4_reference/expected/` |
 | [`contract/formats.json`](../contract/formats.json) | the SSE event names and the layout of the detection export ZIP | 12 | `api/routes/progress.py`, `api/routes/coverage.py` |
 
@@ -53,7 +53,7 @@ meaning is documented in [stix-output.md](stix-output.md).
 
 | Property | On | JSON type (recorded) | Meaning | Where it is documented |
 |---|---|---|---|---|
-| `x_evidence_label` | relationship | string | the evidence grade: `observed`, `reported`, `assessed`, `inferred` or `gap`; MITRE's edges from graph completion carry `external-reference` | [stix-output.md](stix-output.md) |
+| `x_evidence_label` | relationship | string | the evidence grade: `observed`, `reported`, `assessed`, `inferred` or `gap`; MITRE's edges from graph completion carry `external-reference` (opt-in since ADR-0106: not in the exported bundle by default) | [stix-output.md](stix-output.md) |
 | `x_evidence_text` | relationship | string | the sentence of the report that supports an extracted relationship | [stix-output.md](stix-output.md), ADR-0093 |
 | `x_inference_rule` | relationship | string | how graph completion derived the edge, for example `transitive:uses+uses` | [stix-output.md](stix-output.md) |
 | `x_inferred_from` | relationship | array | the ids of the premise edges | [stix-output.md](stix-output.md) |

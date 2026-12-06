@@ -88,6 +88,10 @@ class StageRecord(ApiResponse):
     egress: JsonValue = Field(
         default=None, description="Present when the stage sends the report out (ADR-0097): "
                                   "tlp, provider, host, local and allowed.")
+    partial_reads: JsonValue = Field(
+        default=None, description="Present when a bound made this stage read the document only in part "
+                                  "(#940, ADR-0110): one entry per bound that cut, with bound, label, unit, "
+                                  "read, total, limit, env and a readable message.")
 
 
 class JobDetail(ApiResponse):
@@ -212,3 +216,29 @@ class BundleLedger(ApiResponse):
     relationships: list[LedgerRelationship] | JsonValue = None
     removed: list[LedgerRemoved] | JsonValue = None
     refused: list[LedgerRefused] | JsonValue = None
+
+
+class StageVolume(ApiResponse):
+    """One stage's funnel row (ADR-0109, pipeline/funnel.py): what the stage put out
+    and what it removed, by reason, computed from the stored stage report and the
+    mapping ledger."""
+
+    stage: JsonValue = None
+    label: JsonValue = None
+    status: JsonValue = Field(default=None, description="ran, skipped, failed or degraded.")
+    reason: JsonValue = None
+    seconds: JsonValue = None
+    out: JsonValue = Field(default=None, description="The stage's output count, when it records one.")
+    removed: dict[str, int] | JsonValue = Field(default=None, description="Removals by reason.")
+    counts: dict[str, int] | JsonValue = Field(default=None, description="The stage's own counts.")
+
+
+class JobFunnel(ApiResponse):
+    """GET /api/jobs/{id}/funnel: the per-stage volumes of one report (ADR-0109) —
+    the no-gold half of the funnel, shown on the report page."""
+
+    job_id: str
+    stages: list[StageVolume]
+    removal_audit: list[str] = Field(
+        default_factory=list,
+        description="Removals found without a recorded reason; empty when every removal has one.")

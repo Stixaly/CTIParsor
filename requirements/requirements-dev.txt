@@ -3,10 +3,15 @@
 # requirements.txt.  CI installs requirements.txt and this file through
 # requirements-ci.lock.txt, with hashes (ADR-0080).
 #
-# tests/test_stage3_calls.py imports httpx.  The image has it through openai,
-# which CI does not install: it is named here, at the image's version (the CI
-# lock is resolved under requirements.lock.txt).
+# tests/test_stage3_calls.py imports httpx.  The image has it through openai:
+# it is named here too, at the image's version (the CI lock is resolved under
+# requirements.lock.txt).
 httpx
+# openai stays optional at runtime (requirements-full.txt: only the
+# OpenAI-compatible providers, vLLM included, need it), but Stage 3's retry
+# policy for those providers is tested against its error classes
+# (tests/test_stage3_retry_issue_968.py), so CI installs it, at the image's version.
+openai
 pytest-cov==7.1.0
 ruff==0.16.6
 mypy==2.3.1

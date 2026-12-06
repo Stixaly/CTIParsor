@@ -367,57 +367,52 @@
     "origin": "entity"
    },
    "relationship--R1": {
-    "origin": "completion_transitive",
-    "outside_report": true
+    "ioc_value": "91.215.85.17",
+    "malware_name": "SUNBURST",
+    "origin": "ioc_association"
    },
    "relationship--R10": {
     "origin": "completion_transitive",
     "outside_report": true
    },
    "relationship--R11": {
-    "origin": "completion_transitive",
-    "outside_report": true
-   },
-   "relationship--R12": {
-    "origin": "completion_transitive",
-    "outside_report": true
-   },
-   "relationship--R13": {
-    "origin": "completion_transitive",
-    "outside_report": true
-   },
-   "relationship--R14": {
-    "origin": "completion_reference",
-    "outside_report": true
-   },
-   "relationship--R15": {
-    "origin": "completion_reference",
-    "outside_report": true
-   },
-   "relationship--R16": {
-    "origin": "completion_reference",
-    "outside_report": true
-   },
-   "relationship--R17": {
-    "origin": "completion_reference",
-    "outside_report": true
-   },
-   "relationship--R18": {
     "origin": "extracted"
    },
-   "relationship--R19": {
+   "relationship--R12": {
     "origin": "extracted",
     "replaces": "targeted_location"
    },
+   "relationship--R13": {
+    "origin": "extracted"
+   },
+   "relationship--R14": {
+    "origin": "extracted"
+   },
+   "relationship--R15": {
+    "origin": "extracted"
+   },
+   "relationship--R16": {
+    "origin": "ioc_based_on"
+   },
+   "relationship--R17": {
+    "origin": "ioc_based_on"
+   },
+   "relationship--R18": {
+    "origin": "ioc_based_on"
+   },
+   "relationship--R19": {
+    "origin": "ioc_based_on"
+   },
    "relationship--R2": {
-    "origin": "completion_transitive",
-    "outside_report": true
+    "ioc_value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "malware_name": "SUNBURST",
+    "origin": "ioc_association"
    },
    "relationship--R20": {
-    "origin": "extracted"
+    "origin": "ioc_based_on"
    },
    "relationship--R21": {
-    "origin": "extracted"
+    "origin": "ioc_based_on"
    },
    "relationship--R22": {
     "origin": "extracted"
@@ -432,90 +427,67 @@
     "origin": "ioc_based_on"
    },
    "relationship--R26": {
-    "origin": "ioc_based_on"
+    "origin": "extracted"
    },
    "relationship--R27": {
-    "origin": "ioc_based_on"
+    "origin": "extracted"
    },
    "relationship--R28": {
-    "origin": "ioc_based_on"
+    "origin": "extracted"
    },
    "relationship--R29": {
     "origin": "extracted"
    },
    "relationship--R3": {
-    "origin": "completion_transitive",
-    "outside_report": true
+    "ioc_value": "frostmail-cdn.test",
+    "malware_name": "SUNBURST",
+    "origin": "ioc_association"
    },
    "relationship--R30": {
-    "origin": "ioc_based_on"
+    "origin": "extracted"
    },
    "relationship--R31": {
-    "origin": "ioc_based_on"
+    "origin": "extracted"
    },
    "relationship--R32": {
-    "origin": "ioc_based_on"
-   },
-   "relationship--R33": {
-    "origin": "extracted"
-   },
-   "relationship--R34": {
-    "origin": "extracted"
-   },
-   "relationship--R35": {
-    "origin": "extracted"
-   },
-   "relationship--R36": {
-    "origin": "extracted"
-   },
-   "relationship--R37": {
-    "origin": "extracted"
-   },
-   "relationship--R38": {
-    "origin": "extracted"
-   },
-   "relationship--R39": {
     "actor": "Cozy Bear",
     "origin": "targeted_location",
     "target": "Poland"
    },
-   "relationship--R4": {
-    "origin": "completion_transitive",
-    "outside_report": true
-   },
-   "relationship--R40": {
+   "relationship--R33": {
     "actor": "Cozy Bear",
     "origin": "targeted_location",
     "target": "energy"
    },
-   "relationship--R41": {
+   "relationship--R34": {
     "actor": "Cozy Bear",
     "origin": "targeted_location",
     "target": "government"
+   },
+   "relationship--R4": {
+    "ioc_value": "http://frostmail-cdn.test/stage/payload.bin",
+    "malware_name": "SUNBURST",
+    "origin": "ioc_association"
    },
    "relationship--R5": {
     "origin": "completion_transitive",
     "outside_report": true
    },
    "relationship--R6": {
-    "ioc_value": "91.215.85.17",
-    "malware_name": "SUNBURST",
-    "origin": "ioc_association"
+    "origin": "completion_transitive",
+    "outside_report": true
    },
    "relationship--R7": {
-    "ioc_value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "malware_name": "SUNBURST",
-    "origin": "ioc_association"
+    "origin": "completion_transitive",
+    "outside_report": true
    },
    "relationship--R8": {
-    "ioc_value": "frostmail-cdn.test",
-    "malware_name": "SUNBURST",
-    "origin": "ioc_association"
+    "origin": "completion_transitive",
+    "outside_report": true
    },
    "relationship--R9": {
-    "ioc_value": "http://frostmail-cdn.test/stage/payload.bin",
-    "malware_name": "SUNBURST",
-    "origin": "ioc_association"
+    "origin": "completion_transitive",
+    "outside_report": true
    },
    "report--R1": {
     "origin": "report"
@@ -544,7 +516,7 @@
     "relationship_type": "attributed-to",
     "source_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
     "source_value": "Midnight Frost",
-    "stix_id": "relationship--R33",
+    "stix_id": "relationship--R26",
     "target_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
     "target_value": "Cozy Bear"
    },
@@ -555,7 +527,7 @@
     "relationship_type": "communicates-with",
     "source_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
     "source_value": "SUNBURST",
-    "stix_id": "relationship--R35",
+    "stix_id": "relationship--R28",
     "target_ref": "ipv4-addr--ab2d6146-cc21-57a2-941a-aaa29f36f27d",
     "target_value": "91.215.85.17"
    },
@@ -566,7 +538,7 @@
     "relationship_type": "drops",
     "source_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
     "source_value": "SUNBURST",
-    "stix_id": "relationship--R36",
+    "stix_id": "relationship--R29",
     "target_ref": "file--2e454e4a-0165-5c28-a2a9-c07c4f2d2eb5",
     "target_value": "svchost_update.dll"
    },
@@ -577,31 +549,31 @@
     "relationship_type": "exploits",
     "source_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
     "source_value": "SUNBURST",
-    "stix_id": "relationship--R37",
+    "stix_id": "relationship--R30",
     "target_ref": "vulnerability--1060aa6d-d4be-5f85-b0a9-a725b3025f74",
     "target_value": "CVE-2023-23397"
    },
    {
     "changes": [],
     "final_type": "targets",
-    "merged_with": "relationship--R19",
+    "merged_with": "relationship--R12",
     "outcome": "merged",
     "relationship_type": "targets",
     "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
     "source_value": "Cozy Bear",
-    "stix_id": "relationship--R19",
+    "stix_id": "relationship--R12",
     "target_ref": "location--7215cb31-5700-55b2-81b3-633c09c0351d",
     "target_value": "Germany"
    },
    {
     "changes": [],
     "final_type": "uses",
-    "merged_with": "relationship--R22",
+    "merged_with": "relationship--R15",
     "outcome": "merged",
     "relationship_type": "uses",
     "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
     "source_value": "Cozy Bear",
-    "stix_id": "relationship--R22",
+    "stix_id": "relationship--R15",
     "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
     "target_value": "SUNBURST"
    },
@@ -612,7 +584,7 @@
     "relationship_type": "uses",
     "source_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
     "source_value": "Midnight Frost",
-    "stix_id": "relationship--R34",
+    "stix_id": "relationship--R27",
     "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
     "target_value": "SUNBURST"
    },
@@ -623,7 +595,7 @@
     "relationship_type": "uses",
     "source_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
     "source_value": "SUNBURST",
-    "stix_id": "relationship--R38",
+    "stix_id": "relationship--R31",
     "target_ref": "attack-pattern--21379509-09c4-57a1-82c8-0c126fbf60ff",
     "target_value": "Registry Run Keys / Startup Folder"
    },
@@ -634,7 +606,7 @@
     "relationship_type": "uses",
     "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
     "source_value": "Cozy Bear",
-    "stix_id": "relationship--R20",
+    "stix_id": "relationship--R13",
     "target_ref": "attack-pattern--daf76c9d-477a-5004-be6c-73dc129b5e4d",
     "target_value": "LSASS Memory"
    },
@@ -645,7 +617,7 @@
     "relationship_type": "uses",
     "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
     "source_value": "Cozy Bear",
-    "stix_id": "relationship--R21",
+    "stix_id": "relationship--R14",
     "target_ref": "tool--dae20ca4-ebdf-5248-83ac-0f7a52f94fcc",
     "target_value": "Mimikatz"
    },
@@ -656,7 +628,7 @@
     "relationship_type": "uses",
     "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
     "source_value": "Cozy Bear",
-    "stix_id": "relationship--R22",
+    "stix_id": "relationship--R15",
     "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
     "target_value": "SUNBURST",
     "times": [
@@ -713,7 +685,7 @@
     "relationship_type": "indicates",
     "source_ref": "indicator--fcde9c8c-df4f-52e8-9a02-8941dca6470e",
     "source_value": "91.215.85.17",
-    "stix_id": "relationship--R29",
+    "stix_id": "relationship--R22",
     "target_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
     "target_value": "Midnight Frost"
    },
@@ -731,13 +703,47 @@
     "relationship_type": "deploys",
     "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
     "source_value": "Cozy Bear",
-    "stix_id": "relationship--R18",
+    "stix_id": "relationship--R11",
     "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
     "target_value": "SUNBURST"
    }
   ],
   "removed": [],
-  "version": 1
+  "version": 1,
+  "withheld": [
+   {
+    "origin": "completion_reference",
+    "reason": "reference_policy_off",
+    "relationship_type": "uses",
+    "rule": "attack-reference:G0016>T1566.001",
+    "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "target_ref": "attack-pattern--8180a360-cca4-5911-850e-07d17893cbf8"
+   },
+   {
+    "origin": "completion_reference",
+    "reason": "reference_policy_off",
+    "relationship_type": "uses",
+    "rule": "attack-reference:G0016>T1059.001",
+    "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "target_ref": "attack-pattern--b4d20430-6a7e-59fd-b2e4-8d3f6be56a6a"
+   },
+   {
+    "origin": "completion_reference",
+    "reason": "reference_policy_off",
+    "relationship_type": "uses",
+    "rule": "attack-reference:G0016>T1547.001",
+    "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "target_ref": "attack-pattern--21379509-09c4-57a1-82c8-0c126fbf60ff"
+   },
+   {
+    "origin": "completion_reference",
+    "reason": "reference_policy_off",
+    "relationship_type": "uses",
+    "rule": "attack-reference:S0559>T1071.001",
+    "source_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
+    "target_ref": "attack-pattern--8cf0bccc-5d41-5ed4-b706-835efb7b8ee4"
+   }
+  ]
  },
  "objects": [
   {
@@ -757,7 +763,7 @@
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "Persistence through a Run key.",
+   "description": "Mentioned in *Operation Midnight Frost*:\n\n> wrote a persistence entry under HKLM\n\n**Model summary:** Persistence through a Run key.",
    "external_references": [
     {
      "external_id": "T1547.001",
@@ -766,6 +772,16 @@
     }
    ],
    "id": "attack-pattern--21379509-09c4-57a1-82c8-0c126fbf60ff",
+   "kill_chain_phases": [
+    {
+     "kill_chain_name": "mitre-attack",
+     "phase_name": "persistence"
+    },
+    {
+     "kill_chain_name": "mitre-attack",
+     "phase_name": "privilege-escalation"
+    }
+   ],
    "modified": "<build-time>",
    "name": "Registry Run Keys / Startup Folder",
    "object_marking_refs": [
@@ -773,12 +789,17 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "spec_version": "2.1",
-   "type": "attack-pattern"
+   "type": "attack-pattern",
+   "x_mitre_domains": [
+    "enterprise-attack"
+   ],
+   "x_mitre_id": "T1547.001",
+   "x_mitre_is_subtechnique": true
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "Spearphishing emails with a malicious attachment.",
+   "description": "Mentioned in *Operation Midnight Frost*:\n\n> Cozy Bear sent spearphishing emails with a malicious attachment\n\n**Model summary:** Spearphishing emails with a malicious attachment.",
    "external_references": [
     {
      "external_id": "T1566.001",
@@ -787,6 +808,12 @@
     }
    ],
    "id": "attack-pattern--8180a360-cca4-5911-850e-07d17893cbf8",
+   "kill_chain_phases": [
+    {
+     "kill_chain_name": "mitre-attack",
+     "phase_name": "initial-access"
+    }
+   ],
    "modified": "<build-time>",
    "name": "Spearphishing Attachment",
    "object_marking_refs": [
@@ -794,12 +821,17 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "spec_version": "2.1",
-   "type": "attack-pattern"
+   "type": "attack-pattern",
+   "x_mitre_domains": [
+    "enterprise-attack"
+   ],
+   "x_mitre_id": "T1566.001",
+   "x_mitre_is_subtechnique": true
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "Second stage fetched over HTTP.",
+   "description": "Mentioned in *Operation Midnight Frost*:\n\n> resolved frostmail-cdn.test for its second stage\n\n**Model summary:** Second stage fetched over HTTP.",
    "external_references": [
     {
      "external_id": "T1071.001",
@@ -808,6 +840,12 @@
     }
    ],
    "id": "attack-pattern--8cf0bccc-5d41-5ed4-b706-835efb7b8ee4",
+   "kill_chain_phases": [
+    {
+     "kill_chain_name": "mitre-attack",
+     "phase_name": "command-and-control"
+    }
+   ],
    "modified": "<build-time>",
    "name": "Web Protocols",
    "object_marking_refs": [
@@ -815,12 +853,17 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "spec_version": "2.1",
-   "type": "attack-pattern"
+   "type": "attack-pattern",
+   "x_mitre_domains": [
+    "enterprise-attack"
+   ],
+   "x_mitre_id": "T1071.001",
+   "x_mitre_is_subtechnique": true
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "Commands run through PowerShell.",
+   "description": "Mentioned in *Operation Midnight Frost*:\n\n> The operators used PowerShell to run commands on the compromised hosts\n\n**Model summary:** Commands run through PowerShell.",
    "external_references": [
     {
      "external_id": "T1059.001",
@@ -829,6 +872,12 @@
     }
    ],
    "id": "attack-pattern--b4d20430-6a7e-59fd-b2e4-8d3f6be56a6a",
+   "kill_chain_phases": [
+    {
+     "kill_chain_name": "mitre-attack",
+     "phase_name": "execution"
+    }
+   ],
    "modified": "<build-time>",
    "name": "PowerShell",
    "object_marking_refs": [
@@ -836,12 +885,17 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "spec_version": "2.1",
-   "type": "attack-pattern"
+   "type": "attack-pattern",
+   "x_mitre_domains": [
+    "enterprise-attack"
+   ],
+   "x_mitre_id": "T1059.001",
+   "x_mitre_is_subtechnique": true
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "Credential dumping from LSASS.",
+   "description": "Mentioned in *Operation Midnight Frost*:\n\n> Cozy Bear dumped credentials from LSASS memory with Mimikatz\n\n**Model summary:** Credential dumping from LSASS.",
    "external_references": [
     {
      "external_id": "T1003.001",
@@ -850,6 +904,12 @@
     }
    ],
    "id": "attack-pattern--daf76c9d-477a-5004-be6c-73dc129b5e4d",
+   "kill_chain_phases": [
+    {
+     "kill_chain_name": "mitre-attack",
+     "phase_name": "credential-access"
+    }
+   ],
    "modified": "<build-time>",
    "name": "LSASS Memory",
    "object_marking_refs": [
@@ -857,7 +917,12 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "spec_version": "2.1",
-   "type": "attack-pattern"
+   "type": "attack-pattern",
+   "x_mitre_domains": [
+    "enterprise-attack"
+   ],
+   "x_mitre_id": "T1003.001",
+   "x_mitre_is_subtechnique": true
   },
   {
    "created": "<build-time>",
@@ -1243,202 +1308,52 @@
    "type": "mutex"
   },
   {
-   "confidence": 76,
+   "confidence": 80,
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**APT29** `uses` **Web Protocols**\n\n**Why:** Inferred by composing two links of this bundle: APT29 uses SUNBURST; SUNBURST uses Web Protocols. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 76/100",
+   "description": "**Malicious IoC: 91.215.85.17** `indicates` **SUNBURST**\n\n**Why:** The report associates the indicator value 91.215.85.17 with **SUNBURST**.\n\n**Evidence:** reported · **Confidence:** 80/100",
    "id": "relationship--R1",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
-   "relationship_type": "uses",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+   "relationship_type": "indicates",
+   "source_ref": "indicator--fcde9c8c-df4f-52e8-9a02-8941dca6470e",
    "spec_version": "2.1",
-   "target_ref": "attack-pattern--8cf0bccc-5d41-5ed4-b706-835efb7b8ee4",
+   "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
    "type": "relationship",
-   "x_evidence_label": "inferred",
-   "x_inference_rule": "transitive:uses+uses",
-   "x_inferred_from": [
-    "relationship--R22",
-    "relationship--R17"
-   ]
+   "x_evidence_label": "reported"
   },
   {
    "confidence": 81,
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**APT29** `targets` **CVE-2023-23397**\n\n**Why:** Inferred by composing two links of this bundle: APT29 uses SUNBURST; SUNBURST exploits CVE-2023-23397. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 81/100",
+   "description": "**Midnight Frost** `uses` **Registry Run Keys / Startup Folder**\n\n**Why:** Inferred by composing two links of this bundle: Midnight Frost uses SUNBURST; SUNBURST uses Registry Run Keys / Startup Folder. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 81/100",
    "id": "relationship--R10",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
-   "relationship_type": "targets",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
-   "spec_version": "2.1",
-   "target_ref": "vulnerability--1060aa6d-d4be-5f85-b0a9-a725b3025f74",
-   "type": "relationship",
-   "x_evidence_label": "inferred",
-   "x_inference_rule": "transitive:uses+exploits",
-   "x_inferred_from": [
-    "relationship--R22",
-    "relationship--R37"
-   ]
-  },
-  {
-   "confidence": 81,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**Midnight Frost** `targets` **CVE-2023-23397**\n\n**Why:** Inferred by composing two links of this bundle: Midnight Frost uses SUNBURST; SUNBURST exploits CVE-2023-23397. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 81/100",
-   "id": "relationship--R11",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
-   "relationship_type": "targets",
-   "source_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
-   "spec_version": "2.1",
-   "target_ref": "vulnerability--1060aa6d-d4be-5f85-b0a9-a725b3025f74",
-   "type": "relationship",
-   "x_evidence_label": "inferred",
-   "x_inference_rule": "transitive:uses+exploits",
-   "x_inferred_from": [
-    "relationship--R34",
-    "relationship--R37"
-   ]
-  },
-  {
-   "confidence": 81,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**Midnight Frost** `uses` **LSASS Memory**\n\n**Why:** Inferred by composing two links of this bundle: Midnight Frost attributed-to APT29; APT29 uses LSASS Memory. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 81/100",
-   "id": "relationship--R12",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
    "relationship_type": "uses",
    "source_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
-   "spec_version": "2.1",
-   "target_ref": "attack-pattern--daf76c9d-477a-5004-be6c-73dc129b5e4d",
-   "type": "relationship",
-   "x_evidence_label": "inferred",
-   "x_inference_rule": "transitive:attributed-to+uses",
-   "x_inferred_from": [
-    "relationship--R33",
-    "relationship--R20"
-   ]
-  },
-  {
-   "confidence": 81,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**Midnight Frost** `uses` **Mimikatz**\n\n**Why:** Inferred by composing two links of this bundle: Midnight Frost attributed-to APT29; APT29 uses Mimikatz. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 81/100",
-   "id": "relationship--R13",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
-   "relationship_type": "uses",
-   "source_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
-   "spec_version": "2.1",
-   "target_ref": "tool--dae20ca4-ebdf-5248-83ac-0f7a52f94fcc",
-   "type": "relationship",
-   "x_evidence_label": "inferred",
-   "x_inference_rule": "transitive:attributed-to+uses",
-   "x_inferred_from": [
-    "relationship--R33",
-    "relationship--R21"
-   ]
-  },
-  {
-   "confidence": 85,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**APT29** `uses` **PowerShell**\n\n**Why:** MITRE ATT&CK records this link (G0016 → T1059.001); the report does not state it.\n\n**Evidence:** external-reference · **Confidence:** 85/100",
-   "id": "relationship--R14",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
-   "relationship_type": "uses",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
-   "spec_version": "2.1",
-   "target_ref": "attack-pattern--b4d20430-6a7e-59fd-b2e4-8d3f6be56a6a",
-   "type": "relationship",
-   "x_evidence_label": "external-reference",
-   "x_inference_rule": "attack-reference:G0016>T1059.001"
-  },
-  {
-   "confidence": 85,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**APT29** `uses` **Registry Run Keys / Startup Folder**\n\n**Why:** MITRE ATT&CK records this link (G0016 → T1547.001); the report does not state it.\n\n**Evidence:** external-reference · **Confidence:** 85/100",
-   "id": "relationship--R15",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
-   "relationship_type": "uses",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
    "spec_version": "2.1",
    "target_ref": "attack-pattern--21379509-09c4-57a1-82c8-0c126fbf60ff",
    "type": "relationship",
-   "x_evidence_label": "external-reference",
-   "x_inference_rule": "attack-reference:G0016>T1547.001"
-  },
-  {
-   "confidence": 85,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**APT29** `uses` **Spearphishing Attachment**\n\n**Why:** MITRE ATT&CK records this link (G0016 → T1566.001); the report does not state it.\n\n**Evidence:** external-reference · **Confidence:** 85/100",
-   "id": "relationship--R16",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
-   "relationship_type": "uses",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
-   "spec_version": "2.1",
-   "target_ref": "attack-pattern--8180a360-cca4-5911-850e-07d17893cbf8",
-   "type": "relationship",
-   "x_evidence_label": "external-reference",
-   "x_inference_rule": "attack-reference:G0016>T1566.001"
-  },
-  {
-   "confidence": 85,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**SUNBURST** `uses` **Web Protocols**\n\n**Why:** MITRE ATT&CK records this link (S0559 → T1071.001); the report does not state it.\n\n**Evidence:** external-reference · **Confidence:** 85/100",
-   "id": "relationship--R17",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
-   "relationship_type": "uses",
-   "source_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
-   "spec_version": "2.1",
-   "target_ref": "attack-pattern--8cf0bccc-5d41-5ed4-b706-835efb7b8ee4",
-   "type": "relationship",
-   "x_evidence_label": "external-reference",
-   "x_inference_rule": "attack-reference:S0559>T1071.001"
+   "x_evidence_label": "inferred",
+   "x_inference_rule": "transitive:uses+uses",
+   "x_inferred_from": [
+    "relationship--R27",
+    "relationship--R31"
+   ]
   },
   {
    "confidence": 90,
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**APT29** `related-to` **SUNBURST**\n\n**Why:** A relationship row of this job (extracted from the report or added by an analyst), with no supporting sentence quoted.\n\n**Evidence:** reported · **Confidence:** 90/100",
-   "id": "relationship--R18",
+   "id": "relationship--R11",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1456,7 +1371,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**APT29** `targets` **Germany**\n\n**Why:** A relationship row of this job (extracted from the report or added by an analyst), with no supporting sentence quoted.\n\n**Evidence:** reported · **Confidence:** 90/100",
-   "id": "relationship--R19",
+   "id": "relationship--R12",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1470,34 +1385,11 @@
    "x_evidence_label": "reported"
   },
   {
-   "confidence": 76,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**Midnight Frost** `uses` **PowerShell**\n\n**Why:** Inferred by composing two links of this bundle: Midnight Frost attributed-to APT29; APT29 uses PowerShell. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 76/100",
-   "id": "relationship--R2",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
-   "relationship_type": "uses",
-   "source_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
-   "spec_version": "2.1",
-   "target_ref": "attack-pattern--b4d20430-6a7e-59fd-b2e4-8d3f6be56a6a",
-   "type": "relationship",
-   "x_evidence_label": "inferred",
-   "x_inference_rule": "transitive:attributed-to+uses",
-   "x_inferred_from": [
-    "relationship--R33",
-    "relationship--R14"
-   ]
-  },
-  {
    "confidence": 90,
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**APT29** `uses` **LSASS Memory**\n\n**Why:** A relationship row of this job (extracted from the report or added by an analyst), with no supporting sentence quoted.\n\n**Evidence:** reported · **Confidence:** 90/100",
-   "id": "relationship--R20",
+   "id": "relationship--R13",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1515,7 +1407,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**APT29** `uses` **Mimikatz**\n\n> Cozy Bear dumped credentials from LSASS memory with Mimikatz.\n\n**Why:** The report states this link in the sentence quoted above.\n\n**Evidence:** reported · **Confidence:** 90/100",
-   "id": "relationship--R21",
+   "id": "relationship--R14",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1534,7 +1426,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**APT29** `uses` **SUNBURST**\n\n> The attachment dropped a loader called SUNBURST.\n\n**Why:** The report states this link in the sentence quoted above.\n\n**Evidence:** reported · **Confidence:** 90/100",
-   "id": "relationship--R22",
+   "id": "relationship--R15",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1566,7 +1458,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Indicator: 3f2504e04f8911d39a0c0305e82c3301** `based-on` **3f2504e04f8911d39a0c0305e82c3301**\n\n**Why:** The indicator's pattern is built from this observable, which the report lists.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R23",
+   "id": "relationship--R16",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1584,7 +1476,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Indicator: Global\\\\MidnightFrostMtx** `based-on` **Global\\\\MidnightFrostMtx**\n\n**Why:** The indicator's pattern is built from this observable, which the report lists.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R24",
+   "id": "relationship--R17",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1602,7 +1494,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Indicator: HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\\\\FrostSvc** `based-on` **HKEY\\_LOCAL\\_MACHINE\\\\SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\\\\FrostSvc**\n\n**Why:** The indicator's pattern is built from this observable, which the report lists.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R25",
+   "id": "relationship--R18",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1620,7 +1512,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Indicator: alerts\\[@\\]mail-notice-ministry.test** `based-on` **alerts\\[@\\]mail-notice-ministry.test**\n\n**Why:** The indicator's pattern is built from this observable, which the report lists.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R26",
+   "id": "relationship--R19",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1634,11 +1526,29 @@
    "x_evidence_label": "observed"
   },
   {
+   "confidence": 80,
+   "created": "<build-time>",
+   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
+   "description": "**Malicious IoC: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855** `indicates` **SUNBURST**\n\n**Why:** The report associates the indicator value e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 with **SUNBURST**.\n\n**Evidence:** reported · **Confidence:** 80/100",
+   "id": "relationship--R2",
+   "modified": "<build-time>",
+   "object_marking_refs": [
+    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
+    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
+   ],
+   "relationship_type": "indicates",
+   "source_ref": "indicator--8d30e978-c6dd-5439-9ed0-bd61238915c3",
+   "spec_version": "2.1",
+   "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
+   "type": "relationship",
+   "x_evidence_label": "reported"
+  },
+  {
    "confidence": 90,
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Indicator: svchost\\_update.dll** `based-on` **svchost\\_update.dll**\n\n**Why:** The indicator's pattern is built from this observable, which the report lists.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R27",
+   "id": "relationship--R20",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1656,7 +1566,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Malicious IoC: 91.215.85.17** `based-on` **91.215.85.17**\n\n**Why:** The indicator's pattern is built from this observable, which the report lists.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R28",
+   "id": "relationship--R21",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1674,7 +1584,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Malicious IoC: 91.215.85.17** `indicates` **Midnight Frost**\n\n**Why:** A relationship row of this job (extracted from the report or added by an analyst), with no supporting sentence quoted.\n\n**Evidence:** reported · **Confidence:** 90/100",
-   "id": "relationship--R29",
+   "id": "relationship--R22",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1688,34 +1598,11 @@
    "x_evidence_label": "reported"
   },
   {
-   "confidence": 76,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**Midnight Frost** `uses` **Registry Run Keys / Startup Folder**\n\n**Why:** Inferred by composing two links of this bundle: Midnight Frost attributed-to APT29; APT29 uses Registry Run Keys / Startup Folder. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 76/100",
-   "id": "relationship--R3",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
-   "relationship_type": "uses",
-   "source_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
-   "spec_version": "2.1",
-   "target_ref": "attack-pattern--21379509-09c4-57a1-82c8-0c126fbf60ff",
-   "type": "relationship",
-   "x_evidence_label": "inferred",
-   "x_inference_rule": "transitive:attributed-to+uses",
-   "x_inferred_from": [
-    "relationship--R33",
-    "relationship--R15"
-   ]
-  },
-  {
    "confidence": 90,
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Malicious IoC: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855** `based-on` **e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855**\n\n**Why:** The indicator's pattern is built from this observable, which the report lists.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R30",
+   "id": "relationship--R23",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1733,7 +1620,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Malicious IoC: frostmail-cdn.test** `based-on` **frostmail-cdn.test**\n\n**Why:** The indicator's pattern is built from this observable, which the report lists.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R31",
+   "id": "relationship--R24",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1751,7 +1638,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Malicious IoC: hxxp://frostmail-cdn.test/stage/payload.bin** `based-on` **hxxp://frostmail-cdn.test/stage/payload.bin**\n\n**Why:** The indicator's pattern is built from this observable, which the report lists.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R32",
+   "id": "relationship--R25",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1769,7 +1656,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Midnight Frost** `attributed-to` **APT29**\n\n> The campaign, tracked as Midnight Frost\n\n**Why:** The report states this link in the sentence quoted above.\n\n**Evidence:** reported · **Confidence:** 90/100",
-   "id": "relationship--R33",
+   "id": "relationship--R26",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1788,7 +1675,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Midnight Frost** `uses` **SUNBURST**\n\n**Why:** A relationship row of this job (extracted from the report or added by an analyst), with no supporting sentence quoted.\n\n**Evidence:** reported · **Confidence:** 90/100",
-   "id": "relationship--R34",
+   "id": "relationship--R27",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1806,7 +1693,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**SUNBURST** `communicates-with` **91.215.85.17**\n\n> SUNBURST contacted the command-and-control server at 91.215.85.17\n\n**Why:** The report states this link in the sentence quoted above.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R35",
+   "id": "relationship--R28",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1825,7 +1712,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**SUNBURST** `drops` **svchost\\_update.dll**\n\n> The loader also dropped the file svchost\\_update.dll\n\n**Why:** The report states this link in the sentence quoted above.\n\n**Evidence:** reported · **Confidence:** 90/100",
-   "id": "relationship--R36",
+   "id": "relationship--R29",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1840,11 +1727,29 @@
    "x_evidence_text": "The loader also dropped the file svchost_update.dll"
   },
   {
+   "confidence": 80,
+   "created": "<build-time>",
+   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
+   "description": "**Malicious IoC: frostmail-cdn.test** `indicates` **SUNBURST**\n\n**Why:** The report associates the indicator value frostmail-cdn.test with **SUNBURST**.\n\n**Evidence:** reported · **Confidence:** 80/100",
+   "id": "relationship--R3",
+   "modified": "<build-time>",
+   "object_marking_refs": [
+    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
+    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
+   ],
+   "relationship_type": "indicates",
+   "source_ref": "indicator--012743a8-0532-5c22-ae59-b0d1348b1880",
+   "spec_version": "2.1",
+   "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
+   "type": "relationship",
+   "x_evidence_label": "reported"
+  },
+  {
    "confidence": 90,
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**SUNBURST** `exploits` **CVE-2023-23397**\n\n**Why:** A relationship row of this job (extracted from the report or added by an analyst), with no supporting sentence quoted.\n\n**Evidence:** reported · **Confidence:** 90/100",
-   "id": "relationship--R37",
+   "id": "relationship--R30",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1862,7 +1767,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**SUNBURST** `uses` **Registry Run Keys / Startup Folder**\n\n> wrote a persistence entry under HKLM\n\n**Why:** The report states this link in the sentence quoted above.\n\n**Evidence:** reported · **Confidence:** 90/100",
-   "id": "relationship--R38",
+   "id": "relationship--R31",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1880,7 +1785,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**APT29** `targets` **Poland**\n\n**Why:** The report names **Cozy Bear** as a threat actor and **Poland** as a target. It is the only threat actor the report names, so CTIParsor links it to every target the report names; the report may not say so in one sentence.\n\n**Evidence:** reported",
-   "id": "relationship--R39",
+   "id": "relationship--R32",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1894,33 +1799,10 @@
    "x_evidence_label": "reported"
   },
   {
-   "confidence": 76,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**Midnight Frost** `uses` **Spearphishing Attachment**\n\n**Why:** Inferred by composing two links of this bundle: Midnight Frost attributed-to APT29; APT29 uses Spearphishing Attachment. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 76/100",
-   "id": "relationship--R4",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
-   "relationship_type": "uses",
-   "source_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
-   "spec_version": "2.1",
-   "target_ref": "attack-pattern--8180a360-cca4-5911-850e-07d17893cbf8",
-   "type": "relationship",
-   "x_evidence_label": "inferred",
-   "x_inference_rule": "transitive:attributed-to+uses",
-   "x_inferred_from": [
-    "relationship--R33",
-    "relationship--R16"
-   ]
-  },
-  {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**APT29** `targets` **energy**\n\n**Why:** The report names **Cozy Bear** as a threat actor and **energy** as a target. It is the only threat actor the report names, so CTIParsor links it to every target the report names; the report may not say so in one sentence.\n\n**Evidence:** reported",
-   "id": "relationship--R40",
+   "id": "relationship--R33",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1937,7 +1819,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**APT29** `targets` **government**\n\n**Why:** The report names **Cozy Bear** as a threat actor and **government** as a target. It is the only threat actor the report names, so CTIParsor links it to every target the report names; the report may not say so in one sentence.\n\n**Evidence:** reported",
-   "id": "relationship--R41",
+   "id": "relationship--R34",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1951,88 +1833,11 @@
    "x_evidence_label": "reported"
   },
   {
-   "confidence": 76,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**Midnight Frost** `uses` **Web Protocols**\n\n**Why:** Inferred by composing two links of this bundle: Midnight Frost uses SUNBURST; SUNBURST uses Web Protocols. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 76/100",
-   "id": "relationship--R5",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
-   "relationship_type": "uses",
-   "source_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
-   "spec_version": "2.1",
-   "target_ref": "attack-pattern--8cf0bccc-5d41-5ed4-b706-835efb7b8ee4",
-   "type": "relationship",
-   "x_evidence_label": "inferred",
-   "x_inference_rule": "transitive:uses+uses",
-   "x_inferred_from": [
-    "relationship--R34",
-    "relationship--R17"
-   ]
-  },
-  {
-   "confidence": 80,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**Malicious IoC: 91.215.85.17** `indicates` **SUNBURST**\n\n**Why:** The report associates the indicator value 91.215.85.17 with **SUNBURST**.\n\n**Evidence:** reported · **Confidence:** 80/100",
-   "id": "relationship--R6",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
-   "relationship_type": "indicates",
-   "source_ref": "indicator--fcde9c8c-df4f-52e8-9a02-8941dca6470e",
-   "spec_version": "2.1",
-   "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
-   "type": "relationship",
-   "x_evidence_label": "reported"
-  },
-  {
-   "confidence": 80,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**Malicious IoC: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855** `indicates` **SUNBURST**\n\n**Why:** The report associates the indicator value e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 with **SUNBURST**.\n\n**Evidence:** reported · **Confidence:** 80/100",
-   "id": "relationship--R7",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
-   "relationship_type": "indicates",
-   "source_ref": "indicator--8d30e978-c6dd-5439-9ed0-bd61238915c3",
-   "spec_version": "2.1",
-   "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
-   "type": "relationship",
-   "x_evidence_label": "reported"
-  },
-  {
-   "confidence": 80,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**Malicious IoC: frostmail-cdn.test** `indicates` **SUNBURST**\n\n**Why:** The report associates the indicator value frostmail-cdn.test with **SUNBURST**.\n\n**Evidence:** reported · **Confidence:** 80/100",
-   "id": "relationship--R8",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
-   "relationship_type": "indicates",
-   "source_ref": "indicator--012743a8-0532-5c22-ae59-b0d1348b1880",
-   "spec_version": "2.1",
-   "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
-   "type": "relationship",
-   "x_evidence_label": "reported"
-  },
-  {
    "confidence": 80,
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Malicious IoC: hxxp://frostmail-cdn.test/stage/payload.bin** `indicates` **SUNBURST**\n\n**Why:** The report associates the indicator value hxxp://frostmail-cdn.test/stage/payload.bin with **SUNBURST**.\n\n**Evidence:** reported · **Confidence:** 80/100",
-   "id": "relationship--R9",
+   "id": "relationship--R4",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -2044,6 +1849,121 @@
    "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
    "type": "relationship",
    "x_evidence_label": "reported"
+  },
+  {
+   "confidence": 81,
+   "created": "<build-time>",
+   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
+   "description": "**APT29** `targets` **CVE-2023-23397**\n\n**Why:** Inferred by composing two links of this bundle: APT29 uses SUNBURST; SUNBURST exploits CVE-2023-23397. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 81/100",
+   "id": "relationship--R5",
+   "modified": "<build-time>",
+   "object_marking_refs": [
+    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
+    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
+   ],
+   "relationship_type": "targets",
+   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+   "spec_version": "2.1",
+   "target_ref": "vulnerability--1060aa6d-d4be-5f85-b0a9-a725b3025f74",
+   "type": "relationship",
+   "x_evidence_label": "inferred",
+   "x_inference_rule": "transitive:uses+exploits",
+   "x_inferred_from": [
+    "relationship--R15",
+    "relationship--R30"
+   ]
+  },
+  {
+   "confidence": 81,
+   "created": "<build-time>",
+   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
+   "description": "**APT29** `uses` **Registry Run Keys / Startup Folder**\n\n**Why:** Inferred by composing two links of this bundle: APT29 uses SUNBURST; SUNBURST uses Registry Run Keys / Startup Folder. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 81/100",
+   "id": "relationship--R6",
+   "modified": "<build-time>",
+   "object_marking_refs": [
+    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
+    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
+   ],
+   "relationship_type": "uses",
+   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+   "spec_version": "2.1",
+   "target_ref": "attack-pattern--21379509-09c4-57a1-82c8-0c126fbf60ff",
+   "type": "relationship",
+   "x_evidence_label": "inferred",
+   "x_inference_rule": "transitive:uses+uses",
+   "x_inferred_from": [
+    "relationship--R15",
+    "relationship--R31"
+   ]
+  },
+  {
+   "confidence": 81,
+   "created": "<build-time>",
+   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
+   "description": "**Midnight Frost** `targets` **CVE-2023-23397**\n\n**Why:** Inferred by composing two links of this bundle: Midnight Frost uses SUNBURST; SUNBURST exploits CVE-2023-23397. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 81/100",
+   "id": "relationship--R7",
+   "modified": "<build-time>",
+   "object_marking_refs": [
+    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
+    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
+   ],
+   "relationship_type": "targets",
+   "source_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
+   "spec_version": "2.1",
+   "target_ref": "vulnerability--1060aa6d-d4be-5f85-b0a9-a725b3025f74",
+   "type": "relationship",
+   "x_evidence_label": "inferred",
+   "x_inference_rule": "transitive:uses+exploits",
+   "x_inferred_from": [
+    "relationship--R27",
+    "relationship--R30"
+   ]
+  },
+  {
+   "confidence": 81,
+   "created": "<build-time>",
+   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
+   "description": "**Midnight Frost** `uses` **LSASS Memory**\n\n**Why:** Inferred by composing two links of this bundle: Midnight Frost attributed-to APT29; APT29 uses LSASS Memory. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 81/100",
+   "id": "relationship--R8",
+   "modified": "<build-time>",
+   "object_marking_refs": [
+    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
+    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
+   ],
+   "relationship_type": "uses",
+   "source_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
+   "spec_version": "2.1",
+   "target_ref": "attack-pattern--daf76c9d-477a-5004-be6c-73dc129b5e4d",
+   "type": "relationship",
+   "x_evidence_label": "inferred",
+   "x_inference_rule": "transitive:attributed-to+uses",
+   "x_inferred_from": [
+    "relationship--R26",
+    "relationship--R13"
+   ]
+  },
+  {
+   "confidence": 81,
+   "created": "<build-time>",
+   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
+   "description": "**Midnight Frost** `uses` **Mimikatz**\n\n**Why:** Inferred by composing two links of this bundle: Midnight Frost attributed-to APT29; APT29 uses Mimikatz. The report does not state it.\n\n**Evidence:** inferred · **Confidence:** 81/100",
+   "id": "relationship--R9",
+   "modified": "<build-time>",
+   "object_marking_refs": [
+    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
+    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
+   ],
+   "relationship_type": "uses",
+   "source_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
+   "spec_version": "2.1",
+   "target_ref": "tool--dae20ca4-ebdf-5248-83ac-0f7a52f94fcc",
+   "type": "relationship",
+   "x_evidence_label": "inferred",
+   "x_inference_rule": "transitive:attributed-to+uses",
+   "x_inferred_from": [
+    "relationship--R26",
+    "relationship--R14"
+   ]
   },
   {
    "created": "<build-time>",
@@ -2091,42 +2011,42 @@
     "identity--166544e2-ba1f-5a6c-89cf-a63d0c01e91c",
     "course-of-action--226626e0-b1d6-5107-9d0c-f1ec2f82a741",
     "indicator--fcde9c8c-df4f-52e8-9a02-8941dca6470e",
-    "relationship--R6",
-    "relationship--R28",
-    "indicator--012743a8-0532-5c22-ae59-b0d1348b1880",
-    "relationship--R8",
-    "relationship--R31",
-    "indicator--ed78c78e-753b-5156-9ff9-085a1edd5604",
-    "relationship--R9",
-    "relationship--R32",
-    "indicator--8d30e978-c6dd-5439-9ed0-bd61238915c3",
-    "relationship--R7",
-    "relationship--R30",
-    "indicator--d97e1047-aaf6-5971-9401-b2fb9efa2b93",
-    "relationship--R23",
-    "indicator--d3878cdc-a378-528e-b647-2e32f5fbaba4",
-    "relationship--R27",
-    "indicator--f54ded35-bf73-558f-acc2-a6a740bc28b3",
-    "relationship--R25",
-    "indicator--6d244288-aebd-58ed-85dc-41f1b6286f64",
-    "relationship--R24",
-    "indicator--fdd54cfa-a477-52a7-b6a7-e7a7c3606b0e",
-    "relationship--R26",
-    "relationship--R19",
-    "relationship--R39",
-    "relationship--R41",
-    "relationship--R40",
-    "relationship--R22",
+    "relationship--R1",
     "relationship--R21",
+    "indicator--012743a8-0532-5c22-ae59-b0d1348b1880",
+    "relationship--R3",
+    "relationship--R24",
+    "indicator--ed78c78e-753b-5156-9ff9-085a1edd5604",
+    "relationship--R4",
+    "relationship--R25",
+    "indicator--8d30e978-c6dd-5439-9ed0-bd61238915c3",
+    "relationship--R2",
+    "relationship--R23",
+    "indicator--d97e1047-aaf6-5971-9401-b2fb9efa2b93",
+    "relationship--R16",
+    "indicator--d3878cdc-a378-528e-b647-2e32f5fbaba4",
     "relationship--R20",
-    "relationship--R33",
-    "relationship--R34",
-    "relationship--R35",
-    "relationship--R36",
-    "relationship--R38",
-    "relationship--R37",
+    "indicator--f54ded35-bf73-558f-acc2-a6a740bc28b3",
     "relationship--R18",
+    "indicator--6d244288-aebd-58ed-85dc-41f1b6286f64",
+    "relationship--R17",
+    "indicator--fdd54cfa-a477-52a7-b6a7-e7a7c3606b0e",
+    "relationship--R19",
+    "relationship--R12",
+    "relationship--R32",
+    "relationship--R34",
+    "relationship--R33",
+    "relationship--R15",
+    "relationship--R14",
+    "relationship--R13",
+    "relationship--R26",
+    "relationship--R27",
+    "relationship--R28",
     "relationship--R29",
+    "relationship--R31",
+    "relationship--R30",
+    "relationship--R11",
+    "relationship--R22",
     "artifact--180a8609-538b-582f-85b8-eb48ee03a382"
    ],
    "published": "<build-time>",
@@ -2151,9 +2071,10 @@
      "capped": false,
      "long_distance_added": 0,
      "notes": [],
-     "reference_added": 4,
+     "reference_added": 0,
+     "reference_withheld": 4,
      "skipped_not_suggested": 1,
-     "transitive_added": 9
+     "transitive_added": 6
     },
     "pin": {
      "budget": 0,

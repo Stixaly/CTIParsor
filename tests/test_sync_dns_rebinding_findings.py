@@ -8,10 +8,14 @@ socket.create_connection and the TLS wrap are replaced, and each test records wh
 a connection would have gone."""
 from __future__ import annotations
 
+import os
+import shutil
 import socket
 import ssl
+import subprocess
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -293,3 +297,23 @@ def test_a_remote_resolving_to_a_private_address_is_refused_before_git_runs(dns,
 
     assert sync_mod.sync_corpus(corpus) == (False, _UNSAFE)
     assert runs == []
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+def test_git_ignores_a_proxy_set_in_its_configuration(tmp_path: Path) -> None:
+    """F2: a proxy from a git config file would resolve the remote itself, past the
+    pinned address; GIT_HARDENING empties it on the command line, which wins."""
+    config = tmp_path / "gitconfig"
+    config.write_text("[http]\n\tproxy = http://127.0.0.1:9\n"
+                      "[remote \"origin\"]\n\tproxy = http://127.0.0.1:9\n", encoding="utf-8")
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def proxy(*flags: str, key: str = "http.proxy") -> str:
+        return subprocess.run(["git", *flags, "config", "--get", key],  # noqa: S603, S607
+                              env=env, capture_output=True, text=True, check=False).stdout.strip()
+
+    assert proxy() == "http://127.0.0.1:9"      # the config file does set one
+    assert proxy(*sync_mod.GIT_HARDENING) == ""
+    # A clone's own remote may carry one too; the pull goes to `origin`.
+    assert proxy(key="remote.origin.proxy") == "http://127.0.0.1:9"
+    assert proxy(*sync_mod.GIT_HARDENING, key="remote.origin.proxy") == ""

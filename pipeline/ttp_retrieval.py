@@ -10,7 +10,7 @@ candidate techniques, and decides nothing.  A `TtpCandidate` is not a
 technique — only the selector (Stage 3f in select mode,
 `pipeline.stage3f_ttp_select`) can turn one into a TTP that ships.
 
-Corpora (`kind` of an entry; built by `scripts/build_indexes.py --only retrieval`)
+Corpora (`kind` of an entry; built by `scripts/build_indexes.py --only retrieval`, with `--mobile` and `--ics`)
   description  a technique's name and full description ("Adversaries may…")
   procedure    the description of an ATT&CK `uses` relationship whose target is
                the technique ("APT28 has exploited CVE-2017-0262…"), written in
@@ -39,6 +39,7 @@ import math
 import os
 import re
 from collections.abc import Iterable, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -48,9 +49,15 @@ from pydantic import BaseModel, Field
 from api.logging_config import get_logger
 from pipeline import attack_data
 from pipeline.env_flags import env_bool, env_int
+from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.regex_safety import PY_WHITESPACE, compile_pattern
 
 logger = get_logger(__name__)
+
+# The command that rebuilds the corpus.  The bare `--only retrieval` finds no Mobile or ICS bundle
+# (they sit under data/attack-stix/v<release>/) and refuses to run, so both are named (issue #979).
+REBUILD_COMMAND = ("python scripts/build_indexes.py --only retrieval "
+                   "--mobile <mobile-attack.json> --ics <ics-attack.json>")
 
 _DATA_DIR = Path(__file__).parent / "data"
 CORPUS_PATH = _DATA_DIR / "attack_retrieval_corpus.json"
@@ -414,8 +421,8 @@ def _built_corpus(path: str, emb_path: str) -> Corpus | None:
         embeddings = np.load(str(ep))
         if embeddings.shape[0] != len(entries):
             logger.warning("Retrieval embeddings do not match the corpus (%d vs %d) — "
-                           "rebuild: python scripts/build_indexes.py --only retrieval",
-                           embeddings.shape[0], len(entries))
+                           "rebuild: %s",
+                           embeddings.shape[0], len(entries), REBUILD_COMMAND)
             embeddings = None
     return Corpus([e["id"] for e in entries], [e.get("name", "") for e in entries],
                   [e["kind"] for e in entries], [e.get("domain", "") for e in entries],
@@ -646,7 +653,7 @@ def _production_retriever(corpus: str, method: str, exclude_cited: str,
     c = load_corpus(corpus, exclude_cited=_exclusions(exclude_cited), domains=domains)
     if c is None:
         logger.warning("Retrieval corpus %r unavailable — build it: "
-                       "python scripts/build_indexes.py --only retrieval", corpus)
+                       "%s", corpus, REBUILD_COMMAND)
         return None
     if method != "bm25":
         if model is None or c.embeddings is None:
@@ -656,8 +663,8 @@ def _production_retriever(corpus: str, method: str, exclude_cited: str,
         # vectors come from the former.
         if corpus != "short" and c.model and c.model != s2c._active_model_name():
             logger.warning("Retrieval embeddings built with %r, the embedding model in use is %r — "
-                           "rebuild: python scripts/build_indexes.py --only retrieval",
-                           c.model, s2c._active_model_name())
+                           "rebuild: %s",
+                           c.model, s2c._active_model_name(), REBUILD_COMMAND)
             return None
     return Retriever(c, method, model)
 
@@ -807,9 +814,21 @@ def candidates_for_chunks(chunks: Sequence[str]) -> list[list[TtpCandidate]]:
     s = retrieval_settings()
     retriever = _current_retriever(s["corpus"], s["method"], s["exclude_cited"], _query_domains(chunks))
     if retriever is None:
+        _cap_read.set(None)
         return [[] for _ in chunks]
     return chunk_candidates_with(retriever, chunks, k_per_passage=s["k_per_passage"],
                                  max_per_chunk=s["max_per_chunk"], keyword_gate=s["keyword_gate"])
+
+
+# What the last chunk_candidates_with() call kept under the per-chunk cap: a
+# PartialRead when max_per_chunk cut candidates, None when none were dropped
+# (#940, ADR-0110).  Per call.
+_cap_read: ContextVar[PartialRead | None] = ContextVar("retrieval_cap_read", default=None)
+
+
+def candidate_cap_partial_read() -> PartialRead | None:
+    """The TTP_CANDIDATES_PER_CHUNK cut of the last candidate retrieval, or None."""
+    return _cap_read.get()
 
 
 def chunk_candidates_with(retriever: Retriever, chunks: Sequence[str], *, k_per_passage: int,
@@ -822,15 +841,30 @@ def chunk_candidates_with(retriever: Retriever, chunks: Sequence[str], *, k_per_
     Passages are cut per chunk, so a sentence in the 400-character overlap of
     two chunks is retrieved for both — the merge of chunk results dedups.
     """
+    # #940: reset first, so an exception in retriever.rank() below never leaves
+    # a previous call's cap cut readable.
+    _cap_read.set(None)
     per_chunk = [gate_passages(split_passages(c), keyword_gate=keyword_gate) for c in chunks]
     flat = [p for ps in per_chunk for p in ps]
     ranked = retriever.rank(flat, k=max(1, k_per_passage)) if flat else []
     out: list[list[TtpCandidate]] = []
     pos = 0
+    total_unique = 0
+    kept_total = 0
     for ps in per_chunk:
         rows = ranked[pos:pos + len(ps)]
         pos += len(ps)
-        out.append(merge_by_technique([c for row in rows for c in row], max_per_chunk or None))
+        cands = [c for row in rows for c in row]
+        total_unique += len({c.attack_id.upper() for c in cands})
+        merged = merge_by_technique(cands, max_per_chunk or None)
+        kept_total += len(merged)
+        out.append(merged)
+    # #940: candidates the per-chunk cap dropped are said in the stage report.
+    _cap_read.set(partial_read(
+        "ttp_candidates_per_chunk", "TTP candidate retrieval", "candidates",
+        read=kept_total, total=total_unique,
+        limit=max_per_chunk if max_per_chunk else 0,
+        env="TTP_CANDIDATES_PER_CHUNK" if max_per_chunk else None))
     return out
 
 

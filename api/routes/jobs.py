@@ -25,6 +25,7 @@ from api.response_models.jobs import (
     DeleteResult,
     FinalizeResult,
     JobDetail,
+    JobFunnel,
     JobSummary,
     StatusResult,
 )
@@ -844,3 +845,32 @@ def get_bundle_ledger(job_id: str):
         return json.loads(row["bundle_ledger_json"])
     except Exception as exc:
         raise HTTPException(500, "Bundle ledger JSON is corrupted") from exc
+
+
+@router.get("/{job_id}/funnel", response_model=JobFunnel, response_model_exclude_unset=True)
+def get_job_funnel(job_id: str):
+    """The per-stage volumes of one report (ADR-0109): for each stage, its status, its
+    output count and its removals by reason — computed from the stored stage report
+    (ADR-0059) and the mapping ledger (ADR-0061), with no gold.  A brutal gap between
+    two versions of the code is a regression signal.  Shown on the report page.
+
+    404 when the job does not exist, or has no stage report yet."""
+    from pipeline.funnel import audit_removals, stage_volumes
+
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT run_config_json, bundle_ledger_json FROM jobs WHERE id=?", (job_id,)
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "Job not found")
+    stages = _stage_report(row["run_config_json"])
+    if stages is None:
+        raise HTTPException(404, "No stage report for this job")
+    ledger = None
+    if row["bundle_ledger_json"]:
+        try:
+            ledger = json.loads(row["bundle_ledger_json"])
+        except (ValueError, TypeError):
+            ledger = None
+    return {"job_id": job_id, "stages": stage_volumes(stages, ledger),
+            "removal_audit": audit_removals(stages, ledger)}

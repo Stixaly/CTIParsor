@@ -184,27 +184,38 @@ EVENT_DONE = "done"
 STORED_EVENTS = (EVENT_QUEUED, EVENT_STAGE, EVENT_PARTIAL_GRAPH, EVENT_DONE)
 
 
+def _insert_progress_event(conn: DBConnection, job_id: str, event_type: str, data: dict) -> None:
+    """Insert one progress event on `conn`, in whatever transaction it has open; the caller commits."""
+    import json
+    conn.execute(
+        "INSERT INTO progress_events (job_id, event_type, data, created_at) VALUES (?,?,?,?)",
+        (job_id, event_type, json.dumps(data), now_iso()),
+    )
+
+
 def emit_progress(job_id: str, event_type: str, data: dict) -> None:
     """Insert one progress event of a job, with its data stored as JSON."""
-    import json
     with _lock:
         with get_conn() as conn:
-            conn.execute(
-                "INSERT INTO progress_events (job_id, event_type, data, created_at) VALUES (?,?,?,?)",
-                (job_id, event_type, json.dumps(data), now_iso()),
-            )
+            _insert_progress_event(conn, job_id, event_type, data)
             conn.commit()
 
 
-def set_job_status(job_id: str, status: str) -> None:
-    """Set the status of a job and its updated_at time."""
+def set_job_status(job_id: str, status: str, *, done: dict | None = None) -> None:
+    """Set the status of a job and its updated_at time.
+
+    `done` is the payload of the job's `done` event: it is stored in the same transaction as the status, so a
+    reader never sees a terminal status without the event that carries its reason.
+    """
     with _lock:
         with get_conn() as conn:
-            conn.execute(
-                "UPDATE jobs SET status=?, updated_at=? WHERE id=?",
-                (status, now_iso(), job_id),
-            )
-            conn.commit()
+            with transaction(conn):
+                conn.execute(
+                    "UPDATE jobs SET status=?, updated_at=? WHERE id=?",
+                    (status, now_iso(), job_id),
+                )
+                if done is not None:
+                    _insert_progress_event(conn, job_id, EVENT_DONE, done)
 
 
 def load_relationship_policy() -> dict | None:

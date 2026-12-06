@@ -1332,6 +1332,12 @@
         "any"
       ]
     },
+    "GET /api/jobs/{} response:200.stages[].partial_reads": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
     "GET /api/jobs/{} response:200.stages[].reason": {
       "required": false,
       "types": [
@@ -3209,6 +3215,113 @@
       "required": true,
       "types": [
         "string"
+      ]
+    },
+    "GET /api/jobs/{}/funnel": {
+      "deprecated": false
+    },
+    "GET /api/jobs/{}/funnel param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.job_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.removal_audit": {
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.removal_audit[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.stages": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.stages[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.stages[].counts": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.stages[].counts{*}": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.stages[].label": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.stages[].out": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.stages[].reason": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.stages[].removed": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.stages[].removed{*}": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.stages[].seconds": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.stages[].stage": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/funnel response:200.stages[].status": {
+      "required": false,
+      "types": [
+        "any"
       ]
     },
     "GET /api/jobs/{}/progress": {
