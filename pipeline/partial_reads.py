@@ -42,6 +42,7 @@ class PartialRead:
         return f"{head} (limit {self.limit})"
 
     def as_dict(self) -> dict:
+        """The read as stored in the stage report and served by the API, message included."""
         return {
             "bound": self.bound,
             "label": self.label,
