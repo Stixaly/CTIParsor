@@ -429,15 +429,12 @@ class AnthropicVisionBackend:
             if not ok:
                 self.unavailable_reason = "the model reports no image input"
         except Exception as e:
-            # The message is the whole value of this probe: without it a
-            # misconfiguration reads as "unavailable" and gives no way to tell a
-            # wrong model name from a wrong key from a text-only model.
             logger.log(
                 self.log_level,
                 "Vision capability probe failed for anthropic/%s: %s: %s",
                 self.model, type(e).__name__, _redact(str(e)),
             )
-            self.unavailable_reason = _redact(f"the capability probe failed ({type(e).__name__}: {str(e)[:120]})")
+            self.unavailable_reason = "the capability probe failed"
             self.probe_failed = True
             ok = False
         self._available = ok
@@ -625,7 +622,7 @@ class OpenAICompatVisionBackend:
                 "Vision capability probe failed for %s/%s: %s: %s",
                 self.name, self.model, type(e).__name__, _redact(str(e)),
             )
-            self.unavailable_reason = _redact(f"the probe failed ({type(e).__name__}: {str(e)[:120]})")
+            self.unavailable_reason = "the probe failed"
             self.probe_failed = True
             ok = False
         self._available = ok
