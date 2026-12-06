@@ -341,6 +341,23 @@ def bundle_checks(step: str, label: str, bundle: dict[str, Any], imported: list[
                      f"{described} with a description", f"{described - len(emptied)} with one",
                      not emptied, sorted(emptied)))
 
+    # An attack-pattern's tactics survive the import: OpenCTI keeps kill_chain_phases
+    # on the attack-pattern (setting them needs SETTINGS_SETKILLCHAINPHASES) (#976).
+    phased = [o for o in objs if o["type"] == "attack-pattern" and o.get("kill_chain_phases")]
+    tactics_lost: dict[str, dict[str, Any]] = {}
+    for o in phased:
+        n = resolved[o["id"]]
+        if n is None:
+            continue
+        want = sorted({(p.get("kill_chain_name"), p.get("phase_name")) for p in o["kill_chain_phases"]})
+        got = sorted({(p.get("kill_chain_name"), p.get("phase_name"))
+                      for p in (n["stix"].get("kill_chain_phases") or [])})
+        if not set(want) <= set(got):
+            tactics_lost[o["id"]] = {"bundle": want, "opencti": got}
+    out.append(check(step, f"{label}: every attack-pattern keeps its tactics (kill_chain_phases)",
+                     f"{len(phased)} with tactics", f"{len(phased) - len(tactics_lost)} with them",
+                     not tactics_lost, tactics_lost))
+
     for rep in (o for o in objs if o["type"] == "report"):
         n = resolved[rep["id"]]
         stix = n["stix"] if n is not None else {}

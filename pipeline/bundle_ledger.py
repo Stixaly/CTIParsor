@@ -40,6 +40,16 @@ Shape of `to_dict()` (version 1):
                      `objects` ("ioc_association", "targeted_location",
                      "policy_pin", "completion_*"); `rule` the x_policy_rule or
                      x_inference_rule it would have carried
+    withheld       [{source_ref, relationship_type, target_ref, origin, rule,
+                     reason}]   only when not
+                     empty: a Stage 4b reference-grounding edge the pass found
+                     and did not ship because the export policy keeps ATT&CK's
+                     edges out of the bundle (completion.reference off, the
+                     default; #666, ADR-0106).  A candidate for Review, not a
+                     refusal: no analyst ruled the triple out.  Never built, so
+                     it has no stix id; `reason` is "reference_policy_off".
+                     An alias or baseline merge follows each endpoint onto the
+                     object that replaced it, as it does for `refused`.
 
 Outcomes: "emitted" (this input produced the object), "merged" (it resolved to
 an object or edge that already existed — `stix_id` / `merged_with` names it),
@@ -91,6 +101,7 @@ class MappingLedger:
         self.relationships: list[dict] = []
         self.removed: list[dict] = []
         self.refused: list[dict] = []
+        self.withheld: list[dict] = []
 
     # ── objects ──────────────────────────────────────────────────────────────
     def object(self, obj: Any, origin: str, **info: Any) -> None:
@@ -218,6 +229,9 @@ class MappingLedger:
         # An edge the targets product or a pinned rule did not build names the
         # objects before the merge: follow each onto the node that absorbed it.
         self._follow_refused(merged_ids)
+        # Same for a withheld reference candidate (#666): its ghost edge in
+        # Review must hang from a node the bundle holds.
+        self._follow_withheld(merged_ids)
 
     # ── Stage 4 baseline merge (ADR-0090) ────────────────────────────────────
     def apply_baseline_merge(self, result: Any) -> None:
@@ -276,6 +290,9 @@ class MappingLedger:
         # A refused edge names the objects Stage 4b saw: follow each onto the
         # baseline object that replaced it.
         self._follow_refused(result.remap)
+        # A withheld reference candidate (#666) likewise: its Review ghost must
+        # point at the baseline object that ships.
+        self._follow_withheld(result.remap)
         for bid, reason in result.dropped.items():
             self.left_out(bid, "baseline", reason)
 
@@ -321,6 +338,15 @@ class MappingLedger:
         self.refused.extend(_clean({**r, "origin": _inference_origin(r.get("rule"))})
                             for r in refused)
 
+    def withheld_reference_edges(self, withheld: list[dict]) -> None:
+        """Reference-grounding edges the pass found and did not ship because the
+        export policy keeps ATT&CK's edges out of the bundle (completion.reference
+        off, the default; #666, ADR-0106).  Candidates for Review — an analyst
+        accepts one by enabling the policy or adding the row — not refusals.
+        Never built, so they have no id: the entry names the triple and rule."""
+        self.withheld.extend(_clean({**w, "origin": _inference_origin(w.get("rule"))})
+                             for w in withheld)
+
     def _follow_refs(self, remap: dict[str, str]) -> None:
         """Point every relationship entry's ends at the objects that replaced them
         (issue #416).  Shipped edges are already rewritten from the merge's
@@ -334,12 +360,13 @@ class MappingLedger:
     def _follow_refused(self, remap: dict[str, str]) -> None:
         """Point each refused edge at the objects that replaced its ends; two
         that now name one triple, origin and rule keep the first entry."""
-        kept: dict[tuple, dict] = {}
-        for e in self.refused:
-            e["source_ref"] = remap.get(e["source_ref"], e["source_ref"])
-            e["target_ref"] = remap.get(e["target_ref"], e["target_ref"])
-            kept.setdefault(_refused_key(e), e)
-        self.refused = list(kept.values())
+        self.refused = _remap_endpoints(self.refused, remap)
+
+    def _follow_withheld(self, remap: dict[str, str]) -> None:
+        """Same for the withheld reference candidates (#666): an endpoint a merge
+        absorbed is followed onto the object that replaced it, so the ghost edge
+        Review draws still hangs from a node the bundle holds."""
+        self.withheld = _remap_endpoints(self.withheld, remap)
 
     # ── finish ───────────────────────────────────────────────────────────────
     def outside_report(self, obj: Any) -> None:
@@ -375,12 +402,27 @@ class MappingLedger:
         # the ledger it always had.
         if self.refused:
             out["refused"] = self.refused
+        # Same for withheld reference candidates (#666): a build that shipped
+        # them all (or found none) keeps the ledger it always had.
+        if self.withheld:
+            out["withheld"] = self.withheld
         return out
 
 
 def _refused_key(entry: dict) -> tuple:
     return (entry["source_ref"], entry["relationship_type"], entry["target_ref"],
             entry.get("origin"), entry.get("rule"))
+
+
+def _remap_endpoints(entries: list[dict], remap: dict[str, str]) -> list[dict]:
+    """`entries` with each endpoint followed onto the object that replaced it;
+    two entries that now name one triple, origin and rule keep the first."""
+    kept: dict[tuple, dict] = {}
+    for e in entries:
+        e["source_ref"] = remap.get(e["source_ref"], e["source_ref"])
+        e["target_ref"] = remap.get(e["target_ref"], e["target_ref"])
+        kept.setdefault(_refused_key(e), e)
+    return list(kept.values())
 
 
 def _clean(info: dict) -> dict:

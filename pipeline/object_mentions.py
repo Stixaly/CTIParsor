@@ -10,16 +10,31 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 
 from pipeline.evidence_span import sentence_bounds
-from pipeline.markdown_text import blockquote, collapse_whitespace, escape_inline
+from pipeline.markdown_text import blockquote, collapse_whitespace, escape_inline, escape_line
 from pipeline.regex_safety import glued_to_a_word
 
-#: The STIX types whose objects get a description from their mentions.
+#: The STIX types whose objects get a description from their mentions.  An
+#: attack-pattern is one of them (ADR-0107): the report's sentences that name it
+#: — by its name or by its bare ATT&CK id — justify the technique.
 MENTION_TYPES: frozenset[str] = frozenset(
-    {"malware", "threat-actor", "intrusion-set", "campaign", "tool", "infrastructure"}
+    {"malware", "threat-actor", "intrusion-set", "campaign", "tool", "infrastructure",
+     "attack-pattern"}
 )
 
 # Shorter names are noise: "US" and "C2" occur inside ordinary sentences.
 _MIN_NAME_LENGTH = 3
+
+#: Trailing punctuation ignored when two quotes are compared for sameness: the
+#: extractor's quote and the report's sentence can end one with and one without
+#: the final period.
+_TRAILING_PUNCTUATION = ".,;:!?…"
+
+
+def quote_key(sentence: str) -> str:
+    """The key two quoted sentences are deduplicated on: whitespace collapsed,
+    trailing punctuation stripped, so a quote that ends without its final period
+    and the report's sentence that has it count as the same quote."""
+    return collapse_whitespace(sentence).rstrip(_TRAILING_PUNCTUATION)
 
 
 def find_mentions(text: str, names_by_id: Mapping[str, Sequence[str]], *,
@@ -78,6 +93,35 @@ def mention_description(report_name: str, sentences: Sequence[str]) -> str | Non
     name = collapse_whitespace(report_name)
     head = f"Mentioned in *{escape_inline(name)}*:" if name else "Mentioned in the report:"
     return "\n\n".join([head, *(blockquote(sentence) for sentence in sentences)])
+
+
+def technique_description(report_name: str, sentences: Sequence[str], summary: str = "", *,
+                          limit: int = 3, max_chars: int = 400) -> str | None:
+    """The Markdown description of an attack-pattern (ADR-0107), or None without any.
+
+    The report's sentences that justify the technique come first, in the
+    ADR-0093 form (`Mentioned in *<report name>*:`, each sentence a blockquote,
+    cut to `max_chars`, at most `limit` of them); then the extractor's own
+    `summary`, marked as the model's — a quote and a summary are not the same
+    claim, and a reader of the Markdown must tell them apart.  The summary is
+    escaped, defanged and bounded like a quote: the model can copy hostile
+    report content into it (raw HTML, a `javascript:` link), and a description
+    is rendered as Markdown (security review of #976).
+    """
+    seen: set[str] = set()
+    quotes: list[str] = []
+    for sentence in sentences:
+        key = quote_key(sentence)
+        if key and key not in seen:
+            seen.add(key)
+            quotes.append(_clip(collapse_whitespace(sentence), max_chars))
+    blocks = []
+    if quotes:
+        blocks.append(mention_description(report_name, quotes[:limit]))
+    if summary.strip():
+        bounded = _clip(collapse_whitespace(summary), max_chars)
+        blocks.append(f"**Model summary:** {escape_line(bounded)}")
+    return "\n\n".join(block for block in blocks if block) or None
 
 
 def _named(sentence: str, lowered: str, name: str, initial_capital: bool) -> bool:

@@ -640,12 +640,27 @@ export interface LedgerRemoval {
   error?: string
 }
 
+export interface LedgerWithheld {
+  source_ref: string
+  relationship_type: string
+  target_ref: string
+  /** 'completion_reference' for ATT&CK reference-grounding edges. */
+  origin?: string
+  /** The x_inference_rule the edge would have carried, e.g. 'attack-reference:G0016>S0002'. */
+  rule?: string
+  /** 'reference_policy_off': the export policy keeps ATT&CK's edges out of the bundle (ADR-0106). */
+  reason?: string
+}
+
 export interface BundleLedger {
   version: number
   objects: Record<string, LedgerObjectInfo>
   entities: LedgerEntity[]
   relationships: LedgerRelationship[]
   removed: LedgerRemoval[]
+  /** Present only when non-empty: reference-grounding edges withheld by the export
+   *  policy (ADR-0106) — candidates drawn as ghosts in the graph, not refusals. */
+  withheld?: LedgerWithheld[]
 }
 
 // STIX 2.1 object type → brand color (used in STIX graph nodes and badges).
@@ -841,6 +856,9 @@ export interface PinStats {
 export interface CompletionStats {
   aliases_merged: number
   reference_added: number
+  /** ATT&CK reference edges withheld because completion.reference is off (ADR-0106);
+   *  absent from bundles built before that change. */
+  reference_withheld?: number
   transitive_added: number
   long_distance_added: number
   skipped_not_suggested: number
