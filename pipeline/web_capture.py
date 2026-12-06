@@ -200,9 +200,10 @@ _ALLOW_DIRECT_ENV = "CTIPARSOR_CAPTURE_ALLOW_DIRECT"
 _DEFAULT_TIMEOUT_MS = 30_000
 _MAX_PDF_BYTES = 50 * 1024 * 1024
 
-# Largest response the capture keeps, in bytes (CAPTURE_MAX_RESPONSE_BYTES).  Playwright
-# holds a body in memory before the capture can measure it, so this bounds what is
-# rendered and kept, not what the driver has received; the timeout bounds the reception.
+# Largest response the capture keeps, in bytes (CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES; 0 or below
+# is unset).  route.fetch cannot stream: the body is read whole into memory, then measured, so
+# this refuses to hand an oversized response to the browser but does not stop it being read;
+# the capture timeout bounds how long that takes.
 _DEFAULT_MAX_RESPONSE_BYTES = 50 * 1024 * 1024
 
 _VIEWPORT: ViewportSize = {"width": 1280, "height": 1696}
@@ -791,7 +792,7 @@ class _RedirectRefused(Exception):
 
 
 class _ResponseTooLarge(Exception):
-    """A response is larger than CAPTURE_MAX_RESPONSE_BYTES, as declared or as read."""
+    """A response is larger than CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES, as declared or as read."""
 
 
 def _origin(url: str) -> tuple[str, str, int | None]:
@@ -820,7 +821,10 @@ def _decoded_body_headers(response) -> dict[str, str]:
 
 
 def _read_bounded_body(response, max_bytes: int) -> bytes:
-    """The body of `response`, refused when it is above `max_bytes` once read."""
+    """The body of `response`, refused when it is above `max_bytes` once read.
+
+    Playwright's route.fetch cannot stream, so `response.body()` reads the whole body into memory
+    first: the limit decides whether the browser gets it, not how much is received."""
     body = response.body()
     if len(body) > max_bytes:
         raise _ResponseTooLarge(f"{len(body)} bytes read, above the {max_bytes}-byte limit")
@@ -948,7 +952,7 @@ def capture_url_to_pdf(
     document_final: list[str] = []
     # Read once per capture, as the other capture settings are.
     # A value of 0 or below would block every request: it is taken as unset.
-    max_response = env_int("CAPTURE_MAX_RESPONSE_BYTES", default=_DEFAULT_MAX_RESPONSE_BYTES)
+    max_response = env_int("CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES", default=_DEFAULT_MAX_RESPONSE_BYTES)
     if max_response <= 0:
         max_response = _DEFAULT_MAX_RESPONSE_BYTES
 
@@ -980,7 +984,8 @@ def capture_url_to_pdf(
             # Every redirect hop is checked too (#801): the response is fetched
             # here, not by Chromium, so Chromium never follows a 3xx unchecked.
             # The body is read here too, once, so its size is measured before the
-            # browser gets it (CAPTURE_MAX_RESPONSE_BYTES).
+            # browser gets it (CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES).  It is read whole first:
+            # an oversized one is refused, not stopped.
             try:
                 response, final_url, hops = _fetch_following_redirects(
                     route, request, timeout_ms=timeout_ms, max_bytes=max_response,

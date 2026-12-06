@@ -268,10 +268,18 @@ def _missing_import_is_a_failure(report) -> None:
         report.outcome = "failed"
 
 
-@pytest.hookimpl(tryfirst=True)
-def pytest_collectreport(report):
-    """A module-level importorskip skips the whole file at collection."""
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report(collector):
+    """A module-level importorskip skips the whole file at collection.
+
+    The report is changed where it is made, before any pytest_collectreport
+    hook reads it.  Changing it in a tryfirst pytest_collectreport was too
+    late: the Session's own tryfirst implementation, registered after this
+    conftest, runs first and counts failures there; it saw a skip, so the run
+    printed "1 error" and still exited 0."""
+    report = yield
     _missing_import_is_a_failure(report)
+    return report
 
 
 @pytest.hookimpl(wrapper=True)

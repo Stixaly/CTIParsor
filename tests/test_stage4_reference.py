@@ -150,7 +150,13 @@ def test_apt_report_covers_the_observables_and_the_edge_decisions(forms):
     assert {("emitted", None), ("merged", None), ("dropped", "self_loop"),
             ("dropped", "unresolved_target"), ("dropped", "observable_to_attack_pattern")} <= outcomes
     origins = {v["origin"] for v in c["ledger"]["objects"].values()}
-    assert {"completion_reference", "completion_transitive", "ioc_association", "targeted_location"} <= origins
+    assert {"completion_transitive", "ioc_association", "targeted_location"} <= origins
+    # #666/ADR-0106: the ATT&CK reference edge is withheld by default — a
+    # candidate in the ledger's withheld list, not an object of the bundle.
+    withheld = {w.get("origin") for w in c["ledger"].get("withheld", [])}
+    assert "completion_reference" in withheld
+    assert any(str(o.get("x_inference_rule", "")).startswith("attack-reference:")
+               for o in _of(c, "relationship")) is False
     assert any(o.get("x_temporal_assertions") for o in _of(c, "relationship"))
 
 

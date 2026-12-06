@@ -47,11 +47,13 @@ import os
 import re
 import string
 import threading
+from contextvars import ContextVar
 from pathlib import Path
 
 from models.schemas import EntityType, RawEntity
 from pipeline import attack_data
 from pipeline.env_flags import env_bool, env_float, env_int
+from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.regex_safety import PY_WHITESPACE, compile_pattern
 
 _SKIP_HEAVY = env_bool("SKIP_HEAVY_MODELS")
@@ -210,6 +212,15 @@ def _enabled_domains() -> set[str] | None:
 # Strided sampling (every Kth sentence) ensures coverage across the full doc.
 # Override via TTP_MAX_CANDIDATES= in .env.
 _MAX_CANDIDATES = env_int("TTP_MAX_CANDIDATES", default=200)
+
+# What the last _apply_candidate_cap() call read under that cap: a PartialRead
+# when the cap cut, None when every candidate was kept (#940, ADR-0110).
+_cap_read: ContextVar[PartialRead | None] = ContextVar("stage2c_cap_read", default=None)
+
+
+def candidate_cap_partial_read() -> PartialRead | None:
+    """The TTP_MAX_CANDIDATES cut of the last candidate selection, or None."""
+    return _cap_read.get()
 
 # Sentences must contain at least one of these tokens to be considered
 # TTP candidates — avoids embedding every sentence in the document.
@@ -430,10 +441,14 @@ def _apply_candidate_cap(candidates: list[str]) -> list[str]:
     A stride rather than a head slice so all sections of a long document stay
     represented instead of just its opening pages.  Kept as one function so the
     production path and sentence_gate_stats can never disagree about what was
-    dropped.
-    """
+    dropped.  When the cap cuts, the stage report says so (#940)."""
+    _cap_read.set(None)
     if len(candidates) > _MAX_CANDIDATES:
         n = len(candidates)
+        _cap_read.set(partial_read(
+            "ttp_max_candidates", "Stage 2c candidate cap", "candidate sentences",
+            read=_MAX_CANDIDATES, total=n, limit=_MAX_CANDIDATES,
+            env="TTP_MAX_CANDIDATES"))
         return [candidates[i * n // _MAX_CANDIDATES] for i in range(_MAX_CANDIDATES)]
     return candidates
 
@@ -756,6 +771,9 @@ def detect_ttps_semantic(text: str, top_k_per_sentence: int = 1) -> list[RawEnti
     A scoring or corpus error also returns [], and last_error() says so (#996).
     """
     _errors.reason = None
+    # #940: reset first, so an early return below (no model or corpus) never
+    # leaves a previous call's candidate-cap cut readable.
+    _cap_read.set(None)
     model = _load_model()
     corpus = _load_corpus()
 

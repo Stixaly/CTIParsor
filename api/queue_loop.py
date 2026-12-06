@@ -27,7 +27,16 @@ from pathlib import Path
 from typing import Any
 
 from api.cgroup_memory import warn_if_memory_short
-from api.db import EVENT_DONE, EVENT_STAGE, emit_progress, get_conn, now_iso, set_job_status
+from api.db import (
+    EVENT_DONE,
+    EVENT_STAGE,
+    _insert_progress_event,
+    emit_progress,
+    get_conn,
+    now_iso,
+    set_job_status,
+    transaction,
+)
 from api.logging_config import get_logger, setup_logging
 from pipeline import __version__
 from pipeline.env_flags import env_float, env_int
@@ -138,8 +147,7 @@ def claim_next_queued(worker_id: str = WORKER_ID) -> tuple[str, str, str] | None
 
             file_path = _upload_path_for(job_id)
             if file_path is None:
-                set_job_status(job_id, "failed")
-                emit_progress(job_id, EVENT_DONE, {"status": "failed", "error": "uploaded file is missing"})
+                set_job_status(job_id, "failed", done={"status": "failed", "error": "uploaded file is missing"})
                 continue
 
             # Every other status transition in this module pairs a DB write
@@ -184,18 +192,20 @@ def requeue_orphans(*, unconditional: bool = False) -> int:
         # `processing`, so the requeue below cannot take it back.  Each UPDATE
         # is one statement, so the rows returned are exactly the rows it changed
         # (a SELECT before it could list a row another loop had just taken over).
-        # Each changed row gets its own emit_progress below -- every other
-        # status transition in this module pairs a DB write with one.
-        quarantined = conn.execute(
-            f"UPDATE jobs SET status='failed', worker_id=NULL, heartbeat_at=NULL, updated_at=? "
-            f"WHERE {where} AND attempts >= ? RETURNING id, attempts",
-            (now, *params, JOB_MAX_ATTEMPTS),
-        ).fetchall()
-        for row in quarantined:
-            jid, attempts = row[0], row[1]
-            message = f"quarantined after {attempts} attempts (JOB_MAX_ATTEMPTS)"
-            logger.warning(f"Job {jid} {message}")
-            emit_progress(jid, EVENT_DONE, {"status": "failed", "error": message})
+        # Each changed row gets its own `done` event -- every other status
+        # transition in this module pairs a DB write with one -- written in
+        # the same transaction as the status.
+        with transaction(conn):
+            quarantined = conn.execute(
+                f"UPDATE jobs SET status='failed', worker_id=NULL, heartbeat_at=NULL, updated_at=? "
+                f"WHERE {where} AND attempts >= ? RETURNING id, attempts",
+                (now, *params, JOB_MAX_ATTEMPTS),
+            ).fetchall()
+            for row in quarantined:
+                jid, attempts = row[0], row[1]
+                message = f"quarantined after {attempts} attempts (JOB_MAX_ATTEMPTS)"
+                logger.warning(f"Job {jid} {message}")
+                _insert_progress_event(conn, jid, EVENT_DONE, {"status": "failed", "error": message})
 
         cur = conn.execute(
             f"UPDATE jobs SET status='queued', worker_id=NULL, heartbeat_at=NULL, updated_at=? "
@@ -374,8 +384,7 @@ class WorkerLoop:
             except Exception as exc:
                 with self._lock:
                     self._handles.pop(job_id, None)
-                set_job_status(job_id, "failed")
-                emit_progress(job_id, EVENT_DONE, {
+                set_job_status(job_id, "failed", done={
                     "status": "failed", "error": f"could not start the pipeline process: {exc}",
                 })
                 logger.error(f"Failed to start job {job_id}: {exc}")

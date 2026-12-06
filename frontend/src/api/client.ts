@@ -4,7 +4,7 @@
 // STIX schemas refused becomes BundleRefusedError, any other status an Error whose
 // message starts with the status code. Job and entity ids in paths are URL-encoded here.
 
-import type { Job, Entity, Relationship, StixBundle, BundleLedger, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview } from '../types'
+import type { Job, Entity, Relationship, StixBundle, BundleLedger, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview } from '../types'
 
 import { sessionEnded, withCsrf } from './session'
 
@@ -109,6 +109,17 @@ export const fetchBundle = (id: string) => req<StixBundle>(`/jobs/${encodeURICom
 export const fetchBundleLedger = async (id: string): Promise<BundleLedger | null> => {
   try {
     return await req<BundleLedger>(`/jobs/${encodeURIComponent(id)}/bundle/ledger`)
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith('404')) return null
+    throw e
+  }
+}
+/** Per-stage volumes of one report (ADR-0109): sorties et retraits par raison par
+ *  étape, sans gold — shown on the report page.  Resolves to null when the job has
+ *  no stage report yet. */
+export const fetchJobFunnel = async (id: string): Promise<JobFunnel | null> => {
+  try {
+    return await req<JobFunnel>('/jobs/' + encodeURIComponent(id) + '/funnel')
   } catch (e) {
     if (e instanceof Error && e.message.startsWith('404')) return null
     throw e

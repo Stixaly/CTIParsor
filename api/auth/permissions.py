@@ -53,6 +53,7 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/jobs/{job_id}/bundle"): "reader",
     ("GET", "/api/jobs/{job_id}/bundle/ledger"): "reader",
     ("GET", "/api/jobs/{job_id}/summary"): "reader",
+    ("GET", "/api/jobs/{job_id}/funnel"): "reader",
     # entities.py
     ("GET", "/api/jobs/{job_id}/entities"): "reader",
     ("POST", "/api/jobs/{job_id}/entities"): "analyst",

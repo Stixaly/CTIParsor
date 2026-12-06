@@ -368,7 +368,7 @@ Valid `relationship_type` values, the sorted list `GET /api/jobs/{id}/relationsh
   "pin_evidence": { "mode": "cooccurrence", "window": 3 },
   "completion": {
     "alias": false,
-    "reference": true,
+    "reference": false,
     "transitive": true,
     "long_distance": false,
     "fuzzy_alias": false,
