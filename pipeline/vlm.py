@@ -359,7 +359,7 @@ def _unread(provider: str, model: str, elapsed: float, error: str,
         elapsed_s=elapsed,
         input_tokens=None,
         output_tokens=None,
-        error=error,
+        error=_redact(error),
         unexpected_kind=unexpected_kind,
     )
 
@@ -435,7 +435,7 @@ class AnthropicVisionBackend:
             logger.log(
                 self.log_level,
                 "Vision capability probe failed for anthropic/%s: %s: %s",
-                self.model, type(e).__name__, e,
+                self.model, type(e).__name__, _redact(str(e)),
             )
             self.unavailable_reason = _redact(f"the capability probe failed ({type(e).__name__}: {str(e)[:120]})")
             self.probe_failed = True
@@ -623,7 +623,7 @@ class OpenAICompatVisionBackend:
             logger.log(
                 self.log_level,
                 "Vision capability probe failed for %s/%s: %s: %s",
-                self.name, self.model, type(e).__name__, e,
+                self.name, self.model, type(e).__name__, _redact(str(e)),
             )
             self.unavailable_reason = _redact(f"the probe failed ({type(e).__name__}: {str(e)[:120]})")
             self.probe_failed = True

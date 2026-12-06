@@ -838,3 +838,37 @@ def test_the_config_check_reads_the_env_file_without_overriding_the_shell(monkey
     assert vlm._main([]) == 0
     assert "VISION_PROVIDER = auto -> ollama" in capsys.readouterr().out
     assert seen == ["http://from-the-file:11434/api/tags"]
+
+
+def test_sdk_exceptions_are_redacted_in_figure_read_probe_reason_and_logs(monkeypatch, caplog):
+    """An SDK exception can embed the server's error body, which may echo the
+    request's Authorization header (ADR-0112): it must never reach the
+    FigureRead error, the probe reason or the logs unredacted (Sunfire CWE-532)."""
+    canary = "sk-ant-CANARY-9f8e7d6c"
+    boom = RuntimeError(f"400 Bad Request: echo Authorization: Bearer {canary}")
+
+    class _Messages:
+        def create(self, **kwargs):
+            raise boom
+
+    class _Models:
+        def retrieve(self, _model):
+            raise boom
+
+    class _Client:
+        messages = _Messages()
+        models = _Models()
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    backend = vlm.AnthropicVisionBackend("claude-haiku-4-5")
+    monkeypatch.setattr(backend, "_get_client", lambda: _Client())
+
+    read = backend.read_figure(b"\x89PNG", "prompt")
+    assert read.kind == "unread"
+    assert canary not in read.error
+    assert "Bearer" not in read.error
+
+    with caplog.at_level(logging.WARNING):
+        assert backend.available() is False
+    assert canary not in backend.unavailable_reason
+    assert not any(canary in r.getMessage() for r in caplog.records)
