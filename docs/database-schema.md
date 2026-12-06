@@ -46,6 +46,17 @@ migrations".
 | 20 | `audit_events`: one row per state-changing request and per command-line change | 0097 (item 17) |
 | 21 | `jobs.activity_at`: the last human decision or edit on the report, the retention sweep's second clock; backfilled from the decision journal | #723 |
 | 22 | `job_file_cleanups`: the files of a deleted job that a filesystem error left on disk, retried until removed | #724 |
+| 23 | search indexes: `entities (lower(value))` for the exact IoC match, `jobs` GIN `to_tsvector('simple', report_text)` for the full-text match (measured: 2.2 ms → 0.03 ms on 10 000 entities; 412 ms substring scan → indexed on 500 reports / 40 MB) | 0115 (#688) |
+
+Index builds in a migration run inside its transaction — `CREATE INDEX`, not
+`CONCURRENTLY`, which PostgreSQL refuses inside a transaction block and which
+ADR-0077's one-transaction-per-version rule has no slot for. The build takes
+a `SHARE` lock on its table: reads continue, writes wait for the build. The
+wait is bounded by the migration session's `lock_timeout`
+(`DB_MIGRATION_LOCK_TIMEOUT_S`, 600 s default) and the per-schema advisory
+lock that serialises migrators (`api/migrate.py`). Measured for version 23 on
+a disposable database (500 reports / 40 MB of report text, 10 000 entities):
+14 ms for `idx_entities_value_lower`, 3.3 s for `idx_jobs_report_text_tsv`.
 
 ```sql
 CREATE TABLE jobs (

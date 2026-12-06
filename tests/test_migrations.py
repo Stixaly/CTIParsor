@@ -351,6 +351,27 @@ def test_version_20_adds_the_audit_table_and_is_idempotent(schema):
     assert migrate.upgrade(conn).applied == []
 
 
+def test_version_23_adds_the_search_indexes_and_is_idempotent(schema):
+    conn = schema()
+    _legacy_at(conn, 22)
+    assert not history.index_exists(conn, "idx_entities_value_lower")
+    assert not history.index_exists(conn, "idx_jobs_report_text_tsv")
+
+    report = migrate.upgrade(conn)
+
+    assert report.applied == [23] and report.recognised == list(range(1, 23))
+    assert history.index_exists(conn, "idx_entities_value_lower")
+    assert history.index_exists(conn, "idx_jobs_report_text_tsv")
+    # the full-text index is a GIN one on the same expression the search route queries
+    definition = conn.execute(
+        "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_jobs_report_text_tsv'"
+    ).fetchone()["indexdef"]
+    assert "gin" in definition.lower() and "to_tsvector('simple'::regconfig, report_text)" in definition
+    for statement in history.load()[22].statements:                   # run again: nothing breaks
+        conn.execute(statement)
+    assert migrate.upgrade(conn).applied == []
+
+
 def test_version_17_adds_the_attempts_counter_at_zero_and_is_idempotent(schema):
     conn = schema()
     _legacy_at(conn, 16)

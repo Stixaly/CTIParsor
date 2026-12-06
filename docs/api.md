@@ -558,6 +558,35 @@ worker's row or of its jobs (before: of its jobs only), which
 `heartbeat_seconds_ago` gives; and `oldest_heartbeat_seconds_ago`, the oldest
 heartbeat of its jobs, is `null` for a worker that runs none.
 
+## Search (ADR-0115, #688)
+
+Paginated search across the stored reports, minimum role `reader` — it reads
+nothing `GET /api/jobs` and the job routes do not already read (ADR-0097: one
+team, shared data).
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/search` | The reports that match `?q=`, newest first. Query: `q` (1-512 characters, required), `limit` (1-100, default 20), `cursor` (the `X-Next-Cursor` of the previous page). Each hit is `{"job_id", "filename", "status", "tlp_level", "pap_level", "created_at", "matches": [...]}`; each match is `{"source", "field", "match", "value", "entity_type", "snippet"}` with `source` one of `report`, `filename`, `entity`, `relationship`, and `match` one of `exact_ioc`, `text`. Pages follow `created_at DESC, id DESC` (keyset, no OFFSET); when more reports follow, the header `X-Next-Cursor` holds the cursor of the next page and is absent on the last one. The answer has **no total count**, and each hit carries at most 5 matches, each snippet at most 240 characters: nothing is learned from the shape of an answer but the page itself. Rate-limited to 120 requests per minute **per client**, keyed by the socket address (`request.client.host`) — never by `X-Forwarded-For` or any other header, so the bucket cannot be spoofed; behind the nginx `proxy` profile every browser client therefore shares the one bucket keyed by nginx's address (429 with `Retry-After`). 400 for a blank `q` (after trimming), a `q` holding a NUL or a lone surrogate, or a malformed `cursor`; 422 for a missing/empty `q`, a `q` over 512 characters, or a `limit` outside 1-100 |
+
+Matching, on the fields that are really stored: an **exact IoC**, defanged or
+not — `lower(value) = lower(q)` or `= lower(refang(q))` on `entities.value`,
+`relationships.source_value` and `relationships.target_value` (the pipeline
+refangs before storing, so stored values are live; `evil[.]com` finds
+`evil.com`); and **full text** — `to_tsvector('simple', report_text) @@
+plainto_tsquery(...)` on `jobs.report_text` (GIN index, migration 23), plus
+case-insensitive substring on `jobs.original_filename`, `entities.value`,
+`entities.context`, `entities.mitre_id`, `relationships.source_value`,
+`relationships.target_value` and `relationships.relationship_type`. The
+substring test is `strpos`, so `%` and `_` are literal: a hostile query cannot
+turn into a wildcard. Snippets are plain-text excerpts of the stored text around
+the match — render them escaped, never as HTML (the web UI does). A report-text
+snippet comes from `ts_headline` and may omit characters the report itself
+contained around the matched terms. Measured on the test database (500 reports,
+40 MB of report text, 10 000 entities): exact IoC 0.03 ms with the index against
+2.2 ms without; a search page 412 ms before the GIN index, the index making the
+full-text part independent of the stored volume. Latency target: a page under
+500 ms with up to ~1 000 stored reports.
+
 ## Settings (corpora)
 
 Manages the gitignored local overlay only — the committed registry is never edited by the app.
