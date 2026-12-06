@@ -36,6 +36,15 @@ theme.
   - **`check_clean_install.sh` checks its version string.** It refuses a version read from the
     candidate's tree that is not a semantic version.
 
+- **A test file skipped for a missing import fails CI's fast job again.** With
+  `CTIPARSOR_REQUIRE_TEST_DEPS=1`, `tests/conftest.py` turned a module-level `importorskip` into a
+  collection error in a `tryfirst` `pytest_collectreport`, after pytest's own session hook had already
+  counted the report as a skip: the run printed "1 error" and exited 0. The report is now changed where
+  it is made (`pytest_make_collect_report`), so the run stops at collection with exit 2;
+  `tests/test_require_test_deps_hook.py` checks the exit status in a subprocess. The file it had hidden,
+  `tests/test_stage3_retry_issue_968.py`, now runs in CI: `openai` (2.54.0, the image's version) joins
+  `requirements/requirements-dev.txt` and the CI lock. It stays optional at runtime.
+
 - **A failed job's progress stream keeps the reason.** The worker sets a job's terminal status, then
   stores its `done` event, with the error, in a second write. A progress stream that read the job between
   the two sent a `done` of its own carrying only the status, so the reason was lost (the cause of an
