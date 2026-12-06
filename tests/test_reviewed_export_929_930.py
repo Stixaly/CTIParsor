@@ -262,7 +262,7 @@ def test_drop_dangling_refs_cuts_author_marking_and_granular_refs():
     removed = ledger["removed"]
     assert all(e["reason"] == "dangling_ref" for e in removed)
     fields = {frozenset(e["fields"]) for e in removed}
-    assert frozenset({"created_by_ref", "object_marking_refs", "granular_markings"}) in fields
+    assert frozenset({"created_by_ref", "object_marking_refs", "granular_markings[0].marking_ref"}) in fields
     assert frozenset({"target_ref"}) in fields
     assert frozenset({"object_refs"}) in fields
 

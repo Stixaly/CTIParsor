@@ -43,6 +43,15 @@ import api.worker as worker
 from api.baseline_store import intake_json
 from api.paths import output_dir, uploads_dir
 from pipeline import baseline_stix, bundle_export, decisions
+
+
+@pytest.fixture(autouse=True)
+def _reset_limiter():
+    # The bundle/ledger routes are rate-limited (the on-demand export is a full
+    # Stage 4+5 rebuild): start every test with an empty bucket.
+    import api.main
+    api.main.limiter.reset()
+    yield
 from pipeline.stage5_validation import VALIDATED, ValidationResult
 from tests.test_stage4_reference import _stage4_defaults
 
@@ -592,3 +601,46 @@ def test_edge_10b_x_export_mode_agrees_with_mode_param_and_stored_build(db, temp
     assert _report(body)["x_ctiparsor_export_mode"] == "all"
     assert _names(body, "malware") == ["SUNBURST", "WellMess"]
     assert _row(db)["bundle_json"] == stored
+
+
+# ── Sweep: every *_ref/_refs at any depth is cut; baseline ships as received ──
+
+def test_edge_8b_sweep_cuts_refs_at_any_depth():
+    doc: dict = {"objects": [
+        {"id": "network-traffic--nt", "type": "network-traffic", "protocols": ["tcp"],
+         "dst_ref": "ipv4-addr--gone", "src_ref": "ipv4-addr--ok",
+         "extensions": {"x-foo": {"some_ref": "missing--y"}}},
+        {"id": "indicator--i", "type": "indicator", "pattern": "[ipv4-addr:value = '1.2.3.4']",
+         "resolves_to_refs": ["ipv4-addr--gone2", "ipv4-addr--ok"]},
+        {"id": "ipv4-addr--ok", "type": "ipv4-addr", "value": "1.2.3.4"},
+        {"id": "report--r", "type": "report", "name": "r", "published": "2026-01-01T00:00:00Z",
+         "object_refs": ["network-traffic--nt", "indicator--i", "ipv4-addr--ok"]},
+    ]}
+    ledger: dict = {}
+    bundle_export.drop_dangling_refs(doc, ledger)
+
+    nt = next(o for o in doc["objects"] if o["id"] == "network-traffic--nt")
+    assert "dst_ref" not in nt and nt["src_ref"] == "ipv4-addr--ok"
+    assert nt["extensions"]["x-foo"] == {}
+    ind = next(o for o in doc["objects"] if o["id"] == "indicator--i")
+    assert ind["resolves_to_refs"] == ["ipv4-addr--ok"]
+    fields = {f for e in ledger["removed"] for f in e["fields"]}
+    assert "dst_ref" in fields
+    assert "extensions.x-foo.some_ref" in fields
+    assert "resolves_to_refs" in fields
+
+
+def test_edge_8c_sweep_leaves_baseline_objects_as_received():
+    doc: dict = {"objects": [
+        {"id": "identity--base", "type": "identity", "name": "b",
+         "created_by_ref": "missing--x", "object_marking_refs": ["marking--gone"]},
+        {"id": "report--r", "type": "report", "name": "r", "published": "2026-01-01T00:00:00Z",
+         "object_refs": ["identity--base"]},
+    ]}
+    ledger: dict = {"objects": {"identity--base": {"origin": "baseline"}}}
+    bundle_export.drop_dangling_refs(doc, ledger)
+
+    base = doc["objects"][0]
+    assert base["created_by_ref"] == "missing--x"          # untouched (ADR-0090 I2)
+    assert base["object_marking_refs"] == ["marking--gone"]
+    assert not ledger.get("removed")

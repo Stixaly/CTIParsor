@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
@@ -20,6 +20,7 @@ from api.baseline_store import EXCLUDED_LISTED
 from api.db import _lock, get_conn, now_iso, transaction
 from api.logging_config import get_logger
 from api.paths import output_dir, uploads_dir
+from api.rate_limit import limiter
 from api.response_models.jobs import (
     BundleLedger,
     BundleMeta,
@@ -814,7 +815,8 @@ def _serve_bundle(bundle: dict, *, validation: str, mode: str, ledger: dict | No
         },
     },
 }})
-def get_bundle(job_id: str, mode: str | None = _MODE_PARAM):
+@limiter.limit("10/minute")
+def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM):
     """The stored bundle, with Stage 5's verdict in the `X-Bundle-Validation`
     header: validated, unverified (JSON schemas missing) or unknown (built
     before the verdict was stored).  409 when the schemas refused it: the graph
@@ -900,7 +902,8 @@ def get_bundle_meta(job_id: str):
 
 
 @router.get("/{job_id}/bundle/ledger", response_model=BundleLedger, response_model_exclude_unset=True)
-def get_bundle_ledger(job_id: str, mode: str | None = _MODE_PARAM):
+@limiter.limit("10/minute")
+def get_bundle_ledger(request: Request, job_id: str, mode: str | None = _MODE_PARAM):
     """What Stage 4 did with each entity and relationship row when it built the
     stored bundle (ADR-0061): what each became, what was rewritten, what was
     dropped and why, and why each generated object and edge exists.

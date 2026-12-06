@@ -167,42 +167,51 @@ def _ledger_removed(ledger: dict, stix_id: Any, kind: Any, reason: str, **info: 
     ledger.setdefault("removed", []).append(entry)
 
 
-def _dangling_by_field(obj: dict, ids: set) -> dict[str, list[str]]:
-    """The refs of `obj` that name an id not in `ids`, grouped by field:
-    `source_ref`/`target_ref`/`created_by_ref`, `object_refs`,
-    `object_marking_refs` and each `granular_markings[]` entry's `marking_ref`."""
-    out: dict[str, list[str]] = {}
-    for field in ("source_ref", "target_ref", "created_by_ref"):
-        ref = obj.get(field)
-        if ref and ref not in ids:
-            out.setdefault(field, []).append(ref)
-    for field in ("object_refs", "object_marking_refs"):
-        refs = obj.get(field)
-        if isinstance(refs, list):
-            missing = [r for r in refs if r and r not in ids]
-            if missing:
-                out.setdefault(field, []).extend(missing)
-    markings = obj.get("granular_markings")
-    if isinstance(markings, list):
-        missing = [e["marking_ref"] for e in markings
-                   if isinstance(e, dict) and e.get("marking_ref") and e["marking_ref"] not in ids]
-        if missing:
-            out.setdefault("granular_markings", []).extend(missing)
-    return out
+def _cut_dangling_refs(node: Any, ids: set, path: str, dangling: list) -> None:
+    """Cut, in place, every reference naming an id not in `ids`, at any depth:
+    a scalar key ending in `_ref` is removed, a list key ending in `_refs` is
+    filtered.  Like baseline_stix.iter_refs, any key ending in `_ref`/`_refs`
+    is a reference wherever it sits — `network-traffic.src_ref`/`dst_ref`,
+    `resolves_to_refs`, `sample_refs`, and inside `extensions` at any depth.
+    Appends `(path, [missing refs])` to `dangling`."""
+    if isinstance(node, dict):
+        for key in list(node):
+            v = node[key]
+            p = f"{path}.{key}" if path else key
+            if key.endswith("_ref") and isinstance(v, str):
+                if v and v not in ids:
+                    dangling.append((p, [v]))
+                    del node[key]
+            elif key.endswith("_refs") and isinstance(v, list):
+                missing = [r for r in v if isinstance(r, str) and r and r not in ids]
+                if missing:
+                    dangling.append((p, missing))
+                    node[key] = [r for r in v if not (isinstance(r, str) and r and r not in ids)]
+            else:
+                _cut_dangling_refs(v, ids, p, dangling)
+    elif isinstance(node, list):
+        for i, item in enumerate(node):
+            _cut_dangling_refs(item, ids, f"{path}[{i}]", dangling)
 
 
 def drop_dangling_refs(doc: dict, ledger: dict) -> dict:
     """Drop every object that references an id not in the bundle, and cut the
-    dangling refs out of every reference field (`object_refs`,
-    `object_marking_refs`, `granular_markings[].marking_ref`, `created_by_ref`),
-    until nothing changes.  Each drop or cut is recorded in
-    `ledger["removed"]` with reason `dangling_ref` and the missing refs.
+    dangling refs out of every reference field — any key ending in `_ref` or
+    `_refs`, at any depth — until nothing changes.  Each drop or cut is recorded
+    in `ledger["removed"]` with reason `dangling_ref` and the missing refs.
 
     A relationship SRO with a missing end is dropped whole; an object left with
-    no `object_refs` at all goes too (a Report keeps its remaining refs).
+    no `object_refs` at all goes too (a Report keeps its remaining refs); a
+    `granular_markings` entry that loses its `marking_ref` goes whole.  Objects
+    kept from a baseline ship as received (ADR-0090 invariant I2, same as the
+    stamping): the sweep does not touch them — their references were checked at
+    intake.
+
     In mode `reviewed_only` this is the last line of the no-dangling-reference
     guarantee — the row filter and the refused triples should already have made
     it a no-op."""
+    baseline_ids = {oid for oid, rec in (ledger or {}).get("objects", {}).items()
+                    if isinstance(rec, dict) and rec.get("origin") == "baseline"}
     while True:
         ids = {o.get("id") for o in doc.get("objects", []) if isinstance(o, dict) and o.get("id")}
         kept: list = []
@@ -211,39 +220,44 @@ def drop_dangling_refs(doc: dict, ledger: dict) -> dict:
             if not isinstance(obj, dict):
                 kept.append(obj)
                 continue
-            dangling = _dangling_by_field(obj, ids)
-            if not dangling:
-                kept.append(obj)
+            oid = obj.get("id")
+            if oid in baseline_ids:
+                kept.append(obj)      # ADR-0090 I2: ship as received
                 continue
-            if obj.get("type") == "relationship" and ("source_ref" in dangling or "target_ref" in dangling):
-                # An edge with a missing end says nothing: it goes whole.
-                _ledger_removed(ledger, obj.get("id"), "relationship", REASON_DANGLING,
-                                missing_refs=sorted({r for rs in dangling.values() for r in rs}),
-                                fields=sorted(dangling))
+            if obj.get("type") == "relationship":
+                edge_dangling = [(f, [obj[f]]) for f in ("source_ref", "target_ref")
+                                 if isinstance(obj.get(f), str) and obj[f] and obj[f] not in ids]
+                if edge_dangling:
+                    # An edge with a missing end says nothing: it goes whole.
+                    _ledger_removed(ledger, oid, "relationship", REASON_DANGLING,
+                                    missing_refs=sorted({r for _, rs in edge_dangling for r in rs}),
+                                    fields=sorted({p for p, _ in edge_dangling}))
+                    changed = True
+                    continue
+            markings = obj.get("granular_markings")
+            lost_marking: set = set()
+            if isinstance(markings, list):
+                for i, e in enumerate(markings):
+                    if (isinstance(e, dict) and isinstance(e.get("marking_ref"), str)
+                            and e["marking_ref"] and e["marking_ref"] not in ids):
+                        lost_marking.add(i)
+            dangling: list = []
+            _cut_dangling_refs(obj, ids, "", dangling)
+            if lost_marking and isinstance(markings, list):
+                entries = [e for i, e in enumerate(markings) if i not in lost_marking]
                 changed = True
-                continue
-            if "created_by_ref" in dangling:
-                obj.pop("created_by_ref", None)
-            if "object_marking_refs" in dangling:
-                obj["object_marking_refs"] = [r for r in obj.get("object_marking_refs") or []
-                                              if not r or r in ids]
-            if "granular_markings" in dangling:
-                entries = [e for e in obj.get("granular_markings") or []
-                           if not (isinstance(e, dict) and e.get("marking_ref")
-                                   and e["marking_ref"] not in ids)]
                 if entries:
                     obj["granular_markings"] = entries
                 else:
                     obj.pop("granular_markings", None)
-            drop_object = False
-            if "object_refs" in dangling:
-                obj["object_refs"] = [r for r in obj.get("object_refs") or [] if not r or r in ids]
-                if not obj["object_refs"] and obj.get("type") != "report":
-                    drop_object = True    # an object left with no reference at all goes
-            _ledger_removed(ledger, obj.get("id"), obj.get("type"), REASON_DANGLING,
-                            missing_refs=sorted({r for rs in dangling.values() for r in rs}),
-                            fields=sorted(dangling))
-            changed = True
+            drop_object = (any(p.endswith("object_refs") for p, _ in dangling)
+                           and obj.get("object_refs") == []
+                           and obj.get("type") != "report")
+            if dangling:
+                _ledger_removed(ledger, oid, obj.get("type"), REASON_DANGLING,
+                                missing_refs=sorted({r for _, rs in dangling for r in rs}),
+                                fields=sorted({p for p, _ in dangling}))
+                changed = True
             if not drop_object:
                 kept.append(obj)
         doc["objects"] = kept
