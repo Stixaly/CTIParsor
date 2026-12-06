@@ -32,7 +32,7 @@ difference, a compatible one included, so a file always equals the code
 | [`contract/cli.json`](../contract/cli.json) | the arguments of `main.py`, the stage ids, the container commands, `make db-upgrade` | 36 | `build_parser()`, `docker/entrypoint.sh`, the Makefile |
 | [`contract/config.json`](../contract/config.json) | the variables of `.env.example` (set or shown, and their values), the Compose project, services with their profiles, named volumes | 177 (162 variables, 9 services, 5 volumes, 1 project) | `.env.example`, `compose.yaml` |
 | [`contract/stix.json`](../contract/stix.json) | the custom STIX properties with their JSON types, and the deterministic ids of the reference bundles' objects | 103 (13 properties, 90 ids) | the Stage 4 reference bundles, `tests/fixtures/stage4_reference/expected/` |
-| [`contract/formats.json`](../contract/formats.json) | the SSE event names and the layout of the detection export ZIP | 12 | `api/routes/progress.py`, `api/routes/coverage.py` |
+| [`contract/formats.json`](../contract/formats.json) | the SSE event names, the layout of the detection export ZIP, and the accepted input extensions with their MIME types | 21 | `api/routes/progress.py`, `api/routes/coverage.py`, `api/routes/upload.py` |
 
 Each difference is classed `breaking`, `default` or `compatible`
 (`scripts/contract.py`, [support-policy.md](support-policy.md#breaking-changes-and-deprecation)).

@@ -1,26 +1,32 @@
 """Stage 1: read a CTI report file and turn it into normalised text.
 
-ingest() reads PDF, DOCX, HTML and plain text files, rejoins words split by a
-line break, reads scanned PDF pages with OCR and keeps the rows of tables.  The
-module also finds the report's reference date (extract_reference_date(),
-extract_anchor()), reads publication metadata from HTML captures, and splits the
-text into overlapping chunks for Stage 3 (chunk_text()).
+ingest() reads PDF, DOCX, PPTX, XLSX, CSV, HTML and plain text files, rejoins
+words split by a line break, reads scanned PDF pages with OCR and keeps the rows
+of tables.  The module also finds the report's reference date
+(extract_reference_date(), extract_anchor()), reads publication metadata from
+HTML captures, and splits the text into overlapping chunks for Stage 3
+(chunk_text()).
 """
 
+import csv
+import io
 import logging
 import os
 import zipfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 from pathlib import Path
 from typing import Any
 
 import defusedxml.ElementTree as ET
 import docx
+import openpyxl
 import pdfplumber
 from bs4 import BeautifulSoup
+from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 # Initialize logging
 from api.logging_config import get_logger
@@ -84,6 +90,12 @@ _MIN_CHARS_PER_PAGE = 50
 _DETECTION_SAMPLE_PAGES = 3
 
 
+# What one input file may weigh on disk: the API's upload cap
+# (api/routes/upload.py _MAX_BYTES), enforced here too so the CLI refuses what
+# the API refuses.
+_MAX_INPUT_BYTES = 50 * 1024 * 1024
+
+
 def _read_corrupt_as_value_error(path: Path, reader: Callable[[Path], str], ext: str) -> str:
     """Run a PDF/DOCX reader; a parser exception on a corrupt file becomes ValueError (#609).
 
@@ -103,7 +115,7 @@ def _read_corrupt_as_value_error(path: Path, reader: Callable[[Path], str], ext:
 
 def ingest(file_path: str) -> str:
     """
-    Lit un fichier CTI (PDF, DOCX, HTML, TXT) et retourne le texte brut normalisé.
+    Lit un fichier CTI (PDF, DOCX, PPTX, XLSX, CSV, HTML, TXT) et retourne le texte brut normalisé.
 
     Args:
         file_path: chemin vers le fichier rapport
@@ -112,13 +124,21 @@ def ingest(file_path: str) -> str:
         Le texte extrait, nettoyé des espaces superflus
 
     Raises:
-        ValueError: si le format n'est pas supporté, ou si le PDF/DOCX est illisible ou corrompu
+        ValueError: si le format n'est pas supporté, ou si le PDF/DOCX/PPTX/XLSX est illisible ou corrompu
         FileNotFoundError: si le fichier n'existe pas
     """
     path = Path(file_path)
 
     if not path.exists():
         raise FileNotFoundError(f"Fichier introuvable : {file_path}")
+
+    # The API caps an upload at 50 MB (api/routes/upload.py _MAX_BYTES); the CLI
+    # used to read a file of any size.  The same cap here, at the one entry
+    # point both paths share.
+    size = path.stat().st_size
+    if size > _MAX_INPUT_BYTES:
+        raise ValueError(f"Fichier trop volumineux : {size} octets "
+                         f"(maximum {_MAX_INPUT_BYTES}, comme l'upload API)")
 
     suffix = path.suffix.lower()
 
@@ -128,12 +148,19 @@ def ingest(file_path: str) -> str:
         raw = _read_corrupt_as_value_error(path, _read_pdf, "pdf")
     elif suffix == ".docx":
         raw = _read_corrupt_as_value_error(path, _read_docx, "docx")
+    elif suffix == ".pptx":
+        raw = _read_corrupt_as_value_error(path, _read_pptx, "pptx")
+    elif suffix == ".xlsx":
+        raw = _read_corrupt_as_value_error(path, _read_xlsx, "xlsx")
+    elif suffix == ".csv":
+        raw = _read_corrupt_as_value_error(path, _read_csv, "csv")
     elif suffix in (".html", ".htm"):
         raw = _read_html(path)
     elif suffix in (".txt", ".md"):
         raw = path.read_text(encoding="utf-8", errors="replace")
     else:
-        raise ValueError(f"Format non supporté : {suffix}. Formats acceptés : pdf, docx, html, htm, txt, md")
+        raise ValueError(f"Format non supporté : {suffix}. "
+                         f"Formats acceptés : pdf, docx, pptx, xlsx, csv, html, htm, txt, md")
 
     # Rejoin tokens split by PDF soft-hyphen line wraps before chunking
     return _join_hyphen_linebreaks(raw)
@@ -174,35 +201,91 @@ def _parse_pdf_date(raw: str | None) -> datetime | None:
 
 _DOCX_CORE_NS = {"dcterms": "http://purl.org/dc/terms/"}
 
-# A zip bomb inflates a few megabytes of XML into gigabytes.
+# CPython 3.14's ZipExtFile.MAX_N is (1<<31)-1: read() on a member whose header
+# LIES about its uncompressed size calls decompress(data, MAX_N), which can
+# return up to 2 GB in one shot before the result is truncated to the declared
+# size — a 2 GB transient allocation per member, from an upload of at most
+# 50 MB.  Bounded here to 1 MB per _read1: the bytes RETURNED are still capped
+# by the declared size (whose sum is checked below), only the transient buffer
+# shrinks.  python-pptx and openpyxl read members through ZipFile.read(), so
+# this one class attribute covers their reads too.
+_MAX_ZIP_READ_BLOCK = 1 << 20
+zipfile.ZipExtFile.MAX_N = _MAX_ZIP_READ_BLOCK
+
+# A zip bomb inflates a few megabytes of XML into gigabytes.  Every OOXML
+# container (.docx, .pptx, .xlsx alike) gets the same cap on what its members
+# would inflate to (#1025).
 _MAX_DOCX_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
+# A hostile archive does not get an unbounded member count either.  A
+# central-directory entry is at least 46 bytes, so a file cannot hold more than
+# size // 46 entries: the cap is checked on the file size FIRST, before
+# infolist() materialises every ZipInfo of a hostile archive.
+_MIN_ZIP_ENTRY_BYTES = 46
+_MAX_OOXML_ENTRIES = 50_000
+# Zip depth is bounded at one: the readers never recurse into an embedded
+# archive, and a member that is itself an archive is refused outright.
+_OOXML_ARCHIVE_SUFFIXES = (".zip", ".jar", ".war", ".ear", ".7z", ".rar", ".tar", ".gz",
+                           ".bz2", ".xz", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp")
+# A VBA macro is never executed — python-pptx and openpyxl only read XML parts —
+# and a container that carries one is refused whole.  Matched by exact member
+# path (the three standard locations, lower-cased as the member names are), not
+# by substring.
+_VBA_MEMBERS = frozenset({"word/vbaproject.bin", "xl/vbaproject.bin", "ppt/vbaproject.bin"})
+# docProps/core.xml is a few KB in practice; never read more of it than this.
+_MAX_CORE_XML_BYTES = 1024 * 1024
 
 
-def _check_docx_size(path: Path) -> None:
-    """Refuse a .docx whose members would inflate past _MAX_DOCX_UNCOMPRESSED_BYTES."""
+def _check_ooxml_size(path: Path) -> None:
+    """Refuse an OOXML container (.docx/.pptx/.xlsx) that is a zip bomb, holds
+    too many members, nests an archive (zip depth is bounded at one) or carries
+    a VBA macro (#1025)."""
+    size = path.stat().st_size
+    if size // _MIN_ZIP_ENTRY_BYTES > _MAX_OOXML_ENTRIES:
+        raise ValueError(f"Trop d'entrées dans l'archive : un fichier de {size} octets en "
+                         f"tient au moins {size // _MIN_ZIP_ENTRY_BYTES} "
+                         f"(maximum {_MAX_OOXML_ENTRIES})")
     with zipfile.ZipFile(path) as zf:
-        total = sum(info.file_size for info in zf.infolist())
-    if total > _MAX_DOCX_UNCOMPRESSED_BYTES:
-        raise ValueError(f"Document trop volumineux : {total} octets décompressés "
-                         f"(maximum {_MAX_DOCX_UNCOMPRESSED_BYTES})")
+        infos = zf.infolist()
+        if len(infos) > _MAX_OOXML_ENTRIES:
+            raise ValueError(f"Trop d'entrées dans l'archive : {len(infos)} "
+                             f"(maximum {_MAX_OOXML_ENTRIES})")
+        total = 0
+        for info in infos:
+            total += info.file_size
+            name = info.filename.lower()
+            if name.endswith(_OOXML_ARCHIVE_SUFFIXES):
+                raise ValueError(f"Membre d'archive imbriquée refusé : {info.filename} "
+                                 f"(la profondeur de zip est bornée à 1)")
+            if name in _VBA_MEMBERS:
+                raise ValueError(f"Macro VBA refusée : {info.filename} "
+                                 f"(aucune macro n'est exécutée)")
+        if total > _MAX_DOCX_UNCOMPRESSED_BYTES:
+            raise ValueError(f"Document trop volumineux : {total} octets décompressés "
+                             f"(maximum {_MAX_DOCX_UNCOMPRESSED_BYTES})")
 
 
-def _docx_created_date(path: Path) -> datetime | None:
-    """Read docProps/core.xml's dcterms:created straight out of the .docx zip.
+def _ooxml_created_date(path: Path) -> datetime | None:
+    """Read docProps/core.xml's dcterms:created straight out of the OOXML zip.
 
-    ingest() already constructs a full python-docx Document to read the body
-    text; doing that a second time here just to reach one metadata field
-    (python-docx's own core_properties.created reads this exact element)
-    doubles a non-trivial parse for every DOCX job. A .docx is a zip archive
-    with the creation timestamp in its own small XML part, independent of the
-    body -- reading that part directly avoids the second full parse.
+    ingest() already constructs a full python-docx/python-pptx/openpyxl object
+    to read the body; doing that a second time here just to reach one metadata
+    field (the libraries' own core_properties.created read this exact element)
+    doubles a non-trivial parse for every job. Every OOXML container is a zip
+    archive with the creation timestamp in its own small XML part, independent
+    of the body -- reading that part directly (with defusedxml, the input is
+    attacker-controlled) avoids the second full parse.
     """
-    _check_docx_size(path)
+    _check_ooxml_size(path)
     with zipfile.ZipFile(path) as zf:
         try:
-            data = zf.read("docProps/core.xml")
+            # Bounded read, not zf.read(): a member's declared size alone can be
+            # huge, and only the first bytes of core.xml are ever needed.
+            with zf.open("docProps/core.xml") as f:
+                data = f.read(_MAX_CORE_XML_BYTES + 1)
         except KeyError:
             return None
+    if len(data) > _MAX_CORE_XML_BYTES:
+        raise ValueError(f"docProps/core.xml fait plus de {_MAX_CORE_XML_BYTES} octets, refusé")
     el = ET.fromstring(data).find("dcterms:created", _DOCX_CORE_NS)
     if el is None or not el.text:
         return None
@@ -245,8 +328,8 @@ def extract_reference_date(file_path: str) -> datetime | None:
                 _parse_pdf_date(meta.get("CreationDate"))
                 or _parse_pdf_date(meta.get("ModDate"))
             )
-        if suffix == ".docx":
-            created = _docx_created_date(path)
+        if suffix in (".docx", ".pptx", ".xlsx"):
+            created = _ooxml_created_date(path)
             return created if created and _plausible_reference_year(created) else None
     except Exception as exc:
         # Deliberately still returns None either way (see the docstring), but
@@ -896,7 +979,7 @@ def _read_docx(path: Path) -> str:
     line, its cells joined by " | "; a table nested in a cell is flattened into
     that cell's text.
     """
-    _check_docx_size(path)
+    _check_ooxml_size(path)
     doc = docx.Document(str(path))
     lines: list[str] = []
     _docx_blocks(doc.element.body, doc, lines)
@@ -930,6 +1013,152 @@ def _docx_table(table, lines: list[str]) -> None:
             cells.append(" ".join(t.strip() for t in inner if t.strip()))
         if any(cells):
             lines.append(" | ".join(cells))
+
+
+# ── PPTX / XLSX / CSV — the office formats (#1025, ADR-0113) ─────────────────
+
+# Caps on what one hostile file gets to make the reader walk: the 512 Mo
+# decompressed cap of _check_ooxml_size bounds the zip, these bound the walk
+# over what the zip holds.
+_MAX_PPTX_SLIDES = 5_000
+_MAX_PPTX_GROUP_DEPTH = 10
+_MAX_XLSX_CELLS = 500_000
+_MAX_CSV_ROWS = 200_000
+_MAX_CSV_FIELD_BYTES = 1024 * 1024
+
+
+def _read_pptx(path: Path) -> str:
+    """One block per slide, headed by the slide's title, then its speaker notes.
+
+    A report published as slides keeps its structure slide by slide: the header
+    `[Diapositive N : titre]` (or `[Diapositive N]` without a title) names the
+    block, the slide's shapes follow in reading order — a text frame's text, a
+    table's rows joined by " | " as Word tables are read, a group's shapes
+    recursively — and the presenter's notes close the block under
+    `[Notes de la diapositive N]`.  The title shape itself is not repeated in
+    the body.  Images are not read (ADR-0113: slide figures are a later step,
+    Stage 1f stays PDF-only).
+    """
+    _check_ooxml_size(path)
+    prs = Presentation(str(path))
+    blocks: list[str] = []
+    for index, slide in enumerate(prs.slides, 1):
+        if index > _MAX_PPTX_SLIDES:
+            _note_incomplete(f"lecture arrêtée à {_MAX_PPTX_SLIDES} diapositives")
+            logger.warning(f"[Stage 1] {path.name}: lecture arrêtée à {_MAX_PPTX_SLIDES} diapositives")
+            break
+        title_shape = slide.shapes.title
+        title = title_shape.text.strip() if title_shape is not None else ""
+        header = f"[Diapositive {index} : {title}]" if title else f"[Diapositive {index}]"
+        parts = [header]
+        for shape in slide.shapes:
+            if title_shape is not None and shape.shape_id == title_shape.shape_id:
+                continue
+            text = _pptx_shape_text(shape, 0)
+            if text:
+                parts.append(text)
+        if slide.has_notes_slide:
+            notes = slide.notes_slide.notes_text_frame.text.strip()
+            if notes:
+                parts.append(f"[Notes de la diapositive {index}]\n{notes}")
+        blocks.append("\n".join(parts))
+    return "\n\n".join(blocks)
+
+
+def _pptx_shape_text(shape: Any, depth: int) -> str:
+    """The text of one slide shape: its text frame, its table's rows, or its
+    group's shapes, recursively — group nesting bounded at _MAX_PPTX_GROUP_DEPTH
+    (a hostile file does not get an unbounded recursion)."""
+    lines: list[str] = []
+    if getattr(shape, "has_text_frame", False):
+        text = shape.text_frame.text.strip()
+        if text:
+            lines.append(text)
+    if getattr(shape, "has_table", False):
+        for row in shape.table.rows:
+            cells = [" ".join(cell.text.split()) for cell in row.cells]
+            if any(cells):
+                lines.append(" | ".join(cells))
+    if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+        if depth >= _MAX_PPTX_GROUP_DEPTH:
+            raise ValueError(f"Groupes de diapositives imbriqués sur plus de "
+                             f"{_MAX_PPTX_GROUP_DEPTH} niveaux, refusés")
+        for child in shape.shapes:
+            text = _pptx_shape_text(child, depth + 1)
+            if text:
+                lines.append(text)
+    return "\n".join(lines)
+
+
+def _cell_text(value: Any) -> str:
+    """One line per cell: a date/time as ISO, anything else as its text with
+    whitespace collapsed, so a multi-line cell stays one `… = valeur` line."""
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    return " ".join(str(value).split())
+
+
+def _read_xlsx(path: Path) -> str:
+    """Every non-empty cell as one line `Feuille!Cellule = valeur` (sheet name,
+    `!` the cell's coordinate, `= ` the value), so an IoC Stage 2 finds in a
+    workbook cites the exact cell it came from as its evidence span.
+
+    openpyxl reads with `data_only=True`: a formula cell yields its cached
+    value only and formulas are NEVER evaluated — no macro, no recalculation; a
+    workbook that was never calculated simply yields nothing for those cells
+    (the formula cells are quarantined, not executed).
+    """
+    _check_ooxml_size(path)
+    wb = openpyxl.load_workbook(filename=str(path), read_only=True, data_only=True)
+    lines: list[str] = []
+    cells = 0
+    try:
+        for ws in wb.worksheets:
+            for row in ws.iter_rows():
+                for cell in row:
+                    if cell.value is None:
+                        continue
+                    cells += 1
+                    if cells > _MAX_XLSX_CELLS:
+                        _note_incomplete(f"lecture arrêtée à {_MAX_XLSX_CELLS} cellules")
+                        logger.warning(f"[Stage 1] {path.name}: lecture arrêtée à {_MAX_XLSX_CELLS} cellules")
+                        return "\n".join(lines)
+                    lines.append(f"{ws.title}!{cell.coordinate} = {_cell_text(cell.value)}")
+    finally:
+        wb.close()
+    return "\n".join(lines)
+
+
+def _read_csv(path: Path) -> str:
+    """Each row as `L<numéro> : cellule | cellule | …`.
+
+    The csv module re-joins the fields, so a quoted separator or a line break
+    inside a quoted field stays one cell instead of cutting the row (and an IoC
+    in it) in two; the delimiter is sniffed on a sample, comma by default.
+    """
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    try:
+        dialect = csv.Sniffer().sniff(text[:8192], delimiters=",;\t|")
+    except csv.Error:
+        dialect = csv.excel
+    rows: list[str] = []
+    for number, row in enumerate(csv.reader(io.StringIO(text), dialect), 1):
+        if number > _MAX_CSV_ROWS:
+            _note_incomplete(f"lecture arrêtée à {_MAX_CSV_ROWS} lignes")
+            logger.warning(f"[Stage 1] {path.name}: lecture arrêtée à {_MAX_CSV_ROWS} lignes")
+            break
+        for cell in row:
+            # Per-field cap.  csv.field_size_limit() is NOT touched here: it is
+            # process-global and concurrent reads would race on it (the reader's
+            # own default limit still fires inside csv.reader, wrapped into a
+            # ValueError by ingest()).
+            if len(cell) > _MAX_CSV_FIELD_BYTES:
+                raise ValueError(f"{path.name}: champ CSV de {len(cell)} caractères "
+                                 f"(maximum {_MAX_CSV_FIELD_BYTES})")
+        line = " | ".join(" ".join(cell.split()) for cell in row)
+        if line.strip(" |"):
+            rows.append(f"L{number} : {line}")
+    return "\n".join(rows)
 
 
 # Elements a browser lays out as blocks (or as a line break): the text on
