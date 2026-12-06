@@ -453,6 +453,12 @@
         "development"
       ]
     },
+    "env FIGURES_MAX_READ": {
+      "set": false,
+      "values": [
+        "40"
+      ]
+    },
     "env FORWARDED_ALLOW_IPS": {
       "set": false,
       "values": [
@@ -769,6 +775,12 @@
       "set": false,
       "values": [
         "12"
+      ]
+    },
+    "env SPACY_MAX_TEXT_CHARS": {
+      "set": false,
+      "values": [
+        "100000"
       ]
     },
     "env STIX_AUTHOR_NAME": {

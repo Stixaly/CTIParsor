@@ -39,12 +39,34 @@ export interface EgressRecord {
   allowed: boolean
 }
 
+/** One bound that made a stage read the document only in part (#940, ADR-0110). */
+export interface PartialRead {
+  /** Machine id of the bound, e.g. "spacy_max_chars". */
+  bound: string
+  /** What reads, human label, e.g. "spaCy NER". */
+  label: string
+  /** What is counted: "characters", "figures", "chunks", "candidates", … */
+  unit: string
+  /** How much was read. */
+  read: number
+  /** How much there was. */
+  total: number
+  /** The bound's value. */
+  limit: number
+  /** The env var that sets the bound, when there is one. */
+  env?: string | null
+  /** A readable one-liner, e.g. "spaCy NER read 100,000 of 412,300 characters (SPACY_MAX_TEXT_CHARS=100000)". */
+  message: string
+}
+
 export interface StageRecord {
   stage: string
   label?: string
   status: 'ran' | 'skipped' | 'failed' | 'degraded' | string
   reason?: string
   egress?: EgressRecord
+  /** Bounds that cut this stage's read of the document; absent when nothing was cut (#940). */
+  partial_reads?: PartialRead[]
 }
 
 /** One stage's funnel row (ADR-0109): its output count and its removals by reason,

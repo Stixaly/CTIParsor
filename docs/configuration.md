@@ -222,6 +222,13 @@ TTP_EMBEDDING_MODEL=all-MiniLM-L6-v2
 # becomes "United States").  false = the behaviour before the filters.
 # NER_PRECISION_FILTERS=true
 
+# Stage 2, spaCy NER: at most this many characters of the text one
+# extract_entities() call parses.  When the cap cuts, the stage report says
+# how much of the document spaCy read (#940, ADR-0110).
+# A positive integer is expected; 0 or a negative value is clamped to 0
+# ("read nothing"), and reported as such.
+# SPACY_MAX_TEXT_CHARS=100000
+
 # Stage 2e — GLiNER zero-shot NER
 # urchade/gliner_large-v2.1  (recommended, best accuracy, ~1.8 GB)
 # urchade/gliner_medium-v2.1 (good accuracy/speed balance, ~0.8 GB)
@@ -343,6 +350,12 @@ VISION_TIMEOUT_S=120
 # reads images and its provider does not publish a capability endpoint we can
 # read (Mistral). It logs a warning every time it fires.
 # VISION_ASSUME_CAPABLE=1
+
+# At most this many figures read per PDF.  When the cap cuts, the stage report
+# says how many figures were left unread (#940, ADR-0110).
+# A positive integer is expected; 0 or a negative value is clamped to 0
+# ("read no figure"), and reported as such.
+# FIGURES_MAX_READ=40
 ```
 
 `docker compose run --rm dev python -m pipeline.vlm` reports what the current
