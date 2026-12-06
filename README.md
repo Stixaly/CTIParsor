@@ -149,7 +149,12 @@ skipped and each bundle holds what the other stages found. A key does not turn
 Stage 3 on by itself: `.env.example` ships `STIX_TLP=amber`, which refuses the
 hosted providers (anthropic, gemini, mistral), so Stage 3 is skipped there too.
 Set `STIX_TLP=clear` or `green`, or use a local provider, for Stage 3 to run
-([egress policy](docs/configuration.md#egress-policy-tlp)). The `.env` of 0.2.0
+([egress policy](docs/configuration.md#egress-policy-tlp)). The one qualified
+configuration is a local vLLM — the exact variables to copy are in
+[docs/configuration.md#qualified-for-10](docs/configuration.md#qualified-for-10)
+(ADR-0100); until you set them, the app's **Installation** page (`/install`)
+says in one screen that Stage 3 did not run, what the bundles are missing and
+why (ADR-0112, issue #939). The `.env` of 0.2.0
 holds a placeholder key instead (`sk-ant-xxxxxxxxxxxxxxxxxxxx`), which makes
 Stage 3 fail on every report wherever the TLP lets it run: empty it unless you
 set a real key (`sed -i 's/^ANTHROPIC_API_KEY=.*/ANTHROPIC_API_KEY=/' .env`). Releases
@@ -619,18 +624,24 @@ All configuration lives in `.env`, which `setup.sh` creates from
 | LM Studio | `lmstudio` | `LMSTUDIO_BASE_URL`, `LMSTUDIO_MODEL`, `LMSTUDIO_API_KEY` (if the server needs a key) | ✅ |
 
 The configuration qualified for 1.0 is a local vLLM serving
-`Inferact/Qwen3.8-27B-NVFP4`, with figures read through the same server
+`Inferact/Qwen3.8-27B-NVFP4`, with figures read through the same server — the
+exact variables to copy are the single qualified block of
+[docs/configuration.md#qualified-for-10](docs/configuration.md#qualified-for-10)
 ([settings](docs/configuration.md#qualified-for-10)). Anthropic is supported as an
 option and is not qualified for 1.0 ([ADR-0100](docs/adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md)).
 
 With no provider configured (`ANTHROPIC_API_KEY` left empty, as
 `.env.example` ships it), Stage 3 is skipped and the pipeline still produces a
-valid STIX bundle from every offline stage. A key that is not a real one is
-worse: where `STIX_TLP` allows a hosted provider, Stage 3 then runs and fails on
-every report. The shipped `STIX_TLP=amber` refuses the hosted providers before any
-call, so Stage 3 is skipped even with a key. Stage 3 runs with a configured
-provider under `STIX_TLP=clear` or `green`, or with a local provider under any
-TLP ([egress policy](docs/configuration.md#egress-policy-tlp)).
+valid STIX bundle from every offline stage — and the interface says so: a banner
+on the dashboard and on each report processed without an LLM, and the
+[Installation page](docs/web-ui.md#installation-page-adr-0112) (`/install`),
+which reads `GET /api/llm/diagnostic` and lists what runs, what is skipped and
+why, with the qualified configuration to copy (ADR-0112, issue #939). A key that
+is not a real one is worse: where `STIX_TLP` allows a hosted provider, Stage 3
+then runs and fails on every report. The shipped `STIX_TLP=amber` refuses the
+hosted providers before any call, so Stage 3 is skipped even with a key. Stage 3
+runs with a configured provider under `STIX_TLP=clear` or `green`, or with a
+local provider under any TLP ([egress policy](docs/configuration.md#egress-policy-tlp)).
 
 Other settings worth knowing:
 

@@ -1301,6 +1301,12 @@
         "string"
       ]
     },
+    "GET /api/jobs/{} response:200.run_config": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
     "GET /api/jobs/{} response:200.stages": {
       "required": false,
       "types": [
@@ -3521,6 +3527,258 @@
       ],
       "types": [
         "any"
+      ]
+    },
+    "GET /api/llm/diagnostic": {
+      "deprecated": false
+    },
+    "GET /api/llm/diagnostic response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.configuration_doc": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.figures": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.figures.allowed": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.figures.host": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.figures.local": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.figures.provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.figures.reason": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.figures.tlp": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.text": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.text.allowed": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.text.host": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.text.local": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.text.provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.text.reason": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.text.tlp": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.egress.tlp": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.missing": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.missing[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.model": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.model_probe": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.model_probe.detail": {
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.model_probe.probed": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.model_probe.reachable": {
+      "required": true,
+      "types": [
+        "boolean",
+        "null"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.provider_configured": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.stage3": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.stage3.egress_allowed": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.stage3.provider_ready": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.stage3.reasons": {
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.stage3.reasons[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.stage3.would_run": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.vision": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.vision.image_probe": {
+      "required": true,
+      "types": [
+        "boolean",
+        "null"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.vision.model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.vision.probed": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.vision.provider": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.vision.reason": {
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.vision.waived": {
+      "required": true,
+      "types": [
+        "boolean"
       ]
     },
     "GET /api/llm/egress": {

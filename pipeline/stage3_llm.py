@@ -1091,17 +1091,65 @@ def sampling_options(seed_ok: bool = True) -> dict:
     return opts
 
 
+#: The env var and the default of each provider's model name.
+_PROVIDER_MODEL_ENV = {
+    "anthropic": ("ANTHROPIC_MODEL", _DEFAULT_ANTHROPIC_MODEL),
+    "gemini":    ("GEMINI_MODEL", "gemini-2.5-pro"),
+    "mistral":   ("MISTRAL_MODEL", "mistral-small-latest"),
+    "ollama":    ("OLLAMA_MODEL", "llama3.2"),
+    "lmstudio":  ("LMSTUDIO_MODEL", "lmstudio-model"),
+    "vllm":      ("VLLM_MODEL", "vllm-model"),
+}
+
+#: The display name of each provider, for `provider_label`.
+_PROVIDER_LABEL = {
+    "anthropic": "Anthropic", "gemini": "Gemini", "mistral": "Mistral",
+    "ollama": "Ollama", "lmstudio": "LMStudio", "vllm": "vLLM",
+}
+
+
+def provider_model(provider: str | None = None) -> str:
+    """The model the given (or global) provider would use: its name only, never a key or a URL."""
+    prov = (provider or _PROVIDER).lower()
+    entry = _PROVIDER_MODEL_ENV.get(prov)
+    if entry is None:
+        return prov
+    var, default = entry
+    return os.environ.get(var, default)
+
+
 def provider_label(provider: str | None = None) -> str:
     """'Provider/model' for the given (or global) provider — what a run used."""
     prov = (provider or _PROVIDER).lower()
-    return {
-        "anthropic": f"Anthropic/{os.environ.get('ANTHROPIC_MODEL', _DEFAULT_ANTHROPIC_MODEL)}",
-        "gemini":    f"Gemini/{os.environ.get('GEMINI_MODEL', 'gemini-2.5-pro')}",
-        "mistral":   f"Mistral/{os.environ.get('MISTRAL_MODEL', 'mistral-small-latest')}",
-        "ollama":    f"Ollama/{os.environ.get('OLLAMA_MODEL', 'llama3.2')}",
-        "lmstudio":  f"LMStudio/{os.environ.get('LMSTUDIO_MODEL', 'lmstudio-model')}",
-        "vllm":      f"vLLM/{os.environ.get('VLLM_MODEL', 'vllm-model')}",
-    }.get(prov, prov)
+    label = _PROVIDER_LABEL.get(prov)
+    if label is None:
+        return prov
+    return f"{label}/{provider_model(prov)}"
+
+
+def provider_missing(provider: str | None = None) -> list[str]:
+    """The NAMES of what the given (or global) provider still lacks: an env var
+    name, or the SDK package.  Values never leave the process — a diagnostic may
+    show these, never the key itself (ADR-0112)."""
+    prov = (provider or _PROVIDER).lower()
+    missing: list[str] = []
+    if prov == "anthropic":
+        if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+            missing.append("ANTHROPIC_API_KEY")
+    elif prov == "gemini":
+        if not _OPENAI_SDK_AVAILABLE:
+            missing.append("the openai package (pip install openai)")
+        if not os.environ.get("GEMINI_API_KEY", "").strip():
+            missing.append("GEMINI_API_KEY")
+    elif prov == "mistral":
+        if not _OPENAI_SDK_AVAILABLE:
+            missing.append("the openai package (pip install openai)")
+        if not os.environ.get("MISTRAL_API_KEY", "").strip():
+            missing.append("MISTRAL_API_KEY")
+    elif prov in ("ollama", "lmstudio", "vllm"):
+        if not _OPENAI_SDK_AVAILABLE:
+            missing.append("the openai package (pip install openai)")
+    return missing
 
 
 def prompt_fingerprint() -> str:

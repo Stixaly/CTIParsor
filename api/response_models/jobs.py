@@ -92,7 +92,9 @@ class StageRecord(ApiResponse):
 
 class JobDetail(ApiResponse):
     """GET /api/jobs/{id}.  `enrichment` is present only in enrich mode; `stages` only when
-    the worker stored a stage report."""
+    the worker stored a stage report, and `run_config` (the same record without the stage
+    report: the allow-listed env, the manifest, the stage availability — ADR-0094 item 13)
+    only when the worker stored a run config."""
 
     id: str
     original_filename: str
@@ -107,6 +109,7 @@ class JobDetail(ApiResponse):
     relationship_count: int
     enrichment: EnrichmentSummary | None = None
     stages: list[StageRecord] | None = None
+    run_config: JsonValue | None = None
 
 
 class StatusResult(ApiResponse):

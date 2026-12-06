@@ -85,6 +85,15 @@ the worker (`restart: unless-stopped`), not `bootstrap`:
 
 Set `LLM_PROVIDER` to choose your backend.
 
+**The one qualified configuration is [below](#qualified-for-10) (ADR-0100) — copy
+its variables from there; `.env.example` deliberately does not ship them** (it
+would name a server that exists on one machine only). A fresh install without
+them runs with Stage 3 off, and says so in the interface: a banner on the
+dashboard and on every report processed without an LLM, and the
+[Installation page](web-ui.md#installation-page-adr-0112) (`/install`), which
+reads `GET /api/llm/diagnostic` ([api.md](api.md#install-diagnostic-adr-0112))
+and lists what runs, what is skipped and why.
+
 ### Qualified for 1.0
 
 The LLM configuration qualified for 1.0 is a local vLLM serving
@@ -190,7 +199,7 @@ The bundled service reserves no GPU. The commented `deploy.resources.reservation
 A reasoning block (`<think>…</think>`) in a reply is removed before Stage 3 reads the JSON. When the opening tag was in the prompt, the reasoning ends at the first `</think>`. A reply that starts with `{`, `[` or a code fence is an answer, and a `</think>` inside it is data, so nothing is cut. A block with no closing tag leaves an empty answer. This holds for every provider that uses the OpenAI-compatible call: Gemini, Mistral, Ollama, LM Studio and vLLM.
 
 ### Running without an LLM
-Leave `ANTHROPIC_API_KEY` unset. Stage 3 is skipped. The pipeline still produces a valid STIX bundle from the Stage 1, 2, 2b, 2c, 2d and 2e results (every offline stage).
+Leave `ANTHROPIC_API_KEY` unset. Stage 3 is skipped. The pipeline still produces a valid STIX bundle from the Stage 1, 2, 2b, 2c, 2d and 2e results (every offline stage). This is the state of a fresh install as shipped, and the interface says so rather than leaving the bundle silently poorer (ADR-0112, issue #939): the dashboard and each report's page carry a banner naming what the result is missing (technique selection, LLM relationships, figure reading) and linking to the [Installation page](web-ui.md#installation-page-adr-0112), whose diagnostic route (`GET /api/llm/diagnostic`, [api.md](api.md#install-diagnostic-adr-0112)) reports the provider, whether its model answers, whether the image probe passes and whether the default marking may leave — and the qualified configuration of [ADR-0100](#qualified-for-10) to copy.
 
 ## NLP stages
 
