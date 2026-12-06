@@ -428,7 +428,7 @@ Bounds that are not document reads and are therefore not signaled here:
   which covers the whole document.
 - Stage 1 reads every page (OCR batches of 10); a page OCR cannot read already
   makes stage `1` `degraded` (#982).  The upload body limit and
-  `CAPTURE_MAX_RESPONSE_BYTES` refuse oversized input instead of reading it
+  `CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES` refuse oversized input instead of reading it
   in part.  The 2 000-character `global_context` handed to figure prompts is
   a context hint, not a read of the document.
 
@@ -697,7 +697,8 @@ docker compose run --rm dev python scripts/build_indexes.py --only embeddings   
 docker compose run --rm dev python scripts/build_indexes.py --only relationships # attack_relationships.json
 
 # Only on request: the candidate corpus of TTP_MODE=select, the default (ADR-0072)
-docker compose run --rm dev python scripts/build_indexes.py --only retrieval     # attack_retrieval_*
+docker compose run --rm dev python scripts/build_indexes.py --only retrieval \
+  --mobile <mobile-attack.json> --ics <ics-attack.json>   # attack_retrieval_*
 
 # Write to another directory instead of pipeline/data/ (a release track, ADR-0087);
 # --capec-index carries the CAPEC entries of an existing mitre_index.json over
@@ -751,7 +752,8 @@ read-only at run time).
 Per domain (issue #979): the corpus holds Enterprise, Mobile and ICS techniques,
 each entry with its `domain`. `--only retrieval` reads every bundle it is given,
 so pass `--mobile` and `--ics` (auto-discovery does not look in
-`data/attack-stix/`). The select path queries, within the domains that
+`data/attack-stix/`, where a release's bundles are under `v<release>/`); the command
+refuses to run without both, rather than rewrite an Enterprise-only corpus. The select path queries, within the domains that
 `TTP_SEMANTIC_DOMAINS` enables, the ones `TTP_RETRIEVAL_DOMAINS` asks for: `auto`
 (the default) is Enterprise, plus Mobile or ICS when the report names them at least
 twice ("Android", "iOS", "APKs", "smartphones"; "SCADA", "PLCs", "HMIs", "Modbus",

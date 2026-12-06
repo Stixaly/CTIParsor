@@ -660,16 +660,18 @@ class _Run:
         from pipeline import stage2c_ttp_semantic as s2c
 
         if rebuild == "retrieval":
-            from pipeline.ttp_retrieval import retrieval_status
+            from pipeline.ttp_retrieval import REBUILD_COMMAND, retrieval_status
             status = retrieval_status()
             cache = status["corpus_model"]
+            command = REBUILD_COMMAND
         else:
             status = s2c.embedding_status()
             cache = status["cache_model"]
+            command = f"python scripts/build_indexes.py --only {rebuild}"
         if cache is not None and not status["cache_matches"]:
             in_use = status["loaded"] or status["requested"]
             return (f"embedding cache built for {cache}, model in use {in_use}: "
-                    f"rebuild with python scripts/build_indexes.py --only {rebuild}")
+                    f"rebuild with {command}")
         return generic
 
     @staticmethod
@@ -976,6 +978,7 @@ class _Run:
         off = {"ttp_mode": self.opts.ttp_mode}      # a disabled 2c loads and reads nothing
         if self.opts.ttp_mode == "select" and self._stage3_can_run():
             from pipeline.ttp_retrieval import (
+                REBUILD_COMMAND,
                 candidate_cap_partial_read,
                 candidates_for_chunks,
                 retrieval_available,
@@ -984,8 +987,7 @@ class _Run:
             )
             if self.gate("2c", retrieval_available,
                          lambda: self._embedding_reason("retrieval corpus or model unavailable "
-                                                        "(python scripts/build_indexes.py "
-                                                        "--only retrieval)", "retrieval"),
+                                                        f"({REBUILD_COMMAND})", "retrieval"),
                          details=lambda: self._embedding_details(retrieval_status()),
                          disabled_details=off):
                 from pipeline.ttp_retrieval import exclusions_error

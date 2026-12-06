@@ -42,9 +42,10 @@ _MAX_STREAM_SECONDS = 2700  # 45 minutes
 # With authentication on, the session or token that opened the stream is checked again this often,
 # and the stream ends when it no longer holds (signed out, disabled, revoked, expired).
 _REAUTH_SECONDS = 60.0
-# The worker sets a job's terminal status, then stores its `done` event (with the error, for a failed
-# run) in a second write.  A poll that lands between the two sees the status without the event: it waits
-# this long for the stored one before sending a `done` of its own, which carries no reason.
+# The worker stores a job's `done` event (with the error, for a failed run) in the same transaction as its
+# terminal status, so a poll never sees one without the other.  This window only covers a job that ended
+# without a stored `done` (an older job, or a row written some other way): the stream waits this long for
+# one before sending a `done` of its own, which carries no reason.
 _DONE_GRACE_SECONDS = 2.0
 _DONE_GRACE_STEP_SECONDS = 0.1
 

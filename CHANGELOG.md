@@ -9,6 +9,15 @@ theme.
 
 ## [Unreleased]
 
+- **A job's `done` event is stored in the same transaction as its terminal status.** The worker used to
+  write the status and then the `done` event (with the `error` of a failed run) in a second write, so a
+  slow write or a process that died between the two left the client with a fallback `done` and no reason
+  (#1019). `set_job_status` and the worker's finalize now write both at once, and write neither when the
+  job was reclaimed by another worker.
+- **`build_indexes.py --only retrieval` refuses to run without the Mobile and ICS bundles.** Auto-discovery
+  does not look in `data/attack-stix/v<release>/`, so the bare command quietly rewrote an Enterprise-only
+  corpus (#1007). It now exits with an error naming the missing domains; the commands quoted by the
+  warnings and the docs pass `--mobile` and `--ics`.
 - **The stage report says when a document was read only in part (#940, ADR-0110).**
   - **A bound that cuts writes a `partial_reads` entry on its stage.** Stage 2's spaCy character cap
     (`SPACY_MAX_TEXT_CHARS`, default 100 000), Stage 3doc's `LLM_DOC_MAX_PROMPT_LENGTH`, Stage 1f's figure cap
@@ -65,10 +74,15 @@ theme.
   - **Proxy variables no longer apply to corpus fetches.** A proxy resolves the name itself, so the
     downloads and git now ignore `http_proxy`, `https_proxy` and `all_proxy`. A network that reaches
     the internet only through a proxy can no longer fetch corpora; use the offline corpus bundle there.
+    git also ignores a proxy set in its configuration (`http.proxy`, `remote.origin.proxy`), which the
+    first version of this change (#1027) left applied.
   - **The URL capture drops the caller's credentials on a cross-origin redirect.** A redirect hop to
     another origin is sent without Cookie, Authorization and Proxy-Authorization.
-  - **The URL capture refuses an oversized response.** A response above `CAPTURE_MAX_RESPONSE_BYTES`
-    (default 50 MB), by its Content-Length or once read, is now refused.
+  - **The URL capture refuses an oversized response.** A response above `CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES`
+    (default 50 MB), by its Content-Length or once read, is now refused. The body is read whole into
+    memory before the size is measured (Playwright's `route.fetch` cannot stream), so the limit keeps an
+    oversized response from the browser without stopping it being received; the capture timeout bounds the time.
+    A value of 0 or below is taken as unset.
   - **`/metrics` asks for the token on any request carrying a proxy header.** That means
     `X-Forwarded-For`, `X-Real-IP` and `Forwarded`, even from loopback. Behind the `proxy` profile,
     nginx sets `X-Forwarded-For`, so a scraper there now needs `METRICS_TOKEN`.

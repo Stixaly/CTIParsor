@@ -43,7 +43,7 @@ Usage:
     python scripts/build_indexes.py --only mitre
     python scripts/build_indexes.py --only gazetteer
     python scripts/build_indexes.py --only embeddings
-    python scripts/build_indexes.py --only retrieval [--keep-names] [--retrieval-out DIR]
+    python scripts/build_indexes.py --only retrieval --mobile M --ics I [--keep-names] [--retrieval-out DIR]
 
     # Write to another directory (a release track, ADR-0087) instead of
     # pipeline/data/; --capec-index carries the CAPEC entries of an existing
@@ -796,6 +796,16 @@ def main() -> None:
         print("Or pass paths explicitly:")
         print("  python scripts/build_indexes.py --enterprise /path/to/enterprise-attack.json")
         sys.exit(1)
+
+    # Auto-discovery does not look in data/attack-stix/v<release>/, where the Mobile and ICS bundles
+    # are: without them the corpus would be rewritten Enterprise-only (issue #979).
+    if args.only == "retrieval":
+        missing = [key for key in ("mobile", "ics") if bundles[key] is None]
+        if missing:
+            print(f"ERROR: --only retrieval needs the {' and '.join(missing)} bundle(s), none was found. "
+                  "Pass --mobile and --ics (a release's bundles are under data/attack-stix/v<release>/).",
+                  file=sys.stderr)
+            sys.exit(1)
 
     out_dir.mkdir(parents=True, exist_ok=True)
 

@@ -43,6 +43,10 @@ class _AnotherWorkerTakesJ2First:
             )
         return self._real.execute(sql, params)
 
+    def __getattr__(self, name):
+        # commit/rollback: the quarantine UPDATE runs inside api.db.transaction().
+        return getattr(self._real, name)
+
 
 def test_requeue_orphans_does_not_announce_a_row_it_did_not_requeue_issue_442(temp_db, monkeypatch):
     stale = "2020-01-01T00:00:00+00:00"

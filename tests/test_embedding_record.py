@@ -246,7 +246,8 @@ def test_select_mode_names_the_retrieval_corpus(mock_llm, sample_cti_text, monke
 
     out = result.outcome("2c")
     assert out.reason == (f"embedding cache built for {LEGACY}, model in use {PRIMARY}: "
-                          "rebuild with python scripts/build_indexes.py --only retrieval")
+                          "rebuild with python scripts/build_indexes.py --only retrieval "
+                          "--mobile <mobile-attack.json> --ics <ics-attack.json>")
     entry = next(e for e in result.stage_report() if e["stage"] == "2c")
     assert entry["embedding"] == status and entry["ttp_mode"] == "select"
 

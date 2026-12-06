@@ -10,7 +10,7 @@ candidate techniques, and decides nothing.  A `TtpCandidate` is not a
 technique — only the selector (Stage 3f in select mode,
 `pipeline.stage3f_ttp_select`) can turn one into a TTP that ships.
 
-Corpora (`kind` of an entry; built by `scripts/build_indexes.py --only retrieval`)
+Corpora (`kind` of an entry; built by `scripts/build_indexes.py --only retrieval`, with `--mobile` and `--ics`)
   description  a technique's name and full description ("Adversaries may…")
   procedure    the description of an ATT&CK `uses` relationship whose target is
                the technique ("APT28 has exploited CVE-2017-0262…"), written in
@@ -53,6 +53,11 @@ from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.regex_safety import PY_WHITESPACE, compile_pattern
 
 logger = get_logger(__name__)
+
+# The command that rebuilds the corpus.  The bare `--only retrieval` finds no Mobile or ICS bundle
+# (they sit under data/attack-stix/v<release>/) and refuses to run, so both are named (issue #979).
+REBUILD_COMMAND = ("python scripts/build_indexes.py --only retrieval "
+                   "--mobile <mobile-attack.json> --ics <ics-attack.json>")
 
 _DATA_DIR = Path(__file__).parent / "data"
 CORPUS_PATH = _DATA_DIR / "attack_retrieval_corpus.json"
@@ -416,8 +421,8 @@ def _built_corpus(path: str, emb_path: str) -> Corpus | None:
         embeddings = np.load(str(ep))
         if embeddings.shape[0] != len(entries):
             logger.warning("Retrieval embeddings do not match the corpus (%d vs %d) — "
-                           "rebuild: python scripts/build_indexes.py --only retrieval",
-                           embeddings.shape[0], len(entries))
+                           "rebuild: %s",
+                           embeddings.shape[0], len(entries), REBUILD_COMMAND)
             embeddings = None
     return Corpus([e["id"] for e in entries], [e.get("name", "") for e in entries],
                   [e["kind"] for e in entries], [e.get("domain", "") for e in entries],
@@ -648,7 +653,7 @@ def _production_retriever(corpus: str, method: str, exclude_cited: str,
     c = load_corpus(corpus, exclude_cited=_exclusions(exclude_cited), domains=domains)
     if c is None:
         logger.warning("Retrieval corpus %r unavailable — build it: "
-                       "python scripts/build_indexes.py --only retrieval", corpus)
+                       "%s", corpus, REBUILD_COMMAND)
         return None
     if method != "bm25":
         if model is None or c.embeddings is None:
@@ -658,8 +663,8 @@ def _production_retriever(corpus: str, method: str, exclude_cited: str,
         # vectors come from the former.
         if corpus != "short" and c.model and c.model != s2c._active_model_name():
             logger.warning("Retrieval embeddings built with %r, the embedding model in use is %r — "
-                           "rebuild: python scripts/build_indexes.py --only retrieval",
-                           c.model, s2c._active_model_name())
+                           "rebuild: %s",
+                           c.model, s2c._active_model_name(), REBUILD_COMMAND)
             return None
     return Retriever(c, method, model)
 
