@@ -14,6 +14,7 @@ from pathlib import Path
 # Initialize logging
 from api.logging_config import get_logger
 from pipeline import attack_data
+from pipeline.regex_safety import compile_pattern
 
 logger = get_logger(__name__)
 
@@ -175,3 +176,54 @@ def revoked_names() -> dict[str, str]:
 def available() -> bool:
     """Return True if the index file exists."""
     return attack_data.resolve(_INDEX_PATH).exists()
+
+
+# An ATT&CK technique id: T1234, or a sub-technique T1234.001.  A tactic (TA…) and
+# a CAPEC id are not technique ids.
+_TECHNIQUE_ID = compile_pattern(r"T[0-9]{4}(?:\.[0-9]{3})?")
+
+# The kill_chain_name of each ATT&CK domain, as MITRE's own STIX bundles write it.
+_KILL_CHAIN_BY_DOMAIN = {
+    "enterprise-attack": "mitre-attack",
+    "mobile-attack": "mitre-mobile-attack",
+    "ics-attack": "mitre-ics-attack",
+}
+
+
+def technique_stix_fields(mitre_id: str | None) -> dict:
+    """The `kill_chain_phases` and `x_mitre_*` properties of an ATT&CK technique,
+    as MITRE's own bundle writes them (ADR-0107), from the run's ATT&CK release.
+
+    Every tactic of the technique is returned, not only the one a report passage
+    shows: a technique's tactics are a property of the technique, and the official
+    bundle lists them all.  {} for a tactic (TA…), a CAPEC id, or an id the release
+    does not hold — such an object ships with neither, as before.
+
+    `x_mitre_platforms` is emitted only when the index record carries `platforms`
+    (indexes built after ADR-0107; `scripts/build_indexes.py` records them).
+    """
+    if not isinstance(mitre_id, str):
+        return {}
+    mid = mitre_id.strip().upper()
+    if not (mid.isascii() and _TECHNIQUE_ID.fullmatch(mid)):
+        return {}
+    entry = lookup_by_id(mid)
+    if not entry:
+        return {}
+    phases = [p for p in (entry.get("tactics") or []) if isinstance(p, str) and p]
+    domain = entry.get("domain") or ""
+    out: dict = {}
+    if phases:
+        kill_chain = _KILL_CHAIN_BY_DOMAIN.get(domain, "mitre-attack")
+        out["kill_chain_phases"] = [{"kill_chain_name": kill_chain, "phase_name": p}
+                                    for p in phases]
+    out["x_mitre_id"] = str(entry.get("id") or mid)
+    out["x_mitre_is_subtechnique"] = bool(entry.get("is_subtechnique"))
+    if domain:
+        out["x_mitre_domains"] = [domain]
+    platforms = entry.get("platforms")
+    if isinstance(platforms, list):
+        kept = [p for p in platforms if isinstance(p, str) and p]
+        if kept:
+            out["x_mitre_platforms"] = kept
+    return out

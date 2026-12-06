@@ -37,8 +37,15 @@ from pipeline.detection.suricata_atoms import parse_options, rule_body, rule_hea
 from pipeline.detection.yara_atoms import split_rules
 from pipeline.detection.yara_check import DOES_NOT_COMPILE, prepare_embedded_rule
 from pipeline.edge_justification import justify
+from pipeline.mitre_db import technique_stix_fields
 from pipeline.network_traffic import parse_network_traffic
-from pipeline.object_mentions import MENTION_TYPES, find_mentions, mention_description
+from pipeline.object_mentions import (
+    MENTION_TYPES,
+    find_mentions,
+    mention_description,
+    quote_key,
+    technique_description,
+)
 from pipeline.regex_safety import PY_WHITESPACE, compile_pattern
 from pipeline.report_markdown import opencti_file, report_description
 from pipeline.stage3_llm import LLMEnrichmentResult
@@ -424,6 +431,13 @@ def _mention_names(obj) -> list[str]:
     found = [n for n in (name, *(_field(obj, "aliases") or [])) if isinstance(n, str)]
     if isinstance(name, str):
         found += sorted(alias_surface_forms(name, str(_field(obj, "type"))))
+    if _field(obj, "type") == "attack-pattern":
+        # A report often cites the bare ATT&CK id ("T1059.001"): it is a name of
+        # the technique too.  find_mentions matches case-insensitively, and an id
+        # is never under three characters.
+        found += [str(_field(r, "external_id")) for r in _field(obj, "external_references") or []
+                  if isinstance(_field(r, "external_id"), str)
+                  and str(_field(r, "source_name") or "").lower().startswith("mitre")]
     decisions = gazetteer_policy.decisions()
     return [n for n in found if decisions.get(n.strip().lower()) != "CONTEXT"]
 
@@ -532,6 +546,26 @@ def _technique_identity(value: str, mitre_id: str | None) -> tuple[str, str | No
     if not name or name == value:
         return value, mid, False
     return name, mid, True
+
+
+def _attack_pattern_kwargs(name: str, mitre_id: str | None, external_refs: list, *,
+                           description: str | None = None) -> dict:
+    """The constructor arguments of an AttackPattern, minus its `id`.
+
+    The run's ATT&CK release gives the technique its `kill_chain_phases` — every
+    tactic of the technique, as MITRE's official bundle lists them — and its
+    `x_mitre_*` properties (ADR-0107).  `allow_custom` is set only when a custom
+    property is present, so a technique the release does not hold (a tactic id, a
+    CAPEC id, an unknown id) ships byte-identical to before.
+    """
+    kwargs: dict = {"name": name, "external_references": external_refs}
+    if description is not None:
+        kwargs["description"] = description
+    props = technique_stix_fields(mitre_id)
+    if props:
+        kwargs.update(props)
+        kwargs["allow_custom"] = True
+    return kwargs
 
 
 def _revoked_id(value: str, mitre_id: str | None) -> attack_ids.Resolution | None:
@@ -1043,6 +1077,9 @@ def build_stix_bundle(
                        reason="not_in_llm_lists")
 
     _ttp_seen_ids: dict[str, object] = {}
+    # The verbatim quote Stage 3f verified for each technique, by the attack-pattern's
+    # id: it goes into the object's description when the bundle is stamped (ADR-0107).
+    ttp_evidence: dict[str, str] = {}
     for ttp in llm_result.ttps:
         external_refs = []
         if ttp.mitre_id and ttp.mitre_id.strip():
@@ -1089,11 +1126,12 @@ def build_stix_bundle(
                        mitre_id=ttp.mitre_id)
             continue
         obj = stix2.AttackPattern(
-            name=ttp.technique_name,
-            description=ttp.description or "",
-            external_references=external_refs,
             id=ttp_id,
+            **_attack_pattern_kwargs(ttp.technique_name, ttp.mitre_id, external_refs,
+                                     description=ttp.description or ""),
         )
+        if ttp.evidence_text and ttp.evidence_text.strip():
+            ttp_evidence[ttp_id] = ttp.evidence_text
         _ttp_seen_ids[ttp_id] = obj
         stix_objects.append(obj)
         name_to_stix.add(ttp.technique_name.lower(), obj)
@@ -1175,7 +1213,10 @@ def build_stix_bundle(
                 ext_refs.append(_revoked_reference(revoked, revoked.mitre_id))
             # OpenCTI's standard id, as for the LLM TTPs above (ADR-0066): the
             # same technique lands on the same object from one build to the next.
-            obj = stix2.AttackPattern(name=name, external_references=ext_refs, id=ap_id)
+            obj = stix2.AttackPattern(
+                id=ap_id,
+                **_attack_pattern_kwargs(name, mitre_id, ext_refs),
+            )
             stix_objects.append(obj)
             attack_patterns[ap_id] = obj
             name_to_stix.add(key, obj)
@@ -2330,13 +2371,31 @@ def build_stix_bundle(
             str(_field(o, "id")): _mention_names(o)
             for o in stix_objects
             if _field(o, "type") in MENTION_TYPES and _field(o, "id") not in skip_ids
-            and not _field(o, "description")
+            # A technique is searched even when it already carries the model's
+            # summary: the report's sentences are what justify it (ADR-0107).
+            and (_field(o, "type") == "attack-pattern" or not _field(o, "description"))
         }, cased=_cased_forms())
         mention_text = {oid: mention_description(report_name, s) for oid, s in mentions.items()}
 
         def _describe(d: dict) -> None:
             if d["type"] == "relationship":
                 d["description"] = justify(d, led.objects.get(d["id"]), names)
+            elif d["type"] == "attack-pattern":
+                # The quote Stage 3f verified comes first, then the report's
+                # sentences that name the technique; the model's summary follows,
+                # marked as such (ADR-0107).
+                quotes: list[str] = []
+                evidence = ttp_evidence.get(d["id"])
+                if evidence:
+                    quotes.append(evidence)
+                seen_quotes = {quote_key(q) for q in quotes}
+                for sentence in mentions.get(d["id"], []):
+                    if quote_key(sentence) not in seen_quotes:
+                        seen_quotes.add(quote_key(sentence))
+                        quotes.append(sentence)
+                described = technique_description(report_name, quotes, d.get("description") or "")
+                if described:
+                    d["description"] = described
             elif mention_text.get(d["id"]) and not d.get("description"):
                 d["description"] = mention_text[d["id"]]
         describe = _describe

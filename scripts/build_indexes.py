@@ -83,12 +83,13 @@ _EMB_NAME       = "mitre_embeddings.npy"
 _META_NAME      = "mitre_embeddings_meta.json"
 _MANIFEST_NAME  = "mitre_embeddings_manifest.json"
 
-# Default bundle locations to search (in priority order)
+# Default bundle locations to search (in priority order).  /tmp is not one of
+# them: it is world-writable, and a bundle picked up from there is an untrusted
+# input to everything this script builds (security review of #976).
 _DEFAULT_SEARCH_DIRS = [
     _REPO_ROOT / "data",
     Path.home() / "Downloads",
     Path.home() / "Documents",
-    Path("/tmp"),
 ]
 
 _BUNDLE_NAMES = {
@@ -106,6 +107,39 @@ def _find_bundle(key: str) -> Path | None:
             if p.exists():
                 return p
     return None
+
+
+_MANIFEST = "attack_manifest.json"
+
+
+def check_bundle_sha(path: Path, out_dir: Path) -> None:
+    """Fail when the bundle found is not the one `out_dir`'s manifest pins.
+
+    A track's `attack_manifest.json` records the sha256 of every source bundle the
+    committed index was built from (scripts/build_attack_release.py).  When such a
+    manifest exists and names this bundle's file, the bundle's sha256 must match it:
+    a different file in a search directory is not a silent input to the indexes.
+    No manifest, or no entry for this file: nothing is checked.
+    """
+    try:
+        manifest = json.loads((out_dir / _MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    sources = manifest.get("sources") if isinstance(manifest, dict) else None
+    if not isinstance(sources, list):
+        return
+    by_file = {str(s.get("file", "")).rsplit("/", 1)[-1]: s.get("sha256")
+               for s in sources if isinstance(s, dict)}
+    expected = by_file.get(path.name)
+    if not isinstance(expected, str) or not expected:
+        return
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != expected:
+        raise SystemExit(
+            f"ERROR: {path} has sha256 {digest}, but {out_dir / _MANIFEST} records "
+            f"{expected} for {path.name}: the bundle found is not the one the index in "
+            f"{out_dir} was built from. Download the release the manifest names, or pass "
+            f"--out-dir for a new track.")
 
 
 # ---------------------------------------------------------------------------
@@ -215,6 +249,10 @@ def build_mitre_index(bundles: dict[str, Path | None], out_dir: Path | None = No
                 "parent_id":       parent_id,
                 "description":     short_desc,
                 "shortname":       obj.get("name", "").lower().replace(" ", "-"),
+                # x_mitre_platforms of MITRE's bundle, so an exported attack-pattern
+                # can carry them (ADR-0107); indexes built before this field are
+                # read without it.
+                "platforms":       [p for p in (obj.get("x_mitre_platforms") or []) if isinstance(p, str)],
             })
 
     if capec_index is not None and bundles.get("capec") is None:
@@ -728,6 +766,11 @@ def main() -> None:
         "ics":        args.ics        or _find_bundle("ics"),
         "capec":      args.capec      or _find_bundle("capec"),
     }
+    # A bundle a search directory handed over must match the sha256 the output
+    # track's manifest pins, when there is one (security review of #976).
+    for path in bundles.values():
+        if path is not None:
+            check_bundle_sha(path, out_dir)
 
     print("cti-to-stix — Index Builder")
     print("=" * 42)

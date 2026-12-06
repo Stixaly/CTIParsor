@@ -335,6 +335,24 @@ theme.
   counts), and reads the required `CodeQL` check of code scanning on the merged pull request's head,
   the only commit it is posted on. The long-id test of `tests/test_baseline_stix.py` has short ids.
 
+- **An exported ATT&CK technique carries its tactics and the report sentence that justifies it (#976,
+  ADR-0107).** An `attack-pattern` the run's ATT&CK release holds now ships with `kill_chain_phases` —
+  all its tactics, as MITRE's official bundle lists them, `kill_chain_name` per domain — and with
+  `x_mitre_id`, `x_mitre_is_subtechnique`, `x_mitre_domains` (`x_mitre_platforms` once the index is
+  rebuilt with them; `scripts/build_indexes.py` records them). Its `description` quotes the report
+  first — the sentence Stage 3f verified, then the mention sentences that name the technique or its
+  bare ATT&CK id, each a blockquote — followed by the extractor's summary marked `**Model summary:**`
+  (escaped, defanged and cut at 400 characters like a quote: the model can copy hostile report
+  content into it);
+  `attack-pattern` joined the mention types of ADR-0093. The object id is unchanged (ADR-0066), so
+  OpenCTI resolves the same technique, now with its tactics. What the actor did concretely stays on
+  the `uses` relationship's description. The Stage 4 reference fixtures and `contract/stix.json` were
+  regenerated; the OpenCTI candidate check now expects every phased attack-pattern to keep its tactics
+  after import. The landing commit is listed in `BUNDLE_AFFECTING` (scope `mapping`).
+- **Index builder supply chain (#976 security review).** `/tmp` is no longer a bundle search
+  directory of `scripts/build_indexes.py` (world-writable), and a bundle found in a search
+  directory must match the sha256 the output track's `attack_manifest.json` pins when there is one.
+
 ## [1.0.0] - 2026-11-14
 
 - **1.0, the first stable release.** It makes three promises, and only these
