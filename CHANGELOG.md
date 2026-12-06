@@ -349,9 +349,12 @@ theme.
   the `uses` relationship's description. The Stage 4 reference fixtures and `contract/stix.json` were
   regenerated; the OpenCTI candidate check now expects every phased attack-pattern to keep its tactics
   after import. The landing commit is listed in `BUNDLE_AFFECTING` (scope `mapping`).
-- **Index builder supply chain (#976 security review).** `/tmp` is no longer a bundle search
-  directory of `scripts/build_indexes.py` (world-writable), and a bundle found in a search
-  directory must match the sha256 the output track's `attack_manifest.json` pins when there is one.
+- **Index builder supply chain (#976 security review, CWE-345).** `/tmp` is no longer a bundle
+  search directory of `scripts/build_indexes.py` (world-writable), and the check is fail closed:
+  when the output track's `attack_manifest.json` exists, every bundle used must be pinned in it —
+  a sha256 mismatch is refused, and so is a bundle with no entry (the default manifest pins
+  Enterprise/Mobile/ICS but not CAPEC), with a message saying to pin its sha256 there. Without a
+  manifest, nothing is checked.
 
 ## [1.0.0] - 2026-11-14
 

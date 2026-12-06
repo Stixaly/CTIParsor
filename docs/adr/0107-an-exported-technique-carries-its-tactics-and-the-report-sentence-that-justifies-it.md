@@ -192,3 +192,12 @@ Also in this amendment: two quotes are deduplicated on a key that ignores traili
 punctuation (`quote_key` in `pipeline/object_mentions.py`), so the extractor's quote
 ending without its final period and the report's sentence carrying it are shown
 once, not twice.
+
+**Index builder, fail closed on the manifest (Sunfire CWE-345, 2026-12-05).**
+`scripts/build_indexes.py` no longer searches `/tmp` for ATT&CK bundles, and
+`check_bundle_sha` is fail closed: when the output track's `attack_manifest.json`
+exists, EVERY bundle used must be pinned in it — a sha256 mismatch is refused, and
+so is a bundle with no entry (the default track's manifest pins Enterprise, Mobile
+and ICS but not CAPEC, so a `capec.json` from a search directory is refused with a
+message saying to pin its sha256 in `attack_manifest.json`). Without a manifest,
+nothing is checked, as before.

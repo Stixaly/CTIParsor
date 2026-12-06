@@ -113,26 +113,32 @@ _MANIFEST = "attack_manifest.json"
 
 
 def check_bundle_sha(path: Path, out_dir: Path) -> None:
-    """Fail when the bundle found is not the one `out_dir`'s manifest pins.
+    """Fail closed when `out_dir`'s manifest does not pin the bundle found.
 
     A track's `attack_manifest.json` records the sha256 of every source bundle the
     committed index was built from (scripts/build_attack_release.py).  When such a
-    manifest exists and names this bundle's file, the bundle's sha256 must match it:
-    a different file in a search directory is not a silent input to the indexes.
-    No manifest, or no entry for this file: nothing is checked.
+    manifest exists, EVERY bundle used must be pinned in it: a file whose sha256
+    differs is refused, and so is a file with no entry at all — the default track's
+    manifest pins Enterprise, Mobile and ICS but not CAPEC, and a capec.json picked
+    up from a search directory must not be ingested silently (CWE-345, Sunfire scan
+    of #976).  No manifest at all: nothing is checked.
     """
     try:
         manifest = json.loads((out_dir / _MANIFEST).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return
-    sources = manifest.get("sources") if isinstance(manifest, dict) else None
-    if not isinstance(sources, list):
+    if not isinstance(manifest, dict):
         return
+    sources = manifest.get("sources")
     by_file = {str(s.get("file", "")).rsplit("/", 1)[-1]: s.get("sha256")
-               for s in sources if isinstance(s, dict)}
+               for s in sources if isinstance(s, dict)} if isinstance(sources, list) else {}
     expected = by_file.get(path.name)
     if not isinstance(expected, str) or not expected:
-        return
+        raise SystemExit(
+            f"ERROR: {out_dir / _MANIFEST} pins no sha256 for {path.name}. Pin it there "
+            f"(an entry under \"sources\" with the file's sha256, as "
+            f"scripts/build_attack_release.py writes them), or pass --out-dir for a "
+            f"directory without a manifest, before building from {path}.")
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     if digest != expected:
         raise SystemExit(

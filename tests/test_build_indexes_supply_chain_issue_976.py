@@ -42,15 +42,23 @@ def test_a_bundle_not_matching_the_manifest_sha_fails(tmp_path):
         bi.check_bundle_sha(bundle, out)
 
 
-def test_without_a_manifest_or_an_entry_nothing_is_checked(tmp_path):
+def test_a_manifest_without_an_entry_for_the_bundle_fails_closed(tmp_path):
+    # CWE-345 (Sunfire scan of #976): the default track's manifest pins Enterprise,
+    # Mobile and ICS but not CAPEC — a capec.json from a search directory must not be
+    # ingested silently.  Manifest present, entry missing → refuse and say to pin it.
+    bundle = tmp_path / "capec.json"
+    bundle.write_bytes(b"anything")
+    out = tmp_path / "out"
+    _manifest_with_sha(out, hashlib.sha256(b"enterprise").hexdigest())   # pins enterprise only
+    with pytest.raises(SystemExit, match="pins no sha256"):
+        bi.check_bundle_sha(bundle, out)
+
+
+def test_without_a_manifest_nothing_is_checked(tmp_path):
     bundle = tmp_path / "enterprise-attack.json"
     bundle.write_bytes(b"anything")
     bi.check_bundle_sha(bundle, tmp_path / "no-such-out")      # no manifest: no error
     out = tmp_path / "out"
-    _manifest_with_sha(out, hashlib.sha256(b"other").hexdigest())
-    (out / "attack_manifest.json").write_text(json.dumps({
-        "sources": [{"domain": "mobile-attack", "file": "data/mobile-attack.json",
-                     "sha256": hashlib.sha256(b"other").hexdigest()}]}), encoding="utf-8")
-    bi.check_bundle_sha(bundle, out)                            # no entry for this file: no error
+    out.mkdir()
     (out / "attack_manifest.json").write_text("{not json", encoding="utf-8")
-    bi.check_bundle_sha(bundle, out)                            # corrupt manifest: no error
+    bi.check_bundle_sha(bundle, out)                            # unreadable manifest: treated as absent
