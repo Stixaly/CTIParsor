@@ -48,6 +48,8 @@ detection rule quoted in the report itself is represented.
 | Sharing markings | the job's TLP `marking-definition` (+ optional PAP statement marking), referenced by `object_marking_refs` on every object CTIParsor builds (not the markings, the author identity, or the baseline objects it keeps); a `full` bundle holds exactly one TLP. An enriched bundle (ADR-0090) also ships the baseline's own marking-definitions, which the objects it keeps and the re-issued Report still reference, so it can hold several TLPs: a TLP:GREEN baseline in a TLP:AMBER job ships GREEN on the baseline's objects and AMBER on CTIParsor's. A baseline marking with the job's id and level ships once. The job's TLP is at least as restrictive as every TLP a baseline object carries, since a lower one is refused (D2). CLEAR, GREEN, AMBER and RED are the spec's objects; AMBER+STRICT is OpenCTI's own (`definition_type: "TLP"`, OpenCTI's extension and static id, two SHOULD warnings accepted by choice). An unknown level is refused, never defaulted (ADR-0073) |
 | Pipeline authorship | one authoring `identity` SDO; `created_by_ref` on every SDO/SRO CTIParsor builds (the pipeline, **not** the threat actor) |
 | Report wrapper | `report` SDO. Its `description` is Markdown: a Source document block, a table of the objects by STIX type, then the extracted text, escaped to read as written (ADR-0093). `x_opencti_files` holds the source file |
+| Review status of an object | `x_ctiparsor_review_status` on every object CTIParsor builds from a review row: `human` (an analyst accepted it), `automatic` (the auto-accept policy, the pipeline's own relationships, a baseline row, or a legacy decision), or `unreviewed` (pending — it ships in mode `all` only). Stamped by the export, not by Stage 4 (ADR-0111) |
+| Export mode, review summary, verdict | on the `report` SDO: `x_ctiparsor_export_mode` (`all` / `reviewed_only`), `x_ctiparsor_review_summary` (`entities` and `relationships`, each `accepted` / `rejected` / `pending` / `held`), and `x_ctiparsor_validation` (`validated` / `unverified` / `unknown` / `invalid`). A downloaded file says on its own which export it is and whether it was validated (ADR-0111, #929/#930) |
 
 † **Mappable, but never auto-extracted.** No Stage 2 pattern produces a mutex,
 user account or network-traffic entity — Stage 4 maps them so an analyst who adds
@@ -360,3 +362,66 @@ listed under [What ships](#what-ships).
   `origin` `targeted_location` and `reason` `ambiguous_actor`. A `targets` row
   the report states ships whatever the number of actors; a pair whose edge
   the bundle has (a row, a pinned rule, graph completion) is not listed.
+
+## Export modes, and the verdict in the bundle (ADR-0111, #929/#930)
+
+The export (finalize and download) stamps the serialized bundle — Stage 4's own
+output is unchanged, so `contract/stix.json` does not move:
+
+- `x_ctiparsor_review_status` on every object built from a review row
+  (`human` / `automatic` / `unreviewed`, per the row's `accepted` +
+  `decision_origin`);
+- on the Report, `x_ctiparsor_export_mode`, `x_ctiparsor_review_summary` and
+  `x_ctiparsor_validation`.
+
+**Two export modes** (`pipeline/decisions.py`, one predicate family — no reader
+duplicates the SQL):
+
+| mode | ships | predicate |
+|---|---|---|
+| `all` (default) | accepted rows, and pending rows not held back | `SHIPS` |
+| `reviewed_only` | only rows with a recorded positive decision (`accepted = 1`) | `REVIEWED_ONLY` |
+
+The installation default is `EXPORT_MODE` (`all` — the historical behaviour,
+`.env.example` section 8). A report overrides it with
+`POST /api/jobs/{id}/finalize?mode=reviewed_only` (persisted in the build
+record), and either export is downloadable per report with
+`GET /api/jobs/{id}/bundle?mode=…` — built on demand from the current rows,
+never stored, answered with the `X-Export-Mode` header.
+
+In `reviewed_only` the unreviewed rows are filtered **before** Stage 4: a
+relationship whose end is not reviewed is not built and its triple is refused
+to every completion engine (ledger reason `not_reviewed`, beside
+`rejected_by_analyst` / `held_for_review`); an Indicator is built only from a
+shipped observable, so one whose observable is not reviewed never exists; and
+a final sweep drops anything that would still reference a missing id (ledger
+reason `dangling_ref`), so the bundle has **no dangling reference** — no
+relationship with a missing end, no `object_refs` entry outside the bundle.
+Every row the mode left out is a `dropped` ledger entry with its reason. The
+ledger of the on-demand export is served by
+`GET /api/jobs/{id}/bundle/ledger?mode=…`.
+
+**The verdict travels with the file** (option A): the Report carries
+`x_ctiparsor_validation` — Stage 5's verdict for that very bundle — and the
+HTTP behaviour is unchanged (`X-Bundle-Validation` header, 409 on `invalid`;
+an `invalid` bundle is written with its `_invalid` suffix, stamped `invalid`,
+never served). Stage 5 judges the bundle before the property is stamped; an
+`x_` property cannot change a schema verdict (STIX 2.1 allows custom
+properties). A stored bundle from before ADR-0111 is stamped on the fly at
+download with the stored verdict, or `unknown`. Option B (409 on
+`unverified`/`unknown` without an explicit parameter) is reserved for a major
+version (docs/support-policy.md). `/metrics` counts stored bundles per verdict
+in `ctiparsor_bundles{validation=…}`.
+
+Objects kept from a baseline ship as received (ADR-0090, invariant I2) and are
+not stamped; edges synthesized by Stage 4b/4c or a pinned rule are not review
+rows — their provenance stays `x_inference_rule` / `x_policy_rule`.
+
+**Limit of the self-describing file:** in a `reviewed_only` export where no row
+is reviewed (a 100 % pending job), Stage 4 emits no Report — the vendored OASIS
+STIX 2.1 schemas require a non-empty `object_refs` on a Report (key absent or
+empty ⇒ `invalid`), and the bundle-level provenance (author identity,
+markings) stays out of `object_refs` by design (audit B 8.4.2), so there is
+nothing valid to reference. The downloaded file then carries no
+`x_ctiparsor_*` property; only the `X-Export-Mode` / `X-Bundle-Validation`
+headers say the mode and the verdict (ADR-0111, consequences).

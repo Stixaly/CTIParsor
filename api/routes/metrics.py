@@ -51,6 +51,9 @@ PROXY_HEADERS = ("X-Forwarded-For", "X-Real-IP", "Forwarded")
 # so a series does not disappear when its count falls to zero.
 JOB_STATUSES: tuple[str, ...] = get_args(JobStatus)
 WORKER_STATES = ("busy", "idle", "stale")
+# Every verdict a stored bundle can carry (ADR-0111, #930): Stage 5's three,
+# plus `unknown` for a NULL `bundle_validation`.
+BUNDLE_VALIDATIONS: tuple[str, ...] = ("validated", "unverified", "unknown", "invalid")
 
 
 @dataclass
@@ -160,7 +163,25 @@ def _job_families(conn) -> list[Family]:
     for state in WORKER_STATES:
         worker_family.add(sum(1 for w in workers if w["state"] == state), state=state)
 
-    return [jobs, failed, degraded_stages, failed_stages, oldest_age, worker_family]
+    # Stored bundles by Stage 5's verdict (ADR-0111, #930): every label is
+    # emitted even at 0, so an installation whose JSON schemas are missing
+    # sees its `unverified` series instead of an absent metric.
+    bundle_counts = {verdict: 0 for verdict in BUNDLE_VALIDATIONS}
+    for row in conn.execute(
+        "SELECT COALESCE(bundle_validation, 'unknown') AS verdict, COUNT(*) AS n "
+        "FROM jobs WHERE bundle_json IS NOT NULL GROUP BY 1"
+    ).fetchall():
+        if row["verdict"] in bundle_counts:
+            bundle_counts[row["verdict"]] = row["n"]
+    bundles = Family(
+        "ctiparsor_bundles",
+        "Stored STIX bundles by Stage 5 verdict: validated, unverified (JSON schemas missing), "
+        "unknown (no verdict stored) or invalid (refused, not served).",
+    )
+    for verdict in BUNDLE_VALIDATIONS:
+        bundles.add(bundle_counts[verdict], validation=verdict)
+
+    return [jobs, failed, degraded_stages, failed_stages, oldest_age, worker_family, bundles]
 
 
 def _stage_statuses(run_config_json: str | None) -> set[str]:

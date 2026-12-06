@@ -122,8 +122,9 @@ def test_finalize_rebuilds_the_bundle_and_reports_its_size(temp_db_client, temp_
     with patch("api.routes.jobs.re_run_final_stages", return_value='{"type": "bundle"}') as rerun:
         resp = temp_db_client.post("/api/jobs/j1/finalize?quick=true")
 
-    assert resp.json() == {"status": "reviewing", "bundle_size": 18, "validation": "unknown"}
-    rerun.assert_called_once_with("j1", quick=True)
+    assert resp.json() == {"status": "reviewing", "bundle_size": 18, "validation": "unknown",
+                          "export_mode": "all"}
+    rerun.assert_called_once_with("j1", quick=True, mode=None)
 
 
 def test_finalize_reports_the_validation_of_the_bundle_it_built(temp_db_client, temp_db):
@@ -132,7 +133,8 @@ def test_finalize_reports_the_validation_of_the_bundle_it_built(temp_db_client, 
     with patch("api.routes.jobs.re_run_final_stages", return_value="{}"):
         resp = temp_db_client.post("/api/jobs/j1/finalize")
 
-    assert resp.json() == {"status": "completed", "bundle_size": 2, "validation": "unverified"}
+    assert resp.json() == {"status": "completed", "bundle_size": 2, "validation": "unverified",
+                          "export_mode": "all"}
 
 
 @pytest.mark.parametrize("quick", ["true", "false"])
@@ -161,7 +163,7 @@ def test_a_failed_finalize_is_a_500(temp_db_client, temp_db):
     _add_job(temp_db, "j1")
     with patch("api.routes.jobs.re_run_final_stages", return_value=None) as rerun:
         assert temp_db_client.post("/api/jobs/j1/finalize").status_code == 500
-    rerun.assert_called_once_with("j1", quick=False)
+    rerun.assert_called_once_with("j1", quick=False, mode=None)
 
 
 def test_finalizing_an_unknown_job_is_a_404(temp_db_client):

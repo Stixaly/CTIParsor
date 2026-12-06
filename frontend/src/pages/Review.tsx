@@ -18,10 +18,10 @@ import {
   createRelationship, updateRelationship, bulkUpdateRelationships,
   finalizeJob, finalizeJobQuick, sourceUrl, bulkUpdateEntities,
   fetchCoverageReportRules, detectionsExportUrl,
-  errorDetail, fetchThresholds, BundleRefusedError, apiFetch,
+  errorDetail, fetchThresholds, BundleRefusedError, apiFetch, fetchBundleMeta,
 } from '../api/client'
 import { downloadBundle } from '../stix/downloadBundle'
-import type { ClientDecisionOrigin, Entity, Job, Relationship } from '../types'
+import type { ClientDecisionOrigin, Entity, ExportMode, Job, Relationship } from '../types'
 import { isImported } from '../types'
 
 import TopChrome from '../components/review/TopChrome'
@@ -208,6 +208,15 @@ export default function Review() {
     staleTime: 5 * 60_000,
   })
   const autoAcceptPct = Math.round((thresholdsInfo?.auto_accept_level ?? 0.9) * 100)
+
+  // What the download will carry, before the analyst chooses an export (ADR-0111,
+  // #929/#930): the stored bundle's verdict and export mode, the rows per review
+  // state, and how many ship unreviewed in mode `all` but not in `reviewed_only`.
+  const { data: bundleMeta } = useQuery({
+    queryKey: ['bundleMeta', jobId],
+    queryFn: () => fetchBundleMeta(jobId!),
+    enabled: !!jobId,
+  })
 
   // ── local entity state ───────────────────────────────────────────────────
   // ADR-0058: opening this page used to write accepted=true for every entity
@@ -803,14 +812,48 @@ export default function Review() {
   // Available once the review is completed; the bundle is guaranteed current in
   // that state (any edit flips reviewCompleted back to false). Declared before
   // the keyboard effect so the dep array reference is valid.
-  const handleDownload = useCallback(async () => {
+  // `mode` (ADR-0111, #929) picks the export: undefined = the stored one, or
+  // 'reviewed_only'. A bundle whose verdict is not `validated` (unverified or
+  // unknown, #930) is never downloaded silently: the analyst confirms first —
+  // the verdict also travels in the file (x_ctiparsor_validation).
+  const [revalidating, setRevalidating] = useState(false)
+  const handleDownload = useCallback(async (mode?: ExportMode) => {
     if (!jobId) return
+    const verdict = bundleMeta?.validation
+    if (verdict === 'unverified' || verdict === 'unknown') {
+      const what = mode === 'reviewed_only' ? 'the reviewed-only export' : 'this bundle'
+      if (!window.confirm(
+        `This bundle's validation verdict is "${verdict}" — ` +
+        (verdict === 'unverified'
+          ? 'the STIX 2.1 JSON schemas were missing when it was validated (only the stix2 library checked it).'
+          : 'no verdict was recorded for it (it was built before verdicts were stored).') +
+        `\n\nDownload ${what} anyway? The file will say "${verdict}" (x_ctiparsor_validation).`,
+      )) return
+    }
     try {
-      await downloadBundle(jobId, job?.original_filename)
+      await downloadBundle(jobId, job?.original_filename, mode)
     } catch (e) {
       alert(e instanceof BundleRefusedError ? e.summary() : 'Bundle not yet available')
     }
-  }, [jobId, job?.original_filename])
+  }, [jobId, job?.original_filename, bundleMeta?.validation])
+
+  // ── revalidate an `unknown` bundle (ADR-0111, #930) ────────────────────────
+  // A quick finalize rebuilds and re-judges the bundle instead of leaving the
+  // report in the "no verdict recorded" state.
+  const handleRevalidate = useCallback(async () => {
+    if (!jobId || revalidating) return
+    setRevalidating(true)
+    try {
+      await finalizeJobQuick(jobId)
+      qc.invalidateQueries({ queryKey: ['bundleMeta', jobId] })
+      qc.invalidateQueries({ queryKey: ['jobs'] })
+      qc.invalidateQueries({ queryKey: ['job', jobId] })
+    } catch {
+      alert('Revalidation failed — check server logs')
+    } finally {
+      setRevalidating(false)
+    }
+  }, [jobId, revalidating, qc])
 
   // ── download all detected Sigma rules (ZIP) ───────────────────────────────
   // The server builds the archive on the fly (can be tens of MB), so we fetch it
@@ -1016,6 +1059,10 @@ export default function Review() {
         onCoverage={() => navigate(`/coverage/${jobId}`)}
         onFinalize={handleFinalize}
         onDownload={handleDownload}
+        bundleValidation={bundleMeta?.validation ?? null}
+        unreviewed={bundleMeta?.unreviewed ?? null}
+        onRevalidate={handleRevalidate}
+        revalidating={revalidating}
         onDownloadSigma={handleDownloadSigma}
         sigmaRuleCount={sigmaRuleCount}
         sigmaDownloading={downloadingSigma}

@@ -4,7 +4,7 @@
 // STIX schemas refused becomes BundleRefusedError, any other status an Error whose
 // message starts with the status code. Job and entity ids in paths are URL-encoded here.
 
-import type { Job, Entity, Relationship, StixBundle, BundleLedger, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview } from '../types'
+import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleMeta, ExportMode, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview } from '../types'
 
 import { sessionEnded, withCsrf } from './session'
 
@@ -103,7 +103,32 @@ export const finalizeJobQuick = (id: string) =>
   req<{ status: string; bundle_size: number }>(`/jobs/${encodeURIComponent(id)}/finalize?quick=true`, { method: 'POST' })
 export const deleteJob = (id: string) =>
   req<{ deleted: string }>(`/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' })
-export const fetchBundle = (id: string) => req<StixBundle>(`/jobs/${encodeURIComponent(id)}/bundle`)
+export const fetchBundle = (id: string, mode?: ExportMode) =>
+  req<StixBundle>(`/jobs/${encodeURIComponent(id)}/bundle${mode ? `?mode=${mode}` : ''}`)
+
+/** GET /api/jobs/{id}/bundle with the `X-Bundle-Validation` / `X-Export-Mode`
+ *  headers (ADR-0111, #930): the verdict the UI shows next to the download.
+ *  `mode` asks for the other export (built on demand, never stored). */
+export async function fetchBundleWithVerdict(
+  id: string, mode?: ExportMode,
+): Promise<{ bundle: StixBundle; validation: string; exportMode: string }> {
+  const res = await apiFetch(`${BASE}/jobs/${encodeURIComponent(id)}/bundle${mode ? `?mode=${mode}` : ''}`)
+  if (!res.ok) {
+    const msg = await res.text().catch(() => res.statusText)
+    const refused = refusedErrors(msg)
+    if (refused) throw new BundleRefusedError(res.status, refused)
+    throw new Error(`${res.status}: ${msg}`)
+  }
+  return {
+    bundle: await res.json(),
+    validation: res.headers.get('x-bundle-validation') ?? 'unknown',
+    exportMode: res.headers.get('x-export-mode') ?? 'all',
+  }
+}
+
+/** GET /api/jobs/{id}/bundle/meta (ADR-0111): the verdict, the stored export
+ *  mode and the review counts, before the analyst chooses an export. */
+export const fetchBundleMeta = (id: string) => req<BundleMeta>(`/jobs/${encodeURIComponent(id)}/bundle/meta`)
 /** What Stage 4 did with each review row (ADR-0061).  Resolves to null when the
  *  stored bundle has no ledger (built before it existed) or there is no bundle. */
 export const fetchBundleLedger = async (id: string): Promise<BundleLedger | null> => {

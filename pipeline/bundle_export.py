@@ -1,0 +1,281 @@
+"""What the export stamps into a bundle, and the export-mode plumbing (ADR-0111, #929/#930).
+
+Stage 4 maps rows to STIX objects; the *export* (the API's finalize and download
+routes) then stamps the serialized bundle with what the review knows, so a
+downloaded file says on its own:
+
+* `x_ctiparsor_review_status` on every object built from a review row —
+  `human` | `automatic` | `unreviewed` (pipeline.decisions.review_class);
+* `x_ctiparsor_export_mode` on the Report — the mode this bundle was exported
+  in (`all` | `reviewed_only`);
+* `x_ctiparsor_review_summary` on the Report — the job's rows per state at
+  build time (accepted / rejected / pending / held, entities and
+  relationships);
+* `x_ctiparsor_validation` on the Report — Stage 5's verdict for this bundle
+  (validated / unverified / unknown / invalid), written after the verdict is
+  known (issue #930, ADR-0111 option A: the HTTP behaviour is unchanged).
+
+Stamping happens on the serialized JSON, after Stage 4, so Stage 4's reference
+surface (contract/stix.json) does not move.  A stored bundle from before this
+module exists is stamped on the fly by the download route with the stored
+verdict (or `unknown`) and the stored export mode, so every served file is
+self-describing.
+
+`drop_dangling_refs` is the reviewed-only guarantee (ADR-0111 §4): in mode
+`reviewed_only` the unreviewed rows are filtered before Stage 4, and this
+sweep drops anything that would still reference a missing id — an SRO's ends,
+any `object_refs` — recording each drop in the ledger with reason
+`dangling_ref`, so a reviewed-only bundle has no dangling reference.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from pipeline import decisions
+
+# The verdicts a bundle can carry (x_ctiparsor_validation and the
+# X-Bundle-Validation header): Stage 5's three, plus `unknown` for a stored
+# bundle built before the verdict was recorded.
+BUNDLE_VALIDATIONS: tuple[str, ...] = ("validated", "unverified", "unknown", "invalid")
+
+# Custom properties this module writes (docs/stix-output.md).
+PROP_REVIEW_STATUS = "x_ctiparsor_review_status"
+PROP_EXPORT_MODE = "x_ctiparsor_export_mode"
+PROP_REVIEW_SUMMARY = "x_ctiparsor_review_summary"
+PROP_VALIDATION = "x_ctiparsor_validation"
+
+# Ledger reasons for what the reviewed-only mode left out.
+REASON_NOT_REVIEWED = "not_reviewed"
+REASON_DANGLING = "dangling_ref"
+
+# Precedence when one STIX id carries several rows (an alias merge): the most
+# reviewed class wins.
+_CLASS_RANK = {decisions.REVIEW_HUMAN: 0, decisions.REVIEW_AUTOMATIC: 1,
+               decisions.REVIEW_UNREVIEWED: 2}
+
+
+def stored_export_mode(build_json: str | None) -> str | None:
+    """The export mode a stored build record names, or None when it names none
+    (a bundle built before ADR-0111, or a run's own bundle)."""
+    if not build_json:
+        return None
+    try:
+        record = json.loads(build_json)
+    except ValueError:
+        return None
+    mode = record.get("export_mode") if isinstance(record, dict) else None
+    return mode if mode in decisions.REVIEW_EXPORT_MODES else None
+
+
+def resolve_export_mode(mode: str | None, build_json: str | None = None) -> str:
+    """The mode to build in: the caller's explicit `mode`, else the stored
+    bundle's mode (the per-report setting sticks), else the installation
+    default `EXPORT_MODE` (`all`)."""
+    if mode is not None:
+        if mode not in decisions.REVIEW_EXPORT_MODES:
+            raise ValueError(f"unknown export mode {mode!r}; known: {', '.join(decisions.REVIEW_EXPORT_MODES)}")
+        return mode
+    return stored_export_mode(build_json) or decisions.export_mode_from_env()
+
+
+_STATE_COUNT_SQL = (
+    "SELECT "
+    "COUNT(*) FILTER (WHERE accepted = 1) AS accepted, "
+    "COUNT(*) FILTER (WHERE accepted = 0) AS rejected, "
+    "COUNT(*) FILTER (WHERE accepted IS NULL AND held_reason IS NULL) AS pending, "
+    "COUNT(*) FILTER (WHERE accepted IS NULL AND held_reason IS NOT NULL) AS held "
+    "FROM {table} WHERE job_id=?"
+)
+_STATE_KEYS = ("accepted", "rejected", "pending", "held")
+
+
+def review_counts(conn, job_id: str) -> dict:
+    """The job's rows per review state, as the Report's `x_ctiparsor_review_summary`
+    carries them: {"entities": {accepted, rejected, pending, held},
+    "relationships": {…}}."""
+    out: dict[str, dict[str, int]] = {}
+    for table, key in (("entities", "entities"), ("relationships", "relationships")):
+        row = conn.execute(_STATE_COUNT_SQL.format(table=table), (job_id,)).fetchone()
+        out[key] = {k: int(row[k] or 0) for k in _STATE_KEYS}
+    return out
+
+
+def status_map_from_ledger(ledger: dict, entity_rows: list, rel_rows: list) -> dict[str, str]:
+    """STIX id → review class, for every object the ledger tied to a review row.
+
+    Entity entries are keyed by (value, entity_type) and relationship entries
+    by (source, verb, target); both are matched against the rows that were read
+    for the build.  An id several rows merged onto keeps the most reviewed
+    class (human over automatic over unreviewed)."""
+    ent_class = {(r["value"].lower(), r["entity_type"]): decisions.review_class(r)
+                 for r in entity_rows}
+    rel_class = {(r["source_value"].lower(), r["relationship_type"], r["target_value"].lower()):
+                 decisions.review_class(r)
+                 for r in rel_rows}
+    out: dict[str, str] = {}
+
+    def _keep(stix_id: str | None, cls: str | None) -> None:
+        if not stix_id or not cls:
+            return
+        if stix_id not in out or _CLASS_RANK[cls] < _CLASS_RANK[out[stix_id]]:
+            out[stix_id] = cls
+
+    for e in ledger.get("entities", []):
+        if e.get("stix_id") and e.get("outcome") in ("emitted", "merged"):
+            _keep(e["stix_id"], ent_class.get((str(e["value"]).lower(), e["entity_type"])))
+    for r in ledger.get("relationships", []):
+        if r.get("stix_id"):
+            _keep(r["stix_id"], rel_class.get((str(r["source_value"]).lower(), r["relationship_type"],
+                                               str(r["target_value"]).lower())))
+    return out
+
+
+def stamp_export_props(doc: dict, *, mode: str, verdict: str | None = None,
+                       summary: dict | None = None, status_map: dict[str, str] | None = None,
+                       ledger: dict | None = None) -> dict:
+    """Write ADR-0111's properties into a serialized bundle (in place, returned).
+
+    Per object: `x_ctiparsor_review_status` when its id is in `status_map` —
+    except objects kept from a baseline, which ship as received (ADR-0090
+    invariant I2).  On every Report: `x_ctiparsor_export_mode`, always;
+    `x_ctiparsor_review_summary` when given; `x_ctiparsor_validation` when the
+    verdict is known (it is stamped in a second pass, once Stage 5 has judged
+    the bundle).  A Report kept from a baseline is skipped too (same invariant
+    I2): a re-issued Report (ledger origin `baseline_report_upsert`, the ADR-0093
+    precedent) is not in `baseline_ids` and is stamped."""
+    baseline_ids = {oid for oid, rec in (ledger or {}).get("objects", {}).items()
+                    if isinstance(rec, dict) and rec.get("origin") == "baseline"}
+    for obj in doc.get("objects", []):
+        if not isinstance(obj, dict):
+            continue
+        oid = obj.get("id")
+        if status_map and oid in status_map and oid not in baseline_ids:
+            obj[PROP_REVIEW_STATUS] = status_map[oid]
+        if obj.get("type") == "report" and oid not in baseline_ids:
+            obj[PROP_EXPORT_MODE] = mode
+            if summary is not None:
+                obj[PROP_REVIEW_SUMMARY] = summary
+            if verdict is not None:
+                obj[PROP_VALIDATION] = verdict
+    return doc
+
+
+def _ledger_removed(ledger: dict, stix_id: Any, kind: Any, reason: str, **info: Any) -> None:
+    entry = {"stix_id": stix_id, "kind": kind, "reason": reason}
+    entry.update({k: v for k, v in info.items() if v is not None})
+    ledger.setdefault("removed", []).append(entry)
+
+
+def _dangling_by_field(obj: dict, ids: set) -> dict[str, list[str]]:
+    """The refs of `obj` that name an id not in `ids`, grouped by field:
+    `source_ref`/`target_ref`/`created_by_ref`, `object_refs`,
+    `object_marking_refs` and each `granular_markings[]` entry's `marking_ref`."""
+    out: dict[str, list[str]] = {}
+    for field in ("source_ref", "target_ref", "created_by_ref"):
+        ref = obj.get(field)
+        if ref and ref not in ids:
+            out.setdefault(field, []).append(ref)
+    for field in ("object_refs", "object_marking_refs"):
+        refs = obj.get(field)
+        if isinstance(refs, list):
+            missing = [r for r in refs if r and r not in ids]
+            if missing:
+                out.setdefault(field, []).extend(missing)
+    markings = obj.get("granular_markings")
+    if isinstance(markings, list):
+        missing = [e["marking_ref"] for e in markings
+                   if isinstance(e, dict) and e.get("marking_ref") and e["marking_ref"] not in ids]
+        if missing:
+            out.setdefault("granular_markings", []).extend(missing)
+    return out
+
+
+def drop_dangling_refs(doc: dict, ledger: dict) -> dict:
+    """Drop every object that references an id not in the bundle, and cut the
+    dangling refs out of every reference field (`object_refs`,
+    `object_marking_refs`, `granular_markings[].marking_ref`, `created_by_ref`),
+    until nothing changes.  Each drop or cut is recorded in
+    `ledger["removed"]` with reason `dangling_ref` and the missing refs.
+
+    A relationship SRO with a missing end is dropped whole; an object left with
+    no `object_refs` at all goes too (a Report keeps its remaining refs).
+    In mode `reviewed_only` this is the last line of the no-dangling-reference
+    guarantee — the row filter and the refused triples should already have made
+    it a no-op."""
+    while True:
+        ids = {o.get("id") for o in doc.get("objects", []) if isinstance(o, dict) and o.get("id")}
+        kept: list = []
+        changed = False
+        for obj in doc.get("objects", []):
+            if not isinstance(obj, dict):
+                kept.append(obj)
+                continue
+            dangling = _dangling_by_field(obj, ids)
+            if not dangling:
+                kept.append(obj)
+                continue
+            if obj.get("type") == "relationship" and ("source_ref" in dangling or "target_ref" in dangling):
+                # An edge with a missing end says nothing: it goes whole.
+                _ledger_removed(ledger, obj.get("id"), "relationship", REASON_DANGLING,
+                                missing_refs=sorted({r for rs in dangling.values() for r in rs}),
+                                fields=sorted(dangling))
+                changed = True
+                continue
+            if "created_by_ref" in dangling:
+                obj.pop("created_by_ref", None)
+            if "object_marking_refs" in dangling:
+                obj["object_marking_refs"] = [r for r in obj.get("object_marking_refs") or []
+                                              if not r or r in ids]
+            if "granular_markings" in dangling:
+                entries = [e for e in obj.get("granular_markings") or []
+                           if not (isinstance(e, dict) and e.get("marking_ref")
+                                   and e["marking_ref"] not in ids)]
+                if entries:
+                    obj["granular_markings"] = entries
+                else:
+                    obj.pop("granular_markings", None)
+            drop_object = False
+            if "object_refs" in dangling:
+                obj["object_refs"] = [r for r in obj.get("object_refs") or [] if not r or r in ids]
+                if not obj["object_refs"] and obj.get("type") != "report":
+                    drop_object = True    # an object left with no reference at all goes
+            _ledger_removed(ledger, obj.get("id"), obj.get("type"), REASON_DANGLING,
+                            missing_refs=sorted({r for rs in dangling.values() for r in rs}),
+                            fields=sorted(dangling))
+            changed = True
+            if not drop_object:
+                kept.append(obj)
+        doc["objects"] = kept
+        if not changed:
+            return doc
+
+
+def _row_exclusion_reason(row: Any) -> str:
+    """Why this row is left out of a `reviewed_only` export: rejected, held for
+    review, or simply not read yet (the reason strings are stage4b's)."""
+    from pipeline.stage4b_graph_completion import HELD_FOR_REVIEW, NOT_REVIEWED, REJECTED_BY_ANALYST
+    if row["accepted"] == 0:
+        return REJECTED_BY_ANALYST
+    if row["held_reason"]:
+        return HELD_FOR_REVIEW
+    return NOT_REVIEWED
+
+
+def record_mode_exclusions(ledger: dict, excluded_entity_rows: list, excluded_rel_rows: list) -> None:
+    """Record in the ledger every row the export mode left out: entities as a
+    `dropped` entry, relationships as a dropped entry (their refused triple is
+    recorded separately, by Stage 4), each with its reason — `not_reviewed` for
+    a pending row, the refusal reason otherwise.  Only the `reviewed_only`
+    mode calls this — mode `all` leaves the ledger exactly as it was."""
+    for row in excluded_entity_rows:
+        ledger.setdefault("entities", []).append({
+            "value": row["value"], "entity_type": row["entity_type"],
+            "outcome": "dropped", "reason": _row_exclusion_reason(row),
+        })
+    for row in excluded_rel_rows:
+        ledger.setdefault("relationships", []).append({
+            "source_value": row["source_value"], "relationship_type": row["relationship_type"],
+            "target_value": row["target_value"], "outcome": "dropped",
+            "reason": _row_exclusion_reason(row), "changes": [],
+        })

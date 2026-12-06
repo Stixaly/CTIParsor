@@ -28,11 +28,15 @@ Readers that learn from decisions ask for `HUMAN_ORIGINS` (or only `human`).
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
+import os
 from collections.abc import Sequence
 from typing import Any
 
 from pipeline.env_flags import env_float
+
+logger = logging.getLogger(__name__)
 
 HUMAN = "human"
 HUMAN_BULK = "human_bulk"
@@ -65,6 +69,84 @@ SHIPS = "(accepted = 1 OR (accepted IS NULL AND held_reason IS NULL))"
 # Written out, not `NOT SHIPS`: for a held row `accepted = 1` is NULL, so
 # `SHIPS` is NULL and so is its negation, and the row would be missed.
 WITHHELD = "(accepted = 0 OR (accepted IS NULL AND held_reason IS NOT NULL))"
+
+# ── Export modes (ADR-0111, issue #929) ──────────────────────────────────────
+#
+# The mode `all` ships SHIPS, the mode `reviewed_only` ships only rows with a
+# positive decision recorded — `accepted = 1`, whatever decided it (an
+# analyst, the auto-accept policy, the pipeline's own relationships).  A
+# pending row (`accepted IS NULL`) is "non relu" and ships only in mode `all`;
+# a rejected row ships in neither.  The two predicates sit beside SHIPS and the
+# helpers below are the only way a reader picks one, so no reader writes the
+# SQL twice.
+EXPORT_MODE_ALL = "all"
+EXPORT_MODE_REVIEWED_ONLY = "reviewed_only"
+# Named REVIEW_EXPORT_MODES, not EXPORT_MODES: pipeline/temporal.py already has
+# an EXPORT_MODES (its temporal_export modes).
+REVIEW_EXPORT_MODES: tuple[str, ...] = (EXPORT_MODE_ALL, EXPORT_MODE_REVIEWED_ONLY)
+
+REVIEWED_ONLY = "accepted = 1"
+# The rows that do not ship in mode `reviewed_only`: rejected, or not decided
+# yet (held or not).  Written out for the same NULL reason as WITHHELD.
+_REVIEWED_ONLY_WITHHELD = "(accepted = 0 OR accepted IS NULL)"
+
+
+def ship_predicate(mode: str = EXPORT_MODE_ALL) -> str:
+    """The WHERE predicate of an export mode: `all` -> SHIPS, `reviewed_only`
+    -> REVIEWED_ONLY.  Any other mode is a caller's bug, not a silent `all`."""
+    if mode == EXPORT_MODE_REVIEWED_ONLY:
+        return REVIEWED_ONLY
+    if mode == EXPORT_MODE_ALL:
+        return SHIPS
+    raise ValueError(f"unknown export mode {mode!r}; known: {', '.join(REVIEW_EXPORT_MODES)}")
+
+
+def withheld_predicate(mode: str = EXPORT_MODE_ALL) -> str:
+    """The WHERE predicate of the rows that do NOT ship in `mode` (the refused
+    triples Stage 4 may not build back): `all` -> WITHHELD, `reviewed_only` ->
+    every rejected or undecided row."""
+    if mode == EXPORT_MODE_REVIEWED_ONLY:
+        return _REVIEWED_ONLY_WITHHELD
+    if mode == EXPORT_MODE_ALL:
+        return WITHHELD
+    raise ValueError(f"unknown export mode {mode!r}; known: {', '.join(REVIEW_EXPORT_MODES)}")
+
+
+def export_mode_from_env(default: str = EXPORT_MODE_ALL) -> str:
+    """The installation's export mode of record: `EXPORT_MODE` (`all` by
+    default — ADR-0111 keeps the current behaviour unless an operator opts in).
+    The value is case-insensitive and surrounding whitespace is ignored; an
+    unrecognised value falls back to `default` with a warning, like env_int."""
+    raw = (os.getenv("EXPORT_MODE") or "").strip().lower()
+    if raw in REVIEW_EXPORT_MODES:
+        return raw
+    if raw:
+        logger.warning(
+            f"EXPORT_MODE={raw!r} is not one of {', '.join(REVIEW_EXPORT_MODES)}; "
+            f"using the default {default!r}"
+        )
+    return default
+
+
+# The review class of a shipped row, as the bundle stamps it on the object the
+# row became (ADR-0111): decided by a human, decided automatically, or not
+# read yet.
+REVIEW_HUMAN = "human"
+REVIEW_AUTOMATIC = "automatic"
+REVIEW_UNREVIEWED = "unreviewed"
+REVIEW_CLASSES: tuple[str, ...] = (REVIEW_HUMAN, REVIEW_AUTOMATIC, REVIEW_UNREVIEWED)
+
+
+def review_class(row: Any) -> str:
+    """The ADR-0111 review class of an `entities`/`relationships` row:
+    `human` when an analyst decided it, `automatic` when anything else did
+    (`auto_policy`, `default`, `baseline_stix`, `legacy` — decided, but not
+    provably by a person), `unreviewed` when nobody has (`accepted IS NULL`)."""
+    if row["accepted"] is None:
+        return REVIEW_UNREVIEWED
+    if row["decision_origin"] in HUMAN_ORIGINS:
+        return REVIEW_HUMAN
+    return REVIEW_AUTOMATIC
 
 
 def held_from_bulk_accept(row: Any, accepted: bool | None, origin: str) -> bool:

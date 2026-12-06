@@ -230,7 +230,8 @@ def captured_env() -> dict[str, str]:
     return env
 
 
-def build_record(policy: dict | None, *, kind: BuildKind, baseline_sha256: str | None = None) -> dict:
+def build_record(policy: dict | None, *, kind: BuildKind, baseline_sha256: str | None = None,
+                 export_mode: str | None = None) -> dict:
     """What built a stored bundle outside a run (ADR-0086): a finalize (`kind`
     "finalize") or the auto-finalize ("quick") rebuilds Stages 4+5 with the
     code, data, policy and environment of the process that serves it, not
@@ -241,6 +242,8 @@ def build_record(policy: dict | None, *, kind: BuildKind, baseline_sha256: str |
 
     `baseline_sha256` names the baseline the bundle was merged with (ADR-0090);
     the key is absent for a bundle built without one (a full job).
+    `export_mode` is the export mode the bundle was built in (ADR-0111); the
+    key is absent for a bundle built before ADR-0111.
     """
     record = {
         "kind": kind,
@@ -252,14 +255,18 @@ def build_record(policy: dict | None, *, kind: BuildKind, baseline_sha256: str |
     }
     if baseline_sha256 is not None:
         record["baseline_sha256"] = baseline_sha256
+    if export_mode is not None:
+        record["export_mode"] = export_mode
     return record
 
 
-def run_build_record(run_config: dict | None, *, baseline_sha256: str | None = None) -> dict:
+def run_build_record(run_config: dict | None, *, baseline_sha256: str | None = None,
+                     export_mode: str | None = None) -> dict:
     """The build record of a run's own bundle: Stage 4 ran in the run's
     subprocess, with the code and data its run config captured at the start.
     None values when the run config could not be built.  `baseline_sha256` as
-    for `build_record`."""
+    for `build_record`.  `export_mode` (ADR-0111) names the export mode the run's
+    bundle was built in; the key is absent when not given."""
     rc = run_config or {}
     record = {
         "kind": "run",
@@ -271,6 +278,8 @@ def run_build_record(run_config: dict | None, *, baseline_sha256: str | None = N
     }
     if baseline_sha256 is not None:
         record["baseline_sha256"] = baseline_sha256
+    if export_mode is not None:
+        record["export_mode"] = export_mode
     return record
 
 
