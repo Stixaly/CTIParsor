@@ -6,6 +6,19 @@ import json
 import math
 
 
+def fit_text_kept(template: str, text: str, max_chars: int | None, **fields: str) -> tuple[str, int]:
+    """`fit_text`, plus how many characters of `text` the returned prompt kept.
+
+    The kept count is what a caller that wants to report a partial read (#940,
+    ADR-0110) needs: `len(text) - kept` characters were cut.
+    """
+    prompt = template.format(text=text, **fields)
+    if max_chars is None or len(prompt) <= max_chars:
+        return prompt, len(text)
+    keep = max(0, len(text) - (len(prompt) - max_chars))
+    return template.format(text=text[:keep], **fields), keep
+
+
 def fit_text(template: str, text: str, max_chars: int | None, **fields: str) -> str:
     """Format `template` with `text`, cutting the TEXT, never the rest, so the
     prompt fits in `max_chars` (None: no limit).
@@ -14,11 +27,7 @@ def fit_text(template: str, text: str, max_chars: int | None, **fields: str) -> 
     answer format after it.  Truncating the finished prompt, as `_call_llm`
     does, cuts the claims off: the model gets text and no question.
     """
-    prompt = template.format(text=text, **fields)
-    if max_chars is None or len(prompt) <= max_chars:
-        return prompt
-    keep = max(0, len(text) - (len(prompt) - max_chars))
-    return template.format(text=text[:keep], **fields)
+    return fit_text_kept(template, text, max_chars, **fields)[0]
 
 
 SPOTLIGHT_RULE = (
@@ -29,6 +38,26 @@ SPOTLIGHT_RULE = (
 )
 
 
+def _mark_report(template: str, text: str) -> tuple[str, str]:
+    """The template with the report enclosed in its two nonce marker lines, and
+    the spotlight rule that names them."""
+    if "{text}" not in template:
+        raise ValueError("the template has no {text} placeholder")
+    nonce = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+    opening, closing = f"<<<REPORT {nonce}>>>", f"<<<END REPORT {nonce}>>>"
+    marked = template.replace("{text}", f"{opening}\n{{text}}\n{closing}", 1)
+    rule = SPOTLIGHT_RULE.format(opening=opening, closing=closing)
+    return marked, rule
+
+
+def fit_report_kept(template: str, text: str, max_chars: int | None, **fields: str) -> tuple[str, str, int]:
+    """`fit_report`, plus how many characters of the report the prompt kept
+    (see `fit_text_kept`): `len(text) - kept` characters were cut."""
+    marked, rule = _mark_report(template, text)
+    prompt, kept = fit_text_kept(marked, text, max_chars, **fields)
+    return prompt, rule, kept
+
+
 def fit_report(template: str, text: str, max_chars: int | None, **fields: str) -> tuple[str, str]:
     """`fit_text`, with the report enclosed in two marker lines that carry a
     nonce (spotlighting).  Returns the prompt and the sentence the caller adds
@@ -37,13 +66,8 @@ def fit_report(template: str, text: str, max_chars: int | None, **fields: str) -
     The nonce is a hash of the text, not a random draw: the same text gives the
     same prompt, so a run at temperature 0 stays reproducible, and a report
     cannot close its own block early without containing its own hash."""
-    if "{text}" not in template:
-        raise ValueError("the template has no {text} placeholder")
-    nonce = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
-    opening, closing = f"<<<REPORT {nonce}>>>", f"<<<END REPORT {nonce}>>>"
-    marked = template.replace("{text}", f"{opening}\n{{text}}\n{closing}", 1)
-    rule = SPOTLIGHT_RULE.format(opening=opening, closing=closing)
-    return fit_text(marked, text, max_chars, **fields), rule
+    prompt, rule, _ = fit_report_kept(template, text, max_chars, **fields)
+    return prompt, rule
 
 
 class ScanExhausted(Exception):

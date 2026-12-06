@@ -108,8 +108,11 @@ def test_stage_2_details_say_what_it_refused_summed_over_the_chunks(mock_llm, mo
 
     stage2 = result.outcome("2")
     assert stage2.status == RAN
-    assert stage2.details == {"spacy_model": "en_core_web_sm", "iocextract": True,
-                              "discarded_iocs": {"version_number": 2, "technology_name": 2}}
+    assert stage2.details["spacy_model"] == "en_core_web_sm"
+    assert stage2.details["discarded_iocs"] == {"version_number": 2, "technology_name": 2}
+    ex = stage2.details["discarded_ioc_examples"]      # #967: the refused values too
+    assert sorted(ex["version_number"]) == ["2.17.1.0", "2.17.1.1"]
+    assert sorted(ex["technology_name"]) == ["ASP.NET", "Node.js"]
 
 
 def test_a_version_label_with_a_colon_is_not_an_address():

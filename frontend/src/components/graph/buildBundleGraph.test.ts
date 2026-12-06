@@ -129,6 +129,31 @@ describe('buildBundleGraph', () => {
     expect(g.deg['threat-actor--a']).toBe(2)
   })
 
+  it('draws a withheld ATT&CK reference edge as a ghost, not in the bundle (ADR-0106)', () => {
+    const { bundle, entities, relations, ledger } = fixture()
+    ledger.withheld = [{
+      source_ref: 'threat-actor--a', relationship_type: 'uses', target_ref: 'tool--m',
+      origin: 'completion_reference', rule: 'attack-reference:G0016>S0002',
+      reason: 'reference_policy_off',
+    }]
+    const g = buildBundleGraph(bundle, ledger, entities, relations)
+    const ghost = g.edges.find(e => e.id.startsWith('withheld:'))!
+    expect(ghost.kind).toBe('dropped')
+    expect(ghost.source).toBe('threat-actor--a')
+    expect(ghost.target).toBe('tool--m')
+    expect(ghost.rel).toBe('uses')
+    expect(g.edgeInfo.get(ghost.id)?.sro).toBeNull()
+    expect(g.edgeInfo.get(ghost.id)?.origin).toBe('completion_reference')
+    // the bundle's own pin edge is untouched, the ghost hangs beside it
+    expect(g.edges.some(e => e.id === 'relationship--4')).toBe(true)
+    const item = g.diff.find(d => d.reason === 'reference_policy_off')!
+    expect(item.kind).toBe('dropped')
+    expect(item.title).toBe('APT29 uses Mimikatz')
+    expect(item.edgeId).toBe(ghost.id)
+    // a ghost does not size the nodes it joins
+    expect(g.deg['threat-actor--a']).toBe(2)
+  })
+
   it('lists a quoted rule that does not compile with the compiler’s message (ADR-0067)', () => {
     const { bundle, entities, relations, ledger } = fixture()
     ledger.removed = [{ stix_id: 'indicator--y', kind: 'object', reason: 'rule_does_not_compile',

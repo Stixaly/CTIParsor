@@ -25,6 +25,7 @@ MODEL_OPERATIONS = {
     ("post", "/api/jobs/{job_id}/finalize"): "FinalizeResult",
     ("delete", "/api/jobs/{job_id}"): "DeleteResult",
     ("get", "/api/jobs/{job_id}/bundle/ledger"): "BundleLedger",
+    ("get", "/api/jobs/{job_id}/funnel"): "JobFunnel",
     ("get", "/api/queue/status"): "QueueStatus",
     ("post", "/api/upload"): "UploadResult",
 }
@@ -39,7 +40,7 @@ def _operations_of_the_four_modules() -> list[tuple[str, str]]:
 
 def test_every_operation_of_the_four_modules_declares_its_success_body():
     operations = _operations_of_the_four_modules()
-    assert len(operations) == 13, operations          # a route added or removed changes this count
+    assert len(operations) == 14, operations          # a route added or removed changes this count
 
     responses = api.main.app.openapi()["paths"]
     for method, path in operations:

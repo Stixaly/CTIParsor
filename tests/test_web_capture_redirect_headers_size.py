@@ -5,7 +5,7 @@ Two limits on what a capture sends to other hosts and keeps from them.
 A redirect that leaves the origin of the hop before it does not carry the
 caller's credentials (Cookie, Authorization, Proxy-Authorization) with it, as a
 browser would not send them there.  A response larger than
-CAPTURE_MAX_RESPONSE_BYTES is refused, declared in Content-Length or read, and
+CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES is refused, declared in Content-Length or read, and
 its request is blocked the way a filtered resource is.
 
 No browser runs here.  The redirect helper is called with a fake route, and the
@@ -288,7 +288,7 @@ def _capture_page_with_one_image(monkeypatch, tmp_path, image):
 
 def test_a_response_within_the_limit_reaches_the_browser(monkeypatch, tmp_path):
     """Through the filter, a normal image is fulfilled with its body and nothing is blocked (F5)."""
-    monkeypatch.setenv("CAPTURE_MAX_RESPONSE_BYTES", "1000")
+    monkeypatch.setenv("CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES", "1000")
     image = _Response(200, {"Content-Type": "image/png", "Content-Length": "3"}, body=b"PNG")
 
     result, image_route = _capture_page_with_one_image(monkeypatch, tmp_path, image)
@@ -301,7 +301,7 @@ def test_a_response_within_the_limit_reaches_the_browser(monkeypatch, tmp_path):
 
 def test_a_decoded_body_is_fulfilled_without_its_encoding_and_length_headers(monkeypatch, tmp_path):
     """Playwright has decoded the gzip body, so content-encoding and content-length are not sent with it."""
-    monkeypatch.setenv("CAPTURE_MAX_RESPONSE_BYTES", "1000")
+    monkeypatch.setenv("CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES", "1000")
     image = _Response(
         200,
         {"Content-Type": "image/png", "Content-Encoding": "gzip", "Content-Length": "23"},
@@ -321,7 +321,7 @@ def test_a_decoded_body_is_fulfilled_without_its_encoding_and_length_headers(mon
 
 def test_a_declared_length_above_the_limit_is_blocked_at_the_filter(monkeypatch, tmp_path):
     """The filter aborts the request as blocked when Content-Length is above the limit, reading nothing (F5)."""
-    monkeypatch.setenv("CAPTURE_MAX_RESPONSE_BYTES", "10")
+    monkeypatch.setenv("CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES", "10")
     image = _Response(200, {"Content-Length": "100"}, body=b"x" * 100)
 
     result, image_route = _capture_page_with_one_image(monkeypatch, tmp_path, image)
@@ -334,7 +334,7 @@ def test_a_declared_length_above_the_limit_is_blocked_at_the_filter(monkeypatch,
 
 def test_a_body_above_the_limit_is_blocked_at_the_filter(monkeypatch, tmp_path):
     """With no Content-Length, a body that is above the limit once read is blocked like a filtered resource (F5)."""
-    monkeypatch.setenv("CAPTURE_MAX_RESPONSE_BYTES", "10")
+    monkeypatch.setenv("CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES", "10")
     image = _Response(200, {}, body=b"x" * 100)
 
     result, image_route = _capture_page_with_one_image(monkeypatch, tmp_path, image)

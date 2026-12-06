@@ -5,6 +5,14 @@ run into the producing method, the inference rule, the relationship type, the
 endpoint types, the gold link and the document. It reads 30 of them against the
 report text. It states facts only; it does not propose a fix.
 
+> **Since ADR-0106 (#666, 2026-12-05)** the `attack-reference` edges measured
+> below no longer ship in the exported bundle by default: `completion.reference`
+> defaults to off, and the pass records its candidates in the mapping ledger's
+> `withheld` list instead. The figures below describe the run as it was, with
+> the edges on; with the new default the 316 false positives of the
+> "MITRE ATT&CK reference" row (and the 2 true positives) are absent from the
+> bundle unless the policy opts in. The run was not re-scored after the change.
+
 The run is the one in [inhouse-bundle-2026-11.md](inhouse-bundle-2026-11.md):
 `data/eval/inhouse-runs/inhouse-bundle-candidate`, the 1.0 candidate at
 `fe0b0f3`, as that page records it (`run.json` does not record a commit).
