@@ -763,7 +763,7 @@
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "Persistence through a Run key.",
+   "description": "Mentioned in *Operation Midnight Frost*:\n\n> wrote a persistence entry under HKLM\n\n**Model summary:** Persistence through a Run key.",
    "external_references": [
     {
      "external_id": "T1547.001",
@@ -772,6 +772,16 @@
     }
    ],
    "id": "attack-pattern--21379509-09c4-57a1-82c8-0c126fbf60ff",
+   "kill_chain_phases": [
+    {
+     "kill_chain_name": "mitre-attack",
+     "phase_name": "persistence"
+    },
+    {
+     "kill_chain_name": "mitre-attack",
+     "phase_name": "privilege-escalation"
+    }
+   ],
    "modified": "<build-time>",
    "name": "Registry Run Keys / Startup Folder",
    "object_marking_refs": [
@@ -779,12 +789,17 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "spec_version": "2.1",
-   "type": "attack-pattern"
+   "type": "attack-pattern",
+   "x_mitre_domains": [
+    "enterprise-attack"
+   ],
+   "x_mitre_id": "T1547.001",
+   "x_mitre_is_subtechnique": true
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "Spearphishing emails with a malicious attachment.",
+   "description": "Mentioned in *Operation Midnight Frost*:\n\n> Cozy Bear sent spearphishing emails with a malicious attachment\n\n**Model summary:** Spearphishing emails with a malicious attachment.",
    "external_references": [
     {
      "external_id": "T1566.001",
@@ -793,6 +808,12 @@
     }
    ],
    "id": "attack-pattern--8180a360-cca4-5911-850e-07d17893cbf8",
+   "kill_chain_phases": [
+    {
+     "kill_chain_name": "mitre-attack",
+     "phase_name": "initial-access"
+    }
+   ],
    "modified": "<build-time>",
    "name": "Spearphishing Attachment",
    "object_marking_refs": [
@@ -800,12 +821,17 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "spec_version": "2.1",
-   "type": "attack-pattern"
+   "type": "attack-pattern",
+   "x_mitre_domains": [
+    "enterprise-attack"
+   ],
+   "x_mitre_id": "T1566.001",
+   "x_mitre_is_subtechnique": true
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "Second stage fetched over HTTP.",
+   "description": "Mentioned in *Operation Midnight Frost*:\n\n> resolved frostmail-cdn.test for its second stage\n\n**Model summary:** Second stage fetched over HTTP.",
    "external_references": [
     {
      "external_id": "T1071.001",
@@ -814,6 +840,12 @@
     }
    ],
    "id": "attack-pattern--8cf0bccc-5d41-5ed4-b706-835efb7b8ee4",
+   "kill_chain_phases": [
+    {
+     "kill_chain_name": "mitre-attack",
+     "phase_name": "command-and-control"
+    }
+   ],
    "modified": "<build-time>",
    "name": "Web Protocols",
    "object_marking_refs": [
@@ -821,12 +853,17 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "spec_version": "2.1",
-   "type": "attack-pattern"
+   "type": "attack-pattern",
+   "x_mitre_domains": [
+    "enterprise-attack"
+   ],
+   "x_mitre_id": "T1071.001",
+   "x_mitre_is_subtechnique": true
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "Commands run through PowerShell.",
+   "description": "Mentioned in *Operation Midnight Frost*:\n\n> The operators used PowerShell to run commands on the compromised hosts\n\n**Model summary:** Commands run through PowerShell.",
    "external_references": [
     {
      "external_id": "T1059.001",
@@ -835,6 +872,12 @@
     }
    ],
    "id": "attack-pattern--b4d20430-6a7e-59fd-b2e4-8d3f6be56a6a",
+   "kill_chain_phases": [
+    {
+     "kill_chain_name": "mitre-attack",
+     "phase_name": "execution"
+    }
+   ],
    "modified": "<build-time>",
    "name": "PowerShell",
    "object_marking_refs": [
@@ -842,12 +885,17 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "spec_version": "2.1",
-   "type": "attack-pattern"
+   "type": "attack-pattern",
+   "x_mitre_domains": [
+    "enterprise-attack"
+   ],
+   "x_mitre_id": "T1059.001",
+   "x_mitre_is_subtechnique": true
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "Credential dumping from LSASS.",
+   "description": "Mentioned in *Operation Midnight Frost*:\n\n> Cozy Bear dumped credentials from LSASS memory with Mimikatz\n\n**Model summary:** Credential dumping from LSASS.",
    "external_references": [
     {
      "external_id": "T1003.001",
@@ -856,6 +904,12 @@
     }
    ],
    "id": "attack-pattern--daf76c9d-477a-5004-be6c-73dc129b5e4d",
+   "kill_chain_phases": [
+    {
+     "kill_chain_name": "mitre-attack",
+     "phase_name": "credential-access"
+    }
+   ],
    "modified": "<build-time>",
    "name": "LSASS Memory",
    "object_marking_refs": [
@@ -863,7 +917,12 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "spec_version": "2.1",
-   "type": "attack-pattern"
+   "type": "attack-pattern",
+   "x_mitre_domains": [
+    "enterprise-attack"
+   ],
+   "x_mitre_id": "T1003.001",
+   "x_mitre_is_subtechnique": true
   },
   {
    "created": "<build-time>",

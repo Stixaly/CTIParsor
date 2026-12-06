@@ -122,3 +122,9 @@ class RawEntity(BaseModel):
     evidence_text: str | None = None
     evidence_label: EvidenceLabel | None = None
     evidence_start: int | None = None
+    # The form the report wrote the value in, when it differs from `value`
+    # ("evil-c2[.]com/gate.php" for the value "evil-c2.com/gate.php"): Stage 4
+    # keeps it on the STIX Indicator as x_ctiparsor_written (#1006).  None when
+    # the value is the written form.  Not a DB column: finalize re-derives it
+    # from the report text.
+    written: str | None = None

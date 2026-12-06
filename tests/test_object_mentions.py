@@ -1,7 +1,18 @@
 # tests/test_object_mentions.py
 import pytest
 
-from pipeline.object_mentions import find_mentions, mention_description
+from pipeline.object_mentions import (
+    MENTION_TYPES,
+    find_mentions,
+    mention_description,
+    quote_key,
+    technique_description,
+)
+
+
+def test_attack_pattern_is_a_mention_type():
+    # ADR-0107: the report's sentences that name a technique justify it.
+    assert "attack-pattern" in MENTION_TYPES
 
 
 def test_name_matches_regardless_of_case():
@@ -105,3 +116,55 @@ def test_sentence_starting_with_a_hash_is_not_a_heading():
 
 def test_no_sentence_gives_no_description():
     assert mention_description("APT report", []) is None
+
+
+def test_technique_description_quotes_then_marks_the_model_summary():
+    assert technique_description("APT report", ["Emotet ran PowerShell."], "Commands ran.") == (
+        "Mentioned in *APT report*:\n\n> Emotet ran PowerShell.\n\n**Model summary:** Commands ran."
+    )
+
+def test_technique_description_without_summary_is_the_mention_alone():
+    assert technique_description("APT report", ["Emotet ran."]) == (
+        "Mentioned in *APT report*:\n\n> Emotet ran.")
+
+def test_technique_description_without_quote_is_the_summary_alone():
+    assert technique_description("APT report", [], "Commands ran.") == "**Model summary:** Commands ran."
+
+def test_technique_description_without_anything_is_none():
+    assert technique_description("APT report", [], "") is None
+    assert technique_description("APT report", ["  "], "  ") is None
+
+def test_technique_description_deduplicates_and_limits_quotes():
+    sentences = ["Same sentence.", "Same sentence.", "Another one.", "Third.", "Fourth."]
+    out = technique_description("APT report", sentences, limit=3)
+    assert out == ("Mentioned in *APT report*:\n\n> Same sentence.\n\n> Another one.\n\n> Third.")
+
+def test_quote_key_ignores_trailing_punctuation_and_whitespace():
+    assert quote_key("Ran fast.") == quote_key("Ran fast") == quote_key("  Ran   fast… ")
+    assert quote_key("Ran fast.") != quote_key("Ran fast now.")
+
+def test_technique_description_deduplicates_a_quote_that_differs_only_by_its_final_period():
+    # The extractor's quote can end without the final period the report's sentence has.
+    out = technique_description("APT report", ["Emotet ran.", "Emotet ran", "It dropped files!"])
+    assert out == "Mentioned in *APT report*:\n\n> Emotet ran.\n\n> It dropped files!"
+
+def test_technique_description_cuts_a_long_quote_with_an_ellipsis():
+    out = technique_description("APT report", ["PowerShell " + "a" * 500 + "."], max_chars=20)
+    assert out == "Mentioned in *APT report*:\n\n> PowerShell " + "a" * 9 + "…"
+
+def test_technique_description_escapes_the_quote_and_the_summary():
+    out = technique_description("APT report", ["# ran http://evil.test"], "Model *stars* kept.")
+    assert "\\# ran hxxp://evil.test" in out
+    assert out.endswith("**Model summary:** Model \\*stars\\* kept.")
+
+def test_a_hostile_model_summary_cannot_inject_html_or_a_javascript_link():
+    # Security review of #976: the model can copy hostile report content into its
+    # summary; the summary is escaped and defanged like the report's own text.
+    summary = '<img src=x onerror=alert(1)> [x](javascript:alert(1)) http://evil.test'
+    out = technique_description("APT report", [], summary)
+    assert out == ("**Model summary:** "
+                   "\\<img src\\=x onerror\\=alert(1)\\> \\[x\\](javascript:alert(1)) hxxp://evil.test")
+
+def test_technique_summary_is_bounded_like_a_quote():
+    out = technique_description("APT report", [], "a" * 500, max_chars=400)
+    assert out == "**Model summary:** " + "a" * 400 + "…"

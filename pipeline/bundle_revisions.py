@@ -273,10 +273,12 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Technique retrieval (select mode) also proposes Mobile and ICS candidates for a report that "
      "names those domains; the revoked table covers the three domains (#979)",
      "extraction"),
+    # The sha is the commit that lands #976; until it is committed this entry names
+    # the branch's HEAD and is to be repointed at that commit (as 95b2a51 did for #979).
     ("d225f28", "2026-12-05",
-     "Stage 4b's ATT&CK reference-grounding edges are opt-in: completion.reference defaults to off, "
-     "so the exported bundle no longer carries attack-reference edges; they are withheld to the "
-     "mapping ledger as Review candidates instead (ADR-0106; #666)",
+     "An exported attack-pattern carries its ATT&CK tactics (kill_chain_phases, all of them, as "
+     "MITRE's bundle lists them), its x_mitre_* properties, and the report sentence that justifies "
+     "it in its description, quote first then the model's summary marked as such (ADR-0107; #976)",
      "mapping"),
 )
 
