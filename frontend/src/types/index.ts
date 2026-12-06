@@ -47,6 +47,26 @@ export interface StageRecord {
   egress?: EgressRecord
 }
 
+/** One stage's funnel row (ADR-0109): its output count and its removals by reason,
+ *  computed from the stage report and the mapping ledger. */
+export interface StageVolume {
+  stage: string
+  label?: string
+  status?: string
+  reason?: string
+  seconds?: number
+  out?: number | null
+  removed?: Record<string, number>
+  counts?: Record<string, number>
+}
+
+/** GET /api/jobs/{id}/funnel — the per-stage volumes of one report, without a gold. */
+export interface JobFunnel {
+  job_id: string
+  stages: StageVolume[]
+  removal_audit?: string[]
+}
+
 /** GET /api/llm/egress: may a report with this marking go to the configured providers? */
 export interface EgressVerdict extends EgressRecord {
   reason: string

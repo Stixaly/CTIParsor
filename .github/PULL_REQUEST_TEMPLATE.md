@@ -22,4 +22,5 @@ Delete a line that does not apply to this change.
 - [ ] The documentation the change touches; a new ADR in `docs/adr/`, and its index, when a decision changes
 - [ ] A stable surface changed (API schema, `main.py` arguments, container commands, `.env.example`, Compose layout, STIX custom properties or ids): `make contract` run and `contract/` committed. A breaking change needs `make contract ACCEPT_BREAKING=1` and a CHANGELOG entry
 - [ ] Stage 4 or 5 now emits different objects for the same input: the commit is listed in `BUNDLE_AFFECTING` (`pipeline/bundle_revisions.py`)
+- [ ] An extraction change (a stage that adds, merges, verifies or removes elements): the before/after `funnel-compare` is attached (`python -m evaluation funnel --name <run>` on both runs, then `funnel-compare --a <a> --b <b>`, ADR-0109)
 - [ ] No secret and no report text I may not share, in the diff, the fixtures or this description

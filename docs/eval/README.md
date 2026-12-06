@@ -103,6 +103,16 @@ TTP_MODE=select python -m evaluation run --split dev --name sel-dev
 # false positives from the candidates or from outside them -> runs/<name>/ttp-errors.json
 python -m evaluation ttp-errors --name sel-dev
 
+# pertes and bruit per stage and layer, for every layer -> runs/<name>/funnel.json
+# (--inhouse <name> for an in-house run); --markdown writes the tables for docs/eval/;
+# funnel-compare diffs two reports line by line -> data/eval/compare/ (docs/eval/funnel.md)
+python -m evaluation funnel --name sel-dev
+python -m evaluation funnel-compare --a sel-dev --b sel-dev-v2
+
+# the first published pertes/bruit tables (ADR-0109): [funnel-baseline-dev.md](funnel-baseline-dev.md)
+# (AnnoCTR dev) and [funnel-inhouse-bundle-0.6.0.md](funnel-inhouse-bundle-0.6.0.md)
+# (in-house set, all four layers)
+
 # 50 quotes for a person to judge (does the passage show the technique used?)
 python -m evaluation support-sample --name baseline-dev
 

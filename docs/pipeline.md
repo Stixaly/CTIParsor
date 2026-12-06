@@ -396,6 +396,29 @@ execution order, the order of the CLI's stage ids too:
 `1 1f 2 2b 2c 2d 2e 2g 3 3d 3f 3e 3doc 3r 2f 4 4b 4c 5` (3b and 3c have no id of
 their own: 3b is part of Stage 3, 3c always runs).
 
+## The funnel: what each stage kept and removed (ADR-0109)
+
+Every report carries the two journals the funnel reads: the **stage report**
+(what each stage ran, skipped or failed, with its counts — `jobs.run_config_json`,
+shown on the report page) and the **mapping ledger** (what Stage 4 did with each
+row, with a reason — `jobs.bundle_ledger_json`, served at `/api/jobs/{id}/bundle/ledger`).
+From them, with no gold:
+
+- `GET /api/jobs/{id}/funnel` returns one row per stage in pipeline order — status,
+  output count (`out`) and removals by reason (`removed`): Stage 2's regex refusals
+  (values kept as `discarded_ioc_examples`), the gazetteer's ordinary-word policy,
+  Stage 3b's hallucination filter (`dropped_by_3b`: names, relationships, IoC
+  associations, each with its reason), 3d/3f's holds and refusals, and the ledger's
+  Stage 4 / 4b removals (`alias_merge` attributed to 4b). The report page shows these
+  volumes (the `StageVolumes` panel); a brutal gap between two versions is a
+  regression signal.
+- `pipeline.funnel.audit_removals` names every removal that carries no reason; no
+  stage may remove an element silently (tested).
+
+Against a gold, `python -m evaluation funnel` (see [eval/funnel.md](eval/funnel.md))
+renders the pertes and bruit tables per layer. Evaluation run records carry the
+ledger too, so the same tables are computed on benchmark runs.
+
 ## Extraction quality layers
 
 ### 0. What a figure read returns (Stage 1f)
