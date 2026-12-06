@@ -335,6 +335,28 @@ theme.
   counts), and reads the required `CodeQL` check of code scanning on the merged pull request's head,
   the only commit it is posted on. The long-id test of `tests/test_baseline_stix.py` has short ids.
 
+- **A domain followed by a path, written without a scheme, keeps its path (#1006).** `evil-c2[.]com/gate.php`
+  gave only `domain evil-c2.com` at Stage 2; the path — often the most discriminating part of a network
+  indicator — was lost, and the "out of scope" note of #972 is lifted. Stage 2 now also emits the
+  host+path as a URL-typed entity whose value has no scheme (a STIX `url` SCO needs one), with the form
+  the report wrote and the sentence holding it. Stage 4 keeps the domain's Indicator as it was and ships,
+  in addition, an Indicator whose pattern matches the URL by its shape —
+  `[url:value LIKE '%://evil-c2.com/gate.php%']`, covering http and https without inventing a scheme —
+  carrying the written form (`x_ctiparsor_written`) and the citation (`x_evidence_text`), based-on the
+  host's `domain-name` SCO. A trailing `/` alone (`evil.com/`) is still no path, a file path that
+  looks like a domain (`payload.dat/x`) still creates nothing, a Windows path component
+  (`C:\Windows\Temp\update.com/x`) is no host+path, an optional port is kept in the pattern
+  (`%://evil-c2.com:8080/gate.php%`), and a URL with a scheme is unchanged — a schemed URL of the
+  same host+path dedups the scheme-less spelling, one of a different path does not suppress it.
+  Reserved TLDs are not filtered at Stage 2: the Stage 4 benign filter drops reference/reserved
+  hosts (and the LIKE Indicator shares the host's domain-name SCO, so it inherits that decision).
+  The pattern parses with stix2/stix2patterns and the bundle validates; OpenCTI 7.260930.0 imports
+  the LIKE Indicator without refusing it (`scripts/check_opencti_candidate.sh --bundles`,
+  0 refused of 13, twice), so the ADR-0067/0070 concern — an Indicator OpenCTI refuses, taking its
+  edges down — does not apply. Known limitation: in the LIKE pattern, a `%` or `_` written in the
+  report's path stays a wildcard (STIX 2.1 LIKE has no escape), so such a path can over-match only —
+  the literal itself cannot be broken out of (quotes and backslashes are escaped).
+
 ## [1.0.0] - 2026-11-14
 
 - **1.0, the first stable release.** It makes three promises, and only these
