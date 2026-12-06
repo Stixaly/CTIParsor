@@ -258,10 +258,23 @@ def test_a_vba_macro_member_is_refused(tmp_path):
 def test_too_many_zip_entries_is_refused(tmp_path, monkeypatch):
     path = _zip_with(tmp_path / "many.xlsx", {f"xl/worksheets/s{i}.xml": b"<x/>" for i in range(4)})
     monkeypatch.setattr(s1, "_MAX_OOXML_ENTRIES", 3)
-    # Refused by the file-size pre-check (a central-directory entry is at least
-    # 46 bytes, so this file implies more than 3 entries) before infolist().
+    # Refused by counting the central-directory headers by signature, before the
+    # zip is even opened (infolist patched to fail if called).
+    def _forbidden(self):
+        raise AssertionError("infolist() called despite the pre-check")
+    monkeypatch.setattr(zipfile.ZipFile, "infolist", _forbidden)
     with pytest.raises(ValueError, match="Trop d'entrées dans l'archive"):
-        ingest(str(path))
+        s1._check_ooxml_size(path)
+
+
+def test_a_big_archive_with_few_entries_is_not_refused(tmp_path):
+    # Regression (security review #1025): size // 46 is an UPPER bound on the
+    # entry count — a 3 MB archive with 2 members must pass the count check.
+    path = _zip_with(tmp_path / "big.xlsx",
+                     {"[Content_Types].xml": b"<Types/>",
+                      "xl/worksheets/sheet1.xml": b"x" * (3 * 1024 * 1024)})
+    assert path.stat().st_size // 46 > s1._MAX_OOXML_ENTRIES
+    s1._check_ooxml_size(path)          # no ValueError
 
 
 # ── Dispatch ─────────────────────────────────────────────────────────────────
@@ -368,17 +381,18 @@ def test_a_lying_zip_header_returns_only_the_declared_bytes(tmp_path):
         ingest(str(path))                            # the parser fails cleanly on it
 
 
-def test_the_entry_count_cap_is_checked_on_the_file_size_first(tmp_path, monkeypatch):
-    monkeypatch.setattr(s1, "_MAX_OOXML_ENTRIES", 10)
-    # A valid xlsx of ~5 KB: 5000 // 46 = 108 > 10, refused by the size pre-check.
+def test_the_entry_count_precheck_counts_the_central_directory(tmp_path, monkeypatch):
+    monkeypatch.setattr(s1, "_MAX_OOXML_ENTRIES", 3)
+    # A valid xlsx (~5 KB, ~8 members): 5000 // 46 = 108 > 3, so the central
+    # directory is counted by signature and the archive refused.
     path = _make_xlsx(tmp_path / "r.xlsx")
     with pytest.raises(ValueError, match="Trop d'entrées dans l'archive"):
         s1._check_ooxml_size(path)
-    # A non-zip file of 600 bytes: 600 // 46 = 13 > 10, refused BEFORE the zip is
-    # even opened (no BadZipFile — the pre-check fires first).
+    # A non-zip file of 600 bytes: 600 // 46 = 13 > 3, the pre-check runs first
+    # and reports an unreadable archive (no BadZipFile from ZipFile itself).
     junk = tmp_path / "junk.xlsx"
     junk.write_bytes(b"x" * 600)
-    with pytest.raises(ValueError, match="Trop d'entrées dans l'archive"):
+    with pytest.raises(ValueError, match="Archive illisible"):
         s1._check_ooxml_size(junk)
 
 

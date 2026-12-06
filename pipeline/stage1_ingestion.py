@@ -217,9 +217,11 @@ zipfile.ZipExtFile.MAX_N = _MAX_ZIP_READ_BLOCK
 # would inflate to (#1025).
 _MAX_DOCX_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
 # A hostile archive does not get an unbounded member count either.  A
-# central-directory entry is at least 46 bytes, so a file cannot hold more than
-# size // 46 entries: the cap is checked on the file size FIRST, before
-# infolist() materialises every ZipInfo of a hostile archive.
+# central-directory entry is at least 46 bytes, so a file of `size` bytes
+# holds at most size // 46 entries: at or below the cap this bound alone proves
+# the archive safe; above it the entry headers are counted directly (see
+# _count_central_directory_entries) before infolist() materialises every
+# ZipInfo of a hostile archive.
 _MIN_ZIP_ENTRY_BYTES = 46
 _MAX_OOXML_ENTRIES = 50_000
 # Zip depth is bounded at one: the readers never recurse into an embedded
@@ -235,15 +237,55 @@ _VBA_MEMBERS = frozenset({"word/vbaproject.bin", "xl/vbaproject.bin", "ppt/vbapr
 _MAX_CORE_XML_BYTES = 1024 * 1024
 
 
+_EOCD_SIG = b"PK\x05\x06"
+_EOCD64_LOC_SIG = b"PK\x06\x07"
+_EOCD64_SIG = b"PK\x06\x06"
+_CDIR_ENTRY_SIG = b"PK\x01\x02"
+
+
+def _count_central_directory_entries(path: Path, size: int) -> int:
+    """Count central-directory entry headers without building ZipInfo objects,
+    so a hostile archive cannot materialise a huge infolist().  A member name or
+    comment may itself contain the PK\\x01\\x02 bytes, which only over-counts:
+    the check fails safe."""
+    with open(path, "rb") as f:
+        window = min(size, 65536 + 22)
+        f.seek(size - window)
+        tail = f.read(window)
+        i = tail.rfind(_EOCD_SIG)
+        if i < 0 or i + 22 > len(tail):
+            raise ValueError("Archive illisible : pas de fin de central directory")
+        eocd = tail[i:i + 22]
+        cd_size = int.from_bytes(eocd[12:16], "little")
+        cd_offset = int.from_bytes(eocd[16:20], "little")
+        if cd_size == 0xFFFFFFFF or cd_offset == 0xFFFFFFFF:
+            j = tail.rfind(_EOCD64_LOC_SIG)
+            if j < 0:
+                raise ValueError("Archive illisible : pas de localisateur ZIP64")
+            z64_offset = int.from_bytes(tail[j + 8:j + 16], "little")
+            f.seek(z64_offset)
+            rec = f.read(56)
+            if len(rec) < 56 or rec[:4] != _EOCD64_SIG:
+                raise ValueError("Archive illisible : pas d'EOCD ZIP64")
+            cd_size = int.from_bytes(rec[40:48], "little")
+            cd_offset = int.from_bytes(rec[48:56], "little")
+        f.seek(cd_offset)
+        cd = f.read(cd_size)
+    return cd.count(_CDIR_ENTRY_SIG)
+
+
 def _check_ooxml_size(path: Path) -> None:
     """Refuse an OOXML container (.docx/.pptx/.xlsx) that is a zip bomb, holds
     too many members, nests an archive (zip depth is bounded at one) or carries
     a VBA macro (#1025)."""
     size = path.stat().st_size
     if size // _MIN_ZIP_ENTRY_BYTES > _MAX_OOXML_ENTRIES:
-        raise ValueError(f"Trop d'entrées dans l'archive : un fichier de {size} octets en "
-                         f"tient au moins {size // _MIN_ZIP_ENTRY_BYTES} "
-                         f"(maximum {_MAX_OOXML_ENTRIES})")
+        # size // 46 is an UPPER bound on the entry count, not a lower one: a
+        # big archive is not refused outright, its central directory is counted
+        # first (cheap, no ZipInfo) and only then is the archive opened.
+        if _count_central_directory_entries(path, size) > _MAX_OOXML_ENTRIES:
+            raise ValueError(f"Trop d'entrées dans l'archive : plus de {_MAX_OOXML_ENTRIES} "
+                             f"entrées de central directory (fichier de {size} octets)")
     with zipfile.ZipFile(path) as zf:
         infos = zf.infolist()
         if len(infos) > _MAX_OOXML_ENTRIES:
