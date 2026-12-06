@@ -37,8 +37,15 @@ from pipeline.detection.suricata_atoms import parse_options, rule_body, rule_hea
 from pipeline.detection.yara_atoms import split_rules
 from pipeline.detection.yara_check import DOES_NOT_COMPILE, prepare_embedded_rule
 from pipeline.edge_justification import justify
+from pipeline.mitre_db import technique_stix_fields
 from pipeline.network_traffic import parse_network_traffic
-from pipeline.object_mentions import MENTION_TYPES, find_mentions, mention_description
+from pipeline.object_mentions import (
+    MENTION_TYPES,
+    find_mentions,
+    mention_description,
+    quote_key,
+    technique_description,
+)
 from pipeline.regex_safety import PY_WHITESPACE, compile_pattern
 from pipeline.report_markdown import opencti_file, report_description
 from pipeline.stage3_llm import LLMEnrichmentResult
@@ -424,6 +431,13 @@ def _mention_names(obj) -> list[str]:
     found = [n for n in (name, *(_field(obj, "aliases") or [])) if isinstance(n, str)]
     if isinstance(name, str):
         found += sorted(alias_surface_forms(name, str(_field(obj, "type"))))
+    if _field(obj, "type") == "attack-pattern":
+        # A report often cites the bare ATT&CK id ("T1059.001"): it is a name of
+        # the technique too.  find_mentions matches case-insensitively, and an id
+        # is never under three characters.
+        found += [str(_field(r, "external_id")) for r in _field(obj, "external_references") or []
+                  if isinstance(_field(r, "external_id"), str)
+                  and str(_field(r, "source_name") or "").lower().startswith("mitre")]
     decisions = gazetteer_policy.decisions()
     return [n for n in found if decisions.get(n.strip().lower()) != "CONTEXT"]
 
@@ -535,6 +549,26 @@ def _technique_identity(value: str, mitre_id: str | None) -> tuple[str, str | No
     if not name or name == value:
         return value, mid, False
     return name, mid, True
+
+
+def _attack_pattern_kwargs(name: str, mitre_id: str | None, external_refs: list, *,
+                           description: str | None = None) -> dict:
+    """The constructor arguments of an AttackPattern, minus its `id`.
+
+    The run's ATT&CK release gives the technique its `kill_chain_phases` — every
+    tactic of the technique, as MITRE's official bundle lists them — and its
+    `x_mitre_*` properties (ADR-0107).  `allow_custom` is set only when a custom
+    property is present, so a technique the release does not hold (a tactic id, a
+    CAPEC id, an unknown id) ships byte-identical to before.
+    """
+    kwargs: dict = {"name": name, "external_references": external_refs}
+    if description is not None:
+        kwargs["description"] = description
+    props = technique_stix_fields(mitre_id)
+    if props:
+        kwargs.update(props)
+        kwargs["allow_custom"] = True
+    return kwargs
 
 
 def _revoked_id(value: str, mitre_id: str | None) -> attack_ids.Resolution | None:
@@ -1046,6 +1080,9 @@ def build_stix_bundle(
                        reason="not_in_llm_lists")
 
     _ttp_seen_ids: dict[str, object] = {}
+    # The verbatim quote Stage 3f verified for each technique, by the attack-pattern's
+    # id: it goes into the object's description when the bundle is stamped (ADR-0107).
+    ttp_evidence: dict[str, str] = {}
     for ttp in llm_result.ttps:
         external_refs = []
         if ttp.mitre_id and ttp.mitre_id.strip():
@@ -1092,11 +1129,12 @@ def build_stix_bundle(
                        mitre_id=ttp.mitre_id)
             continue
         obj = stix2.AttackPattern(
-            name=ttp.technique_name,
-            description=ttp.description or "",
-            external_references=external_refs,
             id=ttp_id,
+            **_attack_pattern_kwargs(ttp.technique_name, ttp.mitre_id, external_refs,
+                                     description=ttp.description or ""),
         )
+        if ttp.evidence_text and ttp.evidence_text.strip():
+            ttp_evidence[ttp_id] = ttp.evidence_text
         _ttp_seen_ids[ttp_id] = obj
         stix_objects.append(obj)
         name_to_stix.add(ttp.technique_name.lower(), obj)
@@ -1178,7 +1216,10 @@ def build_stix_bundle(
                 ext_refs.append(_revoked_reference(revoked, revoked.mitre_id))
             # OpenCTI's standard id, as for the LLM TTPs above (ADR-0066): the
             # same technique lands on the same object from one build to the next.
-            obj = stix2.AttackPattern(name=name, external_references=ext_refs, id=ap_id)
+            obj = stix2.AttackPattern(
+                id=ap_id,
+                **_attack_pattern_kwargs(name, mitre_id, ext_refs),
+            )
             stix_objects.append(obj)
             attack_patterns[ap_id] = obj
             name_to_stix.add(key, obj)
@@ -1681,7 +1722,8 @@ def build_stix_bundle(
                 led.entity(assoc.ioc_value, "indicator", "merged", obj=indicator,
                            reason="same_observable", malware_name=assoc.malware_name)
                 if hasattr(sco, "id"):
-                    sco_id_to_indicator[sco.id] = indicator
+                    _set_sco_indicator(sco_id_to_indicator, sco.id, indicator,
+                                       _schemeless_url_path(assoc.ioc_value) is not None)
                 if not _association_refused(sco, indicator, malware, assoc):
                     rel = _add_relationship(
                         stix_objects, indicator, "indicates", malware,
@@ -1702,13 +1744,16 @@ def build_stix_bundle(
                 valid_from=ioc_valid_from,
                 indicator_types=["malicious-activity"],
                 id=indicator_id,
+                **_schemeless_url_indicator_props(
+                    ioc_value_by_key.get(ioc_key, assoc.ioc_value), report_text),
             )
             stix_objects.append(indicator)
             indicators_by_id[indicator_id] = indicator
             name_to_stix.add(f"indicator:{ioc_key}", indicator)
             seen_indicators.add(ioc_key)
             if hasattr(sco, "id"):
-                sco_id_to_indicator[sco.id] = indicator
+                _set_sco_indicator(sco_id_to_indicator, sco.id, indicator,
+                                   _schemeless_url_path(assoc.ioc_value) is not None)
             led.object(indicator, "ioc_indicator", ioc_value=assoc.ioc_value,
                        sco_id=getattr(sco, "id", None), valid_from_basis=ioc_valid_basis)
 
@@ -1734,8 +1779,14 @@ def build_stix_bundle(
     for entity, sco in entity_scos:
         ioc_key = entity.value.lower()
         sco_id = str(_field(sco, "id"))
-        if sco_id in sco_id_to_indicator or sco_id in benign_sco_ids:
-            continue  # this observable already has an indicator, or is benign
+        # #1006: a host+path without a scheme shares its host's domain-name SCO, so
+        # the SCO's id is already taken — by the domain's own Indicator, which keeps
+        # the routing; this entity still gets its LIKE Indicator below.
+        schemeless = entity.entity_type == EntityType.URL and _schemeless_url_path(entity.value) is not None
+        if sco_id in benign_sco_ids:
+            continue  # benign: no indicator for this observable
+        if sco_id in sco_id_to_indicator and not schemeless:
+            continue  # this observable already has an indicator
         why = _benign(sco)
         if why:
             benign_sco_ids.add(str(_field(sco, "id")))
@@ -1754,7 +1805,7 @@ def build_stix_bundle(
                 indicator = indicators_by_id[indicator_id]
                 name_to_stix.add(f"indicator:{ioc_key}", indicator)
                 seen_indicators.add(ioc_key)
-                sco_id_to_indicator[sco_id] = indicator
+                _set_sco_indicator(sco_id_to_indicator, sco_id, indicator, schemeless)
                 led.annotate(sco_id, shared_indicator=indicator_id)
                 _based_on(indicator, sco)
                 continue
@@ -1765,12 +1816,15 @@ def build_stix_bundle(
                 valid_from=ioc_valid_from,
                 indicator_types=["malicious-activity"],
                 id=indicator_id,
+                **_schemeless_url_indicator_props(entity.value, report_text,
+                                                  written=entity.written,
+                                                  evidence_text=entity.evidence_text),
             )
             stix_objects.append(indicator)
             indicators_by_id[indicator_id] = indicator
             name_to_stix.add(f"indicator:{ioc_key}", indicator)
             seen_indicators.add(ioc_key)
-            sco_id_to_indicator[sco_id] = indicator
+            _set_sco_indicator(sco_id_to_indicator, sco_id, indicator, schemeless)
             led.object(indicator, "ioc_indicator", ioc_value=entity.value, sco_id=_field(sco, "id"),
                        valid_from_basis=ioc_valid_basis)
             _based_on(indicator, sco)
@@ -2052,8 +2106,12 @@ def build_stix_bundle(
     # ones the report does not state (MITRE's, and those composed from two
     # others) ship in the bundle but stay out of the Report's object_refs:
     # OpenCTI would otherwise file them as contained in this report (audit
-    # B 8.4.2, 8.4.3).  Append-only + spec-guarded: see stage4b_graph_completion
-    # and ADR-0013.  Governed by the policy "completion" block; pinned rules win.
+    # B 8.4.2, 8.4.3).  MITRE's reference edges ship only when the policy's
+    # completion.reference is on (default off since #666/ADR-0106); when off
+    # they are withheld to the ledger as candidates for Review, so no export
+    # path carries them.  Append-only + spec-guarded: see
+    # stage4b_graph_completion and ADR-0013.  Governed by the policy
+    # "completion" block; pinned rules win.
     if graph_completion:
         # No engine adds a forbidden triple back (see `_forbidden` above).
         _completion_stats = complete_graph(
@@ -2074,6 +2132,9 @@ def build_stix_bundle(
                           _completion_stats.remapped_relationships,
                           _completion_stats.merged_names)
     led.refused_inferences(_completion_stats.refused)
+    # ATT&CK reference edges the policy keeps out of the exported bundle
+    # (#666, ADR-0106): candidates in the ledger, for Review to show.
+    led.withheld_reference_edges(_completion_stats.reference_withheld)
 
     # --- Targets product with several actors, after the alias merge ---
     # Two spellings of one actor are one actor once Stage 4b has merged them:
@@ -2202,6 +2263,7 @@ def build_stix_bundle(
             "completion": {
                 "aliases_merged":        _completion_stats.aliases_merged,
                 "reference_added":       _completion_stats.reference_added,
+                "reference_withheld":    len(_completion_stats.reference_withheld),
                 "transitive_added":      _completion_stats.transitive_added,
                 "long_distance_added":   _completion_stats.long_distance_added,
                 "skipped_not_suggested": _completion_stats.skipped_not_suggested,
@@ -2333,13 +2395,31 @@ def build_stix_bundle(
             str(_field(o, "id")): _mention_names(o)
             for o in stix_objects
             if _field(o, "type") in MENTION_TYPES and _field(o, "id") not in skip_ids
-            and not _field(o, "description")
+            # A technique is searched even when it already carries the model's
+            # summary: the report's sentences are what justify it (ADR-0107).
+            and (_field(o, "type") == "attack-pattern" or not _field(o, "description"))
         }, cased=_cased_forms())
         mention_text = {oid: mention_description(report_name, s) for oid, s in mentions.items()}
 
         def _describe(d: dict) -> None:
             if d["type"] == "relationship":
                 d["description"] = justify(d, led.objects.get(d["id"]), names)
+            elif d["type"] == "attack-pattern":
+                # The quote Stage 3f verified comes first, then the report's
+                # sentences that name the technique; the model's summary follows,
+                # marked as such (ADR-0107).
+                quotes: list[str] = []
+                evidence = ttp_evidence.get(d["id"])
+                if evidence:
+                    quotes.append(evidence)
+                seen_quotes = {quote_key(q) for q in quotes}
+                for sentence in mentions.get(d["id"], []):
+                    if quote_key(sentence) not in seen_quotes:
+                        seen_quotes.add(quote_key(sentence))
+                        quotes.append(sentence)
+                described = technique_description(report_name, quotes, d.get("description") or "")
+                if described:
+                    d["description"] = described
             elif mention_text.get(d["id"]) and not d.get("description"):
                 d["description"] = mention_text[d["id"]]
         describe = _describe
@@ -2414,14 +2494,24 @@ def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle) -> 
         if key in seen:
             continue
         seen.add(key)
-        if entity.entity_type == EntityType.URL and not _is_uri(entity.value):
+        # #1006: a host+path without a scheme is no url SCO (not_a_uri), but it is
+        # covered: its observable is the host's domain-name SCO, its Indicator the
+        # LIKE pattern over url:value.  Only a scheme-less value with no path at all
+        # stays skipped.
+        schemeless = (entity.entity_type == EntityType.URL
+                      and _schemeless_url_path(entity.value) is not None)
+        if entity.entity_type == EntityType.URL and not _is_uri(entity.value) and not schemeless:
             skipped.append({"value": entity.value, "type": entity.entity_type.value,
                             "reason": "not_a_uri"})
             continue
         total += 1
 
-        sco = (_network_traffic_sco(entity.value, [], {}, {}, None)
-               if entity.entity_type == EntityType.NETWORK_TRAFFIC else _entity_to_sco(entity))
+        if schemeless:
+            sco = stix2.DomainName(value=_schemeless_host(entity.value))
+        elif entity.entity_type == EntityType.NETWORK_TRAFFIC:
+            sco = _network_traffic_sco(entity.value, [], {}, {}, None)
+        else:
+            sco = _entity_to_sco(entity)
         has_sco = sco is not None and getattr(sco, "id", None) in bundle_ids
 
         # The Indicator id is its pattern's (ADR-0066), so rebuild the pattern.
@@ -2535,6 +2625,28 @@ def _url_key(value: str) -> str:
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, parts.query, parts.fragment))
 
 
+def _schemeless_url_path(value: str) -> str | None:
+    """`value` when it is a host+path written without a scheme ("evil-c2.com/gate.php",
+    #1006), else None.  A url SCO cannot carry it — a value without a scheme is not
+    a URI and Stage 5 refuses it — so Stage 4 patterns it with LIKE over url:value
+    instead of inventing a scheme.  A trailing "/" alone ("evil.com/") is no path."""
+    if not value or "://" in value:
+        return None
+    host, sep, path = value.partition("/")
+    if not sep or not path.strip("/") or "." not in host:
+        return None
+    if any(ch.isspace() for ch in value):
+        return None
+    return value
+
+
+def _schemeless_host(value: str) -> str:
+    """The host of a `_schemeless_url_path` value, lower-cased, port stripped
+    ("evil-c2.com:8080/gate.php" -> "evil-c2.com": the port stays in the LIKE
+    pattern, but the observable is the host's domain-name SCO)."""
+    return value.partition("/")[0].split(":")[0].lower()
+
+
 def _observable_key(entity: RawEntity) -> tuple[str, str]:
     """What makes two entities one observable: their type, and their value
     normalized as that type allows (hive-expanded registry keys, URLs by
@@ -2619,6 +2731,29 @@ def _map_iocs_to_scos_typed(
             pairs.append((entity, sco))
             continue
         canonical_key = _expand_registry_hive(entity.value).lower()
+        if entity.entity_type == EntityType.URL and _schemeless_url_path(entity.value) is not None:
+            # #1006: host+path without a scheme.  Its observable is the host's
+            # domain-name SCO (a url SCO needs a scheme): the one the domain entity
+            # already mapped, else built here and registered under the domain key so
+            # that entity merges into it instead of shipping a duplicate SCO.
+            host = _schemeless_host(entity.value)
+            domain_key = (EntityType.DOMAIN.value, host)
+            existed = domain_key in typed
+            sco = typed.get(domain_key)
+            if sco is None:
+                sco = stix2.DomainName(value=host)
+                scos.append(sco)
+                typed[domain_key] = sco
+                canonical_to_sco.setdefault(host, sco)
+                if ledger is not None:
+                    ledger.object(sco, "entity")
+            typed[obs_key] = sco
+            first_value[obs_key] = {key}
+            value_to_sco.setdefault(key, sco)
+            pairs.append((entity, sco))
+            _record(entity, "merged" if existed else "emitted", sco,
+                    reason="domain_path" if existed else None)
+            continue
         if entity.entity_type == EntityType.NETWORK_TRAFFIC:
             sco = _network_traffic_sco(entity.value, scos, value_to_sco, canonical_to_sco, ledger, typed)
         else:
@@ -2807,11 +2942,72 @@ def _escape_stix_value(v: str) -> str:
     return v.replace("\\", "\\\\").replace("'", "\\'")
 
 
+def _schemeless_url_indicator_props(value: str, report_text: str, *,
+                                    written: str | None = None,
+                                    evidence_text: str | None = None) -> dict:
+    """Custom properties of the Indicator of a host+path written without a scheme
+    (#1006): the form the report wrote (x_ctiparsor_written) and the sentence that
+    holds it (x_evidence_text, the key relationships carry).  Empty dict for any
+    other value.  `written`/`evidence_text` come from the Stage 2 entity when it is
+    at hand; at finalize the DB rows carry neither, so both are re-derived from
+    `report_text`."""
+    if _schemeless_url_path(value) is None:
+        return {}
+    written = written or _written_form_in_report(report_text, value) or value
+    citation = evidence_text or _citation_in_report(report_text, value)
+    props: dict = {"allow_custom": True, "x_ctiparsor_written": written}
+    if citation:
+        props["x_evidence_text"] = citation
+    return props
+
+
+def _written_form_in_report(report_text: str, value: str) -> str | None:
+    """The form `report_text` writes `value` in (the inverse of refang), or None."""
+    if not report_text:
+        return None
+    from pipeline.stage2_extraction import refang_with_offsets
+    refanged, offsets = refang_with_offsets(report_text)
+    i = refanged.lower().find(value.lower())
+    if i == -1:
+        return None
+    j = i + len(value)
+    return report_text[offsets[i]:offsets[j - 1] + 1]
+
+
+def _citation_in_report(report_text: str, value: str) -> str | None:
+    """The sentence of `report_text` that writes `value`, as written, or None."""
+    if not report_text:
+        return None
+    from pipeline.stage2_extraction import refang
+    for sentence in _split_evidence_sentences(report_text):
+        if value.lower() in refang(sentence).lower():
+            return sentence
+    return None
+
+
+def _set_sco_indicator(sco_id_to_indicator: dict, sco_id: str, indicator, schemeless: bool) -> None:
+    """sco_id -> its Indicator.  A host+path without a scheme shares its host's
+    domain-name SCO (#1006): the domain's own Indicator keeps the routing, the LIKE
+    one is registered only when the SCO has none yet."""
+    if schemeless:
+        sco_id_to_indicator.setdefault(sco_id, indicator)
+    else:
+        sco_id_to_indicator[sco_id] = indicator
+
+
 def _build_stix_pattern(ioc_value: str, sco) -> str | None:
     """Builds a STIX 2.1 pattern string from a SCO object."""
     sco_type = sco.get("type", "") if hasattr(sco, "get") else ""
     esc = _escape_stix_value(ioc_value)
 
+    if sco_type == "domain-name" and _schemeless_url_path(ioc_value) is not None:
+        # #1006: the value is a host+path written without a scheme, paired with its
+        # host's domain-name SCO (a domain value never holds a "/", so this branch
+        # is that case alone).  A url SCO would need a scheme — Stage 4 refuses
+        # not_a_uri and Stage 5 the uri format — so the pattern matches the URL by
+        # its shape: any scheme, this host, this path.  No scheme is invented.
+        host, _, path = ioc_value.partition("/")
+        return f"[url:value LIKE '%://{_escape_stix_value(host.lower() + '/' + path)}%']"
     if sco_type == "ipv4-addr":
         return f"[ipv4-addr:value = '{esc}']"
     elif sco_type == "ipv6-addr":

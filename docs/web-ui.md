@@ -73,6 +73,8 @@ Four view modes toggled at the top of the document pane:
 
 **Stages that did not run.** When the stage report of the job holds a stage that was skipped, failed or degraded with a reason, a panel under the top bar lists it. A degraded stage ran, but its output is incomplete (a missing optional dependency, a page the OCR could not read; #982), and the panel shows it in view with its reason, as for a failure ("Stage 3 — LLM enrichment: skipped — TLP:AMBER forbids sending the report to anthropic ..."). A stage refused by the TLP egress policy (ADR-0097) is marked and the panel says what to do: mark the report CLEAR or GREEN if that is allowed, or configure a local model. Nothing is shown when every stage ran. The New report dialog gives the same warning before the import, under the TLP picker, and does not block it.
 
+**Read in part.** When a bound made a stage read the document only in part (#940, ADR-0110 — spaCy's character cap, the document-level prompt ceiling, the figure cap, a candidate cap, GLiNER's token limit), an amber warning panel under the stage refusals lists each cut with its quantities ("Stage 2 — regex IoCs: spaCy NER read 100,000 of 412,300 characters (SPACY_MAX_TEXT_CHARS=100000)"). It is a warning, not an error: the stage ran, and an empty result at the end of the document may mean "nothing there", not "never read". Nothing is shown when no bound cut.
+
 **Entity interaction:**
 - Entities highlighted inline with type-colour coding
 - Click a mark in the text → scroll + focus in the marginalia panel

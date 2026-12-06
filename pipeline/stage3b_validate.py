@@ -24,6 +24,7 @@ What is intentionally NOT filtered:
 from __future__ import annotations
 
 import re
+import threading
 
 # Initialize logging
 from api.logging_config import get_logger
@@ -37,6 +38,45 @@ try:
 except ImportError:
     _RAPIDFUZZ_AVAILABLE = False
     logger.warning("rapidfuzz not installed — hallucination filter disabled. Run: pip install rapidfuzz")
+
+
+# What this stage removed, for the stage report's `dropped_by_3b` (#967): one
+# entry per removed item, each with its reason — a removal without one is what
+# pipeline.funnel.audit_removals fails on.  Process-wide with a lock, like
+# llm_stats: Stage 3's chunks validate in worker threads.  reset_trace() starts
+# one document.
+_trace: list[dict] = []
+_trace_overflow = 0
+_trace_lock = threading.Lock()
+_TRACE_LIMIT = 500          # entries kept in full; beyond, counted in one synthetic entry
+
+
+def reset_trace() -> None:
+    """Start one document's trace (called when Stage 3 begins)."""
+    global _trace_overflow
+    with _trace_lock:
+        _trace.clear()
+        _trace_overflow = 0
+
+
+def _record(kind: str, reason: str, **info) -> None:
+    global _trace_overflow
+    with _trace_lock:
+        if len(_trace) < _TRACE_LIMIT:
+            _trace.append({"kind": kind, "reason": reason, **info})
+        else:
+            _trace_overflow += 1     # counted, so nothing is dropped silently
+
+
+def dropped_trace() -> list[dict]:
+    """The removals recorded since the last reset_trace(), in order.  When the
+    limit was reached, one final synthetic entry carries the overflow count."""
+    with _trace_lock:
+        out = list(_trace)
+        if _trace_overflow:
+            out.append({"kind": "trace_truncated", "reason": "trace_limit_reached",
+                        "count": _trace_overflow})
+        return out
 
 
 # Similarity thresholds by name length.
@@ -188,9 +228,18 @@ def validate_llm_result(
         logger.debug(f"Dropped hallucinated entity: '{name}'")
         return False
 
-    filtered_actors  = [a for a in result.threat_actors   if _keep(a)]
-    filtered_malware = [m for m in result.malware_families if _keep(m)]
-    filtered_tools   = [t for t in result.tools            if _keep(t)]
+    def _filter_names(names: list[str], name_type: str) -> list[str]:
+        kept = []
+        for n in names:
+            if _keep(n):
+                kept.append(n)
+            else:
+                _record("name", "not_in_text", value=n, name_type=name_type)
+        return kept
+
+    filtered_actors  = _filter_names(result.threat_actors, "threat_actor")
+    filtered_malware = _filter_names(result.malware_families, "malware")
+    filtered_tools   = _filter_names(result.tools, "tool")
 
     # Campaign names need special treatment: the LLM often *expands* a short
     # name found in the text into a longer compound descriptor.
@@ -223,6 +272,7 @@ def validate_llm_result(
 
     campaign = result.campaign_name
     if campaign and not _keep_campaign(campaign):
+        _record("name", "not_in_text", value=campaign, name_type="campaign")
         campaign = None
 
     # Build the set of names that were confirmed hallucinations (present in the
@@ -270,10 +320,15 @@ def validate_llm_result(
         token = re.compile(r"(?<!\w)" + re.escape(v) + r"(?!\w)")
         return bool(token.search(refanged_text) or token.search(refanged_context))
 
-    filtered_rels = [
-        r for r in result.relationships
-        if _endpoint_ok(r.source_value) and _endpoint_ok(r.target_value)
-    ]
+    filtered_rels = []
+    for r in result.relationships:
+        if _endpoint_ok(r.source_value) and _endpoint_ok(r.target_value):
+            filtered_rels.append(r)
+        else:
+            halluc = (r.source_value.lower() in hallucinated
+                      or r.target_value.lower() in hallucinated)
+            _record("relationship", "hallucinated_endpoint" if halluc else "endpoint_not_in_text",
+                    triple=[r.source_value, r.relationship_type, r.target_value])
 
     def _assoc_ok(a) -> bool:
         # No malware name to check: the IoC value itself is regex-validated.
@@ -281,7 +336,13 @@ def validate_llm_result(
             return True
         return a.malware_name.lower() not in hallucinated and _keep(a.malware_name)
 
-    filtered_ioc_assoc = [a for a in result.ioc_associations if _assoc_ok(a)]
+    filtered_ioc_assoc = []
+    for a in result.ioc_associations:
+        if _assoc_ok(a):
+            filtered_ioc_assoc.append(a)
+        else:
+            _record("ioc_association", "malware_name_not_in_text", value=a.ioc_value,
+                    malware_name=a.malware_name)
 
     # model_copy(update=...) keeps every field not listed here (ttps,
     # sectors, countries, course_of_action, ttp_review, rel_review, ...).

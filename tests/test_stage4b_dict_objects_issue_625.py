@@ -191,7 +191,8 @@ def test_dict_reference_grounding_adds_curated_edge():
         stix2.Malware(name="Mimikatz", is_family=True),
     ])
 
-    stats = complete_graph(objs, policy={"completion": {"transitive": False, "alias": False}})
+    stats = complete_graph(objs, policy={"completion": {"transitive": False, "alias": False,
+                                                        "reference": True}})
 
     assert stats.notes == []
     assert stats.reference_added >= 1

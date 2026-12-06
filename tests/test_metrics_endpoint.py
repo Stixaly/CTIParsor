@@ -273,6 +273,45 @@ def test_stage_report_counts_jobs_with_degraded_or_failed_stages(loopback_client
     assert "ctiparsor_jobs_with_degraded_stages" in helps and types["ctiparsor_jobs_with_failed_stages"] == "gauge"
 
 
+def test_stage_report_counts_jobs_with_partial_reads_by_stage(loopback_client, temp_db):
+    """#940 (ADR-0110): a job counts once per stage whose report entry holds a `partial_reads`
+    list; every known stage id gets a sample, 0 included, and an unreadable run config is skipped."""
+    now = temp_db.now_iso()
+
+    def report(*entries):
+        return json.dumps({"stage_report": list(entries)})
+
+    cut = {"bound": "spacy_max_chars", "label": "spaCy NER", "unit": "characters",
+           "read": 100000, "total": 412300, "limit": 100000, "env": "SPACY_MAX_TEXT_CHARS",
+           "message": "spaCy NER read 100,000 of 412,300 characters (SPACY_MAX_TEXT_CHARS=100000)"}
+    run_configs = {
+        "c1": report({"stage": "2", "status": "ran", "partial_reads": [cut]},
+                     {"stage": "3doc", "status": "ran", "partial_reads": [cut]}),
+        "c2": report({"stage": "2", "status": "ran", "partial_reads": [cut, cut]}),  # once per stage, not per entry
+        "ok": report({"stage": "2", "status": "ran"}),
+        "empty": report({"stage": "2", "status": "ran", "partial_reads": []}),
+        "unreadable": '{"stage_report": [{"stage": "2", "partial_reads": [',
+        "not-a-report": json.dumps(["x"]),
+    }
+    for job_id, run_config in run_configs.items():
+        _insert_job(temp_db, job_id, "completed", now)
+        conn = temp_db.get_conn()
+        conn.execute("UPDATE jobs SET run_config_json=? WHERE id=?", (run_config, job_id))
+        conn.commit()
+
+    helps, types, samples = parse(loopback_client.get("/metrics").text)
+
+    assert _value(samples, "ctiparsor_jobs_with_partial_reads", stage="2") == 2
+    assert _value(samples, "ctiparsor_jobs_with_partial_reads", stage="3doc") == 1
+    assert _value(samples, "ctiparsor_jobs_with_partial_reads", stage="1") == 0
+    assert _value(samples, "ctiparsor_jobs_with_partial_reads", stage="5") == 0
+    assert "ctiparsor_jobs_with_partial_reads" in helps and types["ctiparsor_jobs_with_partial_reads"] == "gauge"
+    # one sample per known stage id, so a series does not disappear at 0
+    from pipeline.orchestrator import STAGES
+    assert {labels["stage"] for name, labels, _ in samples
+            if name == "ctiparsor_jobs_with_partial_reads"} == set(STAGES)
+
+
 def test_empty_queue_has_zero_oldest_age_and_no_workers(loopback_client):
     helps, _, samples = parse(loopback_client.get("/metrics").text)
     assert _value(samples, "ctiparsor_oldest_queued_job_age_seconds") == 0

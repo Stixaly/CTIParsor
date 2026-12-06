@@ -270,6 +270,21 @@
     "id policy_pin tool name=\"Rclone\"": {
       "id": "tool--b1368394-5bae-5084-b957-94fd46be0090"
     },
+    "property attack-pattern x_mitre_domains": {
+      "types": [
+        "array"
+      ]
+    },
+    "property attack-pattern x_mitre_id": {
+      "types": [
+        "string"
+      ]
+    },
+    "property attack-pattern x_mitre_is_subtechnique": {
+      "types": [
+        "boolean"
+      ]
+    },
     "property relationship x_evidence_label": {
       "types": [
         "string"

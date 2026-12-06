@@ -247,7 +247,11 @@ def main() -> int:
         before = list(objects)
 
         try:
-            completion = complete_graph(objects, policy=None)
+            # The audit measures what each engine can add, so it enables the
+            # reference pass explicitly: since #666/ADR-0106 the ship default
+            # keeps its edges out of the exported bundle (they are withheld
+            # to the ledger instead, counted below).
+            completion = complete_graph(objects, policy={"completion": {"reference": True}})
         except Exception as e:
             print(f"  {e}")
             continue
@@ -261,6 +265,7 @@ def main() -> int:
         # composed rule ("transitive:uses+uses"), not the engine name.
         stats = {
             "reference": completion.reference_added,
+            "withheld": len(completion.reference_withheld),
             "transitive": completion.transitive_added,
             "long_distance": completion.long_distance_added,
             "skipped_not_suggested": completion.skipped_not_suggested,
@@ -280,7 +285,7 @@ def main() -> int:
         print(f"  before : {before_summary['nodes']} nodes / {before_summary['edges']} edges")
         print(f"  after  : {after_summary['nodes']} nodes / {after_summary['edges']} edges")
         print(
-            f"  stats  : reference=+{stats['reference']} "
+            f"  stats  : reference=+{stats['reference']} (withheld={stats['withheld']}) "
             f"transitive=+{stats['transitive']} "
             f"long_distance=+{stats['long_distance']} "
             f"skipped_not_suggested={stats['skipped_not_suggested']} "

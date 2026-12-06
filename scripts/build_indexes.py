@@ -43,7 +43,7 @@ Usage:
     python scripts/build_indexes.py --only mitre
     python scripts/build_indexes.py --only gazetteer
     python scripts/build_indexes.py --only embeddings
-    python scripts/build_indexes.py --only retrieval [--keep-names] [--retrieval-out DIR]
+    python scripts/build_indexes.py --only retrieval --mobile M --ics I [--keep-names] [--retrieval-out DIR]
 
     # Write to another directory (a release track, ADR-0087) instead of
     # pipeline/data/; --capec-index carries the CAPEC entries of an existing
@@ -83,12 +83,13 @@ _EMB_NAME       = "mitre_embeddings.npy"
 _META_NAME      = "mitre_embeddings_meta.json"
 _MANIFEST_NAME  = "mitre_embeddings_manifest.json"
 
-# Default bundle locations to search (in priority order)
+# Default bundle locations to search (in priority order).  /tmp is not one of
+# them: it is world-writable, and a bundle picked up from there is an untrusted
+# input to everything this script builds (security review of #976).
 _DEFAULT_SEARCH_DIRS = [
     _REPO_ROOT / "data",
     Path.home() / "Downloads",
     Path.home() / "Documents",
-    Path("/tmp"),
 ]
 
 _BUNDLE_NAMES = {
@@ -106,6 +107,45 @@ def _find_bundle(key: str) -> Path | None:
             if p.exists():
                 return p
     return None
+
+
+_MANIFEST = "attack_manifest.json"
+
+
+def check_bundle_sha(path: Path, out_dir: Path) -> None:
+    """Fail closed when `out_dir`'s manifest does not pin the bundle found.
+
+    A track's `attack_manifest.json` records the sha256 of every source bundle the
+    committed index was built from (scripts/build_attack_release.py).  When such a
+    manifest exists, EVERY bundle used must be pinned in it: a file whose sha256
+    differs is refused, and so is a file with no entry at all — the default track's
+    manifest pins Enterprise, Mobile and ICS but not CAPEC, and a capec.json picked
+    up from a search directory must not be ingested silently (CWE-345, Sunfire scan
+    of #976).  No manifest at all: nothing is checked.
+    """
+    try:
+        manifest = json.loads((out_dir / _MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(manifest, dict):
+        return
+    sources = manifest.get("sources")
+    by_file = {str(s.get("file", "")).rsplit("/", 1)[-1]: s.get("sha256")
+               for s in sources if isinstance(s, dict)} if isinstance(sources, list) else {}
+    expected = by_file.get(path.name)
+    if not isinstance(expected, str) or not expected:
+        raise SystemExit(
+            f"ERROR: {out_dir / _MANIFEST} pins no sha256 for {path.name}. Pin it there "
+            f"(an entry under \"sources\" with the file's sha256, as "
+            f"scripts/build_attack_release.py writes them), or pass --out-dir for a "
+            f"directory without a manifest, before building from {path}.")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != expected:
+        raise SystemExit(
+            f"ERROR: {path} has sha256 {digest}, but {out_dir / _MANIFEST} records "
+            f"{expected} for {path.name}: the bundle found is not the one the index in "
+            f"{out_dir} was built from. Download the release the manifest names, or pass "
+            f"--out-dir for a new track.")
 
 
 # ---------------------------------------------------------------------------
@@ -215,6 +255,10 @@ def build_mitre_index(bundles: dict[str, Path | None], out_dir: Path | None = No
                 "parent_id":       parent_id,
                 "description":     short_desc,
                 "shortname":       obj.get("name", "").lower().replace(" ", "-"),
+                # x_mitre_platforms of MITRE's bundle, so an exported attack-pattern
+                # can carry them (ADR-0107); indexes built before this field are
+                # read without it.
+                "platforms":       [p for p in (obj.get("x_mitre_platforms") or []) if isinstance(p, str)],
             })
 
     if capec_index is not None and bundles.get("capec") is None:
@@ -728,6 +772,11 @@ def main() -> None:
         "ics":        args.ics        or _find_bundle("ics"),
         "capec":      args.capec      or _find_bundle("capec"),
     }
+    # A bundle a search directory handed over must match the sha256 the output
+    # track's manifest pins, when there is one (security review of #976).
+    for path in bundles.values():
+        if path is not None:
+            check_bundle_sha(path, out_dir)
 
     print("cti-to-stix — Index Builder")
     print("=" * 42)
@@ -747,6 +796,16 @@ def main() -> None:
         print("Or pass paths explicitly:")
         print("  python scripts/build_indexes.py --enterprise /path/to/enterprise-attack.json")
         sys.exit(1)
+
+    # Auto-discovery does not look in data/attack-stix/v<release>/, where the Mobile and ICS bundles
+    # are: without them the corpus would be rewritten Enterprise-only (issue #979).
+    if args.only == "retrieval":
+        missing = [key for key in ("mobile", "ics") if bundles[key] is None]
+        if missing:
+            print(f"ERROR: --only retrieval needs the {' and '.join(missing)} bundle(s), none was found. "
+                  "Pass --mobile and --ics (a release's bundles are under data/attack-stix/v<release>/).",
+                  file=sys.stderr)
+            sys.exit(1)
 
     out_dir.mkdir(parents=True, exist_ok=True)
 

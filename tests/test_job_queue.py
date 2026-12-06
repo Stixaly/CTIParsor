@@ -11,6 +11,7 @@ file is left alone.
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -156,10 +157,9 @@ def test_claim_skips_job_whose_upload_vanished(setup_db, monkeypatch: pytest.Mon
     row = conn.execute("SELECT status FROM jobs WHERE id='j1'").fetchone()
     assert row["status"] == "failed"
 
-    assert any(
-        job_id == "j1" and event_type == "done" and data.get("status") == "failed"
-        for job_id, event_type, data in emitted
-    )
+    # The `done` event is stored with the status, not emitted after it.
+    done = conn.execute("SELECT data FROM progress_events WHERE job_id='j1' AND event_type='done'").fetchall()
+    assert [json.loads(r["data"])["status"] for r in done] == ["failed"]
 
 
 def test_requeue_orphans_unconditional_resets_all_processing(setup_db):
@@ -427,10 +427,8 @@ def test_run_pipeline_async_rejects_when_queue_is_full(setup_db, monkeypatch: py
     row = conn.execute("SELECT status FROM jobs WHERE id='j2'").fetchone()
     assert row["status"] == "failed"
 
-    assert any(
-        job_id == "j2" and event_type == "done"
-        for job_id, event_type, _ in emitted
-    )
+    done = conn.execute("SELECT data FROM progress_events WHERE job_id='j2' AND event_type='done'").fetchall()
+    assert [json.loads(r["data"])["status"] for r in done] == ["failed"]
 
 
 def test_run_pipeline_async_only_enqueues_in_role_api(setup_db, monkeypatch: pytest.MonkeyPatch):

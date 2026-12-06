@@ -21,6 +21,8 @@ from typing import Callable, Protocol
 
 import pdfplumber
 
+from pipeline.env_flags import env_int
+from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.vlm import PROMPT_VERSION, FigureRead, VisionBackend, prompt_with_context
 
 logger = logging.getLogger(__name__)
@@ -276,15 +278,41 @@ def _context_bands(pdf_path: Path | str,
     return out
 
 
+# At most this many figures read per PDF (#940, ADR-0110): the bound is a cost
+# choice, and when it cuts the stage report says how many figures were left
+# unread (figures_partial_read()).  A positive integer is expected; a
+# non-positive value is clamped to 0.
+_MAX_FIGURES = env_int("FIGURES_MAX_READ", default=40)
+
+# What the last read_figures() call read under that cap: a PartialRead when the
+# cap cut, None when every candidate was read.  Per call, like _find_error.
+_figures_read: ContextVar[PartialRead | None] = ContextVar("stage1f_figures_read", default=None)
+
+
+def figures_partial_read() -> PartialRead | None:
+    """The figure cap's cut of the last read_figures() call, or None."""
+    return _figures_read.get()
+
+
 def read_figures(pdf_path: Path | str, backend: VisionBackend,
-                 max_figures: int = 40, dpi: int = RENDER_DPI,
+                 max_figures: int | None = None, dpi: int = RENDER_DPI,
                  cache: ReadCache | None = None,
                  global_context: str = "",
                  ) -> list[tuple[FigureCandidate, FigureRead, str]]:
     """Read figures from a PDF using a vision backend."""
+    if max_figures is None:
+        max_figures = _MAX_FIGURES
+    # A negative cap would report a negative "read" count (#940 review):
+    # clamped at 0, it means "read no figure".
+    max_figures = max(0, max_figures)
     candidates = find_figures(pdf_path)
+    _figures_read.set(None)
     if len(candidates) > max_figures:
         logger.warning("Truncating %d figures to %d", len(candidates), max_figures)
+        _figures_read.set(partial_read(
+            "figures_max_read", "figure reading", "figures",
+            read=max_figures, total=len(candidates), limit=max_figures,
+            env="FIGURES_MAX_READ"))
         candidates = candidates[:max_figures]
 
     # Page text feeds the PROMPT and nothing else.  `inject_append` explains why
