@@ -353,7 +353,9 @@ theme.
   The pattern parses with stix2/stix2patterns and the bundle validates; OpenCTI 7.260930.0 imports
   the LIKE Indicator without refusing it (`scripts/check_opencti_candidate.sh --bundles`,
   0 refused of 13, twice), so the ADR-0067/0070 concern — an Indicator OpenCTI refuses, taking its
-  edges down — does not apply.
+  edges down — does not apply. Known limitation: in the LIKE pattern, a `%` or `_` written in the
+  report's path stays a wildcard (STIX 2.1 LIKE has no escape), so such a path can over-match only —
+  the literal itself cannot be broken out of (quotes and backslashes are escaped).
 
 ## [1.0.0] - 2026-11-14
 
