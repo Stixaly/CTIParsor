@@ -71,6 +71,10 @@ STAGE_LABELS: dict[str, str] = {
     "4c": "long-distance inference", "5": "validation",
 }
 
+# How many refused values Stage 2's report keeps per reason, summed over the
+# chunks (#967: the funnel names the gold IoC a refusal lost).
+_DISCARD_EXAMPLES_TOTAL = 20
+
 
 class StageRequired(RuntimeError):
     """A stage the caller required did not run."""
@@ -873,6 +877,7 @@ class _Run:
         from pipeline.base import BaseExtractionStage, resolve_type_conflicts
         from pipeline.stage2_extraction import (
             discarded_counts,
+            discarded_iocs,
             extract_entities,
             ner_partial_read,
             nlp_status,
@@ -897,16 +902,24 @@ class _Run:
         if self.gate("2"):
             t0 = time.monotonic()
             # #973: what each chunk's call refused, summed over the chunks for the report.
+            # #967: the refused values too (bounded), so the funnel can say which gold
+            # IoC the regex pass discarded, and why.
             discarded: dict[str, int] = {}
             # #940: a bound that cut a chunk's read (spaCy's character cap), summed
             # over the chunks for the stage report.
             partials: list[PartialRead] = []
+            discarded_examples: dict[str, list[str]] = {}
             entities_per_chunk = []
             for c in self.r.chunks:
                 entities_per_chunk.append(extract_entities(c))
                 merge_into(partials, ner_partial_read())
                 for reason, count in discarded_counts().items():
                     discarded[reason] = discarded.get(reason, 0) + count
+                for reason, values in discarded_iocs().items():
+                    kept = discarded_examples.setdefault(reason, [])
+                    for v in values:
+                        if v not in kept and len(kept) < _DISCARD_EXAMPLES_TOTAL:
+                            kept.append(v)
             self.r.entities_per_chunk = entities_per_chunk
             for chunk_ents in self.r.entities_per_chunk:
                 for e in chunk_ents:
@@ -926,7 +939,8 @@ class _Run:
             self.record("2", DEGRADED if missing else RAN, "; ".join(filter(None, [ner_note, *missing])),
                         time.monotonic() - t0, details={"spacy_model": st["spacy_model"],
                                                         "iocextract": st["iocextract"],
-                                                        "discarded_iocs": discarded},
+                                                        "discarded_iocs": discarded,
+                                                        "discarded_ioc_examples": discarded_examples},
                         partial_reads=[p.as_dict() for p in partials] or None,
                         entities=len(best))
 
@@ -1120,12 +1134,15 @@ class _Run:
         return self.text_decision.allowed and stage3_can_run(self.opts)
 
     def enrich(self) -> None:
+        from pipeline import stage3b_validate
         from pipeline.stage3_llm import (
             _merge_results,
             _provider_ready,
             provider_label,
         )
 
+        # #967: the hallucination filter's removals are traced for this document.
+        stage3b_validate.reset_trace()
         results: list[LLMEnrichmentResult] = []
         if "3" not in self.opts.disabled and not self.text_decision.allowed:
             # Refused before any call: nothing of the report reaches the provider.
@@ -1416,7 +1433,9 @@ class _Run:
         detail = (f"{d.get('extraction_provider_failed', 0)} failed requests, "
                   f"{d.get('extraction_empty', 0)} empty answers, "
                   f"{d.get('extraction_invalid', 0)} unparseable answers")
-        details = {"egress": self.text_decision.record(), "failed_chunks": failed_chunks}
+        from pipeline import stage3b_validate
+        details = {"egress": self.text_decision.record(), "failed_chunks": failed_chunks,
+                   "dropped_by_3b": stage3b_validate.dropped_trace()}
         if attempted and unusable == attempted:
             # No usable answer at all (wrong model name, server down, a model
             # that answers nothing or no JSON): the empty result is not
@@ -1518,6 +1537,8 @@ class _Run:
             self.record("3doc", SKIPPED, "disabled")
             return
         t0 = time.monotonic()
+        from pipeline import stage3b_validate
+        n_3b = len(stage3b_validate.dropped_trace())     # #967: only this pass's removals below
         known = list(self.r.entities)
         keys = {(e.value.lower(), e.entity_type) for e in known}
         for res in results:
@@ -1541,6 +1562,7 @@ class _Run:
         # #940: the LLM_DOC_MAX_PROMPT_LENGTH cut of the whole report, when it cut.
         doc_cut = document_partial_read()
         self.record("3doc", RAN, "", time.monotonic() - t0,
+                    details={"dropped_by_3b": stage3b_validate.dropped_trace()[n_3b:]},
                     partial_reads=[doc_cut.as_dict()] if doc_cut else None,
                     relationships=len(doc_result.relationships))
 
@@ -1694,6 +1716,7 @@ class _Run:
                         if pairs_problem else "", 0.0,
                         aliases_merged=comp.get("aliases_merged", 0),
                         reference_added=comp.get("reference_added", 0),
+                        reference_withheld=comp.get("reference_withheld", 0),
                         transitive_added=comp.get("transitive_added", 0))
         ld_policy = ((r.policy or {}).get("completion") or {}).get("long_distance")
         if "4c" in self.opts.disabled:

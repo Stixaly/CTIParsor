@@ -24,6 +24,38 @@ theme.
     (`contract/openapi.json`). No default bound was raised. Windowed spaCy instead of a prefix was measured
     (3.5× the cost, recovers the tail) and left unchanged — needs-eval (ADR-0110).
 
+- **The funnel accounts for losses and noise per stage, for every layer (#967, ADR-0109).**
+  - **`python -m evaluation funnel`** writes `funnel.json` beside a run (`--name` for an AnnoCTR
+    split, `--inhouse` for the in-house set) and prints, per layer (entities, IoCs, techniques,
+    relations), the **pertes** (a gold element absent from the run: last stage where it existed,
+    cause and reason) and the **bruit** (a run element absent from the gold: introducing stage and
+    source, barriers passed), each row with the element's stage-by-stage trace. `--markdown` writes
+    the tables for `docs/eval/`; `funnel-compare --a A --b B` diffs two reports line by line
+    (what a change moved) — the `needs-eval` PR template now asks for it.
+  - **No second journal:** the tables are rebuilt from the stage report and the mapping ledger, both
+    now stored in every evaluation run record. Stage 3b's hallucination filter and Stage 2's regex
+    refusals now record *what* they removed (values, with the reason) in the stage report, and
+    `pipeline.funnel.audit_removals` — printed by `funnel`, tested — fails on any removal left
+    without a reason.
+  - **Without a gold:** per-stage volumes (outputs and removals by reason) for any report, at
+    `GET /api/jobs/{id}/funnel` (recorded in `contract/openapi.json`) and on the report page
+    (new `StageVolumes` panel); a brutal gap between two versions is a regression signal.
+  - The first pertes/bruit tables of the current runs are published under `docs/eval/`:
+    `funnel-baseline-dev.md` (AnnoCTR dev) and `funnel-inhouse-bundle-0.6.0.md`
+    (in-house set, all four layers).
+- **BREAKING (before 1.0): the exported bundle no longer carries Stage 4b's ATT&CK
+  reference-grounding edges by default (#666, ADR-0106).** Those `attack-reference:`
+  SROs (`x_evidence_label="external-reference"`, `x_inference_rule="attack-reference:<idA>><idB>"`)
+  are facts MITRE states, not the report — 316 of the 2,041 relation false positives
+  (15.5 %, precision 0.006) of the in-house eval. The completion policy's
+  `"reference"` switch now defaults to `false`: the grounding pass still runs and its
+  candidates are recorded in the mapping ledger's new `withheld` list, drawn as ghost
+  edges in Review and counted in `x_synthesis_stats.completion.reference_withheld` and
+  the 4b stage record, so an analyst can accept them explicitly — by setting
+  `"completion": {"reference": true}` in the relationship policy (the edges then ship
+  with their provenance intact, as before) or by adding the row in Review. Bundle
+  consumers that want the old behaviour must opt in; stored bundles are marked stale
+  (`BUNDLE_AFFECTING`, scope `mapping`) and a finalize rebuilds them without the edges.
 - **Security review fixes (F1–F11).**
   - **Corpus downloads and git fetches connect to the address they checked.** They used to resolve the
     host a second time, so a nameserver could answer an internal address to the connection after a
@@ -349,6 +381,48 @@ theme.
   pytest summary line), recognises only a real pytest summary line (a test id quoting one no longer
   counts), and reads the required `CodeQL` check of code scanning on the merged pull request's head,
   the only commit it is posted on. The long-id test of `tests/test_baseline_stix.py` has short ids.
+
+- **An exported ATT&CK technique carries its tactics and the report sentence that justifies it (#976,
+  ADR-0107).** An `attack-pattern` the run's ATT&CK release holds now ships with `kill_chain_phases` —
+  all its tactics, as MITRE's official bundle lists them, `kill_chain_name` per domain — and with
+  `x_mitre_id`, `x_mitre_is_subtechnique`, `x_mitre_domains` (`x_mitre_platforms` once the index is
+  rebuilt with them; `scripts/build_indexes.py` records them). Its `description` quotes the report
+  first — the sentence Stage 3f verified, then the mention sentences that name the technique or its
+  bare ATT&CK id, each a blockquote — followed by the extractor's summary marked `**Model summary:**`
+  (escaped, defanged and cut at 400 characters like a quote: the model can copy hostile report
+  content into it);
+  `attack-pattern` joined the mention types of ADR-0093. The object id is unchanged (ADR-0066), so
+  OpenCTI resolves the same technique, now with its tactics. What the actor did concretely stays on
+  the `uses` relationship's description. The Stage 4 reference fixtures and `contract/stix.json` were
+  regenerated; the OpenCTI candidate check now expects every phased attack-pattern to keep its tactics
+  after import. The landing commit is listed in `BUNDLE_AFFECTING` (scope `mapping`).
+- **Index builder supply chain (#976 security review, CWE-345).** `/tmp` is no longer a bundle
+  search directory of `scripts/build_indexes.py` (world-writable), and the check is fail closed:
+  when the output track's `attack_manifest.json` exists, every bundle used must be pinned in it —
+  a sha256 mismatch is refused, and so is a bundle with no entry (the default manifest pins
+  Enterprise/Mobile/ICS but not CAPEC), with a message saying to pin its sha256 there. Without a
+  manifest, nothing is checked.
+- **A domain followed by a path, written without a scheme, keeps its path (#1006).** `evil-c2[.]com/gate.php`
+  gave only `domain evil-c2.com` at Stage 2; the path — often the most discriminating part of a network
+  indicator — was lost, and the "out of scope" note of #972 is lifted. Stage 2 now also emits the
+  host+path as a URL-typed entity whose value has no scheme (a STIX `url` SCO needs one), with the form
+  the report wrote and the sentence holding it. Stage 4 keeps the domain's Indicator as it was and ships,
+  in addition, an Indicator whose pattern matches the URL by its shape —
+  `[url:value LIKE '%://evil-c2.com/gate.php%']`, covering http and https without inventing a scheme —
+  carrying the written form (`x_ctiparsor_written`) and the citation (`x_evidence_text`), based-on the
+  host's `domain-name` SCO. A trailing `/` alone (`evil.com/`) is still no path, a file path that
+  looks like a domain (`payload.dat/x`) still creates nothing, a Windows path component
+  (`C:\Windows\Temp\update.com/x`) is no host+path, an optional port is kept in the pattern
+  (`%://evil-c2.com:8080/gate.php%`), and a URL with a scheme is unchanged — a schemed URL of the
+  same host+path dedups the scheme-less spelling, one of a different path does not suppress it.
+  Reserved TLDs are not filtered at Stage 2: the Stage 4 benign filter drops reference/reserved
+  hosts (and the LIKE Indicator shares the host's domain-name SCO, so it inherits that decision).
+  The pattern parses with stix2/stix2patterns and the bundle validates; OpenCTI 7.260930.0 imports
+  the LIKE Indicator without refusing it (`scripts/check_opencti_candidate.sh --bundles`,
+  0 refused of 13, twice), so the ADR-0067/0070 concern — an Indicator OpenCTI refuses, taking its
+  edges down — does not apply. Known limitation: in the LIKE pattern, a `%` or `_` written in the
+  report's path stays a wildcard (STIX 2.1 LIKE has no escape), so such a path can over-match only —
+  the literal itself cannot be broken out of (quotes and backslashes are escaped).
 
 ## [1.0.0] - 2026-11-14
 
