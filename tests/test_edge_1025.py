@@ -264,16 +264,39 @@ def test_a_zip64_declaring_5_gib_is_refused_and_never_inflated(tmp_path, monkeyp
 
 # ── 3. > 50 000 entries: refused on the file size BEFORE infolist ────────────
 
-def test_the_entry_cap_precheck_fires_before_infolist(tmp_path, monkeypatch):
-    assert s1._MAX_OOXML_ENTRIES == 50_000 and s1._MIN_ZIP_ENTRY_BYTES == 46
-    junk = tmp_path / "junk.xlsx"
-    junk.write_bytes(b"x" * (50_001 * 46))            # 50_001*46 // 46 = 50_001 > 50_000 entries implied
-
+def _forbid_infolist(monkeypatch):
     def forbidden(self):
         raise AssertionError("infolist() must not be called: the pre-check fires first")
 
     monkeypatch.setattr(zipfile.ZipFile, "infolist", forbidden)
+
+
+def _central_directory_only(path, entries: int):
+    """A file that is nothing but `entries` central-directory headers and an
+    end-of-central-directory record pointing at them: what the pre-check counts."""
+    cd = (b"PK\x01\x02" + b"\x00" * 42) * entries          # 46 bytes per header, no name
+    eocd = (b"PK\x05\x06" + b"\x00" * 4 + (0xFFFF).to_bytes(2, "little") * 2
+            + len(cd).to_bytes(4, "little") + (0).to_bytes(4, "little") + b"\x00\x00")
+    path.write_bytes(cd + eocd)
+    return path
+
+
+def test_the_entry_cap_precheck_fires_before_infolist(tmp_path, monkeypatch):
+    assert s1._MAX_OOXML_ENTRIES == 50_000 and s1._MIN_ZIP_ENTRY_BYTES == 46
+    _forbid_infolist(monkeypatch)
+    # 50 001 central-directory headers: counted without a ZipInfo, refused.
+    many = _central_directory_only(tmp_path / "many.xlsx", 50_001)
     with pytest.raises(ValueError, match="Trop d'entrées dans l'archive"):
+        s1._check_ooxml_size(many)
+
+
+def test_a_big_file_that_is_no_zip_is_refused_before_infolist(tmp_path, monkeypatch):
+    # Large enough to trigger the count (size // 46 > 50 000) but with no
+    # end-of-central-directory record: refused as unreadable, still before infolist.
+    _forbid_infolist(monkeypatch)
+    junk = tmp_path / "junk.xlsx"
+    junk.write_bytes(b"x" * (50_001 * 46))
+    with pytest.raises(ValueError, match="Archive illisible"):
         s1._check_ooxml_size(junk)
 
 
