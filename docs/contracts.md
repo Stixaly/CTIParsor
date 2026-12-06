@@ -30,7 +30,7 @@ difference, a compatible one included, so a file always equals the code
 |---|---|---|---|
 | [`contract/openapi.json`](../contract/openapi.json) | each operation of the API schema: parameters, request body, responses, field by field | 1352 | the schema the app publishes at `/openapi.json` |
 | [`contract/cli.json`](../contract/cli.json) | the arguments of `main.py`, the stage ids, the container commands, `make db-upgrade` | 36 | `build_parser()`, `docker/entrypoint.sh`, the Makefile |
-| [`contract/config.json`](../contract/config.json) | the variables of `.env.example` (set or shown, and their values), the Compose project, services with their profiles, named volumes | 177 (162 variables, 9 services, 5 volumes, 1 project) | `.env.example`, `compose.yaml` |
+| [`contract/config.json`](../contract/config.json) | the variables of `.env.example` (set or shown, and their values), the Compose project, services with their profiles, named volumes | 181 (166 variables, 9 services, 5 volumes, 1 project) | `.env.example`, `compose.yaml` |
 | [`contract/stix.json`](../contract/stix.json) | the custom STIX properties with their JSON types, and the deterministic ids of the reference bundles' objects | 103 (13 properties, 90 ids) | the Stage 4 reference bundles, `tests/fixtures/stage4_reference/expected/` |
 | [`contract/formats.json`](../contract/formats.json) | the SSE event names and the layout of the detection export ZIP | 12 | `api/routes/progress.py`, `api/routes/coverage.py` |
 

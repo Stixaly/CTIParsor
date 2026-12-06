@@ -28,6 +28,7 @@ import TopChrome from '../components/review/TopChrome'
 import PipelineRibbon, { type StageInfo } from '../components/review/PipelineRibbon'
 import AutoAcceptBanner from '../components/review/AutoAcceptBanner'
 import StageRefusals from '../components/review/StageRefusals'
+import PartialReads from '../components/review/PartialReads'
 import TypeRail from '../components/review/TypeRail'
 import DocumentReader from '../components/review/DocumentReader'
 import DetectionsPanel from '../components/review/DetectionsPanel'
@@ -1050,6 +1051,9 @@ export default function Review() {
 
       {/* ── stages that did not run ── */}
       <StageRefusals stages={job?.stages} />
+
+      {/* ── stages that read the document only in part (#940) ── */}
+      <PartialReads stages={job?.stages} />
 
       {/* ── auto-accept banner ── */}
       <AutoAcceptBanner

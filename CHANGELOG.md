@@ -9,6 +9,21 @@ theme.
 
 ## [Unreleased]
 
+- **The stage report says when a document was read only in part (#940, ADR-0110).**
+  - **A bound that cuts writes a `partial_reads` entry on its stage.** Stage 2's spaCy character cap
+    (`SPACY_MAX_TEXT_CHARS`, default 100 000), Stage 3doc's `LLM_DOC_MAX_PROMPT_LENGTH`, Stage 1f's figure cap
+    (`FIGURES_MAX_READ`, default 40), Stage 2c's candidate caps (`TTP_MAX_CANDIDATES`,
+    `TTP_CANDIDATES_PER_CHUNK`) and GLiNER's 384-token chunk limit each record, when they actually cut, how
+    much was read of how much (e.g. "spaCy NER read 100,000 of 412,300 characters
+    (SPACY_MAX_TEXT_CHARS=100000)"). A document under every bound produces no entry; the stage stays `ran` —
+    it is a warning, not a `degraded`.
+  - **The review page shows the cuts as a warning panel** (amber, under the stage refusals), and
+    **`/metrics` counts them per stage**: `ctiparsor_jobs_with_partial_reads{stage="…"}`.
+  - **The full inventory of read bounds is in `docs/pipeline.md`**, the two new variables in
+    `.env.example` / `contract/config.json`, and the signal is declared on the `StageRecord` response model
+    (`contract/openapi.json`). No default bound was raised. Windowed spaCy instead of a prefix was measured
+    (3.5× the cost, recovers the tail) and left unchanged — needs-eval (ADR-0110).
+
 - **Security review fixes (F1–F11).**
   - **Corpus downloads and git fetches connect to the address they checked.** They used to resolve the
     host a second time, so a nameserver could answer an internal address to the connection after a

@@ -19,12 +19,28 @@ from urllib.parse import urlparse
 from models.schemas import EntityType, RawEntity
 from pipeline import ner_precision
 from pipeline.attack_ids import resolve
-from pipeline.env_flags import env_bool
+from pipeline.env_flags import env_bool, env_int
+from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.regex_safety import PY_DIGIT, continues_a_word, glued_to_a_word
 from pipeline.regex_safety import PY_WHITESPACE as _WS
 from pipeline.regex_safety import compile_pattern as _compile_pattern
 
 _SKIP_HEAVY = env_bool("SKIP_HEAVY_MODELS")
+
+# spaCy reads at most this many characters of the text one extract_entities()
+# call is given (#940, ADR-0110): the bound is a cost choice, and when it cuts
+# the stage report says how much of the document was read (ner_partial_read()).
+# A positive integer is expected; a non-positive value is clamped to 0.
+_SPACY_MAX_TEXT_CHARS = env_int("SPACY_MAX_TEXT_CHARS", default=100_000)
+
+# What the last _extract_ner_entities() call read under that cap: a PartialRead
+# when the cap cut, None when it did not.  Per call, like _discards.
+_ner_read: ContextVar[PartialRead | None] = ContextVar("stage2_ner_read", default=None)
+
+
+def ner_partial_read() -> PartialRead | None:
+    """The spaCy character cap's cut of the last extract_entities() call, or None."""
+    return _ner_read.get()
 
 from api.logging_config import get_logger  # noqa: E402
 
@@ -627,6 +643,7 @@ def extract_entities(text: str) -> list[RawEntity]:
     - NER                → spaCy pour malwares et acteurs
     """
     _discards.set({})                  # this call's refusals only (#973)
+    _ner_read.set(None)                # this call's partial read only (#940)
     refanged, offsets = refang_with_offsets(text)
     source = (text, offsets)
 
@@ -1278,7 +1295,19 @@ def _extract_ner_entities(text: str) -> list[RawEntity]:
         # calls when spaCy failed to load / SKIP_HEAVY_MODELS is set.
         return []
 
-    doc = _nlp(text[:100_000])
+    # #940: past the cap only a prefix is read; when that happens the stage
+    # report says how many characters of the text spaCy saw.  The cap is
+    # clamped at 0: a negative SPACY_MAX_TEXT_CHARS would read a suffix
+    # (text[:-1]) and report a misleading count, so 0 means "read nothing".
+    cap = max(0, _SPACY_MAX_TEXT_CHARS)
+    read_text = text
+    if len(text) > cap:
+        read_text = text[:cap]
+        _ner_read.set(partial_read(
+            "spacy_max_chars", "spaCy NER", "characters",
+            read=len(read_text), total=len(text), limit=cap,
+            env="SPACY_MAX_TEXT_CHARS"))
+    doc = _nlp(read_text)
     results = []
     refine = ner_precision.enabled()
 

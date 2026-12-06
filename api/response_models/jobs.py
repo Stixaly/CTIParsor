@@ -88,6 +88,10 @@ class StageRecord(ApiResponse):
     egress: JsonValue = Field(
         default=None, description="Present when the stage sends the report out (ADR-0097): "
                                   "tlp, provider, host, local and allowed.")
+    partial_reads: JsonValue = Field(
+        default=None, description="Present when a bound made this stage read the document only in part "
+                                  "(#940, ADR-0110): one entry per bound that cut, with bound, label, unit, "
+                                  "read, total, limit, env and a readable message.")
 
 
 class JobDetail(ApiResponse):
