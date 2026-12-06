@@ -17,7 +17,7 @@ import pytest
 from pipeline import llm_stats
 from pipeline import stage3_llm as s3
 
-openai = pytest.importorskip("openai")   # not in the light CI job (requirements-ci.lock.txt)
+openai = pytest.importorskip("openai")   # in the CI lock through requirements-dev.txt
 
 _REQUEST = httpx.Request("POST", "http://x")
 

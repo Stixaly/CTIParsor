@@ -112,6 +112,7 @@ const RELATIONSHIP_REASON: Record<string, string> = {
   duplicate_after_alias_merge:  'the alias merge made it a duplicate of another edge',
   self_loop_after_baseline_merge:  'the match with your STIX bundle made both ends the same object',
   duplicate_after_baseline_merge:  'the match with your STIX bundle made it a duplicate of a relationship the bundle already ships',
+  reference_policy_off:           'an ATT&CK curated edge (MITRE states it, not the report) — the export policy keeps it out of the bundle by default (ADR-0106); enable completion.reference in the relationship policy, or add the row yourself, to ship it',
 }
 
 const ENTITY_REASON: Record<string, string> = {

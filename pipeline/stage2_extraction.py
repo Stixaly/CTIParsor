@@ -14,17 +14,33 @@ import re
 from collections.abc import Iterator
 from contextvars import ContextVar
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from models.schemas import EntityType, RawEntity
 from pipeline import ioc_role, ner_precision
 from pipeline.attack_ids import resolve
-from pipeline.env_flags import env_bool
+from pipeline.env_flags import env_bool, env_int
+from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.regex_safety import PY_DIGIT, continues_a_word, glued_to_a_word
 from pipeline.regex_safety import PY_WHITESPACE as _WS
 from pipeline.regex_safety import compile_pattern as _compile_pattern
 
 _SKIP_HEAVY = env_bool("SKIP_HEAVY_MODELS")
+
+# spaCy reads at most this many characters of the text one extract_entities()
+# call is given (#940, ADR-0110): the bound is a cost choice, and when it cuts
+# the stage report says how much of the document was read (ner_partial_read()).
+# A positive integer is expected; a non-positive value is clamped to 0.
+_SPACY_MAX_TEXT_CHARS = env_int("SPACY_MAX_TEXT_CHARS", default=100_000)
+
+# What the last _extract_ner_entities() call read under that cap: a PartialRead
+# when the cap cut, None when it did not.  Per call, like _discards.
+_ner_read: ContextVar[PartialRead | None] = ContextVar("stage2_ner_read", default=None)
+
+
+def ner_partial_read() -> PartialRead | None:
+    """The spaCy character cap's cut of the last extract_entities() call, or None."""
+    return _ner_read.get()
 
 from api.logging_config import get_logger  # noqa: E402
 
@@ -400,6 +416,22 @@ _URL_PATTERN = _compile_pattern(
     re.IGNORECASE,
 )
 
+# The path that can follow a domain written WITHOUT a scheme (#1006):
+# "evil-c2[.]com/gate.php".  A "/" then URI path characters; whitespace ends the
+# match, so prose after the path is never taken, and the caller strips the
+# trailing punctuation a sentence leaves on it.  Plain RE2, no lookaround
+# (ADR-0049).
+_DOMAIN_PATH_PATTERN = _compile_pattern(
+    r"/[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%\-]+"
+)
+# An optional port between the domain and the path (#1006): "evil-c2[.]com:8080/gate.php".
+# 1 to 5 digits; the caller refuses a number above 65535, and a ":" followed by anything
+# else is no port (the value is treated as before: the domain alone).
+_DOMAIN_PORT_PATTERN = _compile_pattern(r":([0-9]{1,5})")
+# Trailing characters a sentence leaves at the end of a path — the same set the
+# URL pass above strips (a trailing "/", "?" or "#" is kept, as for a URL).
+_PATH_TRAILING = "\".),;}\\'"
+
 # Emails.  A letter glued to either end means the address goes on in it: RE2
 # cut "o@evil.com" out of "joão@evil.com", another mailbox.
 _EMAIL_PATTERN = _compile_pattern(
@@ -627,6 +659,7 @@ def extract_entities(text: str) -> list[RawEntity]:
     - NER                → spaCy pour malwares et acteurs
     """
     _discards.set({})                  # this call's refusals only (#973)
+    _ner_read.set(None)                # this call's partial read only (#940)
     refanged, offsets = refang_with_offsets(text)
     source = (text, offsets)
 
@@ -896,7 +929,9 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
         results.append(RawEntity(value=ip, entity_type=EntityType.IPV4))
 
     # URLs complètes
+    url_spans: list[tuple[int, int]] = []
     for m in _URL_PATTERN.finditer(text):
+        url_spans.append(m.span())
         url = m.group()
         # Only strip trailing punctuation that cannot be part of a URL
         # Keep trailing slash, hash, query params
@@ -931,15 +966,21 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
     # Extract hostnames properly via urlparse so path components don't cause
     # false suppression (e.g. url "/data/evil.com/log" wouldn't suppress evil.com).
     url_hostnames = set()
+    email_hostnames: set[str] = set()
+    url_host_paths: set[str] = set()
     for e in results:
         if e.entity_type == EntityType.URL:
             host = _url_host(e.value)
             if host:
                 url_hostnames.add(host)
+            host_path = _url_host_path(e.value)
+            if host_path:
+                url_host_paths.add(host_path)
         elif e.entity_type == EntityType.EMAIL:
             parts = e.value.split("@")
             if len(parts) == 2:
                 url_hostnames.add(parts[1].lower())
+                email_hostnames.add(parts[1].lower())
     for m in _DOMAIN_PATTERN.finditer(text):
         domain = m.group().lower()
         if not _domain_accepted(domain):
@@ -955,7 +996,90 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
         if domain not in url_hostnames:
             results.append(RawEntity(value=domain, entity_type=EntityType.DOMAIN))
 
+    # Domaine suivi d'un chemin, écrit SANS schéma ("evil-c2[.]com/gate.php", #1006):
+    # the domain pass above keeps the domain; this adds the host+path (port optional)
+    # as a URL-typed entity whose value has no scheme — a url SCO needs one (Stage 4
+    # refuses not_a_uri), so Stage 4 patterns it with LIKE over url:value instead
+    # of inventing a scheme.  A trailing "/" alone ("evil.com/") is no path, an
+    # email's host keeps its single entity, and a host+path already captured by a
+    # schemed URL of the SAME path is deduplicated — a schemed URL of a DIFFERENT
+    # path on the same host does not suppress it.
+    for m in _DOMAIN_PATTERN.finditer(text):
+        start, end = m.span()
+        domain = m.group().lower()
+        if not _domain_accepted(domain):
+            continue
+        # Same "head of a longer dotted name" guard as the domain pass above.
+        if text[end:end + 1] == "." and text[end + 1:end + 2].isalnum():
+            continue
+        if domain in _TECH_NAMES and not _written_defanged(source, start, end, domain):
+            continue
+        if domain in email_hostnames:
+            continue
+        if any(s <= start < e for s, e in url_spans):
+            continue
+        # A Windows path component ("C:\Windows\Temp\update.com/x"): the domain is
+        # part of a file path, not a host followed by a path.
+        if start > 0 and text[start - 1] == "\\":
+            continue
+        # Optional port between the host and the path ("evil-c2[.]com:8080/gate.php").
+        tail = text[end:]
+        port = ""
+        if tail.startswith(":"):
+            pnum = _DOMAIN_PORT_PATTERN.match(tail)
+            if pnum is None or int(pnum.group(1)) > 65535:
+                continue      # ":abc" or ":99999" is no port: treated as before
+            port = pnum.group()
+            tail = tail[len(port):]
+        if not tail.startswith("/"):
+            continue
+        # Sliced, not matched at `end`: google-re2's match() takes no pos.  The
+        # slice is taken only when the domain is followed by "/", which is rare.
+        pm = _DOMAIN_PATH_PATTERN.match(tail)
+        if pm is None:
+            continue
+        path = pm.group()
+        # Same trailing-punctuation strip as the URL pass above.
+        while path and path[-1] in _PATH_TRAILING and not (
+            path[-1] == ")" and path.count(")") <= path.count("(")
+        ):
+            path = path[:-1]
+        if not path.strip("/"):
+            continue          # "evil.com/" is a domain with a dangling slash, no path
+        value = domain + port + path
+        if value in url_host_paths:
+            continue          # the same host+path is already a schemed URL entity
+        pend = end + len(port) + pm.end() - (len(pm.group()) - len(path))
+        if source is not None:
+            original, offsets = source
+            ostart, oend = offsets[start], offsets[pend - 1] + 1
+            written = original[ostart:oend]
+            # The citation is taken in the ORIGINAL text: the quote the Indicator
+            # carries (x_evidence_text) is verbatim what the report wrote.
+            citation, cstart = _citation(original, ostart, oend)
+        else:
+            written = value
+            citation, cstart = _citation(text, start, pend)
+        results.append(RawEntity(value=value, entity_type=EntityType.URL, written=written,
+                                 evidence_text=citation, evidence_start=cstart))
+
     return results
+
+
+def _url_host_path(url: str) -> str:
+    """`host[:port]/path?query#fragment` of a schemed URL, host lower-cased — the
+    value a scheme-less "host/path" entity would carry for the same URL (#1006),
+    so the two spellings dedup instead of shipping two Indicators for one URL."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return ""
+    if not parts.scheme or not parts.netloc:
+        return ""
+    host = parts.netloc.rsplit("@", 1)[-1].lower().rstrip(".")
+    return (host + parts.path
+            + (("?" + parts.query) if parts.query else "")
+            + (("#" + parts.fragment) if parts.fragment else ""))
 
 
 def _ipv6_literal(candidate: str) -> str | None:
@@ -1310,7 +1434,19 @@ def _extract_ner_entities(text: str) -> list[RawEntity]:
         # calls when spaCy failed to load / SKIP_HEAVY_MODELS is set.
         return []
 
-    doc = _nlp(text[:100_000])
+    # #940: past the cap only a prefix is read; when that happens the stage
+    # report says how many characters of the text spaCy saw.  The cap is
+    # clamped at 0: a negative SPACY_MAX_TEXT_CHARS would read a suffix
+    # (text[:-1]) and report a misleading count, so 0 means "read nothing".
+    cap = max(0, _SPACY_MAX_TEXT_CHARS)
+    read_text = text
+    if len(text) > cap:
+        read_text = text[:cap]
+        _ner_read.set(partial_read(
+            "spacy_max_chars", "spaCy NER", "characters",
+            read=len(read_text), total=len(text), limit=cap,
+            env="SPACY_MAX_TEXT_CHARS"))
+    doc = _nlp(read_text)
     results = []
     refine = ner_precision.enabled()
 

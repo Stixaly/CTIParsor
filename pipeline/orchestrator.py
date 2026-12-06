@@ -37,6 +37,7 @@ from models.schemas import EntityType, RawEntity
 from pipeline import attack_data, egress
 from pipeline.egress import EgressDecision
 from pipeline.env_flags import env_bool, env_int
+from pipeline.partial_reads import PartialRead, merge_into
 from pipeline.temporal import DocumentTime
 
 if TYPE_CHECKING:
@@ -70,6 +71,10 @@ STAGE_LABELS: dict[str, str] = {
     "4c": "long-distance inference", "5": "validation",
 }
 
+# How many refused values Stage 2's report keeps per reason, summed over the
+# chunks (#967: the funnel names the gold IoC a refusal lost).
+_DISCARD_EXAMPLES_TOTAL = 20
+
 
 class StageRequired(RuntimeError):
     """A stage the caller required did not run."""
@@ -97,11 +102,17 @@ class StageOutcome:
     # Non-numeric facts about the stage (Stage 2c: the embedding model and the
     # TTP mode); merged into the report entry, absent when empty.
     details: dict[str, Any] = field(default_factory=dict)
+    # Bounds that made this stage read only part of the document (#940, ADR-0110):
+    # one entry per bound that cut, as PartialRead.as_dict().  Absent when empty,
+    # so a document under every bound produces no warning.
+    partial_reads: list[dict] = field(default_factory=list)
 
     def as_dict(self) -> dict:
         """The outcome as a flat dict: the details are merged into the top level."""
         d = asdict(self)
         d.update(d.pop("details"))
+        if not d["partial_reads"]:
+            d.pop("partial_reads")
         return d
 
 
@@ -611,10 +622,11 @@ class _Run:
 
     def record(self, stage: str, status: str, reason: str = "", seconds: float = 0.0,
                details: Any = None,   # Any: **counts of a dict[str, int] must not read as a mismatch
+               partial_reads: Any = None,
                **counts: int) -> None:
         # One line: a reason may carry a driver's multi-line error message.
         outcome = StageOutcome(stage, status, " ".join(reason.split()), round(seconds, 3), counts,
-                               details or {})
+                               details or {}, partial_reads or [])
         self.r.stages.append(outcome)
         if status != RAN:
             log = logger.warning if status in (FAILED, DEGRADED) else logger.info
@@ -648,16 +660,18 @@ class _Run:
         from pipeline import stage2c_ttp_semantic as s2c
 
         if rebuild == "retrieval":
-            from pipeline.ttp_retrieval import retrieval_status
+            from pipeline.ttp_retrieval import REBUILD_COMMAND, retrieval_status
             status = retrieval_status()
             cache = status["corpus_model"]
+            command = REBUILD_COMMAND
         else:
             status = s2c.embedding_status()
             cache = status["cache_model"]
+            command = f"python scripts/build_indexes.py --only {rebuild}"
         if cache is not None and not status["cache_matches"]:
             in_use = status["loaded"] or status["requested"]
             return (f"embedding cache built for {cache}, model in use {in_use}: "
-                    f"rebuild with python scripts/build_indexes.py --only {rebuild}")
+                    f"rebuild with {command}")
         return generic
 
     @staticmethod
@@ -810,6 +824,7 @@ class _Run:
         from pipeline.figure_store import SqliteReadCache
         from pipeline.stage1f_figures import (
             count_unexpected_kind,
+            figures_partial_read,
             find_figures_error,
             inject_append,
             map_verbatim,
@@ -818,12 +833,15 @@ class _Run:
         from pipeline.stage2_extraction import refang
 
         t0 = time.monotonic()
+        figure_cut = None
         try:
             # The head of the report is MM-AttacKG's Global-Context: title and
             # opening paragraphs tell a model which campaign a bare hostname
             # on a screenshot belongs to.  Already refanged, like the rest.
             reads = read_figures(str(pdf), vision, cache=SqliteReadCache(),
                                  global_context=self.r.text[:2000])
+            # #940: a figure bound that cut says so in the stage report.
+            figure_cut = figures_partial_read()
             reads = map_verbatim(reads, refang)
             self.r.text, self.r.figure_spans = inject_append(self.r.text, reads)
             self.r.figure_provider = vision.name
@@ -853,12 +871,19 @@ class _Run:
         if not_detected:
             reason += f"; figures not detected: {not_detected}"
         self.record("1f", DEGRADED if unexpected or not_detected else RAN, reason, time.monotonic() - t0,
-                    details=egress_note, figures=len(reads), read=kept, unexpected_kind=unexpected)
+                    details=egress_note, figures=len(reads), read=kept, unexpected_kind=unexpected,
+                    partial_reads=[figure_cut.as_dict()] if figure_cut else None)
 
     def extract(self) -> None:
         from pipeline import ner_precision
         from pipeline.base import BaseExtractionStage, resolve_type_conflicts
-        from pipeline.stage2_extraction import discarded_counts, extract_entities, nlp_status
+        from pipeline.stage2_extraction import (
+            discarded_counts,
+            discarded_iocs,
+            extract_entities,
+            ner_partial_read,
+            nlp_status,
+        )
 
         text = self.r.text
         # Said in the stage report: the run manifest records the variable only
@@ -879,12 +904,24 @@ class _Run:
         if self.gate("2"):
             t0 = time.monotonic()
             # #973: what each chunk's call refused, summed over the chunks for the report.
+            # #967: the refused values too (bounded), so the funnel can say which gold
+            # IoC the regex pass discarded, and why.
             discarded: dict[str, int] = {}
+            # #940: a bound that cut a chunk's read (spaCy's character cap), summed
+            # over the chunks for the stage report.
+            partials: list[PartialRead] = []
+            discarded_examples: dict[str, list[str]] = {}
             entities_per_chunk = []
             for c in self.r.chunks:
                 entities_per_chunk.append(extract_entities(c))
+                merge_into(partials, ner_partial_read())
                 for reason, count in discarded_counts().items():
                     discarded[reason] = discarded.get(reason, 0) + count
+                for reason, values in discarded_iocs().items():
+                    kept = discarded_examples.setdefault(reason, [])
+                    for v in values:
+                        if v not in kept and len(kept) < _DISCARD_EXAMPLES_TOTAL:
+                            kept.append(v)
             self.r.entities_per_chunk = entities_per_chunk
             for chunk_ents in self.r.entities_per_chunk:
                 for e in chunk_ents:
@@ -904,7 +941,9 @@ class _Run:
             self.record("2", DEGRADED if missing else RAN, "; ".join(filter(None, [ner_note, *missing])),
                         time.monotonic() - t0, details={"spacy_model": st["spacy_model"],
                                                         "iocextract": st["iocextract"],
-                                                        "discarded_iocs": discarded},
+                                                        "discarded_iocs": discarded,
+                                                        "discarded_ioc_examples": discarded_examples},
+                        partial_reads=[p.as_dict() for p in partials] or None,
                         entities=len(best))
 
         # Stage 2b — gazetteer; regex wins a tie (more precise for exact values).
@@ -939,6 +978,8 @@ class _Run:
         off = {"ttp_mode": self.opts.ttp_mode}      # a disabled 2c loads and reads nothing
         if self.opts.ttp_mode == "select" and self._stage3_can_run():
             from pipeline.ttp_retrieval import (
+                REBUILD_COMMAND,
+                candidate_cap_partial_read,
                 candidates_for_chunks,
                 retrieval_available,
                 retrieval_domains,
@@ -946,13 +987,14 @@ class _Run:
             )
             if self.gate("2c", retrieval_available,
                          lambda: self._embedding_reason("retrieval corpus or model unavailable "
-                                                        "(python scripts/build_indexes.py "
-                                                        "--only retrieval)", "retrieval"),
+                                                        f"({REBUILD_COMMAND})", "retrieval"),
                          details=lambda: self._embedding_details(retrieval_status()),
                          disabled_details=off):
                 from pipeline.ttp_retrieval import exclusions_error
                 t0 = time.monotonic()
                 self.r.ttp_candidates = candidates_for_chunks(self.r.chunks)
+                # #940: a per-chunk candidate cap that cut says so in the report.
+                candidate_cut = candidate_cap_partial_read()
                 status = retrieval_status()
                 # #999: exclusions asked for and not applied leave a measurement
                 # without the leak guard it was set up with.
@@ -962,6 +1004,7 @@ class _Run:
                 self.record("2c", DEGRADED if excl_error else RAN, note, time.monotonic() - t0,
                             details={**self._embedding_details(status),
                                      "retrieval_domains": retrieval_domains(self.r.chunks)},
+                            partial_reads=[candidate_cut.as_dict()] if candidate_cut else None,
                             candidates=sum(len(c) for c in self.r.ttp_candidates))
         elif self.gate("2c", semantic_available,
                        lambda: self._embedding_reason(
@@ -978,6 +1021,9 @@ class _Run:
             from pipeline.stage2c_ttp_semantic import clear_last_error
             clear_last_error()
             self.r.semantic_ttps = detect_ttps_semantic(text)
+            # #940: the candidate cap (TTP_MAX_CANDIDATES) that cut says so in the report.
+            from pipeline.stage2c_ttp_semantic import candidate_cap_partial_read
+            candidate_cut = candidate_cap_partial_read()
             # #996: a scoring or corpus error also gives [], and is not "no technique".
             # The whole text is one call here (no chunks), so a failure is all of 2c.
             from pipeline.stage2c_ttp_semantic import last_error, threshold_warnings
@@ -998,6 +1044,7 @@ class _Run:
                 reason = "; ".join(filter(None, [offline_note, self._embedding_caveat(status)]))
             self.record("2c", state, "; ".join(filter(None, [reason, *threshold_notes])),
                         time.monotonic() - t0, details=self._embedding_details(status),
+                        partial_reads=[candidate_cut.as_dict()] if candidate_cut else None,
                         entities=len(self.r.semantic_ttps))
 
         # Stage 2d — CyNER.
@@ -1021,6 +1068,7 @@ class _Run:
         # Stage 2e — GLiNER zero-shot NER: sectors, campaigns, infrastructure,
         # novel actors and malware ("0-CTI", CY4GATE 2025 — ADR-0004 P2-A).
         from pipeline.stage2e_gliner import (
+            _MODEL_TOKEN_LIMIT,
             _merge_gliner_into,
             gliner_available,
             gliner_unavailable_reason,
@@ -1033,10 +1081,20 @@ class _Run:
             entities = _merge_gliner_into(entities, self.r.gliner)
             # `ran` only when the model was asked and answered (ADR-0098).
             failure = gliner_run.failure()
+            # #940: chunks the model cut at its token limit are a partial read too.
+            gliner_cut = None
+            if gliner_run.truncated_chunks:
+                gliner_cut = PartialRead(
+                    bound="gliner_model_token_limit", label="GLiNER", unit="chunks",
+                    read=gliner_run.chunks - gliner_run.truncated_chunks, total=gliner_run.chunks,
+                    limit=_MODEL_TOKEN_LIMIT,
+                    note=f"each cut chunk read only its first {_MODEL_TOKEN_LIMIT} tokens",
+                )
             self.record("2e", FAILED if failure else RAN, failure or gliner_run.note(),
                         time.monotonic() - t0, entities=len(self.r.gliner),
                         chunks=gliner_run.chunks, chunks_unanswered=gliner_run.unanswered,
-                        truncated_chunks=gliner_run.truncated_chunks)
+                        truncated_chunks=gliner_run.truncated_chunks,
+                        partial_reads=[gliner_cut.as_dict()] if gliner_cut else None)
 
         # Stage 2g — "X (aka Y, Z)" alias lists, deterministic.
         from pipeline.stage2g_alias_list import extract_alias_list_entities, policy_cut_reason
@@ -1078,12 +1136,15 @@ class _Run:
         return self.text_decision.allowed and stage3_can_run(self.opts)
 
     def enrich(self) -> None:
+        from pipeline import stage3b_validate
         from pipeline.stage3_llm import (
             _merge_results,
             _provider_ready,
             provider_label,
         )
 
+        # #967: the hallucination filter's removals are traced for this document.
+        stage3b_validate.reset_trace()
         results: list[LLMEnrichmentResult] = []
         if "3" not in self.opts.disabled and not self.text_decision.allowed:
             # Refused before any call: nothing of the report reaches the provider.
@@ -1374,7 +1435,9 @@ class _Run:
         detail = (f"{d.get('extraction_provider_failed', 0)} failed requests, "
                   f"{d.get('extraction_empty', 0)} empty answers, "
                   f"{d.get('extraction_invalid', 0)} unparseable answers")
-        details = {"egress": self.text_decision.record(), "failed_chunks": failed_chunks}
+        from pipeline import stage3b_validate
+        details = {"egress": self.text_decision.record(), "failed_chunks": failed_chunks,
+                   "dropped_by_3b": stage3b_validate.dropped_trace()}
         if attempted and unusable == attempted:
             # No usable answer at all (wrong model name, server down, a model
             # that answers nothing or no JSON): the empty result is not
@@ -1469,13 +1532,15 @@ class _Run:
         """ADR-0057 (opt-in): one call over the whole report for relationships
         whose two facts sit in different chunks.  Its result is appended to the
         per-chunk ones, so the existing merge dedups it."""
-        from pipeline.stage3_llm import enrich_document_relations
+        from pipeline.stage3_llm import document_partial_read, enrich_document_relations
         from pipeline.stage3d_verify import verify_enabled as rel_verify_enabled
 
         if not self._document_relations_on():
             self.record("3doc", SKIPPED, "disabled")
             return
         t0 = time.monotonic()
+        from pipeline import stage3b_validate
+        n_3b = len(stage3b_validate.dropped_trace())     # #967: only this pass's removals below
         known = list(self.r.entities)
         keys = {(e.value.lower(), e.entity_type) for e in known}
         for res in results:
@@ -1496,7 +1561,11 @@ class _Run:
             verify_rels=self.opts.switch("3d", self.opts.verify_relationships, rel_verify_enabled))
         logger.info(f"[Stage 3 doc-relations] {len(doc_result.relationships)} relationships found")
         results.append(doc_result)
+        # #940: the LLM_DOC_MAX_PROMPT_LENGTH cut of the whole report, when it cut.
+        doc_cut = document_partial_read()
         self.record("3doc", RAN, "", time.monotonic() - t0,
+                    details={"dropped_by_3b": stage3b_validate.dropped_trace()[n_3b:]},
+                    partial_reads=[doc_cut.as_dict()] if doc_cut else None,
                     relationships=len(doc_result.relationships))
 
     def map_to_stix(self) -> None:
@@ -1653,6 +1722,7 @@ class _Run:
                         if pairs_problem else "", 0.0,
                         aliases_merged=comp.get("aliases_merged", 0),
                         reference_added=comp.get("reference_added", 0),
+                        reference_withheld=comp.get("reference_withheld", 0),
                         transitive_added=comp.get("transitive_added", 0))
         ld_policy = ((r.policy or {}).get("completion") or {}).get("long_distance")
         if "4c" in self.opts.disabled:

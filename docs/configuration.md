@@ -222,6 +222,13 @@ TTP_EMBEDDING_MODEL=all-MiniLM-L6-v2
 # becomes "United States").  false = the behaviour before the filters.
 # NER_PRECISION_FILTERS=true
 
+# Stage 2, spaCy NER: at most this many characters of the text one
+# extract_entities() call parses.  When the cap cuts, the stage report says
+# how much of the document spaCy read (#940, ADR-0110).
+# A positive integer is expected; 0 or a negative value is clamped to 0
+# ("read nothing"), and reported as such.
+# SPACY_MAX_TEXT_CHARS=100000
+
 # Stage 2e — GLiNER zero-shot NER
 # urchade/gliner_large-v2.1  (recommended, best accuracy, ~1.8 GB)
 # urchade/gliner_medium-v2.1 (good accuracy/speed balance, ~0.8 GB)
@@ -343,6 +350,12 @@ VISION_TIMEOUT_S=120
 # reads images and its provider does not publish a capability endpoint we can
 # read (Mistral). It logs a warning every time it fires.
 # VISION_ASSUME_CAPABLE=1
+
+# At most this many figures read per PDF.  When the cap cuts, the stage report
+# says how many figures were left unread (#940, ADR-0110).
+# A positive integer is expected; 0 or a negative value is clamped to 0
+# ("read no figure"), and reported as such.
+# FIGURES_MAX_READ=40
 ```
 
 `docker compose run --rm dev python -m pipeline.vlm` reports what the current
@@ -416,7 +429,8 @@ committed and baked into the image. Rebuild it after a MITRE ATT&CK release,
 then rebuild the image:
 
 ```bash
-docker compose run --rm dev python scripts/build_indexes.py --only retrieval
+docker compose run --rm dev python scripts/build_indexes.py --only retrieval \
+  --mobile <mobile-attack.json> --ics <ics-attack.json>
 make docker-build && docker compose up -d
 ```
 
@@ -972,7 +986,7 @@ list decides which `Origin` a browser may write from. Cross-site writes
 (`Sec-Fetch-Site: cross-site`, or a foreign `Origin`) are refused with 403;
 curl and scripts send neither header and are not affected.
 
-Two settings govern the URL-capture tab (ADR-0029):
+Four settings govern the URL-capture tab (ADR-0029):
 
 ```env
 # URL capture renders the page in Chromium, whose sandbox needs unprivileged
@@ -995,9 +1009,11 @@ Two settings govern the URL-capture tab (ADR-0029):
 # response whose Content-Length is above it is refused without its body being
 # read; one that is larger once read is refused too.  Either way the request is
 # blocked and counted, like a filtered resource.  Playwright holds the body in
-# memory before the capture can measure it, so this bounds what is rendered and
-# kept, not what the driver received; the 30 s timeout still bounds the reception.
-# CAPTURE_MAX_RESPONSE_BYTES=52428800
+# memory before the capture can measure it (route.fetch cannot stream), so an
+# oversized response is read whole and then refused: the limit keeps it from the
+# browser, it does not stop it being received; the 30 s timeout bounds the time.
+# A value of 0 or below is taken as unset.
+# CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES=52428800
 ```
 
 ### Why the proxy is required

@@ -92,7 +92,8 @@ python -m evaluation compare --a t0-dev --b t0-no2c-dev --task malware
 
 # candidate recall (the ceiling of any retrieval-based TTP step), no LLM —
 # per passage, per document and per chunk (ADR-0072)
-python scripts/build_indexes.py --only retrieval     # corpus of the select path
+python scripts/build_indexes.py --only retrieval \
+    --mobile <mobile-attack.json> --ics <ics-attack.json>   # corpus of the select path
 python -m evaluation retrieval --split dev --corpus short,both --method dense,rrf \
     --gate on,off --k 1,5,10,20,25 --chunk 5:25,10:25
 
@@ -102,6 +103,16 @@ TTP_MODE=select python -m evaluation run --split dev --name sel-dev
 # where the technique errors arise: never retrieved / retrieved, not selected /
 # false positives from the candidates or from outside them -> runs/<name>/ttp-errors.json
 python -m evaluation ttp-errors --name sel-dev
+
+# pertes and bruit per stage and layer, for every layer -> runs/<name>/funnel.json
+# (--inhouse <name> for an in-house run); --markdown writes the tables for docs/eval/;
+# funnel-compare diffs two reports line by line -> data/eval/compare/ (docs/eval/funnel.md)
+python -m evaluation funnel --name sel-dev
+python -m evaluation funnel-compare --a sel-dev --b sel-dev-v2
+
+# the first published pertes/bruit tables (ADR-0109): [funnel-baseline-dev.md](funnel-baseline-dev.md)
+# (AnnoCTR dev) and [funnel-inhouse-bundle-0.6.0.md](funnel-inhouse-bundle-0.6.0.md)
+# (in-house set, all four layers)
 
 # 50 quotes for a person to judge (does the passage show the technique used?)
 python -m evaluation support-sample --name baseline-dev
