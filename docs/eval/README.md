@@ -92,7 +92,8 @@ python -m evaluation compare --a t0-dev --b t0-no2c-dev --task malware
 
 # candidate recall (the ceiling of any retrieval-based TTP step), no LLM —
 # per passage, per document and per chunk (ADR-0072)
-python scripts/build_indexes.py --only retrieval     # corpus of the select path
+python scripts/build_indexes.py --only retrieval \
+    --mobile <mobile-attack.json> --ics <ics-attack.json>   # corpus of the select path
 python -m evaluation retrieval --split dev --corpus short,both --method dense,rrf \
     --gate on,off --k 1,5,10,20,25 --chunk 5:25,10:25
 

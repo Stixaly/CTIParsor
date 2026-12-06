@@ -260,7 +260,7 @@ def _loaded_embedding(name: str, options) -> dict:
     orchestrator chooses)."""
     from pipeline import stage2c_ttp_semantic as s2c
     from pipeline.orchestrator import stage3_can_run
-    from pipeline.ttp_retrieval import retrieval_settings, retrieval_status
+    from pipeline.ttp_retrieval import REBUILD_COMMAND, retrieval_settings, retrieval_status
 
     select = options.ttp_mode == "select" and stage3_can_run(options)
     bm25 = select and retrieval_settings()["method"] == "bm25"
@@ -268,7 +268,7 @@ def _loaded_embedding(name: str, options) -> dict:
         s2c._load_model()
     status = retrieval_status() if select else s2c.embedding_status()
     cache = status["corpus_model"] if select else status["cache_model"]
-    rebuild = "retrieval" if select else "embeddings"
+    command = REBUILD_COMMAND if select else "python scripts/build_indexes.py --only embeddings"
     if status["fallback"]:
         sys.exit(f"{name}: the embedding model {status['requested']} did not load, "
                  f"{status['loaded']} was used instead: fix the model or set "
@@ -277,11 +277,10 @@ def _loaded_embedding(name: str, options) -> dict:
         sys.exit(f"{name}: no embedding model could be loaded ({status['requested']})")
     if not status["cache_matches"]:
         if cache is None:
-            sys.exit(f"{name}: no embedding cache: build it with "
-                     f"python scripts/build_indexes.py --only {rebuild}")
+            sys.exit(f"{name}: no embedding cache: build it with {command}")
         sys.exit(f"{name}: embedding cache built for {cache}, model in use "
                  f"{status['loaded'] or status['requested']}: rebuild with "
-                 f"python scripts/build_indexes.py --only {rebuild}")
+                 f"{command}")
     return status
 
 
@@ -891,7 +890,7 @@ def cmd_retrieval(args) -> None:
     for corpus_kind in corpora:
         corpus = tr.load_corpus(corpus_kind, path=path, emb_path=emb, exclude_cited=excl)
         if corpus is None:
-            print(f"corpus {corpus_kind}: unavailable (python scripts/build_indexes.py --only retrieval)")
+            print(f"corpus {corpus_kind}: unavailable ({tr.REBUILD_COMMAND})")
             continue
         for method in methods:
             if method != "bm25" and model is None:

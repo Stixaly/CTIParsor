@@ -176,15 +176,21 @@ _SAFE_OPENER = urllib.request.build_opener(
 # (audit B 8.2.2).  Config given with `-c` applies to the clone and to every
 # submodule or redirect that command follows; `GIT_ENV` below says the same
 # through the environment for the `pull` of a clone made before this policy.
+# `http.proxy=` and `remote.origin.proxy=` (the pull goes to `origin`) are empty on
+# purpose: git hands libcurl an empty proxy, which beats a proxy set in any git
+# config file, the user's or the clone's own, as _PROXY_ENV does for the environment.
 GIT_HARDENING: tuple[str, ...] = (
     "-c", "protocol.allow=never",
     "-c", "protocol.https.allow=always",
     "-c", "protocol.file.allow=never",
     "-c", "http.followRedirects=false",
+    "-c", "http.proxy=",
+    "-c", "remote.origin.proxy=",
 )
 GIT_ENV: dict[str, str] = {"GIT_ALLOW_PROTOCOL": "https", "GIT_TERMINAL_PROMPT": "0"}
 
-# Environment variables through which libcurl would send git's request to a proxy.
+# Environment variables through which libcurl would send git's request to a proxy
+# (the git config ones are emptied in GIT_HARDENING).
 # A proxy resolves the remote's name itself, past the address git_resolve_pin
 # checked, so git runs without them, as the urllib downloads do (_NoProxyHandler).
 _PROXY_ENV = frozenset({"http_proxy", "https_proxy", "all_proxy"})
