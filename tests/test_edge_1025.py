@@ -679,3 +679,33 @@ def test_the_api_treats_a_double_extension_by_its_last_suffix(client):
     assert resp.status_code == 200, resp.json()               # .txt: accepted as text
     resp = _upload(client, "a.txt.csv", b"type,value\nip,185.220.101.45\n")
     assert resp.status_code == 200, resp.json()               # .csv: accepted as csv
+
+
+def _zip_pointing_before_byte_0(path):
+    """A valid one-entry OOXML zip whose end record claims the central directory
+    sits 1000 bytes further than it does: zipfile then reads the entry's local
+    header at a negative offset and seek() raises OSError(EINVAL)."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+    data = bytearray(buf.getvalue())
+    eocd = data.rfind(b"PK")
+    offset_cd = struct.unpack_from("<I", data, eocd + 16)[0]
+    struct.pack_into("<I", data, eocd + 16, offset_cd + 1000)
+    path.write_bytes(bytes(data))
+    return path
+
+
+def test_a_zip_offset_before_byte_0_is_a_corrupt_file_not_an_oserror(tmp_path):
+    # Found by the office_intake fuzzer: OSError [Errno 22] escaped ingest().
+    pptx = _zip_pointing_before_byte_0(tmp_path / "bad.pptx")
+    with pytest.raises(ValueError, match="unreadable or corrupt pptx file"):
+        s1.ingest(str(pptx))
+
+
+def test_other_oserrors_still_pass_through_the_corrupt_file_wrapper(tmp_path):
+    def missing(path):
+        raise FileNotFoundError(2, "No such file", str(path))
+
+    with pytest.raises(FileNotFoundError):
+        s1._read_corrupt_as_value_error(tmp_path / "x.pptx", missing, "pptx")

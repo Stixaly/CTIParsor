@@ -9,6 +9,7 @@ HTML captures, and splits the text into overlapping chunks for Stage 3
 """
 
 import csv
+import errno
 import io
 import logging
 import os
@@ -102,11 +103,18 @@ def _read_corrupt_as_value_error(path: Path, reader: Callable[[Path], str], ext:
     The parsers (pdfplumber's PdfminerException, zipfile.BadZipFile, ...) raise
     their own types, which callers do not expect.  ValueError (a size guard, say)
     passes as-is; an OSError (missing file, no permission), MemoryError and
-    KeyboardInterrupt are not a corrupt file and are re-raised untouched.
+    KeyboardInterrupt are not a corrupt file and are re-raised untouched.  The
+    one OSError that is the file's fault is EINVAL: zipfile seeks to an offset
+    the archive itself gives, and a corrupt one lands before byte 0 (#1025 fuzz).
     """
     try:
         return reader(path)
-    except (ValueError, OSError, MemoryError, KeyboardInterrupt):
+    except OSError as exc:
+        if exc.errno != errno.EINVAL:
+            raise
+        raise ValueError(f"{path.name}: unreadable or corrupt {ext} file "
+                         f"({type(exc).__name__}: {exc})") from exc
+    except (ValueError, MemoryError, KeyboardInterrupt):
         raise
     except Exception as exc:
         raise ValueError(f"{path.name}: unreadable or corrupt {ext} file "
