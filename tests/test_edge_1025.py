@@ -703,6 +703,21 @@ def test_a_zip_offset_before_byte_0_is_a_corrupt_file_not_an_oserror(tmp_path):
         s1.ingest(str(pptx))
 
 
+
+def test_a_bad_compressed_stream_is_a_corrupt_file_not_an_oserror(tmp_path):
+    # Found by the office_intake fuzzer: bz2 raises OSError("Invalid data stream"),
+    # with no errno, from inside openpyxl's read of [Content_Types].xml.
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_BZIP2) as z:
+        z.writestr("[Content_Types].xml", "<Types/>" * 50)
+    data = bytearray(buf.getvalue())
+    start = data.find(b"BZh")                  # the bz2 stream of the one entry
+    data[start + 4:start + 40] = b"\x00" * 36
+    xlsx = tmp_path / "bad.xlsx"
+    xlsx.write_bytes(bytes(data))
+    with pytest.raises(ValueError, match="unreadable or corrupt xlsx file"):
+        s1.ingest(str(xlsx))
+
 def test_other_oserrors_still_pass_through_the_corrupt_file_wrapper(tmp_path):
     def missing(path):
         raise FileNotFoundError(2, "No such file", str(path))

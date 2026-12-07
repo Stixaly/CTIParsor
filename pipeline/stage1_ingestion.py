@@ -103,14 +103,16 @@ def _read_corrupt_as_value_error(path: Path, reader: Callable[[Path], str], ext:
     The parsers (pdfplumber's PdfminerException, zipfile.BadZipFile, ...) raise
     their own types, which callers do not expect.  ValueError (a size guard, say)
     passes as-is; an OSError (missing file, no permission), MemoryError and
-    KeyboardInterrupt are not a corrupt file and are re-raised untouched.  The
-    one OSError that is the file's fault is EINVAL: zipfile seeks to an offset
-    the archive itself gives, and a corrupt one lands before byte 0 (#1025 fuzz).
+    KeyboardInterrupt are not a corrupt file and are re-raised untouched.  Two
+    OSErrors are the file's fault (#1025 fuzz): EINVAL, when zipfile seeks to an
+    offset the archive gives and a corrupt one lands before byte 0, and one with
+    no errno at all, which a decompressor raises on a bad stream (bz2's
+    "Invalid data stream").  An OSError with any other errno is the system's.
     """
     try:
         return reader(path)
     except OSError as exc:
-        if exc.errno != errno.EINVAL:
+        if exc.errno not in (None, errno.EINVAL):
             raise
         raise ValueError(f"{path.name}: unreadable or corrupt {ext} file "
                          f"({type(exc).__name__}: {exc})") from exc
