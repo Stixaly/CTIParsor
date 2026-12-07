@@ -408,7 +408,7 @@ produces no entry.
 
 | Stage | Bound | Unit | Default | Variable | Signaled on |
 |---|---|---|---|---|---|
-| 2 (spaCy NER, per `extract_entities()` call) | text cut to its first N characters | characters | 100 000 | `SPACY_MAX_TEXT_CHARS` | stage `2` |
+| 2 (spaCy NER, per `extract_entities()` call, i.e. per chunk: it cuts only if set below the chunk size) | chunk text cut to its first N characters | characters | 100 000 | `SPACY_MAX_TEXT_CHARS` | stage `2` |
 | 3doc (document-level relations prompt; the document-mode 3d verify shares it) | prompt ceiling, the report is cut inside it | characters | 300 000 | `LLM_DOC_MAX_PROMPT_LENGTH` | stage `3doc` |
 | 1f (figure reading) | first N figure candidates of the PDF | figures | 40 | `FIGURES_MAX_READ` | stage `1f` |
 | 2c verify mode (`detect_ttps_semantic`) | strided sample of the keyword-gated candidate sentences | candidate sentences | 200 | `TTP_MAX_CANDIDATES` | stage `2c` |
