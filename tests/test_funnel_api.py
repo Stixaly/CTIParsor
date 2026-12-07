@@ -61,3 +61,18 @@ def test_funnel_404s_without_a_stage_report_and_names_a_reasonless_removal(temp_
     body = temp_db_client.get("/api/jobs/j3/funnel").json()
     assert body["stages"][0]["removed"] == {"sans_raison": 1}
     assert body["removal_audit"] and "without a reason" in body["removal_audit"][0]
+
+
+def test_funnel_500s_on_a_corrupt_ledger_like_the_ledger_endpoint(temp_db_client, temp_db):
+    stages = json.dumps({"stage_report": [{"stage": "4", "status": "ran", "counts": {"objects": 1}}]})
+    for i, bad in enumerate(["{not json", '"x"', "[1]"]):
+        _add_job(temp_db, f"bad{i}", stages, bad)
+        r = temp_db_client.get(f"/api/jobs/bad{i}/funnel")
+        assert r.status_code == 500, bad
+        assert r.json()["detail"] == "Bundle ledger JSON is corrupted"
+
+
+def test_funnel_without_a_ledger_still_answers_200(temp_db_client, temp_db):
+    _add_job(temp_db, "noledger",
+             json.dumps({"stage_report": [{"stage": "4", "status": "ran", "counts": {"objects": 1}}]}))
+    assert temp_db_client.get("/api/jobs/noledger/funnel").status_code == 200

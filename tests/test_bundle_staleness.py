@@ -268,3 +268,22 @@ def test_the_audit_names_both_revisions_when_they_differ(monkeypatch, capsys):
     assert "  cccccccc  built at aaaaaaaaa  predates 3a25f45" in out          # the same revision
     assert "  dddddddd  built at ccccccccc  predates eaee534" in out          # no run revision
     assert "only a new run" in out and "rebuild with POST" in out
+
+
+def test_the_registry_shas_are_ancestors_of_head():
+    """A placeholder sha (a merge that predates its feature, a branch tip) never
+    marks the bundles it should: every entry must resolve to a commit in history."""
+    try:
+        head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
+                              check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("no git history here")
+    if is_ancestor("dd75c9f", head) is None:
+        pytest.skip("shallow clone: registry shas not in history")
+    for sha, *_ in BUNDLE_AFFECTING:
+        assert is_ancestor(sha, head) is not False, sha
+    ids = {e[0]: e for e in BUNDLE_AFFECTING}
+    assert is_ancestor("dd75c9f", head) is True
+    assert is_ancestor("3d905cc", head) is True
+    assert "d225f28" not in ids
+    assert ids["3d905cc"][3] == "mapping"
