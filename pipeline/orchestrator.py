@@ -1540,7 +1540,7 @@ class _Run:
             return
         t0 = time.monotonic()
         from pipeline import stage3b_validate
-        n_3b = len(stage3b_validate.dropped_trace())     # #967: only this pass's removals below
+        trace_from = stage3b_validate.trace_mark()     # #967: only this pass's removals below
         known = list(self.r.entities)
         keys = {(e.value.lower(), e.entity_type) for e in known}
         for res in results:
@@ -1564,7 +1564,7 @@ class _Run:
         # #940: the LLM_DOC_MAX_PROMPT_LENGTH cut of the whole report, when it cut.
         doc_cut = document_partial_read()
         self.record("3doc", RAN, "", time.monotonic() - t0,
-                    details={"dropped_by_3b": stage3b_validate.dropped_trace()[n_3b:]},
+                    details={"dropped_by_3b": stage3b_validate.dropped_trace(since=trace_from)},
                     partial_reads=[doc_cut.as_dict()] if doc_cut else None,
                     relationships=len(doc_result.relationships))
 
