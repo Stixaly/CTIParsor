@@ -68,14 +68,24 @@ def _record(kind: str, reason: str, **info) -> None:
             _trace_overflow += 1     # counted, so nothing is dropped silently
 
 
-def dropped_trace() -> list[dict]:
-    """The removals recorded since the last reset_trace(), in order.  When the
-    limit was reached, one final synthetic entry carries the overflow count."""
+def trace_mark() -> tuple[int, int]:
+    """Where the trace stands now: (entries kept, overflow so far).  A later pass
+    hands it to dropped_trace(since=...) to get only its own removals."""
     with _trace_lock:
-        out = list(_trace)
-        if _trace_overflow:
+        return len(_trace), _trace_overflow
+
+
+def dropped_trace(since: tuple[int, int] | None = None) -> list[dict]:
+    """The removals recorded since the last reset_trace(), in order.  When the
+    limit was reached, one final synthetic entry carries the overflow count.
+    With `since` (a trace_mark()), only what was recorded after the mark: the
+    entries kept, and one synthetic entry for the overflow that grew since."""
+    kept, overflow = since or (0, 0)
+    with _trace_lock:
+        out = list(_trace[kept:])
+        if _trace_overflow - overflow > 0:
             out.append({"kind": "trace_truncated", "reason": "trace_limit_reached",
-                        "count": _trace_overflow})
+                        "count": _trace_overflow - overflow})
         return out
 
 

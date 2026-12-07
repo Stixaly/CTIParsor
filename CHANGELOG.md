@@ -9,6 +9,14 @@ theme.
 
 ## [Unreleased]
 
+- **The `BUNDLE_AFFECTING` registry lists #666 and points #976 at its landing commit (#1034, #1035).** The
+  #976 entry named a placeholder sha that predates the feature (now `dd75c9f`), and #666 (ADR-0106) never
+  added its entry, so bundles built before it were not marked stale and kept shipping `attack-reference:` edges.
+- **The Stage 3b removal trace counts its overflow in the funnel and keeps Stage 3doc's own removals (#967,
+  #1036).** The synthetic `trace_truncated` entry now counts for its `count` in the funnel's `removed`, not 1;
+  and `dropped_trace(since=trace_mark())` gives Stage 3doc its own removals even when the trace was already full.
+- **`GET /api/jobs/{id}/funnel` answers 500 "Bundle ledger JSON is corrupted" on an unparsable ledger (#967,
+  #1036),** like `/bundle/ledger`, instead of a funnel without its Stage 4/4b removals that read as clean.
 - **A job's `done` event is stored in the same transaction as its terminal status.** The worker used to
   write the status and then the `done` event (with the `error` of a failed run) in a second write, so a
   slow write or a process that died between the two left the client with a fallback `done` and no reason
@@ -20,11 +28,11 @@ theme.
   warnings and the docs pass `--mobile` and `--ics`.
 - **The stage report says when a document was read only in part (#940, ADR-0110).**
   - **A bound that cuts writes a `partial_reads` entry on its stage.** Stage 2's spaCy character cap
-    (`SPACY_MAX_TEXT_CHARS`, default 100 000), Stage 3doc's `LLM_DOC_MAX_PROMPT_LENGTH`, Stage 1f's figure cap
+    (`SPACY_MAX_TEXT_CHARS`, default 100 000, applied per chunk, so it cuts only if set below the chunk size), Stage 3doc's `LLM_DOC_MAX_PROMPT_LENGTH`, Stage 1f's figure cap
     (`FIGURES_MAX_READ`, default 40), Stage 2c's candidate caps (`TTP_MAX_CANDIDATES`,
     `TTP_CANDIDATES_PER_CHUNK`) and GLiNER's 384-token chunk limit each record, when they actually cut, how
-    much was read of how much (e.g. "spaCy NER read 100,000 of 412,300 characters
-    (SPACY_MAX_TEXT_CHARS=100000)"). A document under every bound produces no entry; the stage stays `ran` —
+    much was read of how much (e.g. "document-level relations (3doc) read 299,500 of 412,300 characters
+    (LLM_DOC_MAX_PROMPT_LENGTH=300000)"). A document under every bound produces no entry; the stage stays `ran` —
     it is a warning, not a `degraded`.
   - **The review page shows the cuts as a warning panel** (amber, under the stage refusals), and
     **`/metrics` counts them per stage**: `ctiparsor_jobs_with_partial_reads{stage="…"}`.

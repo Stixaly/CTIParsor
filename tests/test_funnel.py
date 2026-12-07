@@ -432,3 +432,45 @@ def test_the_cli_exposes_funnel_and_requires_a_run(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         ev.main()
     assert exc.value.code == 0
+
+
+def test_the_funnel_counts_the_truncated_trace_entry_for_its_count():
+    from pipeline import stage3b_validate as s3b
+    s3b.reset_trace()
+    for i in range(510):
+        s3b._record("name", "not_in_text", value=f"N{i}")
+    trace = s3b.dropped_trace()
+    s3b.reset_trace()
+    rows = stage_volumes([{"stage": "3", "status": "ran", "dropped_by_3b": trace}])
+    assert rows[0]["removed"] == {"not_in_text": 500, "trace_limit_reached": 10}
+
+
+def test_a_pass_after_the_trace_is_full_reports_its_own_removals(monkeypatch):
+    from pipeline import stage3b_validate as s3b
+    monkeypatch.setattr(s3b, "_TRACE_LIMIT", 2)
+    s3b.reset_trace()
+    for i in range(5):
+        s3b._record("name", "not_in_text", value=f"N{i}")
+    mark = s3b.trace_mark()
+    for i in range(3):
+        s3b._record("relationship", "endpoint_not_in_text", triple=[f"A{i}", "uses", "B"])
+    own = s3b.dropped_trace(since=mark)
+    s3b.reset_trace()
+    assert own == [{"kind": "trace_truncated", "reason": "trace_limit_reached", "count": 3}]
+
+
+def test_a_pass_with_room_in_the_trace_reports_its_entries_after_the_mark():
+    from pipeline import stage3b_validate as s3b
+    s3b.reset_trace()
+    s3b._record("name", "not_in_text", value="before")
+    mark = s3b.trace_mark()
+    s3b._record("name", "not_in_text", value="after")
+    own = s3b.dropped_trace(since=mark)
+    s3b.reset_trace()
+    assert [d["value"] for d in own] == ["after"]
+
+
+def test_a_ledger_that_is_not_a_dict_is_treated_as_absent():
+    for bad in ("x", [1], 3):
+        assert stage_volumes([{"stage": "4", "status": "ran", "counts": {"objects": 1}}], bad)[0]["removed"] == {}
+        assert audit_removals([], bad) == []

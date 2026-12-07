@@ -11,7 +11,9 @@ relation pass), ADR-0039 (per-stage observability), issue #940
 
 Issue #940. Several stages read a bounded prefix or sample of a long document:
 spaCy parses at most the first 100 000 characters of the text one
-`extract_entities()` call is given, the document-level relation pass (3doc)
+`extract_entities()` call is given (the orchestrator calls it once per chunk, of
+about 3 000 to 5 400 characters, so at the default the cap does not cut in the
+pipeline; it cuts only if set below the chunk size), the document-level relation pass (3doc)
 cuts the report inside its `LLM_DOC_MAX_PROMPT_LENGTH` (300 000) prompt
 ceiling, Stage 1f reads at most 40 figures per PDF, Stage 2c caps its
 candidate sentences (`TTP_MAX_CANDIDATES`) or its retrieved candidates per
@@ -31,11 +33,12 @@ The inventory of every such bound is in [docs/pipeline.md](../pipeline.md#read-b
    stage entry (like `details`), e.g.:
 
    ```json
-   {"stage": "2", "status": "ran", "entities": 41,
-    "partial_reads": [{"bound": "spacy_max_chars", "label": "spaCy NER",
-                       "unit": "characters", "read": 100000, "total": 412300,
-                       "limit": 100000, "env": "SPACY_MAX_TEXT_CHARS",
-                       "message": "spaCy NER read 100,000 of 412,300 characters (SPACY_MAX_TEXT_CHARS=100000)"}]}
+   {"stage": "3doc", "status": "ran", "relationships": 7,
+    "partial_reads": [{"bound": "llm_doc_max_prompt_length",
+                       "label": "document-level relations (3doc)",
+                       "unit": "characters", "read": 299500, "total": 412300,
+                       "limit": 300000, "env": "LLM_DOC_MAX_PROMPT_LENGTH",
+                       "message": "document-level relations (3doc) read 299,500 of 412,300 characters (LLM_DOC_MAX_PROMPT_LENGTH=300000)"}]}
    ```
 
    `bound` is the machine id, `label`/`unit` say what read and what is counted,
@@ -51,8 +54,10 @@ The inventory of every such bound is in [docs/pipeline.md](../pipeline.md#read-b
 3. **Where each bound is detected** (per call, in a `ContextVar`, so parallel
    chunk calls cannot mix runs; the orchestrator reads it right after the call):
    - Stage 2: `_extract_ner_entities` cuts at `SPACY_MAX_TEXT_CHARS` (new
-     variable, default 100 000 — the previous hardcoded value); the cuts of
-     the per-chunk calls are summed into one entry on stage `2`.
+     variable, default 100 000 — the previous hardcoded value) per call; the
+     orchestrator calls it once per chunk, so the cap cuts only if set below
+     the chunk size (`chunk_size_for`), and the cuts of the per-chunk calls
+     are summed into one entry on stage `2`.
    - Stage 3doc: `enrich_document_relations` uses
      `llm_parse.fit_report_kept`, which returns how many characters of the
      report the prompt kept; the cut goes on stage `3doc` (the document-mode 3d
@@ -143,7 +148,7 @@ negative `FIGURES_MAX_READ` reported `read=-1`.  The two bounds are therefore
 clamped with `max(0, …)` at their consumption point (not in `env_int` itself:
 `LLM_SEED=-1` is a meaningful "random" seed for providers, and ~40 other
 `env_int` call sites keep their own semantics).  A clamped bound reads as 0 in
-the stage report ("spaCy NER read 0 of 412,300 characters
-(SPACY_MAX_TEXT_CHARS=0)"), and `docs/configuration.md` / `.env.example` say a
+the stage report ("spaCy NER read 0 of <chunk length> characters
+(SPACY_MAX_TEXT_CHARS=0)", one chunk's length, since the cap applies per call), and `docs/configuration.md` / `.env.example` say a
 positive integer is expected.  No contract surface changes: the defaults are
 untouched.
