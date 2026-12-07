@@ -474,7 +474,9 @@ def test_auto_with_vllm_whose_model_cannot_see_is_skipped(monkeypatch, caplog):
                  post_error="HTTP 400: At most 0 image(s) may be provided in one prompt.")
     with caplog.at_level(logging.INFO, logger="pipeline.vlm"):
         assert get_backend() is None
-    assert vlm.skip_reason().startswith("auto: vllm/text-only unavailable (the probe failed (RuntimeError: HTTP 400")
+    # The reason is a fixed text (CodeQL: no exception text on the API); the cause is logged.
+    assert vlm.skip_reason() == "auto: vllm/text-only unavailable (the probe failed)"
+    assert "RuntimeError: HTTP 400" in caplog.text
     assert max(r.levelno for r in caplog.records) == logging.INFO
 
 
@@ -510,7 +512,7 @@ def test_auto_with_ollama_names_the_model_that_is_not_pulled(monkeypatch, caplog
     assert max(r.levelno for r in caplog.records) == logging.INFO
 
 
-def test_a_failing_api_show_is_a_failed_probe_not_a_cached_no_vision(monkeypatch):
+def test_a_failing_api_show_is_a_failed_probe_not_a_cached_no_vision(monkeypatch, caplog):
     # /api/tags carries no `capabilities`, so the probe asks /api/show; if that
     # call raises, no definitive verdict may be cached for the process.
     monkeypatch.setenv("VISION_PROVIDER", "ollama")
@@ -525,8 +527,10 @@ def test_a_failing_api_show_is_a_failed_probe_not_a_cached_no_vision(monkeypatch
         return {"capabilities": ["completion", "vision"]}
 
     monkeypatch.setattr("pipeline.vlm._http_json", fake_post)
-    assert get_backend() is None
-    assert "the probe failed (OSError" in vlm.skip_reason()
+    with caplog.at_level(logging.DEBUG, logger="pipeline.vlm"):
+        assert get_backend() is None
+    assert vlm.skip_reason().endswith("(the probe failed)")
+    assert "OSError: connection reset" in caplog.text
     show["fail"] = False
     b = get_backend()                         # not stuck on the first answer
     assert b is not None and (b.name, b.model) == ("ollama", "qwen3.8")
@@ -679,15 +683,17 @@ def _flaky_vllm(monkeypatch, failures):
     return seen
 
 
-def test_a_probe_that_raised_is_asked_again_for_the_next_document(monkeypatch, builds):
+def test_a_probe_that_raised_is_asked_again_for_the_next_document(monkeypatch, builds, caplog):
     """`main.py --input-dir` and `evaluation inhouse-run` share one process: a
     network error on the first PDF must not skip the figures of the others."""
     monkeypatch.setenv("LLM_PROVIDER", "vllm")
     monkeypatch.setenv("VLLM_MODEL", "m")
     seen = _flaky_vllm(monkeypatch, failures=1)
 
-    assert get_backend() is None
-    assert vlm.skip_reason().startswith("auto: vllm/m unavailable (the probe failed (URLError")
+    with caplog.at_level(logging.DEBUG, logger="pipeline.vlm"):
+        assert get_backend() is None
+    assert vlm.skip_reason() == "auto: vllm/m unavailable (the probe failed)"
+    assert "URLError" in caplog.text
 
     b = get_backend()
     assert b is not None and b.name == "vllm"
@@ -696,7 +702,7 @@ def test_a_probe_that_raised_is_asked_again_for_the_next_document(monkeypatch, b
     assert seen["get"] == 2 and builds == ["vllm", "vllm"]
 
 
-def test_an_anthropic_probe_that_raised_is_asked_again(monkeypatch, builds):
+def test_an_anthropic_probe_that_raised_is_asked_again(monkeypatch, builds, caplog):
     monkeypatch.setenv("LLM_PROVIDER", "anthropic")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
 
@@ -721,9 +727,10 @@ def test_an_anthropic_probe_that_raised_is_asked_again(monkeypatch, builds):
 
     monkeypatch.setattr(vlm.AnthropicVisionBackend, "_get_client", lambda self: _Client())
 
-    assert get_backend() is None
-    assert vlm.skip_reason().startswith(
-        "auto: anthropic/claude-haiku-5-5 unavailable (the capability probe failed (ConnectionError")
+    with caplog.at_level(logging.DEBUG, logger="pipeline.vlm"):
+        assert get_backend() is None
+    assert vlm.skip_reason() == "auto: anthropic/claude-haiku-5-5 unavailable (the capability probe failed)"
+    assert "ConnectionError: network unreachable" in caplog.text
     assert get_backend() is not None
     assert builds == ["anthropic", "anthropic"]
 

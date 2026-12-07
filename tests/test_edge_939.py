@@ -16,6 +16,7 @@ environment is the only one read — no .env file is ever opened by this module
 and the variables deleted right after, as in tests/test_llm_diagnostic.py).
 """
 import json
+import logging
 import os
 import threading
 import time
@@ -426,13 +427,13 @@ def test_a_server_echoing_the_authorization_header_cannot_leak_it(temp_db_client
     assert body["model_probe"] == {"probed": True, "reachable": False, "detail": "HTTP 400 on /v1/models"}
     assert body["vision"]["probed"] is True
     assert body["vision"]["image_probe"] is False
-    assert "HTTP 400" in body["vision"]["reason"]
+    assert body["vision"]["reason"].endswith("(the probe failed)")     # no server text at all
     assert fake_key not in body["vision"]["reason"]
     assert "Bearer" not in body["vision"]["reason"]
     assert "://" not in raw
 
 
-def test_a_reflected_credential_in_a_probe_exception_is_redacted(monkeypatch):
+def test_a_reflected_credential_in_a_probe_exception_is_redacted(monkeypatch, caplog):
     from pipeline import llm_diagnostic, vlm
 
     key = "ctp-edge-REFLECT-31337"
@@ -444,10 +445,11 @@ def test_a_reflected_credential_in_a_probe_exception_is_redacted(monkeypatch):
         raise RuntimeError(f"HTTP 400: server echoed 'Authorization: Bearer {key}' and 'api_key={key}'")
 
     monkeypatch.setattr("pipeline.vlm._http_get_json", reflected)
-    backend, reason, final = vlm._resolve_backend(timeout_s=10.0)
+    with caplog.at_level(logging.DEBUG, logger="pipeline.vlm"):
+        backend, reason, final = vlm._resolve_backend(timeout_s=10.0)
     assert backend is None
-    assert key not in reason
-    assert "<redacted>" in reason
+    assert key not in reason and "HTTP 400" not in reason      # the reason carries no exception text
+    assert key not in caplog.text and "<redacted>" in caplog.text   # the log has it, redacted
 
     # The redactors themselves, on the shapes a hostile server or a URL can produce.
     for nasty in (f"Bearer {key}", f"authorization: Bearer {key}", f"api_key={key}",
