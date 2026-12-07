@@ -835,10 +835,14 @@ def formats_entries() -> Entries:
     """`sse event <name>`: an event name the progress stream sends, and whether
     a job stores it (`stored`).  `export ...`: the file names and the directory
     of the detection export ZIP, and the extension of each format's rule files
-    (api/routes/coverage.py).  The names are read from the constants the code
-    uses, so a rename in the code is a change of this surface."""
+    (api/routes/coverage.py).  `input extension <ext>`: an extension
+    POST /api/upload accepts, and the MIME types its content may sniff as
+    (api/routes/upload.py; main.py's SUPPORTED_EXTENSIONS mirrors it, and
+    tests/test_stage1_office.py checks the two agree).  The names are read from
+    the constants the code uses, so a rename in the code is a change of this
+    surface."""
     from api.db import STORED_EVENTS
-    from api.routes import coverage
+    from api.routes import coverage, upload
     from api.routes.progress import SSE_EVENTS
 
     out: Entries = {f"sse event {name}": {"stored": name in STORED_EVENTS} for name in SSE_EVENTS}
@@ -848,6 +852,8 @@ def formats_entries() -> Entries:
     for fmt, ext in sorted(coverage.EXPORT_EXTENSIONS.items()):
         out[f"export extension {fmt}"] = {"extension": ext}
     out["export extension other"] = {"extension": coverage.EXPORT_DEFAULT_EXTENSION}
+    for ext in sorted(upload.SUPPORTED):
+        out[f"input extension {ext.lstrip('.')}"] = {"mime": sorted(upload.SUPPORTED_MIME.get(ext, []))}
     return out
 
 

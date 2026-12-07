@@ -40,11 +40,9 @@ from api.db import (
 from api.paths import output_dir, uploads_dir
 from api.run_config import BuildKind, build_record, run_build_record, utc_stamp
 from models.schemas import EntityType, RawEntity
-from pipeline import baseline_stix
+from pipeline import baseline_stix, bundle_export, decisions
 from pipeline.baseline_stix import BaselineBuild, BaselineError, BaselineIndex, Reconciliation
 from pipeline.decisions import BASELINE_STIX
-from pipeline.decisions import SHIPS as _SHIPS
-from pipeline.decisions import WITHHELD as _WITHHELD
 from pipeline.env_flags import env_int
 from pipeline.orchestrator import (
     Document,
@@ -849,7 +847,9 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
                              validation=result.validation, validation_errors=result.validation_errors,
                              build_json=json.dumps(run_build_record(
                                  hooks.run_config,
-                                 baseline_sha256=baseline_sha256(job_id) if loaded is not None else None)),
+                                 baseline_sha256=baseline_sha256(job_id) if loaded is not None else None,
+                                 # A run builds from every extracted row: mode "all" (ADR-0111).
+                                 export_mode=decisions.EXPORT_MODE_ALL)),
                              done={"status": "for_review"}):
             return
 
@@ -1131,7 +1131,8 @@ def _review_moved_on(job_id: str, revision: int) -> bool:
 _MAX_REBUILDS = 3
 
 
-def re_run_final_stages(job_id: str, quick: bool = False, *, _rebuilds: int = 0) -> str | None:
+def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = None,
+                        publish: bool = True, _rebuilds: int = 0, _sink: dict | None = None) -> str | None:
     """
     Re-runs Stage 4+5 using the accepted entities currently in the DB.
     Returns the new bundle JSON, or None when the job does not exist (or was deleted
@@ -1145,10 +1146,24 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, _rebuilds: int = 0)
                   The manual Finalize button passes quick=False: the rebuild
                   also completes the job.
 
+    mode — the export mode of this build (ADR-0111, #929): "all" (SHIPS, the
+                  default) or "reviewed_only" (only rows with a recorded positive
+                  decision, `accepted = 1`).  Without it, the stored bundle's mode
+                  is kept (a per-report setting sticks), else the installation
+                  default EXPORT_MODE.  The mode is stamped into the bundle and
+                  the rows it leaves out are recorded in the ledger.
+
+    publish=False — build and return the bundle without storing it or writing
+                  the export file (the on-demand second export of
+                  GET /bundle?mode=…).  The revision guards below still apply to
+                  the read, but nothing is published.
+
     The bundle is stored with Stage 5's verdict (`bundle_validation`).  One the
     schemas refuse ("invalid") never completes a job, whatever `quick` says: a
     `completed` job goes back to `for_review`, and `BundleInvalidError` is
-    raised.  "unverified" (schemas missing) completes as before.
+    raised.  "unverified" (schemas missing) completes as before.  The verdict is
+    also stamped into the bundle on the Report (`x_ctiparsor_validation`,
+    ADR-0111 option A, #930), and the review status of each object beside it.
 
     The rows are read in one snapshot, with the job's `review_revision`; the
     bundle, ledger, verdict, build record (`bundle_build_json`) and that
@@ -1183,7 +1198,12 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, _rebuilds: int = 0)
         sys.path.insert(0, str(_ROOT))
 
     from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipExtracted
-    from pipeline.stage4b_graph_completion import HELD_FOR_REVIEW, REJECTED_BY_ANALYST, RefusedRelationship
+    from pipeline.stage4b_graph_completion import (
+        HELD_FOR_REVIEW,
+        NOT_REVIEWED,
+        REJECTED_BY_ANALYST,
+        RefusedRelationship,
+    )
     from pipeline.stage5_validation import INVALID, export_bundle, validate_without_trusted
 
     with _lock:
@@ -1203,28 +1223,48 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, _rebuilds: int = 0)
                 report_text = job["report_text"] or ""
                 revision = job["review_revision"]
 
+                # The export mode of this build (ADR-0111): the caller's `mode`, else
+                # the stored bundle's mode (a per-report setting sticks), else the
+                # installation default EXPORT_MODE.
+                mode = bundle_export.resolve_export_mode(mode, job["bundle_build_json"])
+                ship = decisions.ship_predicate(mode)
+                withheld = decisions.withheld_predicate(mode)
+
                 # ALL accepted/unreviewed entities regardless of source
                 all_entity_rows = conn.execute(
-                    "SELECT * FROM entities WHERE job_id=? AND " + _SHIPS,
+                    "SELECT * FROM entities WHERE job_id=? AND " + ship,
                     (job_id,),
                 ).fetchall()
 
                 # ALL accepted/unreviewed relationships (DB is authoritative —
                 # includes every manual addition, edit, or deletion from the UI)
                 rel_rows = conn.execute(
-                    "SELECT * FROM relationships WHERE job_id=? AND " + _SHIPS,
+                    "SELECT * FROM relationships WHERE job_id=? AND " + ship,
                     (job_id,),
                 ).fetchall()
 
-                # The relationships that do not ship, rejected or held: graph
-                # completion may not add them back (ADR-0013, amendment
-                # 2026-10-26).  Every row, a baseline import's too: whoever
-                # stated it, the analyst ruled it out.
+                # The relationships that do not ship in this mode, rejected or
+                # not decided: graph completion may not add them back (ADR-0013,
+                # amendment 2026-10-26; in `reviewed_only`, ADR-0111: a pending
+                # row's triple is refused like a rejected one).  Every row, a
+                # baseline import's too: whoever stated it, the analyst ruled it
+                # out — or nobody has read it yet.
                 withheld_rel_rows = conn.execute(
-                    "SELECT source_value, relationship_type, target_value, accepted "
-                    "FROM relationships WHERE job_id=? AND " + _WITHHELD,
+                    "SELECT source_value, relationship_type, target_value, accepted, held_reason "
+                    "FROM relationships WHERE job_id=? AND " + withheld,
                     (job_id,),
                 ).fetchall()
+
+                # The rows the mode leaves out, for the ledger (ADR-0111 §5), and
+                # the per-state counts stamped on the Report.
+                excluded_entity_rows: list = []
+                if mode == decisions.EXPORT_MODE_REVIEWED_ONLY:
+                    excluded_entity_rows = conn.execute(
+                        "SELECT value, entity_type, accepted, held_reason, decision_origin "
+                        "FROM entities WHERE job_id=? AND " + withheld,
+                        (job_id,),
+                    ).fetchall()
+                summary = bundle_export.review_counts(conn, job_id)
 
                 # The rejected entity rows, for the JSON-blob fields below.
                 rejected_rows = conn.execute(
@@ -1459,9 +1499,18 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, _rebuilds: int = 0)
         )
         for row in rel_rows
     ]
+    def _refusal_reason(row) -> str:
+        # Why this row does not ship in the mode being built: rejected, held
+        # for review, or — in `reviewed_only` only — simply not read yet.
+        if row["accepted"] == 0:
+            return REJECTED_BY_ANALYST
+        if row["held_reason"]:
+            return HELD_FOR_REVIEW
+        return NOT_REVIEWED
+
     refused_relationships = [
         RefusedRelationship(row["source_value"], row["relationship_type"], row["target_value"],
-                            REJECTED_BY_ANALYST if row["accepted"] == 0 else HELD_FOR_REVIEW)
+                            _refusal_reason(row))
         for row in withheld_rel_rows
     ]
 
@@ -1528,7 +1577,22 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, _rebuilds: int = 0)
     )
     bundle_json = baseline_stix.serialize_bundle(
         bundle, baseline_build.verbatim if baseline_build is not None else None)
-    ledger_json = json.dumps(ledger.to_dict())
+
+    # ── ADR-0111: stamp the export into the bundle, then judge it ─────────────
+    # The review status, the export mode and the per-state summary go on the
+    # serialized bundle (Stage 4's own output is untouched).  In `reviewed_only`
+    # the sweep first drops anything that would reference a missing id, and the
+    # rows the mode left out are recorded in the ledger.
+    ledger_dict = ledger.to_dict()
+    doc = json.loads(bundle_json)
+    if mode == decisions.EXPORT_MODE_REVIEWED_ONLY:
+        bundle_export.drop_dangling_refs(doc, ledger_dict)
+        bundle_export.record_mode_exclusions(ledger_dict, excluded_entity_rows, withheld_rel_rows)
+    status_map = bundle_export.status_map_from_ledger(ledger_dict, all_entity_rows, rel_rows)
+    bundle_export.stamp_export_props(doc, mode=mode, summary=summary,
+                                     status_map=status_map, ledger=ledger_dict)
+    bundle_json = json.dumps(doc, indent=4, ensure_ascii=False)
+    ledger_json = json.dumps(ledger_dict)
 
     out_path = str(bundle_output_path(job_id, report_name))
     # The baseline's trusted objects were validated at intake: Stage 5 does not check them again.
@@ -1536,6 +1600,11 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, _rebuilds: int = 0)
         bundle_json, baseline_build.trusted if baseline_build is not None else frozenset())
     invalid = validation.status == INVALID
     verdict = (validation.status, _validation_errors_json(validation.errors))
+    # The verdict travels with the bundle too (ADR-0111 option A, #930): stamped
+    # on the Report after Stage 5 judged the text — an x_ property cannot change
+    # a schema verdict (STIX 2.1 allows custom properties).
+    doc = bundle_export.stamp_export_props(doc, mode=mode, verdict=validation.status)
+    bundle_json = json.dumps(doc, indent=4, ensure_ascii=False)
 
     # One statement publishes the bundle with everything that describes it, and
     # refuses it when the stored bundle was built from newer rows (equal
@@ -1545,15 +1614,27 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, _rebuilds: int = 0)
     # longer served.
     kind: BuildKind = "quick" if quick else "finalize"
     try:
-        record = build_record(policy, kind=kind,
+        record = build_record(policy, kind=kind, export_mode=mode,
                               baseline_sha256=baseline_row["sha256"] if baseline_row is not None else None)
     except Exception as exc:
         # Metadata never fails a finalize (the run does the same with its run
         # config).  No git_rev: freshness falls back to the run's revision, as
         # for a row built before this record existed.
         logger.warning(f"[finalize] job {job_id}: build record not built: {type(exc).__name__}: {exc}")
-        record = {"kind": kind, "built_at": utc_stamp(), "error": f"{type(exc).__name__}: {exc}"}
+        record = {"kind": kind, "built_at": utc_stamp(), "export_mode": mode,
+                  "error": f"{type(exc).__name__}: {exc}"}
     build = json.dumps(record)
+
+    if not publish:
+        # The on-demand second export (GET /bundle?mode=…): built from the rows as
+        # they stand, judged by Stage 5, returned — never stored, never written to
+        # output/ (the job store stays authoritative).
+        if _sink is not None:
+            _sink.update(bundle_json=bundle_json, ledger_json=ledger_json, validation=validation.status)
+        if invalid:
+            raise BundleInvalidError(validation.errors)
+        return bundle_json
+
     # The export file is written only by a build that publishes, while its UPDATE
     # holds the job's row: concurrent publications write it in the order they
     # publish, a refused build or a job deleted meanwhile writes none, and a
@@ -1591,7 +1672,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, _rebuilds: int = 0)
             # A decision landed while this bundle was built, so the bundle is stale and is not published
             # (#499): the finalize builds again from the rows as they stand now, a bounded number of times.
             if _rebuilds < _MAX_REBUILDS:
-                return re_run_final_stages(job_id, quick=quick, _rebuilds=_rebuilds + 1)
+                return re_run_final_stages(job_id, quick=quick, mode=mode, _rebuilds=_rebuilds + 1)
             logger.warning(f"[finalize] job {job_id}: overtaken by review decisions {_MAX_REBUILDS + 1} times; "
                            "the bundle is not published, finalize again once the review settles")
             raise FinalizeOvertaken(job_id)
@@ -1603,3 +1684,21 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, _rebuilds: int = 0)
         raise BundleInvalidError(validation.errors)
 
     return bundle_json
+
+
+def build_export_bundle(job_id: str, mode: str) -> dict | None:
+    """The other export of a job, built on demand (ADR-0111, #929).
+
+    `mode` is the export mode to build ("all" or "reviewed_only"), resolved
+    against the job exactly as a finalize resolves it.  The bundle is built
+    from the rows as they stand, stamped (review status, mode, summary,
+    verdict) and judged by Stage 5 like a published one, but nothing is
+    stored and no file is written: the caller serves what is returned.
+
+    Returns {"bundle_json", "ledger_json", "validation"}, or None when the job
+    does not exist.  Raises FinalizeRefused for a job a worker holds (#757)
+    and BundleInvalidError when the schemas refuse the built bundle.
+    """
+    sink: dict = {}
+    re_run_final_stages(job_id, quick=True, mode=mode, publish=False, _sink=sink)
+    return sink or None

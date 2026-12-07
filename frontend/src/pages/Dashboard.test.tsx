@@ -28,7 +28,7 @@ const api = vi.hoisted(() => ({
   updateJobStatus: vi.fn(),
   fetchBaselineStatus: vi.fn(),
   inspectBaseline: vi.fn(),
-  fetchBundle: vi.fn(),
+  fetchBundleWithVerdict: vi.fn(),
   fetchLlmDiagnostic: vi.fn(),
 }))
 
@@ -38,7 +38,7 @@ vi.mock('../api/client', async importOriginal => ({
   updateJobStatus: api.updateJobStatus,
   fetchBaselineStatus: api.fetchBaselineStatus,
   inspectBaseline: api.inspectBaseline,
-  fetchBundle: api.fetchBundle,
+  fetchBundleWithVerdict: api.fetchBundleWithVerdict,
   fetchLlmDiagnostic: api.fetchLlmDiagnostic,
 }))
 
@@ -82,6 +82,7 @@ beforeEach(() => {
   api.fetchBaselineStatus.mockResolvedValue({ enabled: false, max_bytes: 0, max_objects: 0 })
   api.inspectBaseline.mockReset()
   api.fetchLlmDiagnostic.mockReset().mockResolvedValue(diag(true))
+  api.fetchBundleWithVerdict.mockReset()
 })
 
 describe('Dashboard — a failed load is not an empty list', () => {
@@ -261,7 +262,11 @@ describe('Dashboard — the bundle download (#881)', () => {
   ])('names the download of "%s" %s', async (filename, expected) => {
     const COMPLETED: Job = { ...JOB, original_filename: filename, status: 'completed' }
     api.fetchJobs.mockResolvedValue([COMPLETED])
-    api.fetchBundle.mockResolvedValue({ type: 'bundle', id: 'bundle--1', objects: [] })
+    // downloadBundle reads the verdict headers through fetchBundleWithVerdict (ADR-0111).
+    api.fetchBundleWithVerdict.mockResolvedValue({
+      bundle: { type: 'bundle', id: 'bundle--1', objects: [] },
+      validation: 'validated', exportMode: 'all',
+    })
     URL.createObjectURL = vi.fn(() => 'blob:bundle')
     URL.revokeObjectURL = vi.fn()
     const names: string[] = []

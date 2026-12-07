@@ -1433,6 +1433,13 @@
         "string"
       ]
     },
+    "GET /api/jobs/{}/bundle param:query:mode": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
     "GET /api/jobs/{}/bundle response:200": {
       "media": [
         "application/json"
@@ -1452,6 +1459,16 @@
         "string"
       ]
     },
+    "GET /api/jobs/{}/bundle response:200 header:x-export-mode": {
+      "enum": [
+        "all",
+        "reviewed_only"
+      ],
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
     "GET /api/jobs/{}/bundle response:409": {
       "media": []
     },
@@ -1461,6 +1478,13 @@
     "GET /api/jobs/{}/bundle/ledger param:path:0": {
       "required": true,
       "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/ledger param:query:mode": {
+      "required": false,
+      "types": [
+        "null",
         "string"
       ]
     },
@@ -1710,6 +1734,83 @@
       "required": false,
       "types": [
         "any"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/meta": {
+      "deprecated": false
+    },
+    "GET /api/jobs/{}/bundle/meta param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/meta response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/meta response:200.counts": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/meta response:200.counts{*}": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/meta response:200.counts{*}.accepted": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/meta response:200.counts{*}.held": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/meta response:200.counts{*}.pending": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/meta response:200.counts{*}.rejected": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/meta response:200.export_mode": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/meta response:200.unreviewed": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/meta response:200.unreviewed{*}": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/meta response:200.validation": {
+      "required": true,
+      "types": [
+        "string"
       ]
     },
     "GET /api/jobs/{}/coverage": {
@@ -6838,6 +6939,13 @@
         "string"
       ]
     },
+    "POST /api/jobs/{}/finalize param:query:mode": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
     "POST /api/jobs/{}/finalize param:query:quick": {
       "default": false,
       "required": false,
@@ -6857,6 +6965,12 @@
       "required": true,
       "types": [
         "integer"
+      ]
+    },
+    "POST /api/jobs/{}/finalize response:200.export_mode": {
+      "required": true,
+      "types": [
+        "string"
       ]
     },
     "POST /api/jobs/{}/finalize response:200.status": {

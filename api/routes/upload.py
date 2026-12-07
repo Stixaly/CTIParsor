@@ -36,10 +36,13 @@ from pipeline.stage4_stix_mapping import normalise_tlp
 # call site in api/main.py.
 router: APIRouter = APIRouter(prefix="/api", tags=["upload"])
 
-SUPPORTED = {".pdf", ".docx", ".html", ".htm", ".txt", ".md"}
+SUPPORTED = {".pdf", ".docx", ".pptx", ".xlsx", ".csv", ".html", ".htm", ".txt", ".md"}
 SUPPORTED_MIME = {
     ".pdf": ["application/pdf"],
     ".docx": ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ".pptx": ["application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+    ".xlsx": ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+    ".csv": ["text/csv", "text/plain", "application/csv"],
     ".html": ["text/html"],
     ".htm": ["text/html"],
     ".txt": ["text/plain"],
@@ -188,7 +191,9 @@ def upload_file(
         raise  # validation rejection — propagate as-is
     except Exception:
         # python-magic unavailable or raised an internal error — fall back to filetype.
-        if suffix in {".txt", ".md"}:
+        # filetype knows no text format, so a text-like suffix (txt, md, csv) is
+        # accepted on valid UTF-8 (#490); it does know the OOXML containers.
+        if suffix in {".txt", ".md", ".csv"}:
             try:
                 _check_utf8(first_chunk)
             except UnicodeDecodeError as exc:

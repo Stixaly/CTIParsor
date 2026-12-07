@@ -619,6 +619,20 @@ export interface StixBundle {
   objects: StixObject[]
 }
 
+// ── Export meta (ADR-0111, #929/#930) ────────────────────────────────────────
+// GET /api/jobs/{id}/bundle/meta: what the download will carry before the
+// analyst chooses an export — Stage 5's verdict, the stored export mode, the
+// job's rows per review state, and how many ship unreviewed in mode `all`.
+export type BundleValidation = 'validated' | 'unverified' | 'unknown' | 'invalid'
+export type ExportMode = 'all' | 'reviewed_only'
+export interface ReviewCounts { accepted: number; rejected: number; pending: number; held: number }
+export interface BundleMeta {
+  validation: BundleValidation
+  export_mode: ExportMode
+  counts: { entities: ReviewCounts; relationships: ReviewCounts }
+  unreviewed: { entities: number; relationships: number }
+}
+
 // ── Mapping ledger (ADR-0061) ────────────────────────────────────────────────
 // What Stage 4 did with each review row when it built the stored bundle.
 // Served by GET /api/jobs/{id}/bundle/ledger; see pipeline/bundle_ledger.py.

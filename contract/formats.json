@@ -21,6 +21,54 @@
     "export rules directory": {
       "name": "rules"
     },
+    "input extension csv": {
+      "mime": [
+        "application/csv",
+        "text/csv",
+        "text/plain"
+      ]
+    },
+    "input extension docx": {
+      "mime": [
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      ]
+    },
+    "input extension htm": {
+      "mime": [
+        "text/html"
+      ]
+    },
+    "input extension html": {
+      "mime": [
+        "text/html"
+      ]
+    },
+    "input extension md": {
+      "mime": [
+        "text/markdown",
+        "text/plain"
+      ]
+    },
+    "input extension pdf": {
+      "mime": [
+        "application/pdf"
+      ]
+    },
+    "input extension pptx": {
+      "mime": [
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+      ]
+    },
+    "input extension txt": {
+      "mime": [
+        "text/plain"
+      ]
+    },
+    "input extension xlsx": {
+      "mime": [
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      ]
+    },
     "sse event connected": {
       "stored": false
     },

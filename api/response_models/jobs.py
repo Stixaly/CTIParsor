@@ -128,6 +128,7 @@ class FinalizeResult(ApiResponse):
     status: JobStatus = Field(description="The job's status after the rebuild.")
     bundle_size: int = Field(description="The length of the rebuilt bundle JSON.")
     validation: str = Field(description="validated, unverified (JSON schemas missing), unknown, or the stored verdict.")
+    export_mode: str = Field(description="The export mode of the rebuilt bundle (ADR-0111): all or reviewed_only.")
 
 
 class DeleteResult(ApiResponse):
@@ -203,6 +204,27 @@ class LedgerRefused(ApiResponse):
     target_ref: JsonValue = None
     origin: JsonValue = None
     reason: JsonValue = None
+
+
+class ReviewCounts(ApiResponse):
+    """Row counts per review state, of one table (entities or relationships)."""
+
+    accepted: int = Field(description="accepted = 1: ships in both export modes (all and reviewed_only).")
+    rejected: int = Field(description="accepted = 0: ships in neither.")
+    pending: int = Field(description="accepted IS NULL, not held: ships only in mode all — the unreviewed ones.")
+    held: int = Field(description="accepted IS NULL with a held_reason (ADR-0082): ships in neither until accepted.")
+
+
+class BundleMeta(ApiResponse):
+    """GET /api/jobs/{id}/bundle/meta (ADR-0111, #929/#930): what the download will
+    carry, before the analyst chooses an export."""
+
+    validation: str = Field(description="The stored bundle's Stage 5 verdict: validated, unverified, "
+                                        "unknown (no verdict stored) or invalid (not served: 409 on the bundle route).")
+    export_mode: str = Field(description="The stored bundle's export mode: all or reviewed_only.")
+    counts: dict[str, ReviewCounts] = Field(description="Per-state row counts, keyed 'entities' and 'relationships'.")
+    unreviewed: dict[str, int] = Field(description="Rows that ship in mode all but not in reviewed_only "
+                                                 "(the pending ones), per table.")
 
 
 class BundleLedger(ApiResponse):

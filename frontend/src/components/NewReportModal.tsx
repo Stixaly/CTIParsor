@@ -587,7 +587,7 @@ export default function NewReportModal({ open, initialFile, initialBundle, initi
               type="file"
               ref={fileRef}
               style={{ display: 'none' }}
-              accept=".pdf,.docx,.html,.htm,.txt,.md"
+              accept=".pdf,.docx,.pptx,.xlsx,.csv,.html,.htm,.txt,.md"
               onChange={handleFileInput}
             />
           </div>

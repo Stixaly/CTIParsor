@@ -498,7 +498,9 @@ def test_a_finalize_records_what_built_its_bundle(db, monkeypatch, quick, kind):
 
     row = _row(db)
     build = json.loads(row["bundle_build_json"])
-    assert set(build) == {"kind", "built_at", "git_rev", "policy", "env", "manifest"}
+    # ADR-0111: the build record also names the export mode the bundle was built in.
+    assert set(build) == {"kind", "built_at", "git_rev", "policy", "env", "manifest", "export_mode"}
+    assert build["export_mode"] == "all"
     assert build["kind"] == kind and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", build["built_at"])
     assert build["git_rev"] == "abc1234"
     assert build["policy"] == policy and passed == [policy] and len(loaded) == 1     # read once, used for both
