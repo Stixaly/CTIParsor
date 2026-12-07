@@ -908,9 +908,12 @@ def get_job_funnel(job_id: str):
         raise HTTPException(404, "No stage report for this job")
     ledger = None
     if row["bundle_ledger_json"]:
+        # Same answer as GET /bundle/ledger: a corrupt ledger is not a clean funnel.
         try:
             ledger = json.loads(row["bundle_ledger_json"])
-        except (ValueError, TypeError):
-            ledger = None
+        except Exception as exc:
+            raise HTTPException(500, "Bundle ledger JSON is corrupted") from exc
+        if not isinstance(ledger, dict):
+            raise HTTPException(500, "Bundle ledger JSON is corrupted")
     return {"job_id": job_id, "stages": stage_volumes(stages, ledger),
             "removal_audit": audit_removals(stages, ledger)}

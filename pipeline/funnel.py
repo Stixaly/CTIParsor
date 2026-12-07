@@ -45,15 +45,15 @@ def stage_of_source(source: str | None) -> str:
     return STAGE_OF_SOURCE.get((source or "").lower(), "2")
 
 
-def _bump(counts: dict[str, int], reason: str) -> None:
-    counts[reason] = counts.get(reason, 0) + 1
+def _bump(counts: dict[str, int], reason: str, n: int = 1) -> None:
+    counts[reason] = counts.get(reason, 0) + n
 
 
 def _ledger_removals(ledger: dict | None) -> dict[str, dict[str, int]]:
     """The ledger's removals by reason, attributed to their stage: Stage 4b for
     the alias merge, Stage 4 for everything else (dropped rows, refused edges)."""
     out: dict[str, dict[str, int]] = {"4": {}, "4b": {}}
-    if not ledger:
+    if not ledger or not isinstance(ledger, dict):
         return out
     for e in ledger.get("entities") or []:
         if isinstance(e, dict) and e.get("outcome") == "dropped":
@@ -110,7 +110,10 @@ def stage_volumes(stages: list[dict] | None, ledger: dict | None = None) -> list
             # #967: the hallucination filter's removals, under the stage that ran them.
             for d in s.get("dropped_by_3b") or []:
                 if isinstance(d, dict):
-                    _bump(removed, str(d.get("reason") or "sans_raison"))
+                    # the synthetic trace_truncated entry stands for `count` removals
+                    n = d.get("count")
+                    _bump(removed, str(d.get("reason") or "sans_raison"),
+                          n if isinstance(n, int) and not isinstance(n, bool) else 1)
             if sid == "3" and counts.get("ioc_omitted"):
                 _bump(removed, "ioc_omitted")
         elif sid == "3d" and counts.get("held"):
@@ -146,6 +149,8 @@ def audit_removals(stages: list[dict] | None, ledger: dict | None = None) -> lis
     the stage report.
     """
     problems: list[str] = []
+    if not isinstance(ledger, dict):
+        ledger = None
     for e in (ledger or {}).get("entities") or []:
         if isinstance(e, dict) and e.get("outcome") == "dropped" and not e.get("reason"):
             problems.append(f"ledger: entity {e.get('value')!r} ({e.get('entity_type')}) dropped without a reason")
