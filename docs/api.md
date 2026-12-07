@@ -79,9 +79,44 @@ own rule whatever the mode: loopback clients, or the `METRICS_TOKEN` bearer (see
 | `GET` | `/api/jobs/{id}/bundle` | Download the STIX 2.1 bundle JSON. The header `X-Bundle-Validation` carries Stage 5's verdict: `validated`, `unverified` (the JSON schemas were missing) or `unknown` (built before the verdict was stored); `X-Export-Mode` carries the export mode the bundle was built in (`all` / `reviewed_only`, ADR-0111). Optional `?mode=all|reviewed_only` (400 otherwise): without it, the stored bundle is served; with a mode the stored bundle was not built in, that export is built on demand from the current rows (never stored) and served with its own verdict and mode. The served JSON always carries `x_ctiparsor_validation` and `x_ctiparsor_export_mode` on the Report, so the file alone says both (#930). 409 when Stage 5 refused the bundle (below) |
 | `GET` | `/api/jobs/{id}/bundle/meta` | What the download will carry before the analyst chooses an export (ADR-0111, #929/#930): `{ validation, export_mode, counts: { entities, relationships } × { accepted, rejected, pending, held }, unreviewed: { entities, relationships } }` — `unreviewed` counts the rows that ship in mode `all` but not in `reviewed_only` (the pending ones). 404 for an unknown job; `validation` is `unknown` when no bundle is stored yet |
 | `GET` | `/api/jobs/{id}/bundle/ledger` | What Stage 4 did with each entity and relationship row when it built the stored bundle (ADR-0061): what each became, what was rewritten or dropped and why, why each generated object exists. Optional `?mode=…` as on the bundle route: the ledger of the on-demand export (its `not_reviewed` drops included). 404 when the bundle predates the ledger — a quick finalize writes one |
+| `GET` | `/api/jobs/{id}/summary` | The readable summary of the report (ADR-0114), below. `format=markdown` (default) answers `text/markdown` as an attachment `<report>_summary.md`; `format=html` answers `text/html` inline (printable page with a CSP). The `X-Bundle-Validation` header carries Stage 5's verdict. 404 when the job has no bundle yet, 409 when Stage 5 refused it (below), 422 for another `format` |
 | `GET` | `/api/jobs/{id}/source` | Stream the original uploaded file |
 
 Job status lifecycle: `uploaded` → `queued` → `processing` → `for_review` → `reviewing` → `completed` / `failed`. A job whose worker stops heartbeating goes back to `queued` (ADR-0046).
+
+### The readable summary (ADR-0114, #695)
+
+`GET /api/jobs/{id}/summary` renders the report as one readable document, in Markdown (`format=markdown`, the default, downloaded
+as `<report>_summary.md`) or as a standalone printable HTML page (`format=html`, served inline with a
+`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` header and matching `<meta>`). It is generated only
+from stored structured data — the job row, the stored bundle, and the `entities`/`relationships` rows read with the same
+`SHIPS`/`WITHHELD` filters as every other reader — never from a model, so it cannot invent facts:
+
+- identity and sharing: file, job id, review status, TLP, PAP, mode, dates, the bundle's validation verdict
+  (`validated` / `unverified` / `unknown`, also in the `X-Bundle-Validation` header; a non-validated verdict gets a warning
+  block in the document) and how many review decisions the stored bundle is behind (`review_revision` vs
+  `bundle_review_revision`);
+- provenance: source file, its SHA-256 (from the bundle's Report `external_references`), the author identity, the CTIParsor
+  version, the stage report, and an excerpt of the report text;
+- review state: complete counts per state (accepted / pending / rejected / held) and per decision origin, for entities and
+  relationships;
+- what ships in the bundle: the bundle's own object-type counts, then the shipping rows with their decision label
+  ("pending — not reviewed" for a pending row, which ships) and quoted evidence;
+- what does not ship: rejected rows, and held rows with the pipeline's reason — listed under "Not in the bundle", never as
+  approved;
+- coverage limits: the validation verdict, bundle freshness, the row/text caps.
+
+Escaping and links: every report-derived value is escaped with `pipeline/markdown_text.py` in Markdown (ADR-0093 — no heading,
+emphasis or autolink is created out of report text; URLs, `www.` and e-mails are defanged) and `html.escape`d in HTML, which
+never emits an `<a href>` for report content. Long fields (context, evidence, held reason) are cut at 2,000 characters with a
+"[truncated, N chars total]" note, the report text is an excerpt of 4,000 characters, detail tables list at most 1,000 rows with
+the total in the heading; Markdown tables longer than 200 rows are split into pages with the header repeated and a
+"rows X–Y of N" caption, and the HTML paginates at print time (`@page`, repeated `thead`, unbroken rows).
+
+Errors: 404 for an unknown job or one with no bundle yet ("Bundle not yet available"); 409 with
+`{"detail": {"validation": "invalid", "errors": [...]}}` when Stage 5 refused the stored bundle — the same refusal as
+`GET /{id}/bundle`, the summary is a view of the bundle and is not served over a refused one; 422 for a `format` other than
+`markdown`/`html`; 500 if the stored bundle JSON is corrupted. The minimum role is `reader` (docs/api-permissions.md).
 
 ### How large a request may be
 

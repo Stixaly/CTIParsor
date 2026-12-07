@@ -9,6 +9,22 @@ theme.
 
 ## [Unreleased]
 
+- **A readable summary of a report can be exported (#695, ADR-0114).** `GET /api/jobs/{id}/summary?format=markdown` (default)
+  answers a Markdown synthesis as a download (`<report>_summary.md`; ASCII `filename=`, UTF-8 `filename*` per #922/ADR-0103, so a
+  Unicode report name no longer 500s), and `?format=html` a standalone printable HTML page
+  (inline, with a CSP). It is generated only from stored structured data — the job row, the stored STIX bundle, and the
+  entities/relationships read with the same `SHIPS`/`WITHHELD` filters as every other reader — and states identity/TLP/PAP,
+  provenance (source file, SHA-256, author identity, CTIParsor version, stage report, report-text excerpt), the review state
+  (counts per state and decision origin), what ships in the bundle (object-type counts from the bundle, shipping rows with their
+  decision label and quoted evidence), the rows that do not ship (rejected, held with the reason), and the coverage limits.
+  A pending row ships marked "pending — not reviewed"; an `unverified`/`unknown` bundle is displayed as such (never as
+  validated, and the `X-Bundle-Validation` header mirrors it); a bundle Stage 5 refused gets the same 409 as
+  `GET /{id}/bundle`; `review_revision` past `bundle_review_revision` is stated as "N review decision(s) behind". All
+  report-derived text is escaped/defanged in Markdown (`pipeline/markdown_text.py`, ADR-0093) and `html.escape`d with no links
+  and a CSP in HTML; long fields are cut at 2,000 chars with the cut stated, Markdown tables page at 200 rows with repeated
+  headers, HTML tables repeat their header on every printed page. In the UI, the Review top bar gets **Summary · MD** and
+  **Summary · HTML** buttons (a read, so readers see them too). The route is `reader` in `api/auth/permissions.py` and is
+  recorded in `contract/openapi.json` (compatible addition). PDF export and LLM-written summaries stay out of scope.
 - **Export « relu seulement » and the verdict in the bundle (ADR-0111, #929, #930).**
   - Two export modes behind one predicate family in `pipeline/decisions.py`: `SHIPS` (mode `all`,
     unchanged) and `REVIEWED_ONLY = "accepted = 1"` (mode `reviewed_only`), picked by
