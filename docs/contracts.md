@@ -32,7 +32,7 @@ difference, a compatible one included, so a file always equals the code
 | [`contract/cli.json`](../contract/cli.json) | the arguments of `main.py`, the stage ids, the container commands, `make db-upgrade` | 36 | `build_parser()`, `docker/entrypoint.sh`, the Makefile |
 | [`contract/config.json`](../contract/config.json) | the variables of `.env.example` (set or shown, and their values), the Compose project, services with their profiles, named volumes | 181 (166 variables, 9 services, 5 volumes, 1 project) | `.env.example`, `compose.yaml` |
 | [`contract/stix.json`](../contract/stix.json) | the custom STIX properties with their JSON types, and the deterministic ids of the reference bundles' objects | 103 (13 properties, 90 ids) | the Stage 4 reference bundles, `tests/fixtures/stage4_reference/expected/` |
-| [`contract/formats.json`](../contract/formats.json) | the SSE event names and the layout of the detection export ZIP | 12 | `api/routes/progress.py`, `api/routes/coverage.py` |
+| [`contract/formats.json`](../contract/formats.json) | the SSE event names, the layout of the detection export ZIP, and the accepted input extensions with their MIME types | 21 | `api/routes/progress.py`, `api/routes/coverage.py`, `api/routes/upload.py` |
 
 Each difference is classed `breaking`, `default` or `compatible`
 (`scripts/contract.py`, [support-policy.md](support-policy.md#breaking-changes-and-deprecation)).
@@ -72,6 +72,14 @@ What is stable, and what is not:
 - **Stable** ([support-policy.md, STIX output](support-policy.md#stix-output)):
   the property's name, its JSON type and its meaning. Removing or renaming one,
   or changing its type, is a breaking change. A new property is not.
+- **Stamped by the export, not by Stage 4 (ADR-0111, #929/#930):** the properties
+  the finalize/download path writes on the serialized bundle —
+  `x_ctiparsor_review_status` (on objects built from review rows),
+  `x_ctiparsor_export_mode`, `x_ctiparsor_review_summary` and
+  `x_ctiparsor_validation` (on the Report) — are not in `contract/stix.json`,
+  which records the Stage 4 reference bundles only. They are documented in
+  [stix-output.md](stix-output.md#export-modes-and-the-verdict-in-the-bundle-adr-0111-929930);
+  the API surface that serves them is in `contract/openapi.json`.
 - **Not recorded by the contract:** the keys inside an `array` or an `object`
   value. The contract holds `array` for `x_temporal_assertions` and `object` for
   `x_ctiparsor_enrichment`, nothing more. Their inner keys are described in the

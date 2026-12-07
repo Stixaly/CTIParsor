@@ -17,7 +17,7 @@ from typing import Any
 from urllib.parse import urlparse, urlsplit
 
 from models.schemas import EntityType, RawEntity
-from pipeline import ner_precision
+from pipeline import ioc_role, ner_precision
 from pipeline.attack_ids import resolve
 from pipeline.env_flags import env_bool, env_int
 from pipeline.partial_reads import PartialRead, partial_read
@@ -677,7 +677,39 @@ def extract_entities(text: str) -> list[RawEntity]:
     if _nlp is not None:
         entities.extend(_extract_ner_entities(refanged))
 
-    return _deduplicate(entities)
+    entities = _deduplicate(entities)
+    _attach_mention_context(refanged, entities)
+    return entities
+
+
+def _attach_mention_context(text: str, entities: list[RawEntity]) -> None:
+    """#958: the sentence a regex-extracted IoC is cited in travels with the
+    entity as its `context` — the one column the job store keeps for every
+    row, unlike `evidence_text` (TTP rows only, ADR-0028) — so Stage 4 can
+    read the observable's role in the report's own words.  NER entities
+    already carry their sentence.
+
+    The values are indexed in ONE pass over the chunk (`index_values`), then
+    each mention is a dict lookup — this stays linear on an appendix of
+    thousands of IoCs (tests/test_stage2_performance.py)."""
+    targets = [e for e in entities
+               if not e.context and e.entity_type in ioc_role.OBSERVABLE_IOC_TYPES]
+    if not targets:
+        return
+    ctx = ioc_role.ReportContext(text)
+    ctx.index_values([e.value for e in targets])
+    low = text.lower()
+    for e in targets:
+        positions = ctx.mention_positions(e.value)
+        pos = positions[0] if positions else -1
+        if pos < 0:
+            # A hash the layout wrapped across lines is not a substring; its
+            # first fragment still locates the block.
+            first = e.value.lower().split()[0] if e.value.lower().split() else ""
+            if len(first) >= 8:
+                pos = low.find(first)
+        if pos >= 0:
+            e.context = ctx.mention_window(pos)
 
 
 _HASH_TYPE_BY_LEN = {128: EntityType.SHA512, 64: EntityType.SHA256, 40: EntityType.SHA1, 32: EntityType.MD5}

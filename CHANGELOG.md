@@ -31,6 +31,72 @@ theme.
   walks the cursor and renders excerpts as text. `contract/openapi.json` regenerated (addition
   only, compatible).
 
+- **Export « relu seulement » and the verdict in the bundle (ADR-0111, #929, #930).**
+  - Two export modes behind one predicate family in `pipeline/decisions.py`: `SHIPS` (mode `all`,
+    unchanged) and `REVIEWED_ONLY = "accepted = 1"` (mode `reviewed_only`), picked by
+    `ship_predicate(mode)` so no reader duplicates the SQL. The installation default is
+    `EXPORT_MODE=all` (the historical behaviour; `.env.example` section 8); a report can override
+    it with `POST /api/jobs/{id}/finalize?mode=reviewed_only`, and either export is downloadable
+    per report with `GET /api/jobs/{id}/bundle?mode=…` (built on demand, never stored; the
+    download answers with a new `X-Export-Mode` header). In `reviewed_only` no dangling
+    reference ships (relation with an unreviewed end, Indicator of an unreviewed observable,
+    Report `object_refs`), and every row the mode left out is in the mapping ledger with its
+    reason (`not_reviewed`, `dangling_ref`).
+  - The review status is readable in the bundle: `x_ctiparsor_review_status`
+    (`human` / `automatic` / `unreviewed`) on every object built from a review row, and on the
+    Report `x_ctiparsor_review_summary` (accepted / rejected / pending / held, entities and
+    relationships) and `x_ctiparsor_export_mode`.
+  - The validation verdict travels with the file (option A, HTTP unchanged): the Report of a
+    served bundle carries `x_ctiparsor_validation` (`validated` / `unverified` / `unknown` /
+    `invalid`) beside the unchanged `X-Bundle-Validation` header and the 409 on `invalid`;
+    a stored pre-ADR-0111 bundle is stamped `unknown` on the fly at download. Option B (409 on
+    `unverified`/`unknown` without an explicit parameter) is reserved for a major version.
+  - New `GET /api/jobs/{id}/bundle/meta`: verdict, export mode and per-state review counts
+    before the analyst chooses an export. The Review page shows the verdict next to the
+    download, proposes both exports with the count of elements that would leave unreviewed,
+    asks a confirmation to download an `unverified`/`unknown` bundle, and offers a revalidation
+    (quick finalize) for an `unknown` one.
+  - `/metrics` gains `ctiparsor_bundles{validation=…}` (validated / unverified / unknown /
+    invalid, all four series always emitted).
+  - `contract/openapi.json` and `contract/config.json` updated (`scripts/contract.py write`);
+    `contract/stix.json` is unchanged — the new properties are stamped by the export path, not
+    by Stage 4.
+  - Known limit: in a `reviewed_only` export where no row is reviewed (100 % pending), no
+    Report is emitted — the vendored OASIS STIX 2.1 schemas require a non-empty `object_refs`
+    on a Report, and bundle-level provenance stays out of it — so the downloaded file carries
+    no `x_ctiparsor_*` property; only the `X-Export-Mode` / `X-Bundle-Validation` headers do
+    (ADR-0111, consequences; `tests/test_edge_929_930.py::test_edge_4b_…` xfail non strict).
+
+- **An observable's role in its citing sentence decides whether it gets an Indicator (#958, part 1 — ADR-0116).**
+  Stage 2 now keeps the citing sentence in each regex-extracted IoC's `context`, and Stage 4 reads every
+  observable's role in the window around its mention, under the nearest section title
+  (`pipeline/ioc_role.py`, rules only): `malicious`, `victim`, `legitimate_abused`, `neutralized`
+  (sinkholed, seized), `reference`, `undetermined`. The list filter (`benign_reason`) still runs first;
+  when no rule fires the role stays `malicious`, so a missed rule costs nothing. A non-malicious role
+  builds **no Indicator** — the SCO still ships (ADR-0095) and the mapping ledger says why
+  (`no_indicator: "role:<role>"` with `role_reason`/`role_section`/`role_sentence` on the observable,
+  `reason: "role:<role>"` on a dropped IoC association, `role_observable` on a dropped edge,
+  `held_by_role` in the IoC coverage). `IOC_ROLE_FILTER=false` turns the rules off. On the 8 in-house
+  reports of the qualified run, the Indicator layer goes P 0.358 → 0.360 with recall unchanged and no
+  gold IoC held (0 after the review fixes); diagnostic published in [docs/eval/ioc-role-2026-12.md](docs/eval/ioc-role-2026-12.md).
+  The LLM question with citation (part 2) is a separate task.
+
+- **Ingestion of the office formats: PPTX, XLSX, CSV (#1025, [ADR-0113](docs/adr/0113-office-formats-ingestion.md)).**
+  Stage 1 reads `.pptx` (one block per slide with its title, then the speaker notes), `.xlsx`
+  (one `Feuille!Cellule = valeur` line per non-empty cell, so an IoC cites the cell its
+  evidence span lands on) and `.csv` (numbered rows, quoted fields kept whole); the CLI, the
+  upload allowlist and its MIME sniffing accept them, and the accepted extensions are recorded
+  in `contract/formats.json`. Every OOXML container gets the DOCX's zip-bomb guard (512 Mo
+  decompressed on the declared sizes, transient inflation bounded to 1 MB per read against
+  lying zip headers), a 50,000-entry cap checked on the file size before the archive is
+  walked, zip depth bounded at one (a nested archive member is refused) and VBA macros
+  refused without ever being executed; `ingest()` also refuses a file over 50 Mo on the CLI
+  path, like the API; `openpyxl` reads with
+  `data_only=True`, so a formula is never evaluated. `python-pptx` and `openpyxl` join the
+  light runtime and the hash-locked locks (ADR-0080); the office readers are fuzzed
+  (`fuzz/fuzz_office_intake.py`, seeds in `fuzz/corpus/office_intake/`). Slide figures are not
+  read yet (text only). Tests: `tests/test_stage1_office.py`, `tests/test_upload_office.py`,
+  `tests/test_fuzz_targets.py`.
 - **The `BUNDLE_AFFECTING` registry lists #666 and points #976 at its landing commit (#1034, #1035).** The
   #976 entry named a placeholder sha that predates the feature (now `dd75c9f`), and #666 (ADR-0106) never
   added its entry, so bundles built before it were not marked stale and kept shipping `attack-reference:` edges.

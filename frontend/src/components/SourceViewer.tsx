@@ -6,8 +6,8 @@
  *   html/htm   → sandboxed <iframe> rendering the original page (scripts disabled)
  *   txt/md     → raw file text in a themed <pre>, with the same entity
  *                highlights the Text view uses (via buildRanges)
- *   docx/other → download fallback (browsers can't render these inline and no
- *                converter is bundled)
+ *   docx/pptx/xlsx/csv/other → download fallback (browsers can't render these
+ *                inline and no converter is bundled)
  *
  * Splitting the dispatch out of Review.tsx keeps that file focused on review
  * state and makes `sourceKind` unit-testable.
@@ -194,7 +194,7 @@ function HtmlSource({ url, filename }: { url: string; filename: string }) {
   )
 }
 
-// ── download fallback (docx / anything else) ────────────────────────────────
+// ── download fallback (docx, pptx, xlsx, csv / anything else) ───────────────
 
 function DownloadFallback({ url, filename }: { url: string; filename: string }) {
   return (

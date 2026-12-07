@@ -453,6 +453,12 @@
         "development"
       ]
     },
+    "env EXPORT_MODE": {
+      "set": false,
+      "values": [
+        "all"
+      ]
+    },
     "env FIGURES_MAX_READ": {
       "set": false,
       "values": [
@@ -523,6 +529,12 @@
       "set": true,
       "values": [
         ""
+      ]
+    },
+    "env IOC_ROLE_FILTER": {
+      "set": false,
+      "values": [
+        "true"
       ]
     },
     "env JOB_MAX_ATTEMPTS": {

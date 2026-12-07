@@ -12,6 +12,7 @@ import { stixLabel } from './buildBundleGraph'
 import {
   EDGE_KIND_ORDER, EDGE_KIND_STYLE, EDGE_ORIGIN_LABEL, OBJECT_ORIGIN_LABEL,
   benignReason, describeChange, describeTime, entityReason, entryReason, isRenamed, relationshipReason,
+  roleReason,
 } from './provenance'
 import MarkdownPreview from '../MarkdownPreview'
 
@@ -290,7 +291,14 @@ export function BundleNodeDetail({
                 No Indicator: the report names this value without accusing it ({benignReason(info.originInfo.benign)}).
               </Note>
             )}
-            {typeof info?.originInfo.no_indicator === 'string' && info.originInfo.no_indicator !== 'benign' && (
+            {typeof info?.originInfo.no_indicator === 'string' && info.originInfo.no_indicator.startsWith('role:') && (
+              <Note tone="warn">
+                No Indicator: the report cites this value as {roleReason(info.originInfo.no_indicator)}
+                {typeof info.originInfo.role_reason === 'string' ? ` (${info.originInfo.role_reason})` : ''} (ADR-0116).
+              </Note>
+            )}
+            {typeof info?.originInfo.no_indicator === 'string' && info.originInfo.no_indicator !== 'benign'
+              && !info.originInfo.no_indicator.startsWith('role:') && (
               <Note tone="warn">No Indicator was built for this observable: no STIX pattern exists for it.</Note>
             )}
             {typeof info?.originInfo.rejoined_lines === 'number' && (

@@ -12,8 +12,8 @@
   <a href="https://scorecard.dev/viewer/?uri=github.com/Stixaly/CTIParsor"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/Stixaly/CTIParsor/badge"></a>
 </p>
 
-CTIParsor reads a threat-intelligence report — a PDF, DOCX, HTML, TXT or
-Markdown file, pasted text, or a URL — and produces a valid **STIX 2.1 bundle**
+CTIParsor reads a threat-intelligence report — a PDF, DOCX, PPTX, XLSX, CSV,
+HTML, TXT or Markdown file, pasted text, or a URL — and produces a valid **STIX 2.1 bundle**
 ready for OpenCTI (its import is qualified for one OpenCTI version; see the
 [support policy](docs/support-policy.md#capabilities-implemented-qualified-limits)).
 MISP is not supported in 1.0. Given a STIX 2.1 bundle you already hold, it
@@ -221,7 +221,7 @@ docker compose --profile bootstrap run --rm bootstrap
   source tree (the Dockerfile's `dev` stage), which takes the network and
   several minutes. They are for development, from a clone.
 
-Supported input formats: `.pdf` `.docx` `.html` `.htm` `.txt` `.md`
+Supported input formats: `.pdf` `.docx` `.pptx` `.xlsx` `.csv` `.html` `.htm` `.txt` `.md`
 
 The full container guide is [docs/docker.md](docs/docker.md); moving an
 existing install is [docs/upgrading.md](docs/upgrading.md).
@@ -239,7 +239,7 @@ ran, were skipped (disabled, model missing, no LLM provider) or failed.
 
 | Stage | What it does | Runs |
 |---|---|---|
-| **1** Ingestion | PDF / DOCX / HTML / TXT / MD → normalised text; OCR for scanned PDFs; refangs `hxxps://`, `[.]`, `[at]`…; paragraph-aware chunks with overlap | always |
+| **1** Ingestion | PDF / DOCX / PPTX / XLSX / CSV / HTML / TXT / MD → normalised text; OCR for scanned PDFs; refangs `hxxps://`, `[.]`, `[at]`…; paragraph-aware chunks with overlap | always |
 | **1f** Figure reading | A vision model transcribes the figures of a PDF (diagrams, screenshots, tables) into the text | on by default, with the text's provider if its model can see — `VISION_PROVIDER` |
 | **2** Regex IoCs | IPs, domains, URLs, emails, MACs, ASNs, paths, registry keys, hashes, CVEs, raw ATT&CK IDs | always |
 | **2b** Gazetteer NER | Aho-Corasick scan for the malware, tools and groups ATT&CK knows | always |
@@ -466,7 +466,7 @@ destination with the setting that turns it off.
 
 ```
 Ingest — one of three (ADR-0029)
-  │   File   drag-and-drop or file picker (PDF/DOCX/HTML/TXT/MD, 50 MB)
+  │   File   drag-and-drop or file picker (PDF/DOCX/PPTX/XLSX/CSV/HTML/TXT/MD, 50 MB)
   │   Paste  plain text, Markdown, or HTML source — markup is stripped
   │   URL    headless Chromium renders the page server-side; the PDF is
   │          archived for review, its DOM text is what gets ingested

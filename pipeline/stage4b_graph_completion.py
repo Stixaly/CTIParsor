@@ -158,10 +158,12 @@ _TRANSITIVE_RULES: dict[tuple[str, str], str] = {
 
 
 #: Why a relationship row does not ship, and graph completion may not add its
-#: triple back: an analyst rejected it, or Stage 3d held it for review
-#: (ADR-0082) and nobody has decided it yet.
+#: triple back: an analyst rejected it, Stage 3d held it for review
+#: (ADR-0082) and nobody has decided it yet, or — in a `reviewed_only` export
+#: (ADR-0111) — nobody has read it yet.
 REJECTED_BY_ANALYST = "rejected_by_analyst"
 HELD_FOR_REVIEW = "held_for_review"
+NOT_REVIEWED = "not_reviewed"
 
 #: Why a reference-grounding edge is recorded but not shipped: the export
 #: policy keeps ATT&CK's edges out of the bundle unless ``reference`` is on

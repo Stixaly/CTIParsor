@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
@@ -20,8 +20,10 @@ from api.baseline_store import EXCLUDED_LISTED
 from api.db import _lock, get_conn, now_iso, transaction
 from api.logging_config import get_logger
 from api.paths import output_dir, uploads_dir
+from api.rate_limit import limiter
 from api.response_models.jobs import (
     BundleLedger,
+    BundleMeta,
     DeleteResult,
     FinalizeResult,
     JobDetail,
@@ -30,7 +32,15 @@ from api.response_models.jobs import (
     StatusResult,
 )
 from api.routes._common import require_job, storable_text
-from api.worker import BundleInvalidError, FinalizeOvertaken, FinalizeRefused, re_run_final_stages
+from api.worker import (
+    BundleInvalidError,
+    FinalizeOvertaken,
+    FinalizeRefused,
+    build_export_bundle,
+    re_run_final_stages,
+)
+from pipeline import bundle_export
+from pipeline.decisions import REVIEW_EXPORT_MODES as EXPORT_MODES
 from pipeline.env_flags import env_int
 from pipeline.orchestrator import STAGE_LABELS
 
@@ -474,7 +484,10 @@ _FINALIZE_RESPONSES: dict[int | str, dict[str, Any]] = {
 
 @router.post("/{job_id}/finalize", response_model=FinalizeResult, response_model_exclude_unset=True,
              responses=_FINALIZE_RESPONSES)
-def finalize_job(job_id: str, quick: bool = False):
+def finalize_job(job_id: str, quick: bool = False,
+                 mode: str | None = Query(None, description="Export mode of the rebuilt bundle (ADR-0111): "
+                                              "'all' (default) or 'reviewed_only'. Without it, the stored bundle's "
+                                              "mode is kept, else the installation default EXPORT_MODE.")):
     """
     Re-run Stages 4+5 and regenerate the STIX bundle.
 
@@ -487,21 +500,29 @@ def finalize_job(job_id: str, quick: bool = False):
         status (completing it is the reviewer's click).
         Call via POST /api/jobs/{id}/finalize?quick=true
 
+    mode — the export mode of the bundle of record for this report (ADR-0111,
+        #929): "all" or "reviewed_only".  It is stamped into the bundle and
+        recorded in the build record; the other export stays available on
+        GET /bundle?mode=….  400 for any other value.
+
     Either way, 409 when Stage 5's JSON schemas refuse the rebuilt bundle: the
     job is not completed (one that was goes back to for_review) and the
     response lists the first errors.  The response of a success carries the
-    bundle's `validation`: validated, unverified (schemas missing) or unknown.
+    bundle's `validation`: validated, unverified (schemas missing) or unknown,
+    and its `export_mode`.
 
     409 too for a job that is uploaded, queued or processing (#757): the worker
     owns it, so nothing is rebuilt, published or written.  404 when the job is
     deleted, before or during the rebuild; 500 is a rebuild that failed while the
     job exists.
     """
+    if mode is not None and mode not in EXPORT_MODES:
+        raise HTTPException(400, f"Invalid export mode {mode!r}. Valid: {list(EXPORT_MODES)}")
     with get_conn() as conn:
         require_job(conn, job_id)
 
     try:
-        bundle_json = re_run_final_stages(job_id, quick=quick)
+        bundle_json = re_run_final_stages(job_id, quick=quick, mode=mode)
     except BundleInvalidError as exc:
         raise _bundle_refused(exc.errors) from exc
     except FinalizeOvertaken as exc:
@@ -516,9 +537,15 @@ def finalize_job(job_id: str, quick: bool = False):
         raise HTTPException(500, "Finalize failed — check server logs")
 
     with get_conn() as conn:
-        row = conn.execute("SELECT status, bundle_validation FROM jobs WHERE id=?", (job_id,)).fetchone()
+        row = conn.execute(
+            "SELECT status, bundle_validation, bundle_build_json FROM jobs WHERE id=?", (job_id,)
+        ).fetchone()
     return {"status": row["status"] if row else "completed", "bundle_size": len(bundle_json),
-            "validation": (row["bundle_validation"] if row else None) or "unknown"}
+            "validation": (row["bundle_validation"] if row else None) or "unknown",
+            # The one fallback everywhere (ADR-0111): the caller's mode, else the
+            # stored build's, else the installation default EXPORT_MODE.
+            "export_mode": bundle_export.resolve_export_mode(
+                mode, row["bundle_build_json"] if row else None)}
 
 
 class _NotDeleted(Exception):
@@ -705,8 +732,8 @@ _PAGE_MIMES = {"text/html", "application/xhtml+xml", "image/svg+xml", "applicati
 
 
 @router.get("/{job_id}/source", responses={200: {
-    "description": "The uploaded report: a PDF inline, or the type its suffix names (DOCX, HTML, text, "
-                   "Markdown); application/octet-stream for another suffix.",
+    "description": "The uploaded report: a PDF inline, or the type its suffix names (DOCX, PPTX, XLSX, "
+                   "CSV, HTML, text, Markdown); application/octet-stream for another suffix.",
     "content": {"*/*": {}},
 }})
 def get_source_file(job_id: str):
@@ -755,64 +782,169 @@ def get_source_file(job_id: str):
 # or `unknown` when none is stored (a NULL `bundle_validation`).  An `invalid` bundle is a 409, never a header.
 BUNDLE_VALIDATION_VALUES = ("validated", "unverified", "unknown")
 
+# The values of the `X-Export-Mode` header (ADR-0111): the export mode the served bundle was built in.
+EXPORT_MODE_VALUES = list(EXPORT_MODES)
+
+_MODE_PARAM = Query(None, description="Export mode of the served bundle (ADR-0111): 'all' or 'reviewed_only'. "
+                          "Without it, the stored bundle is served. With a mode the stored bundle was not built "
+                          "in, that export is built on demand from the current rows (never stored).")
+
+
+def _serve_bundle(bundle: dict, *, validation: str, mode: str, ledger: dict | None = None) -> JSONResponse:
+    """Serve a bundle with its verdict and export mode in the headers (ADR-0111
+    option A, #930: the HTTP behaviour is unchanged, the file also carries them
+    as `x_ctiparsor_validation` / `x_ctiparsor_export_mode` on the Report).  A
+    stored bundle from before ADR-0111 gets the properties stamped on the fly,
+    so every downloaded file is self-describing.  `ledger` (the stored mapping
+    ledger) keeps a baseline-kept Report unstamped, as at build time."""
+    bundle_export.stamp_export_props(bundle, mode=mode, verdict=validation, ledger=ledger)
+    return JSONResponse(bundle, headers={"X-Bundle-Validation": validation, "X-Export-Mode": mode})
+
 
 @router.get("/{job_id}/bundle", responses={**_BUNDLE_REFUSED, 200: {
-    "description": "The stored STIX 2.1 bundle, as JSON.",
+    "description": "The stored STIX 2.1 bundle, as JSON (or the other export, built on demand when `mode` "
+                   "differs from the stored bundle's mode).",
     "content": {"application/json": {}},
-    "headers": {"X-Bundle-Validation": {
-        "description": "validated, unverified (JSON schemas missing) or unknown (built before the verdict was stored).",
-        "schema": {"type": "string", "enum": list(BUNDLE_VALIDATION_VALUES)},
-    }},
+    "headers": {
+        "X-Bundle-Validation": {
+            "description": "validated, unverified (JSON schemas missing) or unknown (no verdict stored).",
+            "schema": {"type": "string", "enum": list(BUNDLE_VALIDATION_VALUES)},
+        },
+        "X-Export-Mode": {
+            "description": "The export mode of the served bundle (ADR-0111): all or reviewed_only.",
+            "schema": {"type": "string", "enum": EXPORT_MODE_VALUES},
+        },
+    },
 }})
-def get_bundle(job_id: str):
+@limiter.limit("10/minute")
+def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM):
     """The stored bundle, with Stage 5's verdict in the `X-Bundle-Validation`
     header: validated, unverified (JSON schemas missing) or unknown (built
     before the verdict was stored).  409 when the schemas refused it: the graph
     view and the download both read this route, and an invalid bundle is not
-    served by either; a rebuild (POST /finalize) that passes replaces it."""
+    served by either; a rebuild (POST /finalize) that passes replaces it.
+
+    `mode` (ADR-0111, #929) — "all" or "reviewed_only" (400 otherwise).  Without
+    it, the stored bundle is served, with its own export mode in
+    `X-Export-Mode`.  With a mode the stored bundle was not built in, that
+    export is rebuilt on demand from the current rows (never stored) and served
+    with its own verdict and mode; 409 when the schemas refuse that build too.
+    The served JSON always carries `x_ctiparsor_validation` and
+    `x_ctiparsor_export_mode` on the Report, so the file alone says both."""
+    if mode is not None and mode not in EXPORT_MODES:
+        raise HTTPException(400, f"Invalid export mode {mode!r}. Valid: {list(EXPORT_MODES)}")
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT bundle_json, bundle_validation, bundle_validation_errors FROM jobs WHERE id=?",
+            "SELECT bundle_json, bundle_validation, bundle_validation_errors, bundle_build_json, "
+            "bundle_ledger_json FROM jobs WHERE id=?",
             (job_id,),
         ).fetchone()
         if not row:
             raise HTTPException(404, "Job not found")
         if not row["bundle_json"]:
             raise HTTPException(404, "Bundle not yet available")
+        # The one mode fallback (ADR-0111): stored build's mode, else EXPORT_MODE.
+        stored_mode = bundle_export.resolve_export_mode(None, row["bundle_build_json"])
+        stored_validation = row["bundle_validation"]
+        stored_errors = _stored_errors(row["bundle_validation_errors"])
+        stored_json = row["bundle_json"]
+        try:
+            stored_ledger = json.loads(row["bundle_ledger_json"]) if row["bundle_ledger_json"] else None
+        except ValueError:
+            stored_ledger = None
 
-    validation = row["bundle_validation"]
-    if validation == "invalid":
-        raise _bundle_refused(_stored_errors(row["bundle_validation_errors"]))
+    if mode is None or mode == stored_mode:
+        if stored_validation == "invalid":
+            raise _bundle_refused(stored_errors)
+        try:
+            bundle = json.loads(stored_json)
+        except Exception as exc:
+            raise HTTPException(500, "Bundle JSON is corrupted") from exc
+        return _serve_bundle(bundle, validation=stored_validation or "unknown", mode=stored_mode,
+                             ledger=stored_ledger)
 
+    # The other export, built on demand from the rows as they stand.
     try:
-        bundle = json.loads(row["bundle_json"])
+        built = build_export_bundle(job_id, mode)
+    except BundleInvalidError as exc:
+        raise _bundle_refused(exc.errors) from exc
+    except FinalizeRefused as exc:
+        raise HTTPException(409, f"Cannot build the export while the job is {exc.status!r}") from exc
+    if built is None:
+        raise HTTPException(404, "Job not found")
+    try:
+        bundle = json.loads(built["bundle_json"])
+        built_ledger = json.loads(built["ledger_json"])
     except Exception as exc:
         raise HTTPException(500, "Bundle JSON is corrupted") from exc
-    return JSONResponse(bundle, headers={"X-Bundle-Validation": validation or "unknown"})
+    return _serve_bundle(bundle, validation=built["validation"], mode=mode, ledger=built_ledger)
+
+
+@router.get("/{job_id}/bundle/meta", response_model=BundleMeta, response_model_exclude_unset=True)
+def get_bundle_meta(job_id: str):
+    """What the download will carry, before the analyst chooses an export (ADR-0111,
+    #929/#930): the stored bundle's Stage 5 verdict and export mode, the job's rows
+    per review state, and how many of them ship unreviewed in mode `all` but not in
+    `reviewed_only`.  404 when the job does not exist; `unknown` when no verdict is
+    stored yet."""
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT bundle_json, bundle_validation, bundle_build_json FROM jobs WHERE id=?", (job_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "Job not found")
+        counts = bundle_export.review_counts(conn, job_id)
+    return {
+        "validation": (row["bundle_validation"] if row["bundle_json"] else None) or "unknown",
+        "export_mode": bundle_export.resolve_export_mode(None, row["bundle_build_json"]),
+        "counts": counts,
+        "unreviewed": {table: counts[table]["pending"] for table in counts},
+    }
 
 
 @router.get("/{job_id}/bundle/ledger", response_model=BundleLedger, response_model_exclude_unset=True)
-def get_bundle_ledger(job_id: str):
+@limiter.limit("10/minute")
+def get_bundle_ledger(request: Request, job_id: str, mode: str | None = _MODE_PARAM):
     """What Stage 4 did with each entity and relationship row when it built the
     stored bundle (ADR-0061): what each became, what was rewritten, what was
     dropped and why, and why each generated object and edge exists.
 
+    `mode` (ADR-0111) works as on the bundle route: with a mode the stored bundle
+    was not built in, the ledger of that export is built on demand (its
+    `not_reviewed` drops included); 400 for any other value.
+
     404 when the bundle predates the ledger (or was written without one); a
     rebuild (POST /finalize?quick=true) produces it.
     """
+    if mode is not None and mode not in EXPORT_MODES:
+        raise HTTPException(400, f"Invalid export mode {mode!r}. Valid: {list(EXPORT_MODES)}")
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT bundle_json, bundle_ledger_json FROM jobs WHERE id=?", (job_id,)
+            "SELECT bundle_json, bundle_ledger_json, bundle_build_json FROM jobs WHERE id=?", (job_id,)
         ).fetchone()
         if not row:
             raise HTTPException(404, "Job not found")
         if not row["bundle_json"]:
             raise HTTPException(404, "Bundle not yet available")
-        if not row["bundle_ledger_json"]:
-            raise HTTPException(404, "No ledger for this bundle — rebuild it to get one")
+        stored_mode = bundle_export.resolve_export_mode(None, row["bundle_build_json"])
+        if mode is None or mode == stored_mode:
+            if not row["bundle_ledger_json"]:
+                raise HTTPException(404, "No ledger for this bundle — rebuild it to get one")
+            try:
+                return json.loads(row["bundle_ledger_json"])
+            except Exception as exc:
+                raise HTTPException(500, "Bundle ledger JSON is corrupted") from exc
 
     try:
-        return json.loads(row["bundle_ledger_json"])
+        built = build_export_bundle(job_id, mode)
+    except BundleInvalidError as exc:
+        raise _bundle_refused(exc.errors) from exc
+    except FinalizeRefused as exc:
+        raise HTTPException(409, f"Cannot build the export while the job is {exc.status!r}") from exc
+    if built is None:
+        raise HTTPException(404, "Job not found")
+    try:
+        return json.loads(built["ledger_json"])
     except Exception as exc:
         raise HTTPException(500, "Bundle ledger JSON is corrupted") from exc
 

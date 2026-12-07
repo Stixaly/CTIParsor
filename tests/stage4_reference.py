@@ -31,7 +31,7 @@ BUILD_TIME = "<build-time>"
 TIME_MARGIN = timedelta(seconds=2)
 
 # Environment Stage 4 reads that a developer's shell or .env can set.
-ENV_PINNED = ("ATTACK_RELEASE", "STIX_TLP", "STIX_AUTHOR_NAME", "BENIGN_IOC_FILTER")
+ENV_PINNED = ("ATTACK_RELEASE", "STIX_TLP", "STIX_AUTHOR_NAME", "BENIGN_IOC_FILTER", "IOC_ROLE_FILTER")
 
 # Every cache an ATT&CK file feeds on the way through Stage 4.
 ATTACK_CACHES = (

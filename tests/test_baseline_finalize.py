@@ -183,7 +183,18 @@ def test_a_full_job_is_finalized_as_before(db, monkeypatch):
     kwargs, bundle = built[0]
     row = _row(db)
     assert kwargs["baseline"] is None
-    assert row["bundle_json"] == bundle.serialize(pretty=True) == texts[0]     # no verbatim, nothing trusted
+    # The export stamps the built bundle (ADR-0111): bar the x_ctiparsor_* keys, the stored, the checked and
+    # the built bundles are the same.  No verbatim, nothing trusted.
+    def unstamped(text: str) -> dict:
+        doc = json.loads(text)
+        for o in doc["objects"]:
+            for key in [k for k in o if k.startswith("x_ctiparsor_")]:
+                del o[key]
+        return doc
+
+    assert unstamped(row["bundle_json"]) == unstamped(texts[0]) == json.loads(bundle.serialize(pretty=True))
+    stored = json.loads(row["bundle_json"])["objects"]
+    assert all(o["x_ctiparsor_export_mode"] == "all" for o in stored if o["type"] == "report")
     assert _names(row["bundle_json"], "malware") == ["SUNBURST"]
     assert "baseline_sha256" not in json.loads(row["bundle_build_json"])
 
@@ -232,7 +243,11 @@ def test_the_bundle_is_written_with_the_verbatim_objects_and_checked_without_the
     worker.re_run_final_stages("j1", quick=True)
 
     stored = json.loads(_row(db)["bundle_json"])["objects"]
-    assert BASELINE_OBJECTS[REPORT] in stored and BASELINE_OBJECTS[WELLMESS] in stored      # as given
+    by_id = {o["id"]: o for o in stored}
+    assert BASELINE_OBJECTS[WELLMESS] in stored                                  # as given
+    # The Report is re-issued, so the export stamps it (ADR-0111, ADR-0093 precedent): as given, bar those keys.
+    assert {k: v for k, v in by_id[REPORT].items() if not k.startswith("x_ctiparsor_")} == BASELINE_OBJECTS[REPORT]
+    assert by_id[REPORT]["x_ctiparsor_export_mode"] == "all"
     stored_ids = {o["id"] for o in stored}
     checked_ids = {o["id"] for o in json.loads(texts[0])["objects"]}
     assert stored_ids - checked_ids == {WELLMESS}                                # the trusted one is not checked
