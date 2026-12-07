@@ -407,6 +407,12 @@ CONSENSUS_PROVIDER=mistral
 STIX_TLP=amber               # clear | green | amber | amber+strict | red (ADR-0073)
 STIX_AUTHOR_NAME=CTIParsor
 
+# Stage 4/5 export — the mode of the bundle a finalize stores (ADR-0111, #929):
+# all (default, the historical behaviour) ships pending rows too; reviewed_only
+# ships only elements with a recorded positive decision (accepted = 1).  Either
+# export stays downloadable per report (?mode=… on GET /api/jobs/{id}/bundle).
+# EXPORT_MODE=all
+
 # HuggingFace token (removes rate limits on model downloads)
 HF_TOKEN=
 ```

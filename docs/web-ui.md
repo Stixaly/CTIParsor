@@ -99,9 +99,25 @@ Four view modes toggled at the top of the document pane:
 A key pressed with Ctrl, Cmd or Alt held is ignored, so the browser's own shortcuts (Ctrl+C to copy, Ctrl+F to find) keep working. So are keys typed in a form field.
 
 **Entity states:**
-- **Pending** (default) — included in bundle
-- **Accepted** ✓ — explicitly confirmed, included
+- **Pending** (default) — included in bundle (mode `all`); left out of the `reviewed_only` export
+- **Accepted** ✓ — explicitly confirmed, included in both exports
 - **Rejected** ✗ — excluded from bundle
+
+**Exporting (ADR-0111, #929/#930).** Once the review is completed, the top bar offers
+two downloads: **Download STIX** (every element that ships, reviewed or not — the stored
+bundle's mode) and **Reviewed only** (only elements with a recorded positive decision,
+built on demand with `?mode=reviewed_only`; the button's label counts how many unreviewed
+entities and relationships will be left out, from `GET /api/jobs/{id}/bundle/meta`).
+Next to them, a chip shows the stored bundle's Stage 5 verdict (**Validated** /
+**Unverified** / **Unknown** / **Refused**): the same verdict travels in the downloaded
+file (`x_ctiparsor_validation` on the Report), and the export mode in
+`x_ctiparsor_export_mode`. Downloading an **unverified** or **unknown** bundle asks for a
+confirmation first; an **unknown** one (built before verdicts were stored) also offers a
+**Revalidate** button, which rebuilds and re-judges the bundle (a quick finalize) instead
+of leaving it in that state. A **refused** bundle is not served (409) — the chip says so
+and a rebuild that passes clears it. Each object of the bundle carries
+`x_ctiparsor_review_status` (`human` / `automatic` / `unreviewed`), and the Report carries
+the per-state counts (`x_ctiparsor_review_summary`).
 
 **Held for review** (ADR-0082): a relationship Stage 3d could not decide, or a technique Stage 3f's selection could not, is stored pending with a `held` chip whose tooltip says why (the verification call failed, the answer said nothing about it, its quote is not in the text…). Unlike other pending rows it is **not** in the bundle until you accept it, and only on its own card: accepting a type, a group or a selection skips it, and auto-accept never takes it. Rejecting a group may include it.
 
