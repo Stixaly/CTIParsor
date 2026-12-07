@@ -9,6 +9,20 @@ theme.
 
 ## [Unreleased]
 
+- **An observable's role in its citing sentence decides whether it gets an Indicator (#958, part 1 — ADR-0116).**
+  Stage 2 now keeps the citing sentence in each regex-extracted IoC's `context`, and Stage 4 reads every
+  observable's role in the window around its mention, under the nearest section title
+  (`pipeline/ioc_role.py`, rules only): `malicious`, `victim`, `legitimate_abused`, `neutralized`
+  (sinkholed, seized), `reference`, `undetermined`. The list filter (`benign_reason`) still runs first;
+  when no rule fires the role stays `malicious`, so a missed rule costs nothing. A non-malicious role
+  builds **no Indicator** — the SCO still ships (ADR-0095) and the mapping ledger says why
+  (`no_indicator: "role:<role>"` with `role_reason`/`role_section`/`role_sentence` on the observable,
+  `reason: "role:<role>"` on a dropped IoC association, `role_observable` on a dropped edge,
+  `held_by_role` in the IoC coverage). `IOC_ROLE_FILTER=false` turns the rules off. On the 8 in-house
+  reports of the qualified run, the Indicator layer goes P 0.358 → 0.360 with recall unchanged and no
+  gold IoC held (0 after the review fixes); diagnostic published in [docs/eval/ioc-role-2026-12.md](docs/eval/ioc-role-2026-12.md).
+  The LLM question with citation (part 2) is a separate task.
+
 - **Ingestion of the office formats: PPTX, XLSX, CSV (#1025, [ADR-0113](docs/adr/0113-office-formats-ingestion.md)).**
   Stage 1 reads `.pptx` (one block per slide with its title, then the speaker notes), `.xlsx`
   (one `Feuille!Cellule = valeur` line per non-empty cell, so an IoC cites the cell its

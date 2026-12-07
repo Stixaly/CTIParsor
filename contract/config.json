@@ -525,6 +525,12 @@
         ""
       ]
     },
+    "env IOC_ROLE_FILTER": {
+      "set": false,
+      "values": [
+        "true"
+      ]
+    },
     "env JOB_MAX_ATTEMPTS": {
       "set": false,
       "values": [

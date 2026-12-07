@@ -26,7 +26,7 @@ from jsonschema import Draft202012Validator
 # Initialize logging
 from api.logging_config import get_logger
 from models.schemas import STIX_RELATIONSHIP_TYPES, EntityType, RawEntity
-from pipeline import attack_data, attack_ids, gazetteer_policy, stix_ids
+from pipeline import attack_data, attack_ids, gazetteer_policy, ioc_role, stix_ids
 from pipeline.aliases import alias_surface_forms, canonical_name, technique_name_for, type_conflict
 from pipeline.benign import benign_reason
 from pipeline.bundle_ledger import ORIGIN_EXTRACTED, MappingLedger
@@ -37,6 +37,8 @@ from pipeline.detection.suricata_atoms import parse_options, rule_body, rule_hea
 from pipeline.detection.yara_atoms import split_rules
 from pipeline.detection.yara_check import DOES_NOT_COMPILE, prepare_embedded_rule
 from pipeline.edge_justification import justify
+from pipeline.ioc_role import MALICIOUS as ROLE_MALICIOUS
+from pipeline.ioc_role import OBSERVABLE_IOC_TYPES as _OBSERVABLE_IOC_TYPES
 from pipeline.mitre_db import technique_stix_fields
 from pipeline.network_traffic import parse_network_traffic
 from pipeline.object_mentions import (
@@ -627,13 +629,8 @@ def _revoked_info(revoked: attack_ids.Resolution | None) -> dict:
 # Stage 2).  Each should map to a STIX SCO and — via _build_stix_pattern — an
 # Indicator.  CVE/TTP/named-entity types are intentionally excluded: they become
 # Vulnerability/AttackPattern/Malware SDOs, not cyber-observable Indicators.
-_OBSERVABLE_IOC_TYPES: frozenset[EntityType] = frozenset({
-    EntityType.IPV4, EntityType.IPV6, EntityType.DOMAIN, EntityType.URL,
-    EntityType.EMAIL, EntityType.MD5, EntityType.SHA1, EntityType.SHA256, EntityType.SHA512,
-    EntityType.MAC_ADDR, EntityType.ASN, EntityType.FILE,
-    EntityType.REGISTRY_KEY, EntityType.MUTEX, EntityType.NETWORK_TRAFFIC,
-    EntityType.USER_ACCOUNT,
-})
+# The set itself lives in pipeline/ioc_role.py, which also judges the role of
+# each observable from its context (#958); imported above as _OBSERVABLE_IOC_TYPES.
 
 # STIX 2.1 cyber-observable (SCO) type strings.  Used to reject spurious
 # LLM edges that link a raw observable directly to an attack-pattern (e.g.
@@ -946,6 +943,47 @@ def build_stix_bundle(
     # "svchost.exe" can reach the mutex as well as the file (#289).
     for _entity, _sco in entity_scos:
         name_to_stix.add(_entity.value.lower(), _sco)
+
+    # --- #958 part 1: each observable's role in the sentence that cites it ---
+    # Decided from the report's own words (pipeline/ioc_role.py), before any
+    # Indicator is built, and only after the list filter (benign_reason, below)
+    # had its say.  A non-malicious role holds the Indicator back: the SCO
+    # ships, the ledger says the role and why (ADR-0095's shape, ADR-0082's
+    # "a reason, visible").
+    _role_ctx = ioc_role.ReportContext(report_text) if (ioc_role.enabled() and report_text) else None
+    if _role_ctx is not None:
+        # One pass over the report indexes every observable value's mentions.
+        _role_ctx.index_values([e.value for e in raw_entities
+                                if e.entity_type in _OBSERVABLE_IOC_TYPES])
+    _role_by_sco: dict[str, ioc_role.RoleDecision | None] = {}
+    _role_sco_ids: set[str] = set()          # SCOs held back from an Indicator by their role
+    _entity_by_value = {e.value.lower(): e for e in raw_entities
+                        if e.entity_type in _OBSERVABLE_IOC_TYPES}
+
+    def _role_of(sco, value_key: str, entity: RawEntity | None = None) -> ioc_role.RoleDecision | None:
+        """The role the report gives this observable, or None — the default
+        stays `malicious`, today's behaviour, so a missed rule costs nothing."""
+        if _role_ctx is None:
+            return None
+        sco_id = str(_field(sco, "id"))
+        if sco_id not in _role_by_sco:
+            ent = entity or _entity_by_value.get(value_key)
+            _role_by_sco[sco_id] = ioc_role.role_for_entity(ent, _role_ctx) if ent is not None else None
+        return _role_by_sco[sco_id]
+
+    def _hold_by_role(sco, decision: ioc_role.RoleDecision, value: str | None = None, **extra) -> None:
+        """Record that `sco` ships without an Indicator because its role in the
+        report is not malicious: on the SCO's ledger entry, and as a dropped
+        indicator row when an IoC association named the value."""
+        sco_id = str(_field(sco, "id"))
+        _role_sco_ids.add(sco_id)
+        led.annotate(sco_id, no_indicator=f"role:{decision.role}", role=decision.role,
+                     role_reason=decision.reason, role_matched=decision.matched,
+                     role_section=decision.section or None,
+                     role_sentence=(decision.sentence or "")[:200] or None)
+        if value is not None:
+            led.entity(value, "indicator", "dropped", reason=f"role:{decision.role}",
+                       role=decision.role, role_reason=decision.reason, **extra)
 
     # --- SDOs from pipeline-detected entity types (infrastructure, intrusion_set, etc.) ---
     _sdo_entity_types = {
@@ -1529,7 +1567,10 @@ def build_stix_bundle(
         )
         if source is None or target is None:
             benign_end = orig_source.id in benign_sco_ids or orig_target.id in benign_sco_ids
-            return _RowEdge(dropped="benign_observable" if benign_end else "no_indicator",
+            role_end = orig_source.id in _role_sco_ids or orig_target.id in _role_sco_ids
+            dropped = ("benign_observable" if benign_end
+                       else "role_observable" if role_end else "no_indicator")
+            return _RowEdge(dropped=dropped,
                             info={"source_ref": orig_source.id, "target_ref": orig_target.id})
         if source.id == target.id:
             return _RowEdge(dropped="self_loop", info={"stix_ref": source.id})
@@ -1704,6 +1745,14 @@ def build_stix_bundle(
                        input="ioc_association", malware_name=assoc.malware_name)
             continue
 
+        # #958: the lists had their say; now the report's own words — a value
+        # cited as the victim's, sinkholed, or a reference link gets no Indicator.
+        role_decision = _role_of(sco, ioc_key)
+        if role_decision is not None and role_decision.role != ROLE_MALICIOUS:
+            _hold_by_role(sco, role_decision, assoc.ioc_value,
+                          input="ioc_association", malware_name=assoc.malware_name)
+            continue
+
         pattern = _build_stix_pattern(ioc_value_by_key.get(ioc_key, assoc.ioc_value), sco)
         if not pattern:
             led.entity(assoc.ioc_value, "indicator", "dropped", reason="no_pattern",
@@ -1783,14 +1832,18 @@ def build_stix_bundle(
         # the SCO's id is already taken — by the domain's own Indicator, which keeps
         # the routing; this entity still gets its LIKE Indicator below.
         schemeless = entity.entity_type == EntityType.URL and _schemeless_url_path(entity.value) is not None
-        if sco_id in benign_sco_ids:
-            continue  # benign: no indicator for this observable
+        if sco_id in benign_sco_ids or sco_id in _role_sco_ids:
+            continue  # benign, or its role (#958) holds the indicator back
         if sco_id in sco_id_to_indicator and not schemeless:
             continue  # this observable already has an indicator
         why = _benign(sco)
         if why:
             benign_sco_ids.add(str(_field(sco, "id")))
             led.annotate(_field(sco, "id"), no_indicator="benign", benign=why)
+            continue
+        role_decision = _role_of(sco, ioc_key, entity)
+        if role_decision is not None and role_decision.role != ROLE_MALICIOUS:
+            _hold_by_role(sco, role_decision)
             continue
         pattern = _build_stix_pattern(entity.value, sco)
         if not pattern:
@@ -2451,7 +2504,8 @@ def build_stix_bundle(
     return stix2.Bundle(objects=shipped, allow_custom=True)
 
 
-def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle) -> dict:
+def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle,
+                        report_text: str = "") -> dict:
     """
     Verify that every observable IoC extracted by Stage 2 (regex / defang) is
     represented in *bundle* as a STIX SCO **and** has an Indicator built from it.
@@ -2466,6 +2520,10 @@ def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle) -> 
     does — ADR-0066).  We recompute
     both and check membership in the bundle.
 
+    `report_text` lets the #958 role rules re-judge each observable from its
+    citing sentence; a non-malicious role counts as held back by design, like
+    `benign`, not as missing.
+
     Returns a report dict:
         {
           "total_iocs":        int,   # distinct observable IoCs from regex/defang
@@ -2474,8 +2532,9 @@ def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle) -> 
           "missing_sco":       [{"value", "type"}, ...],
           "missing_indicator": [{"value", "type"}, ...],
           "benign":            [{"value", "type", "reason"}, ...],  # no Indicator, by design
+          "held_by_role":      [{"value", "type", "role", "reason"}, ...],  # #958: no Indicator, the role says why
           "skipped":           [{"value", "type", "reason"}, ...],  # not counted: no SCO by design
-          "ok":                bool,  # True iff every IoC has its SCO, and its Indicator unless benign
+          "ok":                bool,  # True iff every IoC has its SCO, and its Indicator unless benign or role-held
         }
     """
     bundle_ids = {obj.id for obj in bundle.objects if hasattr(obj, "id")}
@@ -2484,8 +2543,13 @@ def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle) -> 
     missing_sco: list[dict] = []
     missing_indicator: list[dict] = []
     benign: list[dict] = []
+    held_by_role: list[dict] = []
     skipped: list[dict] = []
     seen: set[tuple[str, EntityType]] = set()
+    role_ctx = ioc_role.ReportContext(report_text) if (ioc_role.enabled() and report_text) else None
+    if role_ctx is not None:
+        role_ctx.index_values([e.value for e in raw_entities
+                               if e.entity_type in _OBSERVABLE_IOC_TYPES])
 
     for entity in raw_entities:
         if entity.entity_type not in _OBSERVABLE_IOC_TYPES:
@@ -2529,7 +2593,11 @@ def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle) -> 
         elif why:
             benign.append({**record, "reason": why})
         else:
-            missing_indicator.append(record)
+            decision = ioc_role.role_for_entity(entity, role_ctx) if role_ctx is not None else None
+            if decision is not None and decision.role != ROLE_MALICIOUS:
+                held_by_role.append({**record, "role": decision.role, "reason": decision.reason})
+            else:
+                missing_indicator.append(record)
 
     return {
         "total_iocs":        total,
@@ -2538,6 +2606,7 @@ def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle) -> 
         "missing_sco":       missing_sco,
         "missing_indicator": missing_indicator,
         "benign":            benign,
+        "held_by_role":      held_by_role,
         "skipped":           skipped,
         "ok":                not missing_sco and not missing_indicator,
     }

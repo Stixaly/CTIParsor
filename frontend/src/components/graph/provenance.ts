@@ -105,6 +105,7 @@ const RELATIONSHIP_REASON: Record<string, string> = {
   observable_to_attack_pattern: 'an observable is linked to a technique only by “indicates”, through its Indicator — this project drops any other verb for this pair (a precision choice, ADR-0012; STIX itself would allow a custom one)',
   no_indicator:                 'no STIX pattern could be built for the observable, so no Indicator can stand in for it',
   benign_observable:            'the observable is named without being accused (a reference link, a popular domain, a non-routable address), so it has no Indicator to stand in for it',
+  role_observable:              'the observable’s role in the report that cites it (victim, sinkholed, reference, abused legitimate service — ADR-0116) gives it no Indicator to stand in for it',
   invalid:                      'the STIX library rejected the relationship',
   stix2_refused:                'the STIX library refused to build this relationship, so it is not in the bundle — the detail says why',
   self_loop_after_alias_merge:  'the alias merge made both ends the same object',
@@ -134,6 +135,12 @@ const ENTITY_REASON: Record<string, string> = {
   sigma_rule_end_not_found: 'the Sigma rule quoted in the report runs past the part of the text read for it, so where it ends is unknown and it was not exported',
   sigma_rule_invalid_yaml:  'the Sigma rule quoted in the report is not valid YAML (often a line the report’s layout cut), so it was not exported',
   no_traffic_endpoint: 'a STIX network-traffic needs a destination (an IP, or a domain with a protocol), and this value names none',
+  // ADR-0116 (#958): the indicator row was dropped because the observable's role in its citing sentence is not malicious.
+  'role:victim':            'its citing sentence names it as the victim or target, so it gets no Indicator',
+  'role:neutralized':       'its citing sentence says it was sinkholed, seized or taken down, so it gets no Indicator',
+  'role:reference':         'its citing sentence uses it as a reference or analysis link, so it gets no Indicator',
+  'role:legitimate_abused': 'its citing sentence names a legitimate service the attacker abused, so it gets no Indicator',
+  'role:undetermined':      'its citing sentence does not say what this value is; held for review',
   ioc_not_in_bundle:     'the LLM tied this indicator to a malware, but the indicator is not an observable of the bundle',
   malware_not_in_bundle: 'the LLM tied this indicator to a malware the bundle does not hold, so no indicates edge was built',
   no_pattern:            'no STIX pattern can be built for this value, so the association ships no Indicator',
@@ -167,6 +174,17 @@ export function benignReason(code: unknown): string {
   if (c === 'no_ioc_type:guid') return 'a GUID, not an indicator type'
   if (c === 'no_ioc_type:device') return 'a device name, not a file'
   if (c === 'no_ioc_type:messenger_handle') return 'a messaging handle, not an indicator type'
+  return c || 'no reason recorded'
+}
+
+/** Why an observable got no Indicator because of its role in the citing sentence (ADR-0116, #958). */
+export function roleReason(code: unknown): string {
+  const c = typeof code === 'string' ? code : ''
+  if (c === 'role:victim') return 'the victim or the target'
+  if (c === 'role:neutralized') return 'sinkholed, seized or taken down'
+  if (c === 'role:reference') return 'a reference or analysis link'
+  if (c === 'role:legitimate_abused') return 'a legitimate service the attacker abused'
+  if (c === 'role:undetermined') return 'undetermined — held for review'
   return c || 'no reason recorded'
 }
 
