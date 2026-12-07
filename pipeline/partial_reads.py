@@ -32,8 +32,9 @@ class PartialRead:
     note: str = ""        # replaces the (env=limit) tail of the message when set
 
     def message(self) -> str:
-        """One readable line, e.g. "spaCy NER read 100,000 of 412,300 characters
-        (SPACY_MAX_TEXT_CHARS=100000)"."""
+        """One readable line, e.g. "<label> read <read> of <total> <unit>
+        (<ENV>=<limit>)", as "document-level relations (3doc) read 299,500 of
+        412,300 characters (LLM_DOC_MAX_PROMPT_LENGTH=300000)"."""
         head = f"{self.label} read {self.read:,} of {self.total:,} {self.unit}"
         if self.note:
             return f"{head} ({self.note})"
