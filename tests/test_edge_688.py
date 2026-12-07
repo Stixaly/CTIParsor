@@ -210,17 +210,17 @@ def test_concurrent_walks_and_inserts_stay_duplicate_free(temp_db, temp_db_clien
     for i in range(1, 21):
         _job(temp_db, f"w{i:02d}", _stamp(i % 28 + 1), text=f"needle {i}")
 
-    stop = False
+    # A bounded number of inserts: an endless inserter keeps adding rows behind
+    # every cursor, so a walk could never reach its end (the CI job hung 6 h).
+    inserts = 60
 
     def inserter() -> None:
-        i = 100
-        while not stop:
+        for i in range(100, 100 + inserts):
             _job(temp_db, f"wi{i}", f"2026-03-{(i % 28) + 1:02d}T11:00:00+00:00", text=f"needle extra {i}")
-            i += 1
 
     def walk():
         hits, params = [], {"q": "needle", "limit": 4}
-        while True:
+        for _ in range((20 + inserts) // 4 + 10):        # every row once, and then some
             resp = temp_db_client.get("/api/search", params=params)
             assert resp.status_code == 200, resp.text
             hits += [h["job_id"] for h in resp.json()]
@@ -228,13 +228,13 @@ def test_concurrent_walks_and_inserts_stay_duplicate_free(temp_db, temp_db_clien
             if cursor is None:
                 return hits
             params = {"q": "needle", "limit": 4, "cursor": cursor}
+        raise AssertionError("the walk never ended: more pages than rows")
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         ins = pool.submit(inserter)
         walks = [pool.submit(walk) for _ in range(5)]
-        results = [f.result() for f in walks]
-        stop = True
-        ins.result()
+        results = [f.result(timeout=120) for f in walks]
+        ins.result(timeout=120)
     for ids in results:
         assert len(ids) == len(set(ids)), "duplicate across pages under concurrency"
 
