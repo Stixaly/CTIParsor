@@ -532,9 +532,13 @@ To add version N:
 3. Add env vars to `.env.example`
 
 ### Add a new input format
-1. Add `_read_xxx()` in `pipeline/stage1_ingestion.py`
+1. Add `_read_xxx()` in `pipeline/stage1_ingestion.py` (OOXML = zip: route it through
+   `_check_ooxml_size`, and wrap it in `_read_corrupt_as_value_error` in `ingest()`)
 2. Add the extension to the `if/elif` chain in `ingest()`
-3. Add the extension to `SUPPORTED_EXTENSIONS` in `main.py`
+3. Add the extension to `SUPPORTED_EXTENSIONS` in `main.py` and to `SUPPORTED` +
+   `SUPPORTED_MIME` in `api/routes/upload.py` (the two must agree — a test checks it)
+4. Regenerate `contract/formats.json` (`python scripts/contract.py write`), add fuzz
+   seeds under `fuzz/corpus/`, and record the decision in an ADR
 
 ### Add a new IoC type
 1. Add the value to `EntityType` in `models/schemas.py`

@@ -732,8 +732,8 @@ _PAGE_MIMES = {"text/html", "application/xhtml+xml", "image/svg+xml", "applicati
 
 
 @router.get("/{job_id}/source", responses={200: {
-    "description": "The uploaded report: a PDF inline, or the type its suffix names (DOCX, HTML, text, "
-                   "Markdown); application/octet-stream for another suffix.",
+    "description": "The uploaded report: a PDF inline, or the type its suffix names (DOCX, PPTX, XLSX, "
+                   "CSV, HTML, text, Markdown); application/octet-stream for another suffix.",
     "content": {"*/*": {}},
 }})
 def get_source_file(job_id: str):
