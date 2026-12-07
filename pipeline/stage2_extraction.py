@@ -1403,7 +1403,9 @@ def _extract_ner_entities(text: str) -> list[RawEntity]:
         return []
 
     # #940: past the cap only a prefix is read; when that happens the stage
-    # report says how many characters of the text spaCy saw.  The cap is
+    # report says how many characters of the text spaCy saw.  The cap is per
+    # call and the orchestrator calls once per chunk, so it cuts only if set
+    # below the chunk size.  The cap is
     # clamped at 0: a negative SPACY_MAX_TEXT_CHARS would read a suffix
     # (text[:-1]) and report a misleading count, so 0 means "read nothing".
     cap = max(0, _SPACY_MAX_TEXT_CHARS)
