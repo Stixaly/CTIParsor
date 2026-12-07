@@ -23,6 +23,22 @@ theme.
   gold IoC held (0 after the review fixes); diagnostic published in [docs/eval/ioc-role-2026-12.md](docs/eval/ioc-role-2026-12.md).
   The LLM question with citation (part 2) is a separate task.
 
+- **Ingestion of the office formats: PPTX, XLSX, CSV (#1025, [ADR-0113](docs/adr/0113-office-formats-ingestion.md)).**
+  Stage 1 reads `.pptx` (one block per slide with its title, then the speaker notes), `.xlsx`
+  (one `Feuille!Cellule = valeur` line per non-empty cell, so an IoC cites the cell its
+  evidence span lands on) and `.csv` (numbered rows, quoted fields kept whole); the CLI, the
+  upload allowlist and its MIME sniffing accept them, and the accepted extensions are recorded
+  in `contract/formats.json`. Every OOXML container gets the DOCX's zip-bomb guard (512 Mo
+  decompressed on the declared sizes, transient inflation bounded to 1 MB per read against
+  lying zip headers), a 50,000-entry cap checked on the file size before the archive is
+  walked, zip depth bounded at one (a nested archive member is refused) and VBA macros
+  refused without ever being executed; `ingest()` also refuses a file over 50 Mo on the CLI
+  path, like the API; `openpyxl` reads with
+  `data_only=True`, so a formula is never evaluated. `python-pptx` and `openpyxl` join the
+  light runtime and the hash-locked locks (ADR-0080); the office readers are fuzzed
+  (`fuzz/fuzz_office_intake.py`, seeds in `fuzz/corpus/office_intake/`). Slide figures are not
+  read yet (text only). Tests: `tests/test_stage1_office.py`, `tests/test_upload_office.py`,
+  `tests/test_fuzz_targets.py`.
 - **The `BUNDLE_AFFECTING` registry lists #666 and points #976 at its landing commit (#1034, #1035).** The
   #976 entry named a placeholder sha that predates the feature (now `dd75c9f`), and #666 (ADR-0106) never
   added its entry, so bundles built before it were not marked stale and kept shipping `attack-reference:` edges.

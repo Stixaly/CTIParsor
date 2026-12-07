@@ -41,7 +41,7 @@ as they come. With `AUTH_MODE=off` neither page exists.
 
 ```
 Ingest — one of three (ADR-0029)
-  │   File   drag-and-drop or file picker (PDF/DOCX/HTML/TXT/MD, 50 MB)
+  │   File   drag-and-drop or file picker (PDF/DOCX/PPTX/XLSX/CSV/HTML/TXT/MD, 50 MB)
   │   Paste  plain text, Markdown, or HTML source — markup is stripped
   │   URL    headless Chromium renders the page server-side; the PDF is
   │          archived for review, its DOM text is what gets ingested

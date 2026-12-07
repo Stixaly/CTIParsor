@@ -43,7 +43,7 @@ from pipeline.stage5_validation import (  # noqa: E402
     print_bundle_summary,
 )
 
-SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".html", ".htm", ".txt", ".md"}
+SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".xlsx", ".csv", ".html", ".htm", ".txt", ".md"}
 
 
 @dataclass(frozen=True)
@@ -324,7 +324,7 @@ Exemples :
     group.add_argument(
         "file",
         nargs="?",
-        help="Chemin vers un rapport CTI (pdf, docx, html, txt)",
+        help="Chemin vers un rapport CTI (pdf, docx, pptx, xlsx, csv, html, txt)",
     )
     group.add_argument(
         "--input-dir",

@@ -519,6 +519,9 @@ _COUNTRY_ISO: dict[str, str] = {
 _MIME_TYPES: dict[str, str] = {
     ".pdf":  "application/pdf",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".csv":  "text/csv",
     ".html": "text/html",
     ".htm":  "text/html",
     ".txt":  "text/plain",
