@@ -1,8 +1,8 @@
-import { ArrowLeft, GitGraph, ShieldCheck, Download, FileCode, FileText, Loader2, Printer } from 'lucide-react'
+import { ArrowLeft, GitGraph, ShieldCheck, Download, FileCode, FileText, Loader2, Printer, BadgeCheck, BadgeAlert } from 'lucide-react'
 import { useAppTheme, themeLabel, THEME_LABELS } from '../../context/ThemeContext'
 import { JOB_STATUS_LABEL } from '../jobStatus'
 import { useReadOnly } from './readOnly'
-import type { JobStatus } from '../../types'
+import type { BundleValidation, ExportMode, JobStatus } from '../../types'
 
 interface Props {
   title: string
@@ -14,7 +14,19 @@ interface Props {
   onGraph: () => void
   onCoverage: () => void
   onFinalize: () => void
-  onDownload: () => void
+  /** Download the STIX bundle; `mode` asks for the other export (ADR-0111). */
+  onDownload: (mode?: ExportMode) => void
+  /** Stage 5's verdict of the stored bundle (GET /bundle/meta, ADR-0111 #930):
+   *  shown next to the download, and an unverified/unknown one asks for a
+   *  confirmation before the file is written. */
+  bundleValidation?: BundleValidation | null
+  /** Rows that ship unreviewed in mode `all` but not in `reviewed_only`
+   *  (GET /bundle/meta) — shown before the export, ADR-0111 #929. */
+  unreviewed?: { entities: number; relationships: number } | null
+  /** Rebuild and re-judge the bundle (quick finalize) — offered when the
+   *  verdict is `unknown` (#930). */
+  onRevalidate?: () => void
+  revalidating?: boolean
   /** Download the readable Markdown summary of the report (ADR-0114). */
   onDownloadSummary: () => void
   /** Open the printable HTML summary in a new tab (ADR-0114). */
@@ -41,6 +53,7 @@ export default function TopChrome({
   onBack, onGraph, onCoverage, onFinalize, onDownload, onDownloadSummary, onPrintSummary, onDownloadSigma,
   sigmaRuleCount, sigmaDownloading, reviewCompleted,
   bundleStale, autoFinalizing,
+  bundleValidation, unreviewed, onRevalidate, revalidating,
 }: Props) {
   // The label says what is applied — it used to know only "dark" and
   // "everything else", so Cool + indigo read "Warm · oxblood".
@@ -167,15 +180,62 @@ export default function TopChrome({
           )}
         </button>}
 
-        {reviewCompleted ? (
-          <button
-            className="btn-primary"
-            onClick={onDownload}
-            title="Download the finalized STIX 2.1 bundle for this report."
+        {/* ── Validation verdict of the stored bundle (ADR-0111, #930) ────── */}
+        {bundleValidation ? (
+          <span
+            className={`bundle-status ${bundleValidation === 'validated' ? 'bundle-status-ok' : 'bundle-status-stale'}`}
+            title={
+              bundleValidation === 'validated'
+                ? 'Stage 5 validated this bundle against the STIX 2.1 JSON schemas.'
+                : bundleValidation === 'unverified'
+                  ? 'The STIX 2.1 JSON schemas were missing at validation time: only the stix2 library checked this bundle. The verdict also travels in the file (x_ctiparsor_validation).'
+                  : bundleValidation === 'unknown'
+                    ? 'No verdict was recorded for this bundle (built before verdicts were stored). The downloaded file is stamped "unknown". Revalidate to judge it now.'
+                    : 'Stage 5 refused this bundle: it is not served (409). Rebuild it to clear the refusal.'
+            }
           >
-            <Download size={14} />
-            Download STIX
+            {bundleValidation === 'validated' ? <BadgeCheck size={13} /> : <BadgeAlert size={13} />}
+            {bundleValidation === 'validated' ? 'Validated' : bundleValidation === 'unverified' ? 'Unverified' : bundleValidation === 'unknown' ? 'Unknown' : 'Refused'}
+          </span>
+        ) : null}
+        {bundleValidation === 'unknown' && onRevalidate ? (
+          <button
+            className="btn-ghost"
+            onClick={onRevalidate}
+            disabled={revalidating}
+            title="Rebuild the bundle and validate it again, instead of downloading one with no recorded verdict."
+          >
+            {revalidating ? <Loader2 size={14} className="bundle-status-spin" /> : null}
+            Revalidate
           </button>
+        ) : null}
+
+        {reviewCompleted ? (
+          <>
+            <button
+              className="btn-primary"
+              onClick={() => onDownload()}
+              title="Download the finalized STIX 2.1 bundle for this report (every element that ships, reviewed or not)."
+            >
+              <Download size={14} />
+              Download STIX
+            </button>
+            <button
+              className="btn-ghost"
+              onClick={() => onDownload('reviewed_only')}
+              title={
+                `Download the STIX 2.1 bundle with reviewed elements only (ADR-0111). ` +
+                (unreviewed && (unreviewed.entities > 0 || unreviewed.relationships > 0)
+                  ? `${unreviewed.entities} entities and ${unreviewed.relationships} relationships are not reviewed yet and will be left out.`
+                  : 'Every shipped element has been reviewed.')
+              }
+            >
+              <Download size={14} />
+              Reviewed only{unreviewed && (unreviewed.entities > 0 || unreviewed.relationships > 0)
+                ? ` · ${unreviewed.entities + unreviewed.relationships} unreviewed left out`
+                : ''}
+            </button>
+          </>
         ) : readOnly ? null : (
           <button
             className="btn-primary"

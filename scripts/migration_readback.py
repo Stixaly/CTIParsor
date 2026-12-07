@@ -19,6 +19,7 @@ seed).  A check that cannot run is listed in `skipped`.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import sys
@@ -32,7 +33,15 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:      # run as a script: the repository root is not on the path
     sys.path.insert(0, str(ROOT))
 
+from pipeline.bundle_export import (
+    PROP_EXPORT_MODE,
+    PROP_REVIEW_STATUS,
+    PROP_REVIEW_SUMMARY,
+    PROP_VALIDATION,
+)
 from scripts.migration_seed import Seeded
+
+_EXPORT_STAMPS = (PROP_REVIEW_STATUS, PROP_EXPORT_MODE, PROP_REVIEW_SUMMARY, PROP_VALIDATION)
 
 _ABSENT = "<absent>"
 _TERMINAL = ("for_review", "completed", "failed")   # a progress stream on any other status waits
@@ -209,6 +218,14 @@ def _dates(check: _Check, where: str, row: dict[str, Any], got: Any) -> None:
         check.same(f"{where} stop_time", row.get("stop_time"), got.get("stop_time", _ABSENT))
 
 
+def _without_export_stamps(bundle: dict[str, Any]) -> dict[str, Any]:
+    """The bundle minus the `x_ctiparsor_*` properties the export stamps (pipeline.bundle_export)."""
+    for obj in bundle.get("objects", []):
+        for key in [k for k in obj if k in _EXPORT_STAMPS]:
+            del obj[key]
+    return bundle
+
+
 def _bundle(check: _Check, path: str, job: dict[str, Any]) -> None:
     if "bundle_json" in job:
         where, response = f"GET {path}/bundle", check.client.get(f"{path}/bundle")
@@ -220,7 +237,10 @@ def _bundle(check: _Check, path: str, job: dict[str, Any]) -> None:
                 check.same(f"{where} detail", {"validation": "invalid", "errors": errors},
                            response.json().get("detail"))
         elif check.status(where, response, 200):
-            check.same(f"{where} body", json.loads(job["bundle_json"]), response.json())
+            # The route stamps the stored bundle on the fly (ADR-0111): every other byte is expected as stored.
+            served = response.json()
+            check.same(f"{where} body", _without_export_stamps(json.loads(job["bundle_json"])),
+                       _without_export_stamps(copy.deepcopy(served)))
             if "bundle_validation" in job:
                 check.same(f"{where} X-Bundle-Validation", job["bundle_validation"] or "unknown",
                            response.headers.get("x-bundle-validation"))

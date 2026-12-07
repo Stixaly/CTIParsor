@@ -65,7 +65,7 @@ def test_docx_past_the_uncompressed_limit_is_refused(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="trop volumineux"):
         s1._read_docx(path)
     with pytest.raises(ValueError, match="trop volumineux"):
-        s1._docx_created_date(path)
+        s1._ooxml_created_date(path)
 
     monkeypatch.setattr(s1, "_MAX_DOCX_UNCOMPRESSED_BYTES", 512 * 1024 * 1024)
     assert "APT29 used WellMess." in s1._read_docx(path)
