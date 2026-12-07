@@ -50,6 +50,7 @@ from dataclasses import dataclass
 from models.schemas import EntityType, RawEntity
 from pipeline import evidence_span
 from pipeline.env_flags import env_bool
+from pipeline.regex_safety import PY_WHITESPACE as _WS
 from pipeline.regex_safety import compile_pattern as _compile_pattern
 
 # The roles, as they are recorded in the mapping ledger (`role` / `role_reason`).
@@ -133,10 +134,10 @@ def _kw(*alts: str) -> re.Pattern[str]:
 
 _PHRASE_RULES: tuple[tuple[str, re.Pattern[str], str, bool], ...] = (
     # neutralized: taken over by a researcher or a registrar, seized, null-routed.
-    (NEUTRALIZED, _kw(r"sink\s?holed?", r"sinkhole"), "sinkholed", False),
+    (NEUTRALIZED, _kw(r"sink[" + _WS + r"]?holed?", r"sinkhole"), "sinkholed", False),
     (NEUTRALIZED, _kw(r"seized", r"seizure"), "seized", False),
     (NEUTRALIZED, _kw(r"taken down", r"takedown"), "taken_down", False),
-    (NEUTRALIZED, _kw(r"null[-\s]?routed"), "null_routed", False),
+    (NEUTRALIZED, _kw(r"null[-" + _WS + r"]?routed"), "null_routed", False),
     (NEUTRALIZED, _kw(r"suspended by"), "suspended", False),
     # victim: the report names the target's own value — the keyword before it.
     (VICTIM, _kw(r"victims?"), "victim_named", True),
@@ -197,12 +198,12 @@ _SECTION_ANY = re.compile("|".join(p.pattern for _, p, _ in _SECTION_RULES), re.
 # depth, 2 for the heuristic ones) so an unrecognized sub-heading can inherit
 # its nearest recognized ancestor — but a same-level section never does.
 
-_HEADING_MD = re.compile(r"^(#{1,6})\s+(\S.*)$")
+_HEADING_MD = re.compile(r"^(#{1,6})[" + _WS + r"]+([^" + _WS + r"].*)$")
 # A numbered heading is a short line whose number is followed by a title that
 # starts like one (a capital or a digit): a footnote ("19 https://…") is long
 # and its "title" a URL, body prose ("1.5 million hits") is not one either.
-_HEADING_NUM = re.compile(r"^(\d{1,2}(?:\.\d{1,2}){0,3})\s*[\.\)]?\s+(\S.*)$")
-_HEADING_COLON = re.compile(r"^([^.!?\n]{3,60}):\s*$")
+_HEADING_NUM = re.compile(r"^(\d{1,2}(?:\.\d{1,2}){0,3})[" + _WS + r"]*[\.\)]?[" + _WS + r"]+([^" + _WS + r"].*)$")
+_HEADING_COLON = re.compile(r"^([^.!?\n]{3,60}):[" + _WS + r"]*$")
 
 
 def heading_title(line: str) -> str | None:
@@ -492,7 +493,7 @@ class ReportContext:
         if quote and not positions:
             try:
                 span = evidence_span.locate(quote, self.text)
-            except Exception:
+            except Exception:  # noqa: BLE001 — a quote that cannot be located is no span: the value's own mentions still decide
                 span = None
             if span is not None:
                 positions = [span.start]
@@ -584,7 +585,7 @@ def role_for_entity(entity: RawEntity, ctx: ReportContext) -> RoleDecision | Non
     if quote:
         try:
             span = evidence_span.locate(quote, ctx.text)
-        except Exception:
+        except Exception:  # noqa: BLE001 — a quote that cannot be located is no span: the value's own mentions still decide
             span = None
         if span is not None and span.start not in positions:
             positions = [span.start, *positions]

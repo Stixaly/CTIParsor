@@ -25,7 +25,7 @@ positifs IoC du jeu interne par cause — la suite dépend de la cause dominante
 
 | Cause | FP | Part | Exemples lus |
 |---|--:|--:|---|
-| Valeur non localisée dans le texte — lue en figure, tableau ou page OCR | 95 | 37 % | identifiants .NET/PowerShell (`buffer.length`, `system.io`, `filestream.seek`), chemins `C:\Users\[REDACTED]\…` (cert-polska 30, greyvibe 59) |
+| Valeur non localisée dans le texte — lue en figure, tableau ou page OCR | 95 | 37 % | identifiants .NET/PowerShell (`buffer.length`, `system.io`, `filestream.seek`), chemins `C:\Users\[redacted]\…` (cert-polska 30, greyvibe 59) |
 | Localisée dans le texte, à lire — dont : | 117 | 45 % | voir détail ci-dessous |
 | Erreur de défang / écart de normalisation avec le gold | 10 | 4 % | cellules tronquées : `bat.bdt`, `mem.dmp`, `pa.pay`, `sam.reg` |
 | Déjà écartés par les listes bénignes (`benign_reason`) | 20 | 8 % | `reference_site` ×7, `legitimate_file:windows` ×6, `non_routable` ×3, `popular_domain` ×2, `legitimate_file:unix` ×2 |
