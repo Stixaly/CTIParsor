@@ -3743,6 +3743,47 @@
         "any"
       ]
     },
+    "GET /api/jobs/{}/summary": {
+      "deprecated": false
+    },
+    "GET /api/jobs/{}/summary param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/summary param:query:format": {
+      "default": "markdown",
+      "pattern": "^(markdown|html)$",
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/summary response:200": {
+      "media": [
+        "application/json",
+        "text/html",
+        "text/markdown"
+      ],
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/summary response:200 header:x-bundle-validation": {
+      "enum": [
+        "unknown",
+        "unverified",
+        "validated"
+      ],
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/summary response:409": {
+      "media": []
+    },
     "GET /api/llm/diagnostic": {
       "deprecated": false
     },

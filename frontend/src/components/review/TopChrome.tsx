@@ -1,4 +1,4 @@
-import { ArrowLeft, GitGraph, ShieldCheck, Download, FileCode, Loader2, BadgeCheck, BadgeAlert } from 'lucide-react'
+import { ArrowLeft, GitGraph, ShieldCheck, Download, FileCode, FileText, Loader2, Printer, BadgeCheck, BadgeAlert } from 'lucide-react'
 import { useAppTheme, themeLabel, THEME_LABELS } from '../../context/ThemeContext'
 import { JOB_STATUS_LABEL } from '../jobStatus'
 import { useReadOnly } from './readOnly'
@@ -27,6 +27,10 @@ interface Props {
    *  verdict is `unknown` (#930). */
   onRevalidate?: () => void
   revalidating?: boolean
+  /** Download the readable Markdown summary of the report (ADR-0114). */
+  onDownloadSummary: () => void
+  /** Open the printable HTML summary in a new tab (ADR-0114). */
+  onPrintSummary: () => void
   /** Download a ZIP of every detected rule for this report, in every format.
    *  (The `sigma*` prop names predate the multi-format store — ADR-0015/0022.) */
   onDownloadSigma: () => void
@@ -46,7 +50,7 @@ interface Props {
 
 export default function TopChrome({
   title, status, pendingCount, finalizing,
-  onBack, onGraph, onCoverage, onFinalize, onDownload, onDownloadSigma,
+  onBack, onGraph, onCoverage, onFinalize, onDownload, onDownloadSummary, onPrintSummary, onDownloadSigma,
   sigmaRuleCount, sigmaDownloading, reviewCompleted,
   bundleStale, autoFinalizing,
   bundleValidation, unreviewed, onRevalidate, revalidating,
@@ -105,6 +109,25 @@ export default function TopChrome({
         <button className="btn-ghost" onClick={onCoverage} title="Sigma detection coverage for this report's techniques">
           <ShieldCheck size={14} />
           Coverage
+        </button>
+
+        {/* Readable summary of the report (ADR-0114): a read, so a reader sees
+            the buttons too. Markdown downloads; HTML opens printable. */}
+        <button
+          className="btn-ghost"
+          onClick={onDownloadSummary}
+          title="Download a readable Markdown summary of this report: identity and TLP, provenance, review state, what ships in the bundle, coverage limits."
+        >
+          <FileText size={14} />
+          Summary · MD
+        </button>
+        <button
+          className="btn-ghost"
+          onClick={onPrintSummary}
+          title="Open the printable HTML summary of this report in a new tab (Ctrl+P to print)."
+        >
+          <Printer size={14} />
+          Summary · HTML
         </button>
 
         {/* ── Bundle status indicator ─────────────────────────────────────── */}
