@@ -20,6 +20,8 @@ install, with the dev tools.
 |---|---|
 | `pdfplumber` | Text-layer PDF extraction + scanned PDF detection |
 | `python-docx` | DOCX parsing |
+| `python-pptx` | PPTX parsing — slide text, tables and speaker notes (#1025, ADR-0113) |
+| `openpyxl` | XLSX parsing, always `data_only=True`: formulas are never evaluated (#1025, ADR-0113) |
 | `beautifulsoup4` | HTML parsing |
 | `soupsieve` | CSS selectors of `beautifulsoup4`; listed for its floor: 4.0 fixes CVE-2026-126190 |
 | `defusedxml` | XML parsing hardened against entity-expansion attacks (DOCX internals) |

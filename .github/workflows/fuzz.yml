@@ -1,7 +1,8 @@
 name: Fuzzing
 
 # Coverage-guided fuzzing of the code that reads attacker-controlled input
-# (ADR-0081): report text, quoted detection rules, dates, the prompt enclosure.
+# (ADR-0081): report text, quoted detection rules, dates, the prompt enclosure,
+# the office files (PPTX/XLSX/CSV, ADR-0113).
 # Atheris (libFuzzer for Python) mutates the seeds in fuzz/corpus/ for a fixed
 # time; a crash, a broken invariant, an input slower than -timeout or a memory
 # blow-up past -rss_limit_mb fails the job and uploads the input that did it.
@@ -30,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [report_text, dates, rule_gates, spotlight, baseline_intake]
+        target: [report_text, dates, rule_gates, spotlight, baseline_intake, office_intake]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,8 +58,10 @@ jobs:
           TARGET: ${{ matrix.target }}
           SECONDS_PER_TARGET: ${{ github.event_name == 'schedule' && '600' || '60' }}
           # The baseline_intake seeds are STIX bundles, the largest 16.6 KB: cut at 16384 bytes
-          # they would no longer be JSON.
-          MAX_LEN: ${{ matrix.target == 'baseline_intake' && '65536' || '16384' }}
+          # they would no longer be JSON.  The office_intake seeds are whole PPTX/XLSX files
+          # and a 513 MB-declared zip bomb (~523 KB on disk): cut at 16384 bytes their central
+          # directory would be gone and none of them would parse.
+          MAX_LEN: ${{ matrix.target == 'baseline_intake' && '65536' || matrix.target == 'office_intake' && '524288' || '16384' }}
         run: |
           mkdir -p "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/crashes"
           cp -r "fuzz/corpus/$TARGET/." "$RUNNER_TEMP/corpus/"

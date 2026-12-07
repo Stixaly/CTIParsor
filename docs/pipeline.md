@@ -62,12 +62,17 @@ The boxes below give each stage in detail, in execution order.
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
 │  Stage 1 — INGESTION                                    (offline ✅)  │
-│  PDF / DOCX / HTML / TXT / MD → normalised text + chunks            │
+│  PDF / DOCX / PPTX / XLSX / CSV / HTML / TXT / MD → text + chunks    │
 │  • Text PDF    : markitdown (structure-preserving) → pdfplumber      │
 │  • PDF tables  : rows whose IoC wrapped in its cell, rejoined and    │
 │                  added after the text under a [[table rows …]] mark  │
 │  • Scanned PDF : auto-detected → OCR via Tesseract / pdf2image       │
-│  • Defanging   : hxxps://, [.], (.), .], [at], [@] → live form      │
+│  • PPTX        : one block per slide (title header, shapes, tables,  │
+│                  speaker notes) — ADR-0113, #1025                    │
+│  • XLSX        : one `Feuille!Cellule = valeur` line per cell,       │
+│                  data_only=True (formulas never evaluated)           │
+│  • CSV         : numbered rows `L<n> : cellule | …`, sniffed dialect │
+│  • Defanging   : hxxps://, [.], (.), .], [at], [@] → live form       │
 │  • Chunking    : paragraph-aware + 400-char sliding-window overlap   │
 │  • Adaptive    : larger chunks for large docs (3 000–5 000 chars)    │
 └─────────────────────────────┬────────────────────────────────────────┘
@@ -533,8 +538,12 @@ Chunk N+1:       [──── entity ─────────...]
 
 Named entities at chunk boundaries appear in both adjacent chunks. De-duplicated at merge. Estimated: +5–12% recall on long documents.
 
-Two more Stage 1 limits. A `.docx` whose parts would inflate past 512 MiB is refused
-before it is parsed (`_check_docx_size`, `pipeline/stage1_ingestion.py`). OCR
+Two more Stage 1 limits. An OOXML container (`.docx`, `.pptx`, `.xlsx`) whose parts would
+inflate past 512 MiB is refused before it is parsed, as is one with more than 50,000
+members (checked on the file size first), one nesting an archive (zip depth bounded at
+one) or one carrying a VBA macro; a lying zip header is read in blocks of at most 1 MiB
+(`ZipExtFile.MAX_N` bounded at import), and any input file over 50 MB is refused
+(`_check_ooxml_size`, `_MAX_INPUT_BYTES`, `pipeline/stage1_ingestion.py`, ADR-0113). OCR
 reads each page in the languages of `OCR_LANG`: by default `auto`, where Tesseract's
 script detection on the page picks the languages of its script, and otherwise the
 values written there (see [configuration.md](configuration.md#ocr)). It runs in
