@@ -163,6 +163,24 @@ export const fetchJobFunnel = async (id: string): Promise<JobFunnel | null> => {
 /** Returns the URL to stream the original uploaded file (PDF, DOCX, …). */
 export const sourceUrl  = (id: string) => `/api/jobs/${encodeURIComponent(id)}/source`
 
+/** The readable summary of a report (ADR-0114): `markdown` (default) or `html`.
+ *  A plain URL, like detectionsExportUrl: the session cookie rides along, so an
+ *  <a download> or a window.open can use it directly. */
+export const summaryUrl = (jobId: string, format: 'markdown' | 'html' = 'markdown') =>
+  `/api/jobs/${encodeURIComponent(jobId)}/summary?format=${format}`
+
+/** Download name of the Markdown summary: `<report>_summary.md`, ASCII — the
+ *  same rule as the server's `filename=` in Content-Disposition (a header is
+ *  latin-1, so a Unicode report name cannot go there as it is; the UTF-8 form
+ *  travels in `filename*`, #922/ADR-0103). A blank or extension-only name falls
+ *  back to "report" (#630). */
+export function summaryFilename(originalFilename?: string | null): string {
+  const stem = (originalFilename ?? '').trim().replace(/\.[^.]+$/, '').replace(/^\.+/, '')
+  const folded = stem.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  const base = folded.replace(/[^A-Za-z0-9_-]/g, '_').replace(/^_+|_+$/g, '').slice(0, 80)
+  return `${base || 'report'}_summary.md`
+}
+
 // Upload
 export interface UploadOptions {
   tlpLevel?: string
