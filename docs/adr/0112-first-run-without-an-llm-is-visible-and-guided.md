@@ -1,0 +1,142 @@
+# ADR-0112: A first run without an LLM is visible and guided
+
+**Status:** Accepted (2026-12-06)
+**Date:** 2026-12-06
+**Deciders:** maintainer
+**Relates to:** issue #939; ADR-0100 (the qualified configuration, whose variables live
+in `docs/configuration.md#qualified-for-10`, not in `.env.example`); ADR-0094 item 13
+(the run config a run records) and ADR-0059 (the stage report); ADR-0097 (TLP egress,
+whose verdicts the diagnostic reuses); ADR-0104 (a stage that could not do its work says
+so — the banners are the install-level counterpart); `docs/support-policy.md`
+
+## Context
+
+A fresh install as shipped (`LLM_PROVIDER=anthropic`, no key, `STIX_TLP=amber`) runs the
+pipeline and produces a valid bundle, but Stage 3 never runs, so the bundle holds no
+technique selection, no LLM relationships and no figure reading — the very things the
+README advertises — and nothing on screen says why (issue #939). The stage report records
+the skip (`GET /api/jobs/{id}` → `stages`), but only in the report's detail, and the run
+config records `stages.llm: false`, but nothing surfaces either at install level.
+
+The issue asks for: (1) a visible "no LLM configured" state with what the result is
+missing, on the dashboard and on each report processed without an LLM; (2) a diagnostic
+route answering provider configured, model reachable, image probe passed, network egress
+allowed for the default TLP — no secret; (3) an "Installation" page reading that route;
+(4) one documented "qualified configuration" path (ADR-0100's variables, to copy); (5)
+the run's effective configuration readable from the interface (ADR-0094 item 13).
+
+## Decision
+
+**1. The diagnostic is its own route, `GET /api/llm/diagnostic` (reader), not an
+   extension of `GET /api/health`.** Health stays open, cheap and body-stable
+   (`{"status": "ok"}`, the Docker HEALTHCHECK reads only the status code); the diagnostic
+   carries install posture (provider, host, probe answers) that an unauthenticated caller
+   should not read, and it may take seconds (a bounded local probe). It answers:
+
+   ```
+   provider, model, provider_configured, missing[],
+   model_probe { probed, reachable, detail },
+   vision { provider, model, image_probe, probed, waived, reason },
+   egress { tlp, text, figures }          — the /api/llm/egress answer for the default marking
+   stage3 { would_run, provider_ready, egress_allowed, reasons[] },
+   configuration_doc                      — "docs/configuration.md#qualified-for-10"
+   ```
+
+   **No secret in the response**: no API key, no base URL — provider and model names, the
+   host (which the egress record of `GET /api/llm/egress` already exposes), booleans, and
+   the NAMES of the missing settings (`missing`). Error details are reduced to an HTTP
+   code or an exception class, never the URL that failed. This mirrors the allow-list
+   discipline of `api/run_config.py` (`_CAPTURED_ENV`): adding a field to the answer is a
+   deliberate act.
+
+   **Only local providers are probed.** `model_probe` asks a local server's `/v1/models`
+   (vLLM, Ollama, LM Studio all serve it) with a 3 s bound (one request) and checks the
+   configured model is listed; `vision.image_probe` runs the pipeline's own capability
+   probe (`pipeline/vlm.py`) under a **total deadline of 10 s** — a monotonic deadline
+   shared by the probe's requests, not a per-request timeout, so a slow server cannot
+   stack them into minutes. A hosted provider is never called from the route
+   (`probed: false`): a diagnostic must not spend API calls or open connections to hosted
+   APIs; the first report's stage report answers there. A hosted provider with a missing
+   key is a definite `image_probe: false` ("no ANTHROPIC_API_KEY"), which needs no probe.
+   Answers are cached 60 s per setting set, so a polling page does not hammer a local
+   server.
+
+   **Probe errors never carry the response body, and credentials are redacted.** The
+   HTTP helpers of `pipeline/vlm.py` raise `RuntimeError(f"HTTP {e.code}")` — a server
+   may echo the request's `Authorization` header in its error body, and that body used
+   to reach `unavailable_reason` and then this route. On top of that, anything that
+   looks like a credential (`Bearer …`, `api_key: …`, `user:pass@`, …) is redacted from
+   `unavailable_reason` in `pipeline/vlm.py` and, as defense in depth, from every string
+   the diagnostic serves (`pipeline/llm_diagnostic._redact`).
+
+   The route is recorded in `contract/openapi.json` (`scripts/contract.py write`) and
+   documented in `docs/api.md`; its role entry is `reader` in `api/auth/permissions.py`.
+
+**2. The state is visible where the user already is.** A banner on the dashboard (driven
+   by the diagnostic: shown while `stage3.would_run` is false) and a banner on each
+   report's review page (driven by the run's own stage report: shown when stage `3` did not
+   run), both naming what the result is missing — technique selection, LLM relationships,
+   figure reading — with the run's reason, and both linking to the Installation page.
+
+**3. The Installation page is `/install`**, in the sidebar for every signed-in role. It
+   reads the diagnostic and shows: LLM enrichment (provider, configured/missing, model
+   probe, would-run and its reasons), figure reading (provider, image probe), network
+   egress for the default marking, and the qualified configuration of ADR-0100 as a block
+   to copy, linking to `docs/configuration.md#qualified-for-10` — the one documented
+   place, also linked from the README and `.env.example` (which deliberately does not
+   ship those variables, ADR-0100 decision 4).
+
+**4. The run's effective configuration is readable from the interface.**
+   `GET /api/jobs/{id}` now also returns `run_config`: the stored run config without its
+   stage report (already returned as `stages`) — the allow-listed `env`, the `manifest`
+   and the `stages` availability (ADR-0094 item 13). It holds no secret by construction
+   (an allow-list, never a scan of the environment), and as defense in depth the route
+   drops any `env` key matching `API_KEY|TOKEN|SECRET|BASE_URL|PROXY`, whatever wrote the
+   row. The review page shows it folded under "Run configuration".
+
+## Alternatives rejected
+
+- **Extending `GET /api/health`.** It is the one open route (the image's HEALTHCHECK and
+  host monitors call it); adding install posture there would expose it pre-authentication
+  and make a cheap liveness probe potentially slow (a probe can take seconds).
+- **Probing hosted providers from the diagnostic.** It would spend API calls on every page
+  load and send the configured key to the hosted API from a route whose only job is to
+  describe the install; the first run's stage report already answers reachability there.
+  Local servers are the case the qualified configuration (ADR-0100) uses, and probing
+  them is cheap and egress-safe.
+- **Putting the qualified variables in `.env.example`.** Rejected already by ADR-0100
+  decision 4: the file would name a server that exists on one machine only.
+- **An in-app panel to enter API keys.** Out of scope, deferred by `SECURITY.md` (issue
+  #939's "hors périmètre"); the Installation page links to the docs instead.
+
+## Consequences
+
+- A fresh install reads, in less than one screen and without opening a second page, that
+  Stage 3 did not run, what the bundles are therefore missing, and the exact variables to
+  copy (`/install`, or the dashboard banner → the page).
+- The diagnostic route is in the contract (`contract/openapi.json`) and in
+  `docs/api.md`; `tests/test_auth_permissions.py` covers its role entry, and
+  `tests/test_llm_diagnostic.py` covers the answer — including that no key value and no
+  base URL appears in it — with the local probes monkeypatched.
+- The browser journey `frontend/e2e/no-llm.spec.ts` covers the state end to end: the e2e
+  stack of `scripts/check_browser_e2e.sh` runs with no key and Stage 3 disabled, i.e.
+  exactly a fresh install without an LLM.
+- The probe bounds (3 s model, 10 s image) mean a first page load against a slow local
+  server can take a few seconds; the 60 s cache keeps repeats instant. A hung local
+  server is reported as unreachable, not as a timeout of the page.
+- `docs/configuration.md#qualified-for-10` is now the single "qualified configuration"
+  path, linked from the README, `.env.example`, the Installation page and the diagnostic
+  answer itself (`configuration_doc`).
+
+## What would reverse it
+
+- A decision to expose install posture pre-authentication (then the route could merge
+  into `/api/health`), or an in-app key panel (SECURITY.md) that makes the docs link
+  redundant.
+
+## Limits
+
+- The diagnostic describes the process environment of the API process; a worker container
+  with a different `.env` answers for itself only through its jobs' run configs.
+- "Model reachable" for a hosted provider stays `null` (not probed); only a real run
+  proves it.

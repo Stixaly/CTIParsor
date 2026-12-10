@@ -85,6 +85,7 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/queue/status"): "reader",
     # llm.py
     ("GET", "/api/llm/egress"): "reader",
+    ("GET", "/api/llm/diagnostic"): "reader",
     # coverage.py
     ("GET", "/api/detection-corpora"): "reader",
     ("GET", "/api/jobs/{job_id}/coverage"): "reader",

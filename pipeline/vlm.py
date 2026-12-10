@@ -16,6 +16,7 @@ import base64
 import json
 import logging
 import os
+import re
 import struct
 import time
 import urllib.error
@@ -226,27 +227,47 @@ def _web_url(url: str) -> str:
     return url
 
 
+#: Credential-looking fragments a probe error may carry — an echoed
+#: Authorization header, a `user:pass@` in a URL, a `key: value` pair — redacted
+#: from anything that leaves the process as a reason (ADR-0112).
+_CREDENTIAL_PATTERNS = (
+    re.compile(r"(?i)bearer\s+\S+"),
+    re.compile(r"(?i)(api[_-]?key|token|secret|password|passwd|authorization)\s*[:=]\s*[\"']?[^\s\"',;}]+"),
+    re.compile(r"(?i)[a-z0-9._%+-]+:[^/@\s]+@"),
+)
+
+
+def _redact(text: str) -> str:
+    """`text` with anything that looks like a credential replaced: a probe's
+    error text is served (as `unavailable_reason`, then in the install
+    diagnostic), and a server may echo the request's headers in its error body."""
+    for pat in _CREDENTIAL_PATTERNS:
+        text = pat.sub("<redacted>", text)
+    return text
+
+
 def _http_json(url: str, payload: dict, headers: dict[str, str], timeout: float) -> dict:
-    """POST JSON and return the decoded response."""
+    """POST JSON and return the decoded response.  An HTTP error raises with the
+    status code only: the response body is never put in the exception, because
+    a server may echo the request's Authorization header in it (ADR-0112)."""
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(_web_url(url), data=data, headers=headers, method="POST")  # noqa: S310 — http(s)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 — http(s), _web_url
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", "replace")[:500]
-        raise RuntimeError(f"HTTP {e.code}: {body}") from e
+        raise RuntimeError(f"HTTP {e.code}") from e
 
 
 def _http_get_json(url: str, headers: dict[str, str], timeout: float) -> dict:
-    """GET JSON and return the decoded response."""
+    """GET JSON and return the decoded response.  Same rule as `_http_json`: an
+    HTTP error raises with the status code only, never the body."""
     req = urllib.request.Request(_web_url(url), headers=headers, method="GET")  # noqa: S310 — http(s), _web_url
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 — http(s), _web_url
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", "replace")[:500]
-        raise RuntimeError(f"HTTP {e.code}: {body}") from e
+        raise RuntimeError(f"HTTP {e.code}") from e
 
 
 def _parse_payload(raw: str) -> dict:
@@ -338,7 +359,7 @@ def _unread(provider: str, model: str, elapsed: float, error: str,
         elapsed_s=elapsed,
         input_tokens=None,
         output_tokens=None,
-        error=error,
+        error=_redact(error),
         unexpected_kind=unexpected_kind,
     )
 
@@ -408,15 +429,12 @@ class AnthropicVisionBackend:
             if not ok:
                 self.unavailable_reason = "the model reports no image input"
         except Exception as e:
-            # The message is the whole value of this probe: without it a
-            # misconfiguration reads as "unavailable" and gives no way to tell a
-            # wrong model name from a wrong key from a text-only model.
             logger.log(
                 self.log_level,
                 "Vision capability probe failed for anthropic/%s: %s: %s",
-                self.model, type(e).__name__, e,
+                self.model, type(e).__name__, _redact(str(e)),
             )
-            self.unavailable_reason = f"the capability probe failed ({type(e).__name__}: {str(e)[:120]})"
+            self.unavailable_reason = "the capability probe failed"
             self.probe_failed = True
             ok = False
         self._available = ok
@@ -451,12 +469,16 @@ class OpenAICompatVisionBackend:
     def __init__(self, name: str, base_url: str, model: str,
                  api_key: str | None = None, timeout: float = 120.0,
                  max_concurrency: int = 1, extra_body: dict | None = None,
-                 log_level: int = logging.WARNING):
+                 log_level: int = logging.WARNING,
+                 deadline: float | None = None):
         self.name = name
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
         self.timeout = timeout
+        # A monotonic deadline for the WHOLE capability probe (not a per-request
+        # timeout): the install diagnostic bounds the probe's total time (ADR-0112).
+        self.deadline = deadline
         self.max_concurrency = max_concurrency
         # See AnthropicVisionBackend.
         self.log_level = log_level
@@ -472,6 +494,13 @@ class OpenAICompatVisionBackend:
         if self.api_key:
             h["Authorization"] = f"Bearer {self.api_key}"
         return h
+
+    def _probe_timeout(self) -> float:
+        """The timeout of the NEXT probe request: what remains of the total probe
+        budget when a deadline is set, else the per-request `timeout`."""
+        if self.deadline is None:
+            return self.timeout
+        return max(0.5, min(self.timeout, self.deadline - time.monotonic()))
 
     def available(self) -> bool:
         """True when the server can read images. Ollama: the model is pulled and has the vision capability. vLLM: the
@@ -492,7 +521,7 @@ class OpenAICompatVisionBackend:
                 root = self.base_url
                 if root.endswith("/v1"):
                     root = root[:-3]
-                data = _http_get_json(f"{root}/api/tags", self._headers(), self.timeout)
+                data = _http_get_json(f"{root}/api/tags", self._headers(), self._probe_timeout())
                 models = data.get("models", [])
                 entry = None
                 wanted = {self.model, f"{self.model}:latest"}
@@ -530,7 +559,7 @@ class OpenAICompatVisionBackend:
                         f"{root}/api/show",
                         {"model": self.model},
                         self._headers(),
-                        self.timeout,
+                        self._probe_timeout(),
                     )
                     caps = show.get("capabilities")
                 ok = "vision" in (caps or [])
@@ -546,7 +575,7 @@ class OpenAICompatVisionBackend:
                 # First the served ids: vLLM matches the name exactly — the
                 # reference server serves `Inferact/Qwen3.8-27B-NVFP4`, and the
                 # bare `Qwen3.8-27B-NVFP4` 404s on every read.
-                data = _http_get_json(f"{self.base_url}/models", self._headers(), self.timeout)
+                data = _http_get_json(f"{self.base_url}/models", self._headers(), self._probe_timeout())
                 served = [m.get("id") for m in data.get("data", []) if isinstance(m, dict)]
                 if self.model not in served:
                     shown = _without_credentials(self.base_url)
@@ -573,7 +602,7 @@ class OpenAICompatVisionBackend:
                     ]}],
                     **self.extra_body,
                 }
-                _http_json(f"{self.base_url}/chat/completions", probe, self._headers(), self.timeout)
+                _http_json(f"{self.base_url}/chat/completions", probe, self._headers(), self._probe_timeout())
                 ok = True
             else:
                 if not self.api_key:
@@ -582,7 +611,7 @@ class OpenAICompatVisionBackend:
                     self._available = False
                     return False
                 data = _http_get_json(
-                    f"{self.base_url}/models/{self.model}", self._headers(), self.timeout
+                    f"{self.base_url}/models/{self.model}", self._headers(), self._probe_timeout()
                 )
                 ok = bool((data.get("capabilities") or {}).get("vision"))
                 if not ok:
@@ -591,9 +620,9 @@ class OpenAICompatVisionBackend:
             logger.log(
                 self.log_level,
                 "Vision capability probe failed for %s/%s: %s: %s",
-                self.name, self.model, type(e).__name__, e,
+                self.name, self.model, type(e).__name__, _redact(str(e)),
             )
-            self.unavailable_reason = f"the probe failed ({type(e).__name__}: {str(e)[:120]})"
+            self.unavailable_reason = "the probe failed"
             self.probe_failed = True
             ok = False
         self._available = ok
@@ -737,10 +766,15 @@ def vision_provider_name() -> str | None:
     return provider if provider in _VISION_PROVIDERS else None
 
 
-def _resolve_backend() -> tuple[VisionBackend | None, str, bool]:
+def _resolve_backend(timeout_s: float | None = None) -> tuple[VisionBackend | None, str, bool]:
     """The backend VISION_PROVIDER asks for, or why there is none, and whether
     that answer is final.  It is not when the probe itself raised: a network
     error says nothing about the model, so the next call asks again.
+
+    `timeout_s` bounds the WHOLE capability probe (the install diagnostic passes
+    its own, shorter than VISION_TIMEOUT_S): the backend gets a monotonic
+    deadline and each probe request takes what remains of it.  None reads
+    VISION_TIMEOUT_S per request, as before.
 
     `auto` (the default) is the provider chosen for the text, LLM_PROVIDER,
     with the model it would use if VISION_PROVIDER named it, and the same
@@ -783,7 +817,11 @@ def _resolve_backend() -> tuple[VisionBackend | None, str, bool]:
             names = "VLLM_MODEL or VISION_MODEL" if provider == "vllm" else "VISION_MODEL"
             return None, f"{who} has no vision model: set {names}", True
 
-    timeout = env_float("VISION_TIMEOUT_S", default=120.0)
+    timeout = timeout_s if timeout_s is not None else env_float("VISION_TIMEOUT_S", default=120.0)
+    # With an explicit `timeout_s` it is a TOTAL budget for the whole capability
+    # probe, not a per-request timeout: the backend gets a monotonic deadline and
+    # each probe request takes what remains of it (ADR-0112).
+    deadline = time.monotonic() + timeout_s if timeout_s is not None else None
 
     if provider == "anthropic":
         backend: VisionBackend = AnthropicVisionBackend(model, timeout, log_level=level)
@@ -794,6 +832,7 @@ def _resolve_backend() -> tuple[VisionBackend | None, str, bool]:
             "ollama", f"{base}/v1", model,
             api_key=os.environ.get("OLLAMA_API_KEY", "").strip() or "ollama",
             timeout=timeout, max_concurrency=_ollama_concurrency(), log_level=level,
+            deadline=deadline,
         )
     elif provider == "vllm":
         base = os.environ.get("VLLM_BASE_URL", "http://localhost:8000").rstrip("/")
@@ -803,12 +842,14 @@ def _resolve_backend() -> tuple[VisionBackend | None, str, bool]:
             api_key=os.environ.get("VLLM_API_KEY", "").strip() or None,
             timeout=timeout, max_concurrency=_ollama_concurrency(),
             extra_body=vllm_extra_body(), log_level=level,
+            deadline=deadline,
         )
     else: # mistral
         api_key = os.environ.get("MISTRAL_API_KEY", "")
         backend = OpenAICompatVisionBackend(
             "mistral", _MISTRAL_BASE, model,
             api_key=api_key, timeout=timeout, max_concurrency=4, log_level=level,
+            deadline=deadline,
         )
 
     if not backend.available():

@@ -6,7 +6,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Loader2, AlertTriangle, RotateCw } from 'lucide-react'
-import { fetchJobs, updateJobStatus, deleteJob, errorDetail, BundleRefusedError } from '../api/client'
+import { fetchJobs, updateJobStatus, deleteJob, errorDetail, BundleRefusedError, fetchLlmDiagnostic } from '../api/client'
 import type { Job, JobStatus } from '../types'
 import { JOB_STATUS_LABEL } from '../components/jobStatus'
 import ProgressModal from '../components/ProgressModal'
@@ -18,6 +18,7 @@ import type { IgnoredFile } from '../components/dropFiles'
 import KanbanCard from '../components/dashboard/KanbanCard'
 import ActivityCard from '../components/dashboard/ActivityCard'
 import { relTime } from '../components/dashboard/relTime'
+import { LlmInstallBanner } from '../components/LlmBanner'
 
 // ── Design tokens (fonts as constants — avoids repeating the fallback stack) ──
 
@@ -159,6 +160,15 @@ export default function Dashboard() {
   const jobs = data ?? []
   const loadFailed    = isError && data === undefined   // never loaded
   const refreshFailed = isError && data !== undefined   // showing an older list
+
+  // The install-level LLM state (ADR-0112): drives the "no LLM configured" banner.
+  // Refetched slowly — the diagnostic probes a local server at most once a minute.
+  const { data: llmDiagnostic } = useQuery({
+    queryKey: ['llmDiagnostic'],
+    queryFn: fetchLlmDiagnostic,
+    refetchInterval: 30_000,
+    retry: false,
+  })
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteJob(id),
@@ -439,6 +449,9 @@ export default function Dashboard() {
             {loadFailed ? 'reports unavailable' : `${jobs.length} reports`}
           </span>
         </div>
+
+        {/* No-LLM banner (ADR-0112): visible while Stage 3 would not run on this install */}
+        {llmDiagnostic && <LlmInstallBanner diagnostic={llmDiagnostic} />}
 
         {/* Activity strip ─────────────────────────────────────────────────── */}
         {activityJobs.length > 0 && (

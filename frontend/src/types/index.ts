@@ -28,6 +28,22 @@ export interface Job {
   enrichment?: JobEnrichment
   /** What each stage did, when the worker stored a stage report (ADR-0059). */
   stages?: StageRecord[]
+  /** The run's own config without the stage report (ADR-0094 item 13, ADR-0112): allow-listed env, manifest, stage availability. No secret. */
+  run_config?: RunConfig
+}
+
+/** The run config of one job, as GET /api/jobs/{id} returns it (ADR-0094 item 13). */
+export interface RunConfig {
+  recorded_at?: string
+  git_rev?: string | null
+  stages?: Record<string, boolean | null>
+  env?: Record<string, string>
+  manifest?: {
+    llm?: { model?: string | null; prompt_fingerprint?: string | null; sampling?: unknown }
+    models?: Record<string, string | null>
+    [key: string]: unknown
+  }
+  [key: string]: unknown
 }
 
 /** The egress verdict a stage record carries (ADR-0097). */
@@ -98,6 +114,43 @@ export interface EgressPreview {
   text: EgressVerdict
   /** null when the vision setting names no backend: no figure is sent. */
   figures: EgressVerdict | null
+}
+
+/** GET /api/llm/diagnostic (ADR-0112): the install-level LLM state. No secret: no key, no base URL. */
+export interface ModelProbe {
+  probed: boolean
+  reachable: boolean | null
+  detail: string
+}
+
+export interface VisionStatus {
+  provider: string | null
+  model: string | null
+  image_probe: boolean | null
+  probed: boolean
+  waived: boolean
+  reason: string
+}
+
+export interface Stage3Status {
+  would_run: boolean
+  provider_ready: boolean
+  egress_allowed: boolean
+  reasons: string[]
+}
+
+export interface LlmDiagnostic {
+  provider: string
+  model: string
+  provider_configured: boolean
+  /** NAMES of the missing settings (env var names), never their values. */
+  missing: string[]
+  model_probe: ModelProbe
+  vision: VisionStatus
+  /** Egress verdicts for the default marking (STIX_TLP). */
+  egress: EgressPreview
+  stage3: Stage3Status
+  configuration_doc: string
 }
 
 // ── Enrich an existing STIX 2.1 bundle (ADR-0090) ────────────────────────────
