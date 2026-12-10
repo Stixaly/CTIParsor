@@ -73,9 +73,13 @@ Four view modes toggled at the top of the document pane:
 
 **Top bar exports:** **Summary · MD** downloads a readable Markdown synthesis of the report (`<report>_summary.md`: identity and TLP/PAP, provenance, review state, what ships in the STIX bundle with the quoted evidence, what does not ship, coverage limits — ADR-0114, #695), and **Summary · HTML** opens the same synthesis as a printable HTML page in a new tab (Ctrl+P there). Both are reads, so a reader sees them too; a bundle Stage 5 refused answers 409 to both, as it does to the bundle download.
 
-**Stages that did not run.** When the stage report of the job holds a stage that was skipped, failed or degraded with a reason, a panel under the top bar lists it. A degraded stage ran, but its output is incomplete (a missing optional dependency, a page the OCR could not read; #982), and the panel shows it in view with its reason, as for a failure ("Stage 3 — LLM enrichment: skipped — TLP:AMBER forbids sending the report to anthropic ..."). A stage refused by the TLP egress policy (ADR-0097) is marked and the panel says what to do: mark the report CLEAR or GREEN if that is allowed, or configure a local model. Nothing is shown when every stage ran. The New report dialog gives the same warning before the import, under the TLP picker, and does not block it.
+**Stages that did not run.** A stage of the job's stage report that failed, was degraded, or was refused by the egress policy is listed with its reason in a panel under the top bar. A degraded stage ran, but its output is incomplete (a missing optional dependency, a page the OCR could not read; #982), and the panel shows it in view with its reason, as for a failure ("Stage 3 — LLM enrichment: skipped — TLP:AMBER forbids sending the report to anthropic ..."). A stage refused by the TLP egress policy (ADR-0097) is marked and the panel says what to do: mark the report CLEAR or GREEN if that is allowed, or configure a local model. The ordinary skips (a disabled stage, one with nothing to do) are under “Run details”, below. The New report dialog gives the same warning before the import, under the TLP picker, and does not block it.
 
 **Read in part.** When a bound made a stage read the document only in part (#940, ADR-0110 — spaCy's character cap, the document-level prompt ceiling, the figure cap, a candidate cap, GLiNER's token limit), an amber warning panel under the stage refusals lists each cut with its quantities ("Stage 2 — regex IoCs: spaCy NER read 100,000 of 412,300 characters (SPACY_MAX_TEXT_CHARS=100000)"). It is a warning, not an error: the stage ran, and an empty result at the end of the document may mean "nothing there", not "never read". Nothing is shown when no bound cut.
+
+**Run details.** One folded line under the warnings says how the run went: the stages skipped, the run configuration and the volumes of each stage. A click opens it and shows, in a panel that scrolls on its own, the reason of each skip, the recorded configuration (ADR-0112), and what each stage put out and removed (ADR-0109). What changes how the result is read stays in view without a click: no LLM, a failed, degraded or refused stage, a partial read, a removal without a recorded reason.
+
+**Relationships rail.** The rail at the bottom is folded to its header while the report has no relationship, so the report keeps the space; its arrow opens it, "New" works from the folded header, and it opens by itself when a first relationship is added. Once you fold or open it yourself, your choice stays.
 
 **Entity interaction:**
 - Entities highlighted inline with type-colour coding
@@ -331,7 +335,7 @@ each **report** whose Stage 3 did not run (from its stored stage report), both
 naming what the result is missing — technique selection, LLM relationships,
 figure reading — and linking to this page. The review page also folds in the
 run's own configuration (the allow-listed environment and models it ran with,
-ADR-0094 item 13) under “Run configuration”.
+ADR-0094 item 13) under “Run details”, in “Run configuration”.
 
 ## Where the types, the API client and the hooks live
 

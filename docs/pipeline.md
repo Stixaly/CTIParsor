@@ -453,7 +453,7 @@ From them, with no gold:
   Stage 3b's hallucination filter (`dropped_by_3b`: names, relationships, IoC
   associations, each with its reason), 3d/3f's holds and refusals, and the ledger's
   Stage 4 / 4b removals (`alias_merge` attributed to 4b). The report page shows these
-  volumes (the `StageVolumes` panel); a brutal gap between two versions is a
+  volumes (the `StageVolumes` section of "Run details"); a brutal gap between two versions is a
   regression signal.
 - `pipeline.funnel.audit_removals` names every removal that carries no reason; no
   stage may remove an element silently (tested).

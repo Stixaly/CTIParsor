@@ -311,7 +311,10 @@ export default function RelationshipRail({
   // ── STIX bundle filter (ADR-0090): combined with `filter`, both apply ──
   const [enrichFilter, setEnrichFilter] = useState<EnrichFilter>('all')
   const [grouped, setGrouped] = useState(true)
-  const [collapsed, setCollapsed] = useState(false)
+  // Folded while the report has no relationship: an empty rail covered a third of the
+  // window.  The analyst's own click wins over that default, whatever the rows become.
+  const [collapsedByUser, setCollapsedByUser] = useState<boolean | null>(null)
+  const collapsed = collapsedByUser ?? rels.length === 0
   // The height asked for (default or dragged); what is shown is that height
   // clamped to the current window, so it comes back when the window grows.
   const [height, setHeight] = useState(300)
@@ -426,8 +429,10 @@ export default function RelationshipRail({
       <header className="rel-head">
         <button
           className="rel-toggle"
-          onClick={() => setCollapsed(c => !c)}
+          onClick={() => setCollapsedByUser(!collapsed)}
           title={collapsed ? 'Expand' : 'Collapse'}
+          aria-label={collapsed ? 'Expand relationships' : 'Collapse relationships'}
+          aria-expanded={!collapsed}
         >
           {collapsed ? '▴' : '▾'}
         </button>

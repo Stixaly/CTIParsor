@@ -220,7 +220,7 @@ export default function InstallStatus() {
         <p style={{ fontSize: 11.5, color: 'var(--ink-4)' }}>
           <Activity size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
           A report's own run configuration (the allow-listed environment and models it ran with, ADR-0094 item 13)
-          is on its review page, under “Run configuration”.{' '}
+          is on its review page, under “Run details”.{' '}
           <Link to="/dashboard" style={{ color: 'var(--accent)' }}>Back to the dashboard</Link>
         </p>
       </div>
