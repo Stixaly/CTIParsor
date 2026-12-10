@@ -193,12 +193,22 @@ export async function tabTo(page: Page, target: Locator, { backwards = false, ma
   throw new Error(`the keyboard did not reach ${target} in ${max} presses of Tab`)
 }
 
-/** Scrolls `target` to the middle of its scroll container and lets that scroll's
- *  events pass (two frames).  The review margin scrolls under a sticky
+/** Scrolls `target` to the middle of what the review page leaves visible and lets
+ *  that scroll's events pass (two frames).  The margin scrolls under a sticky
  *  relationship rail, and its type menu closes on any scroll: a click that had
- *  to scroll first would land on the rail, or close the menu it opens. */
+ *  to scroll first would land on the rail, or close the menu it opens.  Visible
+ *  means above the rail: with the run's panels over the report, the rail covers
+ *  the middle of the scroll container itself. */
 export async function reveal(page: Page, target: Locator) {
-  await target.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await target.evaluate(el => {
+    el.scrollIntoView({ block: 'center' })
+    const stage = el.closest('.stage-wrapper')
+    const rail = stage?.querySelector('.rel-rail')
+    if (!stage || !rail) return
+    const box = el.getBoundingClientRect()
+    const visibleMiddle = (stage.getBoundingClientRect().top + rail.getBoundingClientRect().top) / 2
+    stage.scrollTop += (box.top + box.bottom) / 2 - visibleMiddle
+  })
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
 }
 
