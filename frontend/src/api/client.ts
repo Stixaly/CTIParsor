@@ -4,7 +4,7 @@
 // STIX schemas refused becomes BundleRefusedError, any other status an Error whose
 // message starts with the status code. Job and entity ids in paths are URL-encoded here.
 
-import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleMeta, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, SearchPage } from '../types'
+import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleMeta, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, LlmDiagnostic, SearchPage } from '../types'
 
 import { sessionEnded, withCsrf } from './session'
 
@@ -220,6 +220,8 @@ export const fetchBaselineStatus = () => req<BaselineStatus>('/baselines/status'
 /** What the TLP egress policy allows for `tlp` (absent = the default marking), without sending anything. */
 export const fetchEgress = (tlp: string | null) =>
   req<EgressPreview>(`/llm/egress${tlp ? `?tlp=${encodeURIComponent(tlp)}` : ''}`)
+/** The install-level LLM diagnostic (ADR-0112): provider, probes, egress, whether Stage 3 would run. No secret. */
+export const fetchLlmDiagnostic = () => req<LlmDiagnostic>('/llm/diagnostic')
 export const fetchBaselineIntake = (jobId: string) => req<BaselineIntake>(`/jobs/${encodeURIComponent(jobId)}/baseline/intake`)
 
 // NER cutoffs and the server's auto-accept level (ADR-0051, ADR-0058)

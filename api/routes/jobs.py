@@ -342,6 +342,33 @@ def _stage_report(run_config_json: str | None) -> list[dict] | None:
             for s in report if isinstance(s, dict)]
 
 
+#: Defense in depth: `api/run_config.py` captures an allow-list that already
+#: excludes anything looking like a credential or an address, but a row written
+#: by anything else must not serve one either (ADR-0112).
+_SENSITIVE_ENV_KEY = re.compile(r"API_KEY|TOKEN|SECRET|BASE_URL|PROXY", re.IGNORECASE)
+
+
+def _run_config(run_config_json: str | None) -> dict | None:
+    """The stored run config without its stage report (served as `stages`): the
+    allow-listed environment, the manifest and the stage availability of the run
+    (ADR-0094 item 13, read from the interface per ADR-0112).  It holds no secret —
+    `api/run_config.py` captures an allow-list, never a scan of the environment —
+    and `env` keys that look sensitive are dropped here again, whatever wrote them.
+    None when there is none or it does not parse."""
+    try:
+        rc = json.loads(run_config_json) if run_config_json else None
+    except ValueError:
+        return None
+    if not isinstance(rc, dict):
+        return None
+    rc = dict(rc)
+    rc.pop("stage_report", None)
+    env = rc.get("env")
+    if isinstance(env, dict):
+        rc["env"] = {k: v for k, v in env.items() if not _SENSITIVE_ENV_KEY.search(str(k))}
+    return rc
+
+
 @router.get("/{job_id}", response_model=JobDetail, response_model_exclude_unset=True)
 def get_job(job_id: str):
     """One job: its status, its counts and, in enrich mode, its enrichment summary. Answer 404 when the job does not
@@ -376,6 +403,9 @@ def get_job(job_id: str):
     stages = _stage_report(row["run_config_json"])
     if stages is not None:
         job["stages"] = stages
+    run_config = _run_config(row["run_config_json"])
+    if run_config is not None:
+        job["run_config"] = run_config
     return job
 
 

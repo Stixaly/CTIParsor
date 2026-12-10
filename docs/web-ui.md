@@ -312,6 +312,27 @@ live rule counts, add a repo (written to the gitignored local overlay), remove /
 disable one, and **Rebuild index** to re-ingest the local clones. See
 [Detection coverage](detection-coverage.md).
 
+## Installation page (ADR-0112)
+
+`/install`, in the sidebar for every signed-in role. It reads
+`GET /api/llm/diagnostic` ([api.md](api.md#install-diagnostic-adr-0112))
+and says what runs on this installation and what is skipped and why: the LLM
+provider and whether it is configured (with the *names* of the missing
+settings, never their values), whether the configured model answers (probed on a
+local server only), whether the image probe passed, whether the default marking
+may leave for the text and figure providers, and whether Stage 3 would run. It
+then shows the **qualified configuration of ADR-0100** as a block to copy, with
+the link to [docs/configuration.md#qualified-for-10](configuration.md#qualified-for-10).
+The route answers no secret, so the page shows it as it is.
+
+The same state is visible without opening the page (issue #939): a banner on the
+**dashboard** while Stage 3 would not run on the installation, and a banner on
+each **report** whose Stage 3 did not run (from its stored stage report), both
+naming what the result is missing — technique selection, LLM relationships,
+figure reading — and linking to this page. The review page also folds in the
+run's own configuration (the allow-listed environment and models it ran with,
+ADR-0094 item 13) under “Run configuration”.
+
 ## Where the types, the API client and the hooks live
 
 For a developer changing the frontend (`frontend/src/`):

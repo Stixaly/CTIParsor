@@ -29,7 +29,9 @@ import TopChrome from '../components/review/TopChrome'
 import PipelineRibbon, { type StageInfo } from '../components/review/PipelineRibbon'
 import AutoAcceptBanner from '../components/review/AutoAcceptBanner'
 import StageRefusals from '../components/review/StageRefusals'
+import { LlmReportBanner } from '../components/LlmBanner'
 import PartialReads from '../components/review/PartialReads'
+import RunConfigDetails from '../components/review/RunConfigDetails'
 import StageVolumes from '../components/review/StageVolumes'
 import TypeRail from '../components/review/TypeRail'
 import DocumentReader from '../components/review/DocumentReader'
@@ -1124,9 +1126,14 @@ export default function Review() {
         </div>
       )}
 
+      {/* ── no LLM on this report (ADR-0112) ── */}
+      <LlmReportBanner stages={job?.stages} />
+
       {/* ── stages that did not run ── */}
       <StageRefusals stages={job?.stages} />
 
+      {/* ── the run's own config, readable from the report (ADR-0094 item 13, ADR-0112) ── */}
+      <RunConfigDetails runConfig={job?.run_config} />
       {/* ── stages that read the document only in part (#940) ── */}
       <PartialReads stages={job?.stages} />
       {/* ── per-stage volumes (ADR-0109), no gold needed ── */}

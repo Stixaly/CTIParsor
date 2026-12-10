@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({
   fetchJobs: vi.fn(),
   updateJobStatus: vi.fn(),
   fetchBaselineStatus: vi.fn(),
+  fetchLlmDiagnostic: vi.fn(),
 }))
 
 vi.mock('../api/client', async importOriginal => ({
@@ -26,6 +27,7 @@ vi.mock('../api/client', async importOriginal => ({
   fetchJobs: api.fetchJobs,
   updateJobStatus: api.updateJobStatus,
   fetchBaselineStatus: api.fetchBaselineStatus,
+  fetchLlmDiagnostic: api.fetchLlmDiagnostic,
 }))
 
 // A running job shows an activity card, whose rail follows the progress stream.
@@ -58,6 +60,15 @@ beforeEach(() => {
   api.fetchJobs.mockReset().mockResolvedValue([JOB])
   api.updateJobStatus.mockReset()
   api.fetchBaselineStatus.mockReset().mockResolvedValue({ enabled: false, max_bytes: 0, max_objects: 0 })
+  // Stage 3 would run: no no-LLM banner.
+  api.fetchLlmDiagnostic.mockReset().mockResolvedValue({
+    provider: 'vllm', model: 'm', provider_configured: true, missing: [],
+    model_probe: { probed: true, reachable: true, detail: '' },
+    vision: { provider: 'vllm', model: 'm', image_probe: true, probed: true, waived: false, reason: '' },
+    egress: { tlp: 'AMBER', text: { tlp: 'AMBER', provider: 'vllm', host: '127.0.0.1', local: true, allowed: true, reason: '' }, figures: null },
+    stage3: { would_run: true, provider_ready: true, egress_allowed: true, reasons: [] },
+    configuration_doc: 'docs/configuration.md#qualified-for-10',
+  })
 })
 
 describe('Dashboard — a reader opens a report (#707)', () => {

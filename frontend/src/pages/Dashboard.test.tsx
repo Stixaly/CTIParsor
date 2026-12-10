@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { BaselineIntake, Job } from '../types'
+import type { BaselineIntake, Job, LlmDiagnostic } from '../types'
 import Dashboard from './Dashboard'
 import { AuthContext } from '../context/AuthContext'
 
@@ -29,6 +29,7 @@ const api = vi.hoisted(() => ({
   fetchBaselineStatus: vi.fn(),
   inspectBaseline: vi.fn(),
   fetchBundleWithVerdict: vi.fn(),
+  fetchLlmDiagnostic: vi.fn(),
 }))
 
 vi.mock('../api/client', async importOriginal => ({
@@ -38,7 +39,26 @@ vi.mock('../api/client', async importOriginal => ({
   fetchBaselineStatus: api.fetchBaselineStatus,
   inspectBaseline: api.inspectBaseline,
   fetchBundleWithVerdict: api.fetchBundleWithVerdict,
+  fetchLlmDiagnostic: api.fetchLlmDiagnostic,
 }))
+
+/** A diagnostic answer: `wouldRun=false` is a fresh install with no LLM configured. */
+const diag = (wouldRun: boolean): LlmDiagnostic => ({
+  provider: 'anthropic',
+  model: 'claude-sonnet-5-5',
+  provider_configured: wouldRun,
+  missing: wouldRun ? [] : ['ANTHROPIC_API_KEY'],
+  model_probe: { probed: false, reachable: null, detail: wouldRun ? '' : 'not probed: the provider is not configured (missing: ANTHROPIC_API_KEY)' },
+  vision: { provider: 'anthropic', model: 'claude-haiku-5-5', image_probe: wouldRun ? null : false, probed: false, waived: false, reason: wouldRun ? '' : 'no ANTHROPIC_API_KEY' },
+  egress: {
+    tlp: 'AMBER',
+    text: { tlp: 'AMBER', provider: 'anthropic', host: 'api.anthropic.com', local: false, allowed: wouldRun, reason: wouldRun ? '' : 'TLP:AMBER forbids' },
+    figures: { tlp: 'AMBER', provider: 'anthropic', host: 'api.anthropic.com', local: false, allowed: wouldRun, reason: wouldRun ? '' : 'TLP:AMBER forbids' },
+  },
+  stage3: { would_run: wouldRun, provider_ready: wouldRun, egress_allowed: wouldRun,
+            reasons: wouldRun ? [] : ['the anthropic provider is not configured — missing: ANTHROPIC_API_KEY'] },
+  configuration_doc: 'docs/configuration.md#qualified-for-10',
+})
 
 function renderDashboard() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -61,6 +81,7 @@ beforeEach(() => {
   api.fetchBaselineStatus.mockReset()
   api.fetchBaselineStatus.mockResolvedValue({ enabled: false, max_bytes: 0, max_objects: 0 })
   api.inspectBaseline.mockReset()
+  api.fetchLlmDiagnostic.mockReset().mockResolvedValue(diag(true))
   api.fetchBundleWithVerdict.mockReset()
 })
 
@@ -207,6 +228,29 @@ describe('Dashboard — a drop that cannot be read (#876)', () => {
     expect(await screen.findByText(/Could not read the dropped files/)).toHaveTextContent('disk gone')
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(screen.queryByText(/Could not read the dropped files/)).not.toBeInTheDocument()
+  })
+})
+
+describe('Dashboard — the no-LLM banner (ADR-0112, issue #939)', () => {
+  it('shows what is missing and the link to the Installation page when Stage 3 would not run', async () => {
+    api.fetchJobs.mockResolvedValue([JOB])
+    api.fetchLlmDiagnostic.mockResolvedValue(diag(false))
+    renderDashboard()
+
+    const banner = await screen.findByRole('alert')
+    expect(banner).toHaveTextContent('No LLM is configured')
+    expect(banner).toHaveTextContent('Technique selection, LLM relationships and figure reading did not run')
+    expect(banner).toHaveTextContent('missing: ANTHROPIC_API_KEY')
+    expect(within(banner).getByRole('link', { name: 'Installation status' })).toBeInTheDocument()
+  })
+
+  it('shows no banner when Stage 3 would run', async () => {
+    api.fetchJobs.mockResolvedValue([JOB])
+    api.fetchLlmDiagnostic.mockResolvedValue(diag(true))
+    renderDashboard()
+
+    await screen.findByText('apt29.pdf')
+    expect(screen.queryByText('No LLM is configured')).not.toBeInTheDocument()
   })
 })
 

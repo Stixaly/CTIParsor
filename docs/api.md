@@ -70,7 +70,7 @@ own rule whatever the mode: loopback clients, or the `METRICS_TOKEN` bearer (see
 | `POST` | `/api/ingest/text` | Ingest pasted text (JSON `text`, optional `title`). Stored `.html`, `.md` or `.txt` by content — pasted markup is stripped, not ingested raw. 20 chars min, 2 MB max; 400 for a text that holds a NUL character or one with no UTF-8 form (a lone surrogate), before anything is written. 503 when the queue is full, as the upload answers: the written text is removed (and so for any other error while the job starts). Optional `baseline_bundle` (the TEXT of the STIX file) and `baseline_report_id` |
 | `POST` | `/api/ingest/url` | Render a URL with headless Chromium (JSON `url`, optional `enable_js`). Writes `{job_id}.pdf` (archive, shown in Review) and `{job_id}.txt` (rendered DOM text, ingested). 400 policy refusal · 502 unreachable or blank render · 503 Playwright absent, or the queue full (then the `.pdf`, the `.txt` and the metadata file are removed; so for any other error while the job starts) · 504 timeout. Optional `baseline_bundle` and `baseline_report_id`, checked before the capture |
 | `GET` | `/api/jobs` | List all jobs (with `pipeline_mode`). Optional `limit` (1 to 500) returns one page, newest first; when more jobs follow, the `X-Next-Cursor` header holds the `cursor` of the next page. `cursor` without `limit` is 400. Without `limit`, the whole list |
-| `GET` | `/api/jobs/{id}` | Get a single job (includes entity/relationship counts, `pipeline_mode`, and for an `enrich` job an `enrichment` block, below). `stages` lists what each stage did, from the stage report the worker stored (`stage`, `label`, `status`: `ran`, `skipped` or `failed`, `reason`, and `egress` for a stage that sends the report out, ADR-0097); absent for a job with no stored report |
+| `GET` | `/api/jobs/{id}` | Get a single job (includes entity/relationship counts, `pipeline_mode`, and for an `enrich` job an `enrichment` block, below). `stages` lists what each stage did, from the stage report the worker stored (`stage`, `label`, `status`: `ran`, `skipped` or `failed`, `reason`, and `egress` for a stage that sends the report out, ADR-0097); absent for a job with no stored report. `run_config` is the same stored record without the stage report — the allow-listed `env`, the `manifest` (models, prompt fingerprint, data and package hashes) and the `stages` availability the run recorded (ADR-0094 item 13, readable from the interface per ADR-0112); it holds no secret (an allow-list, never a scan of the environment), and any `env` key matching `API_KEY|TOKEN|SECRET|BASE_URL|PROXY` is dropped server-side whatever wrote the row; `run_config` is absent for a job with no stored run config |
 | `GET` | `/api/jobs/{id}/baseline` | The STIX bundle the job was created from, as received, as a JSON download. 404 for a job with none |
 | `GET` | `/api/jobs/{id}/baseline/intake` | What the intake made of that bundle, whole: every object left out and why. 404 for a job with none |
 | `PATCH` | `/api/jobs/{id}` | Update status: `for_review`, `reviewing`, `completed` or `failed`. 400 for any other value, `uploaded` and `processing` included: the server sets those. 409 while a worker runs the job (`processing`, whatever its lease: the same refusal as DELETE, #385), and 409 for `completed` while the stored bundle is one Stage 5 refused (below) |
@@ -554,6 +554,26 @@ amendment of 2026-10-19).
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/api/llm/egress` | Whether a report with the marking `?tlp=` (CLEAR, GREEN, AMBER, AMBER+STRICT or RED; absent = the default marking, `STIX_TLP`, AMBER when unset) may go to the configured providers. Returns `{ tlp, text, figures }`: `text` is the Stage 3 provider and `figures` the Stage 1f one (`null` when the vision setting names no backend), each `{ provider, host, local, allowed, reason }`, `reason` being empty when the report may go. Reads the environment only: nothing is resolved or sent. 400 for an unknown level. The New report dialog calls it to warn before the import |
+
+### Install diagnostic (ADR-0112)
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/llm/diagnostic` | The install-level LLM state (ADR-0112, issue #939), read by the Installation page (`/install`). Returns `{ provider, model, provider_configured, missing, model_probe, vision, egress, stage3, configuration_doc }`: `missing` lists the NAMES of the settings the provider still lacks (env var names, never values); `model_probe` is `{ probed, reachable, detail }` — probed only when the provider is configured and its host is local (a hosted provider is never called from the route), with a 3 s bound; `vision` is `{ provider, model, image_probe, probed, waived, reason }` — the image-capability probe runs only on a local vision server, under a total deadline of 10 s shared by its requests; probe HTTP errors carry the status code only (never the response body, which a server may echo with the Authorization header) and credential-looking fragments are redacted from every string served; `egress` is the `/api/llm/egress` answer for the default marking; `stage3` is `{ would_run, provider_ready, egress_allowed, reasons }`. **No secret in the response**: no API key, no base URL — provider and model names, the host the egress record already exposes, booleans, and setting names. Answers are cached 60 s per setting set. Reader |
+
+```json
+// GET /api/llm/diagnostic on a fresh install (LLM_PROVIDER=anthropic, no key, STIX_TLP unset)
+{ "provider": "anthropic", "model": "claude-sonnet-5-5", "provider_configured": false,
+  "missing": ["ANTHROPIC_API_KEY"],
+  "model_probe": { "probed": false, "reachable": null, "detail": "not probed: the provider is not configured (missing: ANTHROPIC_API_KEY)" },
+  "vision": { "provider": "anthropic", "model": "claude-haiku-5-5", "image_probe": false, "probed": false, "waived": false, "reason": "no ANTHROPIC_API_KEY" },
+  "egress": { "tlp": "AMBER",
+    "text": { "tlp": "AMBER", "provider": "anthropic", "host": "api.anthropic.com", "local": false, "allowed": false, "reason": "TLP:AMBER forbids …" },
+    "figures": { "…": "…" } },
+  "stage3": { "would_run": false, "provider_ready": false, "egress_allowed": false,
+              "reasons": ["the anthropic provider is not configured — missing: ANTHROPIC_API_KEY", "TLP:AMBER forbids …"] },
+  "configuration_doc": "docs/configuration.md#qualified-for-10" }
+```
 
 ## Audit trail (ADR-0097)
 

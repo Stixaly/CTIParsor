@@ -1,10 +1,13 @@
-"""What the TLP egress policy (ADR-0097) allows, before a report is imported.
+"""What the TLP egress policy (ADR-0097) allows, before a report is imported, and the
+install-level LLM diagnostic of ADR-0112 (`GET /api/llm/diagnostic`).
 
-Reads the environment only: no network, no LLM client.
+`GET /api/llm/egress` reads the environment only: no network, no LLM client.  The
+diagnostic is the one that may probe — a local provider only, bounded, and it
+never returns a secret (no key, no base URL).
 """
 from fastapi import APIRouter, HTTPException, Query
 
-from api.response_models.llm import EgressPreview
+from api.response_models.llm import EgressPreview, LlmDiagnostic
 from pipeline import egress
 from pipeline.egress import EgressDecision
 
@@ -33,3 +36,15 @@ def get_egress(tlp: str | None = Query(None, description="CLEAR, GREEN, AMBER, A
         "text": _verdict(text_egress(level)),
         "figures": _verdict(egress.decide(level, named)) if named else None,
     }
+
+
+@router.get("/diagnostic", response_model=LlmDiagnostic)
+def get_diagnostic():
+    """The install-level LLM state (ADR-0112): the configured provider and what it
+    is missing, whether its model answers (probed on a local server only), whether
+    the image probe passes, whether the default marking may leave for the
+    providers, and whether Stage 3 would run.  No secret in the answer: no API
+    key, no base URL — names, booleans and the names of the missing settings."""
+    from pipeline.llm_diagnostic import diagnostic
+
+    return diagnostic()

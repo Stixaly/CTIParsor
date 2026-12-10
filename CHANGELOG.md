@@ -30,6 +30,35 @@ theme.
   after measurement: a page under 500 ms up to ~1 000 stored reports. The web UI gets a Search page (`/search`) that
   walks the cursor and renders excerpts as text. `contract/openapi.json` regenerated (addition
   only, compatible).
+- **A first run without an LLM is visible and guided (issue #939, ADR-0112).**
+  - **New route `GET /api/llm/diagnostic`** (reader): the install-level LLM state — provider and
+    model, whether the provider is configured and the *names* of what it is missing, whether the
+    model is reachable (probed on a local server only, bounded, never a hosted API), whether the
+    image probe passed, the egress verdicts for the default marking, and whether Stage 3 would
+    run. No secret in the answer: no API key, no base URL. Recorded in `contract/openapi.json`
+    and documented in `docs/api.md`.
+  - **Banners "no LLM configured"** on the dashboard (while Stage 3 would not run on the
+    installation) and on every report processed without an LLM (from its stage report), naming
+    what the result is missing — technique selection, LLM relationships, figure reading — and
+    linking to the new page.
+  - **New Installation page (`/install`)**, in the sidebar for every role: reads the diagnostic
+    route and lists what runs, what is skipped and why, then the qualified configuration of
+    ADR-0100 as a block to copy, with the link to `docs/configuration.md#qualified-for-10`.
+  - **`GET /api/jobs/{id}` also returns `run_config`**, the run's stored config without the stage
+    report (allow-listed env, manifest, stage availability — ADR-0094 item 13), shown on the
+    review page under "Run configuration". No secret by construction — and as defense in depth,
+    any `env` key matching `API_KEY|TOKEN|SECRET|BASE_URL|PROXY` is dropped server-side, whatever
+    wrote the row.
+  - **Probe errors carry no secret.** The vision HTTP helpers raise `HTTP <code>` only — the
+    response body is never put in the exception, because a server may echo the request's
+    `Authorization` header in it — and credential-looking fragments (`Bearer …`, `api_key: …`,
+    `user:pass@`) are redacted from `unavailable_reason` and from every string
+    `GET /api/llm/diagnostic` serves. The image probe now runs under a **total 10 s deadline**
+    (a monotonic deadline shared by its requests), not 10 s per request.
+  - **One documented qualified-configuration path**: `docs/configuration.md#qualified-for-10`,
+    linked from the README, `.env.example` and the Installation page; `.env.example` still ships
+    `LLM_PROVIDER=anthropic` with no key (unchanged default, ADR-0100 decision 4).
+  - The browser journey `frontend/e2e/no-llm.spec.ts` covers the no-LLM state end to end.
 
 - **A readable summary of a report can be exported (#695, ADR-0114).** `GET /api/jobs/{id}/summary?format=markdown` (default)
   answers a Markdown synthesis as a download (`<report>_summary.md`; ASCII `filename=`, UTF-8 `filename*` per #922/ADR-0103, so a
