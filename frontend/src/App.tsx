@@ -8,6 +8,7 @@ import { Routes, Route, Navigate, useParams } from 'react-router-dom'
 import { ThemeProvider } from './context/ThemeContext'
 import Layout from './components/Layout'
 import Dashboard from './pages/Dashboard'
+import Search from './pages/Search'
 import InstallStatus from './pages/InstallStatus'
 import Review from './pages/Review'
 import Graph from './pages/Graph'
@@ -47,6 +48,7 @@ export default function App() {
             <Route element={<Layout />}>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/search" element={<Search />} />
               <Route path="/install" element={<InstallStatus />} />
               <Route element={<RequireRole role="admin" />}>
                 <Route path="/policy"    element={<Policy />} />

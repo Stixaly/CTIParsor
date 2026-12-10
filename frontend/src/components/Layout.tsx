@@ -5,7 +5,7 @@
 
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Activity, KeyRound, LayoutDashboard, Link2, LogOut, Settings as SettingsIcon, Tag, Users } from 'lucide-react'
+import { Activity, KeyRound, LayoutDashboard, Link2, LogOut, Search as SearchIcon, Settings as SettingsIcon, Tag, Users } from 'lucide-react'
 import ThemeSwitcher from './ThemeSwitcher'
 import { useAuth } from '../context/AuthContext'
 
@@ -47,6 +47,7 @@ export default function Layout() {
         <nav style={{ flex: 1, padding: '12px 8px' }}>
           {[
             { to: '/dashboard', icon: <LayoutDashboard size={15} />, label: 'Dashboard', show: true },
+            { to: '/search',    icon: <SearchIcon size={15} />,        label: 'Search',    show: true },
             { to: '/install',   icon: <Activity size={15} />,        label: 'Install',   show: true },
             { to: '/policy',    icon: <Link2 size={15} />,           label: 'Policy',    show: admin },
             { to: '/settings',  icon: <SettingsIcon size={15} />,    label: 'Settings',  show: admin },

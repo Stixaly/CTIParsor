@@ -40,6 +40,8 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     # attack.py, baselines.py
     ("GET", "/api/attack/index"): "reader",
     ("GET", "/api/baselines/status"): "reader",
+    # search.py (ADR-0115, #688): reads only what the job routes already read
+    ("GET", "/api/search"): "reader",
     ("POST", "/api/baselines/inspect"): "analyst",
     # jobs.py
     ("GET", "/api/jobs"): "reader",

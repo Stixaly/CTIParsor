@@ -4683,6 +4683,145 @@
         "object"
       ]
     },
+    "GET /api/search": {
+      "deprecated": false
+    },
+    "GET /api/search param:query:cursor": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/search param:query:limit": {
+      "default": 20,
+      "maximum": 100,
+      "minimum": 1,
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/search param:query:q": {
+      "maxLength": 512,
+      "minLength": 1,
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/search response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/search response:200[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/search response:200[].created_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/search response:200[].filename": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/search response:200[].job_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/search response:200[].matches": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/search response:200[].matches[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/search response:200[].matches[].entity_type": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/search response:200[].matches[].field": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/search response:200[].matches[].match": {
+      "enum": [
+        "exact_ioc",
+        "text"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/search response:200[].matches[].snippet": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/search response:200[].matches[].source": {
+      "enum": [
+        "entity",
+        "filename",
+        "relationship",
+        "report"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/search response:200[].matches[].value": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/search response:200[].pap_level": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/search response:200[].status": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/search response:200[].tlp_level": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
     "GET /api/settings/corpora": {
       "deprecated": false
     },

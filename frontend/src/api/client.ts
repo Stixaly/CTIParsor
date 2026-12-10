@@ -4,7 +4,7 @@
 // STIX schemas refused becomes BundleRefusedError, any other status an Error whose
 // message starts with the status code. Job and entity ids in paths are URL-encoded here.
 
-import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleMeta, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, LlmDiagnostic } from '../types'
+import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleMeta, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, LlmDiagnostic, SearchPage } from '../types'
 
 import { sessionEnded, withCsrf } from './session'
 
@@ -89,6 +89,16 @@ export async function checkSession(): Promise<void> {
 
 // Jobs
 export const fetchJobs = () => req<Job[]>('/jobs')
+
+/** One page of GET /api/search (ADR-0115, #688): the reports matching `q`, and the
+ *  X-Next-Cursor of the next page when more follow (null on the last one). */
+export async function searchReports(q: string, limit = 20, cursor?: string): Promise<SearchPage> {
+  const params = new URLSearchParams({ q, limit: String(limit) })
+  if (cursor) params.set('cursor', cursor)
+  const res = await apiFetch(`${BASE}/search?${params}`)
+  if (!res.ok) throw new Error(`${res.status}: ${await res.text().catch(() => res.statusText)}`)
+  return { hits: await res.json() as SearchPage['hits'], nextCursor: res.headers.get('X-Next-Cursor') }
+}
 export const fetchJob = (id: string) => req<Job>(`/jobs/${encodeURIComponent(id)}`)
 export const updateJobStatus = (id: string, status: string) =>
   req<{ status: string }>(`/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status }) })

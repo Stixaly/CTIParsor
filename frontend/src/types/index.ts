@@ -986,3 +986,34 @@ export interface RuleLookupResult {
   rules: RuleLookupEntry[]
   requested: number
 }
+
+// ── Search across reports (ADR-0115, #688) ─────────────────────────────────
+
+/** One place the query matched inside one report (GET /api/search). */
+export interface SearchMatch {
+  source: 'report' | 'filename' | 'entity' | 'relationship'
+  field: string
+  /** 'exact_ioc': the query equals the stored value, defanged or not; 'text': it appears in the text. */
+  match: 'exact_ioc' | 'text'
+  value: string | null
+  entity_type: string | null
+  /** Plain-text excerpt of the stored text around the match — render it as text, never as HTML. */
+  snippet: string
+}
+
+/** One report that matched the search query. */
+export interface SearchHit {
+  job_id: string
+  filename: string
+  status: JobStatus
+  tlp_level?: string | null
+  pap_level?: string | null
+  created_at: string
+  matches: SearchMatch[]
+}
+
+/** One page of GET /api/search, with the cursor of the next page when more follow. */
+export interface SearchPage {
+  hits: SearchHit[]
+  nextCursor: string | null
+}

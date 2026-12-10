@@ -9,6 +9,27 @@ theme.
 
 ## [Unreleased]
 
+- **Paginated search across the reports, `GET /api/search` (#688, ADR-0115).** Minimum role
+  `reader`; it reads nothing the job routes do not already read (ADR-0097: one team, shared
+  data). Query `q` (1–512 chars) matches an exact IoC — defanged or not, `evil[.]com` finds the
+  stored `evil.com` — on `entities.value` and the relationship endpoints, and the full text of
+  the stored fields (`to_tsvector('simple', report_text)` plus case-insensitive substring on
+  filenames, contexts, ATT&CK ids and relationship values; `%` and `_` stay literal). Pages are
+  keyset (`created_at DESC, id DESC`) with an `X-Next-Cursor` header, `limit` 1–100 default 20.
+  Each hit lists at most 5 matches with excerpts of at most 240 characters, plain text to render
+  escaped; the answer carries no total count, so nothing leaks through counts or snippets. 400 for
+  a blank or unstorable `q` or a malformed cursor, 422 for a missing/oversized `q` or a bad
+  `limit`, 429 past 120 requests per minute per address. Two new indexes (migration 23),
+  justified by profiling on 500 reports / 40 MB / 10 000 entities: `entities (lower(value))`
+  (2.2 ms → 0.03 ms for the exact IoC) and a GIN `to_tsvector('simple', report_text)` on `jobs`
+  (the 412 ms substring scan becomes index-driven; a full page measured 17 ms post-index on
+  500 reports / 40 MB, the page query being a `UNION` of arms so each arm uses its index). The
+  indexes build with plain `CREATE INDEX` inside the migration transaction (PostgreSQL refuses
+  `CONCURRENTLY` there): `SHARE` lock window measured 14 ms / 3.3 s on that volume, bounded by
+  `DB_MIGRATION_LOCK_TIMEOUT_S` (600 s) and the migration advisory lock. Latency target fixed
+  after measurement: a page under 500 ms up to ~1 000 stored reports. The web UI gets a Search page (`/search`) that
+  walks the cursor and renders excerpts as text. `contract/openapi.json` regenerated (addition
+  only, compatible).
 - **A first run without an LLM is visible and guided (issue #939, ADR-0112).**
   - **New route `GET /api/llm/diagnostic`** (reader): the install-level LLM state — provider and
     model, whether the provider is configured and the *names* of what it is missing, whether the
