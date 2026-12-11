@@ -329,3 +329,43 @@ describe('RelationshipRail — the resize handle (#829)', () => {
     expect(pointerMovesOf(add).filter(fn => !removed.includes(fn))).toEqual([])
   })
 })
+
+describe('RelationshipRail — folded while the report has no relationship', () => {
+  const rail = (rels: Relationship[]) => (
+    <RelationshipRail
+      rels={rels} onAccept={noop} onReject={noop} onReset={noop} onJump={noop}
+      onChangeType={noop} onChangeDates={noop} showInDoc={false} setShowInDoc={noop}
+      onNewRelationship={noopNum}
+    />
+  )
+  const toggle = () => screen.getByRole('button', { name: /^(Expand|Collapse) relationships$/ })
+
+  it('starts folded when empty, keeps its header, and opens on a click', async () => {
+    render(rail([]))
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText(/All caught up/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'New' })).toBeInTheDocument()
+    await userEvent.setup().click(toggle())
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText(/All caught up/)).toBeInTheDocument()
+  })
+
+  it('starts open when the report has relationships', () => {
+    render(rail([rel()]))
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('WellMess')).toBeInTheDocument()
+  })
+
+  it('opens when a first relationship is added', () => {
+    const { rerender } = render(rail([]))
+    rerender(rail([rel()]))
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('keeps the choice of the analyst when the rows change', async () => {
+    const { rerender } = render(rail([rel()]))
+    await userEvent.setup().click(toggle())
+    rerender(rail([rel(), rel({ id: 'r2' })]))
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+  })
+})

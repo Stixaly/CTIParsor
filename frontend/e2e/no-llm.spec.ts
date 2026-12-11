@@ -61,6 +61,22 @@ test('a fresh install says the LLM stage did not run, and how to enable it', asy
   await expect(reportBanner).toBeVisible()
   await expect(reportBanner).toContainText('Technique selection, LLM relationships and figure reading did not run')
 
+  // The run's details are one folded line, and the empty relationship rail is folded:
+  // half of the 900 px window is left to the report (it was 270 px).
+  const details = page.locator('details.run-details')
+  await expect(details.locator('summary')).toContainText(/stages skipped .*run configuration.*volumes of [0-9]+ stages/)
+  await expect(page.getByRole('button', { name: 'Expand relationships' })).toBeVisible()
+  const visibleReport = await page.evaluate(() =>
+    document.querySelector('.rel-rail')!.getBoundingClientRect().top
+    - document.querySelector('.stage-wrapper')!.getBoundingClientRect().top)
+  expect(visibleReport).toBeGreaterThanOrEqual(450)
+
+  // One click shows all three.
+  await details.locator('summary').click()
+  for (const name of ['Skipped stages', 'Run configuration', 'Stage volumes']) {
+    await expect(details.getByRole('region', { name, exact: true })).toBeVisible()
+  }
+
   // The Installation page reads the route: what is skipped and why, the qualified
   // configuration to copy, the link to docs/configuration.md.
   await reportBanner.getByRole('link', { name: 'Installation status' }).click()

@@ -9,6 +9,13 @@ theme.
 
 ## [Unreleased]
 
+- **The review page gives the report its space back.** The skipped stages, the run configuration and the
+  stage volumes are one folded "Run details" line instead of three; opened, the panel scrolls on its own
+  instead of pushing the report out of the window. The relationship rail starts folded to its header while
+  the report has no relationship, and opens when a first one is added. On an offline run at 1440×900, 587 px
+  of the report are visible instead of 270. What changes how the result is read stays in view without a
+  click: no LLM, a failed, degraded or refused stage, a partial read, a removal without a recorded reason.
+  The stage volumes, until now in French, are in English like the rest of the interface.
 - **Paginated search across the reports, `GET /api/search` (#688, ADR-0115).** Minimum role
   `reader`; it reads nothing the job routes do not already read (ADR-0097: one team, shared
   data). Query `q` (1–512 chars) matches an exact IoC — defanged or not, `evil[.]com` finds the

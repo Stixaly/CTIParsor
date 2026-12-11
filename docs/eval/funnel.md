@@ -73,7 +73,7 @@ issue's "no stage removes an element without a recorded reason".
 
 `GET /api/jobs/{id}/funnel` returns one row per stage (status, `out`, `removed`
 by reason) computed from the stored stage report and ledger; the Review page shows
-it in the `StageVolumes` panel, under the stage refusals. A brutal gap between two
+it under "Run details" (the `StageVolumes` section). A brutal gap between two
 versions of the code is a regression signal — compare the `volumes` block of two
 `funnel.json` too.
 

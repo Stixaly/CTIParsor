@@ -51,6 +51,7 @@ const api = vi.hoisted(() => ({
   fetchRelationships: vi.fn(),
   finalizeJob: vi.fn(),
   fetchCoverageReportRules: vi.fn(),
+  fetchJobFunnel: vi.fn(),
 }))
 
 vi.mock('../api/client', async () => ({
@@ -60,6 +61,7 @@ vi.mock('../api/client', async () => ({
   fetchRelationships: api.fetchRelationships,
   fetchThresholds: () => Promise.resolve({ enabled: true, auto_accept_level: 0.9, control_sample_rate: 0.1 }),
   fetchCoverageReportRules: api.fetchCoverageReportRules,
+  fetchJobFunnel: api.fetchJobFunnel,
   updateEntity: api.updateEntity,
   updateRelationship: api.updateRelationship,
   createEntity: vi.fn(), createRelationship: vi.fn(),
@@ -106,6 +108,7 @@ beforeEach(() => {
   api.fetchEntities.mockReset().mockImplementation(() => Promise.resolve(ENTITIES))
   api.fetchRelationships.mockReset().mockImplementation(() => Promise.resolve(RELS))
   api.fetchCoverageReportRules.mockReset().mockImplementation(() => Promise.resolve(NO_BASE_RULES))
+  api.fetchJobFunnel.mockReset().mockImplementation(() => Promise.resolve({ job_id: 'job-1', stages: [] }))
   localStorage.clear()
 })
 
@@ -206,6 +209,29 @@ describe('Review — a bundle the STIX schemas refused', () => {
 })
 
 describe('Review — what the page says about itself', () => {
+  it('folds the run details, and keeps in view what changes how the result is read', async () => {
+    api.fetchJob.mockImplementation(() => Promise.resolve({ ...JOB, stages: [
+      { stage: '2', label: 'regex IoCs', status: 'ran', reason: '', partial_reads: [
+        { bound: 'spacy_max_chars', label: 'spaCy NER', unit: 'characters', read: 1, total: 2, limit: 1,
+          env: 'SPACY_MAX_TEXT_CHARS', message: 'spaCy NER read 1 of 2 characters' }] },
+      { stage: '2c', label: 'semantic TTPs', status: 'skipped', reason: 'disabled' },
+      { stage: '2e', label: 'GLiNER', status: 'failed', reason: 'model missing' },
+      { stage: '3', label: 'LLM enrichment', status: 'skipped', reason: 'no key' },
+    ] } as Job))
+    api.fetchJobFunnel.mockImplementation(() => Promise.resolve({
+      job_id: 'job-1', stages: [{ stage: '2', status: 'ran', out: 3, removed: {} }], removal_audit: ['2: 4 rows'],
+    }))
+    renderReview()
+    await opened()
+    await screen.findByText(/removal without a recorded reason/)
+    for (const inView of [/processed without an LLM/, /GLiNER: failed/, /spaCy NER read 1 of 2/, /removal without a recorded reason/]) {
+      expect(screen.getByText(inView).closest('details')).toBeNull()
+    }
+    const folded = screen.getByText(/semantic TTPs: skipped/).closest('details')
+    expect(folded).not.toBeNull()
+    expect(folded!.open).toBe(false)
+  }, 20_000)
+
   it('says the first load failed instead of showing an empty report', async () => {
     api.fetchEntities.mockImplementation(() => Promise.reject(new Error('503: Service Unavailable')))
     renderReview()

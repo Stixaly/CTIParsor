@@ -31,8 +31,8 @@ import AutoAcceptBanner from '../components/review/AutoAcceptBanner'
 import StageRefusals from '../components/review/StageRefusals'
 import { LlmReportBanner } from '../components/LlmBanner'
 import PartialReads from '../components/review/PartialReads'
-import RunConfigDetails from '../components/review/RunConfigDetails'
-import StageVolumes from '../components/review/StageVolumes'
+import RunDetails from '../components/review/RunDetails'
+import { RemovalAudit } from '../components/review/StageVolumes'
 import TypeRail from '../components/review/TypeRail'
 import DocumentReader from '../components/review/DocumentReader'
 import DetectionsPanel from '../components/review/DetectionsPanel'
@@ -1129,15 +1129,17 @@ export default function Review() {
       {/* ── no LLM on this report (ADR-0112) ── */}
       <LlmReportBanner stages={job?.stages} />
 
-      {/* ── stages that did not run ── */}
+      {/* ── stages that failed, were degraded or were refused ── */}
       <StageRefusals stages={job?.stages} />
 
-      {/* ── the run's own config, readable from the report (ADR-0094 item 13, ADR-0112) ── */}
-      <RunConfigDetails runConfig={job?.run_config} />
       {/* ── stages that read the document only in part (#940) ── */}
       <PartialReads stages={job?.stages} />
-      {/* ── per-stage volumes (ADR-0109), no gold needed ── */}
-      <StageVolumes funnel={funnel} />
+
+      {/* ── removals without a recorded reason (ADR-0109): none should exist ── */}
+      <RemovalAudit funnel={funnel} />
+
+      {/* ── skipped stages, run configuration (ADR-0112), per-stage volumes (ADR-0109): one folded line ── */}
+      <RunDetails stages={job?.stages} runConfig={job?.run_config} funnel={funnel} />
 
       {/* ── auto-accept banner ── */}
       <AutoAcceptBanner

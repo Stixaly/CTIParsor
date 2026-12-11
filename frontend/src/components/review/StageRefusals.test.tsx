@@ -15,26 +15,10 @@ const skipped = (stage: string, reason = 'disabled'): StageRecord =>
   ({ stage, label: `stage ${stage}`, status: 'skipped', reason })
 
 describe('StageRefusals', () => {
-  it('folds an ordinary skip into a closed one-line summary', () => {
+  it('leaves an ordinary skip to "Run details"', () => {
     const { container } = render(
       <StageRefusals stages={[RAN, { stage: '1f', label: 'figures', status: 'skipped', reason: 'no PDF' }]} />)
-    const panel = screen.getByRole('region', { name: 'Stages that did not run' })
-    expect(panel).toHaveTextContent('Stage 1f — figures: skipped — no PDF')
-    expect(panel).not.toHaveTextContent('regex IoCs')
-    expect(panel).not.toHaveTextContent('LLM extraction')       // an ordinary skip is not an egress refusal
-    expect(panel).not.toHaveTextContent('Mark the report CLEAR')
-    const details = container.querySelector('details')
-    expect(details).not.toBeNull()
-    expect(details!.open).toBe(false)
-    expect(details!.querySelector('summary')).toHaveTextContent('1 stage skipped (1f)')
-  })
-
-  it('keeps a dozen skips to one summary line', () => {
-    const many = ['1f', '2c', '2d', '2e', '3', '3d', '3f', '3e', '3doc', '3r', '2f', '4c'].map(s => skipped(s))
-    const { container } = render(<StageRefusals stages={many} />)
-    expect(container.querySelectorAll('details li')).toHaveLength(12)
-    expect(Array.from(container.querySelectorAll('li')).filter(li => !li.closest('details'))).toHaveLength(0)
-    expect(container.querySelector('summary')).toHaveTextContent('12 stages skipped (1f, 2c, 2d')
+    expect(container).toBeEmptyDOMElement()
   })
 
   it('keeps a failed stage in view', () => {
@@ -53,15 +37,15 @@ describe('StageRefusals', () => {
     expect(container.querySelector('details')).toBeNull()
   })
 
-  it('highlights an egress refusal in view, says what to do, and folds the rest', () => {
+  it('highlights an egress refusal in view, says what to do, and leaves the rest out', () => {
     const { container } = render(<StageRefusals stages={[RAN, REFUSED, skipped('3d', 'Stage 3 did not run')]} />)
     expect(screen.getByRole('region')).toHaveTextContent(
       'Stage 3 — LLM enrichment: skipped — TLP:AMBER forbids sending the report to anthropic (api.anthropic.com)')
     const refusal = container.querySelector('[data-egress-refusal="true"]')
     expect(refusal).not.toBeNull()
-    expect(refusal!.closest('details')).toBeNull()
+    expect(container.querySelector('details')).toBeNull()
     expect(screen.getByRole('region')).toHaveTextContent(/Mark the report CLEAR or GREEN.*configure a local model/)
-    expect(container.querySelector('summary')).toHaveTextContent('1 stage skipped (3d)')
+    expect(container).not.toHaveTextContent('Stage 3d')
   })
 
   it('shows nothing when every stage ran, or when there is no report', () => {
