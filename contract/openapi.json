@@ -1939,6 +1939,42 @@
         "string"
       ]
     },
+    "GET /api/jobs/{}/bundle/status": {
+      "deprecated": false
+    },
+    "GET /api/jobs/{}/bundle/status param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/status response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/status response:200.bundle_review_revision": {
+      "required": true,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/status response:200.bundle_stale": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/status response:200.review_revision": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
     "GET /api/jobs/{}/coverage": {
       "deprecated": false
     },
@@ -7299,6 +7335,13 @@
         "boolean"
       ]
     },
+    "POST /api/jobs/{}/finalize param:query:sync": {
+      "default": false,
+      "required": false,
+      "types": [
+        "boolean"
+      ]
+    },
     "POST /api/jobs/{}/finalize response:200": {
       "media": [
         "application/json"
@@ -7335,6 +7378,48 @@
       ]
     },
     "POST /api/jobs/{}/finalize response:200.validation": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/finalize response:202": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/finalize response:202.bundle_review_revision": {
+      "required": true,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "POST /api/jobs/{}/finalize response:202.bundle_stale": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "POST /api/jobs/{}/finalize response:202.review_revision": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/finalize response:202.status": {
+      "enum": [
+        "completed",
+        "failed",
+        "for_review",
+        "processing",
+        "queued",
+        "reviewing",
+        "uploaded"
+      ],
       "required": true,
       "types": [
         "string"

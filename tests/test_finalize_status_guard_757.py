@@ -107,11 +107,11 @@ def test_a_job_the_worker_has_not_finished_is_refused_and_nothing_is_written(
 def test_a_quick_finalize_keeps_the_status_and_a_full_one_completes(db, temp_db_client, status):
     _add_job(db, status=status)
 
-    quick = temp_db_client.post("/api/jobs/j1/finalize?quick=true")
+    quick = temp_db_client.post("/api/jobs/j1/finalize?quick=true&sync=true")
     assert quick.status_code == 200 and quick.json()["status"] == status
     assert _stored(db)["bundle_json"] is not None
 
-    full = temp_db_client.post("/api/jobs/j1/finalize")
+    full = temp_db_client.post("/api/jobs/j1/finalize?sync=true")
     assert full.status_code == 200 and full.json()["status"] == "completed"
     assert _stored(db)["status"] == "completed"
 
@@ -129,7 +129,7 @@ def test_the_worker_takes_the_job_after_a_refused_finalize_and_a_later_finalize_
     assert temp_db_client.post("/api/jobs/j1/finalize").status_code == 409
 
     assert worker._finalize_job("j1", "for_review", "worker-a", bundle_json=None)   # the worker's own end
-    resp = temp_db_client.post("/api/jobs/j1/finalize")
+    resp = temp_db_client.post("/api/jobs/j1/finalize?sync=true")
     assert resp.status_code == 200 and resp.json()["status"] == "completed"
 
 
@@ -146,7 +146,7 @@ def test_a_job_claimed_during_the_rebuild_is_refused_and_the_worker_keeps_it(db,
 
     monkeypatch.setattr(worker, "build_bundle", claim_then_build)
 
-    resp = temp_db_client.post("/api/jobs/j1/finalize")
+    resp = temp_db_client.post("/api/jobs/j1/finalize?sync=true")
 
     assert resp.status_code == 409
     row = _stored(db)
@@ -169,7 +169,7 @@ def test_a_job_deleted_after_the_route_read_it_is_a_404(db, temp_db_client, monk
 
     monkeypatch.setattr(jobs_routes, "require_job", read_then_delete)
 
-    resp = temp_db_client.post("/api/jobs/j1/finalize")
+    resp = temp_db_client.post("/api/jobs/j1/finalize?sync=true")
 
     assert resp.status_code == 404
     assert _stored(db) is None
@@ -187,7 +187,7 @@ def test_a_job_deleted_during_the_rebuild_is_a_404_and_no_file_comes_back(db, te
 
     monkeypatch.setattr(worker, "build_bundle", delete_then_build)
 
-    resp = temp_db_client.post(f"/api/jobs/j1/finalize?quick={'true' if quick else 'false'}")
+    resp = temp_db_client.post(f"/api/jobs/j1/finalize?quick={'true' if quick else 'false'}&sync=true")
 
     assert resp.status_code == 404
     assert _stored(db) is None

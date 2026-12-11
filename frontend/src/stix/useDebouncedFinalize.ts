@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { BundleRefusedError, finalizeJobQuick } from '../api/client'
+import { BundleRefusedError, finalizeJobQuick, waitForBundleCurrent } from '../api/client'
 
 export const FINALIZE_DEBOUNCE_MS = 4000
 
@@ -37,6 +37,9 @@ export function useDebouncedFinalize(jobId: string | undefined) {
       setRunning(true)
       try {
         await finalizeJobQuick(jobId)
+        // The finalize is async (#1063): the 202 only queued the rebuild — wait
+        // until the worker published the bundle before refreshing the views.
+        await waitForBundleCurrent(jobId).catch(() => false)
         // An edit made during the request is not in this build: still pending.
         if (edits.current === seq) setPending(false)
         setFailed(false)

@@ -633,6 +633,24 @@ export interface BundleMeta {
   unreviewed: { entities: number; relationships: number }
 }
 
+// ── Bundle status (#1063, async finalize) ────────────────────────────────────
+// GET /api/jobs/{id}/bundle/status, and the 202 body of POST /finalize: is the
+// stored bundle the one the current rows build?
+export interface BundleStatus {
+  review_revision: number
+  bundle_review_revision: number | null
+  bundle_stale: boolean
+}
+/** The 202 answer of POST /api/jobs/{id}/finalize (#1063): the rebuild is queued. */
+export interface FinalizeAccepted extends BundleStatus {
+  status: JobStatus
+}
+/** The data of the `bundle_building` / `bundle_ready` SSE events (#1063). */
+export interface BundleBuildEvent {
+  review_revision: number
+  bundle_review_revision: number | null
+}
+
 // ── Mapping ledger (ADR-0061) ────────────────────────────────────────────────
 // What Stage 4 did with each review row when it built the stored bundle.
 // Served by GET /api/jobs/{id}/bundle/ledger; see pipeline/bundle_ledger.py.

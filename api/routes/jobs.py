@@ -25,7 +25,9 @@ from api.rate_limit import limiter
 from api.response_models.jobs import (
     BundleLedger,
     BundleMeta,
+    BundleStatus,
     DeleteResult,
+    FinalizeAccepted,
     FinalizeResult,
     JobDetail,
     JobFunnel,
@@ -34,6 +36,7 @@ from api.response_models.jobs import (
 )
 from api.routes._common import require_job, storable_text, stored_extraction_scope
 from api.worker import (
+    FINALIZE_REFUSED_STATUSES,
     BundleInvalidError,
     FinalizeOvertaken,
     FinalizeRefused,
@@ -524,21 +527,110 @@ def update_job_status(job_id: str, patch: StatusPatch):
 
 
 _FINALIZE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    202: {"model": FinalizeAccepted, "description": "Queued (the default, #1063): the rebuild is recorded in "
+        "`rebuild_jobs` and a worker runs it, not this request.  The body carries the job's revisions and whether "
+        "the stored bundle is already stale; poll GET /api/jobs/{job_id}/bundle/status or wait for the "
+        "`bundle_ready` SSE event before re-reading the bundle."},
     404: {"description": "No such job (also when it is deleted while it is rebuilt)."},
     409: {"description": "Stage 5's STIX 2.1 schemas refused the bundle (`detail` is "
-                         "{\"validation\": \"invalid\", \"errors\": [...]}), or the job is uploaded, queued "
+                         "{\"validation\": \"invalid\", \"errors\": [...]}) — only with `sync=1`, the rebuild "
+                         "ran in the request; or the job is uploaded, queued "
                          "or processing (`detail` is a text: finalize waits for the worker)."},
 }
 
 
+def _bundle_stale(conn, job_id: str) -> bool:
+    """Whether the job's stored bundle is not the one its current rows build (#1063).
+
+    True when `review_revision` moved past `bundle_review_revision` (ADR-0086), or a
+    rebuild is pending or failed in `rebuild_jobs`.  A NULL `bundle_review_revision`
+    (no bundle stored yet) counts as stale.
+    """
+    row = conn.execute(
+        "SELECT (j.review_revision IS DISTINCT FROM j.bundle_review_revision) "
+        "OR EXISTS (SELECT 1 FROM rebuild_jobs r WHERE r.job_id = j.id AND r.status IN ('pending','failed')) "
+        "FROM jobs j WHERE j.id=?",
+        (job_id,),
+    ).fetchone()
+    return bool(row[0]) if row else False
+
+
+def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONResponse:
+    """Record the rebuild request in `rebuild_jobs` and answer 202 (#1063).
+
+    One row per job (`job_id` is the primary key), so a burst of finalize requests
+    coalesces into one rebuild: on conflict the row keeps the highest
+    `requested_revision` and takes the latest `quick`/`mode`; a `done`/`failed` row is
+    reset to `pending`.  A request that arrives while a worker runs the rebuild
+    bumps the row, and the worker puts it back to `pending` when its build
+    finishes if that request was not covered by the build.
+    """
+    if row["status"] in FINALIZE_REFUSED_STATUSES:
+        raise HTTPException(409, f"Cannot finalize a job that is {row['status']!r}: wait until its run "
+                                 "has finished")
+    with _lock:
+        with get_conn() as conn:
+            with transaction(conn):
+                conn.execute(
+                    "INSERT INTO rebuild_jobs (job_id, requested_revision, status, worker_id, heartbeat_at, "
+                    "attempts, created_at, quick, mode, result) "
+                    "VALUES (?,?, 'pending', NULL, NULL, 0, ?, ?, ?, NULL) "
+                    "ON CONFLICT (job_id) DO UPDATE SET "
+                    " requested_revision = GREATEST(rebuild_jobs.requested_revision, excluded.requested_revision), "
+                    " quick = excluded.quick, "
+                    " mode = excluded.mode, "
+                    " status = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN 'pending' "
+                    "               ELSE rebuild_jobs.status END, "
+                    " worker_id = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN NULL "
+                    "                  ELSE rebuild_jobs.worker_id END, "
+                    " heartbeat_at = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN NULL "
+                    "                     ELSE rebuild_jobs.heartbeat_at END, "
+                    " result = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN NULL "
+                    "               ELSE rebuild_jobs.result END",
+                    (job_id, row["review_revision"], now_iso(), 1 if quick else 0, mode),
+                )
+                fresh = conn.execute(
+                    "SELECT status, review_revision, bundle_review_revision FROM jobs WHERE id=?", (job_id,)
+                ).fetchone()
+                if fresh is None:
+                    # Deleted between the read in the route and this write: 404, and the
+                    # transaction rolls the upsert back, so no orphan row is left.
+                    raise HTTPException(404, "Job not found")
+                stale = _bundle_stale(conn, job_id)
+    # This process runs the jobs (role `all`): kick the loop so the rebuild starts
+    # before the response is written, as enqueueing a job does (ADR-0046 item 5).
+    from api import queue_loop
+    if queue_loop.role() == "all":
+        try:
+            queue_loop.start_embedded().kick()
+        except Exception as exc:
+            logger.error(f"Could not kick the queue loop after queueing a rebuild of {job_id}: {exc}")
+    return JSONResponse(status_code=202, content={
+        "status": fresh["status"],
+        "review_revision": fresh["review_revision"],
+        "bundle_review_revision": fresh["bundle_review_revision"],
+        "bundle_stale": stale,
+    })
+
+
 @router.post("/{job_id}/finalize", response_model=FinalizeResult, response_model_exclude_unset=True,
              responses=_FINALIZE_RESPONSES)
-def finalize_job(job_id: str, quick: bool = False,
+def finalize_job(job_id: str, quick: bool = False, sync: bool = False,
                  mode: str | None = Query(None, description="Export mode of the rebuilt bundle (ADR-0111): "
                                               "'all' (default) or 'reviewed_only'. Without it, the stored bundle's "
                                               "mode is kept, else the installation default EXPORT_MODE.")):
     """
     Re-run Stages 4+5 and regenerate the STIX bundle.
+
+    By default the rebuild is asynchronous (#1063): the request records it in
+    `rebuild_jobs` and answers 202 with the job's revisions and `bundle_stale`, and
+    a worker runs it — the queue loop claims the row as it claims a queued job
+    (ADR-0046) — so the request does not wait for Stages 4+5.  The client polls
+    GET /api/jobs/{job_id}/bundle/status, or waits for the `bundle_ready` SSE
+    event, then re-reads the bundle.
+
+    sync=1 — the debug mode: the rebuild runs in the request, as it did before
+    #1063, and the 200 response describes the rebuilt bundle.
 
     quick=false (default) — full finalize: the rebuild also completes the job.
         Used when the reviewer clicks the Finalize button.
@@ -554,21 +646,28 @@ def finalize_job(job_id: str, quick: bool = False,
         recorded in the build record; the other export stays available on
         GET /bundle?mode=….  400 for any other value.
 
-    Either way, 409 when Stage 5's JSON schemas refuse the rebuilt bundle: the
+    With sync=1, 409 when Stage 5's JSON schemas refuse the rebuilt bundle: the
     job is not completed (one that was goes back to for_review) and the
-    response lists the first errors.  The response of a success carries the
+    response lists the first errors.  The 200 response of a success carries the
     bundle's `validation`: validated, unverified (schemas missing) or unknown,
     and its `export_mode`.
 
-    409 too for a job that is uploaded, queued or processing (#757): the worker
-    owns it, so nothing is rebuilt, published or written.  404 when the job is
-    deleted, before or during the rebuild; 500 is a rebuild that failed while the
-    job exists.
+    409 too for a job that is uploaded, queued or processing (#757), in both
+    modes: the worker owns it, so nothing is rebuilt, published or written.
+    404 when the job does not exist (also when it is deleted while it is
+    rebuilt, sync mode); 500 is a rebuild that failed while the job exists
+    (sync mode).
     """
     if mode is not None and mode not in EXPORT_MODES:
         raise HTTPException(400, f"Invalid export mode {mode!r}. Valid: {list(EXPORT_MODES)}")
     with get_conn() as conn:
         require_job(conn, job_id)
+        row = conn.execute(
+            "SELECT status, review_revision, bundle_review_revision FROM jobs WHERE id=?", (job_id,)
+        ).fetchone()
+
+    if not sync:
+        return _enqueue_rebuild(job_id, quick, mode, row)
 
     try:
         bundle_json = re_run_final_stages(job_id, quick=quick, mode=mode)
@@ -654,6 +753,8 @@ def _delete_job(job_id: str) -> bool:
                     conn.execute("DELETE FROM entities WHERE job_id=?", (job_id,))
                     conn.execute("DELETE FROM relationships WHERE job_id=?", (job_id,))
                     conn.execute("DELETE FROM progress_events WHERE job_id=?", (job_id,))
+                    # The job's queued rebuild, if any, goes with it (#1063).
+                    conn.execute("DELETE FROM rebuild_jobs WHERE job_id=?", (job_id,))
                     # The foreign key would do it; deleting explicitly keeps the order safe, as for the rows above.
                     conn.execute("DELETE FROM job_baselines WHERE job_id=?", (job_id,))
                     # The status test is part of the DELETE: a worker may claim
@@ -927,6 +1028,27 @@ def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM):
     except Exception as exc:
         raise HTTPException(500, "Bundle JSON is corrupted") from exc
     return _serve_bundle(bundle, validation=built["validation"], mode=mode, ledger=built_ledger)
+
+
+@router.get("/{job_id}/bundle/status", response_model=BundleStatus, response_model_exclude_unset=True)
+def get_bundle_status(job_id: str):
+    """Whether the stored bundle is the one the job's current rows build (#1063).
+
+    404 when the job does not exist.  `bundle_stale` is true while a rebuild is
+    pending or failed in `rebuild_jobs`, or when `review_revision` moved past the
+    revision the stored bundle was built at (ADR-0086).  The async finalize
+    (POST /finalize, 202) leaves the client to poll this route — or wait for the
+    `bundle_ready` SSE event — before re-reading the bundle.
+    """
+    with get_conn() as conn:
+        require_job(conn, job_id)
+        row = conn.execute(
+            "SELECT review_revision, bundle_review_revision FROM jobs WHERE id=?", (job_id,)
+        ).fetchone()
+        stale = _bundle_stale(conn, job_id)
+    return {"review_revision": row["review_revision"],
+            "bundle_review_revision": row["bundle_review_revision"],
+            "bundle_stale": stale}
 
 
 @router.get("/{job_id}/bundle/meta", response_model=BundleMeta, response_model_exclude_unset=True)

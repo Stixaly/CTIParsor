@@ -28,9 +28,12 @@ from typing import Any
 
 from api.cgroup_memory import warn_if_memory_short
 from api.db import (
+    EVENT_BUNDLE_BUILDING,
+    EVENT_BUNDLE_READY,
     EVENT_DONE,
     EVENT_STAGE,
     _insert_progress_event,
+    _lock,
     emit_progress,
     get_conn,
     now_iso,
@@ -47,6 +50,8 @@ HEARTBEAT_S = env_int("WORKER_HEARTBEAT_S", default=30)
 LEASE_TIMEOUT_S = env_int("WORKER_LEASE_TIMEOUT_S", default=180)
 # A job whose lease expired is requeued while it has been claimed fewer times than this (ADR-0097 item 20).
 JOB_MAX_ATTEMPTS = env_int("JOB_MAX_ATTEMPTS", default=3)
+# A rebuild whose lease expired is requeued while it has been claimed fewer times than this (#1063).
+REBUILD_MAX_ATTEMPTS = env_int("REBUILD_MAX_ATTEMPTS", default=3)
 POLL_S = env_float("WORKER_POLL_S", default=2.0)
 DRAIN_S = env_int("WORKER_DRAIN_S", default=60)
 # How often to check for expired jobs (JOB_RETENTION_DAYS, api/routes/jobs.py).
@@ -227,6 +232,205 @@ def requeue_orphans(*, unconditional: bool = False) -> int:
         return 0
 
 
+def claim_next_rebuild(worker_id: str = WORKER_ID) -> tuple[str, int, bool, str | None] | None:
+    """Claim the oldest pending rebuild for *worker_id*: (job_id, requested_revision, quick, mode), or None.
+
+    The same conditional-UPDATE-with-rowcount pattern as claim_next_queued.  Coalescing
+    is by the primary key: one row per job, and the POST /finalize upsert keeps the
+    highest `requested_revision` on it, so the row claimed here is the one every request
+    for that job was merged into.
+    """
+    _MAX_CLAIM_ATTEMPTS = 10
+    try:
+        for _ in range(_MAX_CLAIM_ATTEMPTS):
+            conn = get_conn()
+            cur = conn.execute(
+                "SELECT job_id, requested_revision, quick, mode FROM rebuild_jobs "
+                "WHERE status='pending' ORDER BY created_at ASC LIMIT 1"
+            )
+            row = cur.fetchone()
+            if not row:
+                return None
+            job_id, requested_revision, quick, mode = row[0], int(row[1]), bool(row[2]), row[3]
+            update_cur = conn.execute(
+                "UPDATE rebuild_jobs SET status='running', worker_id=?, heartbeat_at=?, attempts=attempts+1 "
+                "WHERE job_id=? AND status='pending'",
+                (worker_id, now_iso(), job_id),
+            )
+            if update_cur.rowcount != 1:
+                continue
+            return (job_id, requested_revision, quick, mode)
+        logger.warning("Failed to claim next pending rebuild after 10 attempts")
+        return None
+    except Exception as exc:
+        logger.error(f"Exception in claim_next_rebuild: {exc}")
+        return None
+
+
+def requeue_orphan_rebuilds(*, unconditional: bool = False) -> int:
+    """Put orphaned `running` rebuilds back to pending; returns how many.
+
+    The same lease rule as requeue_orphans: only rows whose heartbeat is older than
+    WORKER_LEASE_TIMEOUT_S (or missing) are touched, so a rebuild another worker is
+    running stays with it.  A row claimed REBUILD_MAX_ATTEMPTS times is failed, not
+    requeued.  Rows whose job no longer exists are deleted.
+    """
+    try:
+        conn = get_conn()
+        if unconditional:
+            where = "status='running'"
+            params: tuple = ()
+        else:
+            cutoff = lease_cutoff()
+            where = "status='running' AND (heartbeat_at IS NULL OR heartbeat_at < ?)"
+            params = (cutoff,)
+        with transaction(conn):
+            # A rebuild of a deleted job has nothing to run for: the request goes with the job.
+            conn.execute(
+                "DELETE FROM rebuild_jobs WHERE status IN ('pending','running') "
+                "AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id = rebuild_jobs.job_id)"
+            )
+            quarantined = conn.execute(
+                f"UPDATE rebuild_jobs SET status='failed', worker_id=NULL, heartbeat_at=NULL, result=? "
+                f"WHERE {where} AND attempts >= ? RETURNING job_id, attempts",
+                (f"quarantined after {REBUILD_MAX_ATTEMPTS} attempts (REBUILD_MAX_ATTEMPTS)",
+                 *params, REBUILD_MAX_ATTEMPTS),
+            ).fetchall()
+            for row in quarantined:
+                logger.warning(f"Rebuild of job {row[0]} quarantined after {row[1]} attempts (REBUILD_MAX_ATTEMPTS)")
+
+        cur = conn.execute(
+            f"UPDATE rebuild_jobs SET status='pending', worker_id=NULL, heartbeat_at=NULL, result=NULL "
+            f"WHERE {where} AND attempts < ? RETURNING job_id",
+            (*params, REBUILD_MAX_ATTEMPTS),
+        )
+        ids = [r[0] for r in cur.fetchall()]
+        count = len(ids)
+        if count > 0:
+            logger.info(
+                f"Requeued {count} orphaned rebuild(s) "
+                f"({'unconditional' if unconditional else 'lease expired'})"
+            )
+        return count
+    except Exception as exc:
+        logger.error(f"Exception in requeue_orphan_rebuilds: {exc}")
+        return 0
+
+
+def heartbeat_rebuilds(worker_id: str = WORKER_ID) -> int:
+    """Stamp `heartbeat_at` on the `running` rebuild rows this worker owns; returns how many."""
+    try:
+        conn = get_conn()
+        cur = conn.execute(
+            "UPDATE rebuild_jobs SET heartbeat_at=? WHERE status='running' AND worker_id=?",
+            (now_iso(), worker_id),
+        )
+        return cur.rowcount
+    except Exception as exc:
+        logger.error(f"Exception in heartbeat_rebuilds: {exc}")
+        return 0
+
+
+def _default_run_rebuild(job_id: str, quick: bool, mode: str | None) -> str | None:
+    """The rebuild itself: api.worker.re_run_final_stages; resolved late so tests can replace it."""
+    from api.worker import re_run_final_stages
+
+    return re_run_final_stages(job_id, quick=quick, mode=mode)
+
+
+def run_rebuild(job_id: str, requested_revision: int, quick: bool, mode: str | None, *,
+                worker_id: str = WORKER_ID, runner=None) -> str:
+    """Execute one claimed rebuild and settle its `rebuild_jobs` row (#1063).  Returns the row's `result`.
+
+    Emits `bundle_building` before the build and `bundle_ready` after it (the data is the
+    job's `review_revision` and `bundle_review_revision` as they stand), runs the
+    rebuild — `re_run_final_stages`, whose conditional publication (ADR-0086) alone
+    decides what is stored — and settles the row: `done` when the build ran, back to
+    `pending` when a request that arrived during the build was not covered by it (a
+    higher `requested_revision`, or another quick/mode), `failed` on an error or past
+    REBUILD_MAX_ATTEMPTS.  A job deleted meanwhile drops its row.
+    """
+    from api.worker import BundleInvalidError, FinalizeOvertaken, FinalizeRefused
+    runner = runner or _default_run_rebuild
+    with get_conn() as conn:
+        job = conn.execute(
+            "SELECT review_revision, bundle_review_revision FROM jobs WHERE id=?", (job_id,)
+        ).fetchone()
+    if job is None:
+        # The job is gone: the request goes with it, claim included.
+        with _lock:
+            with get_conn() as conn:
+                conn.execute(
+                    "DELETE FROM rebuild_jobs WHERE job_id=? AND status='running' AND worker_id=?",
+                    (job_id, worker_id),
+                )
+                conn.commit()
+        logger.info(f"[rebuild] job {job_id} is gone: the rebuild request is dropped")
+        return "job-deleted"
+    emit_progress(job_id, EVENT_BUNDLE_BUILDING, {
+        "review_revision": job["review_revision"],
+        "bundle_review_revision": job["bundle_review_revision"],
+    })
+    result = "published"
+    try:
+        if runner(job_id, quick=quick, mode=mode) is None:
+            result = "job-deleted"       # deleted while it was built: nothing was stored
+    except BundleInvalidError:
+        result = "invalid"               # stored with its verdict; not served (409 on GET /bundle)
+    except FinalizeRefused:
+        result = "refused"               # the worker took the job over meanwhile: retry on a later pass
+    except FinalizeOvertaken:
+        result = "overtaken"            # the review kept moving: rebuild again once it settles
+    except Exception as exc:            # noqa: BLE001 — a failed rebuild never takes the loop down
+        logger.error(f"[rebuild] job {job_id}: the rebuild failed: {exc}")
+        result = f"error: {type(exc).__name__}: {exc}"
+    with _lock:
+        with get_conn() as conn:
+            with transaction(conn):
+                jrow = conn.execute(
+                    "SELECT review_revision, bundle_review_revision FROM jobs WHERE id=?", (job_id,)
+                ).fetchone()
+                # FOR UPDATE: a finalize request arriving now blocks until this settle commits,
+                # then its upsert sees the settled status (a 'done'/'failed' row goes back to 'pending').
+                rrow = conn.execute(
+                    "SELECT requested_revision, quick, mode, attempts FROM rebuild_jobs "
+                    "WHERE job_id=? AND status='running' AND worker_id=? FOR UPDATE",
+                    (job_id, worker_id),
+                ).fetchone()
+                if rrow is None:
+                    # The claim was lost (requeued by another loop): the row is the new owner's to settle.
+                    return result
+                # A request that arrived while this build ran (a higher requested_revision, or
+                # another quick/mode) is not covered by this build: put the row back to pending
+                # so the loop runs it again — bounded by attempts.
+                executed = (requested_revision, quick, mode)
+                current = (int(rrow["requested_revision"]), bool(rrow["quick"]), rrow["mode"])
+                changed = current != executed
+                if result.startswith("error:"):
+                    status, new_result = "failed", result
+                elif changed or result in ("refused", "overtaken"):
+                    if rrow["attempts"] < REBUILD_MAX_ATTEMPTS:
+                        status, new_result = "pending", None
+                    else:
+                        status, new_result = "failed", result
+                else:
+                    status, new_result = "done", result
+                conn.execute(
+                    "UPDATE rebuild_jobs SET status=?, result=?, "
+                    "worker_id = CASE WHEN ? = 'pending' THEN NULL ELSE worker_id END, "
+                    "heartbeat_at = CASE WHEN ? = 'pending' THEN NULL ELSE heartbeat_at END "
+                    "WHERE job_id=? AND status='running' AND worker_id=?",
+                    (status, new_result, status, status, job_id, worker_id),
+                )
+    if jrow is not None:
+        emit_progress(job_id, EVENT_BUNDLE_READY, {
+            "review_revision": jrow["review_revision"],
+            "bundle_review_revision": jrow["bundle_review_revision"],
+        })
+    logger.info(f"[rebuild] job {job_id}: rebuild {status} ({result})")
+    return result
+
+
 def heartbeat(job_ids: Iterable[str], worker_id: str = WORKER_ID) -> int:
     """Stamp `heartbeat_at` on the `processing` rows this worker owns; returns how many."""
     ids = list(job_ids)
@@ -323,6 +527,8 @@ class WorkerLoop:
         self.poll_s = poll_s
         self.heartbeat_s = heartbeat_s
         self._handles: dict[str, Any] = {}
+        # The rebuilds this loop runs now (threads, not subprocesses): job_id -> thread.
+        self._rebuild_handles: dict[str, Any] = {}
         self._lock = threading.Lock()
         # Serialises kick(): the poll thread, a request thread (role all) and
         # the watcher threads all call it, and has_slot()+claim must be one step.
@@ -334,12 +540,20 @@ class WorkerLoop:
         self._stamp_ok = True               # did the last stamp reach the database? (run_once)
         self._last_sweep = 0.0
         self._spawn = spawn
+        # The rebuild runner; resolved at call time so tests can replace the module's run_rebuild.
+        self._rebuild_runner = None
 
     @property
     def running_ids(self) -> list[str]:
         """The ids of the jobs that this loop runs now."""
         with self._lock:
             return list(self._handles.keys())
+
+    @property
+    def running_rebuild_ids(self) -> list[str]:
+        """The ids of the rebuilds that this loop runs now."""
+        with self._lock:
+            return list(self._rebuild_handles.keys())
 
     @property
     def running_count(self) -> int:
@@ -391,7 +605,53 @@ class WorkerLoop:
                 continue
             finally:
                 claimed_by.reset(token)
+        # Rebuilds (Stages 4+5, in this process) run in their own threads: much lighter
+        # than a pipeline subprocess, so they do not take a job slot (#1063).
+        while not self._stop.is_set():
+            rebuild = claim_next_rebuild(self.worker_id)
+            if rebuild is None:
+                break
+            job_id, requested_revision, quick, mode = rebuild
+            with self._lock:
+                self._rebuild_handles[job_id] = None
+            thread = threading.Thread(
+                target=self._rebuild_worker, args=(job_id, requested_revision, quick, mode),
+                name=f"rebuild-{job_id}", daemon=True,
+            )
+            with self._lock:
+                if job_id in self._rebuild_handles:
+                    self._rebuild_handles[job_id] = thread
+            thread.start()
+            started += 1
+            logger.info(f"Started rebuild of job {job_id}")
         return started
+
+    def _rebuild_worker(self, job_id: str, requested_revision: int, quick: bool, mode: str | None) -> None:
+        """Run one claimed rebuild in this thread, then free its slot and kick the loop."""
+        try:
+            (self._rebuild_runner or run_rebuild)(
+                job_id, requested_revision, quick, mode, worker_id=self.worker_id)
+        except Exception as exc:      # noqa: BLE001 — a rebuild never takes the loop down
+            logger.error(f"Exception in the rebuild of job {job_id}: {exc}")
+            try:
+                with _lock:
+                    with get_conn() as conn:
+                        conn.execute(
+                            "UPDATE rebuild_jobs SET status='failed', result=? "
+                            "WHERE job_id=? AND status='running' AND worker_id=?",
+                            (f"error: {type(exc).__name__}: {exc}", job_id, self.worker_id),
+                        )
+                        conn.commit()
+            except Exception as inner:
+                logger.error(f"Could not settle the failed rebuild of {job_id}: {inner}")
+        finally:
+            with self._lock:
+                self._rebuild_handles.pop(job_id, None)
+            if not self._stop.is_set():
+                try:
+                    self.kick()
+                except Exception as exc:
+                    logger.error(f"Exception in _rebuild_worker kick: {exc}")
 
     def _on_exit(self, job_id: str) -> None:
         with self._lock:
@@ -419,6 +679,7 @@ class WorkerLoop:
         # error must not silence the liveness refresh for a whole period.
         if not self._stamp_ok or now - self._last_heartbeat >= self.heartbeat_s:
             heartbeat(self.running_ids, self.worker_id)
+            heartbeat_rebuilds(self.worker_id)
             # A loop asked to stop writes no row: forget() may already have
             # deleted it (stop_embedded waits 5 s for the thread, then forgets).
             if not self._stop.is_set():
@@ -461,6 +722,7 @@ class WorkerLoop:
         db_ok = True
         try:
             requeue_orphans()
+            requeue_orphan_rebuilds()
         except Exception as exc:
             logger.error(f"Exception in run_once requeue_orphans: {exc}")
             db_ok = False

@@ -4,9 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { FINALIZE_DEBOUNCE_MS, useDebouncedFinalize } from './useDebouncedFinalize'
 
-const api = vi.hoisted(() => ({ finalizeJobQuick: vi.fn() }))
+const api = vi.hoisted(() => ({ finalizeJobQuick: vi.fn(), waitForBundleCurrent: vi.fn() }))
 vi.mock('../api/client', () => ({
   finalizeJobQuick: api.finalizeJobQuick,
+  waitForBundleCurrent: api.waitForBundleCurrent,
   BundleRefusedError: class extends Error {},
 }))
 
@@ -14,7 +15,12 @@ function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
 }
 
-beforeEach(() => { vi.useFakeTimers(); api.finalizeJobQuick.mockReset() })
+beforeEach(() => {
+  vi.useFakeTimers()
+  api.finalizeJobQuick.mockReset()
+  // The rebuild is async (#1063): the mocked wait resolves at once.
+  api.waitForBundleCurrent.mockReset().mockResolvedValue(true)
+})
 afterEach(() => { vi.useRealTimers() })
 
 describe('useDebouncedFinalize', () => {

@@ -4,7 +4,7 @@
 // STIX schemas refused becomes BundleRefusedError, any other status an Error whose
 // message starts with the status code. Job and entity ids in paths are URL-encoded here.
 
-import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleMeta, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, LlmDiagnostic, SearchPage } from '../types'
+import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleMeta, BundleStatus, FinalizeAccepted, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, LlmDiagnostic, SearchPage } from '../types'
 
 import { sessionEnded, withCsrf } from './session'
 
@@ -102,15 +102,37 @@ export async function searchReports(q: string, limit = 20, cursor?: string): Pro
 export const fetchJob = (id: string) => req<Job>(`/jobs/${encodeURIComponent(id)}`)
 export const updateJobStatus = (id: string, status: string) =>
   req<{ status: string }>(`/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status }) })
-/** Full finalize — Stages 4-5, then the job is completed.  Used by the manual Finalize button. */
+/** Full finalize — Stages 4-5, then the job is completed.  Used by the manual Finalize
+ *  button.  Async (#1063): the request queues the rebuild and answers 202; call
+ *  waitForBundleCurrent to know when the worker published the new bundle. */
 export const finalizeJob = (id: string) =>
-  req<{ status: string; bundle_size: number }>(`/jobs/${encodeURIComponent(id)}/finalize`, { method: 'POST' })
+  req<FinalizeAccepted>(`/jobs/${encodeURIComponent(id)}/finalize`, { method: 'POST' })
 
 /** Quick finalize — Stages 4-5 without completing the job, used by the debounced
  *  auto-finalize.  Keeps the bundle up-to-date after every entity/relationship
- *  change; the report keeps its status. */
+ *  change; the report keeps its status.  Async (#1063) as finalizeJob: 202. */
 export const finalizeJobQuick = (id: string) =>
-  req<{ status: string; bundle_size: number }>(`/jobs/${encodeURIComponent(id)}/finalize?quick=true`, { method: 'POST' })
+  req<FinalizeAccepted>(`/jobs/${encodeURIComponent(id)}/finalize?quick=true`, { method: 'POST' })
+
+/** GET /api/jobs/{id}/bundle/status (#1063): the job's revisions and whether the stored
+ *  bundle is the one the current rows build — false while a rebuild is pending or
+ *  failed, or the rows moved past the built bundle. */
+export const fetchBundleStatus = (id: string) =>
+  req<BundleStatus>(`/jobs/${encodeURIComponent(id)}/bundle/status`)
+
+/** Poll /bundle/status until the stored bundle is current (the async finalize's rebuild
+ *  published it), or `timeoutMs` passes.  Resolves false on timeout — a `bundle_ready`
+ *  SSE event says the same then.  The finalize request itself never waits on the rebuild. */
+export async function waitForBundleCurrent(
+  id: string, { timeoutMs = 120_000, intervalMs = 1_000 }: { timeoutMs?: number; intervalMs?: number } = {},
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    if (!(await fetchBundleStatus(id)).bundle_stale) return true
+    if (Date.now() >= deadline) return false
+    await new Promise(r => setTimeout(r, intervalMs))
+  }
+}
 export const deleteJob = (id: string) =>
   req<{ deleted: string }>(`/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const fetchBundle = (id: string, mode?: ExportMode) =>

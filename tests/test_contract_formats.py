@@ -27,7 +27,7 @@ _HOOK = re.compile(r"hooks\.progress\(\s*\"([a-z_]+)\"")
 
 
 def test_the_stream_sends_the_stored_types_and_connected():
-    assert SSE_EVENTS == ("connected", "queued", "stage", "partial_graph", "done")
+    assert SSE_EVENTS == ("connected", "queued", "stage", "partial_graph", "bundle_building", "bundle_ready", "done")
     assert set(STORED_EVENTS) == set(SSE_EVENTS) - {"connected"}
     assert (EVENT_STAGE, EVENT_DONE) == ("stage", "done")
 

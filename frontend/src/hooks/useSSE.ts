@@ -6,13 +6,17 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { checkSession } from '../api/client'
-import type { PartialGraphEvent, ProgressEvent } from '../types'
+import type { BundleBuildEvent, PartialGraphEvent, ProgressEvent } from '../types'
 
 // Maximum number of consecutive SSE errors before giving up on the stream.
 const MAX_ERRORS = 5
 
 export function useSSE(jobId: string | null) {
   const [events, setEvents] = useState<(ProgressEvent | PartialGraphEvent)[]>([])
+  // The bundle-rebuild events of an async finalize (#1063), kept apart from the
+  // pipeline's progress events: bundle_building / bundle_ready, with the job's
+  // review_revision and bundle_review_revision as they stood.
+  const [bundleEvents, setBundleEvents] = useState<{ type: 'bundle_building' | 'bundle_ready'; data: BundleBuildEvent }[]>([])
   const [done, setDone] = useState(false)
   // The stream was given up after repeated errors: `done` too, but the
   // pipeline's outcome is unknown, so it must not read as a success (#293).
@@ -23,6 +27,7 @@ export function useSSE(jobId: string | null) {
     // Reset before the guard: a jobId that goes back to null must not leave the
     // previous job's events and `done` behind (#548).
     setEvents([])
+    setBundleEvents([])
     setDone(false)
     setLost(false)
     errorCountRef.current = 0
@@ -55,9 +60,20 @@ export function useSSE(jobId: string | null) {
       } catch { /* ignore malformed data */ }
     }
 
+    const handleBundle = (type: 'bundle_building' | 'bundle_ready') => (e: MessageEvent) => {
+      errorCountRef.current = 0
+      try {
+        setBundleEvents(prev => [...prev, { type, data: JSON.parse(e.data) as BundleBuildEvent }])
+      } catch { /* ignore malformed data */ }
+    }
+    const onBundleBuilding = handleBundle('bundle_building')
+    const onBundleReady = handleBundle('bundle_ready')
+
     es.addEventListener('stage', handleStage)
     es.addEventListener('done', handleDone)
     es.addEventListener('partial_graph', handlePartialGraph)
+    es.addEventListener('bundle_building', onBundleBuilding)
+    es.addEventListener('bundle_ready', onBundleReady)
 
     // Only close and mark done after repeated consecutive errors — a single
     // error is usually a transient network blip; EventSource will auto-reconnect.
@@ -84,6 +100,8 @@ export function useSSE(jobId: string | null) {
       es.removeEventListener('stage', handleStage)
       es.removeEventListener('done', handleDone)
       es.removeEventListener('partial_graph', handlePartialGraph)
+      es.removeEventListener('bundle_building', onBundleBuilding)
+      es.removeEventListener('bundle_ready', onBundleReady)
       es.close()
     }
   }, [jobId])
@@ -92,5 +110,7 @@ export function useSSE(jobId: string | null) {
   const partialGraphEvents = events.filter(
     (e): e is PartialGraphEvent => '_type' in e && e._type === 'partial_graph')
 
-  return { events, done, lost, latestStage, partialGraphEvents }
+  const lastBundleReady = bundleEvents.filter(e => e.type === 'bundle_ready').slice(-1)[0]?.data ?? null
+
+  return { events, done, lost, latestStage, partialGraphEvents, bundleEvents, lastBundleReady }
 }
