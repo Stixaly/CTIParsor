@@ -359,7 +359,7 @@ def test_version_23_adds_the_search_indexes_and_is_idempotent(schema):
 
     report = migrate.upgrade(conn)
 
-    assert report.applied == [23] and report.recognised == list(range(1, 23))
+    assert report.applied == list(range(23, history.latest_version() + 1)) and report.recognised == list(range(1, 23))
     assert history.index_exists(conn, "idx_entities_value_lower")
     assert history.index_exists(conn, "idx_jobs_report_text_tsv")
     # the full-text index is a GIN one on the same expression the search route queries
@@ -368,6 +368,22 @@ def test_version_23_adds_the_search_indexes_and_is_idempotent(schema):
     ).fetchone()["indexdef"]
     assert "gin" in definition.lower() and "to_tsvector('simple'::regconfig, report_text)" in definition
     for statement in history.load()[22].statements:                   # run again: nothing breaks
+        conn.execute(statement)
+    assert migrate.upgrade(conn).applied == []
+
+
+def test_version_24_adds_the_extraction_scope_null_for_every_job_and_is_idempotent(schema):
+    conn = schema()
+    _legacy_at(conn, 23)
+    conn.execute("INSERT INTO jobs (id, original_filename, status, created_at, updated_at) "
+                 "VALUES ('j1','r.pdf','completed','t','t')")
+    assert not history.column_exists(conn, "jobs", "extraction_scope_json")
+
+    report = migrate.upgrade(conn)
+
+    assert report.applied == list(range(24, history.latest_version() + 1)) and report.recognised == list(range(1, 24))
+    assert conn.execute("SELECT extraction_scope_json FROM jobs").fetchone()["extraction_scope_json"] is None
+    for statement in history.load()[23].statements:                   # run again: nothing breaks
         conn.execute(statement)
     assert migrate.upgrade(conn).applied == []
 

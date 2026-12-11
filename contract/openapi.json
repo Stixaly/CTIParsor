@@ -950,6 +950,82 @@
         "integer"
       ]
     },
+    "GET /api/extraction-scope": {
+      "deprecated": false
+    },
+    "GET /api/extraction-scope response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/extraction-scope response:200.default": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/extraction-scope response:200.presets": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/extraction-scope response:200.presets[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/extraction-scope response:200.presets[].name": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/extraction-scope response:200.presets[].types": {
+      "required": true,
+      "types": [
+        "array",
+        "null"
+      ]
+    },
+    "GET /api/extraction-scope response:200.presets[].types[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/extraction-scope response:200.types": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/extraction-scope response:200.types[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/extraction-scope response:200.types[].kind": {
+      "enum": [
+        "sco",
+        "sdo"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/extraction-scope response:200.types[].type": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "GET /api/health": {
       "deprecated": false
     },
@@ -995,6 +1071,31 @@
       ]
     },
     "GET /api/jobs response:200[].created_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs response:200[].extraction_scope": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "GET /api/jobs response:200[].extraction_scope.preset": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs response:200[].extraction_scope.types": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/jobs response:200[].extraction_scope.types[]": {
       "required": true,
       "types": [
         "string"
@@ -1261,6 +1362,31 @@
       "required": true,
       "types": [
         "integer"
+      ]
+    },
+    "GET /api/jobs/{} response:200.extraction_scope": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "GET /api/jobs/{} response:200.extraction_scope.preset": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{} response:200.extraction_scope.types": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/jobs/{} response:200.extraction_scope.types[]": {
+      "required": true,
+      "types": [
+        "string"
       ]
     },
     "GET /api/jobs/{} response:200.id": {
@@ -6649,6 +6775,26 @@
         "string"
       ]
     },
+    "POST /api/ingest/text body.extraction_preset": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/ingest/text body.extraction_types": {
+      "required": false,
+      "types": [
+        "array",
+        "null"
+      ]
+    },
+    "POST /api/ingest/text body.extraction_types[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "POST /api/ingest/text body.pap_level": {
       "required": false,
       "types": [
@@ -6746,6 +6892,26 @@
       "required": false,
       "types": [
         "boolean"
+      ]
+    },
+    "POST /api/ingest/url body.extraction_preset": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/ingest/url body.extraction_types": {
+      "required": false,
+      "types": [
+        "array",
+        "null"
+      ]
+    },
+    "POST /api/ingest/url body.extraction_types[]": {
+      "required": true,
+      "types": [
+        "string"
       ]
     },
     "POST /api/ingest/url body.pap_level": {
@@ -8766,6 +8932,26 @@
       "required": false,
       "types": [
         "null",
+        "string"
+      ]
+    },
+    "POST /api/upload body.extraction_preset": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/upload body.extraction_types": {
+      "required": false,
+      "types": [
+        "array",
+        "null"
+      ]
+    },
+    "POST /api/upload body.extraction_types[]": {
+      "required": true,
+      "types": [
         "string"
       ]
     },

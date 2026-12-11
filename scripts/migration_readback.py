@@ -60,6 +60,7 @@ def _label(value: Any) -> str:
 Fields = dict[str, tuple[str, Callable[[Any], Any] | None]]
 _JOB_LISTED: Fields = {c: (c, None) for c in ("id", "original_filename", "status", "tlp_level", "pap_level",
                                               "pipeline_mode", "created_at", "updated_at")}
+_JOB_LISTED["extraction_scope"] = ("extraction_scope_json", lambda v: None if v is None else json.loads(v))
 _JOB: Fields = {**_JOB_LISTED, "report_text": ("report_text", None)}
 _ENTITY: Fields = {
     **{c: (c, None) for c in ("id", "job_id", "value", "entity_type", "context", "confidence", "mitre_id",

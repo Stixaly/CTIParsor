@@ -47,6 +47,7 @@ migrations".
 | 21 | `jobs.activity_at`: the last human decision or edit on the report, the retention sweep's second clock; backfilled from the decision journal | #723 |
 | 22 | `job_file_cleanups`: the files of a deleted job that a filesystem error left on disk, retried until removed | #724 |
 | 23 | search indexes: `entities (lower(value))` for the exact IoC match, `jobs` GIN `to_tsvector('simple', report_text)` for the full-text match (measured: 2.2 ms → 0.03 ms on 10 000 entities; 412 ms substring scan → indexed on 500 reports / 40 MB) | 0115 (#688) |
+| 24 | `jobs.extraction_scope_json`: the STIX types the report extracts, NULL (every type) or `{"preset": ..., "types": [...]}`; existing rows stay NULL | 0117 |
 
 Index builds in a migration run inside its transaction — `CREATE INDEX`, not
 `CONCURRENTLY`, which PostgreSQL refuses inside a transaction block and which
@@ -120,6 +121,10 @@ CREATE TABLE jobs (
                                     -- report (same transaction as the write); NULL
                                     -- when none is known. The retention sweep keeps
                                     -- a report while this or updated_at is recent
+    extraction_scope_json TEXT,     -- ADR-0117: the STIX types the report extracts, as
+                                    -- {"preset": ..., "types": [sorted STIX types]};
+                                    -- NULL = every type (never written for a choice
+                                    -- that covers every type offered)
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL
 );

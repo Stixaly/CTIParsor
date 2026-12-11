@@ -9,6 +9,13 @@ theme.
 
 ## [Unreleased]
 
+- **The API takes the STIX types a report extracts (ADR-0117, lot 2).** `POST /api/upload`, `/api/ingest/text` and
+  `/api/ingest/url` accept `extraction_preset` or `extraction_types` (400, before anything is written, for a scope
+  that is unknown, empty, not offered here or contradictory); `GET /api/extraction-scope` lists the types and the
+  presets; migration 24 adds `jobs.extraction_scope_json`, NULL for every type; `GET /api/jobs` and
+  `GET /api/jobs/{id}` return `extraction_scope`, and the run config records it. The worker runs with it and
+  Finalize builds no Indicator when the scope leaves it out. A job without a scope is unchanged. The page does
+  not offer the choice yet.
 - **The pipeline can extract only the STIX types a report chooses (ADR-0117, lot 1, pipeline only).**
   `Document.extraction_types` (`None` = every type) and the new `pipeline/extraction_scope.py`: the 19 types
   offered, the four presets, and one filter applied after Stage 3r and before `extraction_ready`, once the
