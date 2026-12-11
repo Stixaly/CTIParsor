@@ -42,6 +42,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import cast
 
 from evaluation import inhouse, metrics
 
@@ -243,8 +244,9 @@ def _verdicts_3d(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, 
     rels = [RelationshipExtracted(source_value=i.source, relationship_type=i.type,
                                   target_value=i.target, confidence=0.8,
                                   evidence_label=EvidenceLabel.OBSERVED) for i in items]
-    out = verify_relationships(texte, LLMEnrichmentResult(relationships=rels), llm_fn,
-                               enabled=True, max_prompt_chars=_DOC_MAX_PROMPT_LENGTH, document=True)
+    out = cast(LLMEnrichmentResult, verify_relationships(
+        texte, LLMEnrichmentResult(relationships=rels), llm_fn,
+        enabled=True, max_prompt_chars=_DOC_MAX_PROMPT_LENGTH, document=True))
     retenus = {(r.source_value, r.relationship_type, r.target_value) for r in out.relationships}
     indeter = {(r.source_value, r.relationship_type, r.target_value) for r in out.rel_review}
     return {(i.source, i.type, i.target): (RETENU if (i.source, i.type, i.target) in retenus
@@ -366,7 +368,7 @@ def re_baseline(runs_root: Path | None, docs: list[inhouse.InhouseDoc]) -> dict:
 
 # ── Le banc ───────────────────────────────────────────────────────────────────
 
-def run_bench(*, gold_root: Path, llm_mode: str = "off", limit: int | None = None,
+def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: int | None = None,
               out_path: str | Path | None = None, run_name: str | None = None,
               llm_fn=None, runs_root: Path | None = None, today: str | None = None) -> dict:
     """Measure the barriers on the gold and (optionally) write the JSON + Markdown
@@ -376,6 +378,8 @@ def run_bench(*, gold_root: Path, llm_mode: str = "off", limit: int | None = Non
         raise BenchError(f"mode llm inconnu {llm_mode!r} (off|auto)")
     if llm_mode == "auto" and llm_fn is None:
         raise BenchError("--llm auto exige un llm_fn réel à injecter dans 3d/3e")
+    if gold_root is None:
+        gold_root = inhouse.ROOT
     all_docs = inhouse.load(gold_root)
     if not all_docs:
         raise BenchError(f"pas de gold sous {gold_root} (aucun dossier avec source.* et gold.json "
