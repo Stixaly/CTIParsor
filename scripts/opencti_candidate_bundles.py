@@ -125,7 +125,7 @@ def decide(api: str, job_id: str, value: str, entity_type: str, accepted: bool) 
 
 def export(api: str, job_id: str, out: Path, name: str) -> dict[str, Any]:
     """Finalize the job (the Complete Review click), then download its bundle as the interface does."""
-    call(api, "POST", f"/api/jobs/{job_id}/finalize")
+    call(api, "POST", f"/api/jobs/{job_id}/finalize?sync=1")
     status, headers, data = request(api, "GET", f"/api/jobs/{job_id}/bundle")
     if status != 200:
         raise Refused(f"GET /api/jobs/{job_id}/bundle: HTTP {status}: {data[:300].decode('utf-8', 'replace')}")

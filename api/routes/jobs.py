@@ -19,7 +19,7 @@ from api.auth.deps import current_user
 from api.auth.store import User
 from api.baseline_store import EXCLUDED_LISTED
 from api.db import _lock, get_conn, now_iso, transaction
-from api.logging_config import get_logger
+from api.logging_config import get_logger, one_line
 from api.paths import output_dir, uploads_dir
 from api.rate_limit import limiter
 from api.response_models.jobs import (
@@ -604,7 +604,8 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
         try:
             queue_loop.start_embedded().kick()
         except Exception as exc:
-            logger.error(f"Could not kick the queue loop after queueing a rebuild of {job_id}: {exc}")
+            logger.error("Could not kick the queue loop after queueing a rebuild of %s: %s",
+                         one_line(job_id), one_line(exc))
     return JSONResponse(status_code=202, content={
         "status": fresh["status"],
         "review_revision": fresh["review_revision"],

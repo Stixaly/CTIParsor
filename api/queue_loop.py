@@ -40,7 +40,7 @@ from api.db import (
     set_job_status,
     transaction,
 )
-from api.logging_config import get_logger, setup_logging
+from api.logging_config import get_logger, one_line, setup_logging
 from pipeline import __version__
 from pipeline.env_flags import env_float, env_int
 
@@ -365,7 +365,7 @@ def run_rebuild(job_id: str, requested_revision: int, quick: bool, mode: str | N
                     (job_id, worker_id),
                 )
                 conn.commit()
-        logger.info(f"[rebuild] job {job_id} is gone: the rebuild request is dropped")
+        logger.info("[rebuild] job %s is gone: the rebuild request is dropped", one_line(job_id))
         return "job-deleted"
     emit_progress(job_id, EVENT_BUNDLE_BUILDING, {
         "review_revision": job["review_revision"],
@@ -382,7 +382,7 @@ def run_rebuild(job_id: str, requested_revision: int, quick: bool, mode: str | N
     except FinalizeOvertaken:
         result = "overtaken"            # the review kept moving: rebuild again once it settles
     except Exception as exc:            # noqa: BLE001 — a failed rebuild never takes the loop down
-        logger.error(f"[rebuild] job {job_id}: the rebuild failed: {exc}")
+        logger.error("[rebuild] job %s: the rebuild failed: %s", one_line(job_id), one_line(exc))
         result = f"error: {type(exc).__name__}: {exc}"
     with _lock:
         with get_conn() as conn:
@@ -427,7 +427,7 @@ def run_rebuild(job_id: str, requested_revision: int, quick: bool, mode: str | N
             "review_revision": jrow["review_revision"],
             "bundle_review_revision": jrow["bundle_review_revision"],
         })
-    logger.info(f"[rebuild] job {job_id}: rebuild {status} ({result})")
+    logger.info("[rebuild] job %s: rebuild %s (%s)", one_line(job_id), status, one_line(result))
     return result
 
 
