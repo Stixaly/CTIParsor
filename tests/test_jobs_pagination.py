@@ -63,7 +63,7 @@ def test_without_params_the_whole_list_is_returned_as_before(temp_db_client, job
     body = resp.json()
     assert len(body) == len(jobs)
     assert set(body[0]) == {"id", "original_filename", "status", "tlp_level", "pap_level", "pipeline_mode",
-                            "created_at", "updated_at"}
+                            "extraction_scope", "created_at", "updated_at"}
     assert [job["created_at"] for job in body] == sorted((job["created_at"] for job in body), reverse=True)
 
 

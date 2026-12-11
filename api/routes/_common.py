@@ -1,6 +1,7 @@
 """Guards and small workflows shared by the job-scoped route modules."""
 from __future__ import annotations
 
+import json
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -16,6 +17,7 @@ from api.db_backend import DBConnection
 from pipeline import baseline_stix
 from pipeline.baseline_stix import MAX_BASELINE_BYTES, BaselineError, BaselineIndex, Intake
 from pipeline.env_flags import env_bool
+from pipeline.extraction_scope import PRESETS, offered_types, parse_types
 from pipeline.stage4_stix_mapping import TLP_LEVELS, tlp_default
 
 
@@ -226,9 +228,63 @@ def baseline_markings(baseline: StoredBaseline | None, tlp: str | None,
     return tlp, pap
 
 
+def resolve_extraction_scope(preset: str | None, types: list[str] | None) -> dict | None:
+    """The scope a job is stored with (ADR-0117): None for every type, else
+    `{"preset": ..., "types": [sorted STIX types]}`.  400, naming the problem, for a
+    preset that does not exist, an empty or unknown or not offered type, and a preset
+    and types that disagree.  The "everything" preset and a set covering every type
+    offered are None: a job without a scope runs as it always did.  `custom` is no
+    preset a client sends: a custom choice is `types` alone."""
+    # An empty form field is no choice: a multipart `extraction_types=` arrives as [""].
+    preset = preset or None
+    if types is not None and types and not any(types):
+        types = None
+    if preset is None and types is None:
+        return None
+    if preset is not None and preset not in PRESETS:
+        raise HTTPException(400, f"Invalid extraction_preset '{preset}'. Valid: {', '.join(PRESETS)}")
+    offered = offered_types()
+    chosen: frozenset[str] | None
+    if types is None:
+        chosen = PRESETS[preset or "everything"]
+    else:
+        try:
+            chosen = parse_types(types) or frozenset()
+        except ValueError as exc:
+            raise HTTPException(400, f"Invalid extraction_types: {exc}") from exc
+        missing = sorted(chosen - set(offered))
+        if missing:
+            raise HTTPException(400, f"Invalid extraction_types: not offered on this installation: "
+                                     f"{', '.join(missing)}")
+        if preset == "everything" and set(offered) <= chosen:
+            return None
+        if preset is not None and chosen != PRESETS[preset]:
+            raise HTTPException(400, f"extraction_types and extraction_preset '{preset}' disagree")
+    if chosen is None or set(offered) <= chosen:
+        return None
+    name = preset or next((n for n, t in PRESETS.items() if t == chosen), "custom")
+    return {"preset": name, "types": sorted(chosen)}
+
+
+def stored_extraction_scope(raw: str | None) -> dict | None:
+    """The scope `start_job` stored for a job: None for every type.  ValueError for a
+    value that is not one `resolve_extraction_scope` returns, so that no reader of it
+    ever takes a broken scope for every type: the worker and Finalize fail, the
+    listings serve null."""
+    if raw is None:
+        return None
+    scope = json.loads(raw)
+    if (not isinstance(scope, dict) or not isinstance(scope.get("preset"), str)
+            or not isinstance(scope.get("types"), list) or not scope["types"]
+            or not all(isinstance(t, str) for t in scope["types"])):
+        raise ValueError(f"malformed extraction scope stored for the job: {raw[:200]!r}")
+    return {"preset": scope["preset"], "types": scope["types"]}
+
+
 def start_job(
     job_id: str, dest: Path, filename: str, tlp: str | None, pap: str | None,
     *, baseline: StoredBaseline | None = None, imported_by: str | None = None,
+    extraction_scope: dict | None = None,
 ) -> dict[str, object]:
     """Insert the `jobs` row and hand the file to the pipeline.
 
@@ -242,6 +298,8 @@ def start_job(
 
     `imported_by` is the id of the user who imports the report (None when authentication
     is off): the owner a deletion by an analyst is checked against.
+
+    `extraction_scope` is what `resolve_extraction_scope` returned (None = every type).
     """
     from api.worker import run_pipeline_async
 
@@ -253,9 +311,9 @@ def start_job(
             with transaction(conn):
                 conn.execute(
                     "INSERT INTO jobs (id, original_filename, status, tlp_level, pap_level, pipeline_mode, "
-                    "imported_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    "imported_by, extraction_scope_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (job_id, filename, "uploaded", tlp, pap, "enrich" if baseline else "full", imported_by,
-                     ts, ts),
+                     json.dumps(extraction_scope) if extraction_scope is not None else None, ts, ts),
                 )
                 if baseline is not None:
                     # ASCII JSON: a NUL or a lone surrogate in a string is an escape, which PostgreSQL accepts.

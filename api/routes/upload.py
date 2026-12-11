@@ -23,6 +23,7 @@ from api.routes._common import (
     part_has_content,
     read_baseline,
     read_baseline_file,
+    resolve_extraction_scope,
     start_job,
     storable_text,
 )
@@ -122,6 +123,8 @@ def upload_file(
     pap_level: str | None = Form(None),
     baseline_stix: UploadFile | None = File(None),
     baseline_report_id: str | None = Form(None),
+    extraction_preset: str | None = Form(None),
+    extraction_types: list[str] | None = Form(None),
 ):
     """
     Upload a CTI report file for processing.
@@ -139,6 +142,11 @@ def upload_file(
     enrich, required when it holds several.  The job's TLP and PAP may not be
     lower than the bundle's.
 
+    extraction_preset / extraction_types — optional STIX types to extract (ADR-0117;
+    GET /api/extraction-scope lists them): a preset name, or `extraction_types` repeated
+    for a custom choice; both must agree.  400 for an unknown preset, an empty or unknown
+    type, or a disagreement; without either, every type.
+
     Declared as a plain `def`, not `async def`: the body does blocking disk I/O
     (`dest.open("wb")`, `f.write`) and a synchronous SQLite insert (`start_job`).
     FastAPI runs a sync path operation in a worker thread automatically, so
@@ -147,6 +155,7 @@ def upload_file(
     """
     tlp_level = clean_tlp(tlp_level)
     pap_level = clean_pap(pap_level)
+    extraction_scope = resolve_extraction_scope(extraction_preset, extraction_types)
     # Refused before a byte of either file is read: the mode is off, or a
     # baseline_report_id comes without a baseline (an empty part is none).
     check_baseline_request(baseline_stix is not None and part_has_content(baseline_stix.file), baseline_report_id)
@@ -265,7 +274,7 @@ def upload_file(
             read_baseline_file(baseline_stix.file) if baseline_stix is not None else None, baseline_report_id)
         tlp_level, pap_level = baseline_markings(baseline, tlp_level, pap_level)
         return start_job(job_id, dest, file.filename or "unknown", tlp_level, pap_level, baseline=baseline,
-                         imported_by=importing_user_id(request))
+                         imported_by=importing_user_id(request), extraction_scope=extraction_scope)
     except BaseException:
         dest.unlink(missing_ok=True)
         raise

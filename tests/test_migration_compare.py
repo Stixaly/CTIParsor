@@ -68,21 +68,22 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
     assert result.ok, "\n".join(mc.summary(result))
     assert result.applied == list(range(version + 1, history.latest_version() + 1))
     assert result.rows == sum(len(t.rows) for t in before.values()) and result.values > result.rows
-    if version == 11:                                       # v0.1.0: versions 12 to 23 apply
+    if version == 11:                                       # v0.1.0: versions 12 to 24 apply
         assert result.new_tables == ["api_tokens", "audit_events", "job_baselines", "job_file_cleanups",
                                      "login_failures", "oidc_logins", "sessions", "users", "worker_heartbeats"]
         assert result.new_columns["jobs"] == ["review_revision", "bundle_review_revision", "bundle_build_json",
                                               "pipeline_mode", "resolved_types_json", "attempts",
-                                              "imported_by", "activity_at"]
+                                              "imported_by", "activity_at", "extraction_scope_json"]
         assert result.new_columns["rule_techniques"] == ["propagated"]
-        assert result.new_rows == {"schema_migrations": 12}
-    elif version == 13:                                     # v0.2.0: versions 14 to 23 apply
+        assert result.new_rows == {"schema_migrations": 13}
+    elif version == 13:                                     # v0.2.0: versions 14 to 24 apply
         assert (result.new_tables, result.new_columns, result.new_rows) == (
             ["api_tokens", "audit_events", "job_file_cleanups", "login_failures", "oidc_logins", "sessions", "users",
              "worker_heartbeats"],
-            {"jobs": ["resolved_types_json", "attempts", "imported_by", "activity_at"],
+            {"jobs": ["resolved_types_json", "attempts", "imported_by", "activity_at",
+                      "extraction_scope_json"],
              "rule_techniques": ["propagated"]},
-            {"schema_migrations": 10})
+            {"schema_migrations": 11})
     else:
         assert (result.new_tables, result.new_columns, result.new_rows) == ([], {}, {})
 

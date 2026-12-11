@@ -17,6 +17,16 @@ from api.response_models import Response as ApiResponse
 JobStatus = Literal["uploaded", "queued", "processing", "for_review", "reviewing", "completed", "failed"]
 
 
+class ExtractionScope(ApiResponse):
+    """The STIX types a report extracts (ADR-0117), as chosen when it was imported."""
+
+    preset: str = Field(description="iocs, technical, threat-profile or custom.")
+    types: list[str] = Field(description="The STIX types, sorted.")
+
+
+_SCOPE_DESCRIPTION = "The STIX types the report extracts (ADR-0117); null = every type."
+
+
 class JobSummary(ApiResponse):
     """One entry of GET /api/jobs."""
 
@@ -26,6 +36,7 @@ class JobSummary(ApiResponse):
     tlp_level: str | None
     pap_level: str | None
     pipeline_mode: str = Field(description="full, or enrich when the job was created from a baseline (ADR-0090).")
+    extraction_scope: ExtractionScope | None = Field(description=_SCOPE_DESCRIPTION)
     created_at: str
     updated_at: str
 
@@ -109,6 +120,7 @@ class JobDetail(ApiResponse):
     created_at: str
     updated_at: str
     pipeline_mode: str
+    extraction_scope: ExtractionScope | None = Field(description=_SCOPE_DESCRIPTION)
     entity_count: int
     relationship_count: int
     enrichment: EnrichmentSummary | None = None

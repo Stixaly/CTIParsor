@@ -34,6 +34,7 @@ from api.routes._common import (
     check_baseline_request,
     enrichment_enabled,
     read_baseline,
+    resolve_extraction_scope,
     start_job,
 )
 from api.routes.upload import clean_pap, clean_tlp
@@ -88,6 +89,9 @@ class TextIngestRequest(BaseModel):
     # sha256 is of the bytes received), and which of its Reports.
     baseline_bundle: str | None = None
     baseline_report_id: str | None = None
+    # ADR-0117: the STIX types to extract: a preset, or the types themselves (custom).
+    extraction_preset: str | None = None
+    extraction_types: list[str] | None = None
 
 
 class UrlIngestRequest(BaseModel):
@@ -97,6 +101,8 @@ class UrlIngestRequest(BaseModel):
     pap_level: str | None = None
     baseline_bundle: str | None = None
     baseline_report_id: str | None = None
+    extraction_preset: str | None = None
+    extraction_types: list[str] | None = None
 
 
 # What the two bodies may weigh on the wire (api/body_limit.py), read before
@@ -198,10 +204,12 @@ def _timestamp_slug() -> str:
 @router.post("/text", response_model=IngestJob, response_model_exclude_unset=True, responses=BASELINE_REFUSED)
 @limiter.limit("20/minute")
 async def ingest_text(request: Request, body: TextIngestRequest):
-    """Start a job from pasted text. Answer 400 when the text is too short, holds a NUL character or is not UTF-8, and
-    413 when it is too large."""
+    """Start a job from pasted text. Answer 400 when the text is too short, holds a NUL character or is not UTF-8, or
+    the extraction scope is refused (ADR-0117), and 413 when it is too large."""
     tlp = _clean_marking(body.tlp_level, "tlp_level")
     pap = _clean_marking(body.pap_level, "pap_level")
+    extraction_scope = await asyncio.to_thread(resolve_extraction_scope, body.extraction_preset,
+                                               body.extraction_types)
     _check_baseline_request(body)
 
     text = body.text
@@ -270,7 +278,7 @@ async def ingest_text(request: Request, body: TextIngestRequest):
 
     try:
         return await asyncio.to_thread(start_job, job_id, dest, filename, tlp, pap, baseline=baseline,
-                                       imported_by=importing_user_id(request))
+                                       imported_by=importing_user_id(request), extraction_scope=extraction_scope)
     except Exception:
         # Whatever stopped the job from starting, nothing else will ever delete the text (issue #439).
         dest.unlink(missing_ok=True)
@@ -281,9 +289,12 @@ async def ingest_text(request: Request, body: TextIngestRequest):
 @limiter.limit("5/minute")
 async def ingest_url(request: Request, body: UrlIngestRequest):
     """Start a job from a web page: render the URL, keep its visible text, and start a job on it. Answer 400 for a URL
-    that is refused and 503 when web capture is not installed or has no egress proxy configured."""
+    that is refused or an extraction scope that is refused (ADR-0117), and 503 when web capture is not installed or has
+    no egress proxy configured."""
     tlp = _clean_marking(body.tlp_level, "tlp_level")
     pap = _clean_marking(body.pap_level, "pap_level")
+    extraction_scope = await asyncio.to_thread(resolve_extraction_scope, body.extraction_preset,
+                                               body.extraction_types)
     _check_baseline_request(body)
 
     if not web_capture._PLAYWRIGHT_AVAILABLE:
@@ -413,7 +424,8 @@ async def ingest_url(request: Request, body: UrlIngestRequest):
 
     try:
         response = await asyncio.to_thread(start_job, job_id, text_dest, filename, tlp, pap, baseline=baseline,
-                                           imported_by=importing_user_id(request))
+                                           imported_by=importing_user_id(request),
+                                           extraction_scope=extraction_scope)
     except Exception:
         # The job did not start, whatever the reason (the 503 queue refusal, or an error
         # in start_job): the archive, its text and its metadata go too (issue #439).

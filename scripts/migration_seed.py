@@ -300,6 +300,11 @@ RULE_COPY = "community:5f1c3c3e-8f9e-4b44-a6a0-3a2d7c1e9b10"
 C_TEXT = "WellMess beacons to its C2 every 30 minutes; the operators reused it in 2026.\n"
 
 
+# The `iocs` preset of ADR-0117 as it stood when version 24 was written: seed data does not follow the code.
+_IOCS_TYPES = ["autonomous-system", "domain-name", "email-addr", "file", "indicator", "ipv4-addr", "ipv6-addr",
+               "mac-addr", "url", "windows-registry-key"]
+
+
 def _e(key: str) -> str:
     return fixed_uuid4("entity", key)
 
@@ -375,7 +380,8 @@ def _jobs(stage4: Path) -> list[dict[str, Any]]:
              "identity--df314057-d669-5e4d-aa9c-5257582a7ecd: 'identity_class' is not one of the allowed values"]),
          "review_revision": 2, "bundle_review_revision": 2,
          "bundle_build_json": json.dumps(_build_record("run", "2026-10-22T11:41:12Z")),
-         "pipeline_mode": "full", "resolved_types_json": "[]"},
+         "pipeline_mode": "full", "resolved_types_json": "[]",
+         "extraction_scope_json": json.dumps({"preset": "iocs", "types": _IOCS_TYPES})},
         {"id": JOB_C, "original_filename": "wellmess-followup.txt", "status": "for_review",
          "report_text": C_TEXT, "bundle_json": bundle_c,
          "llm_result_json": _llm_result(threat_actors=[], malware_families=["WellMess"], tools=[],

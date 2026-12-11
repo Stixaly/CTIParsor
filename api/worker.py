@@ -621,10 +621,13 @@ class _WorkerHooks(Hooks):
     """The worker's side of a run (pipeline/orchestrator.py): the job row in
     PostgreSQL, progress events, the lease, the timeout, Stage 3 crash-resume."""
 
-    def __init__(self, job_id: str, owner_worker_id: str | None, started: float):
+    def __init__(self, job_id: str, owner_worker_id: str | None, started: float,
+                 extraction_scope: dict | None = None):
         self.job_id = job_id
         self.owner = owner_worker_id
         self.started = started
+        # The job's stored scope (ADR-0117), written into its run config.
+        self.extraction_scope = extraction_scope
         # output/{job_id}_stage3.ckpt.json — a lingering file always means the
         # previous run crashed mid-Stage 3.
         self.checkpoint = FileCheckpoint(output_dir() / f"{job_id}_stage3.ckpt.json", job_id)
@@ -718,6 +721,8 @@ class _WorkerHooks(Hooks):
         try:
             from api.run_config import build_run_config
             self.run_config = build_run_config(policy)
+            if self.extraction_scope is not None:
+                self.run_config["extraction_scope"] = self.extraction_scope
             rc = json.dumps(self.run_config)
             with _lock:
                 with get_conn() as conn:
@@ -760,6 +765,13 @@ def log_missing_optional_dependencies() -> None:
         missing.append("spaCy model")
     if missing:
         logger.warning("optional dependencies missing: " + ", ".join(missing))
+
+
+def _stored_extraction_scope(raw: str | None) -> dict | None:
+    """The scope `start_job` stored (ADR-0117): None for every type.  A value that does not parse raises
+    ValueError, which fails the job: a run never silently extracts every type instead."""
+    from api.routes._common import stored_extraction_scope
+    return stored_extraction_scope(raw)
 
 
 def _run_pipeline(job_id: str, file_path: str, original_filename: str,
@@ -807,19 +819,22 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
 
         # TLP / PAP markings selected at upload time.
         with get_conn() as conn:
-            row = conn.execute("SELECT tlp_level, pap_level FROM jobs WHERE id=?", (job_id,)).fetchone()
+            row = conn.execute("SELECT tlp_level, pap_level, extraction_scope_json FROM jobs WHERE id=?",
+                               (job_id,)).fetchone()
+        scope = _stored_extraction_scope(row["extraction_scope_json"] if row else None)
         loaded = load_baseline(job_id)
         document = Document(
             file_path=file_path,
             original_filename=original_filename,
             tlp_level=row["tlp_level"] if row else None,
             pap_level=row["pap_level"] if row else None,
+            extraction_types=frozenset(scope["types"]) if scope is not None else None,
             baseline=loaded[0] if loaded is not None else None,
             baseline_objects=loaded[1] if loaded is not None else None,
         )
         document.output_path = str(bundle_output_path(job_id, document.report_name))
 
-        hooks = _WorkerHooks(job_id, _owner_worker_id, start_time)
+        hooks = _WorkerHooks(job_id, _owner_worker_id, start_time, extraction_scope=scope)
         from pipeline.orchestrator import StageRequired
         try:
             result = run_document(document, RunOptions.from_env(), hooks)
@@ -1559,6 +1574,9 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     for name, etype in denied_names:   # the LLM's lists, as without_denied_listed took them out
         ledger.entity(name, etype, "dropped", reason="denied")
     policy = _load_policy()
+    # The run left the types outside the scope out and an analyst's own additions are never filtered:
+    # the one thing left to do here is to build no Indicator when the scope has none (ADR-0117).
+    scope = _stored_extraction_scope(job["extraction_scope_json"])
     bundle = build_bundle(
         raw_entities, llm_result,
         report_name=report_name,
@@ -1574,6 +1592,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         document_anchor=document_anchor,
         baseline=baseline_build,
         refused_relationships=refused_relationships,
+        indicators=scope is None or "indicator" in scope["types"],
     )
     bundle_json = baseline_stix.serialize_bundle(
         bundle, baseline_build.verbatim if baseline_build is not None else None)

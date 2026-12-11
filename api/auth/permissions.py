@@ -114,6 +114,8 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("DELETE", "/api/thresholds/{source}/{entity_type}"): "admin",
     # audit.py (ADR-0097 item 17): who changed what, admin only.
     ("GET", "/api/audit"): "admin",
+    # extraction_scope.py (ADR-0117): the types the import form offers
+    ("GET", "/api/extraction-scope"): "reader",
     # upload.py, ingest.py
     ("POST", "/api/upload"): "analyst",
     ("POST", "/api/ingest/text"): "analyst",

@@ -32,7 +32,7 @@ from api.response_models.jobs import (
     JobSummary,
     StatusResult,
 )
-from api.routes._common import require_job, storable_text
+from api.routes._common import require_job, storable_text, stored_extraction_scope
 from api.worker import (
     BundleInvalidError,
     FinalizeOvertaken,
@@ -232,9 +232,18 @@ def _stored_errors(raw: str | None) -> list[str]:
         return []
 
 
-_JOB_SUMMARY_COLUMNS = ("SELECT id, original_filename, status, tlp_level, pap_level, pipeline_mode, created_at, "
-                        "updated_at FROM jobs")
+_JOB_SUMMARY_COLUMNS = ("SELECT id, original_filename, status, tlp_level, pap_level, pipeline_mode, "
+                        "extraction_scope_json, created_at, updated_at FROM jobs")
 _CURSOR_MALFORMED = "malformed cursor"
+
+
+def _extraction_scope(raw: str | None) -> dict | None:
+    """The scope stored with the job (`start_job` writes it); None for every type, and for a value that
+    does not parse: a listing is never a 500."""
+    try:
+        return stored_extraction_scope(raw)
+    except ValueError:
+        return None
 
 
 def _summary(row) -> dict:
@@ -245,6 +254,7 @@ def _summary(row) -> dict:
         "tlp_level": row["tlp_level"],
         "pap_level": row["pap_level"],
         "pipeline_mode": row["pipeline_mode"],
+        "extraction_scope": _extraction_scope(row["extraction_scope_json"]),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
@@ -395,6 +405,7 @@ def get_job(job_id: str):
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "pipeline_mode": row["pipeline_mode"],
+        "extraction_scope": _extraction_scope(row["extraction_scope_json"]),
         "entity_count": entity_count,
         "relationship_count": rel_count,
     }
