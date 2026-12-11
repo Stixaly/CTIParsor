@@ -9,6 +9,14 @@ theme.
 
 ## [Unreleased]
 
+- **The pipeline can extract only the STIX types a report chooses (ADR-0117, lot 1, pipeline only).**
+  `Document.extraction_types` (`None` = every type) and the new `pipeline/extraction_scope.py`: the 19 types
+  offered, the four presets, and one filter applied after Stage 3r and before `extraction_ready`, once the
+  conflicts between types are settled (ADR-0092 included, so a name whose winner is left out does not come
+  back under its loser). Stages nothing in the scope needs are skipped with the reason `outside the extraction
+  scope`; Stage 4 builds no Indicator when `indicator` is left out; the Stage 4 record and the funnel count
+  what was removed per type, without values. It is not reachable from the API or the page yet, and a run
+  without a scope is unchanged.
 - **The review page gives the report its space back.** The skipped stages, the run configuration and the
   stage volumes are one folded "Run details" line instead of three; opened, the panel scrolls on its own
   instead of pushing the report out of the window. The relationship rail starts folded to its header while

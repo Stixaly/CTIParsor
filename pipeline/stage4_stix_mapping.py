@@ -821,6 +821,7 @@ def build_stix_bundle(
     document_anchor=None,
     baseline=None,
     refused_relationships: list[RefusedRelationship] | None = None,
+    indicators: bool = True,
 ) -> stix2.Bundle:
     """
     Converts all extracted entities to STIX 2.1 objects and returns a Bundle.
@@ -908,6 +909,14 @@ def build_stix_bundle(
     `x_temporal_assertions`; `start_time` / `stop_time` are set only where the
     policy's `temporal_export.mode` allows (`faithful` by default: a verified
     instant; `day`: also a verified day, projected and labelled as such).
+
+    indicators — False when `indicator` is outside the report's extraction scope
+      (ADR-0117): no Indicator is built, for an IoC association, a remaining IoC
+      or a quoted detection rule; each observable's ledger entry says
+      `no_indicator: "out_of_scope"`, and each quoted rule is `dropped` with that
+      reason.  The observables ship alone, so an edge that
+      STIX routes through an Indicator is dropped as `no_indicator`.  The
+      baseline's own Indicators are untouched.
     """
     # A finalize reaches this without run_document, and Stage 4b catches its
     # own errors: an unknown ATTACK_RELEASE stops the build here (ADR-0087).
@@ -1684,7 +1693,11 @@ def build_stix_bundle(
         if entity.entity_type in _OBSERVABLE_IOC_TYPES:
             ioc_value_by_key.setdefault(entity.value.lower(), entity.value)
 
-    for assoc in llm_result.ioc_associations:
+    if not indicators:
+        for _, sco in entity_scos:
+            led.annotate(_field(sco, "id"), no_indicator="out_of_scope")
+
+    for assoc in (llm_result.ioc_associations if indicators else ()):
         if not assoc.ioc_value or not assoc.malware_name:
             continue
         ioc_key = assoc.ioc_value.lower()
@@ -1825,7 +1838,7 @@ def build_stix_bundle(
 
     # --- Indicator SDOs for remaining IoCs (not already covered by ioc_associations) ---
     # Research best-practice: every accepted IoC should have a machine-readable pattern
-    for entity, sco in entity_scos:
+    for entity, sco in (entity_scos if indicators else ()):
         ioc_key = entity.value.lower()
         sco_id = str(_field(sco, "id"))
         # #1006: a host+path without a scheme shares its host's domain-name SCO, so
@@ -1890,10 +1903,18 @@ def build_stix_bundle(
 
     # --- Indicator SDOs for detection rules embedded verbatim in the report (ADR-0042) ---
     seen_embedded_rule_ids: set[str] = set()
+    if not indicators:
+        # ADR-0117: a rule the report quotes and the bundle does not carry is said, with why.
+        for _ptype, _title in (
+            *(("yara", r.name) for r in split_rules(report_text) if not r.is_private),
+            *((t, title) for t, _, title in _find_embedded_net_rules(report_text)),
+            *(("sigma", str(doc.get("title", ""))) for _, doc in _find_embedded_sigma_rules(report_text)),
+        ):
+            led.entity(_title, "indicator", "dropped", reason="out_of_scope", pattern_type=_ptype)
 
     # A rule that does not compile is left out (ADR-0067): OpenCTI refuses the
     # Indicator, then every edge to it.  The layout's damage is repaired first.
-    for _rule in split_rules(report_text):
+    for _rule in (split_rules(report_text) if indicators else ()):
         if _rule.is_private:
             continue
         _prepared = prepare_embedded_rule(_rule.body, _rule.imports)
@@ -1910,7 +1931,7 @@ def build_stix_bundle(
         )
 
     # The same gate for the other formats, with OpenCTI's own parsers (ADR-0070).
-    for _ptype, _pattern, _title in _find_embedded_net_rules(report_text):
+    for _ptype, _pattern, _title in (_find_embedded_net_rules(report_text) if indicators else ()):
         _ptype, _status, _error, _retyped = net_rule_dialect(_ptype, _pattern)
         if _status == PATTERN_REFUSED:
             led.left_out(stix_ids.indicator_id(_pattern), "object", "rule_does_not_parse",
@@ -1923,7 +1944,7 @@ def build_stix_bundle(
             ledger=led, ledger_info=pattern_ledger_info(_status, _retyped),
         )
 
-    _sigma_rules, _sigma_skipped = _scan_embedded_sigma_rules(report_text)
+    _sigma_rules, _sigma_skipped = _scan_embedded_sigma_rules(report_text) if indicators else ([], [])
     for _title, _reason in _sigma_skipped:
         # A rule the report states and the bundle does not carry: said, with why (#997).
         led.entity(_title, "indicator", "dropped", reason=_reason, pattern_type="sigma")
@@ -2505,7 +2526,7 @@ def build_stix_bundle(
 
 
 def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle,
-                        report_text: str = "") -> dict:
+                        report_text: str = "", indicators: bool = True) -> dict:
     """
     Verify that every observable IoC extracted by Stage 2 (regex / defang) is
     represented in *bundle* as a STIX SCO **and** has an Indicator built from it.
@@ -2519,6 +2540,9 @@ def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle,
     deterministic ids build_stix_bundle assigns (from their pattern, as OpenCTI
     does — ADR-0066).  We recompute
     both and check membership in the bundle.
+
+    `indicators` False (`indicator` outside the extraction scope, ADR-0117): an IoC
+    without an Indicator is not missing, and `ok` depends on the SCOs only.
 
     `report_text` lets the #958 role rules re-judge each observable from its
     citing sentence; a non-malicious role counts as held back by design, like
@@ -2590,6 +2614,8 @@ def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle,
         why = _benign(sco) if sco is not None else None
         if has_indicator:
             with_indicator += 1
+        elif not indicators:
+            pass   # out of scope: no Indicator was asked for
         elif why:
             benign.append({**record, "reason": why})
         else:

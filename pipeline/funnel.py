@@ -120,6 +120,15 @@ def stage_volumes(stages: list[dict] | None, ledger: dict | None = None) -> list
             removed["held_for_review"] = counts["held"]
         elif sid == "3f" and counts.get("rejected"):
             removed["rejected_by_selection"] = counts["rejected"]
+        elif sid == "4":
+            # ADR-0117: what the report's extraction scope took out before Stage 4,
+            # by STIX type (counts only, no values).
+            scope = s.get("extraction_scope")
+            if isinstance(scope, dict):
+                for stix_type, n in (scope.get("removed") or {}).items():
+                    removed[f"out_of_scope:{stix_type}"] = int(n)
+                if scope.get("relationships_removed"):
+                    removed["out_of_scope:relationship"] = int(scope["relationships_removed"])
         for reason, n in ledger_removed.get(sid, {}).items():
             removed[reason] = removed.get(reason, 0) + n
         out = None
