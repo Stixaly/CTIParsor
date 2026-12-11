@@ -37,6 +37,7 @@ from models.schemas import EntityType, RawEntity
 from pipeline import attack_data, egress
 from pipeline.egress import EgressDecision
 from pipeline.env_flags import env_bool, env_int
+from pipeline.extraction_scope import REASON as SCOPE_REASON
 from pipeline.partial_reads import PartialRead, merge_into
 from pipeline.temporal import DocumentTime
 
@@ -204,6 +205,9 @@ class Document:
     # Its objects as received, by id (job_baselines.bundle_json), for Stage 4's
     # merge; None in full mode.
     baseline_objects: Any = None
+    # The STIX types the report extracts (ADR-0117); None = every type.  It belongs
+    # to the report, as its TLP does: `pipeline.extraction_scope.parse_types` checks it.
+    extraction_types: frozenset[str] | None = None
 
     @property
     def name(self) -> str:
@@ -297,6 +301,10 @@ class RunResult:
     # `verbatim` and `trusted` are filled by Stage 4), None in full mode.  The
     # bundle is written with baseline_stix.serialize_bundle(bundle, build.verbatim).
     baseline_build: Any = None
+    # What the extraction scope removed (ADR-0117), per STIX type and in
+    # relationships; empty without a scope.
+    scope_removed: dict[str, int] = field(default_factory=dict)
+    scope_relationships_removed: int = 0
 
     def outcome(self, stage: str) -> StageOutcome | None:
         """The outcome of one stage id, or None when the run has no outcome for it."""
@@ -535,6 +543,7 @@ def build_bundle(
     document_anchor=None,
     baseline=None,
     refused_relationships=None,
+    indicators: bool = True,
 ):
     """Stage 4 (with the Stage 4c long-distance inferer it needs) — shared by
     a pipeline run and by finalize.  `cve_metadata` comes from lookup_cves().
@@ -543,7 +552,8 @@ def build_bundle(
     (ADR-0063 §7), carried on the Report as `x_source_published`.
     `refused_relationships` are the rows that do not ship (rejected, or held
     for review), whose triples graph completion may not add back (ADR-0013,
-    amendment 2026-10-26)."""
+    amendment 2026-10-26).  `indicators` is False when `indicator` is outside the
+    report's extraction scope (ADR-0117): Stage 4 builds none."""
     from pipeline.stage4_stix_mapping import build_stix_bundle
     from pipeline.stage4c_long_distance import default_long_distance_inferer
 
@@ -566,6 +576,7 @@ def build_bundle(
         document_anchor=document_anchor,
         baseline=baseline,
         refused_relationships=refused_relationships,
+        indicators=indicators,
     )
 
 
@@ -617,6 +628,14 @@ class _Run:
         self.r = RunResult(document=document)
         # May the report go to the Stage 3 provider?  Stage 3 and what follows it obey it.
         self.text_decision = text_egress(document.tlp_level)
+        # ADR-0117: the types the report extracts, and the stages nothing in them needs.
+        # Whether a model selects techniques is asked only when 2c depends on it.
+        from pipeline import extraction_scope
+        self.scope = extraction_scope.parse_types(document.extraction_types)
+        self.scope_skips = extraction_scope.skipped_stages(self.scope, ttp_select_with_model=False)
+        if (self.scope is not None and "2c" not in self.scope_skips and options.ttp_mode == "select"
+                and "attack-pattern" not in self.scope and self._stage3_ready()):
+            self.scope_skips = extraction_scope.skipped_stages(self.scope, ttp_select_with_model=True)
 
     # -- bookkeeping ---------------------------------------------------------
 
@@ -643,6 +662,9 @@ class _Run:
         unavailable skip and `disabled_details` with a disabled one."""
         if stage in self.opts.disabled:
             self.record(stage, SKIPPED, "disabled", details=disabled_details)
+            return False
+        if stage in self.scope_skips:
+            self.record(stage, SKIPPED, SCOPE_REASON)
             return False
         if available is not None and not available():
             reason = unavailable_reason() if callable(unavailable_reason) else unavailable_reason
@@ -1130,10 +1152,15 @@ class _Run:
             "alias_list": len(self.r.alias_list),
         })
 
-    def _stage3_can_run(self) -> bool:
-        """Stage 3 will run for this report: enabled, ready, and allowed to receive it
-        (ADR-0097).  Stage 2c's mode follows it."""
+    def _stage3_ready(self) -> bool:
+        """Stage 3 is enabled, ready, and allowed to receive the report (ADR-0097),
+        the scope aside."""
         return self.text_decision.allowed and stage3_can_run(self.opts)
+
+    def _stage3_can_run(self) -> bool:
+        """Stage 3 will run for this report: enabled, ready, allowed to receive it
+        (ADR-0097) and not made useless by the extraction scope.  Stage 2c's mode follows it."""
+        return "3" not in self.scope_skips and self._stage3_ready()
 
     def enrich(self) -> None:
         from pipeline import stage3b_validate
@@ -1146,7 +1173,11 @@ class _Run:
         # #967: the hallucination filter's removals are traced for this document.
         stage3b_validate.reset_trace()
         results: list[LLMEnrichmentResult] = []
-        if "3" not in self.opts.disabled and not self.text_decision.allowed:
+        if "3" not in self.opts.disabled and "3" in self.scope_skips:
+            # Nothing in the scope needs the model: no provider is probed, nothing is sent.
+            for sid in ("3", "3d", "3f", "3e", "3doc"):
+                self.record(sid, SKIPPED, SCOPE_REASON)
+        elif "3" not in self.opts.disabled and not self.text_decision.allowed:
             # Refused before any call: nothing of the report reaches the provider.
             self.record("3", SKIPPED, self.text_decision.reason,
                         details={"egress": self.text_decision.record()})
@@ -1188,6 +1219,20 @@ class _Run:
         self.record("3r", RAN, seconds=time.monotonic() - t0, **r.reconciliation.stats)
         self.hooks.baseline_reconciled(r.reconciliation)
 
+    def apply_scope(self) -> None:
+        """Remove what the extraction scope leaves out (ADR-0117), after Stage 3r and
+        before the first write.  A no-op without a scope."""
+        if self.scope is None:
+            return
+        from pipeline.extraction_scope import apply_scope
+        r = self.r
+        if r.llm_result is None:   # enrich() always sets it
+            raise RuntimeError("the extraction scope was reached without a Stage 3 result")
+        scoped = apply_scope(self.scope, r.entities, r.resolved_away, r.llm_result,
+                             reconciliation=r.reconciliation, baseline_index=self.doc.baseline)
+        r.entities, r.resolved_away, r.llm_result = scoped.entities, scoped.resolved_away, scoped.llm_result
+        r.scope_removed, r.scope_relationships_removed = scoped.removed, scoped.relationships_removed
+
     def _chunks_to_llm(self) -> list[LLMEnrichmentResult]:
         from pipeline import llm_stats
         from pipeline.stage3_llm import LLMEnrichmentResult, enrich_chunk, last_chunk_answered, stage3_settings
@@ -1210,7 +1255,9 @@ class _Run:
             if not second.allowed:
                 consensus, consensus_refusal = False, second.reason
         verify_rels = opts.switch("3d", opts.verify_relationships, rel_verify_enabled)
-        verify_ttps = opts.switch("3f", opts.verify_ttps, ttp_verify_enabled)
+        # ADR-0117: without `attack-pattern` the selection call is not made.
+        scope_off_3f = "3f" in self.scope_skips and "3f" not in opts.disabled
+        verify_ttps = False if scope_off_3f else opts.switch("3f", opts.verify_ttps, ttp_verify_enabled)
 
         known_values = {e.value.lower()
                         for e in r.gazetteer + r.cyner + r.semantic_ttps + r.gliner}
@@ -1369,7 +1416,7 @@ class _Run:
                         "stage": 3, "label": "LLM enrichment",
                         "chunk": completed, "total": len(work) + len(select_only), **totals,
                     })
-                    hooks.progress("partial_graph", _partial_graph(res))
+                    hooks.progress("partial_graph", _partial_graph(res, self.scope))
             except BaseException:
                 # Leaving the with-block alone would run every chunk still queued;
                 # the calls already running still finish (at most llm_parallelism).
@@ -1492,7 +1539,9 @@ class _Run:
             defs_error = definitions_error() if sid == "3f" and select else None
             defs_note = (f"{defs_error}: techniques were selected without their ATT&CK definitions"
                          if defs_error else "")
-            if not on:
+            if sid == "3f" and scope_off_3f:
+                self.record(sid, SKIPPED, SCOPE_REASON)
+            elif not on:
                 self.record(sid, SKIPPED, "disabled" + (": the LLM's techniques ship unchecked"
                                                         if sid == "3f" and select else ""))
             elif answers == 0:
@@ -1653,6 +1702,7 @@ class _Run:
             ledger.entity(name, etype, "dropped", reason="denied")
         from pipeline import llm_stats
         ld_before = llm_stats.snapshot()   # for the 4c record (#998)
+        indicators = self.scope is None or "indicator" in self.scope
         r.bundle = build_bundle(
             [e for e in entities if named.keeps(e)], named.llm_result,
             report_name=self.doc.report_name,
@@ -1665,18 +1715,19 @@ class _Run:
             pap_level=self.doc.pap_level,
             cve_metadata=cve_meta,
             graph_completion="4b" not in self.opts.disabled,
-            long_distance="4c" not in self.opts.disabled,
+            long_distance="4c" not in self.opts.disabled and "4c" not in self.scope_skips,
             ledger=ledger,
             document_anchor=r.anchor,
             baseline=build,
             refused_relationships=held,
+            indicators=indicators,
         )
         r.ledger = ledger.to_dict()
         n_objects = len(list(r.bundle.objects))
         logger.info(f"[Stage 4] STIX mapping complete — {n_objects} objects")
 
         # Every regex/defang-extracted IoC must have become an SCO + Indicator.
-        cov = verify_ioc_coverage(r.entities, r.bundle, report_text=r.text)
+        cov = verify_ioc_coverage(r.entities, r.bundle, report_text=r.text, indicators=indicators)
         r.ioc_coverage = cov
         if cov["benign"]:
             logger.info(f"[Stage 4] {len(cov['benign'])} IoCs shipped as observables without an "
@@ -1707,9 +1758,12 @@ class _Run:
                         len(pin["rules"]), pin.get("budget", 0), pin.get("mode", ""))
         # #995: revoked ids that could not be replaced stay in the bundle: degraded, said.
         revoked_problem = revoked_error()
+        scope_details = None if self.scope is None else {"extraction_scope": {
+            "types": sorted(self.scope), "removed": dict(sorted(r.scope_removed.items())),
+            "relationships_removed": r.scope_relationships_removed}}
         self.record("4", DEGRADED if revoked_problem else RAN,
                     f"revoked ATT&CK ids not replaced: {revoked_problem}" if revoked_problem else "",
-                    time.monotonic() - t0, objects=n_objects,
+                    time.monotonic() - t0, details=scope_details, objects=n_objects,
                     iocs=cov["total_iocs"], with_indicator=cov["with_indicator"])
         comp = (r.synthesis or {}).get("completion") or {}
         if "4b" in self.opts.disabled:
@@ -1727,6 +1781,8 @@ class _Run:
         ld_policy = ((r.policy or {}).get("completion") or {}).get("long_distance")
         if "4c" in self.opts.disabled:
             self.record("4c", SKIPPED, "disabled")
+        elif "4c" in self.scope_skips:
+            self.record("4c", SKIPPED, SCOPE_REASON)
         elif not ld_policy:
             self.record("4c", SKIPPED, "not enabled by the relationship policy")
         elif not self.text_decision.allowed:
@@ -1786,9 +1842,11 @@ class _Run:
                                       "validation": result.status})
 
 
-def _partial_graph(res) -> dict:
+def _partial_graph(res, types: frozenset[str] | None = None) -> dict:
     """What one chunk found, streamed so the graph draws as it fills.  Preview
-    only: these nodes carry no evidence and never reach the bundle."""
+    only: these nodes carry no evidence and never reach the bundle.  Under an
+    extraction scope (ADR-0117) only the nodes of its types are drawn, no
+    "unknown" end, and the links between two drawn nodes."""
     nodes: list[dict] = []
     nodes += [{"id": a, "type": "threat_actor", "name": a} for a in res.threat_actors]
     nodes += [{"id": m, "type": "malware", "name": m} for m in res.malware_families]
@@ -1800,6 +1858,11 @@ def _partial_graph(res) -> dict:
         nodes.append({"id": rel.target_value, "type": "unknown", "name": rel.target_value})
     links = [{"source": x.source_value, "target": x.target_value, "type": x.relationship_type}
              for x in res.relationships]
+    if types is not None:
+        stix = {"threat_actor": "threat-actor", "malware": "malware", "tool": "tool", "ttp": "attack-pattern"}
+        nodes = [n for n in nodes if stix.get(n["type"]) in types]
+        drawn = {n["id"] for n in nodes}
+        links = [x for x in links if x["source"] in drawn and x["target"] in drawn]
     return {"nodes": nodes, "links": links}
 
 
@@ -1819,6 +1882,7 @@ def run_document(document: Document, options: RunOptions | None = None,
     if run.r.llm_result is None:   # enrich() always sets it
         raise RuntimeError("Stage 3 left no result")
     run.reconcile()
+    run.apply_scope()
     run.hooks.type_conflicts_resolved(run.r.resolved_away)
     run.hooks.extraction_ready(run.r.entities, run.r.llm_result, run.r.text)
     run.map_to_stix()
