@@ -204,3 +204,25 @@ def test_re_baseline_mesuree_depuis_le_dernier_run_enregistre(mini_gold, tmp_pat
     report2 = _bench(mini_gold, tmp_path, runs_root=tmp_path / "no-runs", llm_fn=_stub_llm())
     assert report2["re_baseline"]["state"] == vb.NON_MESURE
     assert "raison" in report2["re_baseline"]
+
+
+
+def test_verdicts_sont_indexes_par_document_pas_par_triplet_seul(tmp_path):
+    """Regression (revue #960) : le meme triplet dans deux rapports ne partage pas
+    son verdict — un nom present dans un seul des deux textes."""
+    root = tmp_path / "inhouse"
+    _doc(root, "doc-x",
+         "Conti used Ryuk in 2021.",
+         [{"type": "threat_actor", "value": "Conti"}, {"type": "malware", "value": "Ryuk"}],
+         [{"source": "Conti", "type": "uses", "target": "Ryuk", "quote": "Conti used Ryuk in 2021."}],
+         [])
+    _doc(root, "doc-y",
+         "Another group was seen. The names are absent from this text.",
+         [{"type": "threat_actor", "value": "Conti"}, {"type": "malware", "value": "Ryuk"}],
+         [{"source": "Conti", "type": "uses", "target": "Ryuk", "quote": "Conti used Ryuk"}],
+         [])
+    report = _bench(root, tmp_path, llm_fn=_stub_llm())
+    v3b = {(it["doc_id"], it["source"], it["type"], it["target"]): it["verdicts"]["3b"]
+           for it in report["items"]}
+    assert v3b[("doc-x", "Conti", "uses", "Ryuk")] == vb.RETENU
+    assert v3b[("doc-y", "Conti", "uses", "Ryuk")] == vb.REJETE

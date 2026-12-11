@@ -233,7 +233,7 @@ def _verdict_3b(item: Item, texte: str) -> str:
     return REJETE
 
 
-def _verdicts_3d(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, str], str]:
+def _verdicts_3d(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, str, str], str]:
     """Stage 3d on one document's whole item list, one call per batch of claims
     (STIX_VERIFY_BATCH_SIZE), exactly as the orchestrator runs it on the
     document-level pass.  `llm_fn` is injected — the bench's anchor point."""
@@ -249,9 +249,9 @@ def _verdicts_3d(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, 
         enabled=True, max_prompt_chars=_DOC_MAX_PROMPT_LENGTH, document=True))
     retenus = {(r.source_value, r.relationship_type, r.target_value) for r in out.relationships}
     indeter = {(r.source_value, r.relationship_type, r.target_value) for r in out.rel_review}
-    return {(i.source, i.type, i.target): (RETENU if (i.source, i.type, i.target) in retenus
-                                            else INDETERMINE if (i.source, i.type, i.target) in indeter
-                                            else REJETE)
+    return {(i.doc_id, i.source, i.type, i.target): (RETENU if (i.source, i.type, i.target) in retenus
+                                                      else INDETERMINE if (i.source, i.type, i.target) in indeter
+                                                      else REJETE)
             for i in items}
 
 
@@ -304,7 +304,7 @@ def _extraction_secondaire(texte: str, llm_fn) -> list:
     return []
 
 
-def _verdicts_3e(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, str], str]:
+def _verdicts_3e(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, str, str], str]:
     """Stage 3e: `reconcile(primary, secondary)` with the secondary built by a
     real LLM call (--llm auto).  reconcile never deletes: a claim the secondary
     also proposed is corroborated (confidence boosted), any other is penalised
@@ -320,8 +320,10 @@ def _verdicts_3e(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, 
                              target_value=i.target, confidence=0.8,
                              evidence_label=EvidenceLabel.OBSERVED) for i in items])
     out = reconcile(primary, secondary)
-    return {(r.source_value, r.relationship_type, r.target_value):
+    base = {(r.source_value, r.relationship_type, r.target_value):
             (CORROBORE if r.confidence > 0.8 else NON_CORROBORE) for r in out.relationships}
+    return {(i.doc_id, i.source, i.type, i.target):
+            base.get((i.source, i.type, i.target), NON_CORROBORE) for i in items}
 
 
 # ── Re-baseline : F1 relations du code actuel sur le gold ──────────────────────
@@ -406,7 +408,7 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
         its = [i for i in items if i.doc_id == d.doc_id]
         texte = textes[d.doc_id]
         for i in its:
-            verdicts["3b"][(i.source, i.type, i.target)] = _verdict_3b(i, texte)
+            verdicts["3b"][(i.doc_id, i.source, i.type, i.target)] = _verdict_3b(i, texte)
         if llm_mode == "auto":
             for key, v in _verdicts_3d(its, texte, compteur).items():
                 verdicts["3d"][key] = v
@@ -416,11 +418,11 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
             # --llm off (CI) : 3d/3e are a displayed state, never a score, and
             # llm_fn is never called.
             for i in its:
-                verdicts["3d"][(i.source, i.type, i.target)] = NON_MESUREE
-                verdicts["3e"][(i.source, i.type, i.target)] = NON_MESUREE
+                verdicts["3d"][(i.doc_id, i.source, i.type, i.target)] = NON_MESUREE
+                verdicts["3e"][(i.doc_id, i.source, i.type, i.target)] = NON_MESUREE
 
     def retenu(b: str, i: Item) -> bool:
-        return verdicts[b][(i.source, i.type, i.target)] in RETENUS[b]
+        return verdicts[b][(i.doc_id, i.source, i.type, i.target)] in RETENUS[b]
 
     barrieres: dict[str, dict] = {}
     for b in BARRIERES:
@@ -452,7 +454,7 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
 
     items_out = [{"doc_id": i.doc_id, "source": i.source, "type": i.type, "target": i.target,
                   "categorie": i.categorie, "vrai": i.vrai, "base": i.base,
-                  "verdicts": {b: verdicts[b][(i.source, i.type, i.target)] for b in BARRIERES}}
+                  "verdicts": {b: verdicts[b][(i.doc_id, i.source, i.type, i.target)] for b in BARRIERES}}
                  for i in items]
 
     report = {
