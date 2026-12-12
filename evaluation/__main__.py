@@ -16,6 +16,7 @@
   inhouse-score   score an in-house run: IoCs, entities, techniques, relations, negatives
   hard-docs       list what makes candidate reports hard to ingest (tables, scans, columns)
   agreement       two independent annotations of one report, layer by layer
+  verifier-bench  bench of the anti-hallucination barriers 3b/3d/3e on the gold (issue #960, measure only)
 
 Outputs go to data/eval/ (git-ignored).  Tune on `dev`; run `test` once per
 frozen configuration (see docs/eval/README.md).
@@ -32,6 +33,7 @@ import os
 import re
 import sys
 import time
+from datetime import date
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -1459,6 +1461,58 @@ def cmd_agreement(args) -> None:
         print(f"  {layer:<11} F1 {c['f1']:.3f}  (both {c['tp']}, only b {c['fp']}, only a {c['fn']})")
 
 
+# ── verifier-bench (issue #960) ───────────────────────────────────────────────
+
+def cmd_verifier_bench(args) -> None:
+    """Banc de mesure des barrières anti-hallucination 3b / 3d / 3e (issue #960).
+
+    MESURE SEULE : aucun pipeline/ modifié, aucun seuil changé, aucun changement
+    de bundle.  À partir du gold in-house, construit les relations vraies plus des
+    mutations fausses catégorisées (mauvais_sujet, mauvais_objet, mauvais_type,
+    sens_inversé, niee_par_le_texte, co_mention_sans_lien), mesure ce que chaque
+    barrière retient/rejette, et publie JSON + Markdown (--out, défaut
+    docs/eval/verifier-bench-<date>.md ; le JSON va à côté).  --llm off (défaut,
+    CI) : 3b mesurée, 3d/3e non mesurées et llm_fn jamais appelé ; --llm auto :
+    3d/3e mesurées avec le vrai llm_fn injecté.  Publie aussi la re-baseline du
+    F1 relations du code actuel sur le gold (dernier run in-house enregistré),
+    avec les états "mesuré" / "non mesuré" explicites.  Quitte non-zéro avec un
+    message explicite quand le gold est vide ou absent."""
+    from evaluation import verifier_bench as vb
+
+    root = inhouse.ROOT if args.gold == "inhouse" else None
+    llm_fn = None
+    if args.llm == "auto":
+        from pipeline.stage3_llm import _call_llm
+        llm_fn = _call_llm
+    out = Path(args.out) if args.out else Path("docs/eval") / f"verifier-bench-{date.today().isoformat()}.md"
+    try:
+        report = vb.run_bench(gold_root=root, llm_mode=args.llm, limit=args.limit, out_path=out,
+                              llm_fn=llm_fn, runs_root=OUT / "inhouse-runs")
+    except vb.BenchError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(2)
+    g = report["gold"]
+    print(f"{report['run']}: {g['documents']} rapports, {g['items']} items "
+          f"({g['relations_vraies']} vraies, {g['mutations']} mutations), "
+          f"llm {report['llm']['mode']} ({report['llm']['appels']} appel(s))")
+    for b in vb.BARRIERES:
+        e = report["barrieres"][b]
+        if e["state"] == vb.MESUREE:
+            c = e["counts"]
+            print(f"  {b}: P {c['precision']:.3f}  R {c['recall']:.3f}  F1 {c['f1']:.3f}  "
+                  f"(tp {c['tp']}, fp {c['fp']}, fn {c['fn']})")
+        else:
+            print(f"  {b}: non mesurée (--llm {report['llm']['mode']})")
+    rb = report["re_baseline"]
+    if rb["state"] == vb.MESUREE:
+        c = rb["relations"]
+        print(f"  re-baseline relations (run {rb['run']}, {rb['documents']} rapports): "
+              f"P {c['precision']:.3f}  R {c['recall']:.3f}  F1 {c['f1']:.3f}")
+    else:
+        print(f"  re-baseline: non mesuré — {rb['raison']}")
+    print(f"  rapport -> {out} (+ .json)")
+
+
 def _two_columns(page) -> bool:
     """Most text lines start in two distinct horizontal bands."""
     words = page.extract_words()
@@ -1593,6 +1647,16 @@ def main() -> None:
     p = sub.add_parser("hard-docs")
     p.add_argument("folders", nargs="+")
     p.set_defaults(fn=cmd_hard_docs)
+
+    p = sub.add_parser("verifier-bench")
+    p.add_argument("--llm", choices=("off", "auto"), default="off",
+                   help="off (default, CI): 3d/3e non mesurées, llm_fn jamais appelé ; "
+                        "auto: 3d/3e mesurées avec le vrai llm_fn injecté")
+    p.add_argument("--gold", choices=("inhouse",), default="inhouse")
+    p.add_argument("--limit", type=int, help="nombre de rapports du gold à mesurer")
+    p.add_argument("--out", help="rapport Markdown (défaut docs/eval/verifier-bench-<date>.md) ; "
+                   "le JSON est écrit à côté ; composants [a-z0-9-._], pas de traversal")
+    p.set_defaults(fn=cmd_verifier_bench)
 
     args = ap.parse_args()
     args.fn(args)
