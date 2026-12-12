@@ -233,7 +233,7 @@ def rerun_job(request: Request, job_id: str, body: RerunRequest):
         raise HTTPException(503, "The processing queue is full — try again in a few minutes.")
 
     logger.info("[rerun] job %s rerun as %s (label=%s, inherit_decisions=%s, overrides=%s)",
-                one_line(parent_id), one_line(child_id), one_line(label), body.inherit_decisions,
+                one_line(parent_id), one_line(child_id), one_line(label), one_line(body.inherit_decisions),
                 ",".join(sorted(overrides)) or "none")
     status = "queued" if outcome == "queued" else "processing"
     return JSONResponse(status_code=202, content={
