@@ -9,6 +9,16 @@ theme.
 
 ## [Unreleased]
 
+- **Eight bugs of a code-wide bug hunt are fixed.** The stage volumes count every IoC Stage 3 did not offer the
+  model (it said 1 whatever the number). After an `https://` or `hxxps` scheme, the offsets of the mentions that
+  follow are no longer shifted by one per scheme, so the sentence read for an IoC's role is the right one. A
+  Suricata rule's description keeps every `metadata:` option, not the last. A hash the layout wrapped across
+  lines gets its sentence as context again. A tarball corpus whose new copy cannot be swapped in keeps its
+  previous copy instead of losing both. `scripts/build_rule_atoms.py` runs as one transaction: a run stopped
+  half-way no longer leaves the Sigma atoms deleted. A job whose start fails before it reaches the queue is
+  failed with its reason (503) instead of staying "uploaded"; one already queued is answered as queued.
+  `scripts/migration_compare.py` reports a dropped, renamed or retyped column of a table without a primary key
+  once, not as every row missing and added.
 - **The API takes the STIX types a report extracts (ADR-0117, lot 2).** `POST /api/upload`, `/api/ingest/text` and
   `/api/ingest/url` accept `extraction_preset` or `extraction_types` (400, before anything is written, for a scope
   that is unknown, empty, not offered here or contradictory); `GET /api/extraction-scope` lists the types and the
