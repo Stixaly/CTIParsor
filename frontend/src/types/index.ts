@@ -271,6 +271,24 @@ export interface ThresholdsInfo {
 
 export type EvidenceLabel = 'observed' | 'reported' | 'assessed' | 'inferred' | 'gap'
 
+/** The assertion status of a relationship (ADR-0119, #954): what KIND of claim
+ *  the text makes — kept apart from evidence_label, which grades source solidity. */
+export type AssertionPolarity = 'affirmed' | 'denied'
+export type AssertionModality = 'certain' | 'probable' | 'hypothetical'
+export type AssertionEpoch = 'current' | 'past'
+export type AssertionSource = 'report' | 'named_third_party'
+
+export interface AssertionStatus {
+  polarity?: AssertionPolarity
+  modality?: AssertionModality
+  /** The exact word of the text that carries the modality ("may", "likely"); present in evidence_text. */
+  modality_word?: string | null
+  epoch?: AssertionEpoch
+  source?: AssertionSource
+  /** The named party when source is 'named_third_party' ("Vendor Z"). */
+  source_name?: string | null
+}
+
 export interface Relationship {
   id: string
   job_id: string
@@ -281,6 +299,9 @@ export interface Relationship {
   accepted: boolean | null
   evidence_text: string | null
   evidence_label?: EvidenceLabel
+  /** ADR-0119 (#954): the assertion status; a denied relationship stays in the
+   *  list, marked — the badge shows it. */
+  assertion?: AssertionStatus | null
   // The start / end an analyst view shows (ADR-0063): the analyst's own entry,
   // else a verified one — at the precision the source gave ("2023", "2023-03",
   // "2023-03-12", or a timestamp).  Not the SRO's native bounds: the export

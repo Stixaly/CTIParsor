@@ -105,6 +105,8 @@ def test_the_real_reference_bundles():
     assert properties == {
         "property attack-pattern x_mitre_domains", "property attack-pattern x_mitre_id",
         "property attack-pattern x_mitre_is_subtechnique",
+        "property relationship x_assertion_epoch", "property relationship x_assertion_modality",
+        "property relationship x_assertion_polarity", "property relationship x_assertion_source",
         "property relationship x_evidence_label", "property relationship x_evidence_text",
         "property relationship x_inference_rule", "property relationship x_inferred_from",
         "property relationship x_policy_rule", "property relationship x_pin_evidence",

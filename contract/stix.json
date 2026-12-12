@@ -285,6 +285,26 @@
         "boolean"
       ]
     },
+    "property relationship x_assertion_epoch": {
+      "types": [
+        "string"
+      ]
+    },
+    "property relationship x_assertion_modality": {
+      "types": [
+        "string"
+      ]
+    },
+    "property relationship x_assertion_polarity": {
+      "types": [
+        "string"
+      ]
+    },
+    "property relationship x_assertion_source": {
+      "types": [
+        "string"
+      ]
+    },
     "property relationship x_evidence_label": {
       "types": [
         "string"

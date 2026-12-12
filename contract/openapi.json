@@ -3635,6 +3635,55 @@
         "null"
       ]
     },
+    "GET /api/jobs/{}/relationships response:200[].assertion": {
+      "required": false,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/relationships response:200[].assertion.epoch": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/relationships response:200[].assertion.modality": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/relationships response:200[].assertion.modality_word": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/relationships response:200[].assertion.polarity": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/relationships response:200[].assertion.source": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/relationships response:200[].assertion.source_name": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
     "GET /api/jobs/{}/relationships response:200[].baseline_stix_id": {
       "required": false,
       "types": [
@@ -5628,6 +5677,13 @@
         "null"
       ]
     },
+    "PATCH /api/jobs/{}/relationships/{} body.assertion": {
+      "required": false,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
     "PATCH /api/jobs/{}/relationships/{} body.decision_origin": {
       "default": "human",
       "required": false,
@@ -5709,6 +5765,55 @@
       "types": [
         "boolean",
         "null"
+      ]
+    },
+    "PATCH /api/jobs/{}/relationships/{} response:200.assertion": {
+      "required": false,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "PATCH /api/jobs/{}/relationships/{} response:200.assertion.epoch": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "PATCH /api/jobs/{}/relationships/{} response:200.assertion.modality": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "PATCH /api/jobs/{}/relationships/{} response:200.assertion.modality_word": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "PATCH /api/jobs/{}/relationships/{} response:200.assertion.polarity": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "PATCH /api/jobs/{}/relationships/{} response:200.assertion.source": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "PATCH /api/jobs/{}/relationships/{} response:200.assertion.source_name": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
       ]
     },
     "PATCH /api/jobs/{}/relationships/{} response:200.baseline_stix_id": {
@@ -7443,6 +7548,13 @@
         "object"
       ]
     },
+    "POST /api/jobs/{}/relationships body.assertion": {
+      "required": false,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
     "POST /api/jobs/{}/relationships body.confidence": {
       "default": 0.8,
       "maximum": 1.0,
@@ -7517,6 +7629,55 @@
       "types": [
         "boolean",
         "null"
+      ]
+    },
+    "POST /api/jobs/{}/relationships response:200.assertion": {
+      "required": false,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/relationships response:200.assertion.epoch": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships response:200.assertion.modality": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships response:200.assertion.modality_word": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships response:200.assertion.polarity": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships response:200.assertion.source": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships response:200.assertion.source_name": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
       ]
     },
     "POST /api/jobs/{}/relationships response:200.baseline_stix_id": {

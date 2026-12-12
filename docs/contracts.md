@@ -47,12 +47,16 @@ a surface that no file records is not covered
 ## Reading a bundle: the custom properties
 
 The bundle follows STIX 2.1. CTIParsor adds properties whose name starts with
-`x_`. [`contract/stix.json`](../contract/stix.json) records 13, each under the
+`x_`. [`contract/stix.json`](../contract/stix.json) records 17, each under the
 object type where the reference bundles carry it, with its JSON type. Their
 meaning is documented in [stix-output.md](stix-output.md).
 
 | Property | On | JSON type (recorded) | Meaning | Where it is documented |
 |---|---|---|---|---|
+| `x_assertion_polarity` | relationship | string | the claim's polarity: `affirmed` or `denied` — a denied relation stays in the bundle, marked (ADR-0119, #954) | [stix-output.md](stix-output.md), [ADR-0119](adr/0119-the-assertion-status-of-a-relationship.md) |
+| `x_assertion_modality` | relationship | string | `certain`, `probable` or `hypothetical`; the founding word is in `x_evidence_text` (ADR-0119) | [stix-output.md](stix-output.md), [ADR-0119](adr/0119-the-assertion-status-of-a-relationship.md) |
+| `x_assertion_epoch` | relationship | string | `current` or `past` (ADR-0119) | [ADR-0119](adr/0119-the-assertion-status-of-a-relationship.md) |
+| `x_assertion_source` | relationship | string | `report` or `named_third_party`; the named party is in `x_evidence_text` (ADR-0119) | [ADR-0119](adr/0119-the-assertion-status-of-a-relationship.md) |
 | `x_evidence_label` | relationship | string | the evidence grade: `observed`, `reported`, `assessed`, `inferred` or `gap`; MITRE's edges from graph completion carry `external-reference` (opt-in since ADR-0106: not in the exported bundle by default) | [stix-output.md](stix-output.md) |
 | `x_evidence_text` | relationship | string | the sentence of the report that supports an extracted relationship | [stix-output.md](stix-output.md), ADR-0093 |
 | `x_inference_rule` | relationship | string | how graph completion derived the edge, for example `transitive:uses+uses` | [stix-output.md](stix-output.md) |

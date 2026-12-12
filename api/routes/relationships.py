@@ -13,7 +13,7 @@ from api.response_models.relationships import (
     RelationshipOut,
 )
 from api.routes._common import renew_retention, require_job, storable_text
-from models.schemas import STIX_RELATIONSHIP_TYPES
+from models.schemas import STIX_RELATIONSHIP_TYPES, assertion_from_json, assertion_to_json, coerce_assertion
 from pipeline import baseline_stix, decisions
 from pipeline.temporal import (
     TemporalAssertion,
@@ -55,6 +55,9 @@ class RelPatch(BaseModel):
     stop_time: str | None = None
     # ADR-0058 — see EntityPatch.decision_origin.
     decision_origin: str = decisions.HUMAN
+    # ADR-0119 (#954): the assertion status to store; values whitelisted and
+    # text capped by coerce_assertion.  Sent explicitly as null clears it.
+    assertion: dict | None = None
 
     @field_validator("source_value", "relationship_type", "target_value", "evidence_text",
                      "evidence_label", "start_time", "stop_time")
@@ -62,6 +65,13 @@ class RelPatch(BaseModel):
     def _no_nul_or_lone_surrogate(cls, v: str | None) -> str | None:
         # PostgreSQL refuses these: a 422 here, a 500 at the write otherwise (#494, #525).
         return storable_text(v)
+
+    @field_validator("assertion")
+    @classmethod
+    def _assertion_storable(cls, v: dict | None) -> dict | None:
+        if v is None:
+            return None
+        return {k: storable_text(x) if isinstance(x, str) else x for k, x in v.items()}
 
 
 class RelBulk(BaseModel):
@@ -92,6 +102,9 @@ class RelCreate(BaseModel):
     evidence_label: str = "reported"
     start_time: str | None = None
     stop_time: str | None = None
+    # ADR-0119 (#954): the assertion status of the new row; whitelisted and
+    # capped by coerce_assertion, NULL when absent (the explicit default).
+    assertion: dict | None = None
 
     @field_validator("source_value", "relationship_type", "target_value", "evidence_text",
                      "evidence_label", "start_time", "stop_time")
@@ -99,6 +112,13 @@ class RelCreate(BaseModel):
     def _no_nul_or_lone_surrogate(cls, v: str | None) -> str | None:
         # PostgreSQL refuses these: a 422 here, a 500 at the write otherwise (#494, #525).
         return storable_text(v)
+
+    @field_validator("assertion")
+    @classmethod
+    def _assertion_storable(cls, v: dict | None) -> dict | None:
+        if v is None:
+            return None
+        return {k: storable_text(x) if isinstance(x, str) else x for k, x in v.items()}
 
 
 def _parse_date_field(raw: str | None, field: str) -> TemporalAssertion | None:
@@ -179,6 +199,11 @@ def _row_to_dict(row) -> dict:
         "start_time": start,
         "stop_time": stop,
         "times": [a.model_dump(mode="json", exclude_none=True) for a in times],
+        # ADR-0119 (#954): the assertion status; a row stored without one (NULL,
+        # or a schema from before v0028) reads as the explicit default.
+        "assertion": assertion_from_json(
+            row["assertion_json"] if "assertion_json" in row.keys() else None
+        ).model_dump(mode="json"),
         "decision_origin": row["decision_origin"],
         # ADR-0082: why the pipeline held this claim back; it ships once accepted.
         "held_reason": row["held_reason"],
@@ -229,6 +254,8 @@ def create_relationship(job_id: str, body: RelCreate):
     if _out_of_order(_start, _stop):
         raise HTTPException(400, "stop_time must be later than start_time")
     _times = [a for a in (_start, _stop) if a is not None]
+    # ADR-0119 (#954): the status the analyst gave; the explicit default when absent.
+    _assertion = coerce_assertion(body.assertion)
     rid = str(uuid4())
     now = now_iso()
     with _lock:
@@ -238,12 +265,12 @@ def create_relationship(job_id: str, body: RelCreate):
                 conn.execute(
                     "INSERT INTO relationships "
                     "(id,job_id,source_value,relationship_type,target_value,"
-                    "confidence,accepted,evidence_text,evidence_label,times_json,"
+                    "confidence,accepted,evidence_text,evidence_label,times_json,assertion_json,"
                     "decision_origin,decided_at) "
-                    "VALUES (?,?,?,?,?,?,1,?,?,?,?,?)",
+                    "VALUES (?,?,?,?,?,?,1,?,?,?,?,?,?)",
                     (rid, job_id, body.source_value.strip(), body.relationship_type,
                      body.target_value.strip(), body.confidence, body.evidence_text, _label,
-                     times_to_json(_times), decisions.HUMAN, now),
+                     times_to_json(_times), assertion_to_json(_assertion), decisions.HUMAN, now),
                 )
                 conn.execute(
                     "INSERT INTO review_decisions "
@@ -255,6 +282,7 @@ def create_relationship(job_id: str, body: RelCreate):
     _shown_start, _shown_stop = display_bounds(_times)
     return {
         "id": rid, "job_id": job_id, **body.model_dump(), "evidence_label": _label,
+        "assertion": _assertion.model_dump(mode="json"),
         "start_time": _shown_start, "stop_time": _shown_stop,
         "times": [a.model_dump(mode="json", exclude_none=True) for a in _times],
         "accepted": True, "decision_origin": decisions.HUMAN, "held_reason": None,
@@ -364,6 +392,12 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
                                      f"Valid: {', '.join(sorted(_VALID_LABELS))}")
         updates.append("evidence_label=?")
         values.append(patch.evidence_label)
+    # ADR-0119 (#954): the assertion status — whitelisted and capped by
+    # coerce_assertion; sent as null clears the stored one.
+    if "assertion" in patch.model_fields_set:
+        _assertion = coerce_assertion(patch.assertion) if patch.assertion is not None else None
+        updates.append("assertion_json=?")
+        values.append(assertion_to_json(_assertion))
     _wants_date_update = (
         "start_time" in patch.model_fields_set or "stop_time" in patch.model_fields_set
     )
