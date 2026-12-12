@@ -27,6 +27,8 @@ import type { ClientDecisionOrigin, Entity, ExportMode, Job, Relationship } from
 import { isImported } from '../types'
 
 import TopChrome from '../components/review/TopChrome'
+import RerunButton from '../components/review/RerunButton'
+import ComparePanel from '../components/review/ComparePanel'
 import PipelineRibbon, { type StageInfo } from '../components/review/PipelineRibbon'
 import AutoAcceptBanner from '../components/review/AutoAcceptBanner'
 import StageRefusals from '../components/review/StageRefusals'
@@ -849,6 +851,9 @@ export default function Review() {
   // unknown, #930) is never downloaded silently: the analyst confirms first —
   // the verdict also travels in the file (x_ctiparsor_validation).
   const [revalidating, setRevalidating] = useState(false)
+  // #690/#687: the rerun dialog and the compare view.
+  const [rerunOpen, setRerunOpen] = useState(false)
+  const [compareOpen, setCompareOpen] = useState(false)
   const handleDownload = useCallback(async (mode?: ExportMode) => {
     if (!jobId) return
     const verdict = bundleMeta?.validation
@@ -1126,7 +1131,12 @@ export default function Review() {
         reviewCompleted={reviewCompleted}
         bundleStale={bundleStale}
         autoFinalizing={autoFinalizing}
+        onRerun={readOnly ? undefined : () => setRerunOpen(true)}
+        onCompare={() => setCompareOpen(true)}
       />
+      <RerunButton jobId={jobId ?? ''} open={rerunOpen} onClose={() => setRerunOpen(false)}
+                   onRerun={result => navigate(`/review/${result.job_id}`)} />
+      <ComparePanel jobId={jobId ?? ''} open={compareOpen} onClose={() => setCompareOpen(false)} />
 
       {/* ── pipeline ribbon ── */}
       {showRibbon && (

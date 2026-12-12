@@ -30,6 +30,12 @@ export interface Job {
   stages?: StageRecord[]
   /** The run's own config without the stage report (ADR-0094 item 13, ADR-0112): allow-listed env, manifest, stage availability. No secret. */
   run_config?: RunConfig
+  /** #690: the job this one re-runs (POST /api/jobs/{id}/rerun); absent on an original import. */
+  parent_job_id?: string | null
+  /** #690: the label of this rerun, when the request gave one. */
+  run_label?: string | null
+  /** #690: the allow-listed run_config_overrides the rerun applied, as {env name: value}. */
+  run_config_overrides?: Record<string, string> | null
 }
 
 /** The run config of one job, as GET /api/jobs/{id} returns it (ADR-0094 item 13). */
@@ -683,6 +689,65 @@ export interface FinalizeAccepted extends BundleStatus {
 export interface BundleBuildEvent {
   review_revision: number
   bundle_review_revision: number | null
+}
+
+// ── Rerun and compare (#690, #687) ───────────────────────────────────────────
+/** The body of POST /api/jobs/{id}/rerun. `inherit_decisions` defaults to
+ *  false — the parent's review decisions are never taken over silently. */
+export interface RerunRequest {
+  run_label?: string
+  run_config_overrides?: Record<string, string | number | boolean>
+  inherit_decisions?: boolean
+}
+/** The 202 answer of POST /api/jobs/{id}/rerun: a child job was created and queued. */
+export interface RerunResult {
+  job_id: string
+  parent_job_id: string
+  run_label: string | null
+  status: JobStatus | 'queued'
+  inherit_decisions: boolean
+  overrides: string[]
+}
+/** One side of a comparison, as GET /api/jobs/{a}/compare/{b} names it. */
+export interface ComparedJob {
+  id: string
+  run_label?: string | null
+  status: JobStatus
+  bundle_validation?: string | null
+}
+export interface CompareField {
+  field: string
+  a?: unknown
+  b?: unknown
+}
+/** One difference, in the direction A → B: `added` is only in B, `removed`
+ *  only in A, `changed` pairs one object of each side.  Values come from
+ *  report content: render them as text, never as HTML. */
+export interface CompareDifference {
+  kind: 'added' | 'removed' | 'changed'
+  stix_type?: unknown
+  match: string
+  id_a?: string | null
+  id_b?: string | null
+  fields?: CompareField[]
+}
+export interface CompareSummary {
+  objects_a: number
+  objects_b: number
+  matched: number
+  added: number
+  removed: number
+  changed: number
+}
+/** GET /api/jobs/{a}/compare/{b} (#687): the directed diff of the two bundles,
+ *  matched by semantic identity, never by technical STIX id. */
+export interface JobComparison {
+  job_a: ComparedJob
+  job_b: ComparedJob
+  direction: 'a_to_b'
+  ignored_fields: string[]
+  summary: CompareSummary
+  differences: CompareDifference[]
 }
 
 // ── Mapping ledger (ADR-0061) ────────────────────────────────────────────────

@@ -474,6 +474,39 @@ def test_version_28_adds_assertion_json_and_is_idempotent(schema):
     assert migrate.upgrade(conn).applied == []
 
 
+def test_version_29_adds_the_rerun_columns_and_is_idempotent(schema):
+    conn = schema()
+    previous = history.latest_version() - 1
+    _legacy_at(conn, previous)
+    conn.execute("INSERT INTO jobs (id, original_filename, status, created_at, updated_at) "
+                 "VALUES ('j1','r.pdf','for_review','t','t')")
+    assert not history.column_exists(conn, "jobs", "parent_job_id")
+
+    report = migrate.upgrade(conn)
+
+    assert report.applied == [history.latest_version()]
+    assert report.recognised == list(range(1, previous + 1))
+    assert history.columns_exist(conn, "jobs", "parent_job_id", "run_label", "run_config_overrides_json",
+                                 "inherit_decisions")
+    assert history.index_exists(conn, "idx_jobs_parent")
+    # A row as the rerun route writes it (#690): a child job of j1, labelled, with
+    # validated overrides and the decisions inherited.
+    conn.execute(
+        "INSERT INTO jobs (id, original_filename, status, created_at, updated_at, parent_job_id, run_label, "
+        "run_config_overrides_json, inherit_decisions) "
+        "VALUES ('j2','r.pdf','queued','t','t','j1','rerun-1','{\"GLINER_THRESHOLD\": \"0.50\"}',1)")
+    row = conn.execute("SELECT * FROM jobs WHERE id='j2'").fetchone()
+    assert row["parent_job_id"] == "j1" and row["run_label"] == "rerun-1" and row["inherit_decisions"] == 1
+    # Every job the migrations before 29 created is a root job: NULL parent, no label, no overrides, 0.
+    root = conn.execute("SELECT parent_job_id, run_label, run_config_overrides_json, inherit_decisions "
+                        "FROM jobs WHERE id='j1'").fetchone()
+    assert root["parent_job_id"] is None and root["run_label"] is None
+    assert root["run_config_overrides_json"] is None and root["inherit_decisions"] == 0
+    for statement in history.load()[-1].statements:                   # run again: nothing breaks
+        conn.execute_script(statement)
+    assert migrate.upgrade(conn).applied == []
+
+
 def test_version_17_adds_the_attempts_counter_at_zero_and_is_idempotent(schema):
     conn = schema()
     _legacy_at(conn, 16)

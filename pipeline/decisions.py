@@ -45,6 +45,9 @@ DEFAULT = "default"
 BASELINE_STIX = "baseline_stix"
 PROPAGATED = "propagated"
 LEGACY = "legacy"
+# A rerun's copy of the parent job's decision (#690): written by the worker,
+# never by a client, and not a human origin — the analyst did not re-decide here.
+INHERITED = "inherited"
 
 # The origins an API client may claim.  Anything automatic is written by the
 # server itself, so a client can never label its own write as policy.

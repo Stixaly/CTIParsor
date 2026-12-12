@@ -58,6 +58,9 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/jobs/{job_id}/bundle/meta"): "reader",
     ("GET", "/api/jobs/{job_id}/bundle/status"): "reader",
     ("GET", "/api/jobs/{job_id}/funnel"): "reader",
+    # rerun.py (#690 rerun as a child job, #687 compare two bundles)
+    ("POST", "/api/jobs/{job_id}/rerun"): "analyst",
+    ("GET", "/api/jobs/{job_id}/compare/{other_job_id}"): "reader",
     # entities.py
     ("GET", "/api/jobs/{job_id}/entities"): "reader",
     ("POST", "/api/jobs/{job_id}/entities"): "analyst",

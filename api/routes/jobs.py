@@ -420,6 +420,15 @@ def get_job(job_id: str):
     run_config = _run_config(row["run_config_json"])
     if run_config is not None:
         job["run_config"] = run_config
+    # The rerun lineage (#690, migration 29): a child job names its parent and
+    # carries the label and the validated overrides of its run.
+    job["parent_job_id"] = row["parent_job_id"]
+    job["run_label"] = row["run_label"]
+    if row["run_config_overrides_json"]:
+        try:
+            job["run_config_overrides"] = json.loads(row["run_config_overrides_json"])
+        except ValueError:
+            job["run_config_overrides"] = None
     return job
 
 

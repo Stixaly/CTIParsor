@@ -126,6 +126,14 @@ class JobDetail(ApiResponse):
     enrichment: EnrichmentSummary | None = None
     stages: list[StageRecord] | None = None
     run_config: JsonValue | None = None
+    parent_job_id: str | None = Field(
+        default=None,
+        description="The job this one re-runs (POST /api/jobs/{id}/rerun, #690); null for an original import.")
+    run_label: str | None = Field(default=None, description="The label of this rerun; null when none was given.")
+    run_config_overrides: JsonValue | None = Field(
+        default=None,
+        description="The allow-listed run_config_overrides the rerun applied (api/run_config_overrides.py); "
+                    "null when it changed nothing.")
 
 
 class StatusResult(ApiResponse):
@@ -301,3 +309,69 @@ class JobFunnel(ApiResponse):
     removal_audit: list[str] = Field(
         default_factory=list,
         description="Removals found without a recorded reason; empty when every removal has one.")
+
+
+class RerunResult(ApiResponse):
+    """POST /api/jobs/{id}/rerun answered 202 (#690): a child job was created and queued;
+    the parent job is untouched and stays consultable."""
+
+    job_id: str = Field(description="The id of the new child job.")
+    parent_job_id: str = Field(description="The id of the job this one re-runs.")
+    run_label: str | None = Field(description="The label the request gave this run; null when none.")
+    status: JobStatus = Field(description="queued, or processing when a slot started it right away.")
+    inherit_decisions: bool = Field(description="Whether the parent's review decisions are re-applied to this "
+                                                 "run's rows (the request's explicit option, never the default).")
+    overrides: list[str] = Field(description="The allow-listed run_config_overrides keys applied to this run; "
+                                             "empty when the rerun changed nothing.")
+
+
+class CompareField(ApiResponse):
+    """One changed property of a matched pair of objects, in the direction A → B."""
+
+    field: str
+    a: JsonValue = Field(default=None, description="The value in job A's bundle (null when the field is absent there).")
+    b: JsonValue = Field(default=None, description="The value in job B's bundle (null when the field is absent there).")
+
+
+class CompareDifference(ApiResponse):
+    """One difference between the two bundles, matched by semantic identity (#687)."""
+
+    kind: Literal["added", "removed", "changed"] = Field(
+        description="added: only in B; removed: only in A; changed: one object of each side, fields differ.")
+    stix_type: JsonValue = Field(default=None, description="The STIX type of the matched objects.")
+    match: str = Field(description="A short label of the matched identity (name, value or pattern).")
+    id_a: str | None = Field(default=None, description="The technical id in A's bundle (removed/changed only).")
+    id_b: str | None = Field(default=None, description="The technical id in B's bundle (added/changed only).")
+    fields: list[CompareField] | None = Field(default=None, description="The differing fields (changed only).")
+
+
+class CompareSummary(ApiResponse):
+    """The counts of a comparison."""
+
+    objects_a: int
+    objects_b: int
+    matched: int
+    added: int
+    removed: int
+    changed: int
+
+
+class ComparedJob(ApiResponse):
+    """One side of a comparison, as the answer names it."""
+
+    id: str
+    run_label: str | None = None
+    status: JobStatus
+    bundle_validation: str | None = Field(default=None, description="The stored bundle's Stage 5 verdict.")
+
+
+class JobComparison(ApiResponse):
+    """GET /api/jobs/{a}/compare/{b} (#687): the directed diff of the two bundles, A → B,
+    matched by semantic identity (api/bundle_compare.py) — never by technical STIX id."""
+
+    job_a: ComparedJob
+    job_b: ComparedJob
+    direction: Literal["a_to_b"]
+    ignored_fields: list[str] = Field(description="The generation fields the identity ignores, listed.")
+    summary: CompareSummary
+    differences: list[CompareDifference]

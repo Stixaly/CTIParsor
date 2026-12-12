@@ -398,7 +398,12 @@ def _jobs(stage4: Path) -> list[dict[str, Any]]:
          "review_revision": 2, "bundle_review_revision": 2,
          "bundle_build_json": json.dumps(_build_record("run", "2026-10-22T11:41:12Z")),
          "pipeline_mode": "full", "resolved_types_json": "[]",
-         "extraction_scope_json": json.dumps({"preset": "iocs", "types": _IOCS_TYPES})},
+         "extraction_scope_json": json.dumps({"preset": "iocs", "types": _IOCS_TYPES}),
+         # A rerun of JOB_A (#690, version 29): the child names its parent, carries a
+         # label, the validated overrides of its run, and took the decisions over.
+         "parent_job_id": JOB_A, "run_label": "rerun-1",
+         "run_config_overrides_json": json.dumps({"GLINER_THRESHOLD": "0.50"}, sort_keys=True),
+         "inherit_decisions": 1},
         {"id": JOB_C, "original_filename": "wellmess-followup.txt", "status": "for_review",
          "report_text": C_TEXT, "bundle_json": bundle_c,
          "llm_result_json": _llm_result(threat_actors=[], malware_families=["WellMess"], tools=[],
