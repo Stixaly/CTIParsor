@@ -337,8 +337,9 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
             # The message is one log-safe line; it never holds the token (the token
             # is only ever in the Authorization header, which no exception prints).
             error = one_line(f"{type(exc).__name__}: {exc}", limit=300)
+            safe_job_id = one_line(job_id, limit=200)
             logger.warning("[export] job %s -> %s attempt %d/%d failed: %s",
-                           job_id, dest["name"], attempts, max_attempts, error)
+                           safe_job_id, dest["name"], attempts, max_attempts, error)
             with _lock:
                 with get_conn() as conn:
                     with transaction(conn):
