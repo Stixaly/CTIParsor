@@ -183,13 +183,17 @@ def test_a_full_job_is_finalized_as_before(db, monkeypatch):
     kwargs, bundle = built[0]
     row = _row(db)
     assert kwargs["baseline"] is None
-    # The export stamps the built bundle (ADR-0111): bar the x_ctiparsor_* keys, the stored, the checked and
-    # the built bundles are the same.  No verbatim, nothing trusted.
+    # The export stamps the built bundle (ADR-0111): bar those stamps, the stored, the checked and the built
+    # bundles are the same.  x_ctiparsor_mentions is Stage 4's surface (#966), not a stamp: it stays compared.
+    # No verbatim, nothing trusted.
+    stamps = ("x_ctiparsor_review_status", "x_ctiparsor_review_summary", "x_ctiparsor_export_mode",
+              "x_ctiparsor_validation")
+
     def unstamped(text: str) -> dict:
         doc = json.loads(text)
         for o in doc["objects"]:
-            for key in [k for k in o if k.startswith("x_ctiparsor_")]:
-                del o[key]
+            for key in stamps:
+                o.pop(key, None)
         return doc
 
     assert unstamped(row["bundle_json"]) == unstamped(texts[0]) == json.loads(bundle.serialize(pretty=True))

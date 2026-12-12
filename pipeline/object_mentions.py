@@ -398,7 +398,9 @@ def entity_mentions(text: str, value: str, *, entity_type: str = "",
     if not mentions and quote:
         try:
             span = locate(quote, text)
-        except Exception:        # locating must never fail the caller
+        except Exception as exc:  # locating must never fail the caller
+            logger.warning("[mentions] %s: the cited quote could not be located (%s: %s), "
+                           "no mention kept", value, type(exc).__name__, exc)
             span = None
         if span is not None:
             mentions = [Mention(start=span.start, end=span.end,
