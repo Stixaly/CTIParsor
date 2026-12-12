@@ -13,6 +13,7 @@ from api.response_models.entities import (
     EntityBulkResult,
     EntityDeleted,
     EntityOut,
+    MentionOut,
 )
 from api.routes._common import renew_retention, require_job, storable_text
 from models.schemas import EntityType
@@ -67,6 +68,7 @@ class BulkPatch(BaseModel):
 
 
 def _row_to_dict(row) -> dict:
+    from pipeline.object_mentions import mentions_from_json
     return {
         "id": row["id"],
         "job_id": row["job_id"],
@@ -84,6 +86,10 @@ def _row_to_dict(row) -> dict:
         # ADR-0090: how the row relates to the analyst's STIX bundle; NULL without one.
         "enrichment_status": row["enrichment_status"],
         "baseline_stix_id": row["baseline_stix_id"],
+        # #966: every mention of the entity as spans of the report's original
+        # text (column added by migration 25; guard a row from an older store).
+        "mentions": [MentionOut.model_validate(m.model_dump()) for m in
+                     mentions_from_json(row["mentions_json"] if "mentions_json" in row.keys() else None)],
     }
 
 
@@ -136,7 +142,8 @@ def create_entity(job_id: str, body: EntityCreate):
     return {"id": eid, "job_id": job_id, "value": body.value, "entity_type": body.entity_type,
             "context": body.context, "confidence": body.confidence, "mitre_id": body.mitre_id,
             "accepted": None, "source": "manual", "decision_origin": None, "control_sample": False,
-            "held_reason": None, "enrichment_status": None, "baseline_stix_id": None}
+            "held_reason": None, "enrichment_status": None, "baseline_stix_id": None,
+            "mentions": []}
 
 
 @router.patch("/{entity_id}", response_model=EntityOut, response_model_exclude_unset=True, responses=_IMPORTED_ROW)

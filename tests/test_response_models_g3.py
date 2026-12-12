@@ -31,7 +31,7 @@ def _entity_dict(eid: str, value: str, entity_type: str, *, accepted=None, origi
         "id": eid, "job_id": "j1", "value": value, "entity_type": entity_type, "context": "",
         "confidence": 0.7, "mitre_id": None, "accepted": accepted, "source": "manual",
         "decision_origin": origin, "control_sample": False, "held_reason": None,
-        "enrichment_status": None, "baseline_stix_id": None,
+        "enrichment_status": None, "baseline_stix_id": None, "mentions": [],
     }
 
 
@@ -42,6 +42,8 @@ def _rel_dict(rid: str, *, accepted=True, origin="human") -> dict:
         "evidence_label": "observed", "start_time": None, "stop_time": None, "times": [],
         "accepted": accepted, "decision_origin": origin, "held_reason": None,
         "enrichment_status": None, "baseline_stix_id": None,
+        "assertion": {"polarity": "affirmed", "modality": "certain", "modality_word": None,
+                      "epoch": "current", "source": "report", "source_name": None},
     }
 
 

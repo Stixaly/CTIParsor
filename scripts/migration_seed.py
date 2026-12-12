@@ -47,11 +47,19 @@ FIXTURES = ROOT / "tests" / "fixtures"
 # ("table.column") that stay NULL in every seeded row, and why.  The version
 # table is the migration runner's own, and so are its `_pre_vNNNN_<table>` copies.
 NOT_SEEDED: dict[str, str] = {
+    # written only by the export API (POST /api/jobs/{id}/export/opencti, #677), never by a release
+    "export_destinations": "registered by an admin through the API, not by a release",
+    "export_jobs": "written by the export push, not by a release",
+    # written only by the async finalize enqueue (#1063, version 25), never by a release
+    "rebuild_jobs": "written by the async finalize enqueue, not by a release",
     # A pending rebuild (#1063, version 25) is unclaimed: the claim's UPDATE fills these.
     "rebuild_jobs.worker_id": "pending rebuild rows are unclaimed",
     "rebuild_jobs.heartbeat_at": "pending rebuild rows are unclaimed",
     "rebuild_jobs.mode": "NULL keeps the stored bundle's export mode (ADR-0111)",
     "rebuild_jobs.result": "NULL until the rebuild settles",
+    # A pending export (#677, version 26) has no answer yet.
+    "export_jobs.result_json": "NULL until the destination answers",
+    "export_jobs.error": "NULL while no attempt has failed",
 }
 RUNNER_TABLES = ("schema_migrations",)
 RUNNER_PREFIX = "_pre_v"
@@ -267,7 +275,10 @@ def _llm_result(**changes: Any) -> str:
         "relationships": [{"source_value": "Frost Spider", "relationship_type": "uses",
                            "target_value": "Nightbell", "confidence": 0.9,
                            "evidence_text": "Frost Spider operates the Nightbell backdoor.",
-                           "evidence_label": "reported", "times": []}],
+                           "evidence_label": "reported", "times": [],
+                           # ADR-0119 (#954) — the explicit default status, as the worker stores it.
+                           "assertion": {"polarity": "affirmed", "modality": "certain",
+                                         "epoch": "current", "source": "report"}}],
         "ioc_associations": [], "targeted_sectors": [], "targeted_countries": [], "campaign_name": None,
         "course_of_action": [], "ttp_review": [],
         "rel_review": [{"source_value": "Frost Spider", "relationship_type": "uses", "target_value": "Rclone",
@@ -435,6 +446,10 @@ def _entities() -> list[dict[str, Any]]:
          "mitre_id": "T1567.002", "accepted": None, "source": "semantic",
          "evidence_text": "Frost Spider staged archives with Rclone before exfiltration.",
          "evidence_label": "observed", "evidence_start": 135, "evidence_end": 196,
+         # #966 — one seeded mention span, so the column is covered by the seed.
+         "mentions_json": json.dumps([{"start": 135, "end": 196,
+                                       "sentence": "Frost Spider staged archives with Rclone before exfiltration.",
+                                       "mapped": True}]),
          "held_reason": "unverified", "decision_origin": None, "control_sample": 0},
         {"id": _e("a-legacy"), "job_id": JOB_A, "value": "T1059", "entity_type": "technique",
          "context": "", "confidence": 0.9, "mitre_id": "T1059", "accepted": 1, "source": "llm",
@@ -463,7 +478,10 @@ def _relationships() -> list[dict[str, Any]]:
          "relationship_type": "uses", "target_value": "Nightbell", "confidence": 0.9, "accepted": 1,
          "evidence_text": "Frost Spider operates the Nightbell backdoor.", "evidence_label": "reported",
          "times_json": json.dumps(_TIMES), "decision_origin": "default", "decided_at": None,
-         "policy_version": _AUTO_POLICY},
+         "policy_version": _AUTO_POLICY,
+         # #954 (version 28) — one seeded status, so the column is covered by the seed.
+         "assertion_json": json.dumps({"polarity": "affirmed", "modality": "certain",
+                                        "epoch": "current", "source": "report"})},
         {"id": _r("a-uses-tool"), "job_id": JOB_A, "source_value": "Frost Spider", "relationship_type": "uses",
          "target_value": "Rclone", "confidence": 0.6, "accepted": None,
          "evidence_text": "Frost Spider staged archives with Rclone before exfiltration.",
@@ -476,7 +494,10 @@ def _relationships() -> list[dict[str, Any]]:
         {"id": _r("c-new"), "job_id": JOB_C, "source_value": "WellMess",
          "relationship_type": "communicates-with", "target_value": "wellmess-c2.test", "confidence": 0.85,
          "accepted": 1, "evidence_text": "WellMess beacons to its C2 every 30 minutes",
-         "evidence_label": "reported", "decision_origin": "default", "enrichment_status": "new"},
+         "evidence_label": "reported", "decision_origin": "default", "enrichment_status": "new",
+         # #954 — an attributed claim: the named third party is the source.
+         "assertion_json": json.dumps({"polarity": "affirmed", "modality": "certain", "epoch": "current",
+                                        "source": "named_third_party", "source_name": "CERT Polska"})},
         {"id": _r("c-imported"), "job_id": JOB_C, "source_value": "WellMess", "relationship_type": "attributed-to",
          "target_value": "APT29", "confidence": 1.0, "accepted": 1, "evidence_text": None,
          "evidence_label": None, "decision_origin": "baseline_stix", "decided_at": _t(25, "08:03:30.000000"),
@@ -673,6 +694,16 @@ def spec(stage4: Path = STAGE4) -> dict[str, list[dict[str, Any]]]:
             {"job_id": JOB_A, "requested_revision": 3, "status": "pending", "worker_id": None,
              "heartbeat_at": None, "attempts": 0, "created_at": _t(26, "09:00:00.000000"),
              "quick": 1, "mode": None, "result": None},
+        ],
+        # An administered OpenCTI destination and a pending export (#677, version 26).
+        "export_destinations": [
+            {"name": "opencti-test", "url": "http://127.0.0.1:8080", "max_tlp": "AMBER",
+             "created_at": _t(26, "09:05:00.000000"), "updated_at": _t(26, "09:05:00.000000")},
+        ],
+        "export_jobs": [
+            {"job_id": JOB_A, "destination": "opencti-test", "status": "pending", "attempts": 0,
+             "idempotency_key": "sha256:" + "0" * 64, "result_json": None, "error": None,
+             "created_at": _t(26, "09:06:00.000000"), "updated_at": _t(26, "09:06:00.000000")},
         ],
     }
 

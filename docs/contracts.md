@@ -47,12 +47,16 @@ a surface that no file records is not covered
 ## Reading a bundle: the custom properties
 
 The bundle follows STIX 2.1. CTIParsor adds properties whose name starts with
-`x_`. [`contract/stix.json`](../contract/stix.json) records 13, each under the
+`x_`. [`contract/stix.json`](../contract/stix.json) records 17, each under the
 object type where the reference bundles carry it, with its JSON type. Their
 meaning is documented in [stix-output.md](stix-output.md).
 
 | Property | On | JSON type (recorded) | Meaning | Where it is documented |
 |---|---|---|---|---|
+| `x_assertion_polarity` | relationship | string | the claim's polarity: `affirmed` or `denied` — a denied relation stays in the bundle, marked (ADR-0119, #954) | [stix-output.md](stix-output.md), [ADR-0119](adr/0119-the-assertion-status-of-a-relationship.md) |
+| `x_assertion_modality` | relationship | string | `certain`, `probable` or `hypothetical`; the founding word is in `x_evidence_text` (ADR-0119) | [stix-output.md](stix-output.md), [ADR-0119](adr/0119-the-assertion-status-of-a-relationship.md) |
+| `x_assertion_epoch` | relationship | string | `current` or `past` (ADR-0119) | [ADR-0119](adr/0119-the-assertion-status-of-a-relationship.md) |
+| `x_assertion_source` | relationship | string | `report` or `named_third_party`; the named party is in `x_evidence_text` (ADR-0119) | [ADR-0119](adr/0119-the-assertion-status-of-a-relationship.md) |
 | `x_evidence_label` | relationship | string | the evidence grade: `observed`, `reported`, `assessed`, `inferred` or `gap`; MITRE's edges from graph completion carry `external-reference` (opt-in since ADR-0106: not in the exported bundle by default) | [stix-output.md](stix-output.md) |
 | `x_evidence_text` | relationship | string | the sentence of the report that supports an extracted relationship | [stix-output.md](stix-output.md), ADR-0093 |
 | `x_inference_rule` | relationship | string | how graph completion derived the edge, for example `transitive:uses+uses` | [stix-output.md](stix-output.md) |
@@ -66,6 +70,7 @@ meaning is documented in [stix-output.md](stix-output.md).
 | `x_ctiparsor_enrichment` | report | object | on a baseline Report re-issued by enrichment: the baseline's sha256 and bundle id, the build time, the counts and the synthesis statistics | [stix-output.md](stix-output.md#enriched-bundle-adr-0090), [ADR-0090](adr/0090-enriching-an-existing-stix-bundle.md) |
 | `x_cvss_v3_score` | vulnerability | number | the CVSS v3 score added by CVE enrichment (Stage 2f) | [configuration.md](configuration.md#cve-enrichment-stage-2f) |
 | `x_cvss_v3_vector` | vulnerability | string | the CVSS v3 vector, when the record has one | [configuration.md](configuration.md#cve-enrichment-stage-2f) |
+| `x_ctiparsor_mentions` | malware, threat-actor, tool, campaign, attack-pattern (and every object whose entity recorded spans) | array | every mention of the object as `{start, end, sentence, mapped}` — character offsets in the report's original text (#966); `mapped: false` with null offsets marks a mention whose chunk→document mapping failed | [stix-output.md](stix-output.md) |
 
 What is stable, and what is not:
 

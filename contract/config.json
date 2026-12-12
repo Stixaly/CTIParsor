@@ -765,6 +765,66 @@
         "mistral"
       ]
     },
+    "env OPENCTI_DEV_ALLOWLIST": {
+      "set": false,
+      "values": [
+        ""
+      ]
+    },
+    "env OPENCTI_MAX_ATTEMPTS": {
+      "set": false,
+      "values": [
+        "3"
+      ]
+    },
+    "env OPENCTI_MAX_BUNDLE_BYTES": {
+      "set": false,
+      "values": [
+        "33554432"
+      ]
+    },
+    "env OPENCTI_MAX_REDIRECTS": {
+      "set": false,
+      "values": [
+        "5"
+      ]
+    },
+    "env OPENCTI_MAX_RESPONSE_BYTES": {
+      "set": false,
+      "values": [
+        "10485760"
+      ]
+    },
+    "env OPENCTI_MAX_RESULT_CHARS": {
+      "set": false,
+      "values": [
+        "65536"
+      ]
+    },
+    "env OPENCTI_RETRY_BACKOFF_S": {
+      "set": false,
+      "values": [
+        "2"
+      ]
+    },
+    "env OPENCTI_STALE_EXPORT_S": {
+      "set": false,
+      "values": [
+        "300"
+      ]
+    },
+    "env OPENCTI_TIMEOUT_S": {
+      "set": false,
+      "values": [
+        "30"
+      ]
+    },
+    "env OPENCTI_TOKEN_FILE": {
+      "set": false,
+      "values": [
+        "/run/secrets/opencti_token"
+      ]
+    },
     "env PGPASSWORD": {
       "set": false,
       "values": [

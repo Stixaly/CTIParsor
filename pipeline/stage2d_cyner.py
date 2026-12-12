@@ -494,7 +494,10 @@ def run_cyner(text: str) -> CyNERRun:
     # the worker, both a few seconds after "CyNER model loaded".  Chunks of
     # ~1 600 characters (≈ 500 tokens, the model's window) with an overlap keep
     # each forward pass bounded; the pipeline accepts a list and batches it.
-    chunks = [c for c, _ in _iter_chunks(text) if c.strip()]
+    # #966: the chunk's offset in the document is kept with its text, so a
+    # prediction's span maps back into the report's original coordinates.
+    chunk_pairs = [(c, off) for c, off in _iter_chunks(text) if c.strip()]
+    chunks = [c for c, _ in chunk_pairs]
     run = CyNERRun(loaded=True, chunks=len(chunks))
     if not chunks:
         return run
@@ -513,16 +516,25 @@ def run_cyner(text: str) -> CyNERRun:
                 logger.error(f"CyNER inference error on one chunk: {e2}")
                 run.error = f"{type(e2).__name__}: {e2}"
                 per_chunk.append([])
-    predictions: list[dict] = [p for preds in per_chunk for p in preds]
+    predictions: list[tuple[dict, str, int]] = [
+        (p, c, off)
+        for preds, (c, off) in zip(per_chunk, chunk_pairs, strict=True)
+        for p in preds
+    ]
 
     cutoff = {etype: get_threshold("cyner", etype.value, _MEDIUM_THRESH) for etype in _LABEL_MAP.values()}
 
     results: list[RawEntity] = []
     seen: set[tuple[str, EntityType]] = set()
+    # #966: mention spans in document coordinates, per entity key, accumulated
+    # over every chunk (the overlap re-reports boundary spans); a prediction
+    # without usable offsets lands in `unmapped` as a mention that says so.
+    mention_spans: dict[tuple[str, EntityType], list[tuple[int, int]]] = {}
+    unmapped: dict[tuple[str, EntityType], list[str]] = {}
     refine = ner_precision.enabled()
     cased = refine and ner_precision.text_is_cased(text)
 
-    for pred in predictions:
+    for pred, chunk_text, chunk_off in predictions:
         label     = pred.get("entity_group", "")
         score     = float(pred.get("score", 0.0))
         raw_value = pred.get("word", "").strip()
@@ -565,6 +577,24 @@ def run_cyner(text: str) -> CyNERRun:
             # keep the first (highest-scoring predictions are not ordered,
             # so this is a dedup by identity, not a ranking).
             key = (value.lower(), etype)
+            # #966: this fragment's mention span, mapped from the chunk into
+            # the document (chunk_off + the prediction's span).  The fragment
+            # is searched inside the predicted span so a merged list
+            # ("AZORULT, FORMBOOK") attributes each name its own span; when the
+            # normalized value is not found verbatim, the whole predicted span
+            # is kept.  Offsets that are not ints map to nothing: an unmapped
+            # mention, never an invented position.
+            _ps, _pe = pred.get("start"), pred.get("end")
+            if isinstance(_ps, int) and isinstance(_pe, int) and 0 <= _ps < _pe <= len(chunk_text):
+                _seg = chunk_text[_ps:_pe]
+                _m = compile_pattern(re.escape(value), re.IGNORECASE).search(_seg) if value else None
+                if _m is not None:
+                    mention_spans.setdefault(key, []).append(
+                        (chunk_off + _ps + _m.start(), chunk_off + _ps + _m.end()))
+                else:
+                    mention_spans.setdefault(key, []).append((chunk_off + _ps, chunk_off + _pe))
+            else:
+                unmapped.setdefault(key, []).append(raw_value)
             if key in seen:
                 continue
             seen.add(key)
@@ -577,8 +607,39 @@ def run_cyner(text: str) -> CyNERRun:
                 source="cyner",
             ))
 
+    _attach_mentions(text, results, mention_spans, unmapped)
     run.entities = drop_denied(results)
     return run
+
+
+def _attach_mentions(text: str, results: list[RawEntity],
+                     mention_spans: dict[tuple[str, EntityType], list[tuple[int, int]]],
+                     unmapped: dict[tuple[str, EntityType], list[str]]) -> None:
+    """#966: the spans collected per chunk become the entities' mentions, in
+    document coordinates (the chunk offset was carried along).  A prediction
+    whose offsets could not be mapped gives a mention with mapped=False and
+    NULL start/end — marked, never invented."""
+    if not results or (not mention_spans and not unmapped):
+        return
+    from models.schemas import Mention
+    from pipeline.object_mentions import MENTION_CAP, MentionIndex, spans_to_mentions
+    index = MentionIndex(text)
+    by_key = {(e.value.lower(), e.entity_type): e for e in results}
+    for key, spans in mention_spans.items():
+        entity = by_key.get(key)
+        if entity is None:
+            continue
+        mentions, dropped = spans_to_mentions(index, spans, limit=MENTION_CAP)
+        entity.mentions = mentions
+        if dropped:
+            logger.warning("[cyner] %s:%s: %d more mentions than the cap %d — truncated",
+                           key[1].value, key[0], dropped, MENTION_CAP)
+    for key, raws in unmapped.items():
+        entity = by_key.get(key)
+        if entity is None:
+            continue
+        extra = [Mention(start=None, end=None, sentence=r, mapped=False) for r in raws[:MENTION_CAP]]
+        entity.mentions = [*entity.mentions, *extra]
 
 
 # ---------------------------------------------------------------------------

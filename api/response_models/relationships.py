@@ -29,6 +29,22 @@ class RelationshipDate(Response):
     origin: str | None = None  # llm | analyst | legacy
 
 
+class AssertionStatusOut(Response):
+    """The assertion status of a relationship (ADR-0119, #954), as stored.
+
+    Plain strings, not the pipeline's enums: a row stored before a value was
+    added must still be read.  The values the code writes today are in the
+    descriptions.
+    """
+
+    polarity: str | None = None  # affirmed | denied
+    modality: str | None = None  # certain | probable | hypothetical
+    modality_word: str | None = None  # the founding word, present in evidence_text
+    epoch: str | None = None  # current | past
+    source: str | None = None  # report | named_third_party
+    source_name: str | None = None  # the named party, when source is named_third_party
+
+
 class RelationshipOut(Response):
     """One relationship row, as `_row_to_dict` and the create route return it."""
 
@@ -41,6 +57,9 @@ class RelationshipOut(Response):
     accepted: bool | None = None  # NULL: not decided yet
     evidence_text: str | None = None
     evidence_label: str  # observed | reported | assessed | inferred | gap
+    # ADR-0119 (#954): the status of the claim; the explicit default
+    # (affirmed/certain/current/report) for a row stored without one.
+    assertion: AssertionStatusOut | None = None
     start_time: str | None = None  # the bound an analyst view shows (ADR-0063)
     stop_time: str | None = None
     # Each item is a TemporalAssertion dumped with exclude_none=True: the keys

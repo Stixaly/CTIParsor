@@ -105,6 +105,8 @@ def test_the_real_reference_bundles():
     assert properties == {
         "property attack-pattern x_mitre_domains", "property attack-pattern x_mitre_id",
         "property attack-pattern x_mitre_is_subtechnique",
+        "property relationship x_assertion_epoch", "property relationship x_assertion_modality",
+        "property relationship x_assertion_polarity", "property relationship x_assertion_source",
         "property relationship x_evidence_label", "property relationship x_evidence_text",
         "property relationship x_inference_rule", "property relationship x_inferred_from",
         "property relationship x_policy_rule", "property relationship x_pin_evidence",
@@ -112,6 +114,10 @@ def test_the_real_reference_bundles():
         "property report x_synthesis_stats", "property report x_opencti_files",
         "property vulnerability x_cvss_v3_score", "property vulnerability x_cvss_v3_vector",
         "property report x_ctiparsor_enrichment",
+        # #966 — the mention spans of a named object / technique, in the report's text
+        "property attack-pattern x_ctiparsor_mentions", "property campaign x_ctiparsor_mentions",
+        "property malware x_ctiparsor_mentions", "property threat-actor x_ctiparsor_mentions",
+        "property tool x_ctiparsor_mentions",
     }
     # A relationship has no natural key: no id entry.  Every Report is recorded as random: the enriched
     # scenario's re-issued baseline Report has a uuid4 id, which the reference canonical form labels R<n>.

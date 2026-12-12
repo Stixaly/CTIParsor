@@ -839,6 +839,15 @@ mark.tok-accepted::after {
   color: var(--warn);
   background: color-mix(in oklab, var(--warn) 12%, var(--bg-elev));
 }
+/* Assertion status of a relationship (ADR-0119, #954): a denied polarity or a
+   non-certain modality gets a chip next to the confidence. */
+.rel-assertion {
+  text-transform: lowercase;
+}
+.rel-assertion-denied {
+  color: var(--warn);
+  background: color-mix(in oklab, var(--warn) 12%, var(--bg-elev));
+}
 .marg-conf {
   margin-left: auto;
   font-family: "JetBrains Mono", monospace;

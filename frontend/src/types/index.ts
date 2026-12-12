@@ -238,6 +238,16 @@ export type TlpLevel = typeof TLP_LEVELS[number]
 export type PapLevel = typeof PAP_LEVELS[number]
 export type MarkingLevel = TlpLevel | PapLevel
 
+/** One occurrence of an entity in the report's original text (#966).
+ *  `start`/`end` are offsets into `report_text` (both null when the mention
+ *  could not be mapped into the document — `mapped` false). */
+export interface EntityMention {
+  start: number | null
+  end: number | null
+  sentence: string
+  mapped: boolean
+}
+
 export interface Entity {
   id: string
   job_id: string
@@ -248,6 +258,9 @@ export interface Entity {
   mitre_id: string | null
   accepted: boolean | null
   source: string
+  /** #966 — every mention of the entity as spans of the report's original
+   *  text, served by the API; empty when the value is nowhere in the text. */
+  mentions?: EntityMention[]
   /** Who decided `accepted` (ADR-0058): 'human' | 'human_bulk' | 'auto_policy'
    *  | 'default' | 'propagated' | 'legacy' | 'baseline_stix' (the analyst's own
    *  STIX bundle, ADR-0090), or null while nobody has. */
@@ -277,6 +290,24 @@ export interface ThresholdsInfo {
 
 export type EvidenceLabel = 'observed' | 'reported' | 'assessed' | 'inferred' | 'gap'
 
+/** The assertion status of a relationship (ADR-0119, #954): what KIND of claim
+ *  the text makes — kept apart from evidence_label, which grades source solidity. */
+export type AssertionPolarity = 'affirmed' | 'denied'
+export type AssertionModality = 'certain' | 'probable' | 'hypothetical'
+export type AssertionEpoch = 'current' | 'past'
+export type AssertionSource = 'report' | 'named_third_party'
+
+export interface AssertionStatus {
+  polarity?: AssertionPolarity
+  modality?: AssertionModality
+  /** The exact word of the text that carries the modality ("may", "likely"); present in evidence_text. */
+  modality_word?: string | null
+  epoch?: AssertionEpoch
+  source?: AssertionSource
+  /** The named party when source is 'named_third_party' ("Vendor Z"). */
+  source_name?: string | null
+}
+
 export interface Relationship {
   id: string
   job_id: string
@@ -287,6 +318,9 @@ export interface Relationship {
   accepted: boolean | null
   evidence_text: string | null
   evidence_label?: EvidenceLabel
+  /** ADR-0119 (#954): the assertion status; a denied relationship stays in the
+   *  list, marked — the badge shows it. */
+  assertion?: AssertionStatus | null
   // The start / end an analyst view shows (ADR-0063): the analyst's own entry,
   // else a verified one — at the precision the source gave ("2023", "2023-03",
   // "2023-03-12", or a timestamp).  Not the SRO's native bounds: the export

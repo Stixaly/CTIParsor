@@ -1,0 +1,99 @@
+# ADR-0119: The assertion status of a relationship — denied relations stay in the bundle, marked
+
+**Status:** Proposed (2026-12-12)
+**Date:** 2026-12-12
+**Deciders:** maintainer
+**Relates to:** ADR-0034 (a negated selection is not an atom), ADR-0028 (evidence kept apart from context), ADR-0063 (dates), ADR-0082 (held claims), ADR-0094 (the contract surfaces)
+
+## Context
+
+`EvidenceLabel` (`models/schemas.py`) grades **how well the source supports** a
+claim — observed / reported / assessed / inferred / gap. It says nothing about
+**what kind of claim** it is. A report that says "we found no evidence that X
+used Y" is, today, indistinguishable in the bundle from a report that says "X
+used Y": Stage 3d either refutes the claim (no supporting sentence → removed)
+or verifies it, and the SRO carries only `confidence`, `x_evidence_label` and
+`x_evidence_text` (`pipeline/stage4_stix_mapping.py`). An analyst reading the
+bundle cannot tell an affirmed edge from a denied one, a certain one from a
+hypothetical one, or a claim of the report from an attribution to a named
+vendor. ADR-0034 already decided the equivalent question for Sigma selections
+and IoC atoms: **a negation is data, not an absence** — it must be kept and
+marked, never silently dropped. Issue #954 asks for the same on
+relationships.
+
+Four dimensions of the claim are useful to a reader, and all four are stated
+in the text itself:
+
+| Dimension | Values | Textual cue |
+|---|---|---|
+| polarity | `affirmed` \| `denied` | "no evidence that X used Y", "X did not use Y" |
+| modality | `certain` \| `probable` \| `hypothetical` + the founding word | "likely", "may", "appears to" |
+| epoch | `current` \| `past` | "in 2019, X used Y" (the date itself stays in `times`, ADR-0063) |
+| source | `report` \| `named_third_party` + the named party | "Vendor Z attributes Y to X" |
+
+## Decision
+
+1. **The status is a separate structure, not an extension of `EvidenceLabel`.**
+   `EvidenceLabel` keeps grading source solidity only; mixing polarity into it
+   would break every existing reader of `evidence_label` (DB column, API,
+   `x_evidence_label`, frontend). `models/schemas.py` gains
+   `AssertionStatus(polarity, modality, modality_word, epoch, source,
+   source_name)` with closed whitelists (`AssertionPolarity`,
+   `AssertionModality`, `AssertionEpoch`, `AssertionSource`) and a 200-character
+   cap on the two free-text qualifiers (`modality_word`, `source_name`).
+   `RelationshipExtracted` gains `assertion: AssertionStatus` defaulting to the
+   explicit default `affirmed / certain / current / report`, so an LLM answer
+   without the field still validates — the default is explicit, and Stage 3d
+   counts it in `llm_stats` (`rel_assertion_defaulted`).
+
+2. **Stage 3 asks for it, Stage 3d renders it.** The chunk and document-level
+   prompts of `pipeline/stage3_llm.py` describe the four dimensions and their
+   textual cues, including the denying sentence. The verification pass
+   (`pipeline/stage3d_verify.py`) returns the status with each verdict; the
+   founding word of a non-certain modality is **required to appear in
+   `evidence_text`**, otherwise the claim is held for review (ADR-0082), not
+   guessed.
+
+3. **A denied relationship is kept and marked, never silently removed.** When
+   the text supports the *negation* of the claim, the verifier answers
+   `verified=true` with `polarity=denied` and the denying sentence as quote:
+   the relation stays in `relationships` and in the bundle with
+   `x_assertion_polarity=denied`. `verified=false` (nothing in the text, not
+   even a negation) still removes the claim. An empty, cut or unparseable
+   verifier answer still holds every claim of its batch in `rel_review` —
+   never a suppression.
+
+4. **Persistence and surfaces.** Migration v0028 adds
+   `relationships.assertion_json` (TEXT, nullable — expand-then-contract,
+   ADR-0077). The relationships API reads and writes it and exposes
+   `assertion` like `evidence_text`. Stage 4 writes four short whitelisted
+   strings on every SRO built from an extracted relationship:
+   `x_assertion_polarity`, `x_assertion_modality`, `x_assertion_epoch`,
+   `x_assertion_source` (custom properties, `allow_custom=True`); the founding
+   word and the named party stay in `evidence_text` / `assertion_json`, capped,
+   not as extra STIX properties. `contract/stix.json` and
+   `contract/openapi.json` are regenerated (`scripts/contract.py write`). The
+   frontend rail shows a badge for a denied polarity and a non-certain
+   modality; report text is rendered as React text nodes, so it is escaped.
+
+5. **Known limit, accepted for this change.** `api/worker.py` is reserved to
+   other issues (#1063/#690), so its relationships `INSERT` does not list
+   `assertion_json` yet: rows the worker writes keep it NULL, and the API
+   shows the explicit default for them. Within a run the status flows
+   in-memory Stage 3 → 3d → 4 into the bundle; persisting it on the worker's
+   insert is the one-line follow-up when worker.py is next touched.
+
+## Consequences
+
+- The evaluation gold's `negatives` (36 cases, 12 of them relations) must be
+  re-read as *denied claims kept and marked*, not as claims that must be
+  absent: a denied relation in the bundle is a correct outcome when the text
+  denies it. No numeric target is set here; `tests/test_assertion_status.py`
+  counts the gold cases and checks the behaviour, not a score.
+- Out of scope: negation of IoC detections (ADR-0034, `ioc_role.py`), issue
+  #670, and any change to confidence thresholds.
+- Security: the report text is untrusted and reaches the LLM prompt
+  (injection), the quote lands in `evidence_text` → `assertion_json` → the
+  bundle JSON → the frontend. All values are whitelist-bounded or capped at
+  200 chars, DB writes are parameterised, and the frontend renders the quote
+  as escaped React text. No shell, no network from any of these paths.

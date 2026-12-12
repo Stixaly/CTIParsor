@@ -194,8 +194,19 @@ def compare(before: Snapshot, after: Snapshot, expected: dict[int, dict[str, str
         elif added:
             out.new_columns[name] = added
         # The rows after, keyed as the rows before were: a key that changed still matches.
-        rows_after = _keyed(list(new.rows.values()), old.key, tuple(old.columns))
-        for key, row in old.rows.items():
+        # A table without a primary key is keyed by its values, so both sides are keyed
+        # by the columns that kept their name and type: a dropped, renamed or retyped
+        # column no longer makes every row read as missing and added.  (A retyped
+        # column's values are still compared below, as for a table with a key.)
+        rows_before = old.rows
+        if old.key:
+            rows_after = _keyed(list(new.rows.values()), old.key, tuple(old.columns))
+        else:
+            same = tuple(c for c in kept if new.columns[c] == old.columns[c])
+            if same != tuple(old.columns):
+                rows_before = _keyed(list(old.rows.values()), (), same)
+            rows_after = _keyed(list(new.rows.values()), (), same)
+        for key, row in rows_before.items():
             out.rows += 1
             got = rows_after.pop(key, None)
             if got is None:

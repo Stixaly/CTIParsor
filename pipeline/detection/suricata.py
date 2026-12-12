@@ -123,7 +123,8 @@ class SuricataAdapter(RuleCorpusAdapter):
         if body is None:
             return None
 
-        opts = dict(parse_options(body))
+        pairs = parse_options(body)
+        opts = dict(pairs)
         sid = opts.get("sid", "").strip()
         msg = opts.get("msg", "").strip()
         # Strip surrounding quotes from msg
@@ -153,7 +154,9 @@ class SuricataAdapter(RuleCorpusAdapter):
         techs = technique_ids(line)
         data_sources = [header["proto"]] if header.get("proto") else []
         severity = self._severity(line)
-        description = opts.get("metadata", "")
+        # A rule may carry several `metadata:` options: the dict keeps only the
+        # last, so the description joins them all, in order.
+        description = ", ".join(v for k, v in pairs if k == "metadata" and v)
 
         return DetectionRule(
             id=f"{corpus}:{native_key}",

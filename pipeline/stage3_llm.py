@@ -16,7 +16,7 @@ import threading
 import time
 from contextvars import ContextVar
 from datetime import datetime
-from typing import cast
+from typing import Any, cast
 
 import anthropic
 from dotenv import load_dotenv
@@ -26,7 +26,7 @@ from tenacity.wait import wait_base
 
 # Initialize logging
 from api.logging_config import get_logger
-from models.schemas import EvidenceLabel, RawEntity
+from models.schemas import AssertionStatus, EvidenceLabel, RawEntity, coerce_assertion
 from pipeline import attack_data
 from pipeline.env_flags import env_int
 from pipeline.llm_parse import SPOTLIGHT_RULE, JsonScan, ScanExhausted, fit_report, fit_report_kept, strip_reasoning
@@ -508,6 +508,11 @@ class RelationshipExtracted(BaseModel):
     # pipeline computed.  Stage 4 decides which of them may fill the SRO's
     # start_time / stop_time (`pipeline.temporal.export_plan`).
     times: list[TemporalAssertion] = Field(default_factory=list)
+    # The status of the claim as the text states it (ADR-0119): polarity,
+    # modality, epoch, source — kept apart from evidence_label, which grades
+    # source solidity only.  Defaults to the explicit neutral status so an
+    # answer that omits it still validates.
+    assertion: AssertionStatus = Field(default_factory=AssertionStatus)
 
 
 class RelationshipReview(RelationshipExtracted):
@@ -525,10 +530,26 @@ class IoCAssociation(BaseModel):
     relationship_type: str = "indicates"
 
 
+class NamedEntityQuote(BaseModel):
+    """#966 — the verbatim citation of one named entity of the LLM's lists.
+
+    `name` is the entity exactly as the list carries it; `evidence_text` the
+    sentence of the report copied character for character that names it (None
+    when the model could not cite one — the entity then keeps an empty mention
+    list, "no proof", instead of an invented position)."""
+    name: str
+    evidence_text: str | None = None
+
+
 class LLMEnrichmentResult(BaseModel):
     threat_actors: list[str] = []
     malware_families: list[str] = []
     tools: list[str] = []
+    # #966 — one entry per name of the three lists above (and the campaign):
+    # the verbatim sentence that names it, so every LLM entity is localized in
+    # the report like a regex/gazetteer one.  Optional: an older or cached
+    # answer without the field validates as an empty list.
+    entity_quotes: list[NamedEntityQuote] = []
     ttps: list[TTPExtracted] = []
     relationships: list[RelationshipExtracted] = []
     ioc_associations: list[IoCAssociation] = []
@@ -572,6 +593,34 @@ _TIMES_RULE = """- Dates of a relationship go in its "times" list, one item per 
   relationship — never invent one because a relationship exists.
 """
 
+# ADR-0119 (#954) — the assertion STATUS of a relationship, kept apart from
+# evidence_label (which grades source solidity only).  Shared by the chunk and
+# the document-level prompts so the two passes return the same shape.  A
+# denying sentence is support for the NEGATION: the relationship still goes in
+# the list, with polarity "denied" and the denying sentence as evidence_text —
+# it is never silently dropped.
+_ASSERTION_RULE = """- Every relationship also carries an "assertion" object — the STATUS of the
+  claim, as the text states it (not how well it is sourced; that is
+  evidence_label):
+    polarity  = "affirmed" (default) the text states the relationship
+                "denied"   the text denies it: "no evidence that X used Y",
+                           "X did not use Y", "we found no indication of ...".
+                           Emit the relationship ANYWAY, with polarity "denied"
+                           and the denying sentence as evidence_text.
+    modality  = "certain" (default) stated as fact
+                "probable"     "likely", "probably", "appears to"
+                "hypothetical" "may", "might", "could", "possibly"
+                modality_word = the exact word of the text that carries the
+                modality (e.g. "may"); it MUST appear in evidence_text.
+    epoch     = "current" (default) or "past" — "in 2019, X used Y" is past
+                (the date itself still goes in "times").
+    source    = "report" (default) the report itself says it
+                "named_third_party" — "Vendor Z attributes Y to X",
+                "according to Mandiant, ..."; source_name = the named party.
+  Omit "assertion" only when nothing in the text qualifies it; the pipeline
+  then records the explicit default (affirmed/certain/current/report).
+"""
+
 _SYSTEM_PROMPT = """You are a Cyber Threat Intelligence (CTI) expert.
 You analyze security report excerpts and extract structured threat intelligence.
 The input text may be Markdown-formatted (headers, tables, bullet lists) —
@@ -608,7 +657,7 @@ Rules:
 - When you cannot find explicit support for a relationship, still emit it with
   evidence_label "gap" and evidence_text "" — never fabricate a supporting quote.
   A missing answer expressed as "gap" is correct and useful; a fabricated answer is a failure.
-""" + _TIMES_RULE + """- EVERY TTP carries the SAME two fields, under the SAME rules:
+""" + _TIMES_RULE + _ASSERTION_RULE + """- EVERY TTP carries the SAME two fields, under the SAME rules:
     description   = your summary, in your own words. Keep writing it.
     evidence_text = a sentence COPIED CHARACTER FOR CHARACTER from the text
                     above. Not a paraphrase, not a merge of two sentences, not
@@ -631,6 +680,11 @@ Rules:
 - DO NOT re-list entities already present in "Already detected entities" in the
   threat_actors, malware_families, or tools fields — only add genuinely new ones.
 - Use the EXACT name as it appears in the text for novel entities.
+- For EVERY name you put in threat_actors / malware_families / tools / campaign_name,
+  add one entity_quotes entry: {"name": <the exact name>, "evidence_text": <the
+  sentence of the text above that names it, COPIED CHARACTER FOR CHARACTER>}.
+  Not a paraphrase — copy one sentence.  If no sentence names it, set
+  evidence_text to "" — never fabricate a quote (#966).
 - Do NOT use generic terms like "infostealer", "malware", "payload", "stealer"
   as malware names — only specific named families (e.g. LummaC2, RedLine).
 - In ioc_associations, only reference IoC values from the "Already detected" list.
@@ -669,6 +723,12 @@ For ttps: ONLY include techniques NOT already listed in the semantic TTPs sectio
   "threat_actors": ["novel APT groups or attackers NOT already in the gazetteer list above"],
   "malware_families": ["novel named malware families NOT already in the gazetteer list above"],
   "tools": ["offensive tools NOT already in the gazetteer list above"],
+  "entity_quotes": [
+    {{
+      "name": "exact entity name as written in the text, one entry per name above",
+      "evidence_text": "VERBATIM sentence from the text above naming it (empty string if none)"
+    }}
+  ],
   "ttps": [
     {{
       "technique_name": "MITRE technique name",
@@ -689,6 +749,14 @@ related-to|...",
       "confidence": 0.0-1.0,
       "evidence_text": "verbatim sentence from the text supporting this relationship",
       "evidence_label": "observed|reported|assessed|inferred|gap",
+      "assertion": {{
+        "polarity": "affirmed|denied",
+        "modality": "certain|probable|hypothetical",
+        "modality_word": "the exact word carrying the modality, present in evidence_text",
+        "epoch": "current|past",
+        "source": "report|named_third_party",
+        "source_name": "the named party when source is named_third_party"
+      }},
       "times": [
         {{"role": "start|end|within|throughout|observed",
           "time_text": "the date expression copied verbatim from the text",
@@ -769,7 +837,7 @@ Rules (identical to the standard extraction contract):
   combining two facts, the two supporting sentences) COPIED CHARACTER FOR
   CHARACTER from the text. Not a paraphrase. If you cannot find supporting
   text, use evidence_label "gap" and evidence_text "" — never fabricate a quote.
-""" + _TIMES_RULE + """- Valid STIX 2.1 relationship types (use ONLY these):
+""" + _TIMES_RULE + _ASSERTION_RULE + """- Valid STIX 2.1 relationship types (use ONLY these):
   uses, attributed-to, targets, indicates, mitigates, remediates,
   delivers, drops, downloads, exploits, originates-from, compromises,
   communicates-with, beacons-to, exfiltrates-to, controls, has, hosts,
@@ -799,6 +867,14 @@ Return ONLY this JSON shape:
       "confidence": 0.0-1.0,
       "evidence_text": "verbatim sentence(s) from the text supporting this relationship",
       "evidence_label": "observed|reported|assessed|inferred|gap",
+      "assertion": {{
+        "polarity": "affirmed|denied",
+        "modality": "certain|probable|hypothetical",
+        "modality_word": "the exact word carrying the modality, present in evidence_text",
+        "epoch": "current|past",
+        "source": "report|named_third_party",
+        "source_name": "the named party when source is named_third_party"
+      }},
       "times": [
         {{"role": "start|end|within|throughout|observed",
           "time_text": "the date expression copied verbatim from the text",
@@ -1359,6 +1435,51 @@ def _normalize_llm_json(data: dict) -> dict:
     """
     out = dict(data)
 
+    # ── #966 — named-entity citations (entity_quotes) ─────────────────────────
+    # Read BEFORE the string-list loop below flattens the name lists: a model
+    # that answers with objects ({"name": "X", "evidence_text": "…"}) gets its
+    # citation captured here as well as its name extracted there.
+    raw_quotes = out.get("entity_quotes")
+    if raw_quotes is None:
+        for alias in ("entity_evidence", "named_entity_quotes", "quotes", "citations"):
+            if isinstance(out.get(alias), list):
+                raw_quotes = out[alias]
+                break
+    norm_quotes: list[dict] = []
+    quote_items: list = list(raw_quotes) if isinstance(raw_quotes, list) else []
+    for field in ("threat_actors", "malware_families", "tools"):
+        raw = out.get(field)
+        if isinstance(raw, list):
+            quote_items.extend(item for item in raw if isinstance(item, dict))
+    seen_quote_names: set[str] = set()
+    for item in quote_items:
+        name: str | None
+        ev: Any = None
+        if isinstance(item, str):
+            name = item.strip()
+        elif isinstance(item, dict):
+            name = item.get("name") or item.get("value") or item.get("entity") or item.get("label")
+            if not isinstance(name, str):
+                continue
+            name = name.strip()
+            ev = item.get("evidence_text")
+            if ev is None:
+                for k in ("evidence", "quote", "evidence_quote", "supporting_text",
+                          "source_text", "excerpt"):
+                    if isinstance(item.get(k), str):
+                        ev = item[k]
+                        break
+        else:
+            continue
+        if not name or name.lower() in seen_quote_names:
+            continue
+        seen_quote_names.add(name.lower())
+        entry = {"name": name}
+        if isinstance(ev, str) and ev.strip():
+            entry["evidence_text"] = ev.strip()
+        norm_quotes.append(entry)
+    out["entity_quotes"] = norm_quotes
+
     # ── String-list fields — extract name from dicts ──────────────────────────
     for field in ("threat_actors", "malware_families", "tools",
                   "targeted_sectors", "targeted_countries", "course_of_action"):
@@ -1441,7 +1562,7 @@ def _normalize_llm_json(data: dict) -> dict:
             r = dict(item)
             # #772 — a null confidence (or other defaulted field) is an absence,
             # not a value: Pydantic rejects it and the relationship was dropped.
-            for k in ("confidence", "relationship_type", "evidence_label"):
+            for k in ("confidence", "relationship_type", "evidence_label", "assertion"):
                 if k in r and r[k] is None:
                     del r[k]
             if "source_value" not in r:
@@ -1471,6 +1592,10 @@ def _normalize_llm_json(data: dict) -> dict:
             # TemporalAssertion.  Nothing is parsed or judged here — the check
             # needs the chunk, and runs in enrich_chunk.
             r["times"] = _normalize_times(r)
+            # ADR-0119 (#954): the assertion status, whitelisted field by
+            # field — a malformed status must not discard the relationship.
+            if "assertion" in r:
+                r["assertion"] = coerce_assertion(r["assertion"]).model_dump(mode="json")
             # Only keep entries that have all three required fields
             if all(r.get(f) for f in ("source_value", "relationship_type", "target_value")):
                 norm_rels.append(r)
@@ -1938,10 +2063,21 @@ def enrich_chunk(
     # Pass doc_context and ner_allow_list so the filter can short-circuit the
     # O(n) fuzzy scan for names that high-precision NER already confirmed as real.
     from pipeline.stage3b_validate import validate_llm_result
+    # #966: the mention spans the extractors already recorded for the known
+    # entities — a name with a span validates exactly, the fuzzy pass stays
+    # the fallback for the rest.
+    _mention_spans = {
+        e.value.lower(): [(m.start, m.end) for m in e.mentions
+                          if m.mapped and m.start is not None and m.end is not None]
+        for e in (*detected_entities, *(gazetteer_entities or []),
+                  *(semantic_ttp_entities or []), *(cyner_entities or []))
+        if e.mentions
+    }
     result = validate_llm_result(
         result, text,
         doc_context=doc_context or "",
         ner_allow_list=ner_allow_list,
+        mention_spans=_mention_spans,
     )
 
     # ADR-0063 — the relationship dates, checked against this chunk BEFORE
@@ -2125,6 +2261,10 @@ def enrich_document_relations(
     result = validate_llm_result(
         result, full_text,
         ner_allow_list={e.value.lower() for e in known_entities},
+        # #966: span-exact validation for the names the extractors localized.
+        mention_spans={e.value.lower(): [(m.start, m.end) for m in e.mentions
+                                          if m.mapped and m.start is not None and m.end is not None]
+                       for e in known_entities if e.mentions},
     )
 
     # ADR-0063 — dates checked against the whole document, the text this
