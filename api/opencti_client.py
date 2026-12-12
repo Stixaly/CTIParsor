@@ -327,6 +327,7 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         self._own_context = context          # our own reference: typeshed hides _context
 
     def connect(self) -> None:
+        """Dial the verified IP and wrap the socket in TLS; Host/SNI keep the hostname."""
         sock = socket.create_connection((self._dial_ip, self.port), timeout=self.timeout)
         try:
             self.sock = self._own_context.wrap_socket(sock, server_hostname=self.host)
@@ -343,6 +344,7 @@ class _PinnedHTTPConnection(http.client.HTTPConnection):
         self._dial_ip = dial_ip
 
     def connect(self) -> None:
+        """Dial the verified IP over plain TCP (dev allowlist only)."""
         self.sock = socket.create_connection((self._dial_ip, self.port), timeout=self.timeout)
 
 
@@ -359,6 +361,7 @@ class _PinnedTransport(httpx.BaseTransport):
         self._ssl_context = ssl_context
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
+        """Send the request through the pinned connection; read the body under the byte cap."""
         timeouts = request.extensions.get("timeout") or {}
         connect_t = float(timeouts.get("connect", 10.0))
         read_t = float(timeouts.get("read", 30.0))
@@ -661,6 +664,7 @@ class OpenCTIClient:
             raise ResponseError(f"the bundle holds {len(objects)} objects, above the cap of {MAX_BUNDLE_OBJECTS}")
 
         def rank(o: dict) -> int:
+            """Import order: markings/labels first, relationships and sightings last."""
             t = o.get("type")
             if t in ("relationship", "sighting"):
                 return 2
