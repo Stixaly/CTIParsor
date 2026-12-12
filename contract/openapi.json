@@ -52,6 +52,26 @@
     "DELETE /api/auth/tokens/{} response:404": {
       "media": []
     },
+    "DELETE /api/export/destinations/{}": {
+      "deprecated": false
+    },
+    "DELETE /api/export/destinations/{} param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "DELETE /api/export/destinations/{} response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "any"
+      ]
+    },
+    "DELETE /api/export/destinations/{} response:404": {
+      "media": []
+    },
     "DELETE /api/jobs/{}": {
       "deprecated": false
     },
@@ -948,6 +968,59 @@
       "required": true,
       "types": [
         "integer"
+      ]
+    },
+    "GET /api/export/destinations": {
+      "deprecated": false
+    },
+    "GET /api/export/destinations response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/export/destinations response:200[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/export/destinations response:200[].created_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/export/destinations response:200[].id": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/export/destinations response:200[].max_tlp": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/export/destinations response:200[].name": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/export/destinations response:200[].updated_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/export/destinations response:200[].url": {
+      "required": true,
+      "types": [
+        "string"
       ]
     },
     "GET /api/extraction-scope": {
@@ -3479,6 +3552,99 @@
       "types": [
         "string"
       ]
+    },
+    "GET /api/jobs/{}/export": {
+      "deprecated": false
+    },
+    "GET /api/jobs/{}/export param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/export response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/jobs/{}/export response:200[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/export response:200[].attempts": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/export response:200[].created_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/export response:200[].destination": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/export response:200[].error": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/export response:200[].id": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/export response:200[].idempotency_key": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/export response:200[].job_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/export response:200[].result": {
+      "required": true,
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/export response:200[].status": {
+      "enum": [
+        "delivered",
+        "failed",
+        "pending",
+        "sending"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/export response:200[].updated_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/export response:404": {
+      "media": []
     },
     "GET /api/jobs/{}/funnel": {
       "deprecated": false
@@ -6785,6 +6951,90 @@
     "POST /api/baselines/inspect response:503": {
       "media": []
     },
+    "POST /api/export/destinations": {
+      "deprecated": false
+    },
+    "POST /api/export/destinations body": {
+      "media": [
+        "application/json"
+      ],
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/export/destinations body.max_tlp": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/export/destinations body.name": {
+      "maxLength": 64,
+      "minLength": 1,
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/export/destinations body.url": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/export/destinations response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/export/destinations response:200.created_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/export/destinations response:200.id": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/export/destinations response:200.max_tlp": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/export/destinations response:200.name": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/export/destinations response:200.updated_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/export/destinations response:200.url": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/export/destinations response:400": {
+      "media": []
+    },
+    "POST /api/export/destinations response:409": {
+      "media": []
+    },
     "POST /api/ingest/text": {
       "deprecated": false
     },
@@ -7311,6 +7561,104 @@
       "types": [
         "integer"
       ]
+    },
+    "POST /api/jobs/{}/export/opencti": {
+      "deprecated": false
+    },
+    "POST /api/jobs/{}/export/opencti body": {
+      "media": [
+        "application/json"
+      ],
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti body.destination": {
+      "maxLength": 255,
+      "minLength": 1,
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti response:200.attempts": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti response:200.destination": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti response:200.error": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti response:200.idempotency_key": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti response:200.job_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti response:200.result": {
+      "required": true,
+      "types": [
+        "any"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti response:200.status": {
+      "enum": [
+        "delivered",
+        "failed",
+        "pending",
+        "sending"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti response:400": {
+      "media": []
+    },
+    "POST /api/jobs/{}/export/opencti response:404": {
+      "media": []
+    },
+    "POST /api/jobs/{}/export/opencti response:409": {
+      "media": []
+    },
+    "POST /api/jobs/{}/export/opencti response:502": {
+      "media": []
+    },
+    "POST /api/jobs/{}/export/opencti response:503": {
+      "media": []
     },
     "POST /api/jobs/{}/finalize": {
       "deprecated": false

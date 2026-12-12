@@ -360,6 +360,8 @@ def test_version_23_adds_the_search_indexes_and_is_idempotent(schema):
     report = migrate.upgrade(conn)
 
     assert report.applied == list(range(23, history.latest_version() + 1)) and report.recognised == list(range(1, 23))
+    assert report.applied == list(range(23, history.latest_version() + 1)) \
+        and report.recognised == list(range(1, 23))
     assert history.index_exists(conn, "idx_entities_value_lower")
     assert history.index_exists(conn, "idx_jobs_report_text_tsv")
     # the full-text index is a GIN one on the same expression the search route queries
@@ -392,7 +394,7 @@ def test_version_25_adds_rebuild_jobs_and_is_idempotent(schema):
 
     report = migrate.upgrade(conn)
 
-    assert report.applied == [25] and report.recognised == list(range(1, 25))
+    assert report.applied == list(range(25, history.latest_version() + 1)) and report.recognised == list(range(1, 25))
     assert history.tables_exist(conn, "rebuild_jobs")
     assert history.columns_exist(conn, "rebuild_jobs", "job_id", "requested_revision", "status", "worker_id",
                                  "heartbeat_at", "attempts", "created_at", "quick", "mode", "result")
@@ -405,6 +407,32 @@ def test_version_25_adds_rebuild_jobs_and_is_idempotent(schema):
     assert row["status"] == "pending" and row["requested_revision"] == 3 and row["quick"] == 1
     assert row["attempts"] == 0 and row["worker_id"] is None and row["result"] is None
     for statement in history.load()[24].statements:                   # run again: nothing breaks
+        conn.execute(statement)
+    assert migrate.upgrade(conn).applied == []
+
+
+def test_version_26_adds_export_destinations_and_export_jobs_and_is_idempotent(schema):
+    conn = schema()
+    _legacy_at(conn, 25)
+    conn.execute("INSERT INTO jobs (id, original_filename, status, created_at, updated_at) "
+                 "VALUES ('j1','r.pdf','for_review','t','t')")
+    assert not history.table_exists(conn, "export_destinations")
+    assert not history.table_exists(conn, "export_jobs")
+
+    report = migrate.upgrade(conn)
+
+    assert report.applied == [26] and report.recognised == list(range(1, 26))
+    assert history.tables_exist(conn, "export_destinations", "export_jobs")
+    assert history.columns_exist(conn, "export_jobs", "id", "job_id", "destination", "status", "attempts",
+                                 "idempotency_key", "result_json", "error", "created_at", "updated_at")
+    assert history.index_exists(conn, "idx_export_jobs_job")
+    # A pending export as the route writes it (#677).
+    conn.execute(
+        "INSERT INTO export_jobs (job_id, destination, status, idempotency_key, created_at, updated_at) "
+        "VALUES ('j1', 'opencti-test', 'pending', 'sha256:" + "0" * 64 + "', 't', 't')")
+    row = conn.execute("SELECT * FROM export_jobs WHERE job_id='j1'").fetchone()
+    assert row["status"] == "pending" and row["attempts"] == 0 and row["result_json"] is None
+    for statement in history.load()[25].statements:                   # run again: nothing breaks
         conn.execute(statement)
     assert migrate.upgrade(conn).applied == []
 
