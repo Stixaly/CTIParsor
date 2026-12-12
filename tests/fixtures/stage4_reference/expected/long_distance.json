@@ -152,6 +152,10 @@
    "spec_version": "2.1",
    "target_ref": "malware--78a72f00-0ab0-59dd-a3f6-819fbd76b03a",
    "type": "relationship",
+   "x_assertion_epoch": "current",
+   "x_assertion_modality": "certain",
+   "x_assertion_polarity": "affirmed",
+   "x_assertion_source": "report",
    "x_evidence_label": "reported",
    "x_evidence_text": "Frost Spider operates the Nightbell backdoor."
   },

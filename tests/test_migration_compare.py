@@ -68,7 +68,7 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
     assert result.ok, "\n".join(mc.summary(result))
     assert result.applied == list(range(version + 1, history.latest_version() + 1))
     assert result.rows == sum(len(t.rows) for t in before.values()) and result.values > result.rows
-    if version == 11:                                       # v0.1.0: versions 12 to 27 apply
+    if version == 11:                                       # v0.1.0: versions 12 to latest apply
         assert result.new_tables == ["api_tokens", "audit_events", "export_destinations", "export_jobs",
                                      "job_baselines", "job_file_cleanups", "login_failures", "oidc_logins",
                                      "rebuild_jobs", "sessions", "users", "worker_heartbeats"]
@@ -76,17 +76,19 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
                                               "pipeline_mode", "resolved_types_json", "attempts",
                                               "imported_by", "activity_at", "extraction_scope_json"]
         assert result.new_columns["entities"] == ["enrichment_status", "baseline_stix_id", "mentions_json"]
+        assert "assertion_json" in result.new_columns["relationships"]        # version 28 (#954)
         assert result.new_columns["rule_techniques"] == ["propagated"]
-        assert result.new_rows == {"schema_migrations": 16}
-    elif version == 13:                                     # v0.2.0: versions 14 to 27 apply
+        assert result.new_rows == {"schema_migrations": history.latest_version() - version}
+    elif version == 13:                                     # v0.2.0: versions 14 to latest apply
         assert (result.new_tables, result.new_columns, result.new_rows) == (
             ["api_tokens", "audit_events", "export_destinations", "export_jobs", "job_file_cleanups",
              "login_failures", "oidc_logins", "rebuild_jobs", "sessions", "users", "worker_heartbeats"],
             {"jobs": ["resolved_types_json", "attempts", "imported_by", "activity_at",
                       "extraction_scope_json"],
              "entities": ["mentions_json"],
+             "relationships": ["assertion_json"],                              # version 28 (#954)
              "rule_techniques": ["propagated"]},
-            {"schema_migrations": 14})
+            {"schema_migrations": history.latest_version() - version})
     else:
         assert (result.new_tables, result.new_columns, result.new_rows) == ([], {}, {})
 

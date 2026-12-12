@@ -451,6 +451,29 @@ def test_version_27_adds_entity_mentions_and_is_idempotent(schema):
     assert migrate.upgrade(conn).applied == []
 
 
+def test_version_28_adds_assertion_json_and_is_idempotent(schema):
+    """(#954, ADR-0119) The assertion status of a relationship: polarity,
+    modality, epoch, source — as AssertionStatus JSON.  Nullable: a row written
+    before the version keeps NULL and is read as the explicit default."""
+    conn = schema()
+    _legacy_at(conn, 27)
+    conn.execute("INSERT INTO jobs (id, original_filename, status, created_at, updated_at) "
+                 "VALUES ('j1','r.pdf','for_review','t','t')")
+    # decision_origin set: a bare row would re-trigger version 6's backfill check.
+    conn.execute("INSERT INTO relationships (id, job_id, source_value, relationship_type, target_value, "
+                 "decision_origin) VALUES ('r1','j1','A','uses','B','legacy')")
+    assert not history.column_exists(conn, "relationships", "assertion_json")
+
+    report = migrate.upgrade(conn)
+
+    assert report.applied == list(range(28, history.latest_version() + 1)) and report.recognised == list(range(1, 28))
+    assert history.column_exists(conn, "relationships", "assertion_json")
+    assert conn.execute("SELECT assertion_json FROM relationships WHERE id='r1'").fetchone()["assertion_json"] is None
+    for statement in history.load()[27].statements:                   # run again: nothing breaks
+        conn.execute(statement)
+    assert migrate.upgrade(conn).applied == []
+
+
 def test_version_17_adds_the_attempts_counter_at_zero_and_is_idempotent(schema):
     conn = schema()
     _legacy_at(conn, 16)

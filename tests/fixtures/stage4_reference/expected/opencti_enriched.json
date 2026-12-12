@@ -600,6 +600,10 @@
    "spec_version": "2.1",
    "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
    "type": "relationship",
+   "x_assertion_epoch": "current",
+   "x_assertion_modality": "certain",
+   "x_assertion_polarity": "affirmed",
+   "x_assertion_source": "report",
    "x_evidence_label": "reported"
   },
   {

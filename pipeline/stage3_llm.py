@@ -26,7 +26,7 @@ from tenacity.wait import wait_base
 
 # Initialize logging
 from api.logging_config import get_logger
-from models.schemas import EvidenceLabel, RawEntity
+from models.schemas import AssertionStatus, EvidenceLabel, RawEntity, coerce_assertion
 from pipeline import attack_data
 from pipeline.env_flags import env_int
 from pipeline.llm_parse import SPOTLIGHT_RULE, JsonScan, ScanExhausted, fit_report, fit_report_kept, strip_reasoning
@@ -508,6 +508,11 @@ class RelationshipExtracted(BaseModel):
     # pipeline computed.  Stage 4 decides which of them may fill the SRO's
     # start_time / stop_time (`pipeline.temporal.export_plan`).
     times: list[TemporalAssertion] = Field(default_factory=list)
+    # The status of the claim as the text states it (ADR-0119): polarity,
+    # modality, epoch, source — kept apart from evidence_label, which grades
+    # source solidity only.  Defaults to the explicit neutral status so an
+    # answer that omits it still validates.
+    assertion: AssertionStatus = Field(default_factory=AssertionStatus)
 
 
 class RelationshipReview(RelationshipExtracted):
@@ -588,6 +593,34 @@ _TIMES_RULE = """- Dates of a relationship go in its "times" list, one item per 
   relationship — never invent one because a relationship exists.
 """
 
+# ADR-0119 (#954) — the assertion STATUS of a relationship, kept apart from
+# evidence_label (which grades source solidity only).  Shared by the chunk and
+# the document-level prompts so the two passes return the same shape.  A
+# denying sentence is support for the NEGATION: the relationship still goes in
+# the list, with polarity "denied" and the denying sentence as evidence_text —
+# it is never silently dropped.
+_ASSERTION_RULE = """- Every relationship also carries an "assertion" object — the STATUS of the
+  claim, as the text states it (not how well it is sourced; that is
+  evidence_label):
+    polarity  = "affirmed" (default) the text states the relationship
+                "denied"   the text denies it: "no evidence that X used Y",
+                           "X did not use Y", "we found no indication of ...".
+                           Emit the relationship ANYWAY, with polarity "denied"
+                           and the denying sentence as evidence_text.
+    modality  = "certain" (default) stated as fact
+                "probable"     "likely", "probably", "appears to"
+                "hypothetical" "may", "might", "could", "possibly"
+                modality_word = the exact word of the text that carries the
+                modality (e.g. "may"); it MUST appear in evidence_text.
+    epoch     = "current" (default) or "past" — "in 2019, X used Y" is past
+                (the date itself still goes in "times").
+    source    = "report" (default) the report itself says it
+                "named_third_party" — "Vendor Z attributes Y to X",
+                "according to Mandiant, ..."; source_name = the named party.
+  Omit "assertion" only when nothing in the text qualifies it; the pipeline
+  then records the explicit default (affirmed/certain/current/report).
+"""
+
 _SYSTEM_PROMPT = """You are a Cyber Threat Intelligence (CTI) expert.
 You analyze security report excerpts and extract structured threat intelligence.
 The input text may be Markdown-formatted (headers, tables, bullet lists) —
@@ -624,7 +657,7 @@ Rules:
 - When you cannot find explicit support for a relationship, still emit it with
   evidence_label "gap" and evidence_text "" — never fabricate a supporting quote.
   A missing answer expressed as "gap" is correct and useful; a fabricated answer is a failure.
-""" + _TIMES_RULE + """- EVERY TTP carries the SAME two fields, under the SAME rules:
+""" + _TIMES_RULE + _ASSERTION_RULE + """- EVERY TTP carries the SAME two fields, under the SAME rules:
     description   = your summary, in your own words. Keep writing it.
     evidence_text = a sentence COPIED CHARACTER FOR CHARACTER from the text
                     above. Not a paraphrase, not a merge of two sentences, not
@@ -716,6 +749,14 @@ related-to|...",
       "confidence": 0.0-1.0,
       "evidence_text": "verbatim sentence from the text supporting this relationship",
       "evidence_label": "observed|reported|assessed|inferred|gap",
+      "assertion": {{
+        "polarity": "affirmed|denied",
+        "modality": "certain|probable|hypothetical",
+        "modality_word": "the exact word carrying the modality, present in evidence_text",
+        "epoch": "current|past",
+        "source": "report|named_third_party",
+        "source_name": "the named party when source is named_third_party"
+      }},
       "times": [
         {{"role": "start|end|within|throughout|observed",
           "time_text": "the date expression copied verbatim from the text",
@@ -796,7 +837,7 @@ Rules (identical to the standard extraction contract):
   combining two facts, the two supporting sentences) COPIED CHARACTER FOR
   CHARACTER from the text. Not a paraphrase. If you cannot find supporting
   text, use evidence_label "gap" and evidence_text "" — never fabricate a quote.
-""" + _TIMES_RULE + """- Valid STIX 2.1 relationship types (use ONLY these):
+""" + _TIMES_RULE + _ASSERTION_RULE + """- Valid STIX 2.1 relationship types (use ONLY these):
   uses, attributed-to, targets, indicates, mitigates, remediates,
   delivers, drops, downloads, exploits, originates-from, compromises,
   communicates-with, beacons-to, exfiltrates-to, controls, has, hosts,
@@ -826,6 +867,14 @@ Return ONLY this JSON shape:
       "confidence": 0.0-1.0,
       "evidence_text": "verbatim sentence(s) from the text supporting this relationship",
       "evidence_label": "observed|reported|assessed|inferred|gap",
+      "assertion": {{
+        "polarity": "affirmed|denied",
+        "modality": "certain|probable|hypothetical",
+        "modality_word": "the exact word carrying the modality, present in evidence_text",
+        "epoch": "current|past",
+        "source": "report|named_third_party",
+        "source_name": "the named party when source is named_third_party"
+      }},
       "times": [
         {{"role": "start|end|within|throughout|observed",
           "time_text": "the date expression copied verbatim from the text",
@@ -1513,7 +1562,7 @@ def _normalize_llm_json(data: dict) -> dict:
             r = dict(item)
             # #772 — a null confidence (or other defaulted field) is an absence,
             # not a value: Pydantic rejects it and the relationship was dropped.
-            for k in ("confidence", "relationship_type", "evidence_label"):
+            for k in ("confidence", "relationship_type", "evidence_label", "assertion"):
                 if k in r and r[k] is None:
                     del r[k]
             if "source_value" not in r:
@@ -1543,6 +1592,10 @@ def _normalize_llm_json(data: dict) -> dict:
             # TemporalAssertion.  Nothing is parsed or judged here — the check
             # needs the chunk, and runs in enrich_chunk.
             r["times"] = _normalize_times(r)
+            # ADR-0119 (#954): the assertion status, whitelisted field by
+            # field — a malformed status must not discard the relationship.
+            if "assertion" in r:
+                r["assertion"] = coerce_assertion(r["assertion"]).model_dump(mode="json")
             # Only keep entries that have all three required fields
             if all(r.get(f) for f in ("source_value", "relationship_type", "target_value")):
                 norm_rels.append(r)

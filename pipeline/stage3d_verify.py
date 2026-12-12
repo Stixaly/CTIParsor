@@ -51,7 +51,7 @@ from typing import Callable
 
 # Initialize logging
 from api.logging_config import get_logger
-from models.schemas import EvidenceLabel
+from models.schemas import AssertionModality, AssertionPolarity, AssertionStatus, EvidenceLabel, coerce_assertion
 from pipeline.env_flags import env_bool, env_int
 from pipeline.evidence_span import stated_in, words
 from pipeline.llm_parse import fit_report, parse_numbered_claims
@@ -90,8 +90,22 @@ Rules:
   this relationship (not implied, not paraphrased from training knowledge).
 - If the sentence is slightly different from the claim but clearly supports it,
   still mark verified=true and quote the closest sentence.
-- If no sentence supports the claim — even loosely — mark verified=false.
+- If the text explicitly NEGATES the claim ("no evidence that X used Y",
+  "X did not use Y", "we found no indication of ..."), mark verified=true,
+  set assertion.polarity="denied" and quote the DENYING sentence.  A denied
+  claim is kept and marked — never dropped.
+- If no sentence supports the claim — not even its negation — mark
+  verified=false.
 - Set quote to null when verified=false.
+- Also return the claim's assertion status in "assertion" (ADR-0119, #954):
+    polarity      "affirmed" | "denied"
+    modality      "certain" | "probable" | "hypothetical", with modality_word
+                  = the exact word of the QUOTED sentence that carries it
+                  (e.g. "may", "likely")
+    epoch         "current" | "past" ("in 2019, ..." is past)
+    source        "report" | "named_third_party", with source_name when named
+  Omit "assertion" when the text qualifies nothing; the pipeline then records
+  the explicit default (affirmed/certain/current/report).
 - Return ONLY valid JSON, no surrounding text or markdown fences.
 """
 
@@ -115,8 +129,18 @@ Rules:
   sentences, joined by " [...] ".
 - A chain through a third entity is NOT support: "A uses B" and "B contacts C"
   do not support "A contacts C", nor "A owns C".
-- If nothing in the text supports the claim, mark verified=false.
+- If nothing in the text supports the claim, mark verified=false — unless the
+  text explicitly NEGATES it ("no evidence that X used Y"): then mark
+  verified=true, set assertion.polarity="denied" and quote the denying
+  sentence.  A denied claim is kept and marked, never dropped.
 - Set quote to null when verified=false.
+- Also return the claim's assertion status in "assertion" (ADR-0119, #954):
+    polarity      "affirmed" | "denied"
+    modality      "certain" | "probable" | "hypothetical", with modality_word
+                  = the exact word of the QUOTED sentence that carries it
+    epoch         "current" | "past"
+    source        "report" | "named_third_party", with source_name when named
+  Omit "assertion" when the text qualifies nothing.
 - Return ONLY valid JSON, no surrounding text or markdown fences.
 """
 
@@ -134,8 +158,11 @@ Claims:
 
 Return a JSON array — one object per claim:
 [
-  {{"n": 1, "verified": true, "quote": "exact sentence from text"}},
-  {{"n": 2, "verified": false, "quote": null}},
+  {{"n": 1, "verified": true, "quote": "exact sentence from text",
+   "assertion": {{"polarity": "affirmed", "modality": "certain", "epoch": "current", "source": "report"}}}},
+  {{"n": 2, "verified": true, "quote": "the denying sentence",
+   "assertion": {{"polarity": "denied", "modality": "certain", "epoch": "current", "source": "report"}}}},
+  {{"n": 3, "verified": false, "quote": null}},
   ...
 ]"""
 
@@ -188,6 +215,12 @@ def verify_relationships(
         A kept claim labelled `gap` becomes `reported`: its quote shows the
         source states it.  The other labels are left as extraction gave them.
         `times` are not touched: they were checked before this pass (ADR-0063).
+        Each kept claim also carries its assertion status (ADR-0119, #954):
+        the verifier's when it returned one, else the extraction's (the
+        explicit default, counted as `rel_assertion_defaulted` in llm_stats).
+        A claim the text DENIES is kept with polarity `denied` and the denying
+        sentence as quote — marked, never silently removed; a non-certain
+        modality whose founding word is not in the quote is held for review.
 
     Claims are verified in batches of STIX_VERIFY_BATCH_SIZE.  The result is
     returned unchanged when verification is disabled or there are fewer than
@@ -301,9 +334,36 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
             # A gap the quote backs is stated by the source: `reported`, as Stage 3f's
             # select mode grades a quoted technique.  Any other label stays as it was.
             label = EvidenceLabel.REPORTED if rel.evidence_label == EvidenceLabel.GAP else rel.evidence_label
+            # ADR-0119 (#954): the status this verdict renders.  A claim the text
+            # DENIES is verified=true with polarity=denied — kept and marked, not
+            # removed.  The founding word of a non-certain modality must be in the
+            # quote (hence in evidence_text); without it the claim is held, not guessed.
+            assertion = _claim_assertion(v, rel)
+            if assertion.modality != AssertionModality.CERTAIN:
+                word = (assertion.modality_word or "").strip().lower()
+                if not word or word not in quote.lower():
+                    out.held.append(hold(rel.model_copy(update={"evidence_text": _cut_quote(quote, quote_cap)}),
+                                         "modality word missing from the quote"))
+                    continue
+            if assertion.polarity == AssertionPolarity.DENIED:
+                llm_stats.bump("rel_assertion_denied")
             out.kept.append(rel.model_copy(update={"evidence_text": _cut_quote(quote, quote_cap),
-                                                   "evidence_label": label}))
+                                                   "evidence_label": label,
+                                                   "assertion": assertion}))
     return out
+
+
+def _claim_assertion(v: dict, rel) -> AssertionStatus:
+    """The status the verifier rendered for this claim (ADR-0119).  When the
+    answer carries no "assertion", the extraction's own status is kept — the
+    explicit default when Stage 3 gave none — and the omission is counted in
+    llm_stats (`rel_assertion_defaulted`) so a silent model is visible."""
+    from pipeline import llm_stats
+    raw = v.get("assertion")
+    if raw is None:
+        llm_stats.bump("rel_assertion_defaulted")
+        return coerce_assertion(getattr(rel, "assertion", None))
+    return coerce_assertion(raw)
 
 
 def _cut_quote(quote: str, cap: int) -> str:

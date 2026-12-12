@@ -369,3 +369,39 @@ describe('RelationshipRail — folded while the report has no relationship', () 
     expect(toggle()).toHaveAttribute('aria-expanded', 'false')
   })
 })
+
+describe('RelationshipRail — assertion status badge (ADR-0119, #954)', () => {
+  it('shows a "denied" chip when the text denies the relationship', () => {
+    renderRail([rel({ assertion: { polarity: 'denied', modality: 'certain', epoch: 'current', source: 'report' } })])
+    const chip = screen.getByText('denied')
+    expect(chip).toBeTruthy()
+    expect(chip.className).toContain('rel-assertion-denied')
+    expect(chip.title).toContain('DENIES')
+  })
+
+  it('shows the modality with its founding word when it is not certain', () => {
+    renderRail([rel({ assertion: { polarity: 'affirmed', modality: 'hypothetical', modality_word: 'may',
+                                    epoch: 'current', source: 'report' } })])
+    const chip = screen.getByText('hypothetical (“may”)')
+    expect(chip).toBeTruthy()
+    expect(chip.title).toContain('“may”')
+  })
+
+  it('shows no chip for the explicit default status', () => {
+    const { container } = renderRail([rel({ assertion: { polarity: 'affirmed', modality: 'certain',
+                                                         epoch: 'current', source: 'report' } })])
+    expect(container.querySelector('.rel-assertion')).toBeNull()
+  })
+
+  it('shows no chip when the row has no status (stored before v0028)', () => {
+    const { container } = renderRail([rel({ assertion: null })])
+    expect(container.querySelector('.rel-assertion')).toBeNull()
+  })
+
+  it('renders the report-sourced word as escaped text, never as markup', () => {
+    renderRail([rel({ assertion: { polarity: 'affirmed', modality: 'probable',
+                                    modality_word: '<img src=x onerror=alert(1)>' } })])
+    expect(screen.queryByRole('img')).toBeNull()
+    expect(document.querySelector('.rel-assertion')?.innerHTML).toContain('&lt;img')
+  })
+})

@@ -2047,6 +2047,18 @@ def build_stix_bundle(
                 allow_custom=True,
                 x_evidence_label=str(_label),
             )
+            # ADR-0119 (#954): the assertion status of the claim, as four short
+            # whitelisted strings.  The founding word and the named party stay
+            # in x_evidence_text and in the DB row (capped), not as extra STIX
+            # properties.  A denied relationship ships with polarity "denied".
+            _assertion = getattr(rel, "assertion", None)
+            if _assertion is not None:
+                _rel_kwargs.update(
+                    x_assertion_polarity=str(getattr(_assertion.polarity, "value", _assertion.polarity)),
+                    x_assertion_modality=str(getattr(_assertion.modality, "value", _assertion.modality)),
+                    x_assertion_epoch=str(getattr(_assertion.epoch, "value", _assertion.epoch)),
+                    x_assertion_source=str(getattr(_assertion.source, "value", _assertion.source)),
+                )
             # The verbatim quote the LLM copied to support the claim goes in
             # `x_evidence_text`, the key Stage 4b uses for its long-distance links.
             # `description` is not set here: every SRO gets one when the bundle

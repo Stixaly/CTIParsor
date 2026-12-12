@@ -410,6 +410,10 @@
    "spec_version": "2.1",
    "target_ref": "malware--78a72f00-0ab0-59dd-a3f6-819fbd76b03a",
    "type": "relationship",
+   "x_assertion_epoch": "current",
+   "x_assertion_modality": "certain",
+   "x_assertion_polarity": "affirmed",
+   "x_assertion_source": "report",
    "x_evidence_label": "reported",
    "x_evidence_text": "Frost Spider operates the Nightbell backdoor."
   },
@@ -428,6 +432,10 @@
    "spec_version": "2.1",
    "target_ref": "tool--b1368394-5bae-5084-b957-94fd46be0090",
    "type": "relationship",
+   "x_assertion_epoch": "current",
+   "x_assertion_modality": "certain",
+   "x_assertion_polarity": "affirmed",
+   "x_assertion_source": "report",
    "x_evidence_label": "reported",
    "x_evidence_text": "The group also uses the tool Rclone"
   },
@@ -497,6 +505,10 @@
    "spec_version": "2.1",
    "target_ref": "domain-name--715aefaa-5519-58d6-a830-29d86995e7b9",
    "type": "relationship",
+   "x_assertion_epoch": "current",
+   "x_assertion_modality": "certain",
+   "x_assertion_polarity": "affirmed",
+   "x_assertion_source": "report",
    "x_evidence_label": "reported",
    "x_evidence_text": "Nightbell talks to bell-relay.test"
   },

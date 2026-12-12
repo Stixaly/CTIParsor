@@ -81,7 +81,7 @@ def test_an_older_release_s_schema_gets_the_columns_it_has(schema):
         "jobs": ["activity_at", "bundle_build_json", "bundle_review_revision", "extraction_scope_json",
                  "imported_by", "pipeline_mode", "resolved_types_json", "review_revision"],
         "entities": ["baseline_stix_id", "enrichment_status", "mentions_json"],   # v0013, v0027 (#966)
-        "relationships": ["baseline_stix_id", "enrichment_status"],
+        "relationships": ["assertion_json", "baseline_stix_id", "enrichment_status"],
         "rule_techniques": ["propagated"],
     }
     assert ms.coverage_errors(schema, seeded) == []

@@ -4,7 +4,7 @@
 // changed is sent (DatePatch, ADR-0063 section 9).
 
 import { useState, useRef, useEffect } from 'react'
-import { enrichmentView, isImported, type EnrichmentStatus, type Relationship, type TemporalAssertion } from '../../types'
+import { enrichmentView, isImported, type AssertionStatus, type EnrichmentStatus, type Relationship, type TemporalAssertion } from '../../types'
 import { ENRICH_FILTERS, REL_TYPES, confPct, heldPending, heldTitle, relNeedsReview, typeDot, typeLabel, verbsForPair, type EnrichFilter } from './tokens'
 import { EnrichmentBadge, IMPORTED_TITLE } from './MarginaliaCard'
 import { useReadOnly } from './readOnly'
@@ -133,6 +133,39 @@ type Filter = 'pending' | 'all' | 'accepted' | 'rejected'
 export const ENDS_BY_NAME_TITLE =
   "Already in the supplied STIX bundle; its ends were matched through the bundle's names, not found in the text"
 
+/** ADR-0119 (#954): the assertion status of the claim — a denied polarity or a
+ *  non-certain modality gets a chip.  The founding word and the named party
+ *  come from the report text: they render as React text nodes, hence escaped. */
+function AssertionBadge({ assertion }: { assertion: AssertionStatus | null | undefined }) {
+  if (!assertion) return null
+  const chips: string[] = []
+  if (assertion.polarity === 'denied') chips.push('denied')
+  if (assertion.modality && assertion.modality !== 'certain') {
+    chips.push(assertion.modality_word ? `${assertion.modality} (“${assertion.modality_word}”)` : assertion.modality)
+  }
+  if (!chips.length) return null
+  const title = [
+    assertion.polarity === 'denied'
+      ? 'The text DENIES this relationship — kept and marked, not dropped (ADR-0119)'
+      : 'The text states this relationship',
+    assertion.modality && assertion.modality !== 'certain'
+      ? `modality: ${assertion.modality}${assertion.modality_word ? ` — word “${assertion.modality_word}” in the quote` : ''}`
+      : null,
+    assertion.epoch === 'past' ? 'epoch: past' : null,
+    assertion.source === 'named_third_party'
+      ? `attributed to ${assertion.source_name ?? 'a named third party'}`
+      : null,
+  ].filter(Boolean).join('\n')
+  return (
+    <span
+      className={`marg-origin rel-assertion ${assertion.polarity === 'denied' ? 'rel-assertion-denied' : ''}`}
+      title={title}
+    >
+      {chips.join(' · ')}
+    </span>
+  )
+}
+
 function RelCard({ r, onAccept, onReject, onReset, onJump, onChangeType, onChangeDates, getEntityType, getEntityEnrichment }: {
   r: Relationship
   onAccept: (id: string) => void
@@ -220,6 +253,7 @@ function RelCard({ r, onAccept, onReject, onReset, onJump, onChangeType, onChang
             held
           </span>
         )}
+        <AssertionBadge assertion={r.assertion} />
         {view && <EnrichmentBadge view={view} title={endsByName ? ENDS_BY_NAME_TITLE : undefined} />}
         {!readOnly && <div className="rel-actions">
           <button
