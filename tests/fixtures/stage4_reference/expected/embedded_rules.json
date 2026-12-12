@@ -319,7 +319,57 @@
     "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
    ],
    "spec_version": "2.1",
-   "type": "malware"
+   "type": "malware",
+   "x_ctiparsor_mentions": [
+    {
+     "end": 13,
+     "mapped": true,
+     "sentence": "MidnightFrost detection notes",
+     "start": 0
+    },
+    {
+     "end": 80,
+     "mapped": true,
+     "sentence": "The following YARA rule detects the MidnightFrost loader in memory:",
+     "start": 67
+    },
+    {
+     "end": 118,
+     "mapped": true,
+     "sentence": "rule MidnightFrost_Loader { meta: description = \"MidnightFrost loader strings\" strings: $a = \"FrostSvc\" ascii $b = \"MidnightFrostMtx\" wide condition: any of them }",
+     "start": 105
+    },
+    {
+     "end": 174,
+     "mapped": true,
+     "sentence": "rule MidnightFrost_Loader { meta: description = \"MidnightFrost loader strings\" strings: $a = \"FrostSvc\" ascii $b = \"MidnightFrostMtx\" wide condition: any of them }",
+     "start": 161
+    },
+    {
+     "end": 608,
+     "mapped": true,
+     "sentence": "alert http $HOME_NET any -> $EXTERNAL_NET any (msg:\"MidnightFrost beacon\"; content:\"/stage/payload.bin\"; http.uri; sid:1000001; rev:1;)",
+     "start": 595
+    },
+    {
+     "end": 787,
+     "mapped": true,
+     "sentence": "alert tcp $HOME_NET any -> $EXTERNAL_NET 4444 (msg:\"MidnightFrost reverse shell\"; flow:to_server,established; content:\"|de ad be ef|\"; sid:1000002; rev:1;)",
+     "start": 774
+    },
+    {
+     "end": 1078,
+     "mapped": true,
+     "sentence": "title: MidnightFrost Run Key Persistence id: 5f1c1d52-3c2b-4a58-9d1f-0b8f9a3c7e11 status: experimental description: Detects the FrostSvc Run key written by MidnightFrost logsource: category: registry_set product: windows detection: selection: TargetObject|endswith: '\\CurrentVersion\\Run\\FrostSvc' condition: selection level: high",
+     "start": 1065
+    },
+    {
+     "end": 1227,
+     "mapped": true,
+     "sentence": "title: MidnightFrost Run Key Persistence id: 5f1c1d52-3c2b-4a58-9d1f-0b8f9a3c7e11 status: experimental description: Detects the FrostSvc Run key written by MidnightFrost logsource: category: registry_set product: windows detection: selection: TargetObject|endswith: '\\CurrentVersion\\Run\\FrostSvc' condition: selection level: high",
+     "start": 1214
+    }
+   ]
   },
   {
    "created": "2017-01-20T00:00:00.000Z",

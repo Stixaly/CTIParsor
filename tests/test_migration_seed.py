@@ -76,11 +76,11 @@ def test_an_older_release_s_schema_gets_the_columns_it_has(schema):
     seeded = ms.seed(schema)
     assert seeded.skipped_tables == ["users", "sessions", "api_tokens", "login_failures", "oidc_logins",
                                      "audit_events", "job_baselines", "worker_heartbeats", "job_file_cleanups",
-                                     "rebuild_jobs"]
+                                     "rebuild_jobs", "export_destinations", "export_jobs"]
     assert seeded.skipped_columns == {
         "jobs": ["activity_at", "bundle_build_json", "bundle_review_revision", "extraction_scope_json",
                  "imported_by", "pipeline_mode", "resolved_types_json", "review_revision"],
-        "entities": ["baseline_stix_id", "enrichment_status"],
+        "entities": ["baseline_stix_id", "enrichment_status", "mentions_json"],   # v0013, v0027 (#966)
         "relationships": ["baseline_stix_id", "enrichment_status"],
         "rule_techniques": ["propagated"],
     }

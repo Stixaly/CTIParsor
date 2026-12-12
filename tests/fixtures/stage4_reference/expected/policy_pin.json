@@ -339,7 +339,33 @@
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82"
    ],
    "spec_version": "2.1",
-   "type": "malware"
+   "type": "malware",
+   "x_ctiparsor_mentions": [
+    {
+     "end": 30,
+     "mapped": true,
+     "sentence": "Frost Spider and the Nightbell backdoor",
+     "start": 21
+    },
+    {
+     "end": 76,
+     "mapped": true,
+     "sentence": "Frost Spider operates the Nightbell backdoor.",
+     "start": 67
+    },
+    {
+     "end": 96,
+     "mapped": true,
+     "sentence": "Nightbell talks to bell-relay.test and to 45.142.212.100.",
+     "start": 87
+    },
+    {
+     "end": 272,
+     "mapped": true,
+     "sentence": "Analysts saw the dropper write the file nightbell.exe.",
+     "start": 263
+    }
+   ]
   },
   {
    "created": "2017-01-20T00:00:00.000Z",
@@ -606,7 +632,21 @@
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82"
    ],
    "spec_version": "2.1",
-   "type": "threat-actor"
+   "type": "threat-actor",
+   "x_ctiparsor_mentions": [
+    {
+     "end": 12,
+     "mapped": true,
+     "sentence": "Frost Spider and the Nightbell backdoor",
+     "start": 0
+    },
+    {
+     "end": 53,
+     "mapped": true,
+     "sentence": "Frost Spider operates the Nightbell backdoor.",
+     "start": 41
+    }
+   ]
   },
   {
    "created": "<build-time>",
@@ -619,7 +659,15 @@
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82"
    ],
    "spec_version": "2.1",
-   "type": "tool"
+   "type": "tool",
+   "x_ctiparsor_mentions": [
+    {
+     "end": 180,
+     "mapped": true,
+     "sentence": "The group also uses the tool Rclone to copy files out of the victim network.",
+     "start": 174
+    }
+   ]
   }
  ]
 }

@@ -102,6 +102,22 @@ class EvidenceLabel(str, Enum):
     GAP      = "gap"        # unknown / not proven in the text
 
 
+class Mention(BaseModel):
+    """One occurrence of an entity in the report's ORIGINAL text (#966).
+
+    `start`/`end` are character offsets into the report text as ingested
+    (inclusive/exclusive), so `report_text[start:end]` is the mention as
+    written.  They are None for a mention whose chunk→document mapping
+    failed: `mapped` False says so, and `sentence` keeps the chunk-local
+    wording — a position is never invented.  `sentence` is the whole
+    sentence the span sits in, for display as evidence.
+    """
+    start: int | None = None
+    end: int | None = None
+    sentence: str = ""
+    mapped: bool = True
+
+
 class RawEntity(BaseModel):
     value: str
     entity_type: EntityType
@@ -128,3 +144,10 @@ class RawEntity(BaseModel):
     # the value is the written form.  Not a DB column: finalize re-derives it
     # from the report text.
     written: str | None = None
+    # #966 — every mention of the entity in the report's ORIGINAL text, as
+    # spans (see Mention).  Filled by the extractor that found the entity when
+    # it knows exact offsets (gazetteer, CyNER, GLiNER), else by one document-
+    # level pass over the report (regex IoCs, LLM names).  Empty when the
+    # value does not appear in the text at all (an LLM name without a
+    # citation): "no proof" stays visible, a position is never invented.
+    mentions: list[Mention] = []

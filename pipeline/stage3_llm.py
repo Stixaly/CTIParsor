@@ -16,7 +16,7 @@ import threading
 import time
 from contextvars import ContextVar
 from datetime import datetime
-from typing import cast
+from typing import Any, cast
 
 import anthropic
 from dotenv import load_dotenv
@@ -525,10 +525,26 @@ class IoCAssociation(BaseModel):
     relationship_type: str = "indicates"
 
 
+class NamedEntityQuote(BaseModel):
+    """#966 — the verbatim citation of one named entity of the LLM's lists.
+
+    `name` is the entity exactly as the list carries it; `evidence_text` the
+    sentence of the report copied character for character that names it (None
+    when the model could not cite one — the entity then keeps an empty mention
+    list, "no proof", instead of an invented position)."""
+    name: str
+    evidence_text: str | None = None
+
+
 class LLMEnrichmentResult(BaseModel):
     threat_actors: list[str] = []
     malware_families: list[str] = []
     tools: list[str] = []
+    # #966 — one entry per name of the three lists above (and the campaign):
+    # the verbatim sentence that names it, so every LLM entity is localized in
+    # the report like a regex/gazetteer one.  Optional: an older or cached
+    # answer without the field validates as an empty list.
+    entity_quotes: list[NamedEntityQuote] = []
     ttps: list[TTPExtracted] = []
     relationships: list[RelationshipExtracted] = []
     ioc_associations: list[IoCAssociation] = []
@@ -631,6 +647,11 @@ Rules:
 - DO NOT re-list entities already present in "Already detected entities" in the
   threat_actors, malware_families, or tools fields — only add genuinely new ones.
 - Use the EXACT name as it appears in the text for novel entities.
+- For EVERY name you put in threat_actors / malware_families / tools / campaign_name,
+  add one entity_quotes entry: {"name": <the exact name>, "evidence_text": <the
+  sentence of the text above that names it, COPIED CHARACTER FOR CHARACTER>}.
+  Not a paraphrase — copy one sentence.  If no sentence names it, set
+  evidence_text to "" — never fabricate a quote (#966).
 - Do NOT use generic terms like "infostealer", "malware", "payload", "stealer"
   as malware names — only specific named families (e.g. LummaC2, RedLine).
 - In ioc_associations, only reference IoC values from the "Already detected" list.
@@ -669,6 +690,12 @@ For ttps: ONLY include techniques NOT already listed in the semantic TTPs sectio
   "threat_actors": ["novel APT groups or attackers NOT already in the gazetteer list above"],
   "malware_families": ["novel named malware families NOT already in the gazetteer list above"],
   "tools": ["offensive tools NOT already in the gazetteer list above"],
+  "entity_quotes": [
+    {{
+      "name": "exact entity name as written in the text, one entry per name above",
+      "evidence_text": "VERBATIM sentence from the text above naming it (empty string if none)"
+    }}
+  ],
   "ttps": [
     {{
       "technique_name": "MITRE technique name",
@@ -1359,6 +1386,51 @@ def _normalize_llm_json(data: dict) -> dict:
     """
     out = dict(data)
 
+    # ── #966 — named-entity citations (entity_quotes) ─────────────────────────
+    # Read BEFORE the string-list loop below flattens the name lists: a model
+    # that answers with objects ({"name": "X", "evidence_text": "…"}) gets its
+    # citation captured here as well as its name extracted there.
+    raw_quotes = out.get("entity_quotes")
+    if raw_quotes is None:
+        for alias in ("entity_evidence", "named_entity_quotes", "quotes", "citations"):
+            if isinstance(out.get(alias), list):
+                raw_quotes = out[alias]
+                break
+    norm_quotes: list[dict] = []
+    quote_items: list = list(raw_quotes) if isinstance(raw_quotes, list) else []
+    for field in ("threat_actors", "malware_families", "tools"):
+        raw = out.get(field)
+        if isinstance(raw, list):
+            quote_items.extend(item for item in raw if isinstance(item, dict))
+    seen_quote_names: set[str] = set()
+    for item in quote_items:
+        name: str | None
+        ev: Any = None
+        if isinstance(item, str):
+            name = item.strip()
+        elif isinstance(item, dict):
+            name = item.get("name") or item.get("value") or item.get("entity") or item.get("label")
+            if not isinstance(name, str):
+                continue
+            name = name.strip()
+            ev = item.get("evidence_text")
+            if ev is None:
+                for k in ("evidence", "quote", "evidence_quote", "supporting_text",
+                          "source_text", "excerpt"):
+                    if isinstance(item.get(k), str):
+                        ev = item[k]
+                        break
+        else:
+            continue
+        if not name or name.lower() in seen_quote_names:
+            continue
+        seen_quote_names.add(name.lower())
+        entry = {"name": name}
+        if isinstance(ev, str) and ev.strip():
+            entry["evidence_text"] = ev.strip()
+        norm_quotes.append(entry)
+    out["entity_quotes"] = norm_quotes
+
     # ── String-list fields — extract name from dicts ──────────────────────────
     for field in ("threat_actors", "malware_families", "tools",
                   "targeted_sectors", "targeted_countries", "course_of_action"):
@@ -1938,10 +2010,21 @@ def enrich_chunk(
     # Pass doc_context and ner_allow_list so the filter can short-circuit the
     # O(n) fuzzy scan for names that high-precision NER already confirmed as real.
     from pipeline.stage3b_validate import validate_llm_result
+    # #966: the mention spans the extractors already recorded for the known
+    # entities — a name with a span validates exactly, the fuzzy pass stays
+    # the fallback for the rest.
+    _mention_spans = {
+        e.value.lower(): [(m.start, m.end) for m in e.mentions
+                          if m.mapped and m.start is not None and m.end is not None]
+        for e in (*detected_entities, *(gazetteer_entities or []),
+                  *(semantic_ttp_entities or []), *(cyner_entities or []))
+        if e.mentions
+    }
     result = validate_llm_result(
         result, text,
         doc_context=doc_context or "",
         ner_allow_list=ner_allow_list,
+        mention_spans=_mention_spans,
     )
 
     # ADR-0063 — the relationship dates, checked against this chunk BEFORE
@@ -2125,6 +2208,10 @@ def enrich_document_relations(
     result = validate_llm_result(
         result, full_text,
         ner_allow_list={e.value.lower() for e in known_entities},
+        # #966: span-exact validation for the names the extractors localized.
+        mention_spans={e.value.lower(): [(m.start, m.end) for m in e.mentions
+                                          if m.mapped and m.start is not None and m.end is not None]
+                       for e in known_entities if e.mentions},
     )
 
     # ADR-0063 — dates checked against the whole document, the text this

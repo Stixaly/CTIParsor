@@ -91,7 +91,21 @@
     "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
    ],
    "spec_version": "2.1",
-   "type": "malware"
+   "type": "malware",
+   "x_ctiparsor_mentions": [
+    {
+     "end": 9,
+     "mapped": true,
+     "sentence": "Nightbell campaign notes",
+     "start": 0
+    },
+    {
+     "end": 61,
+     "mapped": true,
+     "sentence": "Frost Spider operates the Nightbell backdoor.",
+     "start": 52
+    }
+   ]
   },
   {
    "created": "2017-01-20T00:00:00.000Z",
@@ -200,7 +214,21 @@
     "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
    ],
    "spec_version": "2.1",
-   "type": "threat-actor"
+   "type": "threat-actor",
+   "x_ctiparsor_mentions": [
+    {
+     "end": 38,
+     "mapped": true,
+     "sentence": "Frost Spider operates the Nightbell backdoor.",
+     "start": 26
+    },
+    {
+     "end": 165,
+     "mapped": true,
+     "sentence": "Frost Spider staged archives with Rclone before exfiltration.",
+     "start": 153
+    }
+   ]
   },
   {
    "created": "<build-time>",
@@ -213,7 +241,21 @@
     "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
    ],
    "spec_version": "2.1",
-   "type": "tool"
+   "type": "tool",
+   "x_ctiparsor_mentions": [
+    {
+     "end": 132,
+     "mapped": true,
+     "sentence": "Separately, the incident response team found the tool Rclone on the file server.",
+     "start": 126
+    },
+    {
+     "end": 193,
+     "mapped": true,
+     "sentence": "Frost Spider staged archives with Rclone before exfiltration.",
+     "start": 187
+    }
+   ]
   }
  ]
 }

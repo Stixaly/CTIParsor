@@ -270,6 +270,11 @@
     "id policy_pin tool name=\"Rclone\"": {
       "id": "tool--b1368394-5bae-5084-b957-94fd46be0090"
     },
+    "property attack-pattern x_ctiparsor_mentions": {
+      "types": [
+        "array"
+      ]
+    },
     "property attack-pattern x_mitre_domains": {
       "types": [
         "array"
@@ -283,6 +288,16 @@
     "property attack-pattern x_mitre_is_subtechnique": {
       "types": [
         "boolean"
+      ]
+    },
+    "property campaign x_ctiparsor_mentions": {
+      "types": [
+        "array"
+      ]
+    },
+    "property malware x_ctiparsor_mentions": {
+      "types": [
+        "array"
       ]
     },
     "property relationship x_evidence_label": {
@@ -338,6 +353,16 @@
     "property report x_synthesis_stats": {
       "types": [
         "object"
+      ]
+    },
+    "property threat-actor x_ctiparsor_mentions": {
+      "types": [
+        "array"
+      ]
+    },
+    "property tool x_ctiparsor_mentions": {
+      "types": [
+        "array"
       ]
     },
     "property vulnerability x_cvss_v3_score": {

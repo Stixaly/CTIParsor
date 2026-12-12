@@ -421,7 +421,7 @@ def test_version_26_adds_export_destinations_and_export_jobs_and_is_idempotent(s
 
     report = migrate.upgrade(conn)
 
-    assert report.applied == [26] and report.recognised == list(range(1, 26))
+    assert report.applied == list(range(26, history.latest_version() + 1)) and report.recognised == list(range(1, 26))
     assert history.tables_exist(conn, "export_destinations", "export_jobs")
     assert history.columns_exist(conn, "export_jobs", "id", "job_id", "destination", "status", "attempts",
                                  "idempotency_key", "result_json", "error", "created_at", "updated_at")
@@ -433,6 +433,20 @@ def test_version_26_adds_export_destinations_and_export_jobs_and_is_idempotent(s
     row = conn.execute("SELECT * FROM export_jobs WHERE job_id='j1'").fetchone()
     assert row["status"] == "pending" and row["attempts"] == 0 and row["result_json"] is None
     for statement in history.load()[25].statements:                   # run again: nothing breaks
+        conn.execute(statement)
+    assert migrate.upgrade(conn).applied == []
+
+
+def test_version_27_adds_entity_mentions_and_is_idempotent(schema):
+    conn = schema()
+    _legacy_at(conn, 26)
+    assert not history.column_exists(conn, "entities", "mentions_json")
+
+    report = migrate.upgrade(conn)
+
+    assert report.applied == list(range(27, history.latest_version() + 1)) and report.recognised == list(range(1, 27))
+    assert history.column_exists(conn, "entities", "mentions_json")
+    for statement in history.load()[26].statements:                   # run again: nothing breaks
         conn.execute(statement)
     assert migrate.upgrade(conn).applied == []
 

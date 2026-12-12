@@ -112,6 +112,10 @@ def test_the_real_reference_bundles():
         "property report x_synthesis_stats", "property report x_opencti_files",
         "property vulnerability x_cvss_v3_score", "property vulnerability x_cvss_v3_vector",
         "property report x_ctiparsor_enrichment",
+        # #966 — the mention spans of a named object / technique, in the report's text
+        "property attack-pattern x_ctiparsor_mentions", "property campaign x_ctiparsor_mentions",
+        "property malware x_ctiparsor_mentions", "property threat-actor x_ctiparsor_mentions",
+        "property tool x_ctiparsor_mentions",
     }
     # A relationship has no natural key: no id entry.  Every Report is recorded as random: the enriched
     # scenario's re-issued baseline Report has a uuid4 id, which the reference canonical form labels R<n>.

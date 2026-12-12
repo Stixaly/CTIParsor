@@ -43,6 +43,7 @@ from pipeline.mitre_db import technique_stix_fields
 from pipeline.network_traffic import parse_network_traffic
 from pipeline.object_mentions import (
     MENTION_TYPES,
+    entity_mentions,
     find_mentions,
     mention_description,
     quote_key,
@@ -2465,6 +2466,52 @@ def build_stix_bundle(
     describe: Callable[[dict], None] | None = None
     try:
         names = _display_names(stix_objects)
+        # #966 — x_ctiparsor_mentions: every mention span of the entity behind an
+        # object, as offsets in the ORIGINAL report text.  Raw entities carry
+        # the spans their extractor recorded; a name that only the LLM's lists
+        # hold is located in the report text here, once (its citation from
+        # entity_quotes when it has one).
+        def _mention_dicts(ms) -> list[dict]:
+            return [{"start": m.start, "end": m.end, "sentence": m.sentence, "mapped": m.mapped}
+                    for m in ms]
+
+        mentions_by_key: dict[str, list[dict]] = {}
+        for e in raw_entities:
+            if e.mentions:
+                mentions_by_key.setdefault(e.value.lower(), []).extend(_mention_dicts(e.mentions))
+        _quotes = {q.name.lower(): (q.evidence_text or "").strip()
+                   for q in getattr(llm_result, "entity_quotes", []) if q.name}
+        _llm_names = {n for n in (*llm_result.threat_actors, *llm_result.malware_families,
+                                  *llm_result.tools) if n}
+        if llm_result.campaign_name:
+            _llm_names.add(llm_result.campaign_name)
+        for t in llm_result.ttps:
+            if t.technique_name:
+                _llm_names.add(t.technique_name)
+        for name in _llm_names:
+            key = name.lower()
+            if key not in mentions_by_key and report_text:
+                _ms = entity_mentions(report_text, name, quote=_quotes.get(key) or None)
+                if _ms:
+                    mentions_by_key[key] = _mention_dicts(_ms)
+        mention_spans_by_id: dict[str, list[dict]] = {}
+        for o in stix_objects:
+            oid = str(_field(o, "id") or "")
+            nm = str(_field(o, "name") or "")
+            keys = [nm.lower()]
+            # An attack-pattern is also keyed by its ATT&CK id (#966): a Stage 2
+            # TTP row's value is the id, not the technique's name.
+            for ref in _field(o, "external_references") or []:
+                ext = _field(ref, "external_id")
+                if ext:
+                    keys.append(str(ext).lower())
+            # An Indicator reads "Indicator: <value>" / "Malicious IoC: <value>".
+            if nm.startswith("Indicator: ") or nm.startswith("Malicious IoC: "):
+                keys.append(nm.split(":", 1)[1].strip().lower())
+            for key in keys:
+                if key in mentions_by_key:
+                    mention_spans_by_id[oid] = mentions_by_key[key]
+                    break
         mentions = find_mentions(report_text, {
             str(_field(o, "id")): _mention_names(o)
             for o in stix_objects
@@ -2476,6 +2523,13 @@ def build_stix_bundle(
         mention_text = {oid: mention_description(report_name, s) for oid, s in mentions.items()}
 
         def _describe(d: dict) -> None:
+            # #966 — x_ctiparsor_mentions: the entity's mention spans in the
+            # report's original coordinates (x_ prefix is spec-legal; the parse
+            # below runs with allow_custom=True).  Unmapped mentions carry
+            # null start/end and mapped=false — never an invented position.
+            _ms = mention_spans_by_id.get(str(d.get("id") or ""))
+            if _ms:
+                d["x_ctiparsor_mentions"] = _ms
             if d["type"] == "relationship":
                 d["description"] = justify(d, led.objects.get(d["id"]), names)
             elif d["type"] == "attack-pattern":

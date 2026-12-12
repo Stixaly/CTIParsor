@@ -2,6 +2,20 @@
 from api.response_models import Response
 
 
+class MentionOut(Response):
+    """One occurrence of an entity in the report's original text (#966).
+
+    `start`/`end` are character offsets into `jobs.report_text` (inclusive /
+    exclusive); both None for a mention whose chunk→document mapping failed
+    (`mapped` False) — a position is never invented.  `sentence` is the
+    sentence the occurrence sits in."""
+
+    start: int | None = None
+    end: int | None = None
+    sentence: str = ""
+    mapped: bool = True
+
+
 class EntityOut(Response):
     """One entity row, as `_row_to_dict` returns it."""
 
@@ -19,6 +33,9 @@ class EntityOut(Response):
     held_reason: str | None = None  # ADR-0082: why the pipeline held the row back
     enrichment_status: str | None = None  # ADR-0090: relation to the analyst's STIX bundle
     baseline_stix_id: str | None = None
+    # #966 — every mention of the entity as spans of the report's original
+    # text; empty when the value does not appear in the text ("no proof").
+    mentions: list[MentionOut] = []
 
 
 class EntityAcceptPending(Response):
