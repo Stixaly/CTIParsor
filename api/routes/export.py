@@ -1,0 +1,377 @@
+"""Export of a validated STIX bundle to an administered OpenCTI destination (#677, ADR-0118).
+
+An `admin` first registers the destination (POST /api/export/destinations): a name,
+a base URL (https, re-checked against the SSRF rules of api/opencti_client.py at
+creation and again at each export and redirect) and the most restrictive TLP the
+destination accepts.  The OpenCTI API token is never stored nor configured in an
+env var: it is read from OPENCTI_TOKEN_FILE (a chmod 600 file) at each export.
+
+An `analyst` then pushes the job's VALIDATED bundle (POST
+/api/jobs/{job_id}/export/opencti): 409 when the job has no bundle or Stage 5's
+schemas refused it (ADR-0084), and fail-closed 409 when the job's TLP is above the
+destination's max.  The push itself is bounded (OPENCTI_MAX_ATTEMPTS, 3, with
+backoff) and every attempt is written to `export_jobs` with the idempotency key
+(sha256 of the exact bundle bytes): a second export of the same bundle to the same
+destination answers the first one's record instead of pushing again, a row a dead
+process left mid-push is marked `failed` ("interrupted") by the next call, and a
+final failure is a 502 whose body is the ledger row — never a silent failure.
+GET /api/jobs/{job_id}/export reads the ledger of a job.
+
+The bundle is sent as it stands, hostile-report content included: OpenCTI is the
+one that must escape what it renders (ADR-0118).  The answer of OpenCTI is
+untrusted: read under a byte cap, parsed with a depth bound, never executed
+(api/opencti_client.py).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from typing import Any
+
+import httpx
+import psycopg.errors
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field, field_validator
+
+from api.db import _lock, get_conn, now_iso, transaction
+from api.logging_config import get_logger, one_line
+from api.opencti_client import (
+    DestinationError,
+    OpenCTIClient,
+    ResponseError,
+    TokenError,
+    check_url,
+    read_token,
+)
+from api.rate_limit import limiter
+from api.response_models.export import DestinationRecord, ExportRecord, ExportResult
+from api.routes._common import require_job, storable_text, tlp_at_least
+from pipeline.env_flags import env_float, env_int
+from pipeline.regex_safety import compile_pattern
+from pipeline.stage4_stix_mapping import tlp_default
+
+logger = get_logger(__name__)
+
+router = APIRouter(prefix="/api", tags=["export"])
+
+# A destination name is a path segment of the routes below: no separator, no dot-only name.
+_NAME_RE = compile_pattern(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+DEFAULT_MAX_ATTEMPTS = 3
+DEFAULT_MAX_BUNDLE_BYTES = 32 * 1024 * 1024      # 32 MiB, sent as one multipart body
+
+
+class DestinationIn(BaseModel):
+    """Body of POST /api/export/destinations."""
+
+    name: str = Field(min_length=1, max_length=64)
+    url: str = Field(min_length=1, max_length=2048)
+    max_tlp: str
+
+    @field_validator("name")
+    @classmethod
+    def _valid_name(cls, v: str) -> str:
+        # PostgreSQL refuses these in a text parameter: a 422 here, a 500 at the INSERT otherwise.
+        storable_text(v)
+        if not _NAME_RE.fullmatch(v):
+            raise ValueError("name must match [A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+        return v
+
+    @field_validator("url")
+    @classmethod
+    def _valid_url(cls, v: str) -> str:
+        storable_text(v)
+        return v
+
+    @field_validator("max_tlp")
+    @classmethod
+    def _valid_tlp(cls, v: str) -> str:
+        from pipeline.stage4_stix_mapping import TLP_LEVELS
+        v = v.strip().upper()
+        if v not in TLP_LEVELS:
+            raise ValueError(f"max_tlp must be one of {', '.join(TLP_LEVELS)}")
+        return v
+
+
+class ExportRequest(BaseModel):
+    """Body of POST /api/jobs/{job_id}/export/opencti: the NAME of an administered
+    destination.  A URL is refused with 400 in the handler: destinations are
+    administered by an admin, not typed per request (that is the SSRF boundary)."""
+
+    destination: str = Field(min_length=1, max_length=255)
+
+    @field_validator("destination")
+    @classmethod
+    def _storable(cls, v: str) -> str:
+        # PostgreSQL refuses these in a text parameter: a 422 here, a 500 at the query otherwise.
+        storable_text(v)
+        return v
+
+
+def _destination_row(conn, name: str):
+    return conn.execute(
+        "SELECT id, name, url, max_tlp, created_at, updated_at FROM export_destinations WHERE name=?",
+        (name,),
+    ).fetchone()
+
+
+def _record_dict(row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "job_id": row["job_id"],
+        "destination": row["destination"],
+        "status": row["status"],
+        "attempts": row["attempts"],
+        "idempotency_key": row["idempotency_key"],
+        "result": json.loads(row["result_json"]) if row["result_json"] else None,
+        "error": row["error"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+# ── Destinations (admin) ─────────────────────────────────────────────────────
+
+@router.get("/export/destinations", response_model=list[DestinationRecord], response_model_exclude_unset=True)
+def list_destinations():
+    """The administered OpenCTI destinations.  Admin only; the API token is never part of the answer."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, name, url, max_tlp, created_at, updated_at FROM export_destinations ORDER BY name"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+@router.post("/export/destinations", response_model=DestinationRecord, response_model_exclude_unset=True,
+             responses={400: {"description": "The URL is refused by the SSRF rules (not https, or a host that "
+                                        "resolves to a loopback/private/link-local address, ...): `detail` says why."},
+                        409: {"description": "A destination with this name already exists."}})
+def create_destination(body: DestinationIn):
+    """Register an OpenCTI destination: name, base URL, and the most restrictive TLP it
+    accepts.  The URL is validated NOW (scheme, and every address the host resolves
+    to, per api/opencti_client.py) so a bad one never reaches the ledger; it is
+    re-validated at each export."""
+    try:
+        check_url(body.url)
+    except DestinationError as exc:
+        raise HTTPException(400, str(exc)) from None
+    ts = now_iso()
+    with _lock:
+        with get_conn() as conn:
+            with transaction(conn):
+                try:
+                    row = conn.execute(
+                        "INSERT INTO export_destinations (name, url, max_tlp, created_at, updated_at) "
+                        "VALUES (?,?,?,?,?) RETURNING id, name, url, max_tlp, created_at, updated_at",
+                        (body.name, body.url.strip(), body.max_tlp, ts, ts),
+                    ).fetchone()
+                except psycopg.errors.UniqueViolation:
+                    raise HTTPException(409, f"a destination named {body.name!r} already exists") from None
+    return dict(row)
+
+
+@router.delete("/export/destinations/{name}", responses={404: {"description": "No destination with this name."}})
+def delete_destination(name: str):
+    """Remove an administered destination.  Its export ledger rows stay (they name it in `destination`)."""
+    storable_text(name)
+    with _lock:
+        with get_conn() as conn:
+            with transaction(conn):
+                cur = conn.execute("DELETE FROM export_destinations WHERE name=?", (name,))
+                if cur.rowcount == 0:
+                    raise HTTPException(404, "No destination with this name")
+    return {"deleted": name}
+
+
+# ── The export itself (analyst) ──────────────────────────────────────────────
+
+def _sweep_interrupted() -> None:
+    """Rows a dead process left `pending`/`sending`: mark them `failed` ("interrupted"),
+    so a lost attempt is signalled, never silent.  Runs on each export call."""
+    stale_s = env_int("OPENCTI_STALE_EXPORT_S", default=300)
+    with _lock:
+        with get_conn() as conn:
+            with transaction(conn):
+                conn.execute(
+                    "UPDATE export_jobs SET status='failed', updated_at=?, "
+                    "error='interrupted: the process died mid-export' "
+                    "WHERE status IN ('pending','sending') "
+                    "AND updated_at::timestamptz < now() - make_interval(secs => ?)",
+                    (now_iso(), stale_s),
+                )
+
+
+def _update_record(conn, record_id: int, **fields) -> None:
+    fields["updated_at"] = now_iso()
+    cols = ", ".join(f"{k}=?" for k in fields)
+    conn.execute(f"UPDATE export_jobs SET {cols} WHERE id=?", (*fields.values(), record_id))
+
+
+def _result_response(row) -> ExportResult:
+    d = _record_dict(row)
+    return ExportResult(job_id=d["job_id"], destination=d["destination"], status=d["status"],
+                        idempotency_key=d["idempotency_key"], attempts=d["attempts"],
+                        result=d["result"], error=d["error"])
+
+
+@router.get("/jobs/{job_id}/export", response_model=list[ExportRecord], response_model_exclude_unset=True,
+            responses={404: {"description": "Job not found."}})
+def list_exports(job_id: str):
+    """The export ledger of a job, oldest first: every push attempt, its status, the
+    idempotency key, the bounded answer and the error — including the `failed` rows,
+    so a lost or refused export is always visible here."""
+    with get_conn() as conn:
+        require_job(conn, job_id)
+        rows = conn.execute(
+            "SELECT id, job_id, destination, status, attempts, idempotency_key, result_json, error, "
+            "created_at, updated_at FROM export_jobs WHERE job_id=? ORDER BY created_at, id",
+            (job_id,),
+        ).fetchall()
+    return [_record_dict(r) for r in rows]
+
+
+@router.post("/jobs/{job_id}/export/opencti", response_model=ExportResult, response_model_exclude_unset=True,
+             responses={
+                 400: {"description": "The destination is not an administered name, or does not exist."},
+                 404: {"description": "Job not found."},
+                 409: {"description": "No STIX bundle yet, Stage 5 refused it (ADR-0084), the job's TLP is above "
+                                      "the destination's max (fail-closed), the bundle is too large, or an "
+                                      "export of this bundle is already in progress / already failed after its "
+                                      "attempts."},
+                 502: {"description": "The destination could not be reached or refused the push after "
+                                      "OPENCTI_MAX_ATTEMPTS attempts: `detail` is the ledger row, status `failed`."},
+                 503: {"description": "OPENCTI_TOKEN_FILE is not set, unreadable, too open (chmod 600), or empty."},
+             })
+@limiter.limit("10/minute")
+def export_opencti(request: Request, job_id: str, body: ExportRequest):
+    """Push the job's validated STIX bundle to an administered OpenCTI destination.
+
+    The bundle is the stored one, sent as it stands (ADR-0084: 409 when absent or
+    refused by Stage 5's schemas).  Fail-closed on TLP: a job more restrictive than
+    the destination's max_tlp is refused with 409.  The answer carries the ledger
+    row: status, the idempotency key (sha256 of the bundle bytes), the attempts and
+    the bounded result.  A second call with the same bundle and destination answers
+    the delivered record without pushing again."""
+    if "://" in body.destination:
+        raise HTTPException(400, "destination is the name of an administered destination, not a URL — "
+                                "administer it first (POST /api/export/destinations)")
+    with get_conn() as conn:
+        require_job(conn, job_id)
+        job = conn.execute(
+            "SELECT bundle_json, bundle_validation, bundle_validation_errors, tlp_level FROM jobs WHERE id=?",
+            (job_id,),
+        ).fetchone()
+        dest = _destination_row(conn, body.destination)
+    if dest is None:
+        raise HTTPException(400, f"unknown destination {body.destination!r}: administer it first "
+                                 "(POST /api/export/destinations)")
+    if not job["bundle_json"]:
+        raise HTTPException(409, "no STIX bundle yet — finalize the job first")
+    if job["bundle_validation"] == "invalid":
+        try:
+            errors = json.loads(job["bundle_validation_errors"] or "[]")
+        except ValueError:
+            errors = []
+        raise HTTPException(409, detail={"validation": "invalid", "errors": errors})
+    job_tlp = job["tlp_level"] or tlp_default()
+    # fail-closed: the job's TLP must be at most as restrictive as the destination's max
+    if not tlp_at_least(dest["max_tlp"], job_tlp):
+        raise HTTPException(409, detail={
+            "error": "tlp_too_high",
+            "job_tlp_level": job_tlp,
+            "destination_max_tlp": dest["max_tlp"],
+            "detail": f"job TLP:{job_tlp} is above the TLP:{dest['max_tlp']} this destination accepts",
+        })
+    bundle = job["bundle_json"].encode("utf-8")
+    max_bundle = env_int("OPENCTI_MAX_BUNDLE_BYTES", default=DEFAULT_MAX_BUNDLE_BYTES)
+    if len(bundle) > max_bundle:
+        raise HTTPException(409, f"the bundle is {len(bundle)} bytes, above the export cap of {max_bundle}")
+    idempotency_key = hashlib.sha256(bundle).hexdigest()
+    try:
+        token = read_token()
+    except TokenError as exc:
+        # The message says what is wrong with the FILE, never the token itself.
+        raise HTTPException(503, f"the OpenCTI token is not usable: {exc}") from None
+
+    max_attempts = env_int("OPENCTI_MAX_ATTEMPTS", default=DEFAULT_MAX_ATTEMPTS)
+    backoff = env_float("OPENCTI_RETRY_BACKOFF_S", default=2.0)
+    _sweep_interrupted()
+
+    with _lock:
+        with get_conn() as conn:
+            with transaction(conn):
+                row = conn.execute(
+                    "SELECT id, job_id, destination, status, attempts, idempotency_key, result_json, error, "
+                    "created_at, updated_at FROM export_jobs WHERE job_id=? AND destination=? AND idempotency_key=?",
+                    (job_id, dest["name"], idempotency_key),
+                ).fetchone()
+                if row is not None:
+                    if row["status"] == "delivered":
+                        return _result_response(row)
+                    if row["status"] in ("pending", "sending"):
+                        raise HTTPException(409, "an export of this bundle to this destination is already in progress")
+                    if row["attempts"] >= max_attempts:
+                        raise HTTPException(409, "this export already failed after "
+                                                 f"{row['attempts']} attempts — see GET /api/jobs/{job_id}/export")
+                    record_id, attempts = row["id"], row["attempts"]
+                else:
+                    record_id = conn.execute(
+                        "INSERT INTO export_jobs (job_id, destination, status, attempts, idempotency_key, "
+                        "created_at, updated_at) VALUES (?,?, 'pending', 0, ?,?,?) RETURNING id",
+                        (job_id, dest["name"], idempotency_key, now_iso(), now_iso()),
+                    ).fetchone()["id"]
+                    attempts = 0
+
+    client = OpenCTIClient(dest["url"], token=token)
+    error: str | None = None
+    while attempts < max_attempts:
+        attempts += 1
+        with _lock:
+            with get_conn() as conn:
+                with transaction(conn):
+                    _update_record(conn, record_id, status="sending", attempts=attempts, error=None)
+        try:
+            payload = client.push_bundle(bundle)
+        except (DestinationError, TokenError, ResponseError, OSError, httpx.HTTPError) as exc:
+            # The message is one log-safe line; it never holds the token (the token
+            # is only ever in the Authorization header, which no exception prints).
+            error = one_line(f"{type(exc).__name__}: {exc}", limit=300)
+            logger.warning("[export] job %s -> %s attempt %d/%d failed: %s",
+                           job_id, dest["name"], attempts, max_attempts, error)
+            with _lock:
+                with get_conn() as conn:
+                    with transaction(conn):
+                        _update_record(conn, record_id, attempts=attempts, error=error)
+            if attempts < max_attempts and backoff > 0:
+                time.sleep(backoff * attempts)
+            continue
+        result_json = json.dumps(payload, default=str)[: env_int("OPENCTI_MAX_RESULT_CHARS", default=65536)]
+        with _lock:
+            with get_conn() as conn:
+                with transaction(conn):
+                    # the push completed (per-object refusals are in the result, not a failure)
+                    _update_record(conn, record_id, status="delivered", attempts=attempts,
+                                   result_json=result_json, error=None)
+                    row = conn.execute(
+                        "SELECT id, job_id, destination, status, attempts, idempotency_key, result_json, error, "
+                        "created_at, updated_at FROM export_jobs WHERE id=?",
+                        (record_id,),
+                    ).fetchone()
+        logger.info("[export] job %s -> %s delivered (attempt %d/%d, key %s, %d imported, %d refused)",
+                    job_id, dest["name"], attempts, max_attempts, idempotency_key[:12],
+                    len(payload.get("imported", [])), len(payload.get("refused", [])))
+        return _result_response(row)
+
+    # the attempts are spent: the row says failed, and the answer is that row
+    with _lock:
+        with get_conn() as conn:
+            with transaction(conn):
+                _update_record(conn, record_id, status="failed")
+                row = conn.execute(
+                    "SELECT id, job_id, destination, status, attempts, idempotency_key, result_json, error, "
+                    "created_at, updated_at FROM export_jobs WHERE id=?",
+                    (record_id,),
+                ).fetchone()
+    # Never silent: the refusal is the answer AND the ledger row.
+    raise HTTPException(502, detail=_record_dict(row))
