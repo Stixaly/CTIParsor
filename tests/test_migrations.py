@@ -383,7 +383,28 @@ def test_version_24_adds_the_extraction_scope_null_for_every_job_and_is_idempote
 
     assert report.applied == list(range(24, history.latest_version() + 1)) and report.recognised == list(range(1, 24))
     assert conn.execute("SELECT extraction_scope_json FROM jobs").fetchone()["extraction_scope_json"] is None
-    for statement in history.load()[23].statements:                   # run again: nothing breaks
+def test_version_25_adds_rebuild_jobs_and_is_idempotent(schema):
+    conn = schema()
+    _legacy_at(conn, 24)
+    conn.execute("INSERT INTO jobs (id, original_filename, status, created_at, updated_at) "
+                 "VALUES ('j1','r.pdf','for_review','t','t')")
+    assert not history.table_exists(conn, "rebuild_jobs")
+
+    report = migrate.upgrade(conn)
+
+    assert report.applied == [25] and report.recognised == list(range(1, 25))
+    assert history.tables_exist(conn, "rebuild_jobs")
+    assert history.columns_exist(conn, "rebuild_jobs", "job_id", "requested_revision", "status", "worker_id",
+                                 "heartbeat_at", "attempts", "created_at", "quick", "mode", "result")
+    assert history.index_exists(conn, "idx_rebuild_jobs_status")
+    # A row as the async finalize writes it (#1063): pending, unclaimed, quick.
+    conn.execute(
+        "INSERT INTO rebuild_jobs (job_id, requested_revision, status, created_at, quick) "
+        "VALUES ('j1', 3, 'pending', 't', 1)")
+    row = conn.execute("SELECT * FROM rebuild_jobs WHERE job_id='j1'").fetchone()
+    assert row["status"] == "pending" and row["requested_revision"] == 3 and row["quick"] == 1
+    assert row["attempts"] == 0 and row["worker_id"] is None and row["result"] is None
+    for statement in history.load()[24].statements:                   # run again: nothing breaks
         conn.execute(statement)
     assert migrate.upgrade(conn).applied == []
 

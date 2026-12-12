@@ -69,6 +69,12 @@
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
       ]
     },
+    "sse event bundle_building": {
+      "stored": true
+    },
+    "sse event bundle_ready": {
+      "stored": true
+    },
     "sse event connected": {
       "stored": false
     },

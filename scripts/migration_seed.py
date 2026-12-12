@@ -46,7 +46,13 @@ FIXTURES = ROOT / "tests" / "fixtures"
 # Tables ("table") of a release's schema that receive no row, and columns
 # ("table.column") that stay NULL in every seeded row, and why.  The version
 # table is the migration runner's own, and so are its `_pre_vNNNN_<table>` copies.
-NOT_SEEDED: dict[str, str] = {}
+NOT_SEEDED: dict[str, str] = {
+    # A pending rebuild (#1063, version 25) is unclaimed: the claim's UPDATE fills these.
+    "rebuild_jobs.worker_id": "pending rebuild rows are unclaimed",
+    "rebuild_jobs.heartbeat_at": "pending rebuild rows are unclaimed",
+    "rebuild_jobs.mode": "NULL keeps the stored bundle's export mode (ADR-0111)",
+    "rebuild_jobs.result": "NULL until the rebuild settles",
+}
 RUNNER_TABLES = ("schema_migrations",)
 RUNNER_PREFIX = "_pre_v"
 
@@ -656,6 +662,12 @@ def spec(stage4: Path = STAGE4) -> dict[str, list[dict[str, Any]]]:
             {"job_id": "job-deleted-1", "path": "/var/lib/ctiparsor/output/deleted_report_job-deleted-1_bundle.json",
              "attempts": 2, "last_error": "[Errno 13] Permission denied",
              "created_at": _t(26, "09:10:00.000000"), "updated_at": _t(26, "09:12:00.000000")},
+        ],
+        # A queued async rebuild (#1063, version 25), waiting for the worker's claim.
+        "rebuild_jobs": [
+            {"job_id": JOB_A, "requested_revision": 3, "status": "pending", "worker_id": None,
+             "heartbeat_at": None, "attempts": 0, "created_at": _t(26, "09:00:00.000000"),
+             "quick": 1, "mode": None, "result": None},
         ],
     }
 

@@ -174,3 +174,35 @@ job is marked `failed` — the same mechanism as before.
 | Compose config with every profile, limits rendered | valid: app 2 CPU / 3 GB, worker 4 CPU / 6 GB, postgres 1 / 512 MB, proxy 0.5 / 128 MB, bootstrap 2 / 4 GB, ollama 8 / 12 GB, pids 4096 on the three app-image services |
 | Stack: `app` (role `api`) + `worker` + `postgres`, existing `pg-data` volume | the two lease columns were added in place by the `IF NOT EXISTS` DDL; worker healthy through its liveness file; API confirms role `api` |
 | `scripts/docker_smoke.sh --no-build --job` | **0 failures**: the sample report reached `for_review` with 33 entities and 5 relationships, a 63-object bundle; its spawn line appears in the **worker** container's log and the API container spawned nothing; 7 min 50 s wall clock including the LLM stage on an external Ollama |
+
+## Amendment (2026-12-11): the loop also runs the queued bundle rebuilds (#1063)
+
+The loop now has a second queue to serve, `rebuild_jobs` (migration v24), written by
+`POST /api/jobs/{id}/finalize` — which is asynchronous since #1063 and answers 202 — one
+row per job (`job_id` primary key, `requested_revision`, `status`, `worker_id`,
+`heartbeat_at`, `attempts`, `created_at`, `quick`, `mode`, `result`).
+
+1. **Claim**: `claim_next_rebuild`, the same conditional `UPDATE … WHERE job_id=? AND
+   status='pending'` with a rowcount check as `claim_next_queued`.  Of several loops
+   racing for one row, exactly one wins.  Coalescing is by the primary key: the route's
+   upsert keeps the highest `requested_revision`, so the claimed row is the one every
+   request for that job merged into.
+2. **Run**: the rebuild (`re_run_final_stages`, Stages 4+5) runs in a **thread of the
+   worker process**, not in a subprocess and not in a job slot — a bundle build is far
+   lighter than a pipeline run (ADR-0037).  `run_rebuild` emits `bundle_building` before
+   the build and `bundle_ready` after, with the job's `review_revision` and
+   `bundle_review_revision`, then settles the row: `done`, or back to `pending` when a
+   request that arrived during the build was not covered by it, or `failed` on an error
+   or past `REBUILD_MAX_ATTEMPTS`.  The publication itself is unchanged: the conditional
+   `UPDATE` of ADR-0086 stays inside `re_run_final_stages`.
+3. **Heartbeat**: every `WORKER_HEARTBEAT_S` the loop stamps the `running` rebuild rows
+   it owns (`heartbeat_rebuilds`), as it does for `processing` jobs.
+4. **Orphans**: every poll, `requeue_orphan_rebuilds` requeues `running` rows whose lease
+   expired (or fails them past `REBUILD_MAX_ATTEMPTS`) and deletes rows whose job is
+   gone — the same lease rule as `requeue_orphans`.
+5. **Kick**: the finalize route kicks the embedded loop in role `all`, as enqueueing a
+   job does; in role `api` the worker containers pick the row up on their next poll.
+
+`jobs` itself is untouched — no `kind` column — so listing and reading jobs is unchanged.
+A rebuild whose worker dies is requeued after `WORKER_LEASE_TIMEOUT_S` like a job; a
+clean stop leaves its rows to that lease.

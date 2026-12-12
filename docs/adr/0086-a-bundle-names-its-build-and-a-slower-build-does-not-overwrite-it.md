@@ -388,3 +388,39 @@ the table or either column is missing.
   run locally on 2026-10-18 (PostgreSQL test server, `SKIP_HEAVY_MODELS=1`):
   2,757 passed, 9 skipped, 0 failed; `ruff check .` clean; mypy clean on 134
   files.
+
+## Amendment (2026-12-11): the finalize is asynchronous; the publication rule is unchanged (#1063)
+
+`POST /api/jobs/{id}/finalize` no longer runs `re_run_final_stages` inside the request.
+It records one row in the new `rebuild_jobs` table (migration v24) and answers **202** with
+`{status, review_revision, bundle_review_revision, bundle_stale}`; `?sync=1` keeps the old
+in-request rebuild, for debugging.  The queue loop claims the row exactly as it claims a
+`queued` job — same conditional `UPDATE` with a rowcount check, same lease, same orphan
+requeue (`api/queue_loop.py`) — and runs the rebuild in the worker process, emitting
+`bundle_building` / `bundle_ready` progress events around the build.
+`GET /api/jobs/{id}/bundle/status` serves the same staleness to clients that poll instead
+of following the SSE stream.
+
+What this changes, and what it does not:
+
+- **The publication rule of decision 3 is unchanged and stays the only arbiter.**  The
+  conditional `UPDATE … WHERE bundle_review_revision <= R AND review_revision = R` still
+  runs inside `re_run_final_stages`, now in the worker process instead of the request.
+  Builds of one job that race — one `?sync=1` and one queued — still resolve the same way:
+  the build from the newest rows publishes, the loser returns the stored bundle (and a
+  stored `invalid` verdict still raises).  With one row per job (`job_id` is the primary
+  key) and the claim's rowcount check, two rebuilds of the same job no longer start
+  together; the race this ADR was written for now survives only across a sync and an
+  async build, and ADR-0086's tests of it still pass unchanged.
+- **Coalescing is by the row.**  A burst of finalize requests merges into the single row:
+  the upsert keeps the highest `requested_revision` and takes the latest `quick`/`mode`.
+  A request that arrives while a rebuild runs bumps the row, and the running worker puts
+  the row back to `pending` when its build finishes if that request was not covered by
+  the build — so the loop runs it again, bounded by `attempts` (`REBUILD_MAX_ATTEMPTS`).
+- **The HTTP contract changes by addition.**  202 with the revisions sits beside the
+  unchanged 200 of `?sync=1`; the 409s keep their meanings (a worker-held job in both
+  modes, an invalid bundle and a deleted job in sync mode).  `contract/openapi.json`
+  records both; `contract/formats.json` records the two new SSE event names.
+- **The stored rows are untouched.**  `rebuild_jobs` is a separate table, not a `kind`
+  column on `jobs`, so `GET /api/jobs` and the job rows are unchanged; deleting a job
+  deletes its rebuild row with it.

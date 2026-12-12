@@ -4,6 +4,7 @@ import {
   deleteEntity, deleteJob, deleteRelationship, detectionsExportUrl, downloadExportSelection, errorDetail, fetchAttackIndex,
   fetchBaselineIntake, fetchBaselineStatus, fetchBundle, fetchBundleLedger, fetchCoverage, fetchCoverageReportRules,
   fetchCoverageRules, fetchDetectionProposals, fetchEntities, fetchJob, fetchRelationships, finalizeJob, finalizeJobQuick,
+  fetchBundleStatus, waitForBundleCurrent,
   inspectBaseline, req, sourceUrl, updateEntity, updateJobStatus, updateRelationship, uploadFile,
 } from './client'
 import { enrichmentView, isImported } from '../types'
@@ -203,6 +204,7 @@ describe('path segments are encoded (#551)', () => {
     ['updateJobStatus', () => updateJobStatus(SLASHED, 'x'), `/api/jobs/${ENC}`],
     ['finalizeJob', () => finalizeJob(SLASHED), `/api/jobs/${ENC}/finalize`],
     ['finalizeJobQuick', () => finalizeJobQuick(SLASHED), `/api/jobs/${ENC}/finalize?quick=true`],
+    ['fetchBundleStatus', () => fetchBundleStatus(SLASHED), `/api/jobs/${ENC}/bundle/status`],
     ['deleteJob', () => deleteJob(SLASHED), `/api/jobs/${ENC}`],
     ['fetchBundle', () => fetchBundle(SLASHED), `/api/jobs/${ENC}/bundle`],
     ['fetchBundleLedger', () => fetchBundleLedger(SLASHED), `/api/jobs/${ENC}/bundle/ledger`],
@@ -237,6 +239,41 @@ describe('path segments are encoded (#551)', () => {
 
 // A failed export POST carries the `<status>: ` prefix like every other call,
 // or errorDetail cuts the JSON body at its first ': ' (#547).
+describe('waitForBundleCurrent (#1063, async finalize)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  function serveStatuses(stale: boolean[]) {
+    let n = 0
+    vi.stubGlobal('fetch', vi.fn(() => {
+      const body = stale[Math.min(n++, stale.length - 1)]
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: () => Promise.resolve({ review_revision: 1, bundle_review_revision: body ? null : 1, bundle_stale: body }),
+        text: () => Promise.resolve(''),
+      })
+    }))
+  }
+
+  it('polls /bundle/status until the bundle is current', async () => {
+    serveStatuses([true, true, false])
+    await expect(waitForBundleCurrent('j1', { intervalMs: 0, timeoutMs: 5000 })).resolves.toBe(true)
+    expect(vi.mocked(fetch).mock.calls.map(c => c[0])).toEqual([
+      '/api/jobs/j1/bundle/status', '/api/jobs/j1/bundle/status', '/api/jobs/j1/bundle/status',
+    ])
+  })
+
+  it('resolves true at once when the bundle is already current', async () => {
+    serveStatuses([false])
+    await expect(waitForBundleCurrent('j1', { intervalMs: 0, timeoutMs: 5000 })).resolves.toBe(true)
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives up after the timeout while the rebuild is still pending', async () => {
+    serveStatuses([true])
+    await expect(waitForBundleCurrent('j1', { intervalMs: 0, timeoutMs: 0 })).resolves.toBe(false)
+  })
+})
+
 describe('downloadExportSelection errors (#547)', () => {
   afterEach(() => vi.unstubAllGlobals())
 

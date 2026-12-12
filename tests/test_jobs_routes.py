@@ -121,7 +121,7 @@ def test_finalize_rebuilds_the_bundle_and_reports_its_size(temp_db_client, temp_
     _add_job(temp_db, "j1", status="reviewing")
 
     with patch("api.routes.jobs.re_run_final_stages", return_value='{"type": "bundle"}') as rerun:
-        resp = temp_db_client.post("/api/jobs/j1/finalize?quick=true")
+        resp = temp_db_client.post("/api/jobs/j1/finalize?quick=true&sync=true")
 
     assert resp.json() == {"status": "reviewing", "bundle_size": 18, "validation": "unknown",
                           "export_mode": "all"}
@@ -132,7 +132,7 @@ def test_finalize_reports_the_validation_of_the_bundle_it_built(temp_db_client, 
     _add_job(temp_db, "j1", status="completed", bundle_validation="unverified")
 
     with patch("api.routes.jobs.re_run_final_stages", return_value="{}"):
-        resp = temp_db_client.post("/api/jobs/j1/finalize")
+        resp = temp_db_client.post("/api/jobs/j1/finalize?sync=true")
 
     assert resp.json() == {"status": "completed", "bundle_size": 2, "validation": "unverified",
                           "export_mode": "all"}
@@ -144,7 +144,7 @@ def test_a_finalize_the_schemas_refuse_is_a_409_with_the_errors(temp_db_client, 
     errors = [f"{i}: " + "x" * 600 for i in range(30)]
 
     with patch("api.routes.jobs.re_run_final_stages", side_effect=BundleInvalidError(errors)):
-        resp = temp_db_client.post(f"/api/jobs/j1/finalize?quick={quick}")
+        resp = temp_db_client.post(f"/api/jobs/j1/finalize?quick={quick}&sync=true")
 
     assert resp.status_code == 409
     detail = resp.json()["detail"]
@@ -163,7 +163,7 @@ def test_the_refusal_is_declared_in_the_openapi_schema_as_a_409(temp_db_client):
 def test_a_failed_finalize_is_a_500(temp_db_client, temp_db):
     _add_job(temp_db, "j1")
     with patch("api.routes.jobs.re_run_final_stages", return_value=None) as rerun:
-        assert temp_db_client.post("/api/jobs/j1/finalize").status_code == 500
+        assert temp_db_client.post("/api/jobs/j1/finalize?sync=true").status_code == 500
     rerun.assert_called_once_with("j1", quick=False, mode=None)
 
 

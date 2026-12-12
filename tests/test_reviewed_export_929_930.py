@@ -434,7 +434,7 @@ def test_finalize_route_accepts_a_mode(db, temp_db_client, monkeypatch):
     job = _job(db)
     _fixture_rows(db, job)
 
-    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"mode": "reviewed_only"})
+    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"mode": "reviewed_only", "sync": "true"})
     assert res.status_code == 200
     assert res.json()["export_mode"] == "reviewed_only"
     assert res.json()["validation"] == "validated"

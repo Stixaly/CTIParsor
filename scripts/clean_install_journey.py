@@ -102,7 +102,7 @@ def first_report(api: str, out: Path, name: str, accept: list[str], timeout: flo
     for item in accept:
         value, _, entity_type = item.rpartition(":")
         decisions.append(decide(api, job_id, value, entity_type, True))
-    call(api, "POST", f"/api/jobs/{job_id}/finalize")
+    call(api, "POST", f"/api/jobs/{job_id}/finalize?sync=1")
     status, headers, data = request(api, "GET", f"/api/jobs/{job_id}/bundle")
     if status != 200:
         raise Refused(f"GET /api/jobs/{job_id}/bundle: HTTP {status}: {data[:300].decode('utf-8', 'replace')}")

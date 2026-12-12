@@ -180,8 +180,14 @@ def now_iso() -> str:
 EVENT_QUEUED = "queued"
 EVENT_STAGE = "stage"
 EVENT_PARTIAL_GRAPH = "partial_graph"
+# Emitted by the queue loop around an async bundle rebuild (#1063): bundle_building when a worker
+# claims the job's rebuild_jobs row, bundle_ready when the rebuild finished (published, refused or
+# failed — the data carries the job's review_revision and bundle_review_revision as they stand then).
+EVENT_BUNDLE_BUILDING = "bundle_building"
+EVENT_BUNDLE_READY = "bundle_ready"
 EVENT_DONE = "done"
-STORED_EVENTS = (EVENT_QUEUED, EVENT_STAGE, EVENT_PARTIAL_GRAPH, EVENT_DONE)
+STORED_EVENTS = (EVENT_QUEUED, EVENT_STAGE, EVENT_PARTIAL_GRAPH, EVENT_BUNDLE_BUILDING, EVENT_BUNDLE_READY,
+                 EVENT_DONE)
 
 
 def _insert_progress_event(conn: DBConnection, job_id: str, event_type: str, data: dict) -> None:

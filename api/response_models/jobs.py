@@ -135,12 +135,37 @@ class StatusResult(ApiResponse):
 
 
 class FinalizeResult(ApiResponse):
-    """POST /api/jobs/{id}/finalize."""
+    """POST /api/jobs/{id}/finalize?sync=1 — the rebuild ran in the request."""
 
     status: JobStatus = Field(description="The job's status after the rebuild.")
     bundle_size: int = Field(description="The length of the rebuilt bundle JSON.")
     validation: str = Field(description="validated, unverified (JSON schemas missing), unknown, or the stored verdict.")
     export_mode: str = Field(description="The export mode of the rebuilt bundle (ADR-0111): all or reviewed_only.")
+
+
+class FinalizeAccepted(ApiResponse):
+    """POST /api/jobs/{id}/finalize answered 202: the rebuild is queued in `rebuild_jobs`,
+    a worker runs it (#1063) — the request did not wait for it."""
+
+    status: JobStatus = Field(description="The job's status when the rebuild was queued.")
+    review_revision: int = Field(description="The job's review_revision: every write to its entity and "
+                                            "relationship rows bumps it (ADR-0086).")
+    bundle_review_revision: int | None = Field(description="The review_revision the stored bundle was built at; "
+                                                             "null when no bundle is stored yet.")
+    bundle_stale: bool = Field(description="True when the stored bundle is not built from the current rows "
+                                          "(review_revision differs from bundle_review_revision) or a rebuild is "
+                                          "pending or failed — poll GET /bundle/status or wait for the "
+                                          "bundle_ready SSE event.")
+
+
+class BundleStatus(ApiResponse):
+    """GET /api/jobs/{id}/bundle/status (#1063): is the stored bundle the one the current rows build?"""
+
+    review_revision: int = Field(description="The job's review_revision now (ADR-0086).")
+    bundle_review_revision: int | None = Field(description="The review_revision the stored bundle was built at; "
+                                                             "null when no bundle is stored yet.")
+    bundle_stale: bool = Field(description="review_revision differs from bundle_review_revision, or a rebuild "
+                                          "is pending or failed in rebuild_jobs.")
 
 
 class DeleteResult(ApiResponse):

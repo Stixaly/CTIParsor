@@ -254,13 +254,13 @@ def test_edge_2_refinalize_mode_round_trip_via_the_api(db, temp_db_client, monke
     job = _job(db)
     _fixture_rows(db, job)
 
-    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"mode": "all"})
+    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"mode": "all", "sync": "true"})
     assert res.status_code == 200 and res.json()["export_mode"] == "all"
     row = _row(db)
     assert json.loads(row["bundle_build_json"])["export_mode"] == "all"
     assert _names(row["bundle_json"], "malware") == ["SUNBURST", "WellMess"]
 
-    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"mode": "reviewed_only"})
+    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"mode": "reviewed_only", "sync": "true"})
     assert res.status_code == 200 and res.json()["export_mode"] == "reviewed_only"
     row = _row(db)
     assert json.loads(row["bundle_build_json"])["export_mode"] == "reviewed_only"
@@ -268,12 +268,12 @@ def test_edge_2_refinalize_mode_round_trip_via_the_api(db, temp_db_client, monke
     assert _report(row["bundle_json"])["x_ctiparsor_export_mode"] == "reviewed_only"
 
     # A finalize without `mode` keeps the per-report mode of record.
-    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"quick": "true"})
+    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"quick": "true", "sync": "true"})
     assert res.status_code == 200 and res.json()["export_mode"] == "reviewed_only"
     assert _names(_row(db)["bundle_json"], "malware") == ["SUNBURST"]
 
     # And back to all, explicitly.
-    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"mode": "all"})
+    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"mode": "all", "sync": "true"})
     assert res.status_code == 200 and res.json()["export_mode"] == "all"
     row = _row(db)
     assert json.loads(row["bundle_build_json"])["export_mode"] == "all"
@@ -413,7 +413,7 @@ def test_edge_5_unknown_verdict_then_revalidate_via_api(db, temp_db_client, monk
     # Revalidate: a quick finalize from the API rebuilds and re-judges the bundle.
     _stage5_validated(monkeypatch)
     _entity(db, job, "APT29", "threat_actor", accepted=1, origin="human")
-    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"quick": "true"})
+    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"quick": "true", "sync": "true"})
     assert res.status_code == 200
     assert res.json()["validation"] == "validated"
     assert res.json()["export_mode"] == "all"
@@ -455,7 +455,7 @@ def test_edge_6b_installation_default_reviewed_only_sticks(db, temp_db_client, m
     job = _job(db)
     _fixture_rows(db, job)
 
-    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"quick": "true"})
+    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"quick": "true", "sync": "true"})
     assert res.status_code == 200
     assert res.json()["export_mode"] == "reviewed_only"
     row = _row(db)
@@ -576,7 +576,7 @@ def test_edge_10b_x_export_mode_agrees_with_mode_param_and_stored_build(db, temp
     _stage5_validated(monkeypatch)
     job = _job(db, status="completed")
     _fixture_rows(db, job)
-    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"mode": "reviewed_only"})
+    res = temp_db_client.post(f"/api/jobs/{job}/finalize", params={"mode": "reviewed_only", "sync": "true"})
     assert res.status_code == 200
     stored = _row(db)["bundle_json"]
 
