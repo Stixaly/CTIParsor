@@ -703,11 +703,18 @@ def _attach_mention_context(text: str, entities: list[RawEntity]) -> None:
         positions = ctx.mention_positions(e.value)
         pos = positions[0] if positions else -1
         if pos < 0:
-            # A hash the layout wrapped across lines is not a substring; its
-            # first fragment still locates the block.
+            # A hash the layout wrapped across lines is not a substring, and its
+            # value is the joined hash: the line break is not in it.  The text
+            # still holds the hash's first fragment, so a hash is also looked for
+            # by its longest prefix (at least 8 characters) that the text holds.
             first = e.value.lower().split()[0] if e.value.lower().split() else ""
-            if len(first) >= 8:
-                pos = low.find(first)
+            tries = [first] if len(first) >= 8 else []
+            if e.entity_type in _HASH_TYPE_BY_LEN.values():
+                tries += [first[:size] for size in (32, 16, 8) if len(first) > size]
+            for part in tries:
+                pos = low.find(part)
+                if pos >= 0:
+                    break
         if pos >= 0:
             e.context = ctx.mention_window(pos)
 

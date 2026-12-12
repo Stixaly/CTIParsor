@@ -468,6 +468,14 @@ def fetch_tarball(corpus: dict, *, timeout: int = 900) -> tuple[bool, str]:
     staging = path.parent / f".{path.name}.staging"
     if staging.exists():
         shutil.rmtree(staging)
+    # A run that died between moving the previous copy aside and swapping the new
+    # one in left only `.previous`: it is the corpus, put it back first.
+    previous = path.parent / f".{path.name}.previous"
+    if previous.exists() and not path.exists():
+        try:
+            previous.rename(path)
+        except OSError as e:
+            return _failed("could not restore the previous copy", e)
 
     tmp = tempfile.NamedTemporaryFile(prefix="corpus-", suffix=".tar", dir=path.parent, delete=False)
     archive: Path = Path(tmp.name)
@@ -537,12 +545,27 @@ def fetch_tarball(corpus: dict, *, timeout: int = 900) -> tuple[bool, str]:
         }
         (staging / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
+        # The previous copy is moved aside, not deleted, until the new one is in
+        # place: a failed swap puts it back instead of leaving no corpus at all.
         try:
+            if previous.exists():
+                shutil.rmtree(previous)
             if path.exists():
-                shutil.rmtree(path)
+                path.rename(previous)
+        except OSError as e:
+            return _failed("could not move the previous copy aside", e)
+        try:
             staging.rename(path)
         except OSError as e:
+            if previous.exists() and not path.exists():
+                try:
+                    previous.rename(path)
+                except OSError as restore_error:
+                    logger.error(f"[corpora] could not restore {path} from {previous}: {restore_error}")
             return _failed("could not replace the previous copy", e)
+        shutil.rmtree(previous, ignore_errors=True)
+        if previous.exists():
+            logger.warning(f"[corpora] could not remove the replaced copy {previous}")
 
         detail = f"fetched {size:,} bytes, {len(members)} files"
         if skipped > 0:

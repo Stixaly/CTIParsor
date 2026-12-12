@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import re
 import threading
+from collections.abc import Mapping, Sequence
 
 # Initialize logging
 from api.logging_config import get_logger
@@ -197,6 +198,7 @@ def validate_llm_result(
     chunk_text: str,
     doc_context: str = "",
     ner_allow_list: set[str] | None = None,
+    mention_spans: Mapping[str, Sequence[tuple[int, int]]] | None = None,
 ) -> LLMEnrichmentResult:
     """
     Removes entity names from an LLM result that cannot be located in the
@@ -214,9 +216,12 @@ def validate_llm_result(
     referenced obliquely in the IoC appendix chunk being processed).
 
     Args:
-        result:      raw output from enrich_chunk()
-        chunk_text:  the source chunk that produced this result
-        doc_context: document-level entity summary (pass-through from enrich_chunk)
+        result:        raw output from enrich_chunk()
+        chunk_text:    the source chunk that produced this result
+        doc_context:   document-level entity summary (pass-through from enrich_chunk)
+        mention_spans: #966 — lower-cased name → the mention spans an extractor
+            already recorded for it in the report; a name with a span is in
+            the text by construction (span-exact validation).
 
     Returns:
         Filtered LLMEnrichmentResult
@@ -226,6 +231,10 @@ def validate_llm_result(
         # CyNER / GLiNER / semantic TTP) across the full document.  If it's in
         # the allow-list it is definitely real — skip the expensive fuzzy scan.
         if ner_allow_list and name.lower() in ner_allow_list:
+            return True
+        # Tier 0b — #966: a name with a recorded mention span is in the text by
+        # construction; the exact span check comes before, the fuzzy pass after.
+        if mention_spans and mention_spans.get(name.lower()):
             return True
         # Tier 1 — fuzzy match against this chunk's text
         if _name_in_text(name, chunk_text):

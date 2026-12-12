@@ -278,7 +278,9 @@ The examples are the messages as the code writes them; `<...>` stands for a valu
 |---|---|---|---|---|
 | `[startup]` | `api/main.py` | The API's start-up checks: the authentication mode, the default TLP, the ATT&CK release, the browser for URL capture, the process role. | `[startup] authentication is OFF (AUTH_MODE=off): single-analyst use on loopback only; ...` | An `error` line: the process has stopped. A `warning` with `AUTH_MODE=off` on a host other people can reach. |
 | `[queue]` | `api/queue_loop.py` | A worker's start (its concurrency, poll, heartbeat and lease settings) and its stop request. | `[queue] worker <id> starting: max_concurrent=..., poll=...s, heartbeat=...s, lease=...s` | No `starting` line after a restart: the worker did not come up. `stop requested` without a restart: the worker is going down. |
+| `[jobs]` | `api/routes/_common.py` | A report upload whose queueing raised an error: the job could not be marked failed, or it was queued anyway and the start error is only logged. | `[jobs] job <id> is queued but its start reported an error: <error>` | A `could not mark unqueued job` line: the job may stay `uploaded` with no worker to run it; delete it and upload again. |
 | `[rebuild]` | `api/queue_loop.py` | An async rebuild job (`rebuild_jobs`, #1063): claim, start, outcome, drop when the job is deleted mid-build. | `[rebuild] job <id>: rebuild published (bundle_review_revision=...)` | An `error` line: the rebuild failed and the row is `failed`; the previous bundle stays served and `/bundle/status` reports `bundle_stale`. |
+| `[export]` | `api/routes/export.py` | An export push toward an administered OpenCTI destination (#677): enqueue, each attempt, delivered/failed. | `[export] job <id> -> <dest> attempt 1/3 failed: ...` | A `failed` after the 3rd attempt: the `export_jobs` row keeps the error and `/api/jobs/<id>/export/status` shows it. |
 | `[finalize]` | `api/worker.py` | The step that builds a report's STIX bundle from the stored rows, including rebuilds after review decisions. | `[finalize] job <id>: the rebuilt bundle failed STIX schema validation (<n> error(s)); ...` | Every `error`: the job is not completed and its bundle is not served. The `warning` lines name what the bundle goes without, or a build that was not published or not recorded. |
 | `[auth]` | `api/auth/deps.py`, `api/auth/oidc.py`, `api/routes/auth.py` | Sign-ins that fail or are locked, identity-provider sign-ins that are refused, accounts created or re-roled by the identity provider, and a route with no permission defined. | `[auth] failed sign-in for <name>` | Many failures for one name (a guessing attempt). Any `no permission is defined`: a route answers 403 because its permission is missing. |
 | `[admin]` | `api/routes/admin.py` | Each account and token change made through the admin routes: who did it and what changed. The password is never logged. | `[admin] <actor> created the <role> account <name>` | A change nobody on the team made. |
@@ -295,6 +297,10 @@ The examples are the messages as the code writes them; `<...>` stands for a valu
 | `[benign]` | `pipeline/benign.py` | A warninglist or legitimate-file list that cannot be read. Without it, no list applies, or no file is marked legitimate. | `[benign] <file> unreadable, no warninglist applies: <error>` | Any line: no warninglist (or legitimate-file list) applies until the file is fixed. |
 | `[corpora]` | `pipeline/detection/sync.py` | A corpus sync that failed. The browser gets the step that failed; the log gets the exception text. | `[corpora] <step>: <error text>` | A failed sync: that corpus is not updated by it. |
 | `[detection]` | `pipeline/detection/` | Detection corpora: a registry that does not parse, a corpus path that is missing, a rule file skipped, and duplicate rule ids. | `[detection] corpus '<name>': path '<root>' missing — run sync_corpora first` | A missing corpus path or a skipped file: that corpus contributes no rules, or fewer. |
+| `[gazetteer]` | `pipeline/stage2b_gazetteer.py` | An entity found by the gazetteer with more occurrences in the report than the mention cap: the mention list keeps the first ones and the rest are dropped (`warning`, one per entity). | `[gazetteer] <type>:<value>: <n> more mentions than the cap <cap> — truncated` | Any line: the entity's mentions are not all listed; the entity itself is kept. |
+| `[cyner]` | `pipeline/stage2d_cyner.py` | An entity found by CyNER with more occurrences in the report than the mention cap; the same rule as `[gazetteer]` (`warning`, one per entity). | `[cyner] <type>:<value>: <n> more mentions than the cap <cap> — truncated` | Any line: the entity's mentions are not all listed; the entity itself is kept. |
+| `[gliner]` | `pipeline/stage2e_gliner.py` | An entity found by GLiNER with more occurrences in the report than the mention cap; the same rule as `[gazetteer]` (`warning`, one per entity). | `[gliner] <type>:<value>: <n> more mentions than the cap <cap> — truncated` | Any line: the entity's mentions are not all listed; the entity itself is kept. |
+| `[mentions]` | `pipeline/object_mentions.py` | Mentions located in the report text for an entity that no stage located: an entity with more occurrences than the cap (`warning`, one per entity, the same rule as the stage tags above), and a quote the model cited that cannot be located, so the entity is kept with no mention (`warning`). | `[mentions] <type>:<value> has <n> more occurrences than the cap <cap> — truncated` | Any line: the entity's mentions are not all listed, or the entity has no mention because its cited quote could not be found in the report. |
 | `[calibration]` | `pipeline/calibration.py` | Decided rows and proposed thresholds that are skipped: a confidence that is not a finite number, or a threshold outside 0 to 1. | `[calibration] skipping out-of-range proposed threshold <value> for (<source>, <type>)` | A count that grows from run to run: those rows are not used by calibration. |
 | `[overrides]` | `pipeline/overrides.py` | The analyst's deny and promote rows: how many were loaded, and how many entities a deny row removed. | `[overrides] <n> deny / <m> promote row(s) active` | An unexpected count after a change to the rows. |
 | `[thresholds]` | `pipeline/thresholds.py` | The calibrated cutoffs loaded at start. A count of 0 means the built-in thresholds apply. | `[thresholds] <n> calibrated cutoff(s) loaded` | Only when a count of 0 is not what was expected. |
@@ -494,3 +500,78 @@ backup or leave the rule out. The status file holds the timestamps:
 `ok: false`. The `error` field of the status file says why, and the older
 backups are kept. Fix the cause (the target path, the disk, the database
 password) and run the backup again with `BACKUP_RUN_NOW=1`.
+
+## OpenCTI export (#677, ADR-0118)
+
+An analyst pushes a report's **validated** STIX bundle to an administered OpenCTI
+destination; every push is a row of the `export_jobs` ledger. The manual scripts
+(`scripts/opencti_import_bundle.py` and friends) stay for offline checks against the
+throwaway instance; the in-app flow is the route below.
+
+### Configure once (admin)
+
+1. Put the OpenCTI API token in a file the app can read, `chmod 600` — the export
+   refuses the file otherwise — and point `OPENCTI_TOKEN_FILE` at it. Under Docker,
+   mount it like the database password (`./.secrets/opencti_token:/run/secrets/opencti_token:ro`,
+   already in compose.yaml) and set `OPENCTI_TOKEN_FILE=/run/secrets/opencti_token`.
+   The token is never in an env var, git, or a log line.
+2. Register the destination (admin role):
+
+   ```
+   POST /api/export/destinations
+   {"name": "prod", "url": "https://opencti.example.org", "max_tlp": "AMBER"}
+   ```
+
+   The URL must be `https` (plain http only for a dev-allowlisted loopback host —
+   see below) and every address its name resolves to must be public; the same check
+   runs again at each export and each redirect. `max_tlp` is the ceiling: a job more
+   restrictive than it is refused (409, fail-closed). `GET`/`DELETE
+   /api/export/destinations[/{name}]` list and remove them.
+
+### Export (analyst)
+
+```
+POST /api/jobs/{job_id}/export/opencti   {"destination": "prod"}
+```
+
+- 409 when the job has no bundle yet or Stage 5's schemas refused it (ADR-0084), or
+  the job's TLP is above the destination's `max_tlp`.
+- 503 when `OPENCTI_TOKEN_FILE` is unset, unreadable, group/other-readable, or empty.
+- The answer is the ledger row: `status` (`delivered`), `idempotency_key` (sha256 of
+  the bundle bytes pushed), `attempts`, `result` (the per-object import result:
+  how many objects were imported, skipped or refused by OpenCTI — a partial result,
+  refusals listed). Pushing the same bundle again to the same destination answers
+  the same record without sending anything; a push through another destination
+  re-imports every object, which OpenCTI upserts by STIX id — no duplicates.
+- If the destination cannot be reached, the push is retried at most
+  `OPENCTI_MAX_ATTEMPTS` (3) times with backoff (`OPENCTI_RETRY_BACKOFF_S`), then the
+  route answers 502 with the `failed` row — never silently. A push a dead process
+  left mid-flight is marked `failed` ("interrupted") by the next export call.
+- `GET /api/jobs/{job_id}/export` (reader) lists the ledger of a job.
+
+The bundle is sent exactly as stored, hostile content included: OpenCTI is the one
+that must escape what it renders. The route is a `POST /api/...`, so it appears in
+the audit trail; audit records never hold a body, cookie or token.
+
+### Dev against the throwaway OpenCTI
+
+`docker/opencti-test/compose.yaml` publishes the platform on `127.0.0.1:4000` over
+plain http. With the API running on the same host:
+
+```
+OPENCTI_DEV_ALLOWLIST=127.0.0.1     # loopback only, never in production
+OPENCTI_TOKEN_FILE=<file with OPENCTI_ADMIN_TOKEN from docker/opencti-test/.env, chmod 600>
+POST /api/export/destinations  {"name": "opencti-test", "url": "http://127.0.0.1:4000", "max_tlp": "RED"}
+```
+
+The allowlist only ever admits hosts that resolve to loopback; inside the app
+container it stays empty and destinations must be public https URLs (the destination
+is reached through the `frontend` network, the only egress one).
+
+### Knobs
+
+`OPENCTI_TIMEOUT_S` (30, connect capped at 10 s), `OPENCTI_MAX_RESPONSE_BYTES`
+(10 MiB, enforced while streaming, Content-Length never trusted),
+`OPENCTI_MAX_REDIRECTS` (5), `OPENCTI_MAX_BUNDLE_BYTES` (32 MiB),
+`OPENCTI_STALE_EXPORT_S` (300, after which a mid-push row is "interrupted"),
+`OPENCTI_MAX_RESULT_CHARS` (65536, cap on the stored result JSON).

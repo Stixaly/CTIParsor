@@ -180,6 +180,20 @@ export default function MarginaliaCard({
               {e.context && (
                 <div className="marg-note">{e.context}</div>
               )}
+              {/* #966 — the report's own sentences that name the entity, as the
+                  API serves them, shown like a relationship's evidence.  An
+                  entity with no mention has no proof line: "no proof" stays
+                  visible instead of a made-up position. */}
+              {e.mentions && e.mentions.length > 0 && (
+                <div className="rel-evidence">
+                  {e.mentions.slice(0, 3).map((m, i) => (
+                    <div key={i}>{m.mapped === false || m.start == null
+                      ? '“(mention not mapped in the document)”'
+                      : `“${m.sentence}”`}</div>
+                  ))}
+                  {e.mentions.length > 3 && <div>+{e.mentions.length - 3} more</div>}
+                </div>
+              )}
               <div className="marg-foot">
                 <span className="marg-src" title={src.hint}>{src.label}</span>
                 {!readOnly && <div className="marg-actions">

@@ -19,6 +19,7 @@ DOCUMENTED = {
     "pipeline.baseline_stix": ("BaselineError",),
     "api.worker": ("BundleInvalidError", "FinalizeOvertaken"),
     "pipeline.web_capture": ("CaptureError", "CaptureUnavailable"),
+    "api.opencti_client": ("DestinationError", "TokenError", "ResponseError"),
 }
 
 # A class whose name ends in Error but which is not an exception: a Pydantic response model.

@@ -51,6 +51,7 @@ from api.logging_config import get_logger
 from models.schemas import EntityType, RawEntity
 from pipeline.env_flags import env_bool, env_float, env_int
 from pipeline.overrides import drop_denied
+from pipeline.regex_safety import compile_pattern
 from pipeline.thresholds import get_threshold
 
 logger = get_logger(__name__)
@@ -360,6 +361,10 @@ def run_gliner(text: str) -> GLiNERRun:
     # again one chunk at a time.
     # best[key] = (score, context_snippet, span_text, value)
     best: dict[tuple[str, EntityType], tuple[float, str, str, str]] = {}
+    # #966: mention spans in document coordinates per key, accumulated over
+    # every chunk; a prediction without usable offsets lands in `unmapped`.
+    mention_spans: dict[tuple[str, EntityType], list[tuple[int, int]]] = {}
+    unmapped: dict[tuple[str, EntityType], list[str]] = {}
 
     # Build the flat list of (chunk_text, char_offset) upfront
     all_chunks = [(t, off) for t, off in _iter_chunks(text) if t.strip()]
@@ -390,7 +395,7 @@ def run_gliner(text: str) -> GLiNERRun:
                     run.error = f"{type(e2).__name__}: {e2}"
                     batch_preds.append([])
 
-        for predictions, (chunk_text, _offset) in zip(batch_preds, batch, strict=True):
+        for predictions, (chunk_text, char_offset) in zip(batch_preds, batch, strict=True):
             for pred in predictions:
                 label = pred.get("label", "")
                 score = float(pred.get("score", 0.0))
@@ -419,6 +424,23 @@ def run_gliner(text: str) -> GLiNERRun:
                 context    = chunk_text[ctx_start:ctx_end].strip()
 
                 key = (value.lower(), etype)
+                # #966: the mention span of this prediction, mapped from the
+                # chunk into the document (char_offset + the prediction's
+                # span); the value is searched inside the span so it is the
+                # value's own occurrence that is covered.  Offsets that are
+                # not ints map to nothing: an unmapped mention, never an
+                # invented position.
+                _ps, _pe = pred.get("start"), pred.get("end")
+                if isinstance(_ps, int) and isinstance(_pe, int) and 0 <= _ps < _pe <= len(chunk_text):
+                    _seg = chunk_text[_ps:_pe]
+                    _m = compile_pattern(re.escape(value), re.IGNORECASE).search(_seg) if value else None
+                    if _m is not None:
+                        mention_spans.setdefault(key, []).append(
+                            (char_offset + _ps + _m.start(), char_offset + _ps + _m.end()))
+                    else:
+                        mention_spans.setdefault(key, []).append((char_offset + _ps, char_offset + _pe))
+                else:
+                    unmapped.setdefault(key, []).append(value)
                 if key not in best or score > best[key][0]:
                     best[key] = (score, context, _span_text(chunk_text, pred, value), value)
 
@@ -440,8 +462,39 @@ def run_gliner(text: str) -> GLiNERRun:
         ))
 
     results.sort(key=lambda x: x.confidence, reverse=True)
+    _attach_mentions(text, results, mention_spans, unmapped)
     run.entities = drop_denied(results)
     return run
+
+
+def _attach_mentions(text: str, results: list[RawEntity],
+                     mention_spans: dict[tuple[str, EntityType], list[tuple[int, int]]],
+                     unmapped: dict[tuple[str, EntityType], list[str]]) -> None:
+    """#966: the spans collected per chunk become the entities' mentions, in
+    document coordinates (the chunk offset was carried along).  A prediction
+    whose offsets could not be mapped gives a mention with mapped=False and
+    NULL start/end — marked, never invented."""
+    if not results or (not mention_spans and not unmapped):
+        return
+    from models.schemas import Mention
+    from pipeline.object_mentions import MENTION_CAP, MentionIndex, spans_to_mentions
+    index = MentionIndex(text)
+    by_key = {(e.value.lower(), e.entity_type): e for e in results}
+    for key, spans in mention_spans.items():
+        entity = by_key.get(key)
+        if entity is None:
+            continue
+        mentions, dropped = spans_to_mentions(index, spans, limit=MENTION_CAP)
+        entity.mentions = mentions
+        if dropped:
+            logger.warning("[gliner] %s:%s: %d more mentions than the cap %d — truncated",
+                           key[1].value, key[0], dropped, MENTION_CAP)
+    for key, values in unmapped.items():
+        entity = by_key.get(key)
+        if entity is None:
+            continue
+        extra = [Mention(start=None, end=None, sentence=v, mapped=False) for v in values[:MENTION_CAP]]
+        entity.mentions = [*entity.mentions, *extra]
 
 
 def _span_text(chunk_text: str, pred: dict, value: str) -> str:
