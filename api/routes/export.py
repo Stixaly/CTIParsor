@@ -360,7 +360,7 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
                         (record_id,),
                     ).fetchone()
         logger.info("[export] job %s -> %s delivered (attempt %d/%d, key %s, %d imported, %d refused)",
-                    job_id, dest["name"], attempts, max_attempts, idempotency_key[:12],
+                    one_line(job_id), dest["name"], attempts, max_attempts, idempotency_key[:12],
                     len(payload.get("imported", [])), len(payload.get("refused", [])))
         return _result_response(row)
 
