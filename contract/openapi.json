@@ -1408,6 +1408,13 @@
         "string"
       ]
     },
+    "GET /api/jobs/{} response:200.parent_job_id": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
     "GET /api/jobs/{} response:200.pipeline_mode": {
       "required": true,
       "types": [
@@ -1431,6 +1438,19 @@
       "required": false,
       "types": [
         "any"
+      ]
+    },
+    "GET /api/jobs/{} response:200.run_config_overrides": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{} response:200.run_label": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
       ]
     },
     "GET /api/jobs/{} response:200.stages": {
@@ -1974,6 +1994,260 @@
       "types": [
         "integer"
       ]
+    },
+    "GET /api/jobs/{}/compare/{}": {
+      "deprecated": false
+    },
+    "GET /api/jobs/{}/compare/{} param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} param:path:1": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.differences": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.differences[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.differences[].fields": {
+      "required": false,
+      "types": [
+        "array",
+        "null"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.differences[].fields[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.differences[].fields[].a": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.differences[].fields[].b": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.differences[].fields[].field": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.differences[].id_a": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.differences[].id_b": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.differences[].kind": {
+      "enum": [
+        "added",
+        "changed",
+        "removed"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.differences[].match": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.differences[].stix_type": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.direction": {
+      "enum": [
+        "a_to_b"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.ignored_fields": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.ignored_fields[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.job_a": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.job_a.bundle_validation": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.job_a.id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.job_a.run_label": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.job_a.status": {
+      "enum": [
+        "completed",
+        "failed",
+        "for_review",
+        "processing",
+        "queued",
+        "reviewing",
+        "uploaded"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.job_b": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.job_b.bundle_validation": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.job_b.id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.job_b.run_label": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.job_b.status": {
+      "enum": [
+        "completed",
+        "failed",
+        "for_review",
+        "processing",
+        "queued",
+        "reviewing",
+        "uploaded"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.summary": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.summary.added": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.summary.changed": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.summary.matched": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.summary.objects_a": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.summary.objects_b": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:200.summary.removed": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/compare/{} response:404": {
+      "media": []
+    },
+    "GET /api/jobs/{}/compare/{} response:409": {
+      "media": []
     },
     "GET /api/jobs/{}/coverage": {
       "deprecated": false
@@ -7803,6 +8077,117 @@
       "types": [
         "integer"
       ]
+    },
+    "POST /api/jobs/{}/rerun": {
+      "deprecated": false
+    },
+    "POST /api/jobs/{}/rerun body": {
+      "media": [
+        "application/json"
+      ],
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/rerun body.inherit_decisions": {
+      "default": false,
+      "required": false,
+      "types": [
+        "boolean"
+      ]
+    },
+    "POST /api/jobs/{}/rerun body.run_config_overrides": {
+      "required": false,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/rerun body.run_label": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/rerun param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/rerun response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/rerun response:200.inherit_decisions": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "POST /api/jobs/{}/rerun response:200.job_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/rerun response:200.overrides": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/rerun response:200.overrides[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/rerun response:200.parent_job_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/rerun response:200.run_label": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/rerun response:200.status": {
+      "enum": [
+        "completed",
+        "failed",
+        "for_review",
+        "processing",
+        "queued",
+        "reviewing",
+        "uploaded"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/rerun response:400": {
+      "media": []
+    },
+    "POST /api/jobs/{}/rerun response:404": {
+      "media": []
+    },
+    "POST /api/jobs/{}/rerun response:409": {
+      "media": []
+    },
+    "POST /api/jobs/{}/rerun response:503": {
+      "media": []
     },
     "POST /api/overrides": {
       "deprecated": false

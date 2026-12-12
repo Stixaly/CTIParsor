@@ -1,4 +1,4 @@
-import { ArrowLeft, GitGraph, ShieldCheck, Download, FileCode, FileText, Loader2, Printer, BadgeCheck, BadgeAlert } from 'lucide-react'
+import { ArrowLeft, GitGraph, ShieldCheck, Download, FileCode, FileText, Loader2, Printer, BadgeCheck, BadgeAlert, RotateCcw, GitCompareArrows } from 'lucide-react'
 import { useAppTheme, themeLabel, THEME_LABELS } from '../../context/ThemeContext'
 import { JOB_STATUS_LABEL } from '../jobStatus'
 import { useReadOnly } from './readOnly'
@@ -46,6 +46,10 @@ interface Props {
   bundleStale: boolean
   /** True while the background quick-finalize API call is in-flight. */
   autoFinalizing: boolean
+  /** #690: open the rerun dialog (analyst only — the button is hidden for a reader). */
+  onRerun?: () => void
+  /** #687: open the compare view against another report. */
+  onCompare?: () => void
 }
 
 export default function TopChrome({
@@ -54,6 +58,7 @@ export default function TopChrome({
   sigmaRuleCount, sigmaDownloading, reviewCompleted,
   bundleStale, autoFinalizing,
   bundleValidation, unreviewed, onRevalidate, revalidating,
+  onRerun, onCompare,
 }: Props) {
   // The label says what is applied — it used to know only "dark" and
   // "everything else", so Cool + indigo read "Warm · oxblood".
@@ -110,6 +115,23 @@ export default function TopChrome({
           <ShieldCheck size={14} />
           Coverage
         </button>
+
+        {/* #690/#687: rerun this report as a child job, or diff its bundle
+            against another report's.  onRerun is only passed for an analyst. */}
+        {onRerun && (
+          <button className="btn-ghost" onClick={onRerun}
+                  title="Re-run this report as a new job (the original stays consultable)">
+            <RotateCcw size={14} />
+            Relancer
+          </button>
+        )}
+        {onCompare && (
+          <button className="btn-ghost" onClick={onCompare}
+                  title="Diff this report's bundle against another report's (semantic match, A → B)">
+            <GitCompareArrows size={14} />
+            Comparer
+          </button>
+        )}
 
         {/* Readable summary of the report (ADR-0114): a read, so a reader sees
             the buttons too. Markdown downloads; HTML opens printable. */}

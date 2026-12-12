@@ -581,6 +581,86 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
                 )
 
 
+def _apply_run_overrides(job_id: str) -> None:
+    """Apply the job's `run_config_overrides_json` to this subprocess's environment (#690).
+
+    The overrides were validated against the allow-list when the rerun was
+    created (api/run_config_overrides.py); they are validated again here — a
+    row written by anything else must not reach the environment either — and
+    they only ever become `os.environ` entries of this isolated worker process:
+    never a shell argument, never a path, never a URL.  An invalid stored value
+    raises, which fails the job loudly rather than running it with a value the
+    allow-list refused."""
+    from api.run_config_overrides import parse_stored_overrides
+
+    with get_conn() as conn:
+        row = conn.execute("SELECT run_config_overrides_json FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if not row or not row["run_config_overrides_json"]:
+        return
+    overrides = parse_stored_overrides(row["run_config_overrides_json"])
+    for name, value in overrides.items():
+        os.environ[name] = value
+    logger.info(f"[rerun] job {job_id}: run_config_overrides applied to this worker: "
+                f"{', '.join(sorted(overrides))}")
+
+
+def _apply_inherited_decisions(job_id: str) -> None:
+    """Re-apply the parent job's review decisions to this rerun's rows (#690).
+
+    Only for a child job created with `inherit_decisions: true` (never the
+    default): each parent row the analyst decided (`decision_origin` human) is
+    copied onto the child row of the same semantic identity — an entity by
+    (value, entity_type), a relationship by (source_value, relationship_type,
+    target_value) — and only where the child has no decision yet.  Each copy is
+    journaled in `review_decisions` with origin `inherited`, so the review page
+    can tell an inherited decision from a fresh one.  Runs before the
+    auto-accept, so an inherited decision is never overwritten by it.  A
+    failure here leaves the rows pending — safe — and never fails the job.
+    """
+    from pipeline.decisions import HUMAN_ORIGINS, INHERITED, record
+
+    try:
+        with _lock:
+            with get_conn() as conn:
+                with transaction(conn):
+                    row = conn.execute(
+                        "SELECT parent_job_id, inherit_decisions FROM jobs WHERE id=?", (job_id,)).fetchone()
+                    if not row or not row["inherit_decisions"] or not row["parent_job_id"]:
+                        return
+                    parent = row["parent_job_id"]
+                    decided_at = now_iso()
+                    copied = 0
+                    entity_rows = conn.execute(
+                        "SELECT value, entity_type, accepted FROM entities "
+                        "WHERE job_id=? AND accepted IS NOT NULL AND decision_origin IN (?,?)",
+                        (parent, *HUMAN_ORIGINS),
+                    ).fetchall()
+                    for r in entity_rows:
+                        copied += record(
+                            conn, "entity",
+                            "job_id=? AND value=? AND entity_type=? AND (decision_origin IS NULL "
+                            "OR decision_origin='default')",
+                            (job_id, r["value"], r["entity_type"]),
+                            accepted=bool(r["accepted"]), origin=INHERITED, decided_at=decided_at,
+                        )
+                    rel_rows = conn.execute(
+                        "SELECT source_value, relationship_type, target_value, accepted FROM relationships "
+                        "WHERE job_id=? AND accepted IS NOT NULL AND decision_origin IN (?,?)",
+                        (parent, *HUMAN_ORIGINS),
+                    ).fetchall()
+                    for r in rel_rows:
+                        copied += record(
+                            conn, "relationship",
+                            "job_id=? AND source_value=? AND relationship_type=? AND target_value=? "
+                            "AND (decision_origin IS NULL OR decision_origin='default')",
+                            (job_id, r["source_value"], r["relationship_type"], r["target_value"]),
+                            accepted=bool(r["accepted"]), origin=INHERITED, decided_at=decided_at,
+                        )
+        logger.info(f"[rerun] job {job_id}: {copied} review decision(s) inherited from job {parent}")
+    except Exception as exc:
+        logger.warning(f"[rerun] inherited decisions skipped for job {job_id}: {exc}")
+
+
 def _apply_auto_accept(job_id: str) -> None:
     """Accept the job's high-confidence entities server-side (ADR-0058).
 
@@ -681,6 +761,9 @@ class _WorkerHooks(Hooks):
             )
             raise RunAborted
         _save_entities(self.job_id, entities, llm_result, report_text=text, reconciliation=self.reconciliation)
+        # A rerun with inherit_decisions takes the parent's decisions over before
+        # the auto-accept runs, so an inherited decision is never overwritten (#690).
+        _apply_inherited_decisions(self.job_id)
         _apply_auto_accept(self.job_id)
         # Persist the LLM result and Stage 2's type-conflict losers for finalize
         # (#397).  A loser the analyst's baseline holds is stored as
@@ -807,6 +890,11 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
         # If you still need a hard memory cap (e.g. on a shared server), use
         # systemd's MemoryMax= or Docker's --memory flag at the container level
         # rather than RLIMIT_AS inside Python.
+
+        # A rerun's validated overrides become this subprocess's environment
+        # before any stage reads it (#690); an invalid stored value raises here
+        # and fails the job through the generic handler below.
+        _apply_run_overrides(job_id)
 
         set_job_status(job_id, "processing")
         _owner_worker_id = owner_worker_id if owner_worker_id is not None else _current_owner(job_id)

@@ -4,7 +4,7 @@ import {
   deleteEntity, deleteJob, deleteRelationship, detectionsExportUrl, downloadExportSelection, errorDetail, fetchAttackIndex,
   fetchBaselineIntake, fetchBaselineStatus, fetchBundle, fetchBundleLedger, fetchCoverage, fetchCoverageReportRules,
   fetchCoverageRules, fetchDetectionProposals, fetchEntities, fetchJob, fetchRelationships, finalizeJob, finalizeJobQuick,
-  fetchBundleStatus, waitForBundleCurrent,
+  fetchBundleStatus, waitForBundleCurrent, compareJobs, rerunJob,
   inspectBaseline, req, sourceUrl, updateEntity, updateJobStatus, updateRelationship, uploadFile,
 } from './client'
 import { enrichmentView, isImported } from '../types'
@@ -225,6 +225,8 @@ describe('path segments are encoded (#551)', () => {
     ['fetchCoverageRules, untagged', () => fetchCoverageRules('j1', '(untagged)'), '/api/jobs/j1/coverage/(untagged)/rules'],
     ['fetchCoverageReportRules', () => fetchCoverageReportRules(SLASHED), `/api/jobs/${ENC}/coverage/rules`],
     ['fetchDetectionProposals', () => fetchDetectionProposals(SLASHED), `/api/jobs/${ENC}/detections/proposals?limit=200`],
+    ['rerunJob', () => rerunJob(SLASHED, { run_label: 'r1' }), `/api/jobs/${ENC}/rerun`],
+    ['compareJobs', () => compareJobs(SLASHED, SLASHED), `/api/jobs/${ENC}/compare/${ENC}`],
   ])('%s requests one encoded segment per id', async (_name, call, url) => {
     serveOk()
     await call()

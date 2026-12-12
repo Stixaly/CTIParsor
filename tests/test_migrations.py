@@ -392,7 +392,8 @@ def test_version_25_adds_rebuild_jobs_and_is_idempotent(schema):
 
     report = migrate.upgrade(conn)
 
-    assert report.applied == [25] and report.recognised == list(range(1, 25))
+    assert report.applied == list(range(25, history.latest_version() + 1))
+    assert report.recognised == list(range(1, 25))
     assert history.tables_exist(conn, "rebuild_jobs")
     assert history.columns_exist(conn, "rebuild_jobs", "job_id", "requested_revision", "status", "worker_id",
                                  "heartbeat_at", "attempts", "created_at", "quick", "mode", "result")
@@ -406,6 +407,39 @@ def test_version_25_adds_rebuild_jobs_and_is_idempotent(schema):
     assert row["attempts"] == 0 and row["worker_id"] is None and row["result"] is None
     for statement in history.load()[24].statements:                   # run again: nothing breaks
         conn.execute(statement)
+    assert migrate.upgrade(conn).applied == []
+
+
+def test_version_29_adds_the_rerun_columns_and_is_idempotent(schema):
+    conn = schema()
+    previous = history.latest_version() - 1
+    _legacy_at(conn, previous)
+    conn.execute("INSERT INTO jobs (id, original_filename, status, created_at, updated_at) "
+                 "VALUES ('j1','r.pdf','for_review','t','t')")
+    assert not history.column_exists(conn, "jobs", "parent_job_id")
+
+    report = migrate.upgrade(conn)
+
+    assert report.applied == [history.latest_version()]
+    assert report.recognised == list(range(1, previous + 1))
+    assert history.columns_exist(conn, "jobs", "parent_job_id", "run_label", "run_config_overrides_json",
+                                 "inherit_decisions")
+    assert history.index_exists(conn, "idx_jobs_parent")
+    # A row as the rerun route writes it (#690): a child job of j1, labelled, with
+    # validated overrides and the decisions inherited.
+    conn.execute(
+        "INSERT INTO jobs (id, original_filename, status, created_at, updated_at, parent_job_id, run_label, "
+        "run_config_overrides_json, inherit_decisions) "
+        "VALUES ('j2','r.pdf','queued','t','t','j1','rerun-1','{\"GLINER_THRESHOLD\": \"0.50\"}',1)")
+    row = conn.execute("SELECT * FROM jobs WHERE id='j2'").fetchone()
+    assert row["parent_job_id"] == "j1" and row["run_label"] == "rerun-1" and row["inherit_decisions"] == 1
+    # Every job the migrations before 29 created is a root job: NULL parent, no label, no overrides, 0.
+    root = conn.execute("SELECT parent_job_id, run_label, run_config_overrides_json, inherit_decisions "
+                        "FROM jobs WHERE id='j1'").fetchone()
+    assert root["parent_job_id"] is None and root["run_label"] is None
+    assert root["run_config_overrides_json"] is None and root["inherit_decisions"] == 0
+    for statement in history.load()[-1].statements:                   # run again: nothing breaks
+        conn.execute_script(statement)
     assert migrate.upgrade(conn).applied == []
 
 

@@ -4,7 +4,7 @@
 // STIX schemas refused becomes BundleRefusedError, any other status an Error whose
 // message starts with the status code. Job and entity ids in paths are URL-encoded here.
 
-import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleMeta, BundleStatus, FinalizeAccepted, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, LlmDiagnostic, SearchPage } from '../types'
+import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleMeta, BundleStatus, FinalizeAccepted, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, LlmDiagnostic, SearchPage, RerunRequest, RerunResult, JobComparison } from '../types'
 
 import { sessionEnded, withCsrf } from './session'
 
@@ -135,6 +135,19 @@ export async function waitForBundleCurrent(
 }
 export const deleteJob = (id: string) =>
   req<{ deleted: string }>(`/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' })
+
+/** POST /api/jobs/{id}/rerun (#690): re-run the report as a child job — the parent
+ *  stays consultable.  Answers 202 with the child's id; `body` carries the optional
+ *  run label, the allow-listed run_config_overrides (a key outside the allow-list is
+ *  a 400 naming the rejected keys) and the explicit inherit_decisions. */
+export const rerunJob = (id: string, body: RerunRequest = {}) =>
+  req<RerunResult>(`/jobs/${encodeURIComponent(id)}/rerun`, { method: 'POST', body: JSON.stringify(body) })
+
+/** GET /api/jobs/{a}/compare/{b} (#687): the directed diff of the two stored bundles,
+ *  matched by semantic identity (type + normalized values, refs resolved), never by
+ *  technical STIX id.  409 with a reason when either bundle is absent or invalid. */
+export const compareJobs = (a: string, b: string) =>
+  req<JobComparison>(`/jobs/${encodeURIComponent(a)}/compare/${encodeURIComponent(b)}`)
 export const fetchBundle = (id: string, mode?: ExportMode) =>
   req<StixBundle>(`/jobs/${encodeURIComponent(id)}/bundle${mode ? `?mode=${mode}` : ''}`)
 

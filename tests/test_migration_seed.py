@@ -71,6 +71,25 @@ def test_the_rows_are_stored_as_the_spec_says(schema):
     assert ms.Seeded.from_json(seeded.to_json()) == seeded
 
 
+def test_the_seeded_rerun_row_names_its_parent(schema):
+    """Version 29's columns are covered by the seed: JOB_B is a rerun of JOB_A (#690)."""
+    migrate.upgrade(schema)
+    seeded = ms.seed(schema)
+    jobs = {r["id"]: r for r in seeded.rows["jobs"]}
+    assert jobs[ms.JOB_B]["parent_job_id"] == ms.JOB_A
+    assert jobs[ms.JOB_B]["run_label"] == "rerun-1"
+    assert json.loads(jobs[ms.JOB_B]["run_config_overrides_json"]) == {"GLINER_THRESHOLD": "0.50"}
+    assert jobs[ms.JOB_B]["inherit_decisions"] == 1
+    # Rows that name no rerun lineage simply do not carry the keys in the spec.
+    assert jobs[ms.JOB_A].get("parent_job_id") is None and jobs[ms.JOB_A].get("run_label") is None
+    assert jobs[ms.JOB_A].get("run_config_overrides_json") is None
+    root = schema.execute("SELECT parent_job_id, run_label, run_config_overrides_json, inherit_decisions "
+                           "FROM jobs WHERE id=?", (ms.JOB_A,)).fetchone()
+    assert root["parent_job_id"] is None and root["run_label"] is None
+    assert root["run_config_overrides_json"] is None and root["inherit_decisions"] == 0
+    assert ms.coverage_errors(schema, seeded) == []
+
+
 def test_an_older_release_s_schema_gets_the_columns_it_has(schema):
     schema_at(schema, 11)                                   # v0.1.0
     seeded = ms.seed(schema)
@@ -79,7 +98,8 @@ def test_an_older_release_s_schema_gets_the_columns_it_has(schema):
                                      "rebuild_jobs"]
     assert seeded.skipped_columns == {
         "jobs": ["activity_at", "bundle_build_json", "bundle_review_revision", "extraction_scope_json",
-                 "imported_by", "pipeline_mode", "resolved_types_json", "review_revision"],
+                 "imported_by", "inherit_decisions", "parent_job_id", "pipeline_mode", "resolved_types_json",
+                 "review_revision", "run_config_overrides_json", "run_label"],
         "entities": ["baseline_stix_id", "enrichment_status"],
         "relationships": ["baseline_stix_id", "enrichment_status"],
         "rule_techniques": ["propagated"],
