@@ -24,7 +24,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from api.db import get_rule_conn, init_db  # noqa: E402
+from api.db import get_rule_conn, init_db, transaction  # noqa: E402
 from pipeline.detection.atoms import extract_atoms, rule_platform  # noqa: E402
 
 
@@ -32,8 +32,15 @@ def backfill(conn, *, batch: int = 500, progress=print) -> dict:
     """Re-derive atoms + platform for every rule in the store.
 
     Returns a summary: rules seen, rules yielding atoms, atoms written, and how
-    many rules got a platform.
+    many rules got a platform.  One transaction: the connection is autocommit,
+    so without it a run stopped half-way left the Sigma atoms deleted and only
+    partly rebuilt.
     """
+    with transaction(conn):
+        return _rebuild(conn, batch=batch, progress=progress)
+
+
+def _rebuild(conn, *, batch: int, progress) -> dict:
     rules_seen = rules_with_atoms = atoms_written = platformed = unparsed = 0
     atom_rows: list[tuple[str, str, str]] = []
     platform_rows: list[tuple[str, str]] = []
@@ -76,7 +83,6 @@ def backfill(conn, *, batch: int = 500, progress=print) -> dict:
             progress(f"[atoms] {rules_seen} rules… {atoms_written} atoms")
 
     atoms_written += _flush(conn, atom_rows, platform_rows)
-    conn.commit()
     return {
         "rules_seen": rules_seen,
         "rules_with_atoms": rules_with_atoms,
@@ -97,7 +103,6 @@ def _flush(conn, atom_rows: list[tuple[str, str, str]],
         )
     if platform_rows:
         conn.executemany("UPDATE detection_rules SET platform=? WHERE id=?", platform_rows)
-    conn.commit()
     return len(atom_rows)
 
 

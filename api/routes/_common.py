@@ -12,13 +12,16 @@ from typing import Any, BinaryIO
 from fastapi import HTTPException
 
 from api.baseline_store import intake_json, log_exclusions, scrubbed
-from api.db import _lock, get_conn, now_iso, transaction
+from api.db import EVENT_DONE, _insert_progress_event, _lock, get_conn, now_iso, transaction
 from api.db_backend import DBConnection
+from api.logging_config import get_logger
 from pipeline import baseline_stix
 from pipeline.baseline_stix import MAX_BASELINE_BYTES, BaselineError, BaselineIndex, Intake
 from pipeline.env_flags import env_bool
 from pipeline.extraction_scope import PRESETS, offered_types, parse_types
 from pipeline.stage4_stix_mapping import TLP_LEVELS, tlp_default
+
+logger = get_logger(__name__)
 
 
 def storable_text(v: str | None) -> str | None:
@@ -281,6 +284,31 @@ def stored_extraction_scope(raw: str | None) -> dict | None:
     return {"preset": scope["preset"], "types": scope["types"]}
 
 
+def _fail_unqueued_job(job_id: str) -> str | None:
+    """Mark a job that never reached the queue as failed, with its `done` event.
+    Returns the job's status afterwards: "failed" when it was still "uploaded",
+    the status it already had otherwise ("queued": its upload must stay), None
+    when the database cannot be read (the retention sweep removes the row later)."""
+    try:
+        with _lock:
+            with get_conn() as conn:
+                with transaction(conn):
+                    cur = conn.execute(
+                        "UPDATE jobs SET status='failed', updated_at=? WHERE id=? AND status='uploaded'",
+                        (now_iso(), job_id))
+                    if cur.rowcount == 1:
+                        _insert_progress_event(conn, job_id, EVENT_DONE, {
+                            "status": "failed", "error": "The job could not be queued — try again."})
+                        # As for a job the full queue rejects: one that never runs keeps no baseline.
+                        conn.execute("DELETE FROM job_baselines WHERE job_id=?", (job_id,))
+                        return "failed"
+                    row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+                    return row[0] if row else None
+    except Exception as exc:  # noqa: BLE001 — the caller answers either way
+        logger.error(f"[jobs] could not mark unqueued job {job_id} failed: {exc}")
+        return None
+
+
 def start_job(
     job_id: str, dest: Path, filename: str, tlp: str | None, pap: str | None,
     *, baseline: StoredBaseline | None = None, imported_by: str | None = None,
@@ -327,7 +355,20 @@ def start_job(
     if baseline is not None:
         log_exclusions(job_id, baseline.intake.excluded)
 
-    outcome = run_pipeline_async(job_id, str(dest), filename)
+    try:
+        outcome = run_pipeline_async(job_id, str(dest), filename)
+    except Exception as exc:
+        # A database error before the job reached the queue left it "uploaded"
+        # forever: no worker takes that status.  It is failed instead, with its
+        # reason.  A job the queue already holds will run: it is answered as
+        # queued, so that the client does not send the report a second time.
+        status = _fail_unqueued_job(job_id)
+        if status not in ("queued", "processing"):
+            if status == "failed":
+                dest.unlink(missing_ok=True)
+            raise HTTPException(503, "The job could not be queued — try again in a few minutes.") from exc
+        logger.error(f"[jobs] job {job_id} is queued but its start reported an error: {exc}")
+        outcome = "queued"
     if outcome == "rejected":
         dest.unlink(missing_ok=True)
         raise HTTPException(503, "The processing queue is full — try again in a few minutes.")

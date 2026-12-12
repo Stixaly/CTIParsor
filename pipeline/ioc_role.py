@@ -275,7 +275,7 @@ def _norm_with_map(text: str) -> tuple[str, list[int]]:
         low8 = text[i:i + 8].lower()
         if low8 == "https://":
             chars.append("http://")
-            imap.extend([i] * 8)
+            imap.extend([i] * 7)        # one entry per character emitted: "http://" is 7
             i += 8
             continue
         low7 = text[i:i + 7].lower()
@@ -287,7 +287,7 @@ def _norm_with_map(text: str) -> tuple[str, list[int]]:
         low5 = text[i:i + 5].lower()
         if low5 == "hxxps":
             chars.append("http")
-            imap.extend([i] * 5)
+            imap.extend([i] * 4)        # "http" is 4
             i += 5
             continue
         if low5[:4] == "hxxp":
