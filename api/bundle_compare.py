@@ -162,6 +162,7 @@ def compare_bundles(bundle_a: dict, bundle_b: dict) -> dict:
             raise ValueError(f"bundle {name} is not a STIX bundle (no type='bundle' with an objects list)")
 
     def groups(bundle: dict) -> tuple[dict[tuple, list[dict]], dict[str, tuple]]:
+        """The bundle's objects grouped by identity key (sorted by id), and its id → key map."""
         id_keys = _id_keys(bundle)
         id_to_obj = {o["id"]: o for o in bundle["objects"]
                      if isinstance(o, dict) and isinstance(o.get("id"), str)}
