@@ -1130,6 +1130,14 @@ class _Run:
                 entities = BaseExtractionStage.merge_into(entities, self.r.alias_list)
                 self.record("2g", RAN, "", time.monotonic() - t0, entities=len(self.r.alias_list))
 
+        # #966: one document-level pass locates every entity whose extractor
+        # did not already record exact spans (the regex IoCs run per chunk, on
+        # refanged text): all of its mentions in the ORIGINAL report text,
+        # deduplicated and capped — a truncation is returned and logged, never
+        # silent.  Gazetteer/CyNER/GLiNER entities already carry their spans.
+        from pipeline.object_mentions import locate_mentions
+        mentions_truncated = locate_mentions(text, entities)
+
         # Same value, different type from two stages (gazetteer `tool` vs
         # CyNER `malware`): merge_into's (value, type) key kept both.
         self.r.entities = resolve_type_conflicts(entities)
@@ -1150,6 +1158,9 @@ class _Run:
             "cyner": len(self.r.cyner),
             "gliner": len(self.r.gliner),
             "alias_list": len(self.r.alias_list),
+            # #966: entities whose mention list hit the cap (the count itself
+            # is logged; the dropped spans are not stored).
+            "mentions_truncated": len(mentions_truncated),
         })
 
     def _stage3_ready(self) -> bool:
@@ -1592,12 +1603,23 @@ class _Run:
         trace_from = stage3b_validate.trace_mark()     # #967: only this pass's removals below
         known = list(self.r.entities)
         keys = {(e.value.lower(), e.entity_type) for e in known}
+        # #966: the verbatim citation the LLM was asked for each named entity
+        # (entity_quotes), so the RawEntity carries its evidence and its
+        # mentions are located in the report's original text like any other's.
+        from pipeline.object_mentions import entity_mentions
+        quotes = {q.name.lower(): (q.evidence_text or "").strip()
+                  for res in results for q in getattr(res, "entity_quotes", []) if q.name}
         for res in results:
             for name, etype in ([(n, EntityType.THREAT_ACTOR) for n in res.threat_actors]
                                 + [(n, EntityType.MALWARE) for n in res.malware_families]
                                 + [(n, EntityType.TOOL) for n in res.tools]):
                 if (name.lower(), etype) not in keys:
-                    known.append(RawEntity(value=name, entity_type=etype, source="llm"))
+                    _quote = quotes.get(name.lower()) or None
+                    _e = RawEntity(value=name, entity_type=etype, source="llm",
+                                   evidence_text=_quote)
+                    _e.mentions = entity_mentions(self.r.text, name, entity_type=etype.value,
+                                                  quote=_quote)
+                    known.append(_e)
                     keys.add((name.lower(), etype))
         logger.info(f"[Stage 3 doc-relations] {len(known)} known entities, "
                     f"{len(self.r.text)} chars of report text")

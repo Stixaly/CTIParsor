@@ -3460,6 +3460,44 @@
         "string"
       ]
     },
+    "GET /api/jobs/{}/entities response:200[].mentions": {
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/jobs/{}/entities response:200[].mentions[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/entities response:200[].mentions[].end": {
+      "required": false,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "GET /api/jobs/{}/entities response:200[].mentions[].mapped": {
+      "required": false,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/jobs/{}/entities response:200[].mentions[].sentence": {
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/entities response:200[].mentions[].start": {
+      "required": false,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
     "GET /api/jobs/{}/entities response:200[].mitre_id": {
       "required": true,
       "types": [
@@ -5586,6 +5624,44 @@
         "string"
       ]
     },
+    "PATCH /api/jobs/{}/entities/{} response:200.mentions": {
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "PATCH /api/jobs/{}/entities/{} response:200.mentions[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "PATCH /api/jobs/{}/entities/{} response:200.mentions[].end": {
+      "required": false,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "PATCH /api/jobs/{}/entities/{} response:200.mentions[].mapped": {
+      "required": false,
+      "types": [
+        "boolean"
+      ]
+    },
+    "PATCH /api/jobs/{}/entities/{} response:200.mentions[].sentence": {
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "PATCH /api/jobs/{}/entities/{} response:200.mentions[].start": {
+      "required": false,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
     "PATCH /api/jobs/{}/entities/{} response:200.mitre_id": {
       "required": true,
       "types": [
@@ -7198,6 +7274,44 @@
       "required": true,
       "types": [
         "string"
+      ]
+    },
+    "POST /api/jobs/{}/entities response:200.mentions": {
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/entities response:200.mentions[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/entities response:200.mentions[].end": {
+      "required": false,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "POST /api/jobs/{}/entities response:200.mentions[].mapped": {
+      "required": false,
+      "types": [
+        "boolean"
+      ]
+    },
+    "POST /api/jobs/{}/entities response:200.mentions[].sentence": {
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/entities response:200.mentions[].start": {
+      "required": false,
+      "types": [
+        "integer",
+        "null"
       ]
     },
     "POST /api/jobs/{}/entities response:200.mitre_id": {

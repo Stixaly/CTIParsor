@@ -66,6 +66,7 @@ meaning is documented in [stix-output.md](stix-output.md).
 | `x_ctiparsor_enrichment` | report | object | on a baseline Report re-issued by enrichment: the baseline's sha256 and bundle id, the build time, the counts and the synthesis statistics | [stix-output.md](stix-output.md#enriched-bundle-adr-0090), [ADR-0090](adr/0090-enriching-an-existing-stix-bundle.md) |
 | `x_cvss_v3_score` | vulnerability | number | the CVSS v3 score added by CVE enrichment (Stage 2f) | [configuration.md](configuration.md#cve-enrichment-stage-2f) |
 | `x_cvss_v3_vector` | vulnerability | string | the CVSS v3 vector, when the record has one | [configuration.md](configuration.md#cve-enrichment-stage-2f) |
+| `x_ctiparsor_mentions` | malware, threat-actor, tool, campaign, attack-pattern (and every object whose entity recorded spans) | array | every mention of the object as `{start, end, sentence, mapped}` — character offsets in the report's original text (#966); `mapped: false` with null offsets marks a mention whose chunk→document mapping failed | [stix-output.md](stix-output.md) |
 
 What is stable, and what is not:
 

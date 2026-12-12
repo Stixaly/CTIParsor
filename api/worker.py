@@ -385,6 +385,10 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
             e.context, e.confidence,
             e.mitre_id, None, source,
         )
+        # #966 — the entity's mentions as spans of the report's original text,
+        # exactly as its extractor recorded them (or the document-level pass).
+        from pipeline.object_mentions import mentions_to_json
+        _mentions = mentions_to_json(list(getattr(e, "mentions", None) or []))
         # #980 — the sentence or table line where the report writes an ATT&CK id
         # is its evidence, located in the report as a model quote is (ADR-0028):
         # Stage 2's own offset is relative to a refanged chunk, not to the report.
@@ -399,9 +403,14 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
                 _span = None
             _row = (*_row, _quote, "reported",
                     _span.start if _span is not None else None, _span.end if _span is not None else None)
-        # A held row is 14 fields, its reason the 14th (index 13), as in rows_held.
+        # A held row is 15 fields, its reason the 15th (index 14), as in rows_held.
+        # Every row carries mentions_json at index 13, whatever its width.
         if _held is not None:
-            _row = (*_row, *([None] * (13 - len(_row))), _held)
+            _row = (*_row, *([None] * (13 - len(_row))), _mentions, _held)
+        elif len(_row) == 13:
+            _row = (*_row, _mentions)                              # TTP evidence row
+        else:
+            _row = (*_row, None, None, None, None, _mentions)      # plain row: 4 evidence NULL
         rows_ioc.append(_row)
 
     # Deliberately heterogeneous: ordinary rows carry 9 fields, TTP rows 13
@@ -415,16 +424,37 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
 
     kept_llm = without_denied(llm_result)
     rows_llm: list[tuple] = []
+    # #966 — every LLM name is localized in the report's original text: all of
+    # its occurrences, else the span of its verbatim citation (`entity_quotes`,
+    # the citation the prompt now asks for).  A name without a locatable
+    # citation keeps an empty mention list — "no proof" stays visible.
+    from pipeline.object_mentions import entity_mentions, mentions_to_json
+    _quotes = {q.name.lower(): (q.evidence_text or "").strip()
+               for q in getattr(llm_result, "entity_quotes", []) if q.name}
+
+    def _llm_mentions_json(name: str, quote: str | None = None) -> str | None:
+        if not report_text or not name:
+            return None
+        try:
+            return mentions_to_json(entity_mentions(report_text, name, quote=quote or None))
+        except Exception as exc:   # locating must never fail a job
+            logger.warning(f"[Worker] job {job_id}: mentions of {name!r} not located: "
+                           f"{type(exc).__name__}: {exc}")
+            return None
+
+    def _llm_row(name: str, etype: str) -> tuple:
+        # 14 fields: the 9 base ones, the 4 evidence ones NULL, mentions_json.
+        return (str(uuid4()), job_id, name, etype, "", LLM_NAME_CONFIDENCE, None, None, "llm",
+                None, None, None, None, _llm_mentions_json(name, _quotes.get(name.lower())))
+
     for name in kept_llm.malware_families:
-        rows_llm.append((str(uuid4()), job_id, name, "malware", "", LLM_NAME_CONFIDENCE, None, None, "llm"))
+        rows_llm.append(_llm_row(name, "malware"))
     for name in kept_llm.threat_actors:
-        rows_llm.append((str(uuid4()), job_id, name, "threat_actor", "", LLM_NAME_CONFIDENCE,
-                         None, None, "llm"))
+        rows_llm.append(_llm_row(name, "threat_actor"))
     for name in kept_llm.tools:
-        rows_llm.append((str(uuid4()), job_id, name, "tool", "", LLM_NAME_CONFIDENCE, None, None, "llm"))
+        rows_llm.append(_llm_row(name, "tool"))
     if kept_llm.campaign_name:
-        rows_llm.append((str(uuid4()), job_id, kept_llm.campaign_name, "campaign", "",
-                         LLM_NAME_CONFIDENCE, None, None, "llm"))
+        rows_llm.append(_llm_row(kept_llm.campaign_name, "campaign"))
     # ADR-0028 — resolve each TTP quote to an offset in the report.
     from pipeline.evidence_span import locate
 
@@ -463,6 +493,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
             str(uuid4()), job_id, ttp.technique_name, "ttp",
             ttp.description, 0.9, ttp.mitre_id, None, "llm",
             _ev_text, _ev_label, _ev_start, _ev_end,
+            _llm_mentions_json(ttp.technique_name, _ev_text),
         ))
 
     # ADR-0082 — techniques Stage 3f's selection could not decide, stored
@@ -492,7 +523,8 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
         rows_held.append((
             str(uuid4()), job_id, held_ttp.name or held_ttp.attack_id, "ttp",
             "", 0.9, held_ttp.attack_id, None, "llm",
-            _quote, "gap", _start, _end, held_ttp.reason,
+            _quote, "gap", _start, _end,
+            _llm_mentions_json(held_ttp.name or held_ttp.attack_id, _quote), held_ttp.reason,
         ))
 
     rows_rel: list[tuple] = []
@@ -530,9 +562,10 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
         with get_conn() as conn:
             # Only TTP rows carry evidence (ADR-0028) and only held rows a
             # reason (ADR-0082); every other row is padded here rather than at
-            # each of the places they are built.
+            # each of the places they are built.  Rows are 15 fields wide now:
+            # 9 base + 4 evidence + mentions_json + held_reason (#966).
             _entity_rows = [
-                r if len(r) == 14 else (*r, None) if len(r) == 13 else (*r, None, None, None, None, None)
+                r if len(r) == 15 else (*r, None) if len(r) == 14 else (*r, None, None, None, None, None, None)
                 for r in rows_ioc + rows_llm
             ] + rows_held
             # Stage 3r (ADR-0090): each row's status against the baseline, then the
@@ -544,7 +577,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
                 _entity_rows += [
                     (str(uuid4()), job_id, item.value, item.entity_type, "", 1.0,
                      item.mitre_id, 1, baseline_stix.SOURCE, item.evidence_text, None,
-                     item.evidence_start, item.evidence_end, None,
+                     item.evidence_start, item.evidence_end, None, None,
                      item.status, item.baseline_stix_id, BASELINE_STIX, _now)
                     for item in reconciliation.imported_entities
                 ]
@@ -564,9 +597,9 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
                 conn.executemany(
                     "INSERT INTO entities "
                     "(id,job_id,value,entity_type,context,confidence,mitre_id,accepted,source,"
-                    "evidence_text,evidence_label,evidence_start,evidence_end,held_reason,"
+                    "evidence_text,evidence_label,evidence_start,evidence_end,mentions_json,held_reason,"
                     "enrichment_status,baseline_stix_id,decision_origin,decided_at) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT (id) DO NOTHING",
                     _entity_rows,
                 )
@@ -1365,6 +1398,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
 
         if etype_str in _RAW_ENTITY_TYPES:
             try:
+                from pipeline.object_mentions import mentions_from_json
                 raw_entities.append(RawEntity(
                     value=value,
                     entity_type=EntityType(etype_str),
@@ -1372,6 +1406,9 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
                     confidence=row["confidence"],
                     mitre_id=row["mitre_id"],
                     source=row["source"],
+                    # #966: the stored mention spans, read back as they were written.
+                    mentions=mentions_from_json(
+                        row["mentions_json"] if "mentions_json" in row.keys() else None),
                 ))
             except ValueError as exc:     # a stored row the model no longer accepts
                 unreadable.append(f"{etype_str} {value!r}: {exc}".splitlines()[0])

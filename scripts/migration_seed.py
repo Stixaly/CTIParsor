@@ -52,6 +52,9 @@ NOT_SEEDED: dict[str, str] = {
     "rebuild_jobs.heartbeat_at": "pending rebuild rows are unclaimed",
     "rebuild_jobs.mode": "NULL keeps the stored bundle's export mode (ADR-0111)",
     "rebuild_jobs.result": "NULL until the rebuild settles",
+    # A pending export (#677, version 26) has no answer yet.
+    "export_jobs.result_json": "NULL until the destination answers",
+    "export_jobs.error": "NULL while no attempt has failed",
 }
 RUNNER_TABLES = ("schema_migrations",)
 RUNNER_PREFIX = "_pre_v"
@@ -430,6 +433,10 @@ def _entities() -> list[dict[str, Any]]:
          "mitre_id": "T1567.002", "accepted": None, "source": "semantic",
          "evidence_text": "Frost Spider staged archives with Rclone before exfiltration.",
          "evidence_label": "observed", "evidence_start": 135, "evidence_end": 196,
+         # #966 — one seeded mention span, so the column is covered by the seed.
+         "mentions_json": json.dumps([{"start": 135, "end": 196,
+                                       "sentence": "Frost Spider staged archives with Rclone before exfiltration.",
+                                       "mapped": True}]),
          "held_reason": "unverified", "decision_origin": None, "control_sample": 0},
         {"id": _e("a-legacy"), "job_id": JOB_A, "value": "T1059", "entity_type": "technique",
          "context": "", "confidence": 0.9, "mitre_id": "T1059", "accepted": 1, "source": "llm",
@@ -668,6 +675,16 @@ def spec(stage4: Path = STAGE4) -> dict[str, list[dict[str, Any]]]:
             {"job_id": JOB_A, "requested_revision": 3, "status": "pending", "worker_id": None,
              "heartbeat_at": None, "attempts": 0, "created_at": _t(26, "09:00:00.000000"),
              "quick": 1, "mode": None, "result": None},
+        ],
+        # An administered OpenCTI destination and a pending export (#677, version 26).
+        "export_destinations": [
+            {"name": "opencti-test", "url": "http://127.0.0.1:8080", "max_tlp": "AMBER",
+             "created_at": _t(26, "09:05:00.000000"), "updated_at": _t(26, "09:05:00.000000")},
+        ],
+        "export_jobs": [
+            {"job_id": JOB_A, "destination": "opencti-test", "status": "pending", "attempts": 0,
+             "idempotency_key": "sha256:" + "0" * 64, "result_json": None, "error": None,
+             "created_at": _t(26, "09:06:00.000000"), "updated_at": _t(26, "09:06:00.000000")},
         ],
     }
 
