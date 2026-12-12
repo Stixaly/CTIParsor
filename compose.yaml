@@ -92,6 +92,10 @@ services:
     volumes:
       - cti-state:/app/state
       - ./.secrets/db_password:/run/secrets/db_password:ro
+      # The OpenCTI export's API token (#677, ADR-0118): read from this file at
+      # each export (OPENCTI_TOKEN_FILE=/run/secrets/opencti_token).  Keep the
+      # host file chmod 600 — the export refuses it otherwise.
+      - ./.secrets/opencti_token:/run/secrets/opencti_token:ro
       - cti-cache:/app/cache
       # Written by the `backup` service (profile backup); read here for the
       # monitoring metrics (ADR-0097 item 18). Read-only: the app never writes it.
@@ -99,9 +103,15 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"   # reach an Ollama / LM Studio / vLLM on the host
     networks:
-      - frontend      # egress (LLM APIs, HuggingFace, corpora) and the proxy
-      - backend       # the database, internal only
+      - frontend      # egress (LLM APIs, HuggingFace, corpora), the proxy — and the OpenCTI
+                       # export destination (#677): the only network an export may use
+      - backend       # the database, internal only — an export destination is never on it
       - llm           # the optional ollama service
+    # Dev against the throwaway OpenCTI of docker/opencti-test (published on the
+    # host's 127.0.0.1:4000): run the API on the host and set
+    # OPENCTI_DEV_ALLOWLIST=127.0.0.1 — the allowlist only ever admits hosts that
+    # resolve to loopback, so inside this container it stays empty and the
+    # destination must be a public https URL.
     # Measured 130 MB idle; a Settings-page corpus rebuild parses 87k rules in
     # this process and peaked at 2.2 GB, hence the headroom.
     deploy:

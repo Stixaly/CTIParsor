@@ -45,6 +45,11 @@ bundles): scripts/opencti_import_check.py does that, for its own fixtures.
 Run it with the pycti venv of TESTING.md (*OpenCTI import (A4)*), not with the
 project venv: pycti is not a project requirement. Use it on the throwaway
 instance of docker/opencti-test only.
+
+This script stays the manual/offline tool. The in-app export of a validated
+bundle is POST /api/jobs/{job_id}/export/opencti (api/routes/export.py,
+ADR-0118, #677): administered destination, token from OPENCTI_TOKEN_FILE, push
+ledger in export_jobs.
 """
 
 from __future__ import annotations

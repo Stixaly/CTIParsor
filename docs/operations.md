@@ -494,3 +494,78 @@ backup or leave the rule out. The status file holds the timestamps:
 `ok: false`. The `error` field of the status file says why, and the older
 backups are kept. Fix the cause (the target path, the disk, the database
 password) and run the backup again with `BACKUP_RUN_NOW=1`.
+
+## OpenCTI export (#677, ADR-0118)
+
+An analyst pushes a report's **validated** STIX bundle to an administered OpenCTI
+destination; every push is a row of the `export_jobs` ledger. The manual scripts
+(`scripts/opencti_import_bundle.py` and friends) stay for offline checks against the
+throwaway instance; the in-app flow is the route below.
+
+### Configure once (admin)
+
+1. Put the OpenCTI API token in a file the app can read, `chmod 600` — the export
+   refuses the file otherwise — and point `OPENCTI_TOKEN_FILE` at it. Under Docker,
+   mount it like the database password (`./.secrets/opencti_token:/run/secrets/opencti_token:ro`,
+   already in compose.yaml) and set `OPENCTI_TOKEN_FILE=/run/secrets/opencti_token`.
+   The token is never in an env var, git, or a log line.
+2. Register the destination (admin role):
+
+   ```
+   POST /api/export/destinations
+   {"name": "prod", "url": "https://opencti.example.org", "max_tlp": "AMBER"}
+   ```
+
+   The URL must be `https` (plain http only for a dev-allowlisted loopback host —
+   see below) and every address its name resolves to must be public; the same check
+   runs again at each export and each redirect. `max_tlp` is the ceiling: a job more
+   restrictive than it is refused (409, fail-closed). `GET`/`DELETE
+   /api/export/destinations[/{name}]` list and remove them.
+
+### Export (analyst)
+
+```
+POST /api/jobs/{job_id}/export/opencti   {"destination": "prod"}
+```
+
+- 409 when the job has no bundle yet or Stage 5's schemas refused it (ADR-0084), or
+  the job's TLP is above the destination's `max_tlp`.
+- 503 when `OPENCTI_TOKEN_FILE` is unset, unreadable, group/other-readable, or empty.
+- The answer is the ledger row: `status` (`delivered`), `idempotency_key` (sha256 of
+  the bundle bytes pushed), `attempts`, `result` (the per-object import result:
+  how many objects were imported, skipped or refused by OpenCTI — a partial result,
+  refusals listed). Pushing the same bundle again to the same destination answers
+  the same record without sending anything; a push through another destination
+  re-imports every object, which OpenCTI upserts by STIX id — no duplicates.
+- If the destination cannot be reached, the push is retried at most
+  `OPENCTI_MAX_ATTEMPTS` (3) times with backoff (`OPENCTI_RETRY_BACKOFF_S`), then the
+  route answers 502 with the `failed` row — never silently. A push a dead process
+  left mid-flight is marked `failed` ("interrupted") by the next export call.
+- `GET /api/jobs/{job_id}/export` (reader) lists the ledger of a job.
+
+The bundle is sent exactly as stored, hostile content included: OpenCTI is the one
+that must escape what it renders. The route is a `POST /api/...`, so it appears in
+the audit trail; audit records never hold a body, cookie or token.
+
+### Dev against the throwaway OpenCTI
+
+`docker/opencti-test/compose.yaml` publishes the platform on `127.0.0.1:4000` over
+plain http. With the API running on the same host:
+
+```
+OPENCTI_DEV_ALLOWLIST=127.0.0.1     # loopback only, never in production
+OPENCTI_TOKEN_FILE=<file with OPENCTI_ADMIN_TOKEN from docker/opencti-test/.env, chmod 600>
+POST /api/export/destinations  {"name": "opencti-test", "url": "http://127.0.0.1:4000", "max_tlp": "RED"}
+```
+
+The allowlist only ever admits hosts that resolve to loopback; inside the app
+container it stays empty and destinations must be public https URLs (the destination
+is reached through the `frontend` network, the only egress one).
+
+### Knobs
+
+`OPENCTI_TIMEOUT_S` (30, connect capped at 10 s), `OPENCTI_MAX_RESPONSE_BYTES`
+(10 MiB, enforced while streaming, Content-Length never trusted),
+`OPENCTI_MAX_REDIRECTS` (5), `OPENCTI_MAX_BUNDLE_BYTES` (32 MiB),
+`OPENCTI_STALE_EXPORT_S` (300, after which a mid-push row is "interrupted"),
+`OPENCTI_MAX_RESULT_CHARS` (65536, cap on the stored result JSON).
