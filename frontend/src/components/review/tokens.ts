@@ -518,7 +518,19 @@ function _lowerSameLength(s: string): string {
   return out
 }
 
-export function buildRanges(text: string, entities: Array<{ id: string; value: string; entity_type: string; accepted: boolean | null }>): Range[] {
+/** The entity shape buildRanges reads; `mentions` (#966) are the spans the
+ *  API served, in the coordinates of the document text — used only when
+ *  `useMentions` is set (the Text view, whose `text` IS the report text; the
+ *  PDF view rebuilds per-page text, so it keeps the client-side match). */
+export interface RangeEntity {
+  id: string
+  value: string
+  entity_type: string
+  accepted: boolean | null
+  mentions?: Array<{ start: number | null; end: number | null; sentence?: string; mapped?: boolean }>
+}
+
+export function buildRanges(text: string, entities: RangeEntity[], useMentions = false): Range[] {
   const lower = _lowerSameLength(text)
   const used = new Uint8Array(text.length)
   const ranges: Range[] = []
@@ -527,6 +539,28 @@ export function buildRanges(text: string, entities: Array<{ id: string; value: s
     .sort((a, b) => b.value.length - a.value.length)
 
   for (const e of sorted) {
+    // #966 — spans served by the API win when present and the text is the
+    // document: they are exact (extractor-side), cover every mention, and
+    // need no client search.  Unmapped mentions (null start/end) highlight
+    // nothing — a position is never invented.
+    if (useMentions && e.mentions?.length) {
+      let added = false
+      for (const m of e.mentions) {
+        if (m.mapped === false || m.start == null || m.end == null) continue
+        const start = Math.max(0, Math.min(m.start, text.length))
+        const end = Math.max(start, Math.min(m.end, text.length))
+        if (end <= start) continue
+        let overlap = false
+        for (let i = start; i < end; i++) if (used[i]) { overlap = true; break }
+        if (overlap) continue
+        ranges.push({ start, end, entityId: e.id })
+        used.fill(1, start, end)
+        added = true
+      }
+      if (added) continue
+      // mentions present but none usable (all unmapped): fall through to the
+      // client-side match, which may still find the value in this text.
+    }
     const v = _lowerSameLength(e.value)
 
     // Hashes wrap across lines in PDF/table cells, so the contiguous stored

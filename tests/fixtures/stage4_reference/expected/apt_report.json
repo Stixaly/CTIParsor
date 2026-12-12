@@ -886,6 +886,14 @@
    ],
    "spec_version": "2.1",
    "type": "attack-pattern",
+   "x_ctiparsor_mentions": [
+    {
+     "end": 953,
+     "mapped": true,
+     "sentence": "The operators used PowerShell to run commands on the compromised hosts.",
+     "start": 943
+    }
+   ],
    "x_mitre_domains": [
     "enterprise-attack"
    ],
@@ -918,6 +926,14 @@
    ],
    "spec_version": "2.1",
    "type": "attack-pattern",
+   "x_ctiparsor_mentions": [
+    {
+     "end": 1042,
+     "mapped": true,
+     "sentence": "Cozy Bear dumped credentials from LSASS memory with Mimikatz.",
+     "start": 1030
+    }
+   ],
    "x_mitre_domains": [
     "enterprise-attack"
    ],
@@ -936,7 +952,21 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "spec_version": "2.1",
-   "type": "campaign"
+   "type": "campaign",
+   "x_ctiparsor_mentions": [
+    {
+     "end": 24,
+     "mapped": true,
+     "sentence": "Operation Midnight Frost: a spearphishing campaign against European ministries",
+     "start": 10
+    },
+    {
+     "end": 275,
+     "mapped": true,
+     "sentence": "The campaign, tracked as Midnight Frost, targeted the government sector and the energy sector.",
+     "start": 261
+    }
+   ]
   },
   {
    "created": "<build-time>",
@@ -1274,7 +1304,27 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "spec_version": "2.1",
-   "type": "malware"
+   "type": "malware",
+   "x_ctiparsor_mentions": [
+    {
+     "end": 379,
+     "mapped": true,
+     "sentence": "The attachment dropped a loader called SUNBURST.",
+     "start": 371
+    },
+    {
+     "end": 405,
+     "mapped": true,
+     "sentence": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc.",
+     "start": 397
+    },
+    {
+     "end": 751,
+     "mapped": true,
+     "sentence": "SUNBURST contacted the command-and-control server at 91.215.85.17 and resolved frostmail-cdn.test for its second stage, downloaded from http://frostmail-cdn.test/stage/payload.bin.",
+     "start": 743
+    }
+   ]
   },
   {
    "created": "<build-time>",
@@ -2113,7 +2163,15 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "spec_version": "2.1",
-   "type": "tool"
+   "type": "tool",
+   "x_ctiparsor_mentions": [
+    {
+     "end": 1056,
+     "mapped": true,
+     "sentence": "Cozy Bear dumped credentials from LSASS memory with Mimikatz.",
+     "start": 1048
+    }
+   ]
   },
   {
    "id": "url--07657056-ef32-5f66-9287-5549cb3337c7",

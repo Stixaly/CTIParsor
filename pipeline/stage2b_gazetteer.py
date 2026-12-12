@@ -184,6 +184,28 @@ def _trace_item(entry: dict, text: str, start: int, end: int, verdict: Judgement
             "outcome": verdict.outcome, "reason": verdict.reason, "rule": verdict.rule}
 
 
+def _attach_mentions(text: str, results: list[RawEntity],
+                     mention_spans: dict[tuple[str, str], list[tuple[int, int]]]) -> None:
+    """#966: the occurrence spans collected while matching become the entity's
+    mentions — spans in the ORIGINAL text coordinates, with their sentence.
+    The gazetteer runs on the whole report, so no chunk→document mapping is
+    needed here; the cap and the truncation signal are spans_to_mentions'."""
+    if not mention_spans or not results:
+        return
+    from pipeline.object_mentions import MENTION_CAP, MentionIndex, spans_to_mentions
+    index = MentionIndex(text)
+    by_key = {(e.value.lower(), e.entity_type.value): e for e in results}
+    for key, spans in mention_spans.items():
+        entity = by_key.get(key)
+        if entity is None:
+            continue
+        mentions, dropped = spans_to_mentions(index, spans, limit=MENTION_CAP)
+        entity.mentions = mentions
+        if dropped:
+            logger.warning("[gazetteer] %s: %d more mentions than the cap %d — truncated",
+                           key[1] + ":" + key[0], dropped, MENTION_CAP)
+
+
 def match_gazetteer_traced(text: str, policy_mode: str | None = None) -> tuple[list[RawEntity], list[dict]]:
     """
     Scan *text* for known malware families, tools, and APT group names, and
@@ -468,6 +490,9 @@ def _match_aho(text: str, automaton, judge: _Judge | None = None, apply: bool = 
     seen_canonicals: set[tuple[str, str]] = set()
     claimed = _Claims()
     results: list[RawEntity] = []
+    # #966: every occurrence span attributed to a canonical, emitted or
+    # repeated, becomes one of its mentions.
+    mention_spans: dict[tuple[str, str], list[tuple[int, int]]] = {}
 
     for start, end, entry, _ in candidates:
         canonical       = entry["canonical"]
@@ -485,6 +510,7 @@ def _match_aho(text: str, automaton, judge: _Judge | None = None, apply: bool = 
             # must block shorter aliases of OTHER entries inside it from
             # matching as false positives -- but trace and emit nothing.
             claimed.add(start, end, entry["entity_type"])
+            mention_spans.setdefault(seen_key, []).append((start, end))
             continue
         verdict = judge(entry, start, end) if judge else None
         if verdict is not None and verdict.withheld and apply:
@@ -496,6 +522,7 @@ def _match_aho(text: str, automaton, judge: _Judge | None = None, apply: bool = 
 
         claimed.add(start, end, entry["entity_type"])
         seen_canonicals.add(seen_key)
+        mention_spans.setdefault(seen_key, []).append((start, end))
 
         ctx_start = max(0, start - 60)
         ctx_end   = min(len(text), end + 60)
@@ -518,6 +545,7 @@ def _match_aho(text: str, automaton, judge: _Judge | None = None, apply: bool = 
             source="gazetteer",
         ))
 
+    _attach_mentions(text, results, mention_spans)
     return results
 
 
@@ -536,6 +564,9 @@ def _match_regex(text: str, judge: _Judge | None = None, apply: bool = False,
     results: list[RawEntity] = []
     seen_canonicals: set[tuple[str, str]] = set()
     claimed = _Claims()
+    # #966: every occurrence span attributed to a canonical, emitted or
+    # repeated, becomes one of its mentions.
+    mention_spans: dict[tuple[str, str], list[tuple[int, int]]] = {}
 
     for entry in entries:
         name_key  = entry["name"]
@@ -584,6 +615,7 @@ def _match_regex(text: str, judge: _Judge | None = None, apply: bool = False,
                 # mention must block shorter aliases of OTHER entries inside
                 # it -- but trace and emit nothing.
                 claimed.add(start, end, etype_str)
+                mention_spans.setdefault(seen_key, []).append((start, end))
                 continue
             verdict = judge(entry, start, end) if judge else None
             if verdict is not None and verdict.withheld and apply:
@@ -594,6 +626,7 @@ def _match_regex(text: str, judge: _Judge | None = None, apply: bool = False,
                 trace.append(_trace_item(entry, text, start, end, verdict))
             claimed.add(start, end, etype_str)
             seen_canonicals.add(seen_key)
+            mention_spans.setdefault(seen_key, []).append((start, end))
 
             ctx_start = max(0, start - 60)
             ctx_end   = min(len(text), end + 60)
@@ -616,6 +649,7 @@ def _match_regex(text: str, judge: _Judge | None = None, apply: bool = False,
                 source="gazetteer",
             ))
 
+    _attach_mentions(text, results, mention_spans)
     return results
 
 

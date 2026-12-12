@@ -404,7 +404,15 @@
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82"
    ],
    "spec_version": "2.1",
-   "type": "malware"
+   "type": "malware",
+   "x_ctiparsor_mentions": [
+    {
+     "end": 304,
+     "mapped": true,
+     "sentence": "Opening the attachment installed SUNBURST, a loader that our records did not yet tie to this group.",
+     "start": 296
+    }
+   ]
   },
   {
    "confidence": 85,

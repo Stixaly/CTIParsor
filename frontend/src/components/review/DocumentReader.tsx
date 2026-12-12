@@ -45,7 +45,11 @@ export default function DocumentReader({
 }: Props) {
   // A reader cannot create an entity or a relationship from the text (#707).
   const readOnly = useReadOnly()
-  const ranges = useMemo(() => buildRanges(text, entities), [text, entities])
+  // #966 — the Text view's `text` IS the report text, so the mention spans the
+  // API serves (document coordinates) are used directly; the client-side match
+  // stays as the fallback for entities without spans.  (The PDF view rebuilds
+  // per-page text and keeps the fallback only — see pdfGeometry.ts.)
+  const ranges = useMemo(() => buildRanges(text, entities, true), [text, entities])
   const markRefs = useRef<Record<string, HTMLElement>>({})
   const lastSelRef = useRef(false)
 

@@ -265,3 +265,41 @@ describe('buildRanges — offsets past a character whose lowercase is longer (#8
     expect(text.slice(ranges[0].start, ranges[0].end)).toBe('İstanbul-group')
   })
 })
+
+describe('buildRanges — server mention spans (#966)', () => {
+  const text = 'APT29 hit A. Later, apt29 hit B. Nothing else.'
+
+  it('uses the API-served spans when useMentions is set', () => {
+    const e = { ...ent('1', 'APT29', 'threat_actor'), mentions: [
+      { start: 0, end: 5, sentence: 'APT29 hit A.', mapped: true },
+      { start: 19, end: 24, sentence: 'Later, apt29 hit B.', mapped: true },
+    ] }
+    const ranges = buildRanges(text, [e], true)
+    expect(ranges.map(r => [r.start, r.end])).toEqual([[0, 5], [19, 24]])
+    expect(ranges.every(r => r.entityId === '1')).toBe(true)
+  })
+
+  it('keeps the client-side match when useMentions is not set (PDF pages)', () => {
+    const e = { ...ent('1', 'APT29', 'threat_actor'), mentions: [
+      { start: 0, end: 5, sentence: 'APT29 hit A.', mapped: true },
+    ] }
+    const ranges = buildRanges(text, [e])
+    expect(ranges).toHaveLength(2)          // both occurrences found client-side
+  })
+
+  it('falls back to the client match when every served span is unmapped', () => {
+    const e = { ...ent('1', 'APT29', 'threat_actor'), mentions: [
+      { start: null, end: null, sentence: 'APT29', mapped: false },
+    ] }
+    const ranges = buildRanges(text, [e], true)
+    expect(ranges).toHaveLength(2)
+    expect(text.slice(ranges[0].start, ranges[0].end)).toBe('APT29')
+  })
+
+  it('never invents a position: unmapped spans alone highlight nothing', () => {
+    const e = { ...ent('1', 'Ghost', 'malware'), mentions: [
+      { start: null, end: null, sentence: 'Ghost', mapped: false },
+    ] }
+    expect(buildRanges(text, [e], true)).toHaveLength(0)
+  })
+})

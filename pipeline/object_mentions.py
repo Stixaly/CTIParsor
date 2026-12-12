@@ -7,11 +7,21 @@ model is involved, so every sentence shown is the report's own text.
 """
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Collection, Mapping, Sequence
+from typing import TYPE_CHECKING
 
-from pipeline.evidence_span import sentence_bounds
+from api.logging_config import get_logger
+from models.schemas import Mention
+from pipeline.evidence_span import Span, locate, sentence_bounds, sentence_index_of
 from pipeline.markdown_text import blockquote, collapse_whitespace, escape_inline, escape_line
-from pipeline.regex_safety import glued_to_a_word
+from pipeline.regex_safety import compile_pattern, continues_a_word, glued_to_a_word
+
+if TYPE_CHECKING:
+    from models.schemas import RawEntity
+
+logger = get_logger(__name__)
 
 #: The STIX types whose objects get a description from their mentions.  An
 #: attack-pattern is one of them (ADR-0107): the report's sentences that name it
@@ -144,3 +154,282 @@ def _clip(sentence: str, max_chars: int) -> str:
     if len(sentence) <= max_chars:
         return sentence
     return sentence[:max_chars].rstrip() + "…"
+
+
+# ── #966 — mention spans: where each entity occurs in the report's text ─────
+#
+# The report's text is UNTRUSTED input: everything below matches with literal
+# `str.find` or an escaped, re2-guarded pattern — no eval, no shell, no HTML.
+# The spans are plain integers, stored as JSON through parameterised queries
+# and rendered as DOM offsets; the report text itself never becomes markup.
+
+#: Mentions kept per entity.  Beyond it the list is truncated AND the
+#: truncation is returned by locate_mentions() (and logged), so a huge or
+#: adversarial report can neither inflate the store nor pass silently.
+MENTION_CAP = 50
+
+#: Entity types whose value a report may write defanged ("evil[.]com").
+_DEFANGABLE_TYPES = frozenset({"domain", "url", "email", "ipv4", "ipv6"})
+#: Hash types: the stored value is the de-wrapped hash, the text may wrap it
+#: across lines inside a table cell, so the match tolerates whitespace.
+_HASH_TYPES = frozenset({"md5", "sha1", "sha256", "sha512"})
+
+#: A value shorter than this matches almost anywhere; no span is recorded for
+#: it (the entity keeps an empty mention list — "no proof" stays visible).
+_MIN_VALUE_LENGTH = 2
+
+#: Sentence shown as a mention's evidence, cut to this many characters.
+_MENTION_SENTENCE_MAX = 400
+
+
+def _lower_with_map(text: str) -> tuple[str, list[int]]:
+    """`text.lower()` with, per emitted character, the offset in `text` it came
+    from: `str.lower()` is not length-preserving (U+0130 → two chars), so a
+    match offset in the lowered text names the wrong offset in the original
+    without this map — same invariant as the gazetteer's `_lower_index_map`."""
+    chars: list[str] = []
+    imap: list[int] = []
+    for i, ch in enumerate(text):
+        for c in ch.lower():
+            chars.append(c)
+            imap.append(i)
+    return "".join(chars), imap
+
+
+def defanged_variants(value: str) -> list[str]:
+    """The defanged spellings of a refanged value a report may carry instead
+    ("evil[.]com", "hxxp://…", "me[at]evil.com") — the Python twin of the
+    frontend's generateDefangedVariants, so both views highlight the same
+    occurrences."""
+    variants: set[str] = set()
+    dot_forms = ("[.]", "(.)", "{.}")
+    if "." in value:
+        for d in dot_forms:
+            variants.add(value.replace(".", d))
+        last = value.rfind(".")
+        for d in dot_forms:
+            variants.add(value[:last] + d + value[last + 1:])
+    if value.lower().startswith(("http://", "https://")):
+        for v in [value, *variants]:
+            hxxp = v.replace("http", "hxxp", 1) if v.lower().startswith("http") else v
+            variants.add(hxxp)
+            variants.add(v.replace("://", "[://]"))
+            variants.add(v.replace(":", "[:]"))
+            variants.add(hxxp.replace("://", "[://]"))
+            variants.add(hxxp.replace(":", "[:]"))
+    if "@" in value:
+        for v in [value, *variants]:
+            for a in ("[at]", "(at)", "[@]", "(@)", "{@}"):
+                variants.add(v.replace("@", a, 1))
+    variants.discard(value)
+    return sorted(variants)
+
+
+#: A defangable character and the spellings a report may write for it, as one
+#: alternation — so "hxxp://evil-c2[.]example[.]com/gate.php" (scheme AND dots
+#: defanged, mixed forms included) matches the refanged value.  Every branch
+#: is a literal run, so the pattern is linear under re2 and under re.
+_CHAR_CLASS = {
+    ".": r"(?:\.|\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|\{dot\})",
+    ":": r"(?::|\[:\]|\(:\))",
+    "@": r"(?:@|\[@\]|\(@\)|\{@\}|\[at\]|\(at\)|\{at\})",
+}
+_SCHEME = r"(?:https?|hxxps?|ftps?|fxxps?|meow)(?::|\[:\]|\(:\))//"
+
+
+def _needle_pattern(value: str) -> str:
+    """A regex matching every defanged spelling of `value`, or the escaped
+    value itself when it carries nothing defangable."""
+    low = value.lower()
+    if low.startswith(("http://", "https://")):
+        rest = value[value.index("://") + 3:]
+        body = _SCHEME + "".join(_CHAR_CLASS.get(c, re.escape(c)) for c in rest)
+    else:
+        body = "".join(_CHAR_CLASS.get(c, re.escape(c)) for c in value)
+    return body
+
+
+def _needles(value: str, written: str | None, entity_type: str) -> list[str]:
+    """The lower-cased plain spellings to look for, the value first."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for n in (value.lower(), (written or "").lower()):
+        if len(n) >= _MIN_VALUE_LENGTH and n not in seen:
+            seen.add(n)
+            out.append(n)
+    return out
+
+
+def _whole_token(low: str, needle: str, idx: int, end: int) -> bool:
+    """A needle that starts/ends with an alphanumeric must not be glued to one
+    in the text: "APT2" is not in "APT28", "1.2.3.4" not in "11.2.3.40".  A
+    needle starting/ending with punctuation (a defanged "[.]") constrains
+    nothing on that side."""
+    if needle[0].isalnum() and idx > 0 and continues_a_word(low[idx - 1]):
+        return False
+    if needle[-1].isalnum() and end < len(low) and continues_a_word(low[end]):
+        return False
+    return True
+
+
+class MentionIndex:
+    """One lowered view of the report text, with the offset map back to the
+    original and the sentence bounds — built once per document, not per
+    entity, so locating hundreds of entities stays one pass over the text."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.low, self.imap = _lower_with_map(text)
+        self.bounds = sentence_bounds(text)
+
+    def spans(self, value: str, *, entity_type: str = "", written: str | None = None,
+              limit: int = MENTION_CAP) -> list[tuple[int, int]]:
+        """Every whole-token occurrence of `value` (and its defanged/written
+        spellings) in the ORIGINAL coordinates, sorted and deduplicated.
+        The scan is one pass per spelling — `str.find`/a flat re2 pattern —
+        so it stays linear in the text however many occurrences there are;
+        the cap bounds what is STORED (spans_to_mentions), not the scan."""
+        if not self.text or not value or len(value) < _MIN_VALUE_LENGTH:
+            return []
+        found: dict[tuple[int, int], None] = {}
+        # Defangable values (domain/url/email/ip) match through a character-class
+        # pattern, so any mixed defanged spelling is found; a wrapped hash adds
+        # `\s*` between its characters.  Both are flat literal runs — linear.
+        patterns: list = []
+        if entity_type in _DEFANGABLE_TYPES:
+            patterns.append(compile_pattern(_needle_pattern(value), re.IGNORECASE))
+            if written and written.lower() != value.lower():
+                patterns.append(compile_pattern(_needle_pattern(written), re.IGNORECASE))
+        if entity_type in _HASH_TYPES and len(value) >= 8 and all(c in "0123456789abcdef" for c in value.lower()):
+            patterns.append(compile_pattern(r"\s*".join(re.escape(c) for c in value.lower())))
+        if patterns:
+            for pattern in patterns:
+                for m in pattern.finditer(self.low):
+                    idx, end = m.span()
+                    if not _whole_token(self.low, value, idx, end):
+                        continue
+                    found[(self.imap[idx], self.imap[end - 1] + 1)] = None
+            return sorted(found)
+        # Plain value (and written form): one C-speed find per spelling.
+        for needle in _needles(value, written, entity_type):
+            pos = 0
+            while True:
+                idx = self.low.find(needle, pos)
+                if idx == -1:
+                    break
+                end = idx + len(needle)
+                if _whole_token(self.low, needle, idx, end):
+                    found[(self.imap[idx], self.imap[end - 1] + 1)] = None
+                pos = idx + 1
+        return sorted(found)
+
+    def sentence_of(self, start: int, end: int) -> str:
+        """The sentence of the original text containing [start, end), collapsed
+        to one line and cut to _MENTION_SENTENCE_MAX."""
+        idx = sentence_index_of(Span(start=start, end=end, coverage=1.0, exact=True), self.bounds)
+        if idx is None:
+            return ""
+        s, e = self.bounds[idx]
+        return _clip(collapse_whitespace(self.text[s:e]), _MENTION_SENTENCE_MAX)
+
+
+def spans_to_mentions(index: MentionIndex, spans: Sequence[tuple[int, int]], *,
+                      limit: int = MENTION_CAP) -> tuple[list[Mention], int]:
+    """Spans → Mention objects with their sentence, deduplicated and capped at
+    `limit`.  Returns (mentions, dropped) — `dropped` > 0 is the signal that
+    the entity has more mentions than the cap (#966)."""
+    seen: set[tuple[int, int]] = set()
+    out: list[Mention] = []
+    dropped = 0
+    for start, end in spans:
+        if (start, end) in seen:
+            continue
+        seen.add((start, end))
+        if len(out) >= limit:
+            dropped += 1
+            continue
+        out.append(Mention(start=start, end=end, sentence=index.sentence_of(start, end)))
+    return out, dropped
+
+
+def locate_mentions(text: str, entities: Sequence[RawEntity], *,
+                    limit: int = MENTION_CAP) -> dict[str, int]:
+    """Fill `mentions` on every entity that does not have them yet, by locating
+    its value in the ORIGINAL report text.  Entities whose extractor already
+    recorded exact spans (gazetteer, CyNER, GLiNER) are left as they are.
+
+    Returns {"<type>:<value lower>": dropped} for the entities whose mention
+    list hit the cap, and logs each truncation — never silent.
+    """
+    if not text or not entities:
+        return {}
+    index = MentionIndex(text)
+    truncated: dict[str, int] = {}
+    for e in entities:
+        if e.mentions:
+            continue
+        etype = e.entity_type.value if hasattr(e.entity_type, "value") else str(e.entity_type)
+        spans = index.spans(e.value, entity_type=etype, written=getattr(e, "written", None),
+                            limit=limit)
+        mentions, dropped = spans_to_mentions(index, spans, limit=limit)
+        e.mentions = mentions
+        if dropped:
+            key = f"{etype}:{e.value.lower()}"
+            truncated[key] = dropped
+            logger.warning("[mentions] %s has %d more occurrences than the cap %d — truncated",
+                           key, dropped, limit)
+    return truncated
+
+
+def entity_mentions(text: str, value: str, *, entity_type: str = "",
+                    written: str | None = None, quote: str | None = None,
+                    limit: int = MENTION_CAP) -> list[Mention]:
+    """The mentions of ONE entity (value) in `text`: every whole-token
+    occurrence of the value (and its written/defanged spellings).  When the
+    value is nowhere in the text but a verbatim `quote` is locatable (the LLM's
+    citation, evidence_span.locate), the quote's span is the mention — a
+    paraphrased name still gets its proof.  No citation, no occurrence:
+    an empty list, the "no proof" state (#966)."""
+    if not text or not value:
+        return []
+    index = MentionIndex(text)
+    spans = index.spans(value, entity_type=entity_type, written=written, limit=limit)
+    mentions, _dropped = spans_to_mentions(index, spans, limit=limit)
+    if not mentions and quote:
+        try:
+            span = locate(quote, text)
+        except Exception:        # locating must never fail the caller
+            span = None
+        if span is not None:
+            mentions = [Mention(start=span.start, end=span.end,
+                                sentence=index.sentence_of(span.start, span.end))]
+    return mentions
+
+
+def mentions_to_json(mentions: Sequence[Mention]) -> str | None:
+    """The `entities.mentions_json` column: a JSON list of {start,end,sentence,
+    mapped}, or NULL when the entity has no mention (#966)."""
+    if not mentions:
+        return None
+    return json.dumps([m.model_dump() for m in mentions], ensure_ascii=False)
+
+
+def mentions_from_json(raw: str | None) -> list[Mention]:
+    """Read `entities.mentions_json` back.  NULL, unreadable JSON or entries
+    the model refuses give what could be read — a stored mention never fails
+    a job."""
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return []
+    if not isinstance(data, list):
+        return []
+    out: list[Mention] = []
+    for item in data:
+        try:
+            out.append(Mention.model_validate(item))
+        except ValueError:
+            continue
+    return out

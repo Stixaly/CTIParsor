@@ -232,6 +232,16 @@ export type TlpLevel = typeof TLP_LEVELS[number]
 export type PapLevel = typeof PAP_LEVELS[number]
 export type MarkingLevel = TlpLevel | PapLevel
 
+/** One occurrence of an entity in the report's original text (#966).
+ *  `start`/`end` are offsets into `report_text` (both null when the mention
+ *  could not be mapped into the document — `mapped` false). */
+export interface EntityMention {
+  start: number | null
+  end: number | null
+  sentence: string
+  mapped: boolean
+}
+
 export interface Entity {
   id: string
   job_id: string
@@ -242,6 +252,9 @@ export interface Entity {
   mitre_id: string | null
   accepted: boolean | null
   source: string
+  /** #966 — every mention of the entity as spans of the report's original
+   *  text, served by the API; empty when the value is nowhere in the text. */
+  mentions?: EntityMention[]
   /** Who decided `accepted` (ADR-0058): 'human' | 'human_bulk' | 'auto_policy'
    *  | 'default' | 'propagated' | 'legacy' | 'baseline_stix' (the analyst's own
    *  STIX bundle, ADR-0090), or null while nobody has. */
