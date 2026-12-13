@@ -169,6 +169,72 @@ the missing relations are stated in the gold with quotes, so the fix is on the
 extraction side (coverage of the document-level pass and of the `uses` /
 `attributed-to` verbs), not a precision filter.
 
+## Verifier bench #960 (`--llm auto`, 2026-12-13) — measured figures
+
+The anti-hallucination barrier bench of issue #960 ran in `auto` mode:
+**58 LLM calls** on the in-house gold (8 reports, 1,816 items = 308 true
+relations + 1,508 mutations, 36 negative cases). It is **measure only**: no
+`pipeline/` file changed, no threshold changed, no bundle changed. Source:
+[verifier-bench-2026-12-13.md](verifier-bench-2026-12-13.md) (item-level
+verdicts in the `.json` beside it).
+
+### P/R/F1 per barrier (retained = the barrier lets the relation through)
+
+| Barrier | State | TP | FP | FN | Precision | Recall | F1 |
+|---|---|--:|--:|--:|--:|--:|--:|
+| 3b — both endpoints in the text | mesurée | 281 | 1121 | 27 | 0.200 | 0.912 | 0.329 |
+| 3d — verified with a quote in the text | mesurée | 76 | 111 | 232 | 0.406 | 0.247 | 0.307 |
+| 3e — corroborated by the second model | mesurée | 21 | 5 | 287 | 0.808 | 0.068 | 0.126 |
+
+Indeterminate (3d, ADR-0082) and non-corroborated (3e) count as not retained.
+Source: `verifier-bench-2026-12-13.md` (`barrieres` in the `.json`).
+
+### Barrier × category matrix (retained / not retained)
+
+| Category | total | 3b retained | 3b not | 3d retained | 3d not | 3e retained | 3e not |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| relation_vraie | 308 | 281 | 27 | 76 | 232 | 21 | 287 |
+| mauvais_sujet | 317 | 163 | 154 | 9 | 308 | 0 | 317 |
+| mauvais_objet | 286 | 122 | 164 | 5 | 281 | 2 | 284 |
+| mauvais_type | 320 | 293 | 27 | 33 | 287 | 0 | 320 |
+| sens_inversé | 317 | 290 | 27 | 22 | 295 | 0 | 317 |
+| niee_par_le_texte | 12 | 12 | 0 | 0 | 12 | 0 | 12 |
+| co_mention_sans_lien | 256 | 241 | 15 | 42 | 214 | 3 | 253 |
+
+Source: `verifier-bench-2026-12-13.md` (`matrice` in the `.json`). Reading: 3b
+alone lets most wrong-type (293/320) and wrong-direction (290/317) rows
+through — it only checks that both endpoints occur in the text; 3d retains
+42/256 of `co_mention_sans_lien` and 33/320 of `mauvais_type`; 3e's recall is
+0.068, so corroboration alone cannot carry the precision targets.
+
+### Re-baseline: strict-relation F1 of the current code on the gold
+
+The bench re-baselines the relation F1 of the latest recorded run,
+`inhouse-ref-20261213-qwen4` (8 documents scored, 0 failed, 0 missing): strict
+relations TP 48, FP 603, FN 272 — P 0.074, R 0.150, **F1 0.099** (stated branch,
+enrichments excluded, issue #933). Source: `verifier-bench-2026-12-13.md`
+(`re_baseline` in the `.json`).
+
+**Why this is not the 0.2732 of the bundle score.** Same run, same gold branch
+(stated), two counting paths, both documented in code:
+
+- the bench re-baseline (`re_baseline()`, `evaluation/verifier_bench.py:334`)
+  reads the raw `bundle_relations` rows recorded in `docs/<doc>.json` of the
+  run (655 rows over the 8 reports) and matches them **strict** —
+  `(source, type, target)` after `norm_triple` — against the gold stated
+  triples, via `metrics.score_relations` (`strict`);
+- `inhouse-score --from bundle` (`score-bundle.json`) scores the exported
+  bundle **projected** through `evaluation/bundle.py` (`project`): names are
+  resolved to the gold names and a repeated triple counts once (the scorer
+  unit, as [relation-false-positives-2026-11.md](relation-false-positives-2026-11.md)
+  records it) — 617 distinct triples found here, tp 128 / fp 489 / fn 192,
+  P 0.2075, R 0.4000, F1 0.2732.
+
+So F1 0.099 (raw recorded rows, strict) and F1 0.2732 (distinct resolved
+triples of the projected bundle) are the same run read through two scorers;
+the gap is the counting path — raw `bundle_relations` rows vs distinct
+resolved triples of the bundle projection — not a different engine state.
+
 ## Improvement plan
 
 **Theoretical vs measured gain.** Every gain below is a *maximum theoretical
@@ -195,9 +261,9 @@ referenced anywhere** in `docs/`, `evaluation/`, `pipeline/`, `scripts/`,
 `tests/`, `ROADMAP.md` or `CHANGELOG.md` (grep at this commit) — they are cited
 here as assigned by issue #1022, titles unverified. ADRs cited are verified in
 `docs/adr/`. The #960 verifier bench (`evaluation/verifier_bench.py`, measure
-only) has **no finished auto run yet**: `bench960-auto.log` stops at
-2026-12-13 23:44:27 with no `BENCH_EXIT`, and `docs/eval/verifier-bench-2026-12-13.md`
-does not exist — TODO(chiffres du banc #960 auto).
+only) has since run in `--llm auto` mode (58 LLM calls); its measured figures
+are in the bench section above and in
+[verifier-bench-2026-12-13.md](verifier-bench-2026-12-13.md).
 
 One table per error class, same eleven columns.
 
@@ -205,7 +271,7 @@ One table per error class, same eleven columns.
 
 | FP count and share | Relation types concerned | Producing methods concerned | Documents affected | Associated ticket | Envisaged correction | Maximum theoretical gain | Recall-loss risk | Estimated complexity | Extra inference cost | Recommended priority |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 191 (39.1 %) | indicates 164, uses 18, related-to 8, variant-of 1 | indicator association 168 (rule no-evidence-text), transitive composition 23 (rule transitive-rule) | 7 | #964 (two-step extraction; not referenced in the tree at `d3744be4`), #960 (verifier bench 3b/3d/3e, referenced), ADR-0082 (held rows, verified) | require a quoted evidence text for every non-based-on relation (Stage 3d), two-step extraction per #964; held rows wait for an analyst (ADR-0082) | P 0.2075 → 0.3005 if all 191 removed, no FN added | medium — some rows may be gold gaps (0 gold_gap candidates found, but 9 hypotheses sit elsewhere) | M | +1 LLM call per chunk for the two-step extraction — TODO(chiffre) until the #960 auto bench finishes | **P1** |
+| 191 (39.1 %) | indicates 164, uses 18, related-to 8, variant-of 1 | indicator association 168 (rule no-evidence-text), transitive composition 23 (rule transitive-rule) | 7 | #964 (two-step extraction; not referenced in the tree at `d3744be4`), #960 (verifier bench 3b/3d/3e, referenced), ADR-0082 (held rows, verified) | require a quoted evidence text for every non-based-on relation (Stage 3d), two-step extraction per #964; held rows wait for an analyst (ADR-0082) | P 0.2075 → 0.3005 if all 191 removed, no FN added | medium — some rows may be gold gaps (0 gold_gap candidates found, but 9 hypotheses sit elsewhere) | M | +1 LLM call per chunk for the two-step extraction (design; the per-call cost is not measured by the bench — the bench itself spent 58 LLM calls in auto mode on 1,816 items, see above) | **P1** |
 
 ### co_mention — 82 FP (16.8 %)
 
