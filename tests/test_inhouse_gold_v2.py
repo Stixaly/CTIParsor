@@ -141,9 +141,10 @@ def test_gold_read_is_bounded_at_the_cap(tmp_path):
     f.write_bytes(b"not json at all")
     with pytest.raises(inhouse.GoldError, match="not JSON"):
         inhouse.read_gold(f, "bad")
-    # a too-deep JSON is "illisible", not a crash
+    # a too-deep JSON is refused as unreadable, not a crash — RecursionError on
+    # CPython 3.14.4, ValueError on 3.14.10; the invariant is the named GoldError
     f.write_bytes(b"[" * 100_000)
-    with pytest.raises(inhouse.GoldError, match="illisible"):
+    with pytest.raises(inhouse.GoldError, match="illisible|not JSON"):
         inhouse.read_gold(f, "deep")
 
 
@@ -570,14 +571,15 @@ def test_agreement_reads_annotations_bounded_and_names_failures(tmp_path, capsys
     ok.write_text(json.dumps({"layers": ["iocs"], "annotator": "A",
                              "iocs": [{"type": "ipv4", "value": "1.2.3.4"}]}), encoding="utf-8")
     deep = tmp_path / "deep.json"
-    deep.write_bytes(b"[" * 100_000)                 # parses only with a RecursionError
+    deep.write_bytes(b"[" * 100_000)                 # too deep: RecursionError or ValueError (CPython minor)
     broken = tmp_path / "broken.json"
     broken.write_text("not json", encoding="utf-8")
 
     with pytest.raises(SystemExit) as exc:
         evmain.cmd_agreement(SimpleNamespace(a=str(deep), b=str(ok)))
     assert exc.value.code != 0 and "cannot read annotation" in str(exc.value)
-    assert "deep.json" in str(exc.value) and "RecursionError" in str(exc.value)
+    # RecursionError (3.14.4) or ValueError (3.14.10): named exit, not the exception type
+    assert "deep.json" in str(exc.value) and ("RecursionError" in str(exc.value) or "ValueError" in str(exc.value))
 
     with pytest.raises(SystemExit) as exc:
         evmain.cmd_agreement(SimpleNamespace(a=str(ok), b=str(broken)))
@@ -600,7 +602,8 @@ def test_compare_reads_reports_bounded_and_refuses_malformed(tmp_path, capsys):
     with pytest.raises(SystemExit) as exc:
         evmain.cmd_inhouse_compare(SimpleNamespace(a=str(deep), b=str(pa), allow_gold_change=False))
     assert exc.value.code != 0 and "not a readable score report" in str(exc.value)
-    assert "deep.json" in str(exc.value) and "RecursionError" in str(exc.value)
+    # RecursionError (3.14.4) or ValueError (3.14.10): named exit, not the exception type
+    assert "deep.json" in str(exc.value) and ("RecursionError" in str(exc.value) or "ValueError" in str(exc.value))
 
     big = tmp_path / "big.json"
     big.write_bytes(b'{"a": 1}' + b" " * (evmain.MAX_SCORE_BYTES + 1 - 8))   # valid JSON, over the cap
@@ -627,7 +630,9 @@ def test_check_lists_a_too_deep_journal_line(tmp_path):
     with (tmp_path / "GOLDCHANGELOG.jsonl").open("a", encoding="utf-8") as f:
         f.write("[" * 100_000 + "\n")
     problems = inhouse.check(tmp_path)               # must not raise
-    assert any("GOLDCHANGELOG.jsonl:2: not JSON (RecursionError" in p for p in problems), problems
+    # RecursionError (3.14.4) or ValueError (3.14.10): a listed problem, not a crash
+    assert any(re.search(r"GOLDCHANGELOG\.jsonl:2: not JSON \((RecursionError|ValueError)", p)
+               for p in problems), problems
 
 
 # point 6: main() turns a GoldError into a clean message + non-zero exit
@@ -700,12 +705,13 @@ def test_breakdown_reads_run_files_bounded(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     assert rfb.analyse(run_dir, root)["scorer_check"]["ok"] is True   # healthy run still works
 
-    # score-bundle.json too deep -> named exit, RecursionError in the message
+    # score-bundle.json too deep -> named exit (RecursionError on 3.14.4, ValueError on 3.14.10)
     (run_dir / "score-bundle.json").write_bytes(b"[" * 100_000)
     with pytest.raises(SystemExit) as exc:
         rfb.analyse(run_dir, root)
     assert exc.value.code != 0 and "score-bundle.json" in str(exc.value)
-    assert "RecursionError" in str(exc.value) and "not a readable score report" in str(exc.value)
+    assert ("RecursionError" in str(exc.value) or "ValueError" in str(exc.value))
+    assert "not a readable score report" in str(exc.value)
 
     # score-bundle.json over the cap (valid JSON, so only the cap can refuse it)
     (run_dir / "score-bundle.json").write_bytes(
@@ -721,4 +727,5 @@ def test_breakdown_reads_run_files_bounded(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit) as exc:
         rfb.analyse(run_dir, root)
     assert exc.value.code != 0 and "run record" in str(exc.value) and "h1.json" in str(exc.value)
-    assert "RecursionError" in str(exc.value)
+    # RecursionError (3.14.4) or ValueError (3.14.10): named exit, not the exception type
+    assert "RecursionError" in str(exc.value) or "ValueError" in str(exc.value)
