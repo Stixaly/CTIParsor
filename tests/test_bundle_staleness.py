@@ -270,6 +270,11 @@ def test_the_audit_names_both_revisions_when_they_differ(monkeypatch, capsys):
     assert "only a new run" in out and "rebuild with POST" in out
 
 
+def test_report_publication_is_registered_as_a_mapping_fix():
+    [entry] = [entry for entry in BUNDLE_AFFECTING if "#978" in entry[2]]
+    assert entry[3] == "mapping"
+
+
 def test_the_registry_shas_are_ancestors_of_head():
     """A placeholder sha (a merge that predates its feature, a branch tip) never
     marks the bundles it should: every entry must resolve to a commit in history."""
