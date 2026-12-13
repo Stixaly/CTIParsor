@@ -351,9 +351,10 @@ Stable:
   pycti derives a Report's OpenCTI standard id from its title (after trimming
   and lowercasing) and `published`, so two different documents with the same
   title and the same source date share one. Measured on 7.260930.0 by bundle
-  import: importing the second bundle added its objects to the first Report
-  and renamed it to the second title; the direct export (`reportAdd`) was not
-  tried ([ADR-0120](adr/0120-report-published-is-the-source-date.md)). The
+  import (the second bundle's objects joined the first Report, which took the
+  second title) and by the direct export (two jobs exported by
+  `POST /api/jobs/{id}/export/opencti` became one Report)
+  ([ADR-0120](adr/0120-report-published-is-the-source-date.md)). The
   title comes from the job's file name (an upload's name, or a paste's title)
   and the date is the one the document claims, so whoever supplies the
   document can choose both. CTIParsor accepts

@@ -68,8 +68,12 @@ source again gave it another publication date.
   one Report holding the four objects of both, named as B; bundle C (same title,
   source date 2023-05-05) made a second Report. A bundle import can therefore
   add objects to an existing Report of the same title and source date, and
-  rename it. The direct export (`reportAdd`, ADR-0118) sends the same title and
-  `published`; whether OpenCTI merges such a Report the same way was not tried.
+  rename it. The direct export (`reportAdd`, ADR-0118) does the same: two jobs
+  titled `apt-978-trial`, both with the source date 2023-06-01, one with
+  WellMess and one with Carbanak, each finalized and exported by
+  `POST /api/jobs/{id}/export/opencti` to the same instance, left one Report
+  holding both malware. OpenCTI also set that Report's `created` to its
+  `published`.
   The Report's title is the job's file name (`api/worker.py`: its stem, with
   every character outside letters, digits, `_` and `-` replaced by `_`), which
   is the uploaded file's name or the title given to a paste, and its date is the
