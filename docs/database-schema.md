@@ -48,16 +48,31 @@ migrations".
 | 22 | `job_file_cleanups`: the files of a deleted job that a filesystem error left on disk, retried until removed | #724 |
 | 23 | search indexes: `entities (lower(value))` for the exact IoC match, `jobs` GIN `to_tsvector('simple', report_text)` for the full-text match (measured: 2.2 ms → 0.03 ms on 10 000 entities; 412 ms substring scan → indexed on 500 reports / 40 MB) | 0115 (#688) |
 | 24 | `jobs.extraction_scope_json`: the STIX types the report extracts, NULL (every type) or `{"preset": ..., "types": [...]}`; existing rows stay NULL | 0117 |
+| 25 | `rebuild_jobs`: the queue of async bundle rebuilds — `POST /api/jobs/{id}/finalize` records a row and answers 202, the queue loop runs the rebuild in a worker | #1063 |
+| 26 | `export_destinations` (administered OpenCTI destinations) and `export_jobs` (the push ledger) | 0118 (#677) |
+| 27 | `entities.mentions_json`: every mention of an entity as spans in the report's original text | #966 |
+| 28 | `relationships.assertion_json`: the assertion status of a relationship — polarity, modality, epoch, source | 0119 (#954) |
+| 29 | `jobs.parent_job_id` / `run_label` / `run_config_overrides_json` / `inherit_decisions`: a rerun is a child job of the one it re-runs | #690, #687 |
+| 30 | search indexes: HASH indexes on `relationships lower(source_value)` / `lower(target_value)` for the exact IoC match, and `idx_entities_value_lower` rebuilt as hash — a B-tree index row is capped at 2704 bytes, so a relationship end over ~2700 characters failed the insert and the upgrade (measured on 10 000 relationships: 2.9 ms → 0.013 ms and 3.4 ms → 0.011 ms; the search route's `strpos` substring arm still seq-scans). `entities (job_id, accepted)` was measured and not built: no gain over `idx_entities_job`. The rebuild's `DROP INDEX` takes an ACCESS EXCLUSIVE lock on `entities`: reads and writes wait until the version's transaction commits | #1065 |
 
 Index builds in a migration run inside its transaction — `CREATE INDEX`, not
 `CONCURRENTLY`, which PostgreSQL refuses inside a transaction block and which
-ADR-0077's one-transaction-per-version rule has no slot for. The build takes
-a `SHARE` lock on its table: reads continue, writes wait for the build. The
-wait is bounded by the migration session's `lock_timeout`
-(`DB_MIGRATION_LOCK_TIMEOUT_S`, 600 s default) and the per-schema advisory
-lock that serialises migrators (`api/migrate.py`). Measured for version 23 on
+ADR-0077's one-transaction-per-version rule has no slot for. `CREATE INDEX`
+takes a `SHARE` lock on its table: reads continue, writes wait for the build;
+`DB_MIGRATION_LOCK_TIMEOUT_S` bounds only the wait for the migration advisory
+lock (`api/migrate.py`), not the statements, so the build waits for any open
+writer on the table.  Version 30's `DROP INDEX idx_entities_value_lower` takes
+an ACCESS EXCLUSIVE lock on `entities`: reads AND writes of that table wait
+until the version's transaction commits — the DROP and the hash rebuild are in
+the same transaction. Measured for version 23 on
 a disposable database (500 reports / 40 MB of report text, 10 000 entities):
 14 ms for `idx_entities_value_lower`, 3.3 s for `idx_jobs_report_text_tsv`.
+
+Known limit of version 30: a database still at version 22 or below that
+already holds an entity value over 2704 bytes fails at version 23 (its B-tree
+on `lower(value)` refuses the row) before version 30 can rebuild that index as
+hash; the upgrade rolls back and the process does not start. Version 23 cannot
+be edited (its statements are checksummed).
 
 ```sql
 CREATE TABLE jobs (

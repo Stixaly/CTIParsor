@@ -7,6 +7,7 @@ schema of an older deployment, version by version, without a version table —
 the databases already in the field."""
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import re
@@ -69,6 +70,19 @@ def _legacy_at(conn: PgConnection, version: int) -> None:
         _run(conn, mg.statements)
 
 
+def _versioned_at(conn: PgConnection, version: int) -> None:
+    """A deployment stopped at `version` WITH its schema_migrations records:
+    the versioned production upgrade path, as opposed to `_legacy_at`'s
+    unversioned one."""
+    _legacy_at(conn, version)
+    conn.execute_script(migrate._VERSION_TABLE_DDL)
+    for mg in history.load()[:version]:
+        conn.execute(
+            "INSERT INTO schema_migrations (version, name, checksum, how, applied_at, duration_ms) "
+            "VALUES (?,?,?,?,?,?)",
+            (mg.version, mg.name, mg.checksum, "applied", "2026-01-01T00:00:00+00:00", 0))
+
+
 def _shape(conn: PgConnection) -> dict:
     """Tables, columns, constraints and indexes of the schema, order-free."""
     cols = conn.execute(
@@ -104,6 +118,19 @@ def test_the_history_is_one_unbroken_line_from_the_first_job_store():
     assert len({m.name for m in known}) == len(known)
     assert all(m.statements or m.data for m in known)
     assert history.latest_version() == len(known)
+
+
+def test_each_migration_docstring_names_its_own_version():
+    """A docstring that opens with another version's number sends a reader to the
+    wrong migration (v0025 opened with "Version 24", #1065 review)."""
+    wrong = []
+    for mg in history.load():
+        module = importlib.import_module(f"api.migrations.v{mg.version:04d}_{mg.name}")
+        first_line = (module.__doc__ or "").split("\n", 1)[0]
+        found = re.match(r"Version (\d+)\b", first_line)
+        if not found or int(found.group(1)) != mg.version:
+            wrong.append((mg.version, first_line))
+    assert wrong == []
 
 
 def test_the_import_scripts_get_each_store_from_the_history():
@@ -476,16 +503,14 @@ def test_version_28_adds_assertion_json_and_is_idempotent(schema):
 
 def test_version_29_adds_the_rerun_columns_and_is_idempotent(schema):
     conn = schema()
-    previous = history.latest_version() - 1
-    _legacy_at(conn, previous)
+    _legacy_at(conn, 28)
     conn.execute("INSERT INTO jobs (id, original_filename, status, created_at, updated_at) "
                  "VALUES ('j1','r.pdf','for_review','t','t')")
     assert not history.column_exists(conn, "jobs", "parent_job_id")
 
     report = migrate.upgrade(conn)
 
-    assert report.applied == [history.latest_version()]
-    assert report.recognised == list(range(1, previous + 1))
+    assert report.applied == list(range(29, history.latest_version() + 1)) and report.recognised == list(range(1, 29))
     assert history.columns_exist(conn, "jobs", "parent_job_id", "run_label", "run_config_overrides_json",
                                  "inherit_decisions")
     assert history.index_exists(conn, "idx_jobs_parent")
@@ -502,9 +527,134 @@ def test_version_29_adds_the_rerun_columns_and_is_idempotent(schema):
                         "FROM jobs WHERE id='j1'").fetchone()
     assert root["parent_job_id"] is None and root["run_label"] is None
     assert root["run_config_overrides_json"] is None and root["inherit_decisions"] == 0
-    for statement in history.load()[-1].statements:                   # run again: nothing breaks
+    for statement in history.load()[28].statements:                   # run again: nothing breaks
         conn.execute_script(statement)
     assert migrate.upgrade(conn).applied == []
+
+
+def test_version_30_adds_the_search_relationship_indexes_and_is_idempotent(schema):
+    conn = schema()
+    _legacy_at(conn, 29)
+    assert not history.index_exists(conn, "idx_relationships_source_lower")
+    assert not history.index_exists(conn, "idx_relationships_target_lower")
+
+    report = migrate.upgrade(conn)
+
+    assert report.applied == list(range(30, history.latest_version() + 1)) and report.recognised == list(range(1, 30))
+    assert history.index_exists(conn, "idx_relationships_source_lower")
+    assert history.index_exists(conn, "idx_relationships_target_lower")
+    assert not history.index_exists(conn, "idx_entities_job_accepted")   # measured, not kept
+    # the three search indexes are hash ones on the expressions the search route queries
+    defs = {r["indexname"]: r["indexdef"] for r in conn.execute(
+        "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema() "
+        "AND indexname IN ('idx_relationships_source_lower', 'idx_relationships_target_lower', "
+        "'idx_entities_value_lower')").fetchall()}
+    assert "USING hash" in defs["idx_relationships_source_lower"]
+    assert "lower(source_value)" in defs["idx_relationships_source_lower"]
+    assert "USING hash" in defs["idx_relationships_target_lower"]
+    assert "lower(target_value)" in defs["idx_relationships_target_lower"]
+    assert "USING hash" in defs["idx_entities_value_lower"]
+    assert "lower(value)" in defs["idx_entities_value_lower"]
+    for statement in history.load()[29].statements:                   # run again: nothing breaks
+        conn.execute(statement)
+    assert migrate.upgrade(conn).applied == []
+
+
+def test_version_30_accepts_relationship_and_entity_values_over_the_btree_limit(schema):
+    """(#1065 security review) A B-tree index row is limited to 2704 bytes: an
+    entity value or a relationship end over ~2700 characters failed its insert with
+    ProgramLimitExceeded.  The hash indexes have no size limit.  Incompressible
+    content: a compressible value can slip under the limit."""
+    conn = schema()
+    migrate.upgrade(conn)
+    conn.execute("INSERT INTO jobs (id, original_filename, created_at, updated_at) VALUES ('j1','r.pdf','t','t')")
+    entity_value = "https://e.example/" + os.urandom(1500).hex()          # 3018 chars
+    conn.execute("INSERT INTO entities (id, job_id, value, entity_type) VALUES ('e1','j1',?,?)",
+                 (entity_value, "indicator"))
+    source_value = os.urandom(1500).hex()                                  # 3000 chars
+    target_value = os.urandom(100000).hex()                                # 200 000 chars
+    conn.execute("INSERT INTO relationships (id, job_id, source_value, relationship_type, target_value) "
+                 "VALUES ('r1','j1',?,'uses',?)", (source_value, target_value))
+    # every insert above succeeded; the equality match finds the long end back
+    row = conn.execute("SELECT id FROM relationships WHERE lower(source_value) = lower(?)",
+                       (source_value,)).fetchone()
+    assert row is not None and row["id"] == "r1"
+    erow = conn.execute("SELECT id FROM entities WHERE lower(value) = lower(?)", (entity_value,)).fetchone()
+    assert erow is not None and erow["id"] == "e1"
+
+
+def test_version_30_upgrades_a_database_already_holding_a_long_relationship_end(schema):
+    """(#1065 security review) A database at version 29 that already holds a
+    relationship end over the B-tree limit must still upgrade: version 30 builds
+    hash indexes, which have no size limit, so the CREATE INDEX does not fail and
+    the row survives."""
+    conn = schema()
+    _legacy_at(conn, 29)
+    conn.execute("INSERT INTO jobs (id, original_filename, created_at, updated_at) VALUES ('j1','r.pdf','t','t')")
+    source_value = os.urandom(1500).hex()                                  # 3000 chars
+    # decision_origin set: a bare row would re-trigger version 6's backfill check.
+    conn.execute("INSERT INTO relationships (id, job_id, source_value, relationship_type, target_value, "
+                 "decision_origin) VALUES ('r1','j1',?,'uses','B','human')", (source_value,))
+    report = migrate.upgrade(conn)
+    assert report.applied == [30]
+    row = conn.execute("SELECT source_value FROM relationships WHERE id='r1'").fetchone()
+    assert row["source_value"] == source_value
+
+
+def test_version_30_is_not_recognised_when_a_btree_index_has_the_name(schema):
+    """is_applied must see the index method, not just the name: a B-tree index
+    under one of the three names — version 23's idx_entities_value_lower, or one
+    built by hand — is not this version's change."""
+    conn = schema()
+    _legacy_at(conn, 29)
+    # version 23 left idx_entities_value_lower a B-tree; rebuild the three by hand,
+    # but leave the source one a B-tree.
+    conn.execute_script("DROP INDEX idx_entities_value_lower")
+    conn.execute_script("CREATE INDEX idx_relationships_source_lower ON relationships "
+                        "(lower(source_value))")
+    conn.execute_script("CREATE INDEX idx_relationships_target_lower ON relationships "
+                        "USING hash (lower(target_value))")
+    conn.execute_script("CREATE INDEX idx_entities_value_lower ON entities "
+                        "USING hash (lower(value))")
+    v30 = next(mg for mg in history.load() if mg.version == 30)
+    assert not v30.is_applied(conn)
+
+
+def test_version_30_is_not_recognised_when_a_hash_index_has_the_wrong_expression(schema):
+    """is_applied must see the index expression, not just the method: a hash
+    index under one of the three names but on another column is not this
+    version's change — the index the migration builds is absent, yet a
+    name-and-method-only check would recognise and skip the version."""
+    conn = schema()
+    _legacy_at(conn, 29)
+    conn.execute_script("DROP INDEX idx_entities_value_lower")
+    # the source index is hash but built on target_value — the WRONG column.
+    conn.execute_script("CREATE INDEX idx_relationships_source_lower ON relationships "
+                        "USING hash (lower(target_value))")
+    conn.execute_script("CREATE INDEX idx_relationships_target_lower ON relationships "
+                        "USING hash (lower(target_value))")
+    conn.execute_script("CREATE INDEX idx_entities_value_lower ON entities "
+                        "USING hash (lower(value))")
+    v30 = next(mg for mg in history.load() if mg.version == 30)
+    assert not v30.is_applied(conn), (
+        "is_applied returned True for a hash index on the wrong expression "
+        "(false positive: idx_relationships_source_lower does not index lower(source_value))")
+
+
+def test_version_30_applies_on_a_versioned_database_at_29(schema):
+    """The versioned production upgrade path: records 1..29 present, v30 not —
+    the upgrade applies v30 and recognises nothing; a re-run does nothing."""
+    conn = schema()
+    _versioned_at(conn, 29)
+    assert not history.index_exists(conn, "idx_relationships_source_lower")
+
+    report = migrate.upgrade(conn)
+
+    assert report.applied == [30], report
+    assert report.recognised == [], report
+    assert history.index_exists(conn, "idx_relationships_source_lower")
+    assert history.index_exists(conn, "idx_relationships_target_lower")
+    assert migrate.upgrade(conn).applied == []          # re-run: nothing to do
 
 
 def test_version_17_adds_the_attempts_counter_at_zero_and_is_idempotent(schema):
