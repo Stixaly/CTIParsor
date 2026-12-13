@@ -1,4 +1,4 @@
-"""Version 24 — `rebuild_jobs`, the queue of pending bundle rebuilds (issue #1063).
+"""Version 25 — `rebuild_jobs`, the queue of pending bundle rebuilds (issue #1063).
 
 `POST /api/jobs/{id}/finalize` no longer rebuilds Stages 4+5 inside the request:
 it records one row here and answers 202, and the queue loop (api/queue_loop.py,
