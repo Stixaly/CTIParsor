@@ -216,14 +216,15 @@ def test_an_alias_in_the_bundle_matches_the_gold_label_for_entities_and_relation
         relations=[{"source": ["Cozy Bear"], "type": "uses", "target": ["WellMess"]}])
     s = inhouse.score_bundle(doc, proj, lambda t: t)
     assert (s["entities"]["threat_actor"].tp, s["entities"]["malware"].tp) == (1, 1)
-    assert (s["relations"]["strict"].tp, s["relations"]["strict"].fp, s["relations"]["strict"].fn) == (1, 0, 0)
+    st = s["relations"]["stated"]["strict"]
+    assert (st.tp, st.fp, st.fn) == (1, 0, 0)
 
 
 def test_a_reversed_relation_is_a_miss_in_strict_and_a_hit_undirected(tmp_path):
     doc = _doc(tmp_path, {"layers": ["relations"],
                           "relations": [{"source": "APT29", "type": "uses", "target": "WellMess"}]})
     proj = _projection(relations=[{"source": ["WellMess"], "type": "uses", "target": ["APT29"]}])
-    r = inhouse.score_bundle(doc, proj, lambda t: t)["relations"]
+    r = inhouse.score_bundle(doc, proj, lambda t: t)["relations"]["stated"]
     assert (r["strict"].tp, r["strict"].fp, r["strict"].fn) == (0, 1, 1)
     assert r["undirected_untyped"].tp == 1
 

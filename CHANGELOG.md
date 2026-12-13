@@ -22,6 +22,21 @@ theme.
   inside it, so the file is still the last bundle published, keeps its mode, and is not written by a refused
   build or for a deleted job; a write that fails still publishes nothing. A process killed between the write
   and the rename leaves the temp file behind ([operations.md](docs/operations.md#disk)).
+- **The in-house evaluation gold is versioned (format 2) and tells a stated relation from an external enrichment (#933).**
+  A `gold.json` under `data/eval/inhouse/` can carry `"format": 2`; without it the gold is read as v1 with every relation `stated`. In v2 each relation requires `"assertion": "stated" | "enrichment"`; an `enrichment` requires a `"provenance"` (`source`, `version`, optional `ref_id`) and no report `quote` — a co-occurrence alone never validates a relation. `python -m evaluation inhouse-migrate-v2` archives each v1 gold byte-identically (sha256 recorded) under `.archive/<timestamp>/` before rewriting it, idempotent and lossless, and logs every change to `GOLDCHANGELOG.jsonl`; `inhouse-check` verifies the size cap, the JSON, the format, `assertion`/`provenance`, the layers, the manifest sha256s and the journal. Gold files are read bounded before any parsing (`MAX_GOLD_BYTES` = 10 MiB, tested at MAX-1 / MAX / MAX+1); a malformed, oversized or hostile file gets a named refusal and a non-zero exit, never a silent skip. `inhouse-score` publishes relations twice — `relations.stated` (the primary extraction metric) and `relations.with_enrichment` — each with tp/fp/fn, precision/recall/f1, micro and macro, per document and per STIX relationship type; score reports become `inhouse-score/3` (format /2 stays readable; `inhouse-compare` refuses a /2-vs-/3 mix with exit 2). `inhouse-compare --allow-gold-change` still refuses differing golds by default (exit 2); with the flag it publishes `gold_changed`, documents added/removed/unchanged, both gold sha256 sets, guide versions, per-layer counts and metric deltas, so a gold correction is never presented as an engine gain. The double-annotation device is ready (`data/eval/inhouse-second/<doc_id>/`; `agreement` reports the pair as `human/human`, `human/ai` or `ai/ai`); the `double_annotation` gate of the 1.0 readiness record stays `not_run` until an independent human annotation exists. `preannotate` never promotes a draft to gold — a failed or empty LLM answer leaves a `partial: true` draft and a non-zero exit. No extraction-pipeline code changed, and no threshold or model was tuned on this corpus (ADR-0060).
+
+
+- **Migration 30: hash indexes for the exact search match, and a long value no longer fails its insert
+  (#1065).** `relationships (lower(source_value))` and `(lower(target_value))` are indexed with hash
+  indexes, and `idx_entities_value_lower` (migration 23, a B-tree) is rebuilt as hash under the same name. A
+  B-tree index row is capped at 2704 bytes: an entity value over that size failed the whole job's insert,
+  and would have failed the upgrade too. Measured on 10 000 rows, the exact match on one relationship end
+  goes from 2.9 ms to 0.013 ms; the search route's substring arm still scans the table. The
+  `entities (job_id, accepted)` index the issue asked for was measured with no gain and is not built. The
+  upgrade drops and rebuilds `idx_entities_value_lower` in one transaction, so reads and writes of
+  `entities` wait until it commits. A database at version 22 or below that already holds an entity value
+  over 2704 bytes still fails at version 23. Migration 25's docstring names its own version, and a test
+  checks every migration's.
 - **Eight bugs of a code-wide bug hunt are fixed.** The stage volumes count every IoC Stage 3 did not offer the
   model (it said 1 whatever the number). After an `https://` or `hxxps` scheme, the offsets of the mentions that
   follow are no longer shifted by one per scheme, so the sentence read for an IoC's role is the right one. A
@@ -70,8 +85,9 @@ theme.
   (the 412 ms substring scan becomes index-driven; a full page measured 17 ms post-index on
   500 reports / 40 MB, the page query being a `UNION` of arms so each arm uses its index). The
   indexes build with plain `CREATE INDEX` inside the migration transaction (PostgreSQL refuses
-  `CONCURRENTLY` there): `SHARE` lock window measured 14 ms / 3.3 s on that volume, bounded by
-  `DB_MIGRATION_LOCK_TIMEOUT_S` (600 s) and the migration advisory lock. Latency target fixed
+  `CONCURRENTLY` there): `SHARE` lock window measured 14 ms / 3.3 s on that volume; the wait for
+  the migration advisory lock is bounded by `DB_MIGRATION_LOCK_TIMEOUT_S` (600 s), but the build
+  itself waits for any open writer on the table, unbounded. Latency target fixed
   after measurement: a page under 500 ms up to ~1 000 stored reports. The web UI gets a Search page (`/search`) that
   walks the cursor and renders excerpts as text. `contract/openapi.json` regenerated (addition
   only, compatible).

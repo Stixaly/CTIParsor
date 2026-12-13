@@ -126,7 +126,35 @@ python -m evaluation hard-docs <folder> [<folder> ...]
 python -m evaluation inhouse-run --name inhouse-2026-11        # writes bundles/
 python -m evaluation inhouse-score --name inhouse-2026-11 --from bundle
 python -m evaluation inhouse-compare <score-bundle.json A> <score-bundle.json B>
+python -m evaluation inhouse-migrate-v2     # gold files -> format v2 (archive + GOLDCHANGELOG first)
+python -m evaluation inhouse-check         # verify the set: cap, format, manifest sha256, journal
+python -m evaluation agreement <gold_a.json> <gold_b.json>   # per-layer F1 + the annotator pair
 ```
+
+`inhouse-score` publishes the relations twice (gold format v2, issue #933):
+`relations.stated` against the stated relations — the **primary** metric —
+and `relations.with_enrichment` against the whole gold (enrichments included),
+each with tp/fp/fn and precision/recall/f1 in micro AND macro, per document
+AND per STIX type of the triple; the report is format `inhouse-score/3` when
+both exist. `inhouse-compare` accepts `/3` vs `/3` (and the historical `/2` vs
+`/2`), refuses `/2` vs `/3` with exit 2. By default it still refuses two
+reports whose gold hashes differ (exit 2); `--allow-gold-change` compares them
+anyway and publishes the change: `gold_changed`, `documents_added` /
+`documents_removed` / `documents_unchanged`, per-document `gold_sha256_a/b` and
+`guide_version_a/b`, `layer_counts_a/b` and their delta, plus the metric deltas.
+
+Three comparisons `inhouse-compare` answers, and what each measures:
+
+1. **same pipeline, different golds, on the documents scored on both sides**
+   (`--allow-gold-change`): the effect of the gold corrections — never an
+   engine improvement;
+2. **different pipelines, same gold**: the engine's progress;
+3. **same pipeline, initial corpus vs extended corpus** (`documents_added` /
+   `documents_removed`): the effect of the new documents.
+
+Rule: **no gain due to the gold may be presented as an improvement of the
+engine** — a comparison of type 1 is reported as a gold correction, with the
+per-document gold hashes and layer-count deltas that show it.
 
 `inhouse-score --from bundle` scores the validated bundle of each report, and
 names every report it cannot score (exit non-zero). `--from run` (default)

@@ -14,6 +14,8 @@
   preannotate     draft gold.json for an in-house report (to be corrected by hand)
   inhouse-run     run the pipeline on the in-house reports, from their original files
   inhouse-score   score an in-house run: IoCs, entities, techniques, relations, negatives
+  inhouse-migrate-v2  migrate the in-house gold files to format v2 (archive + journal first)
+  inhouse-check   verify the in-house set: gold cap/format, manifest sha256, GOLDCHANGELOG
   hard-docs       list what makes candidate reports hard to ingest (tables, scans, columns)
   agreement       two independent annotations of one report, layer by layer
   verifier-bench  bench of the anti-hallucination barriers 3b/3d/3e on the gold (issue #960, measure only)
@@ -27,6 +29,7 @@ default, `--attack-release` for another.
 from __future__ import annotations
 
 import argparse
+import getpass
 import hashlib
 import json
 import os
@@ -1124,7 +1127,10 @@ def cmd_preannotate(args) -> None:
     The report is copied to the folder of --doc-id under the in-house set, and the draft is
     written next to it as gold.json with the status pre-annotation: a starting point to be
     corrected, not a score. An existing gold.json is never overwritten; the command exits
-    with a message instead."""
+    with a message instead. A draft is NEVER promoted to gold automatically: when the LLM
+    fails or answers empty or cut off, the draft is written with "partial": true and a
+    "partial_reason", the status stays "pre-annotation" and the command exits non-zero.
+    The write is journalled in GOLDCHANGELOG.jsonl."""
     import shutil
 
     src = Path(args.file)
@@ -1135,8 +1141,35 @@ def cmd_preannotate(args) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"source{src.suffix.lower()}"
     shutil.copyfile(src, target)
-    result = _run_file(target, set())
-    _write(gold, inhouse.draft_from_run(args.doc_id, target.name, _predictions(result)))
+    partial_reason: str | None = None
+    try:
+        result = _run_file(target, set())
+        pred = _predictions(result)
+        # An empty or cut-off LLM answer makes a partial draft, never a gold.
+        if not (pred["ttps"] or pred["relations"]
+                or any(e.get("source") == "llm" for e in pred["entities"])):
+            # Either the LLM answer was empty or cut off, or the report legitimately has
+            # no technique/entity/relationship for it: the reason says both, the draft
+            # must be read before it is trusted.
+            partial_reason = ("the LLM answer carried no technique, entity or relationship — "
+                              "either the answer was empty/cut off, or the report legitimately "
+                              "has none; read the draft before trusting it")
+    except Exception as exc:   # the LLM server down, a required stage failed: partial draft
+        pred = {"entities": [], "ttps": [], "relations": []}
+        partial_reason = f"{type(exc).__name__}: {exc}"
+    draft = inhouse.draft_from_run(args.doc_id, target.name, pred)
+    if partial_reason:
+        draft["partial"] = True
+        draft["partial_reason"] = partial_reason
+    _write(gold, draft)
+    inhouse.log_change(doc_id=args.doc_id, couche="pre-annotation", sha256_avant=None,
+                       sha256_après=inhouse.gold_sha256(gold, args.doc_id),
+                       résumé=("draft partiel (LLM indisponible ou réponse vide/coupée): " + partial_reason
+                               if partial_reason else "draft pre-annotation depuis le pipeline"),
+                       auteur=f"preannotate ({getpass.getuser()})")
+    if partial_reason:
+        sys.exit(f"draft written with partial=true ({partial_reason}) -> {gold}\n"
+                 "status stays pre-annotation; correct it with docs/eval/annotation-guide.md")
     print(f"draft (status: pre-annotation) -> {gold}\n"
           "Correct it with docs/eval/annotation-guide.md, fill `layers`, then set status to gold.")
 
@@ -1235,7 +1268,11 @@ def _doc_counts(s: dict) -> dict:
     if "techniques" in s:
         out["techniques"] = s["techniques"].technique.as_dict()
     if "relations" in s:
-        out["relations"] = s["relations"]["strict"].as_dict()
+        # format v2: the doubled relation score (stated / with_enrichment)
+        out["relations"] = {k: {"strict": b["strict"].as_dict(),
+                                "undirected_untyped": b["undirected_untyped"].as_dict(),
+                                "by_type": {t: c.as_dict() for t, c in sorted(b["by_type"].items())}}
+                            for k, b in s["relations"].items()}
     out["negatives"] = s["negatives"]
     return out
 
@@ -1249,6 +1286,13 @@ def cmd_inhouse_score(args) -> None:
     report was scored, the command exits non-zero once the report is written and
     printed.
 
+    The relations score is doubled (gold format v2, issue #933):
+    `relations.stated` against the stated relations — the primary metric — and
+    `relations.with_enrichment` against the whole gold, each with tp/fp/fn and
+    precision/recall/f1, in micro AND macro, per document AND per STIX type of
+    the triple.  The report is format "inhouse-score/3" when both exist, else
+    "inhouse-score/2" as before (still readable by inhouse-compare).
+
     `--from bundle` scores the validated bundle the run wrote (evaluation.bundle)
     instead of the runner's predictions; a report whose bundle cannot be scored
     is named in `documents_unscored` with the reason."""
@@ -1258,6 +1302,8 @@ def cmd_inhouse_score(args) -> None:
     canonical, _ = _canonical_fn(run_release(meta))
     docs = {d.doc_id: d for d in inhouse.load()}
     totals: dict[str, metrics.Counts] = {}
+    rel_counts: dict[str, list[metrics.Counts]] = {"stated": [], "with_enrichment": []}
+    rel_by_type: dict[str, dict[str, metrics.Counts]] = {"stated": {}, "with_enrichment": {}}
     negatives = [0, 0]
     obs_cases = 0
     obs_as_indicator: int | None = 0
@@ -1267,6 +1313,7 @@ def cmd_inhouse_score(args) -> None:
     failed: list[str] = []
     unscored: dict[str, str] = {}
     entities_scored = False
+    relations_scored = False
     for p in sorted((run_dir / "docs").glob("*.json")):
         pred = json.loads(p.read_text(encoding="utf-8"))
         recorded.add(p.stem)
@@ -1296,7 +1343,12 @@ def cmd_inhouse_score(args) -> None:
         if "techniques" in s:
             totals["techniques"] = totals.get("techniques", metrics.Counts()) + s["techniques"].technique
         if "relations" in s:
-            totals["relations"] = totals.get("relations", metrics.Counts()) + s["relations"]["strict"]
+            relations_scored = True
+            for k, block in s["relations"].items():
+                totals[f"relations.{k}"] = totals.get(f"relations.{k}", metrics.Counts()) + block["strict"]
+                rel_counts[k].append(block["strict"])
+                for t, c in block["by_type"].items():
+                    rel_by_type[k][t] = rel_by_type[k].get(t, metrics.Counts()) + c
         if "entities" in s:
             entities_scored = True
         for et, c in s.get("entities", {}).items():
@@ -1315,14 +1367,25 @@ def cmd_inhouse_score(args) -> None:
             totals.setdefault(f"entity:{et}", metrics.Counts())
     failed.sort()
     missing = sorted(set(docs) - recorded)
-    report: dict = {"format": "inhouse-score/2", "source": args.source, "run": args.name,
+    gold_hashes = {i: inhouse.gold_sha256(d.source.parent / "gold.json", i) for i, d in sorted(docs.items())}
+    report: dict = {"format": "inhouse-score/3" if relations_scored else "inhouse-score/2",
+                    "source": args.source, "run": args.name,
                     "run_manifest": meta.get("manifest"),
-                    "gold": {i: hashlib.sha256((d.source.parent / "gold.json").read_bytes()).hexdigest()
-                             for i, d in sorted(docs.items())},
+                    "gold": gold_hashes,
+                    # per-document gold detail, for inhouse-compare --allow-gold-change
+                    "gold_docs": {i: {"sha256": gold_hashes[i], "format": inhouse.gold_format(d.gold),
+                                      "guide_version": d.gold.get("guide_version"),
+                                      "layers": sorted(d.layers),
+                                      "layer_counts": inhouse.layer_counts(d.gold)}
+                                  for i, d in sorted(docs.items())},
                     "documents": len(per_doc),
                     "documents_failed": failed, "documents_missing": missing}
     if from_bundle:
         report["documents_unscored"] = dict(sorted(unscored.items()))
+    if relations_scored:
+        report["relations"] = {k: {"macro": metrics.macro(rel_counts[k]),
+                                  "by_type": {t: c.as_dict() for t, c in sorted(rel_by_type[k].items())}}
+                              for k in ("stated", "with_enrichment")}
     report |= {"micro": {k: v.as_dict() for k, v in sorted(totals.items())},
                "negatives": {"cases": negatives[0], "violated": negatives[1]},
                "observables": {"cases": obs_cases, "as_indicator": obs_as_indicator},
@@ -1349,12 +1412,25 @@ _COMPARE_METRICS = ("precision", "recall", "f1")
 
 
 def _delta(a: dict, b: dict) -> dict:
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        raise ValueError(f"malformed score block: {a!r} / {b!r} is not a counts object")
+    missing = [m for m in _COMPARE_METRICS if m not in a or m not in b]
+    if missing:
+        raise ValueError(f"malformed score block: missing {missing} in {a!r} / {b!r}")
     return {m: {"a": a[m], "b": b[m], "delta": round(b[m] - a[m], 4)} for m in _COMPARE_METRICS}
 
 
 def _layer_rows(entry: dict) -> dict[str, dict]:
-    """A `per_document` entry as {layer: counts}, entity types as `entity:<type>`."""
-    rows = {k: v for k, v in entry.items() if k in ("iocs", "techniques", "relations")}
+    """A `per_document` entry as {layer: counts}, entity types as `entity:<type>`.
+    Relations: a /2 report has one counts dict, a /3 report the doubled
+    "stated" / "with_enrichment" blocks — both become rows."""
+    rows = {k: v for k, v in entry.items() if k in ("iocs", "techniques")}
+    rel = entry.get("relations")
+    if isinstance(rel, dict) and "stated" in rel:
+        rows["relations.stated"] = rel["stated"]["strict"]
+        rows["relations.with_enrichment"] = rel["with_enrichment"]["strict"]
+    elif isinstance(rel, dict):
+        rows["relations"] = rel
     rows.update({f"entity:{t}": c for t, c in entry.get("entities", {}).items()})
     return rows
 
@@ -1376,34 +1452,92 @@ def _refuse(message: str) -> None:
     sys.exit(2)
 
 
+# A score report is data, not code: read it bounded (50 Mio, like the gold's 10 Mio
+# cap with room for the per-document tables), never json.loads an unbounded file.
+MAX_SCORE_BYTES = 50 * 1024 * 1024
+
+
+def _read_score_report(path: Path) -> dict:
+    """One inhouse-score report, read bounded: stat first, then at most
+    MAX_SCORE_BYTES + 1 bytes; unreadable or unparsable is a named exit, never
+    a traceback."""
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        sys.exit(f"cannot read {path}: {exc}")
+    if size > MAX_SCORE_BYTES:
+        sys.exit(f"{path}: too large: {size} bytes > MAX_SCORE_BYTES ({MAX_SCORE_BYTES})")
+    raw = path.read_bytes()[: MAX_SCORE_BYTES + 1]
+    if len(raw) > MAX_SCORE_BYTES:
+        sys.exit(f"{path}: too large: more than {MAX_SCORE_BYTES} bytes")
+    try:
+        return json.loads(raw)
+    except (ValueError, RecursionError) as exc:
+        sys.exit(f"{path}: not a readable score report ({type(exc).__name__}: {exc})")
+
+
 def cmd_inhouse_compare(args) -> None:
     """Two `inhouse-score` reports of the same gold, side by side.  Refuses (exit
-    2) two reports that do not measure the same thing: another format, another
-    source (run / bundle), or a gold that changed between them.  Writes nothing."""
-    a = json.loads(Path(args.a).read_text(encoding="utf-8"))
-    b = json.loads(Path(args.b).read_text(encoding="utf-8"))
-    if a.get("format") != "inhouse-score/2" or b.get("format") != "inhouse-score/2":
-        _refuse(f"both reports must have format inhouse-score/2 (got {a.get('format')!r}, {b.get('format')!r})")
+    2) two reports that do not measure the same thing: another format (a /2
+    report against a /3 one is refused), another source (run / bundle), or — by
+    default — a gold that changed between them.  With --allow-gold-change the
+    comparison runs and publishes what the gold change is: gold_changed,
+    documents_added / documents_removed / documents_unchanged, the per-document
+    gold sha256 and guide_version of both sides, the per-layer counts of both
+    sides and their delta.  Writes nothing."""
+    a = _read_score_report(Path(args.a))
+    b = _read_score_report(Path(args.b))
+    fa, fb = a.get("format"), b.get("format")
+    if fa != fb or fa not in ("inhouse-score/2", "inhouse-score/3"):
+        _refuse(f"both reports must have the same format, inhouse-score/2 or inhouse-score/3 "
+                f"(got {fa!r}, {fb!r})")
     if a.get("source") != b.get("source"):
         _refuse(f"the reports score different things: source {a.get('source')!r} vs {b.get('source')!r}")
     ga, gb = a.get("gold", {}), b.get("gold", {})
     differ = sorted(i for i in set(ga) | set(gb) if ga.get(i) != gb.get(i))
-    if differ:
+    if differ and not args.allow_gold_change:
         _refuse("the gold differs between the reports: " + ", ".join(
             f"{i} ({'only in A' if i not in gb else 'only in B' if i not in ga else 'hash differs'})"
-            for i in differ))
+            for i in differ) + " — rerun with --allow-gold-change to compare them anyway")
     pa, pb = a.get("per_document", {}), b.get("per_document", {})
     micro_a, micro_b = a.get("micro", {}), b.get("micro", {})
     out: dict = {"source": a["source"], "run_a": a.get("run"), "run_b": b.get("run"),
-                 "micro": {k: _delta(micro_a[k], micro_b[k]) for k in sorted(set(micro_a) & set(micro_b))},
-                 "micro_common": _micro_common(pa, pb),
+                 "format": fa,
+                 "micro": {}, "micro_common": {},
                  "micro_comparable": set(pa) == set(pb),
                  "micro_one_side_only": sorted(set(micro_a) ^ set(micro_b)),
                  "per_document": {}, "only_in_a": sorted(set(pa) - set(pb)),
                  "only_in_b": sorted(set(pb) - set(pa))}
-    for doc_id in sorted(set(pa) & set(pb)):
-        ra, rb = _layer_rows(pa[doc_id]), _layer_rows(pb[doc_id])
-        out["per_document"][doc_id] = {k: _delta(ra[k], rb[k]) for k in sorted(set(ra) & set(rb))}
+    if args.allow_gold_change:
+        da, db = a.get("gold_docs", {}), b.get("gold_docs", {})
+        all_docs = sorted(set(ga) | set(gb))
+        common = sorted(set(ga) & set(gb))
+
+        def counts(side_docs, i):
+            return (side_docs.get(i) or {}).get("layer_counts") or {}
+
+        out |= {
+            "gold_changed": [i for i in differ if i in ga and i in gb],
+            "documents_added": sorted(set(gb) - set(ga)),
+            "documents_removed": sorted(set(ga) - set(gb)),
+            "documents_unchanged": [i for i in common if ga[i] == gb[i]],
+            "gold_sha256_a": ga, "gold_sha256_b": gb,
+            "guide_version_a": {i: (da.get(i) or {}).get("guide_version") for i in all_docs},
+            "guide_version_b": {i: (db.get(i) or {}).get("guide_version") for i in all_docs},
+            "layer_counts_a": {i: counts(da, i) for i in all_docs},
+            "layer_counts_b": {i: counts(db, i) for i in all_docs},
+            "layer_counts_delta": {i: {layer: counts(db, i).get(layer, 0) - counts(da, i).get(layer, 0)
+                                      for layer in set(counts(da, i)) | set(counts(db, i))}
+                                   for i in common},
+        }
+    try:
+        for doc_id in sorted(set(pa) & set(pb)):
+            ra, rb = _layer_rows(pa[doc_id]), _layer_rows(pb[doc_id])
+            out["per_document"][doc_id] = {k: _delta(ra[k], rb[k]) for k in sorted(set(ra) & set(rb))}
+        out["micro"] = {k: _delta(micro_a[k], micro_b[k]) for k in sorted(set(micro_a) & set(micro_b))}
+        out["micro_common"] = _micro_common(pa, pb)
+    except (KeyError, ValueError, TypeError) as exc:
+        _refuse(f"malformed score report: {exc}")
     print(json.dumps(out, indent=2))
 
 
@@ -1449,16 +1583,62 @@ def cmd_hard_docs(args) -> None:
 def cmd_agreement(args) -> None:
     """Compare two annotations of the same report, layer by layer.
 
-    Prints the F1 of each layer annotated in both files, with the counts of the matches and
-    of the items only in a or only in b. Exits with a message when no layer is annotated in
-    both files."""
-    a = json.loads(Path(args.a).read_text(encoding="utf-8"))
-    b = json.loads(Path(args.b).read_text(encoding="utf-8"))
+    Prints the pair of annotators — "human/human", "human/ai" or "ai/ai", deduced from
+    each gold's `annotator` (starting with "ai:" means AI) — then the F1 of each layer
+    annotated in both files, with the counts of the matches and of the items only in
+    a or only in b. Exits with a message when no layer is annotated in both files."""
+    def _read_annotation(path: Path) -> dict:
+        try:
+            return inhouse.read_gold(path, str(path))     # bounded, before any parse
+        except (inhouse.GoldError, ValueError, RecursionError) as exc:
+            sys.exit(f"cannot read annotation {path}: {exc}")
+    a = _read_annotation(Path(args.a))
+    b = _read_annotation(Path(args.b))
     result = inhouse.agreement(a, b)
     if not result:
         sys.exit("no layer annotated in both files")
+    print(f"pair: {inhouse.agreement_pair(a, b)}  "
+          f"(a: {inhouse.annotator_kind(a)}, b: {inhouse.annotator_kind(b)})")
     for layer, c in result.items():
         print(f"  {layer:<11} F1 {c['f1']:.3f}  (both {c['tp']}, only b {c['fp']}, only a {c['fn']})")
+
+
+def cmd_inhouse_migrate_v2(args) -> None:
+    """Migrate every v1 gold.json of the in-house set to format v2 (issue #933).
+
+    Each v1 gold is archived FIRST — a byte-identical copy plus its sha256 under
+    data/eval/inhouse/.archive/<horodatage>/ — then rewritten as v2 ("format": 2 and
+    "assertion": "stated" where absent, nothing else touched), journalled in
+    GOLDCHANGELOG.jsonl and refreshed in manifest.json.  Re-running on a v2 gold is
+    a no-op."""
+    root = Path(args.root) if args.root else inhouse.ROOT
+    res = inhouse.migrate_v2(root)
+    for doc_id in res["migrated"]:
+        print(f"{doc_id}: migrated to format 2 (archived under {res['archive']})")
+    for doc_id in res["already_v2"]:
+        print(f"{doc_id}: already format 2 — no-op")
+    if not res["migrated"] and not res["already_v2"]:
+        print(f"no gold.json under {root}")
+    else:
+        print(f"{len(res['migrated'])} migrated, {len(res['already_v2'])} already v2; "
+              f"journal: {root / inhouse.CHANGELOG_NAME}")
+
+
+def cmd_inhouse_check(args) -> None:
+    """Verify the in-house set: every gold.json (size <= MAX_GOLD_BYTES, valid JSON,
+    format in {1,2}, in v2 an assertion on every relation, a provenance for every
+    enrichment, no report quote on an enrichment, layers a subset of LAYERS),
+    manifest.json's gold sha256 against the files, and GOLDCHANGELOG.jsonl
+    (well-formed lines; the current sha256 of every gold appears in it).  Prints ok
+    and exits 0 when there is no problem; otherwise lists the problems on stderr and
+    exits non-zero."""
+    root = Path(args.root) if args.root else inhouse.ROOT
+    problems = inhouse.check(root)
+    if problems:
+        for p in problems:
+            print(p, file=sys.stderr)
+        sys.exit(f"inhouse-check: {len(problems)} problem(s) under {root}")
+    print("ok")
 
 
 # ── verifier-bench (issue #960) ───────────────────────────────────────────────
@@ -1637,12 +1817,24 @@ def main() -> None:
     p = sub.add_parser("inhouse-compare")
     p.add_argument("a", help="score.json or score-bundle.json of the reference run")
     p.add_argument("b", help="the same of the candidate run")
+    p.add_argument("--allow-gold-change", action="store_true",
+                   help="compare even when the gold changed between the two reports; publishes "
+                        "gold_changed, documents_added/removed/unchanged, the per-doc gold "
+                        "sha256 and guide_version of both sides, layer_counts_a/b and their delta")
     p.set_defaults(fn=cmd_inhouse_compare)
 
     p = sub.add_parser("agreement")
     p.add_argument("a")
     p.add_argument("b")
     p.set_defaults(fn=cmd_agreement)
+
+    p = sub.add_parser("inhouse-migrate-v2")
+    p.add_argument("--root", help="in-house set to migrate (default: data/eval/inhouse)")
+    p.set_defaults(fn=cmd_inhouse_migrate_v2)
+
+    p = sub.add_parser("inhouse-check")
+    p.add_argument("--root", help="in-house set to verify (default: data/eval/inhouse)")
+    p.set_defaults(fn=cmd_inhouse_check)
 
     p = sub.add_parser("hard-docs")
     p.add_argument("folders", nargs="+")
@@ -1659,7 +1851,11 @@ def main() -> None:
     p.set_defaults(fn=cmd_verifier_bench)
 
     args = ap.parse_args()
-    args.fn(args)
+    try:
+        args.fn(args)
+    except inhouse.GoldError as exc:
+        # the message already names the doc_id, the relation index and the reason
+        sys.exit(str(exc))
 
 
 if __name__ == "__main__":

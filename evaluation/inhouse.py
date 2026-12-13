@@ -20,38 +20,85 @@ gold.json:
                       "why": "legitimate" | "no-ioc-type"}],
      "entities":   [{"type": "malware", "value": "SUNBURST", "aliases": ["Solorigate"]}],
      "techniques": [{"id": "T1566.001", "kind": "explicit" | "implicit", "quote": "..."}],
-     "relations":  [{"source": "APT29", "type": "uses", "target": "SUNBURST", "quote": "..."}],
+     "relations":  [{"source": "APT29", "type": "uses", "target": "SUNBURST", "quote": "...",
+                     "assertion": "stated" | "enrichment", "provenance": {...}}],
      "negatives":  [{"kind": "technique" | "relation", "id": "T1547", "triple": [s, t, o],
                      "quote": "...", "why": "negated" | "recommendation" | "generic"}]}
+
+Format v2 (issue #933) adds `"format": 2` and an `assertion` on every entry of
+`relations`: `stated` — the report states it, with the `quote` that shows it —
+or `enrichment` — verifiable in an external base (ATT&CK, say) but ABSENT from
+the report; an enrichment carries `provenance` (`source`, `version`, optional
+`ref_id`) and never a report `quote`.  A v1 file (no `format`) is accepted: a
+relation without `assertion` then counts as `stated`.  The relations score is
+doubled: `relations.stated` (predictions vs the stated relations — the primary
+metric) and `relations.with_enrichment` (predictions vs the whole gold).
+Two entities merely co-mentioned never make a relation.
+
+Every gold.json is read bounded, BEFORE any deserialisation: `stat` first, then
+at most MAX_GOLD_BYTES + 1 bytes; anything larger is refused (GoldError with
+doc_id and size).  Every change to a gold.json is journalled in
+data/eval/inhouse/GOLDCHANGELOG.jsonl (one JSON line per change: date, doc_id,
+couche, sha256_avant, sha256_après, résumé, auteur); `inhouse-check` verifies
+the golds, the manifest and the journal.  A second annotator's gold lives in
+data/eval/inhouse-second/<doc_id>/gold.json (same format).
 
 `observables` (optional, annotated with the `iocs` layer): what the report
 names as an indicator but is not one (ADR-0095).  `legitimate`: a file or
 registry key every system of its kind has (`rundll32.exe`, `.bash_history`,
-a Run key); `no-ioc-type`: a value no IoC type fits (a
-Telegram handle, a GUID, a device name), whatever free `type` it is given.  The
+a Run key); `no-ioc-type`: a value no IoC type fits (a Telegram handle, a
+GUID, a device name), whatever free `type` it is given.  The
 pipeline may extract one: it is neither a hit nor a false positive of the
 `iocs` layer.  The bundle must not give it an Indicator: `observables` in the
 score counts those it does (`as_indicator`; None for a run recorded without
 `bundle_indicated`).
 
 A layer missing from `layers` is not scored: an absent annotation is not an
-absent fact.  A `pre-annotation` file is never scored — it is a draft built
-from the pipeline's own output, and only a person turns it into gold.
+absent fact.  A layer listed with an empty list is annotated empty on purpose
+and IS scored: every prediction on it is a false positive.  A
+`pre-annotation` file is never scored — it is a draft built from the
+pipeline's own output, and only a person turns it into gold.
 """
 from __future__ import annotations
 
+import getpass
+import hashlib
 import json
+import shutil
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from pathlib import Path
 
 from evaluation import metrics
 
 ROOT = Path(__file__).resolve().parent.parent / "data" / "eval" / "inhouse"
+# The second annotator's gold (issue #933): same format, stored apart.
+SECOND_ROOT = ROOT.parent / "inhouse-second"
 LAYERS = ("iocs", "entities", "techniques", "relations")
 IOC_TYPES = {"ipv4", "ipv6", "domain", "url", "email", "md5", "sha1", "sha256", "sha512", "cve",
              "file", "registry_key", "mutex", "mac_addr", "asn"}
 # The types the `entities` layer annotates (docs/eval/annotation-guide.md section 3).
 ENTITY_LAYER_TYPES = {"malware", "tool", "threat_actor", "campaign"}
+# Cap on one gold.json (issue #933): the largest gold of the set measures
+# 55 419 bytes, a ~189x margin.  Always read bounded, BEFORE any json.loads.
+MAX_GOLD_BYTES = 10_485_760
+GOLD_FORMAT = 2                      # "format": 2; absent means v1
+ASSERTIONS = ("stated", "enrichment")
+CHANGELOG_NAME = "GOLDCHANGELOG.jsonl"
+ARCHIVE_NAME = ".archive"
+CHANGELOG_FIELDS = ("date", "doc_id", "couche", "sha256_avant", "sha256_après", "résumé", "auteur")
+
+
+class GoldError(Exception):
+    """A gold.json that cannot be read or does not follow the format.
+
+    The message names the doc_id, the relation index when there is one, and
+    the reason — a broken gold is refused, never scored as an empty set."""
+
+    def __init__(self, doc_id: str, reason: str, index: int | None = None):
+        self.doc_id, self.index, self.reason = doc_id, index, reason
+        where = f"gold {doc_id!r}" + (f" relations[{index}]" if index is not None else "")
+        super().__init__(f"{where}: {reason}")
 
 
 @dataclass
@@ -62,20 +109,313 @@ class InhouseDoc:
     layers: frozenset[str] = field(default_factory=frozenset)
 
 
-def load(root: Path = ROOT, include_drafts: bool = False) -> list[InhouseDoc]:
+# ── Reading and checking a gold (bounded, format v2) ─────────────────────────
+
+def gold_format(g: dict) -> int:
+    """The gold's format version: 2 with "format": 2, 1 when the field is absent."""
+    f = g.get("format", 1)
+    return f if isinstance(f, int) and not isinstance(f, bool) else -1
+
+
+def read_gold(path: Path, doc_id: str | None = None) -> dict:
+    """Read one gold.json, bounded BEFORE any deserialisation: `stat` first,
+    then at most MAX_GOLD_BYTES + 1 bytes.  Too large, unparsable or too deep is
+    a GoldError naming the doc_id — never a silent empty gold."""
+    doc_id = doc_id or path.parent.name
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise GoldError(doc_id, f"unreadable: {exc}") from exc
+    if size > MAX_GOLD_BYTES:
+        raise GoldError(doc_id, f"too large: {size} bytes > MAX_GOLD_BYTES ({MAX_GOLD_BYTES})")
+    raw = path.read_bytes()[: MAX_GOLD_BYTES + 1]
+    if len(raw) > MAX_GOLD_BYTES:
+        raise GoldError(doc_id, f"too large: more than {MAX_GOLD_BYTES} bytes")
+    try:
+        return json.loads(raw)
+    except RecursionError as exc:
+        raise GoldError(doc_id, "gold illisible (RecursionError)") from exc
+    except ValueError as exc:
+        raise GoldError(doc_id, f"not JSON: {exc}") from exc
+
+
+def gold_sha256(path: Path, doc_id: str | None = None) -> str:
+    """sha256 of a gold.json, read bounded like `read_gold` (stat first, at
+    most MAX_GOLD_BYTES + 1 bytes)."""
+    doc_id = doc_id or path.parent.name
+    if path.stat().st_size > MAX_GOLD_BYTES:
+        raise GoldError(doc_id, f"too large: {path.stat().st_size} bytes > MAX_GOLD_BYTES ({MAX_GOLD_BYTES})")
+    raw = path.read_bytes()[: MAX_GOLD_BYTES + 1]
+    if len(raw) > MAX_GOLD_BYTES:
+        raise GoldError(doc_id, f"too large: more than {MAX_GOLD_BYTES} bytes")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def validate_gold(g: dict, doc_id: str) -> list[str]:
+    """The machine checks on one parsed gold (`inhouse-check` runs the same):
+    format in {1, 2}, layers a subset of LAYERS, and in v2 an assertion on every
+    relation, a provenance for every enrichment and no report quote on one.
+    A v1 relation without assertion counts as stated."""
+    problems: list[str] = []
+    if not isinstance(g, dict):
+        return [f"{doc_id}: gold is not a JSON object"]
+    if gold_format(g) not in (1, 2):
+        problems.append(f"{doc_id}: format {g.get('format')!r} not in (1, 2)")
+    unknown = [x for x in g.get("layers", []) if x not in LAYERS]
+    if unknown:
+        problems.append(f"{doc_id}: layers not in LAYERS: {unknown}")
+    if gold_format(g) == GOLD_FORMAT:
+        for i, r in enumerate(g.get("relations", [])):
+            if not isinstance(r, dict):
+                problems.append(f"{doc_id}: relations[{i}] is not an object")
+                continue
+            a = r.get("assertion")
+            if a is None:
+                problems.append(f"{doc_id}: relations[{i}] has no assertion")
+            elif a not in ASSERTIONS:
+                problems.append(f"{doc_id}: relations[{i}] assertion {a!r} not in {ASSERTIONS}")
+            elif a == "enrichment":
+                prov = r.get("provenance")
+                if not isinstance(prov, dict) or not str(prov.get("source", "")).strip() \
+                        or not str(prov.get("version", "")).strip():
+                    problems.append(f"{doc_id}: relations[{i}] enrichment without provenance "
+                                    "{source, version}")
+                if r.get("quote"):
+                    problems.append(f"{doc_id}: relations[{i}] enrichment carries a report quote")
+    return problems
+
+
+def layer_counts(g: dict) -> dict[str, int]:
+    """Effectives per annotated layer of one gold (a layer listed with an
+    empty list counts 0): what inhouse-compare publishes as layer_counts."""
+    counts = {x: len(g.get(x, [])) for x in LAYERS if x in g.get("layers", [])}
+    for extra in ("negatives", "observables"):
+        if extra in g:
+            counts[extra] = len(g.get(extra, []))
+    return counts
+
+
+def load(root: Path | None = None, include_drafts: bool = False) -> list[InhouseDoc]:
+    root = root or ROOT
     docs = []
     for folder in sorted(p for p in root.glob("*") if p.is_dir()):
         gold_file = folder / "gold.json"
         sources = [p for p in folder.glob("source.*")]
         if not gold_file.exists() or not sources:
             continue
-        gold = json.loads(gold_file.read_text(encoding="utf-8"))
+        gold = read_gold(gold_file, folder.name)   # bounded, before any parse
+        problems = validate_gold(gold, folder.name)
+        if problems:
+            raise GoldError(folder.name, "; ".join(problems))
         if gold.get("status") != "gold" and not include_drafts:
             continue
         docs.append(InhouseDoc(folder.name, sources[0], gold,
                                frozenset(gold.get("layers", [])) & frozenset(LAYERS)))
     return docs
 
+
+# ── Migration v1 -> v2, journal, check (issue #933) ───────────────────────────
+
+def migrate_gold(g: dict) -> dict:
+    """One gold from v1 to v2: add "format": 2 and "assertion": "stated" where
+    absent — nothing else changes (inhouse-migrate-v2 deep-diffs the result)."""
+    out = dict(g)
+    out["format"] = GOLD_FORMAT
+    if isinstance(out.get("relations"), list):
+        out["relations"] = [{**r, "assertion": r.get("assertion", "stated")} if isinstance(r, dict)
+                             else r for r in out["relations"]]
+    return out
+
+
+def write_gold(path: Path, g: dict) -> None:
+    """Write one gold.json the way the set's files are written (indent 2,
+    UTF-8, trailing newline): a rewrite only changes what was asked to change."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(g, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def log_change(root: Path | None = None, *, doc_id: str, couche: str,
+               sha256_avant: str | None, sha256_après: str, résumé: str,
+               auteur: str, when: str | None = None) -> dict:
+    """Append one line to GOLDCHANGELOG.jsonl — every command that writes a
+    gold (preannotate, inhouse-migrate-v2) journals its change here."""
+    root = root or ROOT
+    line = {"date": when or date.today().isoformat(), "doc_id": doc_id, "couche": couche,
+            "sha256_avant": sha256_avant, "sha256_après": sha256_après, "résumé": résumé,
+            "auteur": auteur}
+    with (root / CHANGELOG_NAME).open("a", encoding="utf-8") as f:
+        f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    return line
+
+
+def migrate_v2(root: Path | None = None, ts: str | None = None, auteur: str | None = None) -> dict:
+    """Migrate every v1 gold.json of `root` to format v2 (issue #933).
+
+    Each v1 gold is archived FIRST — a byte-identical copy plus its sha256
+    under <root>/.archive/<horodatage>/ — then rewritten as v2 ("format": 2 and
+    "assertion": "stated" where absent, nothing else touched), the change is
+    journalled in GOLDCHANGELOG.jsonl and the manifest's gold sha256 refreshed.
+    Re-running on a v2 gold is a no-op.  Returns what was done."""
+    root = root or ROOT
+    ts = ts or datetime.now().strftime("%Y%m%dT%H%M%S")
+    auteur = auteur or f"inhouse-migrate-v2 ({getpass.getuser()})"
+    v1: list[tuple[str, Path, dict, str]] = []
+    already: list[str] = []
+    for folder in sorted(p for p in root.glob("*") if p.is_dir()):
+        gold_file = folder / "gold.json"
+        if not gold_file.exists():
+            continue
+        g = read_gold(gold_file, folder.name)
+        if gold_format(g) == GOLD_FORMAT:
+            already.append(folder.name)
+            continue
+        v1.append((folder.name, gold_file, g, gold_sha256(gold_file, folder.name)))
+    archive_dir = root / ARCHIVE_NAME / ts
+    for doc_id, gold_file, _g, sha in v1:              # archive D'ABORD, every v1
+        archive_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(gold_file, archive_dir / f"{doc_id}.json")
+        (archive_dir / f"{doc_id}.sha256").write_text(f"{sha}  {doc_id}.json\n", encoding="utf-8")
+    migrated: list[str] = []
+    for doc_id, gold_file, g, sha in v1:
+        write_gold(gold_file, migrate_gold(g))
+        sha2 = gold_sha256(gold_file, doc_id)
+        log_change(root, doc_id=doc_id, couche="format", sha256_avant=sha, sha256_après=sha2,
+                   résumé='migration v1 -> v2 : "format": 2 et "assertion": "stated" là où absent',
+                   auteur=auteur)
+        migrated.append(doc_id)
+    update_manifest(root, migrated)
+    return {"timestamp": ts, "archive": str(archive_dir), "migrated": migrated, "already_v2": already}
+
+
+def update_manifest(root: Path | None = None, doc_ids: list[str] | None = None) -> None:
+    """Refresh the gold sha256 the manifest records for `doc_ids`.  No script
+    CREATES data/eval/inhouse/manifest.json — it is maintained by hand — so the
+    commands that change a gold only rewrite the hash they invalidate here;
+    `inhouse-check` verifies the manifest against the files."""
+    root = root or ROOT
+    if not doc_ids:
+        return
+    mpath = root / "manifest.json"
+    if not mpath.exists():
+        return
+    man = json.loads(mpath.read_text(encoding="utf-8"))
+    for d in man.get("docs", []):
+        if isinstance(d, dict) and d.get("doc_id") in doc_ids:
+            gold_file = root / str(d["doc_id"]) / "gold.json"
+            if gold_file.exists():
+                d.setdefault("gold", {})["sha256"] = gold_sha256(gold_file, str(d["doc_id"]))
+    mpath.write_text(json.dumps(man, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def check(root: Path | None = None, second_root: Path | None = None) -> list[str]:
+    """Verify the in-house set (`inhouse-check`): every gold.json of `root` and
+    of the second-annotation root — size <= cap, valid JSON, format in {1, 2},
+    in v2 an assertion on every relation, a provenance for every enrichment, no
+    report quote on an enrichment, layers a subset of LAYERS; manifest.json's
+    gold sha256 against the files; GOLDCHANGELOG.jsonl — every line well-formed
+    and the CURRENT sha256 of every root gold present in it (independent of
+    the manifest, verifiable after any regeneration).  Returns the problems;
+    an empty list means ok."""
+    root = root or ROOT
+    second = second_root if second_root is not None else root.parent / "inhouse-second"
+    problems: list[str] = []
+    root_golds: dict[str, Path] = {}
+
+    def check_gold(base: Path, label: str | None) -> None:
+        for folder in sorted(p for p in base.glob("*") if p.is_dir()):
+            gold_file = folder / "gold.json"
+            if not gold_file.exists():
+                continue
+            doc_id = folder.name if label is None else f"{label}/{folder.name}"
+            try:
+                g = read_gold(gold_file, doc_id)
+            except GoldError as exc:
+                problems.append(str(exc))
+                continue
+            problems.extend(validate_gold(g, doc_id))
+            if label is None:
+                root_golds[folder.name] = gold_file
+
+    if root.is_dir():
+        check_gold(root, None)
+    if second.is_dir():
+        check_gold(second, second.name)
+
+    # (b) the manifest (hand-maintained; no script writes it today)
+    mpath = root / "manifest.json"
+    if not mpath.exists():
+        problems.append(f"{mpath} absent")
+    else:
+        try:
+            man = json.loads(mpath.read_text(encoding="utf-8"))
+        except (ValueError, RecursionError) as exc:
+            problems.append(f"manifest.json not JSON: {exc}")
+            man = None
+        if man is not None:
+            entries = {str(d.get("doc_id")): d for d in man.get("docs", []) if isinstance(d, dict)}
+            for doc_id, d in sorted(entries.items()):
+                want = (d.get("gold") or {}).get("sha256")
+                gold_file = root / doc_id / "gold.json"
+                if not gold_file.exists():
+                    problems.append(f"manifest: {doc_id} has no gold.json under {root}")
+                    continue
+                try:
+                    have = gold_sha256(gold_file, doc_id)
+                except GoldError as exc:
+                    problems.append(str(exc))
+                    continue
+                if want != have:
+                    problems.append(f"manifest: {doc_id} gold sha256 on disk {have} != manifest {want}")
+            for doc_id in sorted(root_golds):
+                if doc_id not in entries:
+                    problems.append(f"manifest: {doc_id} has a gold.json but no manifest entry")
+
+    # (c) the journal: well-formed lines, and the current sha256 of every root
+    # gold appears in it
+    cpath = root / CHANGELOG_NAME
+    apres: set[str] = set()
+    if not cpath.exists():
+        problems.append(f"{cpath} absent — no journal of the gold changes")
+    else:
+        for n, line in enumerate(cpath.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+            except (ValueError, RecursionError) as exc:
+                problems.append(f"{CHANGELOG_NAME}:{n}: not JSON ({type(exc).__name__}: {exc})")
+                continue
+            missing = [k for k in CHANGELOG_FIELDS if k not in rec]
+            if missing:
+                problems.append(f"{CHANGELOG_NAME}:{n}: missing fields {missing}")
+            else:
+                apres.add(str(rec["sha256_après"]))
+    for doc_id, gold_file in sorted(root_golds.items()):
+        try:
+            have = gold_sha256(gold_file, doc_id)
+        except GoldError:
+            continue                                  # already reported above
+        if have not in apres:
+            problems.append(f"{CHANGELOG_NAME}: no entry with sha256_après == current sha256 "
+                            f"of {doc_id} ({have})")
+    return problems
+
+
+# ── Double annotation: who annotated (issue #933) ───────────────────────────
+
+def annotator_kind(g: dict) -> str:
+    """The kind of annotator a gold records: "ai" when `annotator` starts with
+    "ai:", else "human"."""
+    return "ai" if str(g.get("annotator", "")).lower().startswith("ai:") else "human"
+
+
+def agreement_pair(a: dict, b: dict) -> str:
+    """The annotation pair of two golds: "human/human", "human/ai" or "ai/ai"
+    (published by `agreement` alongside the per-layer F1)."""
+    return f"{annotator_kind(a)}/{annotator_kind(b)}"
+
+
+# ── Scoring ──────────────────────────────────────────────────────────────────
 
 def _ioc_norm(t: str, v: str) -> tuple[str, str]:
     from pipeline.stage2_extraction import refang
@@ -104,6 +444,32 @@ def _score_observables(g: dict, pred: dict) -> dict:
             else [o for o in gold_o if _obs_key(o["type"], o["value"]) in shipped])
     return {"cases": len(gold_o), "as_indicator": None if shipped is None else len(hits),
             "items": hits}
+
+
+def _relation_block(pred: set, gold: set) -> dict:
+    """One side of the doubled relation score: strict (both ends, the type and
+    the direction) and undirected_untyped, plus the aggregation on the STIX
+    `type` of the triple."""
+    s = metrics.score_relations(pred, gold)
+    p = {metrics.norm_triple(t) for t in pred}
+    g = {metrics.norm_triple(t) for t in gold}
+    by_type = {t: metrics.set_counts({x for x in p if x[1] == t}, {x for x in g if x[1] == t})
+               for t in sorted({x[1] for x in p} | {x[1] for x in g})}
+    return {"strict": s["strict"], "undirected_untyped": s["undirected_untyped"], "by_type": by_type}
+
+
+def stated_relations(g: dict) -> list[dict]:
+    """The stated relations of a gold: in v2 the enrichments are excluded
+    (they are scored only in with_enrichment); in v1 every relation counts."""
+    return [r for r in g.get("relations", []) if r.get("assertion", "stated") != "enrichment"]
+
+
+def _gold_relations(g: dict) -> tuple[set, set]:
+    """(stated, all) gold relation triples.  A v1 relation without "assertion"
+    counts as stated; an "enrichment" is scored only in with_enrichment."""
+    rels = g.get("relations", [])
+    stated = {(r["source"], r["type"], r["target"]) for r in stated_relations(g)}
+    return stated, {(r["source"], r["type"], r["target"]) for r in rels}
 
 
 def score(doc: InhouseDoc, pred: dict, canonical) -> dict:
@@ -137,13 +503,14 @@ def score(doc: InhouseDoc, pred: dict, canonical) -> dict:
             kinds.setdefault(t["id"].upper(), set()).add(t.get("kind", "explicit"))
         out["techniques"] = metrics.score_ttps(set(pred["ttp_ids"]), kinds, canonical)
     if "relations" in doc.layers:
-        gold_r = {(r["source"], r["type"], r["target"]) for r in g.get("relations", [])}
+        gold_stated, gold_all = _gold_relations(g)
         # What the bundle ships when there is one (4b / 4c edges included),
         # else Stage 3's own relationships.
         shipped = pred.get("bundle_relations")
         pred_r = {(r["source"], r["type"], r["target"])
                   for r in (shipped if shipped is not None else pred.get("relations", []))}
-        out["relations"] = metrics.score_relations(pred_r, gold_r)
+        out["relations"] = {"stated": _relation_block(pred_r, gold_stated),
+                          "with_enrichment": _relation_block(pred_r, gold_all)}
 
     # Negative cases: a technique or relation the report denies or only
     # recommends against must NOT come out.
@@ -216,8 +583,11 @@ def score_bundle(doc: InhouseDoc, projection: dict, canonical) -> dict:
             kinds.setdefault(t["id"].upper(), set()).add(t.get("kind", "explicit"))
         out["techniques"] = metrics.score_ttps(set(projection["techniques"]), kinds, canonical)
     if "relations" in doc.layers:
-        gold_r = {(gold_end(r["source"]), r["type"], gold_end(r["target"])) for r in g.get("relations", [])}
-        out["relations"] = metrics.score_relations(pred_r, gold_r)
+        gold_stated = {(gold_end(r["source"]), r["type"], gold_end(r["target"])) for r in g.get("relations", [])
+                       if r.get("assertion", "stated") != "enrichment"}
+        gold_all = {(gold_end(r["source"]), r["type"], gold_end(r["target"])) for r in g.get("relations", [])}
+        out["relations"] = {"stated": _relation_block(pred_r, gold_stated),
+                            "with_enrichment": _relation_block(pred_r, gold_all)}
 
     violations = []
     pred_parents = {c.split(".", 1)[0] for t in projection["techniques"] if (c := canonical(t)) is not None}
@@ -239,10 +609,11 @@ def score_bundle(doc: InhouseDoc, projection: dict, canonical) -> dict:
 
 
 def draft_from_run(doc_id: str, source_file: str, pred: dict) -> dict:
-    """A pre-annotation from the pipeline's own output — to be corrected, not scored."""
+    """A pre-annotation from the pipeline's own output — to be corrected, not scored.
+    Format v2: every relation the pipeline quotes from the report is "stated"."""
     return {
         "doc_id": doc_id, "source_file": source_file, "annotator": "", "annotated_at": "",
-        "guide_version": "1", "status": "pre-annotation",
+        "guide_version": "2", "status": "pre-annotation", "format": GOLD_FORMAT,
         "layers": [],
         "iocs": [{"type": e["type"], "value": e["value"]} for e in pred["entities"]
                  if e["type"] in IOC_TYPES],
@@ -251,7 +622,8 @@ def draft_from_run(doc_id: str, source_file: str, pred: dict) -> dict:
         "techniques": [{"id": t["mitre_id"], "kind": "", "quote": t.get("evidence_text") or ""}
                        for t in pred["ttps"]],
         "relations": [{"source": r["source"], "type": r["type"], "target": r["target"],
-                       "quote": r.get("evidence_text") or ""} for r in pred.get("relations", [])],
+                       "assertion": "stated", "quote": r.get("evidence_text") or ""}
+                      for r in pred.get("relations", [])],
         "negatives": [],
     }
 
