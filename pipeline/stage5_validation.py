@@ -256,17 +256,17 @@ def export_bundle(bundle_json: str, output_path: str, result: ValidationResult) 
 def _stage_tmp(parent: Path) -> str:
     """Create an empty temp file in `parent` and return its path.  The name is
     short and fixed-length (`.ctiparsor-export-<16 hex>.tmp`), independent of any
-    final file name; the file is created 0666 & ~umask — the kernel applies the
-    umask exactly as `Path.write_text` does, and os.umask is not touched
-    (process-wide, not thread-safe).  On a name collision a new random name is
-    tried, at most 5 times."""
+    final file name; it is created by the built-in open in exclusive mode ("x":
+    O_CREAT | O_EXCL), so it gets 0666 & ~umask exactly as `Path.write_text`
+    gives it, and os.umask is not touched (process-wide, not thread-safe).  On a
+    name collision a new random name is tried, at most 5 times."""
     for _ in range(5):
         path = parent / f".ctiparsor-export-{secrets.token_hex(8)}.tmp"
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+            with open(path, "x", encoding="utf-8"):
+                pass
         except FileExistsError:
             continue
-        os.close(fd)
         return str(path)
     raise FileExistsError(f"no unique export temp name in {parent} after 5 attempts")
 
