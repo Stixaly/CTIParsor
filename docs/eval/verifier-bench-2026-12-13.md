@@ -1,6 +1,6 @@
 # Banc de mesure des barrières anti-hallucination — verifier-bench-2026-12-13
 
-Date : 2026-12-13. Gold : inhouse sous `/mnt/c/Users/parra/Documents/tools-NLP/CTIParsor-wt-1022/data/eval/inhouse` — 8 rapports, 1816 items (308 relations vraies, 1508 mutations), 36 cas negatives. Mode LLM : `auto` (58 appel(s)).
+Date : 2026-12-13. Gold : inhouse sous `data/eval/inhouse` — 8 rapports, 1816 items (308 relations vraies, 1508 mutations), 36 cas negatives. Mode LLM : `auto` (58 appel(s)).
 
 MESURE SEULE (issue #960) : aucun `pipeline/` modifié, aucun seuil changé, aucun changement de bundle. Une barrière `non mesurée` est un état affiché, jamais un score.
 

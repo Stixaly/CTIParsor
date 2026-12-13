@@ -28,10 +28,10 @@ comes from the run directory cited under each table.
 | Commits on top of the base | 3, evaluation tooling only — `git diff 739be178..d3744be4 --stat`: `evaluation/verifier_bench.py`, `scripts/relation_fp_breakdown.py`, `scripts/relation_fp_taxonomy.py`, 2 test files; no `pipeline/` change. `run.json` records no commit, as in November |
 | Run | `inhouse-ref-20261213-qwen4`, 2026-12-13 20:35:10 → 22:53:51 UTC (`run-ref2.log`), `RUN_EXIT=0`; `inhouse-score --from bundle` then `SCORE_EXIT=0` |
 | Score | format `inhouse-score/3`, 8/8 documents scored, none failed, missing or unscored |
-| Gold | format v2: the 8 reports migrated on 2026-12-13 by `inhouse-migrate-v2` — 8 entries in `data/eval/inhouse/GOLDCHANGELOG.jsonl` ("migration v1 -> v2 : `format`: 2 et `assertion`: `stated` là où absent"), archive `data/eval/inhouse/.archive/20261213T200541`; per-document `guide_version` stays `"1"`; the gold sha256 in `score-bundle.json` equal the `sha256_après` of the journal |
+| Gold | format v2: the 8 reports migrated on 2026-12-13 by `inhouse-migrate-v2` — 8 entries in `data/eval/inhouse/GOLDCHANGELOG.jsonl` (`migration v1 -> v2 : ...`), archive `data/eval/inhouse/.archive/20261213T200541`; per-document `guide_version` stays `"1"`; the gold sha256 in `score-bundle.json` equal the `sha256_après` of the journal |
 | LLM | `LLM_PROVIDER=vllm`, `VLLM_BASE_URL=http://192.168.0.29:8000`, `VLLM_MODEL=qwen4-35b-a3b` (RadixArk/Qwen4-35B-A3B-NVFP4), `VLLM_ENABLE_THINKING=false`; `run.json` manifest: model `vLLM/qwen4-35b-a3b`, prompt fingerprint `272c6150c08be785` |
 | Sampling | `LLM_TEMPERATURE=0`, `LLM_SEED=13`, `LLM_TIMEOUT=600` (`docs/configuration.md`) |
-| Vision | `VISION_PROVIDER=vllm`: Stage 1f ran on 7 reports with backend `vllm/qwen4-35b-a3b` ("Vision backend ready", `run-ref2.log`); the per-report `counts` record the figures found and `read: 0` (`docs/*.json`); intelsq1-day0-html has 1f `skipped` |
+| Vision | `VISION_PROVIDER=vllm`: Stage 1f ran on 7 reports with backend `vllm/qwen4-35b-a3b` (`Vision backend ready` in `run-ref2.log`); the per-report `counts` record the figures found and `read: 0` (`docs/*.json`); intelsq1-day0-html has 1f `skipped` |
 | ATT&CK | release 19.2, default track (`pipeline/data`), manifest sha256 `abeca3c2ddea9e34`, no modified files |
 | Embedding | `all-MiniLM-L6-v2` loaded (no fallback), corpus `both`, method `rrf`, cache on (`run.json`) |
 | Models | CyNER `PranavaKailash/CyNER-2.0-DeBERTa-v3-base`, GLiNER `urchade/gliner_large-v2.1` (`run.json`) |
