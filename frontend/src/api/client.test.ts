@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import {
   BundleRefusedError, bulkUpdateEntities, bulkUpdateRelationships, createEntity, createRelationship, acceptAllPendingEntities,
   deleteEntity, deleteJob, deleteRelationship, detectionsExportUrl, downloadExportSelection, errorDetail, fetchAttackIndex,
@@ -8,6 +8,8 @@ import {
   inspectBaseline, req, sourceUrl, updateEntity, updateJobStatus, updateRelationship, uploadFile,
 } from './client'
 import { enrichmentView, isImported } from '../types'
+import { clearBundleCache } from './bundleCache'
+import { resetSession, sessionEnded, setSessionEndedHandler } from './session'
 
 describe('errorDetail', () => {
   it('unwraps a FastAPI detail', () => {
@@ -195,7 +197,7 @@ describe('path segments are encoded (#551)', () => {
 
   function serveOk() {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
-      ok: true, status: 200, json: () => Promise.resolve({}), text: () => Promise.resolve(''),
+      ok: true, status: 200, headers: new Headers(), json: () => Promise.resolve({}), text: () => Promise.resolve(''),
     })))
   }
 
@@ -298,5 +300,113 @@ describe('req keeps the JSON Content-Type next to the caller\'s headers (#822)',
     const init = fetchSpy.mock.calls[0][1] as RequestInit
     expect(init.headers).toEqual({ 'Content-Type': 'application/json', 'X-Test': '1' })
     expect(init.method).toBe('PATCH')
+  })
+})
+
+// #1064 (security review): the server answers the stored bundle `Cache-Control:
+// no-store` — a bundle can be TLP:RED, so the browser keeps no copy on disk —
+// and the page holds the last bundle it fetched (one entry, src/api/bundleCache.ts)
+// and sends If-None-Match itself.
+describe('fetchBundle revalidates in memory (#1064)', () => {
+  beforeEach(() => {
+    window.history.pushState({}, '', '/')
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearBundleCache()
+    resetSession()
+  })
+
+  const BUNDLE = { type: 'bundle', id: 'bundle--1', objects: [] }
+
+  interface Answer {
+    status: number
+    etag?: string
+    json?: unknown
+    text?: string
+  }
+
+  function serve(...answers: Answer[]) {
+    let n = 0
+    vi.stubGlobal('fetch', vi.fn(() => {
+      const a = answers[Math.min(n++, answers.length - 1)]
+      return Promise.resolve({
+        ok: a.status >= 200 && a.status < 300,
+        status: a.status,
+        statusText: 'Error',
+        headers: new Headers(a.etag !== undefined ? { etag: a.etag } : {}),
+        text: () => Promise.resolve(a.text ?? ''),
+        json: () => Promise.resolve(a.json ?? BUNDLE),
+      })
+    }))
+  }
+
+  const sentHeaders = (n: number) => new Headers(vi.mocked(fetch).mock.calls[n][1]?.headers)
+
+  it('the first call sends no If-None-Match; the second revalidates and a 304 returns the same object', async () => {
+    serve({ status: 200, etag: '"e1"' }, { status: 304 })
+    const first = await fetchBundle('j1')
+    expect(sentHeaders(0).has('If-None-Match')).toBe(false)
+    const second = await fetchBundle('j1')
+    expect(sentHeaders(1).get('If-None-Match')).toBe('"e1"')
+    expect(second).toBe(first)
+  })
+
+  it('sends no If-None-Match for another job', async () => {
+    serve({ status: 200, etag: '"e1"' }, { status: 200, etag: '"e2"' })
+    await fetchBundle('j1')
+    await fetchBundle('j2')
+    expect(sentHeaders(0).has('If-None-Match')).toBe(false)
+    expect(sentHeaders(1).has('If-None-Match')).toBe(false)
+  })
+
+  it('replaces the entry when the 200 carries a new etag', async () => {
+    const b1 = { type: 'bundle', id: 'bundle--1', objects: [] }
+    const b2 = { type: 'bundle', id: 'bundle--2', objects: [] }
+    serve({ status: 200, etag: '"e1"', json: b1 }, { status: 200, etag: '"e2"', json: b2 }, { status: 304 })
+    await fetchBundle('j1')
+    const second = await fetchBundle('j1')
+    expect(sentHeaders(1).get('If-None-Match')).toBe('"e1"')
+    expect(second).toBe(b2)
+    const third = await fetchBundle('j1')
+    expect(sentHeaders(2).get('If-None-Match')).toBe('"e2"')
+    expect(third).toBe(b2)
+  })
+
+  it('a 409 refusal still throws BundleRefusedError and clears the entry', async () => {
+    serve({ status: 200, etag: '"e1"' }, { status: 409, text: REFUSED }, { status: 200, etag: '"e2"' })
+    await fetchBundle('j1')
+    const err = await failure(fetchBundle('j1'))
+    expect(err).toBeInstanceOf(BundleRefusedError)
+    expect(err.message).toBe('409: the STIX 2.1 schemas refused this bundle — bad id')
+    await fetchBundle('j1')
+    expect(sentHeaders(2).has('If-None-Match')).toBe(false)
+  })
+
+  it('never sends If-None-Match for a mode export, and the mode leaves the entry alone', async () => {
+    serve({ status: 200, etag: '"e1"' }, { status: 200 }, { status: 304 })
+    await fetchBundle('j1')
+    await fetchBundle('j1', 'reviewed_only')
+    expect(sentHeaders(1).has('If-None-Match')).toBe(false)
+    await fetchBundle('j1')
+    expect(sentHeaders(2).get('If-None-Match')).toBe('"e1"')
+  })
+
+  it('clearBundleCache() drops the entry', async () => {
+    serve({ status: 200, etag: '"e1"' }, { status: 200, etag: '"e2"' })
+    await fetchBundle('j1')
+    clearBundleCache()
+    await fetchBundle('j1')
+    expect(sentHeaders(1).has('If-None-Match')).toBe(false)
+  })
+
+  it('the session end drops the entry', async () => {
+    serve({ status: 200, etag: '"e1"' }, { status: 200, etag: '"e2"' })
+    await fetchBundle('j1')
+    setSessionEndedHandler(() => {})
+    sessionEnded()
+    await fetchBundle('j1')
+    expect(sentHeaders(1).has('If-None-Match')).toBe(false)
   })
 })

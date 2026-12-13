@@ -1340,7 +1340,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         REJECTED_BY_ANALYST,
         RefusedRelationship,
     )
-    from pipeline.stage5_validation import INVALID, export_bundle, validate_without_trusted
+    from pipeline.stage5_validation import INVALID, stage_export, validate_without_trusted
 
     with _lock:
         with get_conn() as conn:
@@ -1779,27 +1779,34 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
             raise BundleInvalidError(validation.errors)
         return bundle_json
 
-    # The export file is written only by a build that publishes, while its UPDATE
-    # holds the job's row: concurrent publications write it in the order they
-    # publish, a refused build or a job deleted meanwhile writes none, and a
-    # write that fails rolls the publication back (as before, when a failed
-    # export failed the finalize ahead of any write to the database).
-    with _lock:
-        with get_conn() as conn:
-            with transaction(conn):
-                published = conn.execute(
-                    "UPDATE jobs SET bundle_json=?, bundle_ledger_json=?, bundle_validation=?, "
-                    "bundle_validation_errors=?, bundle_build_json=?, bundle_review_revision=?, "
-                    "status = CASE WHEN ? THEN 'completed' WHEN ? AND status = 'completed' THEN 'for_review' "
-                    "ELSE status END, updated_at=? "
-                    "WHERE id=? AND (bundle_review_revision IS NULL OR bundle_review_revision <= ?) "
-                    "AND review_revision = ? "
-                    "AND status NOT IN ('uploaded','queued','processing')",
-                    (bundle_json, ledger_json, *verdict, build, revision, not quick and not invalid, invalid,
-                     now_iso(), job_id, revision, revision),
-                ).rowcount == 1
-                if published:
-                    export_bundle(bundle_json, out_path, validation)
+    # The export file is staged before the transaction, in a unique temp file of
+    # the final file's directory: the content (a bundle can run to 20 MB) is
+    # written without holding the job's row, so a concurrent reader never waits
+    # on the write.  Inside the transaction the row lock covers only the rename:
+    # a published build moves the temp file into place (os.replace, atomic on the
+    # same filesystem), so the file is the last bundle published; a refused build
+    # or a job deleted meanwhile writes no final file, and a write that failed
+    # raised before the transaction, so nothing was published.
+    tmp, final = stage_export(bundle_json, out_path, validation)
+    try:
+        with _lock:
+            with get_conn() as conn:
+                with transaction(conn):
+                    published = conn.execute(
+                        "UPDATE jobs SET bundle_json=?, bundle_ledger_json=?, bundle_validation=?, "
+                        "bundle_validation_errors=?, bundle_build_json=?, bundle_review_revision=?, "
+                        "status = CASE WHEN ? THEN 'completed' WHEN ? AND status = 'completed' THEN 'for_review' "
+                        "ELSE status END, updated_at=? "
+                        "WHERE id=? AND (bundle_review_revision IS NULL OR bundle_review_revision <= ?) "
+                        "AND review_revision = ? "
+                        "AND status NOT IN ('uploaded','queued','processing')",
+                        (bundle_json, ledger_json, *verdict, build, revision, not quick and not invalid, invalid,
+                         now_iso(), job_id, revision, revision),
+                    ).rowcount == 1
+                    if published:
+                        os.replace(tmp, final)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
 
     if not published:
         # Why nothing was published, read now: the job is gone (None: nothing is stored, the

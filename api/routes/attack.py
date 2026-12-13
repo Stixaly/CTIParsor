@@ -11,18 +11,13 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 
+from api.routes._common import if_none_match_matches
 from pipeline import attack_data
 
 router = APIRouter(prefix="/api/attack", tags=["attack"])
 
 # The default track's file; attack_data.resolve() maps it to the selected one.
 _INDEX = attack_data.DATA_DIR / "mitre_index.json"
-
-
-def _matches(if_none_match: str | None, etag: str) -> bool:
-    """Whether an If-None-Match header names `etag`, or is `*`."""
-    tags = {t.strip().removeprefix("W/") for t in (if_none_match or "").split(",")}
-    return etag in tags or "*" in tags
 
 
 @router.get(
@@ -55,6 +50,6 @@ def attack_index(request: Request):
     if digest is None:
         raise HTTPException(404, f"ATT&CK {rel.version} has no mitre_index.json")
     headers = {"X-Attack-Release": rel.version, "ETag": f'"{digest}"', "Cache-Control": "no-cache"}
-    if _matches(request.headers.get("if-none-match"), headers["ETag"]):
+    if if_none_match_matches(request.headers.get("if-none-match"), headers["ETag"]):
         return Response(status_code=304, headers=headers)
     return FileResponse(path, media_type="application/json", headers=headers)

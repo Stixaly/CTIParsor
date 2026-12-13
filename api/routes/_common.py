@@ -39,6 +39,18 @@ def storable_text(v: str | None) -> str | None:
     return v
 
 
+def if_none_match_matches(if_none_match: str | None, etag: str) -> bool:
+    """Whether an If-None-Match header names `etag`, or is `*`.
+
+    Split on commas and strip whitespace, compare strings only — no regex.  A
+    `W/` prefix is stripped for the comparison (a weak validator names the same
+    entity as its strong form), but only an exact `*` token is the wildcard:
+    `W/*` is not one (RFC 9110 — `*` is not an entity-tag), so it names nothing.
+    A missing or empty header names nothing."""
+    tags = [t.strip() for t in (if_none_match or "").split(",")]
+    return "*" in tags or any(t.removeprefix("W/") == etag for t in tags)
+
+
 def refuse_nul_id(job_id: str) -> None:
     """Raise 404 for an id holding a NUL (`%00` in the URL), before the database sees it.
 
