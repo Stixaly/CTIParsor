@@ -123,7 +123,8 @@
     "title": "MidnightFrost_Loader"
    },
    "report--R1": {
-    "origin": "report"
+    "origin": "report",
+    "published_basis": "build_time"
    }
   },
   "relationships": [],
@@ -556,6 +557,9 @@
     "relationship--R5"
    ],
    "published": "<build-time>",
+   "report_types": [
+    "threat-report"
+   ],
    "spec_version": "2.1",
    "type": "report",
    "x_synthesis_stats": {

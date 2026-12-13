@@ -43,7 +43,8 @@
     "origin": "extracted"
    },
    "report--R1": {
-    "origin": "report"
+    "origin": "report",
+    "published_basis": "build_time"
    },
    "threat-actor--94ca10ea-a248-5958-8331-9af624aa201d": {
     "origin": "entity"
@@ -183,6 +184,9 @@
     "relationship--R1"
    ],
    "published": "<build-time>",
+   "report_types": [
+    "threat-report"
+   ],
    "spec_version": "2.1",
    "type": "report",
    "x_synthesis_stats": {

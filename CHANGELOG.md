@@ -9,6 +9,13 @@ theme.
 
 ## [Unreleased]
 
+- **A STIX Report uses the source publication date (#978, ADR-0120).** `published`
+  uses the same source day at midnight UTC or build time as IoC Indicators' `valid_from`.
+  A source anchor before 1990 falls back to build time and the Report's mapping ledger
+  records `implausible_anchor_date`.
+  New Reports carry `report_types: ["threat-report"]`. Enrichment preserves both fields
+  on the baseline Report, and direct OpenCTI export sends both.
+
 - **The in-house evaluation gold is versioned (format 2) and tells a stated relation from an external enrichment (#933).**
   A `gold.json` under `data/eval/inhouse/` can carry `"format": 2`; without it the gold is read as v1 with every relation `stated`. In v2 each relation requires `"assertion": "stated" | "enrichment"`; an `enrichment` requires a `"provenance"` (`source`, `version`, optional `ref_id`) and no report `quote` — a co-occurrence alone never validates a relation. `python -m evaluation inhouse-migrate-v2` archives each v1 gold byte-identically (sha256 recorded) under `.archive/<timestamp>/` before rewriting it, idempotent and lossless, and logs every change to `GOLDCHANGELOG.jsonl`; `inhouse-check` verifies the size cap, the JSON, the format, `assertion`/`provenance`, the layers, the manifest sha256s and the journal. Gold files are read bounded before any parsing (`MAX_GOLD_BYTES` = 10 MiB, tested at MAX-1 / MAX / MAX+1); a malformed, oversized or hostile file gets a named refusal and a non-zero exit, never a silent skip. `inhouse-score` publishes relations twice — `relations.stated` (the primary extraction metric) and `relations.with_enrichment` — each with tp/fp/fn, precision/recall/f1, micro and macro, per document and per STIX relationship type; score reports become `inhouse-score/3` (format /2 stays readable; `inhouse-compare` refuses a /2-vs-/3 mix with exit 2). `inhouse-compare --allow-gold-change` still refuses differing golds by default (exit 2); with the flag it publishes `gold_changed`, documents added/removed/unchanged, both gold sha256 sets, guide versions, per-layer counts and metric deltas, so a gold correction is never presented as an engine gain. The double-annotation device is ready (`data/eval/inhouse-second/<doc_id>/`; `agreement` reports the pair as `human/human`, `human/ai` or `ai/ai`); the `double_annotation` gate of the 1.0 readiness record stays `not_run` until an independent human annotation exists. `preannotate` never promotes a draft to gold — a failed or empty LLM answer leaves a `partial: true` draft and a non-zero exit. No extraction-pipeline code changed, and no threshold or model was tuned on this corpus (ADR-0060).
 

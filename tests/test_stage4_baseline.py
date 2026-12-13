@@ -19,6 +19,7 @@ from pipeline import baseline_stix as bs
 from pipeline.bundle_ledger import MappingLedger
 from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipExtracted
 from pipeline.stage4_stix_mapping import _tlp_marking, build_stix_bundle
+from pipeline.temporal import Anchor
 from tests import stage4_reference as ref
 
 STAMP = "2026-01-01T00:00:00.000Z"
@@ -144,6 +145,19 @@ def test_chosen_report_is_reissued_in_place_of_a_ctiparsor_report(fake_merge, fa
     assert baseline.verbatim[REPORT_ID]["x_ctiparsor_enrichment"] == call["enrichment"]
     assert baseline.verbatim[MALWARE_ID] == _baseline_malware()
     assert baseline.trusted == {MALWARE_ID}
+
+
+def test_reissuing_a_report_keeps_its_publication_date_and_types():
+    baseline = _baseline()
+    original = baseline.objects[REPORT_ID]
+    original["report_types"] = ["campaign", "malware"]
+    bundle, _ = _build(baseline, document_anchor=Anchor(value="2023-05-04", source="publication_meta"))
+
+    objects = json.loads(bs.serialize_bundle(bundle, baseline.verbatim))["objects"]
+    [report] = [o for o in objects if o["type"] == "report"]
+    assert report["id"] == REPORT_ID
+    assert report["published"] == original["published"]
+    assert report["report_types"] == original["report_types"]
 
 
 def test_without_a_chosen_report_ctiparsor_builds_its_own(fake_merge, fake_reissue):

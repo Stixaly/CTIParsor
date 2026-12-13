@@ -66,40 +66,43 @@ from pipeline.temporal import export_mode, export_plan, merge_times, temporal_id
 
 logger = get_logger(__name__)
 
+# Match the floor in temporal.py:1275 and :1367 for keyed headers and metadata.
+# The whole-line header branch has no year floor.
+_EARLIEST_SOURCE_YEAR = 1990
 
-def _source_published(anchor) -> dict | None:
-    """The Report's `x_source_published`: a publication-grade document anchor
-    (an Anchor or its dict), or None."""
-    if anchor is None:
-        return None
+
+def _anchor_data(anchor) -> dict:
     data = anchor.model_dump(mode="json") if hasattr(anchor, "model_dump") else anchor
-    if not isinstance(data, dict) or not data.get("value") or data.get("source") == "file_metadata":
+    return data if isinstance(data, dict) else {}
+
+
+def _source_published(data: dict) -> dict | None:
+    """The source anchor to carry as `x_source_published`."""
+    value = data.get("value")
+    if not isinstance(value, str) or not value or data.get("source") == "file_metadata":
         return None
     return {k: data[k] for k in ("value", "source", "detail") if data.get(k)}
 
 
-def _ioc_valid_from(anchor) -> tuple[datetime, str]:
-    """When an IoC's Indicator is valid from, and on what basis.
-
-    The report's publication date when the document gives one (ADR-0063's
-    anchor, publication-grade: not a file's metadata), at midnight UTC; else
-    the time the bundle is built.  It used to be the build time always, so an
-    IoC a 2021 report names was valid "from today" and for ever (audit
-    B 8.1.10).  No `valid_until`: OpenCTI computes it from its decay rule for
-    the indicator's type, and an Indicator whose lifetime is already over is
-    created revoked there, as an IoC of an old report should be.
-    """
-    published = _source_published(anchor)
-    if published:
-        try:
-            day = date.fromisoformat(str(published["value"])[:10])
-        except ValueError:
-            day = None
-        if day is not None:
-            when = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
-            if when <= datetime.now(timezone.utc):
-                return when, "report_published"
-    return datetime.now(timezone.utc), "build_time"
+def _publication_time(data: dict, build_time: datetime) -> tuple[datetime, str, str | None]:
+    """A publication-grade day at midnight UTC, or build time and the reason."""
+    if data.get("source") == "file_metadata":
+        return build_time, "build_time", None
+    value = data.get("value", "")
+    if not isinstance(value, str):
+        return build_time, "build_time", "invalid_anchor_date"
+    if not value:
+        return build_time, "build_time", None
+    try:
+        day = date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return build_time, "build_time", "invalid_anchor_date"
+    if day.year < _EARLIEST_SOURCE_YEAR:
+        return build_time, "build_time", "implausible_anchor_date"
+    when = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
+    if when > build_time:
+        return build_time, "build_time", "future_anchor_date"
+    return when, "report_published", None
 
 
 def _with_temporal(sro, plan):
@@ -888,9 +891,10 @@ def build_stix_bundle(
       what Stage 4b removed.  The bundle itself is identical with or without it.
 
     document_anchor — the report's publication date and its source
-      (pipeline.temporal.Anchor, ADR-0063 §4).  A publication-grade anchor is
-      carried on the Report as `x_source_published`; `published` stays the
-      build time, the Report being CTIParsor's product.
+      (pipeline.temporal.Anchor, ADR-0063 §4). A non-empty string anchor value
+      from any source except file metadata is carried as `x_source_published`.
+      Report `published` and IoC Indicator `valid_from` use the same usable
+      source day at midnight UTC or the same build time (ADR-0120).
 
     baseline — optional baseline_stix.BaselineBuild (ADR-0090), merged after
       Stage 4b: its kept objects join the bundle as received, the CTIParsor
@@ -1683,7 +1687,10 @@ def build_stix_bundle(
     # indicator id -> its Indicator.  Two observables whose patterns are the same
     # share one Indicator, not two objects with one id (#365).
     indicators_by_id: dict[str, object] = {}
-    ioc_valid_from, ioc_valid_basis = _ioc_valid_from(document_anchor)
+    # Date the Report and IoC Indicators together, even across midnight UTC.
+    build_time = datetime.now(timezone.utc)
+    anchor_data = _anchor_data(document_anchor)
+    publication_time, publication_basis, published_reason = _publication_time(anchor_data, build_time)
     # Observables shipped without an Indicator because the report names them
     # without accusing them (pipeline/benign.py, audit B 8.1.7).
     benign_sco_ids: set[str] = set()
@@ -1804,7 +1811,7 @@ def build_stix_bundle(
                 name=f"Malicious IoC: {assoc.ioc_value}",
                 pattern=pattern,
                 pattern_type="stix",
-                valid_from=ioc_valid_from,
+                valid_from=publication_time,
                 indicator_types=["malicious-activity"],
                 id=indicator_id,
                 **_schemeless_url_indicator_props(
@@ -1818,7 +1825,7 @@ def build_stix_bundle(
                 _set_sco_indicator(sco_id_to_indicator, sco.id, indicator,
                                    _schemeless_url_path(assoc.ioc_value) is not None)
             led.object(indicator, "ioc_indicator", ioc_value=assoc.ioc_value,
-                       sco_id=getattr(sco, "id", None), valid_from_basis=ioc_valid_basis)
+                       sco_id=getattr(sco, "id", None), valid_from_basis=publication_basis)
 
             # A refused edge leaves the Indicator: the analyst refused the
             # link to this malware, not the IoC, which its own row decides.
@@ -1880,7 +1887,7 @@ def build_stix_bundle(
                 name=f"Indicator: {entity.value}",
                 pattern=pattern,
                 pattern_type="stix",
-                valid_from=ioc_valid_from,
+                valid_from=publication_time,
                 indicator_types=["malicious-activity"],
                 id=indicator_id,
                 **_schemeless_url_indicator_props(entity.value, report_text,
@@ -1893,7 +1900,7 @@ def build_stix_bundle(
             seen_indicators.add(ioc_key)
             _set_sco_indicator(sco_id_to_indicator, sco_id, indicator, schemeless)
             led.object(indicator, "ioc_indicator", ioc_value=entity.value, sco_id=_field(sco, "id"),
-                       valid_from_basis=ioc_valid_basis)
+                       valid_from_basis=publication_basis)
             _based_on(indicator, sco)
         except Exception as exc:
             logger.warning(f"[Stage 4] indicator not built for {entity.value!r}: "
@@ -2306,16 +2313,25 @@ def build_stix_bundle(
             if not stated_by_the_report(obj) or (merge is not None and obj.id in merge.kept
                                                  and obj.id not in merge.stated and obj.id not in listed):
                 led.outside_report(obj)
-        report_kwargs: dict = {
-            "name":        report_name,
-            "published":   datetime.now(timezone.utc),
-            "object_refs": in_report,
+        report_core = {
+            "name":         report_name,
+            "published":    publication_time,
+            # The same build time as `published` and the Indicators' valid_from
+            # when no source date is usable (one clock reading per build, #978).
+            "created":      build_time,
+            "modified":     build_time,
+            "report_types": ["threat-report"],
+            "object_refs":  in_report,
         }
+        report_kwargs = dict(report_core)
+        publication = {"published_basis": publication_basis}
+        if published_reason is not None:
+            publication["published_reason"] = published_reason
 
         # The source document, as the Report's Markdown description and as the
         # file itself, attached on import (ADR-0093).  The file is the one the
         # artifact embeds; its MIME type is the artifact's.
-        _src_pub = _source_published(document_anchor)
+        _src_pub = _source_published(anchor_data)
         files = ([opencti_file(original_filename or "source-document", source_bytes, source_mime)]
                  if source_bytes else [])
         report_md = report_description(
@@ -2360,20 +2376,17 @@ def build_stix_bundle(
         }
         report_kwargs["allow_custom"] = True
         report_kwargs["x_synthesis_stats"] = synthesis
-        # The source's own publication date (ADR-0063 §7).  `published` above
-        # stays the build time: the Report is CTIParsor's product, and its
-        # created_by_ref says so.  A file's print timestamp is not a
-        # publication date and is not carried.
+        # Preserve the source date and its provenance separately from the native
+        # `published` timestamp (ADR-0063, ADR-0120). File metadata is excluded.
         if _src_pub:
             report_kwargs["x_source_published"] = _src_pub
 
-        now = datetime.now(timezone.utc)
         enrichment: dict = {}
         if merge is not None:
             enrichment = {
                 "baseline_sha256": baseline.index.sha256,
                 "baseline_bundle_id": baseline.index.bundle_id,
-                "built_at": now.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
+                "built_at": build_time.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
                 "counts": {
                     "baseline_kept": len(merge.kept),
                     "baseline_stated": len(merge.stated),
@@ -2389,7 +2402,7 @@ def build_stix_bundle(
             # alike (in_report holds both, once each); only the refs to baseline
             # objects that no longer ship (an analyst rejection) leave it.
             added = [i for i in dict.fromkeys(in_report) if i not in listed]
-            d = reissue_report(baseline.objects[chosen], merge.kept, added, enrichment, source_ref, now)
+            d = reissue_report(baseline.objects[chosen], merge.kept, added, enrichment, source_ref, build_time)
             if not d["object_refs"]:
                 # Everything it lists was rejected and the document adds nothing:
                 # a Report needs one reference (STIX 2.1), so it does not ship.
@@ -2428,22 +2441,18 @@ def build_stix_bundle(
             try:
                 report = stix2.Report(**report_kwargs)
                 stix_objects.append(report)
-                led.object(report, "report")
+                led.object(report, "report", **publication)
             except Exception as exc:
                 # Fallback without optional fields if stix2 rejects them.  Every
-                # optional field is lost (description, labels, dates, provenance):
-                # the log and the ledger say which ones and why.
-                dropped = sorted(set(report_kwargs) - {"name", "published", "object_refs"})
+                # optional field outside report_core is lost; the log and ledger
+                # say which ones and why.
+                dropped = sorted(set(report_kwargs) - report_core.keys())
                 logger.warning(f"[Stage 4] report built without its optional fields {dropped}: "
                                f"{type(exc).__name__}: {exc}")
-                report = stix2.Report(
-                    name=report_name,
-                    published=datetime.now(timezone.utc),
-                    object_refs=in_report,
-                )
+                report = stix2.Report(**report_core)
                 stix_objects.append(report)
                 led.object(report, "report", fallback="optional_fields_dropped",
-                           dropped_fields=dropped, error=f"{type(exc).__name__}: {exc}")
+                           dropped_fields=dropped, error=f"{type(exc).__name__}: {exc}", **publication)
 
     # --- Provenance + sharing markings — stamp every object ---
     # Authoring Identity (created_by_ref) + TLP/PAP object markings.  The author
