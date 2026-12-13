@@ -17,7 +17,9 @@ only, and the gold tree is hashed before and after to prove nothing was written.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -154,24 +156,31 @@ def _relationships() -> list[dict]:
 
 
 def _make_run(tmp_path: Path, *, empty: bool = False, extra_doc_file: Path | None = None,
-              score: dict | None = None) -> tuple[Path, Path]:
+              score: dict | None = None, based_on: bool = False,
+              br_new_style: bool = False) -> tuple[Path, Path]:
     """One synthetic run folder plus its gold dir.  `empty` builds a run that
-    predicted 0 relations; `extra_doc_file` is copied into docs/ as doc2.json."""
+    predicted 0 relations; `extra_doc_file` is copied into docs/ as doc2.json;
+    `based_on` adds a `based-on` relationship to the bundle; `br_new_style` lists
+    in bundle_relations only the projected (non-based-on) relationships, the way
+    newer runs do (older runs list every relationship, based-on included)."""
     gold_dir = tmp_path / "inhouse"
     _write_json(gold_dir / DOC / "gold.json", _gold())
     (gold_dir / DOC / "source.txt").write_text("text", encoding="utf-8")
 
     run_dir = tmp_path / "run"
     rels = [] if empty else _relationships()
+    if based_on:
+        rels = [*rels, _relationship("r-bas", "based-on", "threat-actor--1", "malware--1")]
     objects = _bundle_objects() + rels
     bundle_bytes = json.dumps({"type": "bundle", "id": "bundle--1", "objects": objects}).encode("utf-8")
     (run_dir / "bundles").mkdir(parents=True)
     (run_dir / "bundles" / f"{DOC}.json").write_bytes(bundle_bytes)
 
     names = {o["id"]: o.get("name", "") for o in _bundle_objects()}
+    listed = rels if not br_new_style else [r for r in rels if r["relationship_type"] != "based-on"]
     bundle_relations = [{"source": names.get(r["source_ref"], ""), "type": r["relationship_type"],
                          "target": names.get(r["target_ref"], ""),
-                         "evidence_label": r["x_evidence_label"], "policy_rule": None} for r in rels]
+                         "evidence_label": r["x_evidence_label"], "policy_rule": None} for r in listed]
     rel_review = [{"source": "APT-Test", "type": "targets", "target": "NewTarget",
                    "evidence_text": "APT-Test targets NewTarget.", "evidence_label": "reported"}] if not empty else []
     _write_json(run_dir / "docs" / f"{DOC}.json", {
@@ -443,3 +452,66 @@ def test_real_run_read_only(run_dir: Path, tmp_path: Path) -> None:
     assert any(r["gold_relations"][0].get("quote") for r in fn["fn_analysis"])
 
     assert _tree_hash(GOLD_ROOT) == before                 # the gold was not touched
+
+
+# ── bundle_relations alignment with based-on rows ────────────────────────────
+# Newer runs (e.g. inhouse-ref-20261213-qwen4: 196 relationship objects, 160 projected,
+# 36 based-on) list in bundle_relations only the projected relationships; older runs
+# list every relationship.  The cross-check must accept the projected count, never the
+# raw one.
+
+def test_new_style_run_based_on_excluded_from_bundle_relations_passes(tmp_path: Path) -> None:
+    run_dir, gold_dir = _make_run(tmp_path, based_on=True, br_new_style=True)
+    result = rft.analyse_run(run_dir, gold_dir)
+    assert result["summary"]["scorer_check"]["ok"], result["summary"]["scorer_check"]["problems"]
+    assert result["summary"]["totals"]["found"] == 17         # 1 TP + 16 FP; based-on is not a relation
+    assert result["summary"]["fp_total"] == 16
+    breakdown = rfp.analyse(run_dir, gold_dir)
+    assert breakdown["raw_relationships"] == 17               # only the non-based-on SROs are counted
+    assert breakdown["scorer_check"]["ok"]
+    assert rft.main(["--run-dir", str(run_dir), "--gold-dir", str(gold_dir)]) == 0
+
+
+def test_old_style_run_based_on_rows_in_bundle_relations_still_passes(tmp_path: Path) -> None:
+    """Backward compatibility: older runs list the based-on rows too (len == all_rel)."""
+    run_dir, gold_dir = _make_run(tmp_path, based_on=True, br_new_style=False)
+    result = rft.analyse_run(run_dir, gold_dir)
+    assert result["summary"]["scorer_check"]["ok"], result["summary"]["scorer_check"]["problems"]
+    assert result["summary"]["totals"]["found"] == 17
+    assert rfp.analyse(run_dir, gold_dir)["raw_relationships"] == 17
+
+
+def test_cross_check_against_the_raw_count_fails_on_a_neutralized_copy(tmp_path: Path) -> None:
+    """Neutralization proof: a copy of relation_fp_breakdown whose check compares
+    bundle_relations to the RAW relationship count (the old bug) fails on the
+    new-style run with exactly the reported message, while the fixed module passes."""
+    run_dir, gold_dir = _make_run(tmp_path, based_on=True, br_new_style=True)
+    rft.analyse_run(run_dir, gold_dir)                        # fixed module: passes
+
+    src = Path(rfp.__file__).read_text(encoding="utf-8")
+    start = "        # `bundle_relations` is position-aligned with the bundle's relationships"
+    end = "        position = {id(o): i for i, o in enumerate(aligned)}"
+    i, j = src.index(start), src.index(end) + len(end)
+    raw_check = "\n".join([
+        "        br = _rows(rec, 'bundle_relations')",
+        "        if len(br) != len(all_rel):",
+        "            raise SystemExit(doc + ': bundle_relations has ' + str(len(br))",
+        "                             + ' rows for ' + str(len(all_rel)) + ' relationships')",
+        "        for o, row in zip(all_rel, br, strict=True):",
+        "            if (row.get('type') != o.get('relationship_type')",
+        "                or row.get('evidence_label') != o.get('x_evidence_label')):",
+        "                raise SystemExit(doc + ': bundle_relations row mismatch ' + str(o.get('id')))",
+        "        position = {id(o): i for i, o in enumerate(all_rel)}",
+    ])
+    variant_src = src[:i] + raw_check + src[j:]
+    root_lit = repr(str(Path(rfp.__file__).resolve().parent.parent))
+    variant_src = variant_src.replace("_ROOT = Path(__file__).resolve().parent.parent",
+                                      f"_ROOT = Path({root_lit})", 1)
+    variant_path = tmp_path / "rfp_raw_check.py"
+    variant_path.write_text(variant_src, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("rfp_raw_check", variant_path)
+    variant = importlib.util.module_from_spec(spec)
+    sys.modules["rfp_raw_check"] = variant
+    spec.loader.exec_module(variant)
+    with pytest.raises(SystemExit, match="bundle_relations has 17 rows for 18 relationships"):
+        variant.analyse(run_dir, gold_dir)
