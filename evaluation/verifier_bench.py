@@ -258,6 +258,9 @@ def _verdicts_3d(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, 
 _SECONDARY_SYSTEM = """\
 You are a Cyber Threat Intelligence (CTI) expert. You extract only what the text states."""
 
+# The JSON example below is literal output text: its braces are escaped ({{ }}) so
+# `str.format` (pipeline.llm_parse.fit_text_kept) does not read them as fields —
+# only {text} is a placeholder.
 _SECONDARY_TEMPLATE = """\
 Text excerpt:
 ---
@@ -267,7 +270,7 @@ Text excerpt:
 List every relationship the text explicitly states between two named entities
 (threat actors, malware families, tools, campaigns, IoCs).
 Return ONLY a JSON array, one object per relationship, no surrounding text:
-[{"source": "APT29", "type": "uses", "target": "SUNBURST"}, ...]"""
+[{{"source": "APT29", "type": "uses", "target": "SUNBURST"}}, ...]"""
 
 
 def _extraction_secondaire(texte: str, llm_fn) -> list:
@@ -378,7 +381,9 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
               llm_fn=None, runs_root: Path | None = None, today: str | None = None) -> dict:
     """Measure the barriers on the gold and (optionally) write the JSON + Markdown
     report.  Returns the report dict.  Raises BenchError — never a silent zero —
-    when the gold is empty/absent or a name/path is invalid."""
+    when the gold is empty/absent, a name/path is invalid, or the measurement
+    crashes before the report is written (the CLI then exits non-zero and no
+    report file appears)."""
     if llm_mode not in ("off", "auto"):
         raise BenchError(f"mode llm inconnu {llm_mode!r} (off|auto)")
     if llm_mode == "auto" and llm_fn is None:
@@ -407,22 +412,30 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
         appels += 1
         return llm_fn(system, user)
 
-    for d in docs:
-        its = [i for i in items if i.doc_id == d.doc_id]
-        texte = textes[d.doc_id]
-        for i in its:
-            verdicts["3b"][(i.doc_id, i.source, i.type, i.target)] = _verdict_3b(i, texte)
-        if llm_mode == "auto":
-            for key, v in _verdicts_3d(its, texte, compteur).items():
-                verdicts["3d"][key] = v
-            for key, v in _verdicts_3e(its, texte, compteur).items():
-                verdicts["3e"][key] = v
-        else:
-            # --llm off (CI) : 3d/3e are a displayed state, never a score, and
-            # llm_fn is never called.
+    try:
+        for d in docs:
+            its = [i for i in items if i.doc_id == d.doc_id]
+            texte = textes[d.doc_id]
             for i in its:
-                verdicts["3d"][(i.doc_id, i.source, i.type, i.target)] = NON_MESUREE
-                verdicts["3e"][(i.doc_id, i.source, i.type, i.target)] = NON_MESUREE
+                verdicts["3b"][(i.doc_id, i.source, i.type, i.target)] = _verdict_3b(i, texte)
+            if llm_mode == "auto":
+                for key, v in _verdicts_3d(its, texte, compteur).items():
+                    verdicts["3d"][key] = v
+                for key, v in _verdicts_3e(its, texte, compteur).items():
+                    verdicts["3e"][key] = v
+            else:
+                # --llm off (CI) : 3d/3e are a displayed state, never a score, and
+                # llm_fn is never called.
+                for i in its:
+                    verdicts["3d"][(i.doc_id, i.source, i.type, i.target)] = NON_MESUREE
+                    verdicts["3e"][(i.doc_id, i.source, i.type, i.target)] = NON_MESUREE
+    except BenchError:
+        raise
+    except Exception as exc:
+        # A crash mid-measurement must never look like a finished bench with no
+        # report: name it and let the CLI exit non-zero (BenchError -> exit 2).
+        raise BenchError(f"banc interrompu avant l'écriture du rapport : "
+                         f"{type(exc).__name__}: {exc}") from exc
 
     def retenu(b: str, i: Item) -> bool:
         return verdicts[b][(i.doc_id, i.source, i.type, i.target)] in RETENUS[b]
