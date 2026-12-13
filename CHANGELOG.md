@@ -9,6 +9,17 @@ theme.
 
 ## [Unreleased]
 
+- **Migration 30: hash indexes for the exact search match, and a long value no longer fails its insert
+  (#1065).** `relationships (lower(source_value))` and `(lower(target_value))` are indexed with hash
+  indexes, and `idx_entities_value_lower` (migration 23, a B-tree) is rebuilt as hash under the same name. A
+  B-tree index row is capped at 2704 bytes: an entity value over that size failed the whole job's insert,
+  and would have failed the upgrade too. Measured on 10 000 rows, the exact match on one relationship end
+  goes from 2.9 ms to 0.013 ms; the search route's substring arm still scans the table. The
+  `entities (job_id, accepted)` index the issue asked for was measured with no gain and is not built. The
+  upgrade drops and rebuilds `idx_entities_value_lower` in one transaction, so reads and writes of
+  `entities` wait until it commits. A database at version 22 or below that already holds an entity value
+  over 2704 bytes still fails at version 23. Migration 25's docstring names its own version, and a test
+  checks every migration's.
 - **Eight bugs of a code-wide bug hunt are fixed.** The stage volumes count every IoC Stage 3 did not offer the
   model (it said 1 whatever the number). After an `https://` or `hxxps` scheme, the offsets of the mentions that
   follow are no longer shifted by one per scheme, so the sentence read for an IoC's role is the right one. A
@@ -57,8 +68,9 @@ theme.
   (the 412 ms substring scan becomes index-driven; a full page measured 17 ms post-index on
   500 reports / 40 MB, the page query being a `UNION` of arms so each arm uses its index). The
   indexes build with plain `CREATE INDEX` inside the migration transaction (PostgreSQL refuses
-  `CONCURRENTLY` there): `SHARE` lock window measured 14 ms / 3.3 s on that volume, bounded by
-  `DB_MIGRATION_LOCK_TIMEOUT_S` (600 s) and the migration advisory lock. Latency target fixed
+  `CONCURRENTLY` there): `SHARE` lock window measured 14 ms / 3.3 s on that volume; the wait for
+  the migration advisory lock is bounded by `DB_MIGRATION_LOCK_TIMEOUT_S` (600 s), but the build
+  itself waits for any open writer on the table, unbounded. Latency target fixed
   after measurement: a page under 500 ms up to ~1 000 stored reports. The web UI gets a Search page (`/search`) that
   walks the cursor and renders excerpts as text. `contract/openapi.json` regenerated (addition
   only, compatible).
