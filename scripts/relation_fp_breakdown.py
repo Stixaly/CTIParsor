@@ -53,11 +53,31 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from evaluation import inhouse, metrics  # noqa: E402
-from evaluation.__main__ import _bundle_projection  # noqa: E402
+from evaluation.__main__ import MAX_SCORE_BYTES, _bundle_projection, _read_score_report  # noqa: E402
 from evaluation.inhouse import score_bundle  # noqa: E402
 
 SAMPLE_SEED = 13
 SAMPLE_SIZE = 30
+
+
+def _read_json_bounded(path: Path, what: str) -> Any:
+    """A run file is data, not code: read it bounded, like the score reports
+    (evaluation.__main__._read_score_report, cap MAX_SCORE_BYTES) — stat first,
+    then at most MAX_SCORE_BYTES + 1 bytes, and never json.loads an unbounded
+    file.  Unreadable or unparsable is a named exit, never a traceback."""
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise SystemExit(f"cannot read {what} {path}: {exc}") from exc
+    if size > MAX_SCORE_BYTES:
+        raise SystemExit(f"{what} {path}: too large: {size} bytes > MAX_SCORE_BYTES ({MAX_SCORE_BYTES})")
+    raw = path.read_bytes()[: MAX_SCORE_BYTES + 1]
+    if len(raw) > MAX_SCORE_BYTES:
+        raise SystemExit(f"{what} {path}: too large: more than {MAX_SCORE_BYTES} bytes")
+    try:
+        return json.loads(raw)
+    except (ValueError, RecursionError) as exc:
+        raise SystemExit(f"{what} {path}: not readable ({type(exc).__name__}: {exc})") from exc
 
 WHY_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("stated in the quoted sentence", re.compile(r"states this link in the sentence quoted above")),
@@ -68,6 +88,17 @@ WHY_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("detection rule title", re.compile(r"names .{1,300} in its title")),
 )
 WHY_LINE = re.compile(r"\*\*Why:\*\* (.*)")
+
+
+def _strict_counts(rel):
+    """The strict counts of a relations block, whatever the report format:
+    /2 has one counts dict, /3 the doubled "stated" / "with_enrichment" blocks
+    (the stated side is the primary metric, issue #933)."""
+    if isinstance(rel, dict) and "stated" in rel:
+        return rel["stated"]["strict"]
+    if isinstance(rel, dict) and "strict" in rel:
+        return rel["strict"]
+    return rel
 
 
 def _no_canonical(_: str) -> None:
@@ -160,8 +191,8 @@ def _table(rows: list[dict], attr: str, fp_total: int) -> dict[str, dict[str, An
 
 def analyse(run_dir: Path, gold_dir: Path) -> dict[str, Any]:
     run_dir = run_dir.resolve()
-    meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
-    score = json.loads((run_dir / "score-bundle.json").read_text(encoding="utf-8"))
+    meta = _read_json_bounded(run_dir / "run.json", "run.json")
+    score = _read_score_report(run_dir / "score-bundle.json")
     run_format = int(meta.get("format", 1))
     golds = {d.doc_id: d for d in inhouse.load(gold_dir)}
 
@@ -177,7 +208,7 @@ def analyse(run_dir: Path, gold_dir: Path) -> dict[str, Any]:
     # unscored when its bundle projection cannot be built. The projection is the bundle's
     # relationships as the scorer sees them, so the breakdown below matches the score file.
     for p in sorted((run_dir / "docs").glob("*.json")):
-        rec = json.loads(p.read_text(encoding="utf-8"))
+        rec = _read_json_bounded(p, "run record")
         doc = p.stem
         d = golds.get(doc)
         if d is None:
@@ -197,7 +228,7 @@ def analyse(run_dir: Path, gold_dir: Path) -> dict[str, Any]:
         # relationships. Each bundle_relations row must describe the relationship at the
         # same position, and the projection must list them in the same order.
         bundle_file = (run_dir / str(rec["bundle_file"])).resolve()
-        bundle = json.loads(bundle_file.read_text(encoding="utf-8"))
+        bundle = _read_json_bounded(bundle_file, "bundle")   # the sha256 check stays in _bundle_projection
         objs = [o for o in bundle["objects"] if isinstance(o, dict)]
         by_id = {o["id"]: o for o in objs if isinstance(o.get("id"), str)}
         all_rel = [o for o in objs if o.get("type") == "relationship"]
@@ -222,10 +253,13 @@ def analyse(run_dir: Path, gold_dir: Path) -> dict[str, Any]:
 
         # Gold relations as normalised triples, and as unordered name pairs (for the
         # "same pair, other type" and "reversed pair" link checks further down).
+        # Stated relations only, like the scorer's counts cross-checked below:
+        # enrichments (assertion == "enrichment") are scored in with_enrichment, not here.
+        stated_rels = [r for r in g.get("relations", []) if r.get("assertion", "stated") != "enrichment"]
         gold_norm = {metrics.norm_triple((gold_end(names, r["source"]), r["type"], gold_end(names, r["target"])))
-                     for r in g.get("relations", [])}
+                     for r in stated_rels}
         gold_pairs = {_pair(gold_end(names, r["source"]), gold_end(names, r["target"]))
-                      for r in g.get("relations", [])}
+                      for r in stated_rels}
 
         # Collapse duplicates: `firsts` keeps the first bundle relationship for each triple,
         # and `counts` holds how many relationships share it. Each extra copy is a duplicate.
@@ -246,7 +280,7 @@ def analyse(run_dir: Path, gold_dir: Path) -> dict[str, Any]:
         tp_keys = set(firsts) & gold_norm
         fp_keys = set(firsts) - gold_norm
         fn_keys = gold_norm - set(firsts)
-        scorer = s["relations"]["strict"]
+        scorer = _strict_counts(s["relations"])
         if (scorer.tp, scorer.fp, scorer.fn) != (len(tp_keys), len(fp_keys), len(fn_keys)):
             raise SystemExit(f"{doc}: breakdown {(len(tp_keys), len(fp_keys), len(fn_keys))} differs from "
                              f"the scorer {(scorer.tp, scorer.fp, scorer.fn)}")
@@ -326,7 +360,7 @@ def analyse(run_dir: Path, gold_dir: Path) -> dict[str, Any]:
         problems.append(f"unscored documents {sorted(unscored)} differ from the score file's "
                         f"{sorted(score.get('documents_unscored', {}))}")
     for doc, c in per_doc.items():
-        want = score["per_document"].get(doc, {}).get("relations")
+        want = _strict_counts(score["per_document"].get(doc, {}).get("relations"))
         if want is None:
             problems.append(f"{doc}: no relation score in score-bundle.json")
             continue
@@ -338,7 +372,7 @@ def analyse(run_dir: Path, gold_dir: Path) -> dict[str, Any]:
         problems.append(f"score file scores documents the breakdown did not: {extra}")
     tot = {"tp": sum(c["tp"] for c in per_doc.values()), "fp": sum(c["fp"] for c in per_doc.values()),
            "fn": sum(c["fn"] for c in per_doc.values())}
-    micro = score["micro"]["relations"]
+    micro = _strict_counts(score["micro"].get("relations.stated", score["micro"].get("relations")))
     if (micro["tp"], micro["fp"], micro["fn"]) != (tot["tp"], tot["fp"], tot["fn"]):
         problems.append(f"totals tp/fp/fn {(tot['tp'], tot['fp'], tot['fn'])} != score file micro "
                         f"{(micro['tp'], micro['fp'], micro['fn'])}")

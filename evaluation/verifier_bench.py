@@ -358,14 +358,17 @@ def re_baseline(runs_root: Path | None, docs: list[inhouse.InhouseDoc]) -> dict:
         shipped = pred.get("bundle_relations")
         pred_r = {(r["source"], r["type"], r["target"])
                   for r in (shipped if shipped is not None else pred.get("relations", []))}
-        gold_r = {(r["source"], r["type"], r["target"]) for r in d.gold.get("relations", [])}
+        # Stated relations only (issue #933): the re-baseline follows the primary
+        # metric, relations.stated — enrichments belong to with_enrichment.
+        gold_r = {(r["source"], r["type"], r["target"]) for r in inhouse.stated_relations(d.gold)}
         total = total + metrics.score_relations(pred_r, gold_r)["strict"]
         scored += 1
     return {"state": MESUREE, "run": latest.name, "documents": scored,
             "documents_failed": sorted(failed),
             "documents_missing": sorted(set(gold) - recorded),
             "relations": total.as_dict(),
-            "note": "même branche relations que inhouse.score (triples stricts, bundle_relations si le run en a)"}
+            "note": "même branche relations que inhouse.score, côté stated (triples stricts, "
+                    "bundle_relations si le run en a; enrichments exclus, issue #933)"}
 
 
 # ── Le banc ───────────────────────────────────────────────────────────────────

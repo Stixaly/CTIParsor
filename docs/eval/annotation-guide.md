@@ -1,4 +1,4 @@
-# Annotation guide — in-house evaluation set (version 1)
+# Annotation guide — in-house evaluation set (version 2)
 
 The in-house set measures what AnnoCTR cannot: the application reading the
 **original file** (PDF, DOCX, HTML), IoCs, relationships, and cases where a
@@ -13,8 +13,10 @@ report mentions a behaviour without saying it happened. See
   pipeline already finds.** Read the whole report and add what it missed,
   not only delete what it got wrong.
 * Annotate a layer **completely or not at all**, then list it in `layers`.
-  A layer that is not listed is not scored — an unannotated fact is not an
-  absent fact.
+  A layer that is not listed is not annotated and is not scored — an
+  unannotated fact is not an absent fact.  A layer **listed with an empty
+  list** is annotated empty on purpose and IS scored: every prediction on it
+  is a false positive.
 * Set `status` to `gold` only after a full pass. Note `annotator`,
   `annotated_at` and the time you spent (in `note`, free text).
 * Pick reports that differ: short/long, PDF/DOCX/HTML, IoC tables, scanned
@@ -100,6 +102,21 @@ entry per real-world thing, not per mention.
 * Only relationships the text states; direction matters
   (`APT29 uses WellMess`, not the reverse).
 * Both ends must be entities or IoCs you annotated above.
+* **Two entities mentioned in the same sentence are NOT a relationship.** A
+  co-mention alone never validates a relation: annotate the relation only when
+  the report states the link (or an external base verifies it, see
+  `enrichment` below). The scorer never infers one either — a predicted edge
+  between two merely co-cited entities counts as a false positive.
+* Every relation carries an **`assertion`** (gold format v2, mandatory):
+  * `assertion: "stated"` — the report states the relation, with the `quote`
+    that shows it. The primary relation score (`relations.stated`) holds the
+    pipeline to exactly these.
+  * `assertion: "enrichment"` — the relation is verifiable in an external
+    base (ATT&CK, a public database) but is ABSENT from the report. It must
+    carry a `provenance`: `{"source": ..., "version": ..., "ref_id": ...}`
+    (`ref_id` optional), and it never carries a report `quote` — never
+    invent one for an enrichment. Enrichments are scored only in
+    `relations.with_enrichment`.
 
 ## 6. Negative cases (`negatives`)
 
@@ -119,12 +136,16 @@ The score counts how many of them the pipeline wrongly outputs.
 
 ## 7. Agreement
 
-For 3 to 5 reports, a second person annotates **independently** (from the
-source file, not from your gold). Compare with
+For 3 to 5 reports, a second annotator annotates **independently** (from the
+source file, not from your gold), stored apart in
+`data/eval/inhouse-second/<doc_id>/gold.json` (same format). Compare with
 `python -m evaluation agreement <gold_a.json> <gold_b.json>`: per layer, the
-F1 of one annotation against the other. Disagreements usually point to this
-guide, not to the annotator — fix the guide, bump its version, and note the
-version in each `gold.json`.
+F1 of one annotation against the other, plus the **`pair`** of annotators —
+`human/human`, `human/ai` or `ai/ai`, deduced from each gold's `annotator`
+(a name starting with `ai:` is an AI). The three levels are distinct: an
+`ai/ai` pair measures two models against each other, not a human agreement.
+Disagreements usually point to this guide, not to the annotator — fix the
+guide, bump its version, and note the version in each `gold.json`.
 
 Without a second person, re-annotate 2 or 3 reports yourself a few weeks
 later. That measures consistency, not agreement; report it as such.

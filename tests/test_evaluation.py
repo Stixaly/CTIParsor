@@ -222,7 +222,7 @@ def test_inhouse_scores_only_annotated_layers_and_counts_negative_violations(tmp
     assert "entities" not in s                                   # not in `layers`
     assert (s["iocs"].tp, s["iocs"].fp, s["iocs"].fn) == (1, 0, 1)
     assert s["techniques"].technique.tp == 1
-    assert s["relations"]["strict"].fn == 1
+    assert s["relations"]["stated"]["strict"].fn == 1
     assert s["negatives"] == {"cases": 2, "violated": 2, "violations": gold["negatives"]}
 
 
