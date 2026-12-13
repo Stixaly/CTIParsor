@@ -47,6 +47,68 @@ pilot.
 - malware versions are aliases of the family;
 - one technique (T1656) is absent from the local ATT&CK index.
 
+## Gold format v2 (issue #933)
+
+Every `gold.json` is read **bounded, before any deserialisation**: `stat`
+first, then at most `MAX_GOLD_BYTES + 1` bytes (`evaluation/inhouse.py`). The
+cap is **10 485 760 bytes (10 Mio)**; the largest gold of the set measures
+**55 419 bytes** (`apt44-mandiant-2024`), a margin of ~189x. Anything larger
+is refused with a named error (doc_id, size) — never parsed.
+
+Format v2 adds `"format": 2` and an `assertion` on every relation
+(`stated` = the report states it, with quote; `enrichment` = verifiable in an
+external base, absent from the report, with `provenance` and never a report
+quote — see [annotation-guide.md](annotation-guide.md) section 5). A v1 file
+(no `format`) is still accepted; a relation without `assertion` counts as
+`stated`. The **primary relation metric is `relations.stated`**; the report
+also publishes `relations.with_enrichment` (predictions vs the whole gold),
+each with tp/fp/fn and P/R/F1 in micro and macro, per document and per STIX
+type of the triple. The score report is format `inhouse-score/3` when both
+exist; `inhouse-compare` reads the old `/2` reports too but refuses a `/2`
+against a `/3` (exit 2).
+
+Every change to a gold.json is journalled in
+`data/eval/inhouse/GOLDCHANGELOG.jsonl` (one JSON line: date, doc_id, couche,
+sha256_avant, sha256_apres, resume, auteur). Two commands maintain it:
+
+```bash
+python -m evaluation inhouse-migrate-v2   # archive FIRST every v1 gold (byte-identical copy + sha256
+                                          # under .archive/<horodatage>/), then rewrite it as v2 and
+                                          # journal the change; refreshes manifest.json's gold sha256.
+                                          # Idempotent: a second run on v2 golds is a no-op.
+python -m evaluation inhouse-check        # verify the set: every gold.json (cap, JSON, format in {1,2},
+                                          # assertion everywhere in v2, provenance for every enrichment,
+                                          # layers subset of LAYERS), manifest.json's sha256 against the
+                                          # files, GOLDCHANGELOG.jsonl (well-formed lines; the current
+                                          # sha256 of every gold appears in it). Prints ok, exit 0 —
+                                          # otherwise lists the problems, exit non-zero.
+```
+
+No script CREATES `data/eval/inhouse/manifest.json` (a search over
+`scripts/` and `evaluation/` finds none): it is maintained by hand.
+`inhouse-migrate-v2` only rewrites the gold sha256 entries it invalidates
+(`evaluation/inhouse.py:update_manifest`), and `inhouse-check` verifies the
+manifest against the files. The journal is independent of the manifest and
+stays verifiable after any regeneration.
+
+**Double annotation** (technical arrangement only; the `double_annotation`
+reinforcement of docs/releases/1.0-readiness.md stays `not_run`): a second
+annotator's gold lives in `data/eval/inhouse-second/<doc_id>/gold.json` (same
+format, checked by `inhouse-check` too). `python -m evaluation agreement A B`
+publishes, alongside the per-layer F1, the **`pair`** deduced from the two
+golds' `annotator`: `human/human`, `human/ai`, `ai/ai` (an `annotator`
+starting with `ai:` is an AI). The three levels are distinct and reported as
+such.
+
+`inhouse-compare` refuses (exit 2) two reports whose gold hashes differ;
+`--allow-gold-change` compares them anyway and publishes the change:
+`gold_changed`, `documents_added` / `documents_removed` /
+`documents_unchanged`, the per-document `gold_sha256_a/b` and
+`guide_version_a/b` (read from each gold by `inhouse-score`), the per-layer
+counts of both sides (`layer_counts_a/b`) and their delta, plus the metric
+deltas as before. See [README.md](README.md) for the three comparisons this
+enables.
+
 ## Selection
 
 | doc_id | Source | Format | What it measures | Layers | Double |
@@ -84,11 +146,22 @@ Three reports in double annotation (the shortest three), as the guide asks;
 # one draft per report (the LLM server must be reachable; ~5-40 min each)
 python -m evaluation preannotate "<file>" --doc-id <doc_id>
 # then edit data/eval/inhouse/<doc_id>/gold.json, fill `layers`, set status: gold
+# (a draft is never promoted to gold automatically: when the LLM fails or answers
+# empty/cut, the draft is written with "partial": true + "partial_reason",
+# the status stays "pre-annotation" and the command exits non-zero)
 
 # score a run against the gold reports
 python -m evaluation inhouse-run --name inhouse-2026-10
 python -m evaluation inhouse-score --name inhouse-2026-10
+
+# migrate the gold files to format v2 (archive + journal first), verify the set
+python -m evaluation inhouse-migrate-v2
+python -m evaluation inhouse-check
 ```
+
+`inhouse-migrate-v2` and `inhouse-check` are documented in the *Gold format v2*
+section above; the write of a draft is journalled in GOLDCHANGELOG.jsonl like
+any gold change.
 
 `inhouse-score` scores the reports that have a `source.*` file and a
 `gold.json` with `status: gold`; a run's result for any other report (a draft)
@@ -126,8 +199,10 @@ and no reference in it is unresolved. Any other report is named in
 `documents_unscored` with its reason and the command exits non-zero. A
 format-1 run has no bundle.
 
-`inhouse-compare A B` takes two score files. It exits 2 if their format,
-source (`run` or `bundle`) or gold hashes differ. Otherwise it prints
+`inhouse-compare A B` takes two score files. It exits 2 if their format
+(`/2` against `/3` is refused), source (`run` or `bundle`) or — by default —
+gold hashes differ; `--allow-gold-change` lifts only the gold refusal and
+publishes what changed (see the *Gold format v2* section). Otherwise it prints
 precision, recall and F1 of A and B and the delta, by layer and by document,
 with `micro_common` (documents scored on both sides) and `micro_comparable`.
 Both sides must have been run: comparing with the previous release means

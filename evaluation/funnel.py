@@ -34,7 +34,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from evaluation import metrics
-from evaluation.inhouse import ENTITY_LAYER_TYPES, IOC_TYPES, _ioc_norm
+from evaluation.inhouse import ENTITY_LAYER_TYPES, IOC_TYPES, _ioc_norm, stated_relations
 from pipeline.funnel import aggregate_volumes, audit_removals, stage_of_source, stage_volumes
 
 LAYERS = ("entities", "iocs", "techniques", "relations")
@@ -104,9 +104,11 @@ def inhouse_gold(doc) -> dict:
             kinds.setdefault(str(t["id"]).upper(), set()).add(t.get("kind", "explicit"))
         out["techniques"] = [{"element": gid, "kinds": sorted(ks)} for gid, ks in sorted(kinds.items())]
     if "relations" in doc.layers:
+        # Stated relations only (issue #933): enrichments are scored in
+        # relations.with_enrichment, not in the primary metric the funnel reports.
         out["relations"] = [{"key": metrics.norm_triple((r["source"], r["type"], r["target"])),
                              "element": f'{r["source"]} {r["type"]} {r["target"]}'}
-                            for r in g.get("relations", [])]
+                            for r in stated_relations(g)]
     return out
 
 

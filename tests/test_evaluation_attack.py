@@ -807,10 +807,14 @@ def test_inhouse_score_of_a_complete_run_exits_0_and_names_nothing(world, monkey
     _cli(monkeypatch, "inhouse-score", "--name", "h")
     report = _read(run_dir / "score.json")
     iocs = {"tp": 2, "fp": 0, "fn": 0, "precision": 1.0, "recall": 1.0, "f1": 1.0}
+    gold_hash = {i: hashlib.sha256((world.out / "inhouse" / i / "gold.json").read_bytes()).hexdigest()
+                 for i in ("h1", "h2")}
     assert report == {"format": "inhouse-score/2", "source": "run", "run": "h",
                       "run_manifest": {"attack": {"release": "19.2"}},
-                      "gold": {i: hashlib.sha256((world.out / "inhouse" / i / "gold.json").read_bytes()).hexdigest()
-                               for i in ("h1", "h2")},
+                      "gold": gold_hash,
+                      "gold_docs": {i: {"sha256": gold_hash[i], "format": 1, "guide_version": None,
+                                        "layers": ["iocs"], "layer_counts": {"iocs": 1}}
+                                    for i in ("h1", "h2")},
                       "documents": 2, "documents_failed": [], "documents_missing": [],
                       "micro": {"iocs": iocs}, "negatives": {"cases": 0, "violated": 0},
                       "observables": {"cases": 0, "as_indicator": 0},
