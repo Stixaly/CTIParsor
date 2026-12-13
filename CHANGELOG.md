@@ -9,6 +9,19 @@ theme.
 
 ## [Unreleased]
 
+- **`GET /api/jobs/{id}/bundle` answers 304 to a bundle the page already holds, and the browser keeps no
+  copy (#1064).** The stored bundle carries a strong `ETag` (the sha256 of the bundle, its verdict, its export
+  mode and its ledger) and a matching `If-None-Match` gets a 304; a refused bundle is still a 409 first. The
+  stored bundle and the on-demand export (`?mode=`) are `Cache-Control: no-store`, since a bundle can be
+  TLP:RED. The web UI keeps the last bundle it fetched in memory only (one entry) and revalidates it itself;
+  a session end (a 401, a sign-out, even one whose request fails or is pending) drops it, and an answer that
+  arrives after the end is shown but not kept. Only an exact `*` is the `If-None-Match` wildcard, on this
+  route and on `/api/attack/index` (`W/*` no longer matches).
+- **A finalize no longer holds the job's row while it writes the export file (#1064).** The bundle is written
+  to `output/.ctiparsor-export-<16 hex>.tmp` before the publication's transaction and renamed into place
+  inside it, so the file is still the last bundle published, keeps its mode, and is not written by a refused
+  build or for a deleted job; a write that fails still publishes nothing. A process killed between the write
+  and the rename leaves the temp file behind ([operations.md](docs/operations.md#disk)).
 - **Eight bugs of a code-wide bug hunt are fixed.** The stage volumes count every IoC Stage 3 did not offer the
   model (it said 1 whatever the number). After an `https://` or `hxxps` scheme, the offsets of the mentions that
   follow are no longer shifted by one per scheme, so the sentence read for an IoC's role is the right one. A

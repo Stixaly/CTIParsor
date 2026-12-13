@@ -160,6 +160,12 @@ file is missing".
   whose `attempts` keeps rising is a file the API process cannot remove: check
   its owner and mode on the state volume. A row is dropped without removing its
   file when its path is not directly in `uploads/`, `uploads/meta/` or `output/`.
+- A finalize writes the bundle to `output/.ctiparsor-export-<16 hex>.tmp`
+  first, then renames it into place when it publishes (#1064); the temp file
+  is removed on every other outcome. A process killed between the two (a
+  `SIGKILL`, the OOM killer) leaves it behind, up to the size of one bundle,
+  and nothing removes it. With no finalize running, any such file in
+  `output/` can be deleted: `find /app/state/output -name '.ctiparsor-export-*.tmp'`.
 - The container logs are capped: 5 files of 50 MB for each `app` and `worker`
   container, 3 of 20 MB for `postgres`.
 - After a few rebuilds the BuildKit cache is the largest item;

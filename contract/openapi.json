@@ -1667,6 +1667,18 @@
         "any"
       ]
     },
+    "GET /api/jobs/{}/bundle response:200 header:cache-control": {
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle response:200 header:etag": {
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
     "GET /api/jobs/{}/bundle response:200 header:x-bundle-validation": {
       "enum": [
         "unknown",
@@ -1683,6 +1695,21 @@
         "all",
         "reviewed_only"
       ],
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle response:304": {
+      "media": []
+    },
+    "GET /api/jobs/{}/bundle response:304 header:cache-control": {
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle response:304 header:etag": {
       "required": false,
       "types": [
         "string"

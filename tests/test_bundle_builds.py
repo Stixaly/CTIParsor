@@ -6,9 +6,12 @@ auto-finalize (4 s after an edit) meets the Finalize button, and the one that
 read the rows first may finish last."""
 from __future__ import annotations
 
+import errno
 import json
 import logging
+import os
 import re
+import stat
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -19,7 +22,7 @@ import api.worker as worker
 from api.db_backend import PgConnection
 from api.paths import output_dir, uploads_dir
 from pipeline.bundle_revisions import git_rev_of
-from pipeline.stage5_validation import INVALID, VALIDATED, ValidationResult, export_path
+from pipeline.stage5_validation import INVALID, VALIDATED, ValidationResult, export_bundle, export_path, stage_export
 
 
 @pytest.fixture()
@@ -292,6 +295,73 @@ def test_an_export_that_cannot_be_written_publishes_nothing(db, monkeypatch):
     row = _row(db)
     assert (row["bundle_json"], row["bundle_build_json"], row["bundle_review_revision"]) == (None, None, None)
     assert row["status"] == "reviewing"
+    # #1064: a write that failed leaves no temp file behind — the staged write is removed.
+    assert _tmp_files() == []
+
+
+def _tmp_files() -> list[Path]:
+    """The staged-write temp files left in output/ (hidden, *.tmp)."""
+    return [p for p in output_dir().iterdir() if p.name.endswith(".tmp")]
+
+
+def test_the_export_write_does_not_hold_the_jobs_row(db, monkeypatch):
+    """#1064 criterion F: the bundle is written before the publication transaction, so
+    while the file is written another connection can lock the job's row.  On main the
+    write happened inside the transaction (the UPDATE held the row), so this fails there."""
+    import psycopg
+
+    import pipeline.stage5_validation as stage5_validation
+    _stage5(monkeypatch)
+    _job(db, report_text="APT29 used SUNBURST.")
+    _entity(db, "j1", "APT29", "threat_actor")
+
+    real_write = stage5_validation._write_file
+    outcome: dict = {}
+
+    def watched_write(content, path):
+        other = psycopg.connect(db.DATABASE_URL, options=f"-c search_path={db._PG_SCHEMA}")
+        try:
+            other.execute("SELECT 1 FROM jobs WHERE id='j1' FOR UPDATE NOWAIT")
+            outcome["row_lock_free"] = True
+        except psycopg.errors.LockNotAvailable:
+            outcome["row_lock_free"] = False
+        finally:
+            other.close()
+        real_write(content, path)
+
+    monkeypatch.setattr(stage5_validation, "_write_file", watched_write)
+    worker.re_run_final_stages("j1", quick=True)
+
+    assert outcome["row_lock_free"] is True
+
+
+def test_no_temp_file_is_left_behind(db, monkeypatch):
+    """#1064 criterion I: the staged write leaves no temp file, whatever the outcome —
+    a publication renames it into place, a job deleted meanwhile removes it."""
+    from api.routes.jobs import _delete_job
+
+    _stage5(monkeypatch)
+
+    # A successful publication: the temp is renamed into place, nothing left.
+    _job(db, report_text="APT29 used SUNBURST.")
+    _entity(db, "j1", "APT29", "threat_actor")
+    worker.re_run_final_stages("j1", quick=True)
+    assert _tmp_files() == []
+    assert worker.bundle_output_path("j1", "APT_report").exists()
+
+    # A job deleted while it is built: the staged temp is removed, no file at all.
+    _job(db, "j2", report_text="APT29 used SUNBURST.")
+    _entity(db, "j2", "APT29", "threat_actor")
+    held = _HeldBuild(worker.build_bundle)
+    monkeypatch.setattr(worker, "build_bundle", held)
+    slow, errors = _in_thread(db, lambda: worker.re_run_final_stages("j2"))
+    assert held.entered.wait(60)
+    assert _delete_job("j2")
+    held.release.set()
+    slow.join(60)
+    assert not slow.is_alive() and not errors
+    assert _tmp_files() == []
+    assert list(output_dir().glob("*j2*")) == []
 
 
 def test_a_published_invalid_build_writes_only_the_invalid_file(db, monkeypatch):
@@ -306,6 +376,101 @@ def test_a_published_invalid_build_writes_only_the_invalid_file(db, monkeypatch)
     invalid = export_path(str(path), ValidationResult(INVALID))
     assert Path(invalid).read_text(encoding="utf-8") == _row(db)["bundle_json"]
     assert not path.exists()
+
+
+def test_stage_export_stages_a_final_name_at_name_max(tmp_path):
+    """Regression (#1064, temp-file name length): `stage_export` used to build its
+    temp name from the final name, 14 chars longer.  A final name of NAME_MAX chars
+    is writable by `export_bundle` (a direct write), but the temp name exceeded
+    NAME_MAX and the staged write raised ENAMETOOLONG, so the job failed to
+    finalize.  The temp name is now short and fixed-length, independent of the
+    final name.
+
+    Reachable: the upload route imposes no length limit on `original_filename`
+    (api/routes/upload.py refuses only NUL/surrogates), and `bundle_output_path`
+    builds "{report_name}_{job_id}_bundle.json" from it."""
+    namemax = os.pathconf(str(tmp_path), "PC_NAME_MAX")
+    suffix = "_j1_bundle.json"
+    if namemax <= len(suffix) + 14:
+        pytest.skip(f"filesystem NAME_MAX={namemax} too small for this boundary")
+    name = "x" * (namemax - len(suffix)) + suffix      # exactly NAME_MAX chars
+    assert len(name) == namemax
+    out = tmp_path / name
+    res = ValidationResult(VALIDATED)
+
+    # The old write path handles this name (the baseline the change must not break):
+    assert Path(export_bundle("{}", str(out), res)).exists()
+
+    # The staged write handles the same name:
+    try:
+        tmp, final = stage_export("{}", str(out), res)
+    except OSError as exc:
+        pytest.fail(f"stage_export refused a name export_bundle writes: "
+                    f"errno={exc.errno} ({errno.errorcode.get(exc.errno, '?')})")
+    os.replace(tmp, final)
+    assert Path(final).exists()
+
+
+def test_the_staged_write_preserves_the_export_file_mode(tmp_path):
+    """Regression (#1064, file permissions): the staged write used to create the
+    temp with `tempfile.mkstemp` (mode 0600) and `os.replace` kept that mode, so
+    the published export file was 0600.  `export_bundle` — and the pipeline run's
+    `validate_and_export`, which still uses it — write the file with `write_text`
+    (0644 under umask 022).  The same job's bundle file would change mode when a
+    finalize rewrote it.  The staged write now creates the temp 0666 & ~umask, the
+    same mode `export_bundle` gives."""
+    prev_umask = os.umask(0o022)
+    try:
+        res = ValidationResult(VALIDATED)
+
+        old = tmp_path / "old.json"
+        export_bundle("{}", str(old), res)
+        old_mode = stat.S_IMODE(os.stat(old).st_mode)
+
+        new = tmp_path / "new.json"
+        tmp, final = stage_export("{}", str(new), res)
+        os.replace(tmp, final)
+        new_mode = stat.S_IMODE(os.stat(final).st_mode)
+
+        assert new_mode == old_mode, (
+            f"the staged write changes the export file mode: "
+            f"{oct(old_mode)} (export_bundle) -> {oct(new_mode)} (stage_export)")
+    finally:
+        os.umask(prev_umask)
+
+
+def test_the_staged_temp_file_has_the_short_fixed_name(db, monkeypatch):
+    """#1064: the staged write's temp file is `.ctiparsor-export-<16 hex>.tmp` —
+    short and fixed-length, independent of the final file name (a final name near
+    NAME_MAX would make a name derived from it too long)."""
+    import pipeline.stage5_validation as stage5_validation
+    _stage5(monkeypatch)
+    _job(db, report_text="APT29 used SUNBURST.")
+    _entity(db, "j1", "APT29", "threat_actor")
+
+    seen: list[str] = []
+    real_write = stage5_validation._write_file
+
+    def watched(content, path):
+        seen.append(path)
+        real_write(content, path)
+
+    monkeypatch.setattr(stage5_validation, "_write_file", watched)
+    worker.re_run_final_stages("j1", quick=True)
+
+    assert len(seen) == 1
+    name = Path(seen[0]).name
+    assert re.fullmatch(r"\.ctiparsor-export-[0-9a-f]{16}\.tmp", name), name
+
+
+def test_a_refused_build_leaves_no_temp_file(db, monkeypatch):
+    """#1064 criterion I: a build the schemas refuse stages a temp file; it is
+    removed whether the build publishes the _invalid file or loses the race to a
+    newer build — no *.tmp is left in output/."""
+    _stage5(monkeypatch, lambda text: [] if _names(text, "malware") else ["no malware"])
+    _overlap(db, monkeypatch, a_quick=True, b_quick=True)
+
+    assert _tmp_files() == []
 
 
 @pytest.mark.parametrize(("stored", "errors"), [
