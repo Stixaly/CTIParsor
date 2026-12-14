@@ -386,6 +386,29 @@ newer, nothing to install). Its exit code is `0` when done, `1` when it refuses
    Entering the answers on bestpractices.dev is left to the maintainer
    (ADR-0085, action item 6).
 
+## OpenCTI qualification
+
+The import of the exported bundle into OpenCTI is qualified per OpenCTI
+version (#937); one version is qualified at a time.
+
+- **The qualified version** is the `opencti/platform` image pinned by digest
+  in `docker/opencti-test/compose.yaml`, with the matching pycti pinned in
+  `requirements/requirements-opencti.lock.txt` (`PYCTI_VERSION` in
+  `.github/workflows/opencti-qualification.yml` must match both).
+- **A version becomes qualified** when a run of
+  `scripts/check_opencti_candidate.sh` on main's published image exits 0
+  against it — the weekly `opencti-qualification.yml` workflow's `qualified`
+  job, or the release-time run of step 4 above — and its row is added to the
+  compatibility table of
+  [support-policy.md](support-policy.md#opencti-compatibility). The previous
+  qualified version stops being qualified at that moment; its rows stay in
+  the table.
+- **The pins move only through a pull request.** The workflow's `latest` job
+  probes the latest published `opencti/platform` tag and never changes the
+  pins: when it fails, it opens an issue labeled `interop` with the report,
+  and the fix is a PR that re-runs the check on the new version and, if it
+  passes, moves the digests (Dependabot proposes them) and adds the rows.
+
 ## What the Release contains
 
 | File | What it is |

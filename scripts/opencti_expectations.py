@@ -23,15 +23,41 @@ OpenCTI: Python's standard library only.
     python3 scripts/opencti_expectations.py report --run run.json --check check.json --out-dir DIR
 
   exit 0 when every expectation holds, 1 otherwise, 2 on a missing file.
+
+The weekly OpenCTI qualification (#937) adds three subcommands, standard
+library only:
+
+    python3 scripts/opencti_expectations.py latest-opencti [--repo opencti/platform]
+        print the latest published full-version tag of a Docker Hub repository
+        (the API is queried over TLS to an IP verified after resolution: every
+        address the name resolves to must be global, the connection goes to a
+        verified one with the host's TLS name, the answer is size-capped while
+        it is read, and every redirect target is verified the same way; no
+        Authorization or Cookie header is ever sent);
+    python3 scripts/opencti_expectations.py table-row --run run.json --report report.json \
+        --scope SCOPE [--source SOURCE]
+        print the markdown row of the run for docs/support-policy.md's OpenCTI
+        compatibility table;
+    python3 scripts/opencti_expectations.py issue-body --run run.json --report report.json \
+        --opencti VERSION [--run-url URL] [--out FILE]
+        write the body of the `interop` issue opened when the latest published
+        OpenCTI fails the check.  The report is untrusted data (OpenCTI's
+        output): it is embedded in a fenced block long enough that its content
+        cannot close it, size-capped, and never executed or rendered as HTML.
 """
 
 from __future__ import annotations
 
 import argparse
+import http.client
+import ipaddress
 import json
 import re
+import socket
+import ssl
 import sys
 import time
+import urllib.parse
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Callable
@@ -640,6 +666,9 @@ def summary_markdown(report: dict[str, Any]) -> str:
              f"- Import path: {result.get('import_path', '?')}"]
     for image, digest in sorted((run.get("opencti") or {}).get("images", {}).items()):
         lines.append(f"- `{image}`: `{digest}`")
+    image_ref = (run.get("opencti") or {}).get("image_ref")
+    if image_ref:
+        lines.append(f"- Requested instead of the images compose.yaml pins: {image_ref}")
     lines += ["", "## Bundles", "",
               "| Bundle | Source | Objects | X-Bundle-Validation | sha256 |", "|---|---|---|---|---|"]
     for name, b in sorted((run.get("bundles") or {}).items()):
@@ -715,6 +744,225 @@ def build_report(run: dict[str, Any], check_result: dict[str, Any]) -> dict[str,
             "run": run, "check": check_result}
 
 
+# --- the weekly OpenCTI qualification (#937) --------------------------------
+
+#: Docker Hub's API, queried for the latest published OpenCTI version tag.
+HUB_HOST = "hub.docker.com"
+#: Full version tags only: `7.261210.0`, not `7.261210.0-ubi9`, not `latest`.
+VERSION_TAG = re.compile(r"^\d+(\.\d+)+$")
+#: Bounds on the tag listing: pages, and bytes read in all (the answer is read
+#: in chunks and the read stops as soon as the cap is exceeded).
+HUB_MAX_PAGES = 10
+HUB_MAX_BYTES = 4 * 1024 * 1024
+#: Bounds on the records the other subcommands read (run.json, report.json):
+#: a record larger than this is refused, not truncated.
+MAX_RECORD_BYTES = 20 * 1024 * 1024
+#: The report embedded in an issue body: GitHub caps issue bodies at 65 536
+#: characters; the artifact holds the whole report, the issue a capped extract.
+ISSUE_MAX_EMBED = 48_000
+
+
+def read_json_bounded(path: Path, max_bytes: int = MAX_RECORD_BYTES) -> Any:
+    """json.load with the size enforced while the file is read."""
+    with path.open("rb") as handle:
+        data = handle.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise ValueError(f"{path} is larger than {max_bytes} bytes; refusing to read it")
+    return json.loads(data.decode("utf-8"))
+
+
+def version_key(tag: str) -> tuple[int, ...]:
+    """Numeric sort key of a full version tag: 7.260930.0 < 7.261210.0."""
+    return tuple(int(part) for part in tag.split("."))
+
+
+def select_latest_tag(tags: list[str]) -> str | None:
+    """The highest full numeric version among `tags` (None when there is none)."""
+    versions = [t for t in tags if VERSION_TAG.match(t)]
+    return max(versions, key=version_key) if versions else None
+
+
+def verify_resolved_ips(host: str, ips: list[str]) -> str:
+    """Every address `host` resolved to must be global; return one to dial.
+
+    DNS rebinding: the name is resolved here, all its addresses are checked,
+    and the connection then goes to a checked address with the host's TLS
+    name.  Any non-global address (loopback, private, link-local, reserved)
+    fails the whole resolution, not just that address.
+    """
+    if not ips:
+        raise ValueError(f"{host} resolved to nothing")
+    addresses = []
+    for raw in ips:
+        try:
+            addresses.append(ipaddress.ip_address(raw.split("%", 1)[0]))
+        except ValueError:
+            raise ValueError(f"{host} resolved to a non-address: {raw!r}") from None
+    for address in addresses:
+        if not address.is_global:
+            raise ValueError(f"{host} resolved to the non-global {address}; refusing to connect")
+    return str(addresses[0])
+
+
+def resolve_verified(host: str, port: int = 443) -> str:
+    """Resolve `host`, verify every address, return a verified IP to dial."""
+    infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    return verify_resolved_ips(host, sorted({str(info[4][0]) for info in infos}))
+
+
+def _read_bounded(resp: http.client.HTTPResponse, max_bytes: int) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = resp.read(min(65536, max_bytes - total + 1))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError(f"the answer is larger than {max_bytes} bytes; refusing to read more")
+    return b"".join(chunks)
+
+
+def hub_get_json(host: str, path: str, timeout: float, max_bytes: int) -> dict[str, Any]:
+    """GET https://host/path as JSON, DNS-rebinding-safe and size-capped.
+
+    The connection goes to an IP verified by resolve_verified, with `host` as
+    the TLS name (certificate checked against the name, not the IP).  A
+    redirect to another origin is followed only after that origin's addresses
+    are verified the same way, and no Authorization, Proxy-Authorization or
+    Cookie header is sent on any hop (none is sent at all).
+    """
+    for _ in range(3):  # at most three redirects
+        ip = resolve_verified(host)
+        context = ssl.create_default_context()
+        with socket.create_connection((ip, 443), timeout=timeout) as raw:
+            with context.wrap_socket(raw, server_hostname=host) as tls:
+                conn = http.client.HTTPSConnection(host, 443, timeout=timeout)
+                conn.sock = tls
+                conn.request("GET", path, headers={"Accept": "application/json"})
+                resp = conn.getresponse()
+                if resp.status in (301, 302, 303, 307, 308):
+                    location = resp.getheader("Location") or ""
+                    _read_bounded(resp, max_bytes)
+                    parts = urllib.parse.urlsplit(location)
+                    if parts.scheme != "https" or not parts.hostname:
+                        raise ValueError(f"refusing to follow the redirect to {location!r}")
+                    host = parts.hostname
+                    path = parts.path + (f"?{parts.query}" if parts.query else "")
+                    continue
+                body = _read_bounded(resp, max_bytes)
+                if resp.status != 200:
+                    raise ValueError(f"GET https://{host}{path}: HTTP {resp.status}: {body[:200]!r}")
+                return json.loads(body.decode("utf-8"))
+    raise ValueError("more than three redirects")
+
+
+def latest_opencti_tag(repo: str, timeout: float, host: str = HUB_HOST) -> str:
+    """The latest published full-version tag of a Docker Hub repository."""
+    tags: list[str] = []
+    path = f"/v2/repositories/{repo}/tags?page_size=100"
+    for _ in range(HUB_MAX_PAGES):
+        page = hub_get_json(host, path, timeout, HUB_MAX_BYTES)
+        tags += [str(t.get("name") or "") for t in page.get("results") or []]
+        nxt = page.get("next")
+        if not nxt:
+            break
+        parts = urllib.parse.urlsplit(str(nxt))
+        if parts.scheme != "https" or not parts.hostname:
+            raise ValueError(f"refusing the non-https 'next' link {nxt!r}")
+        host, path = parts.hostname, parts.path + (f"?{parts.query}" if parts.query else "")
+    else:
+        raise ValueError(f"more than {HUB_MAX_PAGES} tag pages for {repo}")
+    tag = select_latest_tag(tags)
+    if not tag:
+        raise ValueError(f"no full version tag among the {len(tags)} tags of {repo}")
+    return tag
+
+
+def _platform_image(run: dict[str, Any]) -> tuple[str, str]:
+    """The opencti/platform image of the run and its digest, or ("?", "?")."""
+    images = (run.get("opencti") or {}).get("images") or {}
+    for image, digest in sorted(images.items()):
+        if "opencti/platform" in image:
+            return image, digest
+    return "?", "?"
+
+
+def compatibility_row(run: dict[str, Any], report: dict[str, Any], scope: str, source: str) -> str:
+    """One row of docs/support-policy.md's OpenCTI compatibility table (6 cells)."""
+    if scope == "latest":
+        image_ref = (run.get("opencti") or {}).get("image_ref") or ""
+        if "opencti/platform:" in image_ref:
+            scope = f"latest {image_ref.split('opencti/platform:', 1)[1].split()[0]}"
+    date = (run.get("date") or "?")[:10]
+    versions = (report.get("check") or {}).get("versions") or {}
+    image, digest = _platform_image(run)
+    opencti = versions.get("opencti") or "?"
+    if digest != "?":
+        opencti = f"{opencti} (`{image}` = `{digest}`)"
+    candidate = run.get("candidate") or {}
+    ctiparsor = f"`{candidate.get('digest_ref') or '?'}` (`{(candidate.get('commit') or '?')[:7]}`)"
+    checks = report.get("checks") or []
+    passed = sum(1 for c in checks if c.get("pass"))
+    warns = len(report.get("warnings") or [])
+    verdict = "PASS" if report.get("passed") else "FAIL"
+    result = f"{verdict}, {passed} of {len(checks)} expectations"
+    if warns:
+        result += f", {warns} WARN"
+    cells = [date, _cell(scope), _cell(opencti), _cell(ctiparsor), _cell(result), _cell(source or "local run")]
+    return "| " + " | ".join(cells) + " |"
+
+
+def _fence_for(text: str) -> str:
+    """A backtick fence the text cannot close (longer than its longest run)."""
+    longest = max((len(m.group(0)) for m in re.finditer(r"`+", text)), default=0)
+    return "`" * max(3, longest + 1)
+
+
+def issue_body(run: dict[str, Any], report: dict[str, Any], opencti: str, run_url: str,
+               scope: str = "latest", source: str = "") -> str:
+    """The body of the `interop` issue opened when a check fails.
+
+    The report is OpenCTI's output, untrusted: it is embedded size-capped,
+    inside a fence its own content cannot close, so nothing in it is rendered
+    (no image is fetched, no HTML is interpreted) — it is read as text.
+    """
+    candidate = run.get("candidate") or {}
+    versions = (report.get("check") or {}).get("versions") or {}
+    image, digest = _platform_image(run)
+    checks = report.get("checks") or []
+    passed = sum(1 for c in checks if c.get("pass"))
+    warns = len(report.get("warnings") or [])
+    embed = summary_markdown(report)
+    truncated = len(embed) > ISSUE_MAX_EMBED
+    if truncated:
+        embed = embed[:ISSUE_MAX_EMBED] + "\n\n… truncated; the run's artifact holds the whole report."
+    fence = _fence_for(embed)
+    lines = [
+        f"The weekly OpenCTI qualification found that OpenCTI **{opencti}** breaks CTIParsor's STIX 2.1 import.",
+        "",
+        f"- Run: {run_url or 'local (see the run record)'} — {run.get('date', '?')}",
+        f"- CTIParsor image: `{candidate.get('digest_ref') or '?'}` "
+        f"(commit `{candidate.get('commit') or '?'}`)",
+        f"- OpenCTI {versions.get('opencti') or opencti}, platform `{image}` = `{digest}`, "
+        f"pycti {versions.get('pycti') or '?'}",
+        f"- Result: **FAIL**, {passed} of {len(checks)} expectations hold, {warns} WARN",
+        "",
+        "Row for the OpenCTI compatibility table of `docs/support-policy.md`:",
+        "",
+        compatibility_row(run, report, scope, source or run_url or "weekly workflow"),
+        "",
+        "Report (untrusted OpenCTI output, shown as text, images never fetched):",
+        "",
+        fence,
+        embed,
+        fence,
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Write the report of an OpenCTI check (ADR-0094 item 8).")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -722,10 +970,53 @@ def main(argv: list[str] | None = None) -> int:
     rep.add_argument("--run", required=True, help="run.json, written by scripts/check_opencti_candidate.sh")
     rep.add_argument("--check", required=True, help="the JSON scripts/opencti_import_check.py wrote (--out)")
     rep.add_argument("--out-dir", required=True, help="where report.json and report.md go")
+    lat = sub.add_parser("latest-opencti", help="print the latest published full-version tag of a Docker Hub repo")
+    lat.add_argument("--repo", default="opencti/platform", help="the Docker Hub repository, e.g. opencti/platform")
+    lat.add_argument("--timeout", type=float, default=30.0, help="seconds per connection/read")
+    lat.add_argument("--host", default=HUB_HOST, help=argparse.SUPPRESS)
+    row = sub.add_parser("table-row", help="one markdown row for docs/support-policy.md's compatibility table")
+    row.add_argument("--run", required=True, help="run.json, written by scripts/check_opencti_candidate.sh")
+    row.add_argument("--report", required=True, help="report.json, written by the report subcommand")
+    row.add_argument("--scope", required=True, help="'qualified' (the pinned version) or 'latest <tag>'")
+    row.add_argument("--source", default="", help="where the run is recorded (workflow run, local dir)")
+    iss = sub.add_parser("issue-body", help="the body of the interop issue opened when the latest OpenCTI fails")
+    iss.add_argument("--run", required=True)
+    iss.add_argument("--report", required=True)
+    iss.add_argument("--opencti", required=True, help="the OpenCTI version that failed")
+    iss.add_argument("--scope", default="latest")
+    iss.add_argument("--source", default="")
+    iss.add_argument("--run-url", default="")
+    iss.add_argument("--out", default="-", help="where the body goes ('-' for stdout)")
     args = parser.parse_args(argv)
+
+    if args.command == "latest-opencti":
+        try:
+            print(latest_opencti_tag(args.repo, args.timeout, args.host))
+            return 0
+        except (ValueError, OSError, json.JSONDecodeError) as exc:
+            print(f"opencti_expectations: latest-opencti: {exc}", file=sys.stderr)
+            return 2
+
+    if args.command in ("table-row", "issue-body"):
+        try:
+            run = read_json_bounded(Path(args.run))
+            report = read_json_bounded(Path(args.report))
+        except (OSError, ValueError) as exc:
+            print(f"opencti_expectations: {exc}", file=sys.stderr)
+            return 2
+        if args.command == "table-row":
+            print(compatibility_row(run, report, args.scope, args.source))
+            return 0
+        body = issue_body(run, report, args.opencti, args.run_url, args.scope, args.source)
+        if args.out == "-":
+            print(body)
+        else:
+            Path(args.out).write_text(body, encoding="utf-8")
+        return 0
+
     try:
-        run = json.loads(Path(args.run).read_text(encoding="utf-8"))
-        result = json.loads(Path(args.check).read_text(encoding="utf-8"))
+        run = read_json_bounded(Path(args.run))
+        result = read_json_bounded(Path(args.check))
     except (OSError, ValueError) as exc:
         print(f"opencti_expectations: {exc}", file=sys.stderr)
         return 2

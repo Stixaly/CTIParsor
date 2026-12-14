@@ -1,0 +1,232 @@
+# Weekly qualification of the OpenCTI import (issue #937).  Each week (and on
+# demand), scripts/check_opencti_candidate.sh runs against the published image
+# of the commit this workflow runs on:
+#
+#   * job `qualified` checks the OpenCTI version docker/opencti-test/compose.yaml
+#     pins by digest (the qualified version): a failure is a CTIParsor
+#     regression;
+#   * job `latest` checks the latest published opencti/platform tag
+#     (--opencti-latest, resolved by scripts/opencti_expectations.py
+#     latest-opencti): a failure means OpenCTI changed, and an issue labeled
+#     `interop` is opened with the report (one open issue per OpenCTI version).
+#
+# This workflow never runs on a pull request and nothing requires it: a failure
+# here never fails a PR.  Each job uploads its report (report.md, report.json,
+# run.json, the bundles, the logs) as an artifact and writes the run's row of
+# docs/support-policy.md's OpenCTI compatibility table to compat-row.md and the
+# job summary; the maintainer pastes it into the table (docs/releasing.md,
+# "OpenCTI qualification").
+#
+# Runner memory: the OpenCTI stack needs about 8 GB (docker/opencti-test/).
+# ubuntu-latest has 16 GB; the first step fails with an explicit message when
+# less than MIN_AVAILABLE_MB is available, and the check itself refuses below
+# 8000 MB — run scripts/check_opencti_candidate.sh locally then, as TESTING.md
+# (*OpenCTI import (A4)*) documents.
+#
+# Tokens: secrets.GITHUB_TOKEN only, scoped by the `permissions` block below:
+# `contents: read` for the checkout, `issues: write` to open the interop issue.
+# No other secret exists in this workflow.
+
+name: OpenCTI qualification
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"    # Mondays at 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: opencti-qualification
+  cancel-in-progress: false
+
+env:
+  # Must match the opencti/platform pin of docker/opencti-test/compose.yaml and
+  # requirements/requirements-opencti.lock.txt (docs/releasing.md).
+  PYCTI_VERSION: "7.260930.0"
+  MIN_AVAILABLE_MB: "8192"
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  qualified:
+    name: Qualified OpenCTI (a failure is a CTIParsor regression)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      SCOPE: qualified
+      OUT_DIR: output/opencti-qualification/qualified-${{ github.run_id }}-${{ github.run_attempt }}
+      EXTRA_ARGS: ""
+    steps:
+      - name: Memory check (the OpenCTI stack needs about 8 GB)
+        run: |
+          set -euo pipefail
+          available=$(free -m | awk '/^Mem:/ {print $7}')
+          echo "available memory: ${available} MB, need ${MIN_AVAILABLE_MB} MB"
+          if [ "$available" -lt "$MIN_AVAILABLE_MB" ]; then
+            echo "::error::${available} MB available, ${MIN_AVAILABLE_MB} MB needed to run the OpenCTI stack on this runner. Run scripts/check_opencti_candidate.sh locally as TESTING.md (*OpenCTI import (A4)*) documents, or reduce the stack (issue #937)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The published image of this commit
+        id: image
+        run: |
+          set -euo pipefail
+          name="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          image="$name:sha-${GITHUB_SHA}"
+          # Fails explicitly when this commit's image is not published (no digest to pin).
+          docker buildx imagetools inspect "$image" > /dev/null
+          echo "checking against $image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: The pycti venv (pinned by requirements-opencti.lock.txt)
+        run: |
+          set -euo pipefail
+          venv="$HOME/.cache/ctiparsor-pycti-$PYCTI_VERSION"
+          python3 -m venv "$venv"
+          "$venv/bin/pip" install --quiet --require-hashes --no-deps -r requirements/requirements-opencti.lock.txt
+          echo "PYCTI_VENV=$venv" >> "$GITHUB_ENV"
+
+      - name: Run the OpenCTI check
+        id: check
+        run: |
+          set +e
+          PYTHON=python3 bash scripts/check_opencti_candidate.sh --image "${{ steps.image.outputs.image }}" --out "$OUT_DIR" $EXTRA_ARGS
+          code=$?
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "check exit code $code (0: every expectation holds, 1: an expectation failed, 2: the check could not run)"
+          exit 0
+
+      - name: Compatibility-table row of this run
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -f "$OUT_DIR/run.json" ] && [ -f "$OUT_DIR/report.json" ]; then
+            python3 scripts/opencti_expectations.py table-row --run "$OUT_DIR/run.json" --report "$OUT_DIR/report.json" \
+              --scope "$SCOPE" --source "$RUN_URL" | tee "$OUT_DIR/compat-row.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "no report was produced; no compatibility row" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opencti-qualification-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Fail the run (regression or check that could not run)
+        if: steps.check.outputs.code != '0'
+        run: |
+          code="${{ steps.check.outputs.code }}"
+          if [ "$code" = "1" ]; then
+            echo "::error::the check ran and an expectation failed on the qualified OpenCTI version: a CTIParsor regression. The report is in the artifact."
+          else
+            echo "::error::the check could not run (exit 2): missing tool, port in use, image not published, or not enough memory. The log above says which; no issue is opened, a check that cannot run is not an OpenCTI change."
+          fi
+          exit 1
+
+  latest:
+    name: Latest published OpenCTI (a failure is an OpenCTI change)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      SCOPE: latest
+      OUT_DIR: output/opencti-qualification/latest-${{ github.run_id }}-${{ github.run_attempt }}
+      EXTRA_ARGS: --opencti-latest
+    steps:
+      - name: Memory check (the OpenCTI stack needs about 8 GB)
+        run: |
+          set -euo pipefail
+          available=$(free -m | awk '/^Mem:/ {print $7}')
+          echo "available memory: ${available} MB, need ${MIN_AVAILABLE_MB} MB"
+          if [ "$available" -lt "$MIN_AVAILABLE_MB" ]; then
+            echo "::error::${available} MB available, ${MIN_AVAILABLE_MB} MB needed to run the OpenCTI stack on this runner. Run scripts/check_opencti_candidate.sh --opencti-latest locally as TESTING.md (*OpenCTI import (A4)*) documents, or reduce the stack (issue #937)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The published image of this commit
+        id: image
+        run: |
+          set -euo pipefail
+          name="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          image="$name:sha-${GITHUB_SHA}"
+          docker buildx imagetools inspect "$image" > /dev/null
+          echo "checking against $image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: The pycti venv (pinned by requirements-opencti.lock.txt)
+        run: |
+          set -euo pipefail
+          venv="$HOME/.cache/ctiparsor-pycti-$PYCTI_VERSION"
+          python3 -m venv "$venv"
+          "$venv/bin/pip" install --quiet --require-hashes --no-deps -r requirements/requirements-opencti.lock.txt
+          echo "PYCTI_VENV=$venv" >> "$GITHUB_ENV"
+
+      - name: Run the OpenCTI check against the latest published OpenCTI
+        id: check
+        run: |
+          set +e
+          PYTHON=python3 bash scripts/check_opencti_candidate.sh --image "${{ steps.image.outputs.image }}" --out "$OUT_DIR" $EXTRA_ARGS
+          code=$?
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "check exit code $code (0: every expectation holds, 1: an expectation failed, 2: the check could not run)"
+          exit 0
+
+      - name: Compatibility-table row of this run
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -f "$OUT_DIR/run.json" ] && [ -f "$OUT_DIR/report.json" ]; then
+            python3 scripts/opencti_expectations.py table-row --run "$OUT_DIR/run.json" --report "$OUT_DIR/report.json" \
+              --scope "$SCOPE" --source "$RUN_URL" | tee "$OUT_DIR/compat-row.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "no report was produced; no compatibility row" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opencti-qualification-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Open the interop issue (an expectation failed on the latest OpenCTI)
+        if: steps.check.outputs.code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json; print(json.load(open("'"$OUT_DIR"'/report.json"))["check"]["versions"]["opencti"])')
+          body_file=$(mktemp)
+          trap 'rm -f "$body_file"' EXIT
+          python3 scripts/opencti_expectations.py issue-body --run "$OUT_DIR/run.json" --report "$OUT_DIR/report.json" \
+            --opencti "$version" --scope latest --source "$RUN_URL" --run-url "$RUN_URL" --out "$body_file"
+          title="OpenCTI $version breaks the STIX 2.1 import of CTIParsor (${GITHUB_SHA:0:7})"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label interop \
+            --search "$version in:title" --json number --jq '.[0].number // ""')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "$body_file"
+            echo "commented on the open interop issue #$existing"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label interop --body-file "$body_file"
+          fi
+          echo "::error::OpenCTI $version fails the import check on ${GITHUB_SHA:0:7}; the report is in the artifact and in the issue labeled interop."
+          exit 1
+
+      - name: Fail the run when the check could not run
+        if: steps.check.outputs.code == '2'
+        run: |
+          echo "::error::the check could not run (exit 2): missing tool, port in use, image not published, registry or network unavailable, or not enough memory. The log above says which; no issue is opened, a check that cannot run is not an OpenCTI change."
+          exit 1
