@@ -689,11 +689,13 @@ def summary_markdown(report: dict[str, Any]) -> str:
         source = b.get("source", "")
         if b.get("baseline"):
             source += f" on `{b['baseline']}`"
-        lines.append(f"| {name} | {_cell(source)} | {b.get('objects')} | {b.get('validation')} | `{b.get('sha256')}` |")
+        lines.append(f"| {_cell(name)} | {_cell(source)} | {b.get('objects')} | {_cell(b.get('validation'))} "
+                     f"| {md_code(b.get('sha256'))} |")
     lines += ["", "## Expectations", "", "| Step | Check | Expected | Observed | Result |", "|---|---|---|---|---|"]
     for c in checks:
-        lines.append(f"| {c['step']} | {_cell(c['check'])} | {_cell(c['expected'])} | {_cell(c['observed'])} "
-                     f"| {'PASS' if c['pass'] else 'FAIL'} |")
+        # expected/observed can carry values read back from the platform: code spans
+        lines.append(f"| {_cell(c['step'])} | {_cell(c['check'])} | {md_code(c['expected'])} "
+                     f"| {md_code(c['observed'])} | {'PASS' if c['pass'] else 'FAIL'} |")
     # Warnings: one entry per name held by objects of two types, with each object's STIX
     # type, its OpenCTI type and the bundles it came from.
     lines += ["", "## Warnings", ""]
@@ -713,7 +715,8 @@ def summary_markdown(report: dict[str, Any]) -> str:
     if not refused:
         lines.append(f"Nothing, in {len(imports)} imports.")
     for label, r in refused:
-        lines.append(f"- {label}: `{r.get('id')}` ({r.get('type')}): {_cell(r.get('error', ''))[:300]}")
+        lines.append(f"- {_cell(label)}: {md_code(r.get('id'))} ({_cell(r.get('type'))}): "
+                     f"{md_code(str(r.get('error', ''))[:300])}")
     # Transformations: for each bundle, the fields OpenCTI changed on import, then the
     # changes made by the later imports. Each group of rows gets one table.
     lines += ["", "## What OpenCTI holds differently (informational)", "",
@@ -737,8 +740,8 @@ def summary_markdown(report: dict[str, Any]) -> str:
                     theirs = "+ " + _preview(ex["diff"]["added"]) if ex["diff"]["added"] else "(nothing gained)"
                 else:
                     mine, theirs = _preview(ex["bundle"]), _preview(ex["opencti"])
-                lines.append(f"| {g['type']} | {_cell(g['field'])} | {g['change']} | {g['objects']} "
-                             f"| {_cell(mine)} | {_cell(theirs)} |")
+                lines.append(f"| {_cell(g['type'])} | {_cell(g['field'])} | {_cell(g['change'])} | {g['objects']} "
+                             f"| {md_code(mine)} | {md_code(theirs)} |")
             lines.append("")
     # Run figures from the run record. Missing values are printed as "?", not omitted.
     durations = run.get("durations_s") or {}
@@ -828,10 +831,12 @@ def resolve_verified(host: str, port: int = 443) -> str:
     return verify_resolved_ips(host, sorted({str(info[4][0]) for info in infos}))
 
 
-def _read_bounded(resp: http.client.HTTPResponse, max_bytes: int) -> bytes:
+def _read_bounded(resp: http.client.HTTPResponse, max_bytes: int, deadline: float | None = None) -> bytes:
     chunks: list[bytes] = []
     total = 0
     while True:
+        if deadline is not None and time.monotonic() > deadline:
+            raise ValueError("the answer is still coming past the deadline; refusing to read more")
         chunk = resp.read(min(65536, max_bytes - total + 1))
         if not chunk:
             break
@@ -851,18 +856,20 @@ def hub_get_json(host: str, path: str, timeout: float, max_bytes: int, port: int
     are verified the same way, and no Authorization, Proxy-Authorization or
     Cookie header is sent on any hop (none is sent at all).
     """
+    deadline = time.monotonic() + timeout  # one deadline for the whole answer, not per read
     for _ in range(3):  # at most three redirects
         ip = resolve_verified(host, port)
         context = ssl.create_default_context()
-        with socket.create_connection((ip, port), timeout=timeout) as raw:
+        remaining = max(0.1, deadline - time.monotonic())
+        with socket.create_connection((ip, port), timeout=remaining) as raw:
             with context.wrap_socket(raw, server_hostname=host) as tls:
-                conn = http.client.HTTPSConnection(host, port, timeout=timeout)
+                conn = http.client.HTTPSConnection(host, port, timeout=remaining)
                 conn.sock = tls
                 conn.request("GET", path, headers={"Accept": "application/json"})
                 resp = conn.getresponse()
                 if resp.status in (301, 302, 303, 307, 308):
                     location = resp.getheader("Location") or ""
-                    _read_bounded(resp, max_bytes)
+                    _read_bounded(resp, max_bytes, deadline)
                     parts = urllib.parse.urlsplit(location)
                     if parts.scheme != "https" or not parts.hostname:
                         raise ValueError(f"refusing to follow the redirect to {location!r}")
@@ -870,7 +877,7 @@ def hub_get_json(host: str, path: str, timeout: float, max_bytes: int, port: int
                     port = parts.port or 443
                     path = parts.path + (f"?{parts.query}" if parts.query else "")
                     continue
-                body = _read_bounded(resp, max_bytes)
+                body = _read_bounded(resp, max_bytes, deadline)
                 if resp.status != 200:
                     raise ValueError(f"GET https://{host}{path}: HTTP {resp.status}: {body[:200]!r}")
                 return json.loads(body.decode("utf-8"))
@@ -908,6 +915,19 @@ def _platform_image(run: dict[str, Any]) -> tuple[str, str]:
         if "opencti/platform" in image:
             return image, digest
     return "?", "?"
+
+
+def opencti_version(report: dict[str, Any]) -> str:
+    """The platform's version as a plain version number, or a refusal.
+
+    The version is the platform's own answer (`about { version }`): on a
+    third-party image it is untrusted, so it is used in shell commands and
+    issue titles only after this validation (digits and dots only).
+    """
+    version = str(((report.get("check") or {}).get("versions") or {}).get("opencti") or "")
+    if not VERSION_TAG.match(version):
+        raise ValueError(f"the platform's version is not a plain version number: {version!r}")
+    return version
 
 
 def compatibility_row(run: dict[str, Any], report: dict[str, Any], scope: str, source: str) -> str:
@@ -1011,14 +1031,25 @@ def main(argv: list[str] | None = None) -> int:
     iss.add_argument("--source", default="")
     iss.add_argument("--run-url", default="")
     iss.add_argument("--out", default="-", help="where the body goes ('-' for stdout)")
+    ver = sub.add_parser("opencti-version", help="print the report's OpenCTI version, validated as digits and dots")
+    ver.add_argument("--report", required=True, help="report.json, written by the report subcommand")
     args = parser.parse_args(argv)
 
     if args.command == "latest-opencti":
         try:
             print(latest_opencti_tag(args.repo, args.timeout, args.host))
             return 0
-        except (ValueError, OSError, json.JSONDecodeError) as exc:
+        except (ValueError, OSError, json.JSONDecodeError, http.client.HTTPException,
+                AttributeError, TypeError) as exc:
             print(f"opencti_expectations: latest-opencti: {exc}", file=sys.stderr)
+            return 2
+
+    if args.command == "opencti-version":
+        try:
+            print(opencti_version(read_json_bounded(Path(args.report))))
+            return 0
+        except (ValueError, OSError) as exc:
+            print(f"opencti_expectations: opencti-version: {exc}", file=sys.stderr)
             return 2
 
     if args.command in ("table-row", "issue-body"):

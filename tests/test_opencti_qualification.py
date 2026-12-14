@@ -124,6 +124,10 @@ def test_a_failure_on_the_latest_version_opens_an_interop_issue_with_the_report(
     assert "--label interop" in step["run"]
     assert "issue-body" in step["run"]
     assert step["env"]["GH_TOKEN"] == "${{ github.token }}"
+    # the version (untrusted platform answer on the latest job) is validated before
+    # it goes into a title, a search query or a log line
+    assert "opencti-version" in step["run"]
+    assert "*[!0-9.]*" in step["run"]
     # a check that could not run (exit 2) opens no issue: not an OpenCTI change
     cannot_run = [s for s in job["steps"] if s.get("if") == "steps.check.outputs.code == '2'"]
     assert all("gh issue" not in s.get("run", "") for s in cannot_run)
@@ -202,6 +206,43 @@ def test_read_bounded_stops_reading_at_the_cap():
     with pytest.raises(ValueError, match="larger than"):
         x._read_bounded(FakeResponse([b"x" * 70000, b"y" * 10]), 65536)
     assert x._read_bounded(FakeResponse([b"a" * 100, b"b" * 50]), 1000) == b"a" * 100 + b"b" * 50
+
+
+def test_read_bounded_stops_at_the_deadline():
+    import time as time_module
+
+    class DripFeed:
+        def read(self, _n: int) -> bytes:
+            return b"x"  # one byte per read, forever: the size cap never trips
+
+    with pytest.raises(ValueError, match="deadline"):
+        x._read_bounded(DripFeed(), 10 ** 9, deadline=time_module.monotonic() - 1)
+
+
+def test_latest_opencti_errors_are_exit_2_not_tracebacks(monkeypatch):
+    import http.client
+
+    def bad_status_line(*args, **kwargs):
+        raise http.client.BadStatusLine("garbage")
+
+    def hostile_page(*args, **kwargs):
+        return {"results": "not-a-list"}  # iterating it yields str, .get raises AttributeError
+
+    monkeypatch.setattr(x, "hub_get_json", bad_status_line)
+    assert x.main(["latest-opencti", "--repo", "opencti/platform"]) == 2
+    monkeypatch.setattr(x, "hub_get_json", hostile_page)
+    assert x.main(["latest-opencti", "--repo", "opencti/platform"]) == 2
+
+
+def test_opencti_version_validates_the_platform_answer(tmp_path, capsys):
+    report = tmp_path / "report.json"
+    report.write_text(json.dumps(synthetic_report()), encoding="utf-8")
+    assert x.main(["opencti-version", "--report", str(report)]) == 0
+    assert capsys.readouterr().out.strip() == "7.260930.0"
+    evil = '7.0.0\n::stop-commands:: <img src="https://evil.example/x.png">'
+    report.write_text(json.dumps({"check": {"versions": {"opencti": evil}}}), encoding="utf-8")
+    assert x.main(["opencti-version", "--report", str(report)]) == 2
+    assert "not a plain version number" in capsys.readouterr().err
 
 
 def test_read_json_bounded_refuses_an_oversized_record(tmp_path):

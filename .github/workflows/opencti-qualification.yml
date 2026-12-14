@@ -214,7 +214,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version=$(python3 -c 'import json; print(json.load(open("'"$OUT_DIR"'/report.json"))["check"]["versions"]["opencti"])')
+          # The version comes from the platform's own answer (about { version }):
+          # on the latest job that is a third-party image, i.e. untrusted data.
+          # opencti-version reads the report bounded and refuses anything that is
+          # not a plain version number; the case below is a second, shell-side check.
+          # Only then may $version go into a title, a search query or a log line.
+          version=$(python3 scripts/opencti_expectations.py opencti-version --report "$OUT_DIR/report.json") \
+            || { echo "::error::no plain version number in the report's records; no issue is opened (the artifact holds the report)"; exit 2; }
+          case "$version" in
+            ""|*[!0-9.]*) echo "::error::refusing the version '$version': not digits and dots"; exit 2 ;;
+          esac
           body_file=$(mktemp)
           trap 'rm -f "$body_file"' EXIT
           python3 scripts/opencti_expectations.py issue-body --run "$OUT_DIR/run.json" --report "$OUT_DIR/report.json" \
