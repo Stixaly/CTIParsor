@@ -439,3 +439,39 @@ markings) stays out of `object_refs` by design (audit B 8.4.2), so there is
 nothing valid to reference. The downloaded file then carries no
 `x_ctiparsor_*` property; only the `X-Export-Mode` / `X-Bundle-Validation`
 headers say the mode and the verdict (ADR-0111, consequences).
+
+### Bundle consistency checks (#963)
+
+The graph's **Consistency** panel checks the stored bundle on demand.
+The checks are informative and do not change Stage 5's verdict or the bundle.
+
+| Rule | Finding | Severity |
+|---|---|---|
+| L01 | Dangling STIX references in the checked fields; standard TLP markings are exempt | Warning |
+| L02 | Distinct objects with the same type and full name after case folding and whitespace normalization | Warning |
+| L03 | Same normalized name across types | Info for malware/tool, warning for other pairs |
+| L04 | Relationship verb changed to `related-to` in the mapping ledger | Info |
+| L05 | Duplicate or reverse-direction relationships with the same verb | Warning for duplicates, info for reverse direction |
+| L06 | `pattern_type: stix` indicator without a `based-on` edge to an observable, unreferenced observable, or domain object without a relationship (excluding report, identity and STIX metadata) | Info |
+| L07 | End date before start date, or indicator validity ending at its start | Warning |
+| L08 | Relationship with neither an evidence label nor a known inference origin in the ledger, excluding relationships received in the baseline | Info |
+
+A bundle without a readable `objects` array has a `bundle_error` and no rules
+are evaluated. For a readable array, malformed entries and unparseable dates
+have separate counters. L07 compares only STIX 2.1 timestamps of the form
+`YYYY-MM-DDTHH:MM:SS[.fraction]Z`; numeric timezone offsets are unparseable.
+For versions sharing a STIX ID, the last usable entry in `objects` order
+supplies the fields checked by lint, matching the graph's ID lookup. The API
+returns up to 100 findings per rule with exact counts and flags for truncated
+lists. A finding's object ID longer than 256 characters is cut to its first
+256 characters and returned with the number of characters removed.
+
+L04 and L08 are not evaluated if the ledger is absent, its JSON cannot be
+decoded, or its checked fields are malformed. Lint requires the current integer
+`version` (no booleans), an `objects` map whose entries have nonempty string
+`origin` values, and a `relationships` list. Each relationship row must have a
+`changes` list and may have a string or null `stix_id`. Each change must have a
+nonempty string `kind`; verb changes also require string `from`, `to`, and
+`reason` values. Other ledger fields are not checked. L04 only sees Stage 4
+verb changes recorded in the ledger; downgrades inside `_add_relationship` are
+not recorded.

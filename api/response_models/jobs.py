@@ -272,6 +272,29 @@ class BundleMeta(ApiResponse):
                                                  "(the pending ones), per table.")
 
 
+class BundleLintFinding(ApiResponse):
+    """One consistency finding of GET /bundle/lint (#963): its rule (L01-L08), severity,
+    message and the ids of the objects it names (each cut past 256 characters)."""
+    rule: str
+    severity: Literal["warning", "info"]
+    message: str
+    object_ids: list[str]
+
+
+class BundleLint(ApiResponse):
+    """Informative consistency checks on the stored bundle."""
+
+    findings: list[BundleLintFinding]
+    counts: dict[str, int] = Field(description="Exact finding count by rule, including omitted findings.")
+    truncated: dict[str, bool] = Field(description="Whether each rule had more findings than returned.")
+    not_evaluated: dict[str, str] = Field(description="Rules that could not run, with their reasons.")
+    skipped_objects: int
+    unparsable_dates: int
+    bundle_error: str | None = Field(
+        default=None, description="Why the bundle could not be checked, if unreadable.",
+    )
+
+
 class BundleLedger(ApiResponse):
     """GET /api/jobs/{id}/bundle/ledger (ADR-0061, pipeline/bundle_ledger.py).  Every key is
     optional: the route returns the stored ledger as it was written, and `refused` is

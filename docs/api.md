@@ -79,6 +79,7 @@ own rule whatever the mode: loopback clients, or the `METRICS_TOKEN` bearer (see
 | `GET` | `/api/jobs/{id}/bundle` | Download the STIX 2.1 bundle JSON. The header `X-Bundle-Validation` carries Stage 5's verdict: `validated`, `unverified` (the JSON schemas were missing) or `unknown` (built before the verdict was stored); `X-Export-Mode` carries the export mode the bundle was built in (`all` / `reviewed_only`, ADR-0111). Optional `?mode=all|reviewed_only` (400 otherwise): without it, the stored bundle is served; with a mode the stored bundle was not built in, that export is built on demand from the current rows (never stored) and served with its own verdict and mode. The served JSON always carries `x_ctiparsor_validation` and `x_ctiparsor_export_mode` on the Report, so the file alone says both (#930). Both the stored bundle and the on-demand export carry `Cache-Control: no-store` — the browser keeps no copy; the web UI keeps the last bundle in memory and sends `If-None-Match` itself, and a matching one gets a 304 and no body. Only the stored bundle carries an `ETag` — the sha256 of the bundle, its verdict, its export mode and its ledger; the on-demand export carries none (#1064). 409 when Stage 5 refused the bundle (below) |
 | `GET` | `/api/jobs/{id}/bundle/meta` | What the download will carry before the analyst chooses an export (ADR-0111, #929/#930): `{ validation, export_mode, counts: { entities, relationships } × { accepted, rejected, pending, held }, unreviewed: { entities, relationships } }` — `unreviewed` counts the rows that ship in mode `all` but not in `reviewed_only` (the pending ones). 404 for an unknown job; `validation` is `unknown` when no bundle is stored yet |
 | `GET` | `/api/jobs/{id}/bundle/ledger` | What Stage 4 did with each entity and relationship row when it built the stored bundle (ADR-0061): what each became, what was rewritten or dropped and why, why each generated object exists. Optional `?mode=…` as on the bundle route: the ledger of the on-demand export (its `not_reviewed` drops included). 404 when the bundle predates the ledger — a quick finalize writes one |
+| `GET` | `/api/jobs/{id}/bundle/lint` | Check the stored bundle and its mapping ledger on demand (reader, 10 requests/minute). Returns `findings`, exact `counts`, `truncated` and `not_evaluated` by rule, plus `skipped_objects` and `unparsable_dates`. A finding's object ID longer than 256 characters is cut to its first 256 characters and returned with the number of characters removed. If the JSON is readable but has no object list, `bundle_error` explains why all rules are marked `not_evaluated`. 404 when the job or bundle is missing; 409 for a refused bundle; 500 if the stored bundle JSON cannot be read. For a readable bundle, a missing or invalid ledger disables L04 and L08 only. See [the ledger fields checked by lint](stix-output.md#bundle-consistency-checks-963). |
 | `GET` | `/api/jobs/{id}/summary` | The readable summary of the report (ADR-0114), below. `format=markdown` (default) answers `text/markdown` as an attachment `<report>_summary.md`; `format=html` answers `text/html` inline (printable page with a CSP). The `X-Bundle-Validation` header carries Stage 5's verdict. 404 when the job has no bundle yet, 409 when Stage 5 refused it (below), 422 for another `format` |
 | `GET` | `/api/jobs/{id}/source` | Stream the original uploaded file |
 
@@ -169,7 +170,7 @@ nothing. nginx accepts 72 MB so that it never refuses a request the API takes
 ### A bundle Stage 5 refuses (ADR-0084)
 
 Stage 5's verdict is stored with the bundle (`jobs.bundle_validation`,
-`jobs.bundle_validation_errors`). When it is `invalid`, three routes answer
+`jobs.bundle_validation_errors`). When it is `invalid`, these routes answer
 **409** with the same body, and no route completes the job:
 
 ```json
@@ -183,6 +184,7 @@ validation, with a list as `detail`.
 | Route | On an invalid bundle |
 |---|---|
 | `GET /api/jobs/{id}/bundle` | 409: the bundle is not served, by the graph view or the download |
+| `GET /api/jobs/{id}/bundle/lint` | 409: the consistency check does not run |
 | `POST /api/jobs/{id}/finalize` (`quick` or not) | 409. The rebuilt bundle is stored with its verdict, and the job is not completed: a `completed` job goes back to `for_review`, any other status stays |
 | `PATCH /api/jobs/{id}` with `{"status": "completed"}` | 409. Every other status is accepted, unless the job is `processing`: then every status is refused (#385, see the routes table) |
 

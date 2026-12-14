@@ -25,6 +25,7 @@ from api.paths import output_dir, uploads_dir
 from api.rate_limit import limiter
 from api.response_models.jobs import (
     BundleLedger,
+    BundleLint,
     BundleMeta,
     BundleStatus,
     DeleteResult,
@@ -45,6 +46,7 @@ from api.worker import (
     re_run_final_stages,
 )
 from pipeline import bundle_export
+from pipeline.bundle_lint import LintResult, lint_bundle
 from pipeline.decisions import REVIEW_EXPORT_MODES as EXPORT_MODES
 from pipeline.env_flags import env_int
 from pipeline.orchestrator import STAGE_LABELS
@@ -1199,6 +1201,41 @@ def get_bundle_ledger(request: Request, job_id: str, mode: str | None = _MODE_PA
         return json.loads(built["ledger_json"])
     except Exception as exc:
         raise HTTPException(500, "Bundle ledger JSON is corrupted") from exc
+
+
+@router.get(
+    "/{job_id}/bundle/lint", response_model=BundleLint, response_model_exclude_unset=True,
+    responses={
+        **_BUNDLE_REFUSED,
+        404: {"description": "Job not found or bundle not yet available."},
+        429: {"description": "Rate limit exceeded (10 requests per minute)."},
+        500: {"description": "Bundle JSON is corrupted."},
+    },
+)
+@limiter.limit("10/minute")
+def get_bundle_lint(request: Request, response: Response, job_id: str) -> LintResult:
+    """Check the stored bundle and its mapping ledger on demand without changing Stage 5's verdict."""
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT bundle_json, bundle_ledger_json, bundle_validation, bundle_validation_errors "
+            "FROM jobs WHERE id=?", (job_id,),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if not row["bundle_json"]:
+        raise HTTPException(404, "Bundle not yet available")
+    if row["bundle_validation"] == "invalid":
+        raise _bundle_refused(_stored_errors(row["bundle_validation_errors"]))
+    try:
+        bundle = json.loads(row["bundle_json"])
+    except (ValueError, RecursionError) as exc:
+        raise HTTPException(500, "Bundle JSON is corrupted") from exc
+    try:
+        ledger = json.loads(row["bundle_ledger_json"]) if row["bundle_ledger_json"] else None
+    except (ValueError, RecursionError):
+        ledger = {}  # Bad ledger; the remaining rules can still run.
+    response.headers["Cache-Control"] = "no-store"
+    return lint_bundle(bundle, ledger)
 
 
 # The printable summary's page policy, also set as a <meta> in the HTML itself:
