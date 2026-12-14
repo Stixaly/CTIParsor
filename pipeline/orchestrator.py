@@ -53,7 +53,7 @@ DEGRADED = "degraded"
 # Every stage the orchestrator knows, in the order it runs them.
 STAGES: tuple[str, ...] = (
     "1", "1f", "2", "2b", "2c", "2d", "2e", "2g",
-    "3", "3d", "3f", "3e", "3doc", "3r", "2f", "4", "4b", "4c", "5",
+    "3", "3d", "3f", "3e", "3doc", "3t", "3r", "2f", "4", "4b", "4c", "5",
 )
 
 # Stages `disabled` refuses (`required` accepts them).  Stage 1 makes the text
@@ -67,6 +67,7 @@ STAGE_LABELS: dict[str, str] = {
     "2c": "semantic TTPs", "2d": "CyNER", "2e": "GLiNER", "2g": "alias lists",
     "3": "LLM enrichment", "3d": "relationship verification", "3f": "TTP verification",
     "3e": "cross-model consensus", "3doc": "document-level relations",
+    "3t": "entity type verification",
     "3r": "baseline reconciliation",
     "2f": "CVE enrichment", "4": "STIX mapping", "4b": "graph completion",
     "4c": "long-distance inference", "5": "validation",
@@ -129,6 +130,7 @@ class RunOptions:
     document_relations: bool | None = None
     verify_relationships: bool | None = None     # Stage 3d
     verify_ttps: bool | None = None              # Stage 3f
+    verify_types: bool | None = None             # Stage 3t (#949)
     # ADR-0072 — "select" (default since the 2026-10-03 dev run,
     # docs/eval/baseline-2026-10.md): 2c only retrieves candidates and 3f
     # selects among them, so nothing ships without a quote; "verify": 2c emits
@@ -142,7 +144,7 @@ class RunOptions:
         """`PIPELINE_DISABLED_STAGES` (comma-separated ids, e.g. "2d,2e") turns
         stages off for every run of this process — an ablation through the API
         path itself.  `disabled` adds to it.  `MANDATORY_STAGES` are refused."""
-        from pipeline.stage3_llm import document_level_relations_enabled
+        from pipeline.stage3_llm import document_level_relations_enabled, entity_type_verification_enabled
         from pipeline.stage3d_verify import verify_enabled as rel_verify_enabled
         from pipeline.stage3e_consensus import consensus_enabled
         from pipeline.stage3f_ttp_select import ttp_mode
@@ -153,6 +155,7 @@ class RunOptions:
             "document_relations": document_level_relations_enabled(),
             "verify_relationships": rel_verify_enabled(),
             "verify_ttps": ttp_verify_enabled(),
+            "verify_types": entity_type_verification_enabled(),
             "ttp_mode": ttp_mode(),
             "llm_parallelism": env_int("LLM_PARALLELISM", default=3),
             "checkpoint_every": env_int("CHECKPOINT_EVERY", default=5),
@@ -305,6 +308,9 @@ class RunResult:
     # relationships; empty without a scope.
     scope_removed: dict[str, int] = field(default_factory=dict)
     scope_relationships_removed: int = 0
+    # Stage 3t (#949): candidates whose verified type differs from the claimed
+    # one — (value, claimed_type, verified_type, source), for the ledger.
+    type_retyped: list[tuple[str, str, str, str]] = field(default_factory=list)
 
     def outcome(self, stage: str) -> StageOutcome | None:
         """The outcome of one stage id, or None when the run has no outcome for it."""
@@ -1186,13 +1192,13 @@ class _Run:
         results: list[LLMEnrichmentResult] = []
         if "3" not in self.opts.disabled and "3" in self.scope_skips:
             # Nothing in the scope needs the model: no provider is probed, nothing is sent.
-            for sid in ("3", "3d", "3f", "3e", "3doc"):
+            for sid in ("3", "3d", "3f", "3e", "3doc", "3t"):
                 self.record(sid, SKIPPED, SCOPE_REASON)
         elif "3" not in self.opts.disabled and not self.text_decision.allowed:
             # Refused before any call: nothing of the report reaches the provider.
             self.record("3", SKIPPED, self.text_decision.reason,
                         details={"egress": self.text_decision.record()})
-            for sid in ("3d", "3f", "3e", "3doc"):
+            for sid in ("3d", "3f", "3e", "3doc", "3t"):
                 self.record(sid, SKIPPED, "Stage 3 did not run")
         elif self.gate("3", _provider_ready,
                        f"LLM provider not ready ({provider_label()})"):
@@ -1205,7 +1211,7 @@ class _Run:
             else:
                 self.record("3doc", SKIPPED, "Stage 3 failed")
         else:
-            for sid in ("3d", "3f", "3e", "3doc"):
+            for sid in ("3d", "3f", "3e", "3doc", "3t"):
                 self.record(sid, SKIPPED, "Stage 3 did not run")
 
         # Stage 3c normalisation runs either way: it is what merges the
@@ -1216,6 +1222,168 @@ class _Run:
             semantic_ttp_entities=self.r.semantic_ttps,
             cyner_entities=self.r.cyner,
         )
+        # Stage 3t (#949): verify the TYPE of every named-entity candidate with
+        # a citation in the report — after the merge, on the merged candidates.
+        self._verify_entity_types()
+
+    def _entity_type_candidates(self) -> list:
+        """Every named-entity candidate of the run — malware, tool, threat
+        actor, campaign, whatever claimed it (gazetteer, CyNER, GLiNER, LLM) —
+        deduplicated by (name, type), in a stable order (#949)."""
+        from pipeline.named_entities import NAMED_LISTS
+        from pipeline.stage3b_validate import TypeCandidate
+
+        r = self.r
+        if r.llm_result is None:   # enrich() always sets it
+            raise RuntimeError("Stage 3t reached without a Stage 3 result")
+        cands: dict[tuple[str, str], TypeCandidate] = {}
+        order: list[tuple[str, str]] = []
+
+        def add(name: str, etype: str, source: str, mitre_id: str | None = None) -> None:
+            key = ((name or "").strip().lower(), etype)
+            if not key[0] or key in cands:
+                return
+            cands[key] = TypeCandidate(name=name.strip(), entity_type=etype,
+                                       source=source, mitre_id=mitre_id)
+            order.append(key)
+
+        # The Stage 2 entities first: a name the gazetteer recognized carries
+        # its source and MITRE id, so the unambiguous ones are exempt (#949).
+        named = {EntityType.MALWARE, EntityType.THREAT_ACTOR, EntityType.TOOL, EntityType.CAMPAIGN}
+        for e in r.entities:
+            if e.entity_type in named:
+                add(e.value, e.entity_type.value, e.source or "ioc", e.mitre_id)
+        for etype, field_name in NAMED_LISTS.items():
+            for name in getattr(r.llm_result, field_name):
+                add(name, etype.value, "llm")
+        if r.llm_result.campaign_name:
+            add(r.llm_result.campaign_name, EntityType.CAMPAIGN.value, "llm")
+        return [cands[k] for k in order]
+
+    def _apply_type_verification(self, ver, candidates) -> None:
+        """Apply a TypeVerification to the run: the LLM lists and `entities`
+        keep only the verified (name, type) — a retyped candidate moves to the
+        verified type and is recorded in `r.type_retyped` — and every held
+        candidate leaves them for `llm_result.entity_review` (ADR-0082), never
+        dropped silently."""
+        from pipeline.named_entities import NAMED_LISTS
+
+        r = self.r
+        if r.llm_result is None:   # enrich() always sets it
+            raise RuntimeError("Stage 3t reached without a Stage 3 result")
+        kept_keys = {c.key for c in ver.kept}
+        kept_by_name: dict[str, list[str]] = {}
+        for c in ver.kept:
+            kept_by_name.setdefault(c.name.strip().lower(), []).append(c.entity_type)
+
+        # A candidate whose claimed (name, type) is not kept but whose name is
+        # kept under another type was retyped by a valid citation.
+        for c in candidates:
+            if c.key in kept_keys:
+                continue
+            alts = sorted(kept_by_name.get(c.name.strip().lower(), []))
+            if alts:
+                r.type_retyped.append((c.name, c.entity_type, alts[0], c.source))
+
+        # The named lists, rebuilt from the verified candidates (whatever
+        # source claimed them — with_named_entities merges the Stage 2 ones
+        # into the lists at Stage 4 anyway); a held name leaves them.
+        update: dict[str, Any] = {}
+        for etype, field_name in NAMED_LISTS.items():
+            update[field_name] = [c.name for c in ver.kept if c.entity_type == etype.value]
+        kept_campaigns = [c.name for c in ver.kept
+                          if c.entity_type == EntityType.CAMPAIGN.value]
+        update["campaign_name"] = kept_campaigns[0] if kept_campaigns else None
+        update["entity_review"] = [*r.llm_result.entity_review, *ver.held]
+        r.llm_result = r.llm_result.model_copy(update=update)
+
+        # The Stage 2 entities: a verified (name, type) stays (retyped when the
+        # citation established another type), a held one leaves `entities` so
+        # Stage 4 neither ships it nor re-adds it to the lists; its review row
+        # comes from `entity_review`.
+        named = {EntityType.MALWARE, EntityType.THREAT_ACTOR, EntityType.TOOL, EntityType.CAMPAIGN}
+        new_entities: list[RawEntity] = []
+        for e in r.entities:
+            if e.entity_type not in named:
+                new_entities.append(e)
+                continue
+            key = (e.value.strip().lower(), e.entity_type.value)
+            if key in kept_keys:
+                new_entities.append(e)
+                continue
+            alts = sorted(kept_by_name.get(e.value.strip().lower(), []))
+            if alts:
+                new_entities.append(e.model_copy(update={"entity_type": EntityType(alts[0])}))
+            # else: held — out of `entities`; entity_review carries it with its reason
+        r.entities = new_entities
+
+    def _verify_entity_types(self) -> None:
+        """Stage 3t (#949): verify the type of every named-entity candidate
+        with a citation located in the report.  One document-level pass, in
+        batches (ENTITY_TYPE_VERIFY_BATCH_SIZE), behind its switch; the
+        unambiguous gazetteer ATT&CK entries (one MITRE id, one type) are
+        exempt — measured, not assumed.  A candidate without a valid citation
+        is held for review (ADR-0082), never dropped; a provider outage holds
+        every candidate it could not ask about and degrades the stage
+        (ADR-0104)."""
+        from pipeline import llm_stats, stage3_llm
+        from pipeline.stage3_llm import _DOC_MAX_PROMPT_LENGTH, entity_type_verification_enabled
+        from pipeline.stage3b_validate import unambiguous_gazetteer_keys, verify_entity_types
+
+        if self.r.outcome("3t") is not None:
+            return    # a skip loop of enrich() already recorded it (scope, egress, no provider)
+        on = self.opts.switch("3t", self.opts.verify_types, entity_type_verification_enabled)
+        if not on:
+            self.record("3t", SKIPPED, "disabled")
+            return
+        if not self.r.ran("3"):
+            self.record("3t", SKIPPED, "Stage 3 did not run")
+            return
+        if not self.text_decision.allowed:
+            self.record("3t", SKIPPED, self.text_decision.reason,
+                        details={"egress": self.text_decision.record()})
+            return
+        candidates = self._entity_type_candidates()
+        if not candidates:
+            self.record("3t", RAN, "nothing to verify", 0.0, candidates=0)
+            return
+        t0 = time.monotonic()
+        before = llm_stats.snapshot()
+        ver = verify_entity_types(
+            self.r.text, candidates, stage3_llm._entity_type_call,
+            enabled=True, max_prompt_chars=_DOC_MAX_PROMPT_LENGTH,
+            exempt=unambiguous_gazetteer_keys(),
+        )
+        d = llm_stats.delta(before, llm_stats.snapshot())
+        self._apply_type_verification(ver, candidates)
+        ok = d.get("type_verification_ok", 0)
+        unparsed = d.get("type_verification_unparsed", 0)
+        failed = d.get("type_verification_failed", 0)
+        answers = ok + unparsed + failed
+        counts = dict(
+            candidates=len(candidates), exempt=ver.exempt,
+            verified=len(ver.kept) - ver.exempt, retyped=ver.retyped, held=len(ver.held),
+            calls=d.get("provider_calls", 0), provider_failures=d.get("provider_failures", 0),
+            at_ceiling=d.get("provider_at_ceiling", 0),
+            prompt_tokens=d.get("provider_prompt_tokens", 0),
+            completion_tokens=d.get("provider_completion_tokens", 0),
+            ok=ok, unparsed=unparsed, failed=failed,
+        )
+        if answers == 0:
+            # Every candidate was exempt: no call was needed or made.
+            self.record("3t", RAN, "nothing to verify (every candidate exempt)",
+                        time.monotonic() - t0, **counts)
+        elif ok == 0:
+            # The pass was requested and could not ask anything usable: the
+            # candidates are held, not dropped, and the stage says so (ADR-0104).
+            self.record("3t", DEGRADED,
+                        f"no usable type-verification answer ({unparsed} unparseable, "
+                        f"{failed} failed): every candidate held for review, none dropped",
+                        time.monotonic() - t0, **counts)
+        else:
+            notes = (f"{unparsed + failed} of {answers} verification answers unusable, "
+                     f"their candidates held for review" if unparsed + failed else "")
+            self.record("3t", RAN, notes, time.monotonic() - t0, **counts)
 
     def reconcile(self) -> None:
         """Stage 3r (ADR-0090): match the run's extractions to the analyst's STIX
@@ -1722,6 +1890,16 @@ class _Run:
         named.record(ledger)
         for name, etype in denied:
             ledger.entity(name, etype, "dropped", reason="denied")
+        # #949 — Stage 3t held every named-entity candidate it could not type
+        # with a citation located in the report: one ledger entry each, with
+        # its reason (the worker stores it pending with held_reason, ADR-0082).
+        # A retyped candidate leaves its claimed type here, with the verified one.
+        for h in r.llm_result.entity_review:
+            ledger.entity(h.name, h.entity_type, "held", reason=h.reason,
+                          source=h.source, quote=h.quote)
+        for value, claimed, verified, source in r.type_retyped:
+            ledger.entity(value, claimed, "dropped", reason="type_retyped",
+                          verified_type=verified, source=source)
         from pipeline import llm_stats
         ld_before = llm_stats.snapshot()   # for the 4c record (#998)
         indicators = self.scope is None or "indicator" in self.scope

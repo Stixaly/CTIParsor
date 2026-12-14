@@ -558,6 +558,39 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
             None, held_rel.reason,
         ))
 
+    # #949 — named-entity candidates Stage 3t could not type with a citation
+    # located in the report (ADR-0082): stored pending with the reason, graded
+    # `gap` like a held technique; finalize leaves them out (decisions.SHIPS)
+    # until an analyst accepts one.  A candidate already stored under the same
+    # (value, type) from another source is not listed twice.
+    rows_held_entities: list[tuple] = []
+    _stored_named = {
+        (str(r[2]).lower(), r[3]) for r in rows_ioc + rows_llm
+        if r[3] in ("malware", "threat_actor", "tool", "campaign")
+    }
+    for held_ent in getattr(llm_result, "entity_review", None) or []:
+        _key = (str(held_ent.name).lower(), held_ent.entity_type)
+        if _key in _stored_named:
+            continue
+        _stored_named.add(_key)
+        _quote = (held_ent.quote or "").strip() or None
+        _start = _end = None
+        if _quote and report_text:
+            try:
+                _span = locate(_quote, report_text)
+            except Exception as exc:   # locating must never fail a job
+                logger.warning(f"[Worker] job {job_id}: quote of held entity {held_ent.name!r} "
+                               f"not located (locator error): {type(exc).__name__}: {exc}")
+                _span = None
+            if _span is not None:
+                _start, _end = _span.start, _span.end
+        rows_held_entities.append((
+            str(uuid4()), job_id, held_ent.name, held_ent.entity_type,
+            "", 0.9, None, None, held_ent.source or "llm",
+            _quote, "gap", _start, _end,
+            _llm_mentions_json(held_ent.name, _quote), held_ent.reason,
+        ))
+
     with _lock:
         with get_conn() as conn:
             # Only TTP rows carry evidence (ADR-0028) and only held rows a
@@ -567,7 +600,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
             _entity_rows = [
                 r if len(r) == 15 else (*r, None) if len(r) == 14 else (*r, None, None, None, None, None, None)
                 for r in rows_ioc + rows_llm
-            ] + rows_held
+            ] + rows_held + rows_held_entities
             # Stage 3r (ADR-0090): each row's status against the baseline, then the
             # rows the baseline adds, pre-accepted with origin baseline_stix.
             _now = now_iso()

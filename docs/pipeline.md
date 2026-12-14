@@ -32,7 +32,7 @@ flowchart TD
     subgraph shared["Both workflows"]
         s1["1, 1f: ingestion, figures"]
         s2["2 to 2g: IoCs and NER"]
-        s3["3 to 3doc: LLM enrichment and verification"]
+        s3["3 to 3t: LLM enrichment and verification"]
         s3c["3c: ATT&amp;CK normalisation"]
     end
 
@@ -225,6 +225,26 @@ The boxes below give each stage in detail, in execution order.
 └─────────────────────────────┬────────────────────────────────────────┘
                               │
 ┌─────────────────────────────▼────────────────────────────────────────┐
+│  Stage 3t — ENTITY TYPE VERIFICATION            (optional — #949)     │
+│  One document-level pass, in batches (ENTITY_TYPE_VERIFY_BATCH_SIZE): │
+│  for every named-entity candidate (malware / tool / threat actor /    │
+│  campaign — gazetteer, CyNER, GLiNER and LLM alike) the LLM answers   │
+│  with a type of a CLOSED list, or "aucun", and quotes the sentence    │
+│  establishing it. The code checks the citation: located in the report │
+│  word for word (never a substring) AND containing the name as a whole │
+│  word. No valid citation → held for review with its reason (ADR-0082),│
+│  stored pending, out of the bundle until an analyst accepts it —      │
+│  never dropped silently; every removal/held is in the MappingLedger. │
+│  A valid citation establishing another type retypes the candidate.   │
+│  Gazetteer ATT&CK entries with ONE MITRE id and ONE type are exempt  │
+│  (measured, not assumed — docs/eval/entity-type-citation-*.md).      │
+│  Past LLM_DOC_MAX_PROMPT_LENGTH the report is cut inside the prompt   │
+│  and the candidate list kept whole (as 3doc).                        │
+│  Default: see ADR-0121 (from the published measurement);              │
+│  ENABLE_ENTITY_TYPE_VERIFICATION=true/false switches it             │
+└─────────────────────────────┬────────────────────────────────────────┘
+                              │
+┌─────────────────────────────▼────────────────────────────────────────┐
 │  Stage 3c — MITRE ATT&CK NORMALISATION                 (offline ✅)  │
 │  Runs ONCE per document, after every chunk is merged — not per chunk │
 │  Fuzzy-matches extracted TTPs against the full ATT&CK corpus         │
@@ -395,12 +415,13 @@ cannot overwrite a faster one that read later). The run config's
 rows; the build record carries no overrides, since Stages 4–5 never read them.
 
 Stage order note: 3b, 3d, 3f and 3e run **per chunk**; 3doc reads the whole
-document once and its result joins the per-chunk ones; 3c runs **once per
-document**, after every result has been merged; 3r (enrich mode only, ADR-0090)
-runs once per document after 3c, on the merged result; 2f runs right before
-Stage 4, whose Vulnerability objects it feeds. The boxes are drawn in that
-execution order, the order of the CLI's stage ids too:
-`1 1f 2 2b 2c 2d 2e 2g 3 3d 3f 3e 3doc 3r 2f 4 4b 4c 5` (3b and 3c have no id of
+document once and its result joins the per-chunk ones; 3t reads the whole
+document once, after the merge, on every named-entity candidate; 3c runs
+**once per document**, after every result has been merged; 3r (enrich mode
+only, ADR-0090) runs once per document after 3c, on the merged result; 2f runs
+right before Stage 4, whose Vulnerability objects it feeds. The boxes are drawn
+in that execution order, the order of the CLI's stage ids too:
+`1 1f 2 2b 2c 2d 2e 2g 3 3d 3f 3e 3doc 3t 3r 2f 4 4b 4c 5` (3b and 3c have no id of
 their own: 3b is part of Stage 3, 3c always runs).
 
 ## Read bounds: when a stage does not read the whole document (#940, ADR-0110)
@@ -417,6 +438,7 @@ produces no entry.
 |---|---|---|---|---|---|
 | 2 (spaCy NER, per `extract_entities()` call, i.e. per chunk: it cuts only if set below the chunk size) | chunk text cut to its first N characters | characters | 100 000 | `SPACY_MAX_TEXT_CHARS` | stage `2` |
 | 3doc (document-level relations prompt; the document-mode 3d verify shares it) | prompt ceiling, the report is cut inside it | characters | 300 000 | `LLM_DOC_MAX_PROMPT_LENGTH` | stage `3doc` |
+| 3t (entity type verification, document-level pass #949) shares the same ceiling; the candidate list after the text is never cut | prompt ceiling, the report is cut inside it | characters | 300 000 | `LLM_DOC_MAX_PROMPT_LENGTH` | stage `3doc` (the cut is reported there when 3doc runs) |
 | 1f (figure reading) | first N figure candidates of the PDF | figures | 40 | `FIGURES_MAX_READ` | stage `1f` |
 | 2c verify mode (`detect_ttps_semantic`) | strided sample of the keyword-gated candidate sentences | candidate sentences | 200 | `TTP_MAX_CANDIDATES` | stage `2c` |
 | 2c select mode (retrieval) | candidates kept per chunk after the per-technique merge | candidates | 40 per chunk | `TTP_CANDIDATES_PER_CHUNK` | stage `2c` |
@@ -581,6 +603,10 @@ Fuzzy-matched against the full ATT&CK corpus. The ~40% of wrong or invented MITR
 ### 5. Relationship self-verification (Stage 3d)
 
 Second LLM call per chunk quotes the exact supporting sentence for every relationship. Unsupported relationships are dropped. The aCTIon paper reports a hallucination rate falling from ~27% to ~8% on its own benchmark; CTIParsor's measured figure is the grounding harness's (≈ 11 % named-entity relationship hallucination on a 4-report corpus, see the ADR-0012 note below).
+
+### 5b. Entity type verification (Stage 3t, issue #949)
+
+The type of a named entity used to come from whichever list put the name there (the LLM's) or from the source's rank when two sources disagreed (ADR-0092) — never from the report itself. Stage 3t closes that: one document-level pass, in batches of `ENTITY_TYPE_VERIFY_BATCH_SIZE` (default 40), asks the model for each candidate (every source: gazetteer, CyNER, GLiNER, LLM) a type from the closed list `malware | tool | threat_actor | campaign | aucun`, **with the exact sentence that establishes it**. The code verifies the citation as 3d verifies its quotes — located in the report word for word (`evidence_span.stated_in`, never a substring match) — and additionally that the quoted sentence **contains the entity's name as a whole word** (`APT28` is not cited by a sentence naming only `APT280`). A valid citation that establishes a different type retypes the candidate (the claimed type is recorded `dropped / type_retyped` in the MappingLedger). No valid citation — failed call, unparseable answer, silent answer, missing or out-of-list type, missing quote, quote not in the text, quote not naming the entity, or `aucun` — **holds** the candidate: stored pending with its `held_reason` (ADR-0082), out of the bundle until an analyst accepts it, listed in the MappingLedger as `held` with its reason, visible on the review card. Nothing is ever dropped silently. A provider outage holds every candidate it could not ask about and the stage reports `degraded` (ADR-0104). The unambiguous gazetteer ATT&CK entries (one MITRE id, one type) are exempt from the pass. The pass is behind `ENABLE_ENTITY_TYPE_VERIFICATION`; its default is the one ADR-0121 fixed from the published measurement (`docs/eval/entity-type-citation-*.md`), with the neutral witness (pass off, same seed) and the cost in calls/tokens/seconds/cut answers. Stage report counters: `candidates`, `exempt`, `verified`, `retyped`, `held`, `calls`, `provider_failures`, `at_ceiling`, `prompt_tokens`, `completion_tokens`, `ok`, `unparsed`, `failed`.
 
 ### 6. TTP self-verification (Stage 3f)
 

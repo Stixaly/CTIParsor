@@ -429,3 +429,53 @@ def test_a_failed_record_rolls_back_the_control_marks_issue_887(temp_db, monkeyp
     monkeypatch.setattr(decisions, "record", boom)
     worker._apply_auto_accept(job)   # logs, does not raise
     assert _row(temp_db, eid)["control_sample"] == 0
+
+
+def test_a_3t_held_entity_row_is_pending_held_and_ships_only_once_accepted(temp_db):
+    """Issue #949 / ADR-0082: a named-entity candidate Stage 3t could not type
+    with a citation is stored by the worker as a pending row with its
+    held_reason.  It does not ship (decisions.SHIPS), auto-accept skips it,
+    and only a one-card human accept ships it."""
+    from api import worker
+    from pipeline.stage3_llm import EntityTypeReview, LLMEnrichmentResult
+
+    job = _job(temp_db, "job-949")
+    result = LLMEnrichmentResult(
+        malware_families=["WellMess"],                      # verified, ships as pending
+        entity_review=[EntityTypeReview(name="Flarbul", entity_type="malware",
+                                        source="llm", reason="quote not found in the text",
+                                        quote="Flarbul is described elsewhere.")],
+    )
+    worker._save_entities(job, [], result)
+    conn = temp_db.get_conn()
+    rows = {r["value"]: r for r in conn.execute(
+        "SELECT value, accepted, held_reason, decision_origin FROM entities WHERE job_id=?", (job,))}
+    assert set(rows) == {"WellMess", "Flarbul"}
+    assert rows["Flarbul"]["held_reason"] == "quote not found in the text"
+    assert rows["Flarbul"]["accepted"] is None and rows["Flarbul"]["decision_origin"] is None
+
+    shipped = {r["value"] for r in conn.execute(
+        f"SELECT value FROM entities WHERE job_id=? AND {decisions.SHIPS}", (job,))}
+    withheld = {r["value"] for r in conn.execute(
+        f"SELECT value FROM entities WHERE job_id=? AND {decisions.WITHHELD}", (job,))}
+    assert "WellMess" in shipped and "Flarbul" not in shipped
+    assert "Flarbul" in withheld
+
+    # Auto-accept never touches a held row, whatever its confidence.
+    decisions.apply_auto_accept(conn, job, temp_db.now_iso(), rate=0.0)
+    assert _row_by_value(temp_db, job, "Flarbul")["accepted"] is None
+
+    # One card at a time: a human accept ships it (ADR-0082 §5).
+    eid = _row_by_value(temp_db, job, "Flarbul")["id"]
+    n = decisions.record(conn, "entity", "id=?", (eid,), accepted=True,
+                         origin=decisions.HUMAN, decided_at=temp_db.now_iso())
+    conn.commit()
+    assert n == 1
+    shipped = {r["value"] for r in conn.execute(
+        f"SELECT value FROM entities WHERE job_id=? AND {decisions.SHIPS}", (job,))}
+    assert "Flarbul" in shipped
+
+
+def _row_by_value(db, job_id, value):
+    return db.get_conn().execute(
+        "SELECT * FROM entities WHERE job_id=? AND value=?", (job_id, value)).fetchone()

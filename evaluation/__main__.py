@@ -1693,6 +1693,53 @@ def cmd_verifier_bench(args) -> None:
     print(f"  rapport -> {out} (+ .json)")
 
 
+# ── entity-type-citation (issue #949) ─────────────────────────────────────
+
+def cmd_entity_type_citation(args) -> None:
+    """Banc de mesure de la passe 3t — type des entités nommées vérifié avec
+    une citation (issue #949).  MESURE SEULE : aucun pipeline/ modifié.  À
+    partir du gold in-house (couche entities), construit les types vrais plus
+    des mutations fausses (mauvais_type, nom_hors_texte), mesure ce que la
+    passe retient / retype / retient pour revue, avec le coût (appels, jetons,
+    secondes, réponses coupées) et le critère d'adoption fixé avant la mesure.
+    --llm off (défaut, CI) : TEMOIN NEUTRE, passe désactivée, llm_fn jamais
+    appelé ; --llm auto : passe mesurée avec le vrai llm_fn injecté (LLM_SEED
+    fixée = même graine).  Publie JSON + Markdown (--out, défaut
+    docs/eval/entity-type-citation-<date>.md).  Quitte non-zéro avec un message
+    explicite quand le gold est vide ou absent."""
+    from evaluation import entity_type_citation as etc
+
+    if args.seed is not None:
+        os.environ["LLM_SEED"] = str(args.seed)
+    root = inhouse.ROOT if args.gold == "inhouse" else None
+    llm_fn = None
+    if args.llm == "auto":
+        from pipeline.stage3_llm import _entity_type_call
+        llm_fn = _entity_type_call
+    out = (Path(args.out) if args.out
+           else Path("docs/eval") / f"entity-type-citation-{date.today().isoformat()}.md")
+    try:
+        report = etc.run_bench(gold_root=root, llm_mode=args.llm, limit=args.limit, out_path=out,
+                               llm_fn=llm_fn)
+    except etc.BenchError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(2)
+    g = report["gold"]
+    gl = report["global"]
+    c = report["cout"]
+    print(f"{report['run']}: {g['documents']} rapports, {g['items']} candidats "
+          f"({g['type_vrai']} vrais, {g['faux']} faux), llm {report['llm']['mode']} "
+          f"({c['appels']} appel(s), {c['secondes']} s)")
+    print(f"  correctes retenues {gl['correctes_retenues']}, perdues {gl['correctes_perdues']}, "
+          f"retypées {gl['correctes_retypees']} ; fausses retenues {gl['fausses_retenues']}, "
+          f"écartées {gl['fausses_ecartees']} ; retenues pour revue {gl['retenues_pour_revue']}")
+    print(f"  coût: {c['appels']} appels ({c['appels_par_candidat']}/candidat), "
+          f"{c['jetons_prompt']}+{c['jetons_sortie']} jetons, {c['reponses_coupees']} coupées, "
+          f"{c['exempt']} exemptés")
+    print(f"  critère (fixé avant la mesure) : {report['critere_adoption']}")
+    print(f"  rapport -> {out} (+ .json)")
+
+
 def _two_columns(page) -> bool:
     """Most text lines start in two distinct horizontal bands."""
     words = page.extract_words()
@@ -1849,6 +1896,17 @@ def main() -> None:
     p.add_argument("--out", help="rapport Markdown (défaut docs/eval/verifier-bench-<date>.md) ; "
                    "le JSON est écrit à côté ; composants [a-z0-9-._], pas de traversal")
     p.set_defaults(fn=cmd_verifier_bench)
+
+    p = sub.add_parser("entity-type-citation")
+    p.add_argument("--llm", choices=("off", "auto"), default="off",
+                   help="off (default, CI): témoin neutre, passe 3t désactivée, llm_fn jamais appelé ; "
+                        "auto: passe mesurée avec le vrai llm_fn injecté")
+    p.add_argument("--gold", choices=("inhouse",), default="inhouse")
+    p.add_argument("--limit", type=int, help="nombre de rapports du gold à mesurer")
+    p.add_argument("--seed", type=int, help="LLM_SEED fixée pour la mesure (même graine, les deux bras)")
+    p.add_argument("--out", help="rapport Markdown (défaut docs/eval/entity-type-citation-<date>.md) ; "
+                   "le JSON est écrit à côté ; composants [a-z0-9-._], pas de traversal")
+    p.set_defaults(fn=cmd_entity_type_citation)
 
     args = ap.parse_args()
     try:
