@@ -72,7 +72,8 @@
     "origin": "marking"
    },
    "report--R1": {
-    "origin": "report"
+    "origin": "report",
+    "published_basis": "build_time"
    }
   },
   "relationships": [],
@@ -234,6 +235,9 @@
     "attack-pattern--95046cf4-b2a1-5a38-b35e-9f9a82b43119"
    ],
    "published": "<build-time>",
+   "report_types": [
+    "threat-report"
+   ],
    "spec_version": "2.1",
    "type": "report",
    "x_synthesis_stats": {

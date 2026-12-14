@@ -9,6 +9,13 @@ theme.
 
 ## [Unreleased]
 
+- **A STIX Report uses the source publication date (#978, ADR-0120).** `published`
+  uses the same source day at midnight UTC or build time as IoC Indicators' `valid_from`.
+  A source anchor before 1990 falls back to build time and the Report's mapping ledger
+  records `implausible_anchor_date`.
+  New Reports carry `report_types: ["threat-report"]`. Enrichment preserves both fields
+  on the baseline Report, and direct OpenCTI export sends both.
+
 - **`GET /api/jobs/{id}/bundle` answers 304 to a bundle the page already holds, and the browser keeps no
   copy (#1064).** The stored bundle carries a strong `ETag` (the sha256 of the bundle, its verdict, its export
   mode and its ledger) and a matching `If-None-Match` gets a 304; a refused bundle is still a 409 first. The

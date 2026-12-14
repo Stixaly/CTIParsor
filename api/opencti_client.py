@@ -90,6 +90,7 @@ _BLOCKED_LITERAL_HOSTS = frozenset({
 # well-known STIX ids, and object_marking_refs resolve against them.
 
 _SDO_ADD = "mutation($input: StixDomainObjectAddInput!){ stixDomainObjectAdd(input:$input){ id } }"
+_REPORT_ADD = "mutation($input: ReportAddInput!){ reportAdd(input:$input){ id } }"
 _IDENTITY_ADD = "mutation($input: IdentityAddInput!){ identityAdd(input:$input){ id } }"
 _IDENTITY_CLASS = {"organization": "Organization", "individual": "Individual",
                    "system": "System", "sector": "Sector", "group": "Organization"}
@@ -552,17 +553,25 @@ def _mutation_for(obj: dict) -> tuple[str, dict] | None:
         name = obj.get("name")
         if not name:
             return None                            # stixDomainObjectAdd requires a name
-        inp.update({"type": _octi_type(t), "name": name})
+        inp["name"] = name
         if obj.get("description"):
             inp["description"] = obj["description"]
+        if obj.get("object_refs"):
+            inp["objects"] = [str(r) for r in obj["object_refs"]]
+        if t == "report":
+            if not obj.get("published"):
+                return None
+            inp["published"] = obj["published"]
+            if "report_types" in obj:
+                inp["report_types"] = obj["report_types"]
+            return _REPORT_ADD, {"input": inp}
+        inp["type"] = _octi_type(t)
         if obj.get("aliases"):
             inp["aliases"] = list(obj["aliases"])
         if obj.get("pattern"):
             inp["pattern"] = obj["pattern"]
         if obj.get("pattern_type"):
             inp["pattern_type"] = obj["pattern_type"]
-        if obj.get("object_refs"):
-            inp["objects"] = [str(r) for r in obj["object_refs"]]
         if obj.get("kill_chain_phases"):
             inp["killChainPhases"] = [p.get("phase_name", "") for p in obj["kill_chain_phases"]
                                       if isinstance(p, dict)]

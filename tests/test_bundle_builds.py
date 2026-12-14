@@ -14,6 +14,7 @@ import re
 import stat
 import threading
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -643,6 +644,26 @@ def test_deleting_a_job_with_rows_still_works(db):
 
 
 # ── The record of the build ──────────────────────────────────────────────────
+
+def test_successive_finalizes_keep_the_source_publication_date(db, monkeypatch):
+    _stage5(monkeypatch)
+    _job(db, report_text="Published: 2023-05-04\n\nAPT29 used SUNBURST.")
+    _entity(db, "j1", "APT29", "threat_actor")
+
+    reports = []
+    for _ in range(2):
+        worker.re_run_final_stages("j1", quick=False)
+        row = _row(db)
+        [report] = [o for o in json.loads(row["bundle_json"])["objects"] if o["type"] == "report"]
+        reports.append(report)
+
+    first, second = reports
+    assert first["id"] != second["id"]  # a fresh Report was built on each finalize
+    assert first["published"] == second["published"]
+    assert datetime.fromisoformat(first["published"].replace("Z", "+00:00")) == datetime(
+        2023, 5, 4, tzinfo=timezone.utc,
+    )
+
 
 @pytest.mark.parametrize(("quick", "kind"), [(True, "quick"), (False, "finalize")])
 def test_a_finalize_records_what_built_its_bundle(db, monkeypatch, quick, kind):

@@ -490,7 +490,8 @@
     "outside_report": true
    },
    "report--R1": {
-    "origin": "report"
+    "origin": "report",
+    "published_basis": "report_published"
    },
    "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884": {
     "origin": "entity"
@@ -2147,7 +2148,10 @@
     "relationship--R22",
     "artifact--180a8609-538b-582f-85b8-eb48ee03a382"
    ],
-   "published": "<build-time>",
+   "published": "2026-02-27T00:00:00Z",
+   "report_types": [
+    "threat-report"
+   ],
    "spec_version": "2.1",
    "type": "report",
    "x_opencti_files": [

@@ -341,6 +341,24 @@ Stable:
 - **STIX 2.1**, checked by Stage 5. A bundle Stage 5 refuses is not served.
 - **The mapping:** which extracted value becomes which STIX object, as the
   table of [stix-output.md](stix-output.md) states it.
+- **The Report's date and type** ([ADR-0120](adr/0120-report-published-is-the-source-date.md)):
+  a new Report carries `published` (the same usable source date or build time
+  as IoC Indicators' `valid_from`) and `report_types: ["threat-report"]`.
+  Enrichment preserves both fields on a re-issued baseline Report. Both travel
+  as standard Report fields in the STIX bundle and in the direct OpenCTI GraphQL
+  request, which omits the custom `x_source_published` provenance.
+
+  pycti derives a Report's OpenCTI standard id from its title (after trimming
+  and lowercasing) and `published`, so two different documents with the same
+  title and the same source date share one. Measured on 7.260930.0 by bundle
+  import (the second bundle's objects joined the first Report, which took the
+  second title) and by the direct export (two jobs exported by
+  `POST /api/jobs/{id}/export/opencti` became one Report)
+  ([ADR-0120](adr/0120-report-published-is-the-source-date.md)). The
+  title comes from the job's file name (an upload's name, or a paste's title)
+  and the date is the one the document claims, so whoever supplies the
+  document can choose both. CTIParsor accepts
+  this risk and does not add a collision guard.
 - **The custom properties CTIParsor writes**, with their names, types and
   meaning (values as stix-output.md lists them):
 
@@ -493,7 +511,7 @@ evidence.
 | Enrich an existing STIX 2.1 bundle ([ADR-0090](adr/0090-enriching-an-existing-stix-bundle.md)) | supported, on by default | STIX 2.1 only (2.0 is refused with 400); 20 MB; `STIX_ENRICHMENT_ENABLED=false` turns it off; OpenCTI- and MISP-shaped baselines checked on repository fixtures, not on live exports | `tests/test_baseline_*.py`; round trip and ablation on 7 real reports, 2026-10-25: 0 duplicate rows, 175 of 179 removed entries recovered ([TESTING.md](../TESTING.md)) |
 | Detection rules quoted in a report (YARA, Sigma, Suricata, Snort) | supported | a rule ships only if the parser OpenCTI uses accepts it; without that parser it ships `unverified` | `tests/test_yara_check.py`, `tests/test_pattern_check.py` |
 | Detection coverage from rule corpora (Sigma, Suricata, YARA): matrix, proposals, ZIP export | supported | corpora downloaded by `bootstrap` from third-party repositories, each under its own licence; no Snort corpus | `tests/test_detection_coverage.py`, `tests/test_sigma_adapter.py`, `tests/test_suricata_yara_adapters.py` |
-| Import into OpenCTI | supported for OpenCTI 7.260930.0 | other versions not tested. OpenCTI drops the bundle's `x_` properties and the Report's `original_document` reference. An import at a higher confidence rewrites the object it reaches by its standard id: an analyst's malware of the same name gets CTIParsor's author, confidence and description, and loses its `first_seen`. OpenCTI merges an object into another that holds its name as an alias; the check fails on such a merge. One name can be held by two types (APT29 as the analyst's Intrusion-Set and CTIParsor's Threat Actor): reported as a WARN ([TESTING.md](../TESTING.md) lists what OpenCTI changes) | `scripts/check_opencti_candidate.sh` ([TESTING.md](../TESTING.md), ADR-0094 item 8), not in CI: the bundles a candidate image produces through its API, offline, each imported twice into a throwaway OpenCTI and read back. 83 of 83 expectations and 1 WARN on 2026-11-01, on main's image at 4df5cbd (`sha256:3301b5c43038a8ef3dcc8948ee8c6c84c2aa1ec5b5cb90fa17047b574ae0408f`). Run again on the image of each release from 1.0 ([releasing.md](releasing.md)) |
+| Import into OpenCTI | supported for OpenCTI 7.260930.0 | other versions not tested. OpenCTI drops the bundle's `x_` properties and the Report's `original_document` reference. Report `published` and `report_types` are sent as native fields; their round trip after re-finalizing a report is pending verification. An import at a higher confidence rewrites the object it reaches by its standard id: an analyst's malware of the same name gets CTIParsor's author, confidence and description, and loses its `first_seen`. OpenCTI merges an object into another that holds its name as an alias; the check fails on such a merge. One name can be held by two types (APT29 as the analyst's Intrusion-Set and CTIParsor's Threat Actor): reported as a WARN ([TESTING.md](../TESTING.md) lists what OpenCTI changes) | `scripts/check_opencti_candidate.sh` ([TESTING.md](../TESTING.md), ADR-0094 item 8), not in CI: the bundles a candidate image produces through its API, offline, each imported twice into a throwaway OpenCTI and read back. 83 of 83 expectations and 1 WARN on 2026-11-01, on main's image at 4df5cbd (`sha256:3301b5c43038a8ef3dcc8948ee8c6c84c2aa1ec5b5cb90fa17047b574ae0408f`). Run again on the image of each release from 1.0 ([releasing.md](releasing.md)) |
 | Import into MISP | not supported in 1.0; a target after it (ADR-0094, decision 14) | no connector and no import test. A MISP-shaped STIX 2.1 bundle is accepted as a baseline (row above) | — |
 | LLM: vLLM serving `Inferact/Qwen3.8-27B-NVFP4` | supported; the qualified LLM configuration of 1.0 ([ADR-0100](adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md)) | `VLLM_ENABLE_THINKING=false`, `LLM_TIMEOUT=600`, `VISION_PROVIDER=vllm` for figures; repeatable runs need `LLM_TEMPERATURE` and `LLM_SEED` set | every evaluation run recorded in [eval/](eval/README.md) that calls an LLM |
 | LLM: `anthropic`, the default `LLM_PROVIDER` | supported; not qualified for 1.0 ([ADR-0100](adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md)) | `ANTHROPIC_MODEL` defaults to `claude-sonnet-5-5`; the report's text goes to Anthropic's API, billed per call; no seed (`LLM_SEED` reaches vLLM, Ollama and LM Studio only), so two runs can differ. With the shipped `STIX_TLP=amber`, Stage 3 refuses this provider for every report: it runs only on CLEAR or GREEN reports, and an unmarked report takes `STIX_TLP` ([configuration.md](configuration.md#egress-policy-tlp)) | the request code, with a fake client: `tests/test_stage3_calls.py`, `tests/test_stage3_providers.py`. No recorded run; not a gate of 1.0 (ADR-0100) |

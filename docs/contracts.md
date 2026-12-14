@@ -44,6 +44,21 @@ The contract files are the evidence that a change was seen, not the guarantee:
 a surface that no file records is not covered
 ([What the contracts do not catch](#what-the-contracts-do-not-catch)).
 
+## Reading a bundle: Report properties
+
+A new Report's `published` and IoC Indicators' `valid_from` use the same
+publication day. Any anchor source except `file_metadata` qualifies if the first
+ten characters of its non-empty string value parse with `date.fromisoformat`,
+the year is 1990 or later, and midnight UTC on that day is no later than the
+build time. Otherwise both fields use the same build time, captured once per
+bundle build. A new Report's `created` and `modified` are that build time. New Reports carry
+`report_types: ["threat-report"]`, including when optional fields must be dropped.
+The mapping ledger records `published_basis` on the Report and a
+`published_reason` for an invalid or future date or an anchor before 1990
+(`implausible_anchor_date`). A re-issued baseline Report keeps its own
+`published` and `report_types`. The native Report fields are
+outside `contract/stix.json` ([ADR-0120](adr/0120-report-published-is-the-source-date.md)).
+
 ## Reading a bundle: the custom properties
 
 The bundle follows STIX 2.1. CTIParsor adds properties whose name starts with

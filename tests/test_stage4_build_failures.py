@@ -109,19 +109,30 @@ def test_a_source_file_that_cannot_be_embedded_is_in_the_ledger(monkeypatch):
 
 
 def test_a_report_rebuilt_without_its_optional_fields_says_which(monkeypatch):
+    from pipeline.temporal import Anchor
+
     real_report = s4.stix2.Report
+    attempted_dates: list = []
 
     def only_required(**kwargs):
-        if set(kwargs) - {"name", "published", "object_refs"}:
+        attempted_dates.append(kwargs["published"])
+        if set(kwargs) - {"name", "published", "created", "modified", "object_refs", "report_types"}:
             raise ValueError("an optional field is refused")
         return real_report(**kwargs)
 
     monkeypatch.setattr(s4.stix2, "Report", only_required)
     ledger = MappingLedger()
     bundle = s4.build_stix_bundle([], LLMEnrichmentResult(threat_actors=["APT29"]), "r",
-                                  report_text="APT29 did it.", ledger=ledger)
+                                  report_text="APT29 did it.", ledger=ledger,
+                                  document_anchor=Anchor(value="2023-05-04", source="publication_meta"))
     [report] = [o for o in bundle.objects if o["type"] == "report"]
     entry = ledger.to_dict()["objects"][report.id]
     assert entry["origin"] == "report" and entry["fallback"] == "optional_fields_dropped"
     assert "an optional field is refused" in entry["error"]
     assert entry["dropped_fields"]          # what the bundle lost is named
+    assert attempted_dates == [report["published"], report["published"]]
+    assert report["published"].isoformat() == "2023-05-04T00:00:00+00:00"
+    assert report["report_types"] == ["threat-report"]
+    assert "report_types" not in entry["dropped_fields"]
+    assert not {"created", "modified"} & set(entry["dropped_fields"])
+    assert entry["published_basis"] == "report_published"

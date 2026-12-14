@@ -51,7 +51,8 @@
     "origin": "ioc_based_on"
    },
    "report--R1": {
-    "origin": "report"
+    "origin": "report",
+    "published_basis": "build_time"
    }
   },
   "relationships": [],
@@ -212,6 +213,9 @@
     "relationship--R2"
    ],
    "published": "<build-time>",
+   "report_types": [
+    "threat-report"
+   ],
    "spec_version": "2.1",
    "type": "report",
    "x_synthesis_stats": {

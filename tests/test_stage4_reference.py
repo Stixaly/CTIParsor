@@ -34,6 +34,7 @@ from pathlib import Path
 import pytest
 import stix2
 
+from pipeline.stage5_validation import VALIDATED, validate_bundle
 from tests import stage4_reference as ref
 
 UPDATE = os.environ.get("UPDATE_STAGE4_REFERENCE") == "1"
@@ -133,6 +134,12 @@ def test_every_scenario_has_a_reference_and_the_other_way_round():
     assert set(ref.scenario_names()) == {p.stem for p in ref.EXPECTED.glob("*.json")}
 
 
+@pytest.mark.parametrize("name", ref.scenario_names())
+def test_reference_bundles_validate(builds, name):
+    result = validate_bundle(builds[name][0])
+    assert result.status == VALIDATED, result.errors
+
+
 # ── The scenarios exercise the paths they are named for ──────────────────────
 
 def _of(canon, type_):
@@ -169,6 +176,9 @@ def test_apt_report_covers_the_source_the_anchor_and_the_cve_metadata(forms):
     assert {"source_name": "original_document", "description": "Original CTI report: midnight_frost.pdf",
             "hashes": {"SHA-256": scenario["source_hash"]}} in report["external_references"]
     assert report["x_source_published"] == scenario["document_anchor"]
+    assert report["published"] == "2026-02-27T00:00:00Z"
+    assert report["report_types"] == ["threat-report"]
+    assert c["ledger"]["objects"][report["id"]]["published_basis"] == "report_published"
     assert c["ledger"]["objects"][artifact["id"]]["origin"] == "source_artifact"
 
     ioc_indicators = [o for o in _of(c, "indicator") if o["pattern_type"] == "stix"]

@@ -186,6 +186,25 @@ def _tiny_bundle() -> bytes:
 
 # ── Destination administration (roles and URL policy) ────────────────────────
 
+def test_direct_export_sends_the_report_publication_fields(dev_allowlist, make_server):
+    server = make_server({"/graphql": _graphql_ok(b'{"data":{"reportAdd":{"id":"ok-1"}}}')})
+    client = OpenCTIClient(server.url, token="test-token")
+    report = {**BUNDLE["objects"][-1], "report_types": ["threat-report"]}
+    bundle = json.dumps({**BUNDLE, "objects": [report]}).encode()
+
+    result = client.push_bundle(bundle)
+
+    assert result["imported"] == [report["id"]] and not result["refused"]
+    [hit] = server.hits
+    request = json.loads(hit["body"])
+    inp = request["variables"]["input"]
+    assert inp["published"] == report["published"]
+    assert inp["report_types"] == report["report_types"]
+    assert inp["objects"] == report["object_refs"]
+    assert inp["stix_id"] == report["id"] and inp["update"] is True
+    assert "ReportAddInput!" in request["query"] and "reportAdd(" in request["query"]
+
+
 def test_destinations_need_admin(auth_client, make_user, sign_in, monkeypatch):
     # a name resolving to one public address stands in for a real public host (no DNS here)
     real_gai = socket.getaddrinfo

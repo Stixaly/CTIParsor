@@ -282,6 +282,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Stage 4b's ATT&CK reference-grounding edges are withheld from the exported bundle by default "
      "(completion.reference off) and listed in the mapping ledger's withheld list (ADR-0106; #666)",
      "mapping"),
+    ("e3e0c59", "2026-12-13",
+     "A new Report uses the source publication date when known and carries the threat-report type "
+     "(ADR-0120; #978)",
+     "mapping"),
 )
 
 
