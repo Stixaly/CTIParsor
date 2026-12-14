@@ -517,3 +517,25 @@ class TestOrchestrator:
         assert {h.name for h in result.llm_result.entity_review} == {
             "Zorglub", "Flarbul", "Operation QX-9917"}
         assert result.llm_result.threat_actors == [] and result.llm_result.malware_families == []
+
+    def test_the_stage_counts_carry_calls_and_token_counters(self, mock_llm, monkeypatch):
+        """#949: the 3t stage report counts provider calls, prompt and completion
+        tokens — the llm_stats delta around the pass becomes the counts."""
+        from pipeline.orchestrator import Document, run_document
+
+        _type_aware_llm(mock_llm, T3T_EXTRACTION, T3T_ANSWERS)
+        inner = mock_llm.side_effect
+
+        def call(system, user, *a, **k):
+            if "aucun" in system:      # only the 3t call is counted here
+                llm_stats.bump("provider_calls", 1)
+                llm_stats.bump("provider_prompt_tokens", 111)
+                llm_stats.bump("provider_completion_tokens", 22)
+            return inner(system, user)
+        mock_llm.side_effect = call
+        monkeypatch.setattr(llm_stats, "_stats", {"last_error": ""})
+        result = run_document(Document(text=T3T_TEXT), _opts())
+        counts = result.outcome("3t").counts
+        assert counts["calls"] == 1
+        assert counts["prompt_tokens"] == 111
+        assert counts["completion_tokens"] == 22

@@ -416,6 +416,7 @@ class TypeCandidate:
 
     @property
     def key(self) -> tuple[str, str]:
+        """(name stripped and lowercased, claimed type) — the gazetteer exemption key."""
         return (self.name.strip().lower(), self.entity_type)
 
 
