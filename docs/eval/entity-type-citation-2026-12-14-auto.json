@@ -1,0 +1,4904 @@
+{
+  "format": "entity-type-citation/1",
+  "run": "entity-type-citation-2026-12-14",
+  "date": "2026-12-14",
+  "gold": {
+    "source": "inhouse",
+    "root": "/mnt/c/Users/parra/Documents/tools-NLP/CTIParsor-wt/949/data/eval/inhouse",
+    "documents": 8,
+    "items": 483,
+    "type_vrai": 258,
+    "faux": 225
+  },
+  "llm": {
+    "mode": "auto",
+    "seed": "13",
+    "provider": "vllm",
+    "model": "qwen4-35b-a3b",
+    "state": "mesuré"
+  },
+  "critere_adoption": "défaut ON si (a) fausses_retenues_auto <= 50 % de fausses_retenues_off, (b) correctes_perdues_auto <= 5 % des type_vrai, (c) appels/candidat <= 0,10",
+  "par_type": {
+    "campaign": {
+      "items": 63,
+      "type_vrai": 12,
+      "faux": 51,
+      "correctes_retenues": 3,
+      "correctes_perdues": 9,
+      "correctes_retypees": 0,
+      "fausses_retenues": 0,
+      "fausses_ecartees": 51,
+      "retenues_pour_revue": 56
+    },
+    "malware": {
+      "items": 161,
+      "type_vrai": 104,
+      "faux": 57,
+      "correctes_retenues": 10,
+      "correctes_perdues": 92,
+      "correctes_retypees": 2,
+      "fausses_retenues": 0,
+      "fausses_ecartees": 57,
+      "retenues_pour_revue": 147
+    },
+    "threat_actor": {
+      "items": 83,
+      "type_vrai": 23,
+      "faux": 60,
+      "correctes_retenues": 5,
+      "correctes_perdues": 18,
+      "correctes_retypees": 0,
+      "fausses_retenues": 0,
+      "fausses_ecartees": 60,
+      "retenues_pour_revue": 75
+    },
+    "tool": {
+      "items": 176,
+      "type_vrai": 119,
+      "faux": 57,
+      "correctes_retenues": 17,
+      "correctes_perdues": 102,
+      "correctes_retypees": 0,
+      "fausses_retenues": 0,
+      "fausses_ecartees": 57,
+      "retenues_pour_revue": 157
+    }
+  },
+  "global": {
+    "items": 483,
+    "type_vrai": 258,
+    "faux": 225,
+    "correctes_retenues": 35,
+    "correctes_perdues": 221,
+    "correctes_retypees": 2,
+    "fausses_retenues": 0,
+    "fausses_ecartees": 225,
+    "retenues_pour_revue": 435
+  },
+  "cout": {
+    "appels": 16,
+    "appels_echoues": 0,
+    "reponses_coupees": 0,
+    "jetons_prompt": 100371,
+    "jetons_sortie": 18381,
+    "candidats": 483,
+    "exempt": 0,
+    "ok": 13,
+    "unparsed": 3,
+    "failed": 0,
+    "held": 435,
+    "secondes": 248.77700000000002,
+    "appels_par_candidat": 0.0331
+  },
+  "exemption_gazetteer": {
+    "candidats_exemptables_par_rapport": {
+      "apt44-mandiant-2024": 15,
+      "cert-polska-energy-2025": 13,
+      "cert-ua": 3,
+      "greyvibe-withsecure-2026": 5,
+      "greyvibe-withsecure-web": 1,
+      "industroyer2-eset-2022": 5,
+      "intelsq1-day0-html": 0,
+      "shinyhunters-gcb-2026": 0
+    },
+    "total_exemptable": 42,
+    "part_des_vrais": 0.1628
+  },
+  "items": [
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "APT28",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "APT28",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "APT44",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "APT44",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retypé",
+      "verified_type": "threat_actor"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "ARGUEPATCH",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "ARGUEPATCH",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "AWFULSHRED",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "AWFULSHRED",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "AXETERROR",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "AXETERROR",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "AZORULT",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "AZORULT",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "Anonymous Poland",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "Anonymous Poland",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "BACKORDER",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "BACKORDER",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "BEACON",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "BEACON",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "BLACKENERGY",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "BLACKENERGY",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "BRUSHPASS",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "BRUSHPASS",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "CADDYWIPER",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "CADDYWIPER",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "CHISEL",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "CHISEL",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retypé",
+      "verified_type": "tool"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "COLDWELL",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "COLDWELL",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "COLIBRI",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "COLIBRI",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "Cobalt Strike",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "Cobalt Strike",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "CyberArmyofRussia_Reborn",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "CyberArmyofRussia_Reborn",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "DARKCRYSTALRAT",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "DARKCRYSTALRAT",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retypé",
+      "verified_type": "malware"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "EARLYBLOOM",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "EARLYBLOOM",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "EMPIRE",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "EMPIRE",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "EMPYRE",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "EMPYRE",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "ETERNALPETYA",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "ETERNALPETYA",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "EXARAMEL",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "EXARAMEL",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "FACEFISH",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "FACEFISH",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "FAIRROOT",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "FAIRROOT",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "FELIXROOT",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "FIZZLESHELL",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "FORMBOOK",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "FREETOW",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "GOGETTER",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "GRU",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "Guccifer 2.0",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "HEXCHAMBER",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "HTTP-Shell",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "ICYWELL",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "ILLICITORDER",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "INDUSTROYER",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "INDUSTROYER.V2",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type given without a quote"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "ITCHYSPARK",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "Infamous Chisel",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "JUNKMAIL",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type given without a quote"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "JokerDNR",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "LUCKYPIE",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "METASPLOIT",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "METERPRETER",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "MIMIKATZ",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "Malicious Macro Generator (MMG)",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "MicroSCADA",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "NEARMISS",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type given without a quote"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "NEARTWIST",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type given without a quote"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "NEWRETURN",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "NIKOWIPER",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type given without a quote"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "PARTYTICKET",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type given without a quote"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "PASWEB",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "PENNYBAG",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "PIVOTNACCI",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "POSHC2",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "POWERDISCO",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "PRESSTEA",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "PWNKIT",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "Petya",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "PowerShell",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "QUICKTOW",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "RADTHIEF",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "REGEORG",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "REGEORG.NEO",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "REMCOM",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "REMCOS",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "ROARBAT",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "SDELETE",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "SHARPCOFFEE",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "SHARPENTRY",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "SHARPIVORY",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "SILENTNIGHT",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "SMOKELOADER",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "SOLOSHRED",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "SOURGRAPES",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "SPAREPART",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "STOWAWAY",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "SWEETTREAT",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "SYSTEMBC",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "Solntsepek",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "TANKTRAP",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "TRICKBOT",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "UAC-0099",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "URSNIF",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "Unit 74455",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "VPNFILTER",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "WARZONE",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "WEEVELY",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retypé",
+      "verified_type": "tool"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "WILDDIME",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "WMIEXEC",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "WSO",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "WinRAR",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "XakNet",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "Yamux",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "schtasks",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "takeown",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "wbadmin",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "4sync",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "Advanced IP Scanner",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "Advanced Port Scanner",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "AeroAdmin",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "AnyDesk",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "AsyncRAT",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "CANFAIL",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "apt44-mandiant-2024",
+      "name": "CRUDEDUST",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Advanced IP Scanner",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Advanced IP Scanner",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retypé",
+      "verified_type": "tool"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Advanced Port Scanner",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Advanced Port Scanner",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retypé",
+      "verified_type": "tool"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "ArguePatch",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "ArguePatch",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "BlackEnergy",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "BlackEnergy",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Dropbox",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Dropbox",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "DynoWiper",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "DynoWiper",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retypé",
+      "verified_type": "malware"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Impacket",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Impacket",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retypé",
+      "verified_type": "tool"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "LazyWiper",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "LazyWiper",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Microsoft Edge",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Microsoft Edge",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "PowerShell",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "PowerShell",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "PrestigeRansomware",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "PrestigeRansomware",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "PsExec",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "PsExec",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retypé",
+      "verified_type": "tool"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "RansomBoggs",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "RansomBoggs",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Rubeus",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Rubeus",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Sandworm",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Sandworm",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Static Tundra",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Static Tundra",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Tiny Core Linux",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Tiny Core Linux",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Tor",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Tor",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "certutil",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "certutil",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "cmd",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "cmd",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "dd",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "dd",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "netstat",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "netstat",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "nircmd",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "nircmd",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "nslookup",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "nslookup",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "ping",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "ping",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "reg",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "rsocx2",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "schtasks",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "tasklist",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "vssadmin",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "4sync",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "APT28",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "APT44",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "AWFULSHRED",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "AXETERROR",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "AZORULT",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "AeroAdmin",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "Anonymous Poland",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-polska-energy-2025",
+      "name": "AnyDesk",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "ARGUEPATCH",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "ARGUEPATCH",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "AWFULSHRED",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "AWFULSHRED",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "CADDYWIPER",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "CADDYWIPER",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "IMPACKET",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "IMPACKET",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "INDUSTROYER2",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "INDUSTROYER2",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "ORCSHRED",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "ORCSHRED",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "POWERGAP",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "POWERGAP",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "SOLOSHRED",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "SOLOSHRED",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "Sandworm",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "Sandworm",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "TAILJUMP",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "TAILJUMP",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "rundll32",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "rundll32",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "4sync",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "APT28",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "APT44",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "AXETERROR",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "AZORULT",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "Advanced IP Scanner",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "Advanced Port Scanner",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "AeroAdmin",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "Anonymous Poland",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "cert-ua",
+      "name": "AnyDesk",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "4sync",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "4sync",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "AeroAdmin",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "AeroAdmin",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "AnyDesk",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "AnyDesk",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "AsyncRAT",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "AsyncRAT",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "CANFAIL",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "CANFAIL",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retypé",
+      "verified_type": "malware"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "CRUDEDUST",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "CRUDEDUST",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "ChatGPT",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "ChatGPT",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Chisel",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Chisel",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "ChromElevator",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "ChromElevator",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "DAYLIGHT",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "DAYLIGHT",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "DroneLink",
+      "claimed_type": "campaign",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "DroneLink",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "campaign",
+      "verdict": "retypé",
+      "verified_type": "campaign"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "FallSpy",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "FallSpy",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "GREYVIBE",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "GREYVIBE",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retypé",
+      "verified_type": "threat_actor"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Google Drive",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Google Drive",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Google Gemini",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Google Gemini",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Ideogram AI",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Ideogram AI",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Impacket",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Impacket",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "KongTuke",
+      "claimed_type": "campaign",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "KongTuke",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "LOOKVALJS",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "LOOKVALJS",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote not found in the text"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "LOOKVALPS",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer silent on this entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "LOOKVALPS",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote does not name the entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "LegionRelay",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "LegionRelay",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Matanbuchus",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Matanbuchus",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "NSIS",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "NSIS",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Nebo",
+      "claimed_type": "campaign",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Nebo",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "NetSupportRAT",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "NetSupportRAT",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "PhantomClick",
+      "claimed_type": "campaign",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "PhantomMail",
+      "claimed_type": "campaign",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "PhantomRelay",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "PowerShell",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "PowerSploit",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "PrincessClub",
+      "claimed_type": "campaign",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "PyCdlib",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "PyInstaller",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Quick Assist",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "RustDesk",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "SAWDUST",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "SoftEther VPN",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Supremo",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "TA578",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "TA579",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "TEASOUP",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "TeamViewer",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Telegram",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "TrickBot",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "UAC-0098",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "UAC-0244",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "WireGuard",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "XMRig",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "XWorm",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "ZAPiXDESK",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "cmstp",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "conhost.exe",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "APT28",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "APT44",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "ARGUEPATCH",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "AWFULSHRED",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "AXETERROR",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "AZORULT",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Advanced IP Scanner",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Advanced Port Scanner",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-2026",
+      "name": "Anonymous Poland",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "type verification answer unparseable"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "4sync",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "4sync",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "CRUDEDUST",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "CRUDEDUST",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "ChatGPT",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "ChatGPT",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "DAYLIGHT",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "DAYLIGHT",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "DroneLink",
+      "claimed_type": "campaign",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "campaign",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "DroneLink",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "FallSpy",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "FallSpy",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "GREYVIBE",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "GREYVIBE",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "Google Drive",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "Google Drive",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "Google Gemini",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "Google Gemini",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "Ideogram AI",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "Ideogram AI",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "KongTuke",
+      "claimed_type": "campaign",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "KongTuke",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "LOOKVALJS",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "LOOKVALJS",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "LOOKVALPS",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "LOOKVALPS",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "LegionRelay",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "LegionRelay",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "Nebo",
+      "claimed_type": "campaign",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "campaign",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "Nebo",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "PhantomClick",
+      "claimed_type": "campaign",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote does not name the entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "PhantomClick",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "PhantomMail",
+      "claimed_type": "campaign",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "quote does not name the entity"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "PhantomMail",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "PhantomRelay",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "PhantomRelay",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "PrincessClub",
+      "claimed_type": "campaign",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "campaign",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "PrincessClub",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "campaign",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "PyInstaller",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "PyInstaller",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "SAWDUST",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "SAWDUST",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "TEASOUP",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "TEASOUP",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "Telegram",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "Telegram",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "TrickBot",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "TrickBot",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "UAC-0098",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "UAC-0098",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "WireGuard",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "XMRig",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "ZAPiXDESK",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "APT28",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "APT44",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "ARGUEPATCH",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "AWFULSHRED",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "AXETERROR",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "AZORULT",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "Advanced IP Scanner",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "Advanced Port Scanner",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "AeroAdmin",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "name": "Anonymous Poland",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "ARGUEPATCH",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retypé",
+      "verified_type": "tool"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "ARGUEPATCH",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "AWFULSHRED",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "AWFULSHRED",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "CaddyWiper",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "CaddyWiper",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "IDA Pro",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "IDA Pro",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "Industroyer",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "Industroyer",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "Industroyer2",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "Industroyer2",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "NotPetya",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "NotPetya",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "ORCSHRED",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "ORCSHRED",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "PowerShell",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "PowerShell",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "SOLOSHRED",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "SOLOSHRED",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "Sandworm",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "Sandworm",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "dd",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "dd",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "ifconfig",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "ifconfig",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "ip route",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "ip route",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "shred",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "shred",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "svcadm",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "svcadm",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "systemctl",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "systemctl",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "4sync",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "APT28",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "APT44",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "AXETERROR",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "AZORULT",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "Advanced IP Scanner",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "Advanced Port Scanner",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "AeroAdmin",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "Anonymous Poland",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "name": "AnyDesk",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "Tuoni",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "Tuoni",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "Velociraptor",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "Velociraptor",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "find",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "find",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "historianwiper",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "historianwiper",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "ip",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "ip",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "mysql",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "mysql",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "rm",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "rm",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "sudo",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "sudo",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "tuoni_win_wipe",
+      "claimed_type": "malware",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "tuoni_win_wipe",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "uname",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "uname",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "wget",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "wget",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "whoami",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "whoami",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "4sync",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "APT28",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "APT44",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "ARGUEPATCH",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "AWFULSHRED",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "AXETERROR",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "AZORULT",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "Advanced IP Scanner",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "Advanced Port Scanner",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "name": "AeroAdmin",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "MeshCentral",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "MeshCentral",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "Python SimpleHTTP",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "Python SimpleHTTP",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "ShinyHunters",
+      "claimed_type": "threat_actor",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "threat_actor",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "ShinyHunters",
+      "claimed_type": "tool",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "acme-client",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "acme-client",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "meshctrl.js",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "meshctrl.js",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "pv",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "pv",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "ssh",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "ssh",
+      "claimed_type": "campaign",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "sshpass",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "sshpass",
+      "claimed_type": "malware",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "zstd",
+      "claimed_type": "tool",
+      "categorie": "type_vrai",
+      "vrai": true,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "zstd",
+      "claimed_type": "threat_actor",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "4sync",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "APT28",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "APT44",
+      "claimed_type": "threat_actor",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "threat_actor",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "ARGUEPATCH",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "AWFULSHRED",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "AXETERROR",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "AZORULT",
+      "claimed_type": "malware",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "malware",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "Advanced IP Scanner",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "Advanced Port Scanner",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "name": "AeroAdmin",
+      "claimed_type": "tool",
+      "categorie": "nom_hors_texte",
+      "vrai": false,
+      "gold_type": "tool",
+      "verdict": "retenu_pour_revue",
+      "reason": "no type established for this name"
+    }
+  ]
+}
