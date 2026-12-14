@@ -33,8 +33,11 @@ DASHBOARD = ROOT / "docs" / "monitoring" / "ctiparsor.dashboard.json"
 RULES = ROOT / "docs" / "monitoring" / "ctiparsor.rules.yml"
 OPERATIONS = ROOT / "docs" / "operations.md"
 
-#: Metric names as the endpoint writes them: `ctiparsor_` + lowercase word.
-METRIC_RE = re.compile(r"ctiparsor_[a-z0-9_]+")
+#: Metric names as Prometheus writes them: `ctiparsor_` then [a-zA-Z0-9_:] — the
+#: full name, so a rename to `ctiparsor_Workers` or a recording-rule-style
+#: `job:ctiparsor_jobs:rate` is extracted whole and flagged, never matched as a
+#: substring of a longer name.
+METRIC_RE = re.compile(r"ctiparsor_[a-zA-Z0-9_:]+")
 #: Read bound on the `/metrics` sample: 2 MiB is ~100x a full scrape of a busy
 #: install; past it the test fails instead of reading without a limit.
 MAX_METRICS_BYTES = 2 * 1024 * 1024
@@ -97,8 +100,14 @@ def anchors_of(markdown_text: str) -> set[str]:
     seen: dict[str, int] = {}
     fence = ""
     for line in markdown_text.splitlines():
-        if _FENCE_RE.match(line):
-            fence = "" if fence else line.strip()[:3]
+        match = _FENCE_RE.match(line)
+        if match:
+            marker = match.group(1)
+            # a closing fence is at least as long as the opening one and made of the same char
+            if fence and marker[0] == fence[0] and len(marker) >= len(fence):
+                fence = ""
+            elif not fence:
+                fence = marker
             continue
         if fence:
             continue
@@ -295,6 +304,22 @@ def test_a_metric_renamed_in_the_rules_is_caught(loopback_client):
     assert renamed != rules_text
     problems = check_consistency(dashboard_text, renamed, sample, operations_text)
     assert any("ctiparsor_database_up_renamed_945" in p for p in problems), problems
+
+
+def test_a_metric_renamed_with_uppercase_or_colon_is_caught(loopback_client):
+    """Prometheus names allow [a-zA-Z0-9_:]: a rename to ctiparsor_Workers_945, or a
+    recording-rule-style job:ctiparsor_jobs:rate, must be flagged whole, not matched
+    as a substring of an exported name."""
+    dashboard_text, rules_text, operations_text = _real_documents()
+    sample = fetch_metrics_sample(loopback_client)
+    upper = dashboard_text.replace("ctiparsor_workers", "ctiparsor_Workers_945")
+    assert upper != dashboard_text
+    problems = check_consistency(upper, rules_text, sample, operations_text)
+    assert any("ctiparsor_Workers_945" in p for p in problems), problems
+    recording = rules_text.replace("ctiparsor_failed_jobs", "job:ctiparsor_failed_jobs:rate5m")
+    assert recording != rules_text
+    problems = check_consistency(dashboard_text, recording, sample, operations_text)
+    assert any("ctiparsor_failed_jobs:rate5m" in p for p in problems), problems
 
 
 def test_metrics_unavailable_fails_explicitly(temp_db_client):

@@ -570,6 +570,33 @@ and per-stage failure RATE (only job counts with degraded/failed stages are
 exported, not how long a stage took or how often it fails), and a queue-wait
 histogram (only the oldest age is exported).
 
+**Checked locally on 2026-12-14** against the API started on `127.0.0.1:8030`
+(feature branch, job store `ctiparsor_f945`): the full `/metrics` output was
+3 631 bytes and 13 families; every metric cited by the dashboard and by the
+rules is among them. The two backup alerts were exercised by rewriting the
+backup status file between scrapes: no status file → both `ctiparsor_backup_*`
+metrics absent, so `CtiparsorBackupTooOld` fires on `absent(...)`;
+`ok: false` → `ctiparsor_backup_last_attempt_ok 0`, the condition of
+`CtiparsorBackupLastAttemptFailed`; `last_success` 30 h old → age 108 000 s >
+93 600 s, the condition of `CtiparsorBackupTooOld`; `ok: true` just now →
+neither fires. A request carrying `X-Forwarded-For` without the token gets 403.
+`docker compose --profile monitoring config` validates (RC 0) and the profile
+adds only `prometheus` and `grafana` to the default four services. The profile
+was also started once locally on 2026-12-14 (`up -d --no-deps` of the three
+services, app pointed at a throwaway PostgreSQL): Prometheus shared the app's
+network namespace and scraped `127.0.0.1:8000` with no token (target `up`),
+loaded all 7 rules of `ctiparsor.rules.yml`, and evaluated them
+(`CtiparsorNoLiveWorker` went `pending` — no worker was running, as expected);
+Grafana 11.6.6 served on `127.0.0.1:3000` only, provisioned the `prometheus`
+datasource (`http://app:9090`, default) and the dashboard
+(`ctiparsor-operations`, schemaVersion 39, 18 panels), and answered PromQL
+queries through it (`ctiparsor_database_up`, `sum by (status) (ctiparsor_jobs)`,
+`ctiparsor_backup_last_attempt_ok`, `ALERTS`); anonymous access and a wrong
+password both got 401, the admin password came only from
+`.secrets/grafana_admin_password`. Note for operators: Grafana applies that file
+at first initialization of its data volume — create the file before the first
+`up`, not after.
+
 ## OpenCTI export (#677, ADR-0118)
 
 An analyst pushes a report's **validated** STIX bundle to an administered OpenCTI
