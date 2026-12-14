@@ -1,0 +1,13 @@
+# Grafana datasource for the `monitoring` Compose profile (#945, ADR-0122).
+# Prometheus shares the app's network namespace, so from the frontend network
+# it is the app's address on its own port. uid `prometheus` is what every
+# panel of docs/monitoring/ctiparsor.dashboard.json asks for.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://app:9090
+    isDefault: true
+    editable: false

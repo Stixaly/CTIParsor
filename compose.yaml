@@ -519,6 +519,106 @@ services:
           memory: ${CTI_PROXY_MEMORY:-128m}
     restart: unless-stopped
 
+  # Prometheus + Grafana, opt-in and EXPERIMENTAL (profile `monitoring`, #945,
+  # ADR-0122 — not in the supported perimeter, see docs/operations.md):
+  #   docker compose --profile monitoring up -d
+  # Prometheus shares the app's network namespace, so it scrapes GET /metrics
+  # on loopback (docs/operations.md): no METRICS_TOKEN needed, and it publishes
+  # no port of its own. It evaluates the versioned alert rules
+  # (docs/monitoring/ctiparsor.rules.yml); Grafana serves the versioned dashboard
+  # (docs/monitoring/ctiparsor.dashboard.json) and is published on loopback only.
+  # Images are pinned to the multi-arch index digest their tag resolved to on
+  # 2026-12-14 (Docker Hub); move a tag and its digest together.
+  prometheus:
+    image: prom/prometheus:v3.5.1@sha256:38c3b05c3bc744ff1b0b7b4eb82196026442845e62a1e2073795565da506d7a2
+    profiles: [monitoring]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.listen-address=0.0.0.0:9090
+    # No `networks:` and no `ports:`: it lives in the app's network namespace and
+    # scrapes 127.0.0.1:8000. Other containers reach it as app:9090.
+    network_mode: "service:app"
+    depends_on:
+      app:
+        condition: service_started
+    user: "65534:65534"                  # `nobody`, as the image expects
+    volumes:
+      - ./docker/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./docs/monitoring/ctiparsor.rules.yml:/etc/prometheus/ctiparsor.rules.yml:ro
+      - prometheus-data:/prometheus
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:9090/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "${CTI_PROMETHEUS_CPUS:-0.5}"
+          memory: ${CTI_PROMETHEUS_MEMORY:-256m}
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    restart: unless-stopped
+
+  # Published on loopback only. The admin password is read from a file, never a
+  # value in this file: ./.secrets/grafana_admin_password (chmod 600, like
+  # .secrets/db_password), created once with `openssl rand -hex 32 > ...` — see
+  # docs/operations.md. Anonymous access and sign-up stay off.
+  grafana:
+    image: grafana/grafana:11.6.6@sha256:f3b7b0bf02f79eca049a9463424f19fc600f70cabbc0d0e4946f810c5d165830
+    profiles: [monitoring]
+    user: "472:472"                      # the image's own `grafana` user
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    depends_on:
+      prometheus:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${CTI_GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./docker/monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./docker/monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./docs/monitoring/ctiparsor.dashboard.json:/var/lib/grafana/dashboards/ctiparsor/ctiparsor.dashboard.json:ro
+      - ./.secrets/grafana_admin_password:/run/secrets/grafana_admin_password:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - frontend      # reaches Prometheus as app:9090 (it shares app's netns)
+    deploy:
+      resources:
+        limits:
+          cpus: "${CTI_GRAFANA_CPUS:-0.5}"
+          memory: ${CTI_GRAFANA_MEMORY:-256m}
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    restart: unless-stopped
+
   # Egress filter for the URL-capture tab's Chromium (`app`, ADR-0029) — always
   # on, not behind a profile. `validate_url`/`_dns_pin_arg` in
   # pipeline/web_capture.py already check every URL and pin the navigated
@@ -599,3 +699,8 @@ volumes:
   pg-data-18: {}
   ollama-models: {}
   frontend-node-modules: {}
+  # Time series and the Grafana database of the optional `monitoring` profile
+  # (#945, ADR-0122). Both are rebuildable from the app's /metrics, so a backup
+  # does not need them.
+  prometheus-data: {}
+  grafana-data: {}
