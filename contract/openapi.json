@@ -1982,6 +1982,136 @@
         "any"
       ]
     },
+    "GET /api/jobs/{}/bundle/lint": {
+      "deprecated": false
+    },
+    "GET /api/jobs/{}/bundle/lint param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.bundle_error": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.counts": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.counts{*}": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.findings": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.findings[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.findings[].message": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.findings[].object_ids": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.findings[].object_ids[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.findings[].rule": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.findings[].severity": {
+      "enum": [
+        "info",
+        "warning"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.not_evaluated": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.not_evaluated{*}": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.skipped_objects": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.truncated": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.truncated{*}": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:200.unparsable_dates": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/lint response:404": {
+      "media": []
+    },
+    "GET /api/jobs/{}/bundle/lint response:409": {
+      "media": []
+    },
+    "GET /api/jobs/{}/bundle/lint response:429": {
+      "media": []
+    },
+    "GET /api/jobs/{}/bundle/lint response:500": {
+      "media": []
+    },
     "GET /api/jobs/{}/bundle/meta": {
       "deprecated": false
     },

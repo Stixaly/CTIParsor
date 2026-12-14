@@ -23,11 +23,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Download, Eye, Link2, X, Search, RotateCcw,
   Maximize2, Tag, Network, AlignCenter, CircleDot, Check, Trash2,
-  Plus, ChevronLeft, GitCompare, GitMerge, RefreshCw,
+  Plus, ChevronLeft, GitCompare, GitMerge, RefreshCw, ClipboardCheck,
 } from 'lucide-react'
 
 import {
-  fetchJob, fetchEntities, fetchRelationships, fetchBundle, fetchBundleLedger,
+  fetchJob, fetchEntities, fetchRelationships, fetchBundle, fetchBundleLedger, fetchBundleLint,
   createRelationship, updateRelationship, deleteRelationship,
   createEntity, BundleRefusedError, errorDetail,
 } from '../api/client'
@@ -44,6 +44,7 @@ import {
   ReviewEdgeDetail, makeLabelOf,
 } from '../components/graph/BundlePanels'
 import { BaselinePanel } from '../components/graph/BaselinePanel'
+import { BundleLintPanel } from '../components/graph/BundleLintPanel'
 import { useCanWrite } from '../context/AuthContext'
 
 // ── Deduped relationship-type list for <select> ───────────────────────────────
@@ -866,6 +867,7 @@ export default function Graph() {
   // After a refused rebuild, `served` is the previous build's: not what the server serves now.
   const refused = bundleError instanceof BundleRefusedError ? bundleError : null
   const bundle  = refused ? null : served
+  const graphBundle = Array.isArray(bundle?.objects) ? bundle : undefined
   const { data: ledger = null } = useQuery({
     queryKey: ['bundle-ledger', jobId], enabled: !!jobId, retry: false,
     queryFn: () => fetchBundleLedger(jobId!),
@@ -886,8 +888,8 @@ export default function Graph() {
     [rawRelations],
   )
   const bundleData = useMemo(
-    () => mode === 'bundle' ? buildBundleGraph(bundle, ledger, rawEntities, rawRelations) : null,
-    [mode, bundle, ledger, rawEntities, rawRelations],
+    () => mode === 'bundle' ? buildBundleGraph(graphBundle, ledger, rawEntities, rawRelations) : null,
+    [mode, graphBundle, ledger, rawEntities, rawRelations],
   )
   const view: GraphData = bundleData ?? review
   const { nodes, edges, byId, deg, adj, typeCounts, unmatchedCount } = view
@@ -905,6 +907,11 @@ export default function Graph() {
   const [editMode,     setEditMode]      = useState(false)
   const [diffOpen,     setDiffOpen]      = useState(false)
   const [baselineOpen, setBaselineOpen]  = useState(false)
+  const [lintOpen,     setLintOpen]      = useState(false)
+  const lint = useQuery({
+    queryKey: ['bundle', jobId, 'lint'], enabled: !!jobId && mode === 'bundle' && lintOpen, retry: false,
+    queryFn: () => fetchBundleLint(jobId!),
+  })
   const [deleteError,  setDeleteError]   = useState<string | null>(null)
   const [relError,     setRelError]      = useState<string | null>(null)
   const [showLabels,   setShowLabels]    = useState(false)
@@ -924,6 +931,7 @@ export default function Graph() {
     // hidden edges the review view has no control to show again (#346).
     setDiffOpen(false)
     setBaselineOpen(false)
+    setLintOpen(false)
     setHiddenKinds(new Set())
     try { localStorage.setItem(MODE_KEY, m) } catch { /* private mode: not remembered */ }
   }, [])
@@ -931,11 +939,11 @@ export default function Graph() {
   // Right panel: an explicit panel (editor, differences) wins over selection.
   const editing = editMode && !readOnly
   const rightPanel = editing ? 'editor' : diffOpen && bundleData ? 'diff' : baselineOpen && bundleData ? 'baseline'
-                   : selectedEdge ? 'edge' : selectedId ? 'detail' : null
+                   : lintOpen ? 'lint' : selectedEdge ? 'edge' : selectedId ? 'detail' : null
   const selectedNode = selectedId ? byId.get(selectedId) ?? null : null
   const selectedEdgeObj = selectedEdge ? edges.find(e => e.id === selectedEdge) ?? null : null
 
-  const labelOf = useMemo(() => makeLabelOf(byId, bundle?.objects ?? []), [byId, bundle])
+  const labelOf = useMemo(() => makeLabelOf(byId, graphBundle?.objects ?? []), [byId, graphBundle])
 
   // ── Legend toggle helpers ──────────────────────────────────────────────────
 
@@ -967,6 +975,7 @@ export default function Graph() {
     setSelectedEdge(null)
     setDiffOpen(false)
     setBaselineOpen(false)
+    setLintOpen(false)
     setSelectedId(id)
     focusSeq.current++
     setFocusSignal({ id, seq: focusSeq.current })
@@ -978,6 +987,7 @@ export default function Graph() {
     setEditMode(false)
     setDiffOpen(false)
     setBaselineOpen(false)
+    setLintOpen(false)
     setSelectedId(null)
     setSelectedEdge(id)
     focusSeq.current++
@@ -1115,7 +1125,7 @@ export default function Graph() {
           ))}
         </div>
         {mode === 'bundle' && bundleData?.hasLedger && (
-          <button onClick={() => { setDiffOpen(v => !v); setBaselineOpen(false); setEditMode(false) }}
+          <button onClick={() => { setDiffOpen(v => !v); setBaselineOpen(false); setLintOpen(false); setEditMode(false) }}
             className={diffOpen ? 'btn-primary' : 'btn-ghost'}
             title="Everything Stage 4 dropped, rewrote or merged on the way from the review rows to the bundle">
             <GitCompare size={13} /> <span className="gc-label">Differences</span>
@@ -1123,10 +1133,17 @@ export default function Graph() {
           </button>
         )}
         {mode === 'bundle' && bundleData?.hasLedger && job?.pipeline_mode === 'enrich' && (
-          <button onClick={() => { setBaselineOpen(v => !v); setDiffOpen(false); setEditMode(false) }}
+          <button onClick={() => { setBaselineOpen(v => !v); setDiffOpen(false); setLintOpen(false); setEditMode(false) }}
             className={baselineOpen ? 'btn-primary' : 'btn-ghost'}
             title="What CTIParsor added to your STIX bundle, what matched an object in it, and what was left out">
             <GitMerge size={13} /> <span className="gc-label">Against your bundle</span>
+          </button>
+        )}
+        {mode === 'bundle' && (
+          <button onClick={() => { setLintOpen(v => !v); setDiffOpen(false); setBaselineOpen(false); setEditMode(false) }}
+            className={lintOpen ? 'btn-primary' : 'btn-ghost'}
+            aria-pressed={lintOpen} title="Consistency">
+            <ClipboardCheck size={13} /> <span className="gc-label">Consistency</span>
           </button>
         )}
         <button onClick={() => navigate(`/review/${jobId}`)} className="btn-ghost" title="Review">
@@ -1134,7 +1151,7 @@ export default function Graph() {
         </button>
         {!readOnly && (
           <button
-            onClick={() => { setEditMode(v => !v); setDiffOpen(false); setBaselineOpen(false); if (selectedId) setSelectedId(null); setSelectedEdge(null) }}
+            onClick={() => { setEditMode(v => !v); setDiffOpen(false); setBaselineOpen(false); setLintOpen(false); if (selectedId) setSelectedId(null); setSelectedEdge(null) }}
             className={editing ? 'btn-primary' : 'btn-ghost'}
             title="Edit links"
           >
@@ -1314,7 +1331,7 @@ export default function Graph() {
               onSelect={id => {
                 setSelectedId(id)
                 setSelectedEdge(null)
-                if (id) { setEditMode(false); setDiffOpen(false); setBaselineOpen(false) }
+                if (id) { setEditMode(false); setDiffOpen(false); setBaselineOpen(false); setLintOpen(false) }
               }}
               onSelectEdge={pickEdge}
               onHover={setHoverId}
@@ -1447,6 +1464,17 @@ export default function Graph() {
                 onClose={() => setBaselineOpen(false)}
                 onPickNode={focusNode}
                 onPickEdge={pickEdge}
+              />
+            )}
+            {rightPanel === 'lint' && (
+              <BundleLintPanel
+                loading={lint.isFetching}
+                result={lint.data}
+                error={lint.error}
+                labelOf={labelOf}
+                canPick={id => byId.has(id) || edges.some(e => e.id === id)}
+                onPick={id => { if (byId.has(id)) focusNode(id); else pickEdge(id) }}
+                onClose={() => setLintOpen(false)}
               />
             )}
             {rightPanel === 'editor' && !readOnly && (

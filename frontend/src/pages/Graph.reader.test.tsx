@@ -7,7 +7,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import Graph from './Graph'
-import type { Entity, Job, Relationship, StixBundle } from '../types'
+import type { BundleLint, Entity, Job, Relationship, StixBundle } from '../types'
 import { ThemeProvider } from '../context/ThemeContext'
 import { AuthContext, type AuthState } from '../context/AuthContext'
 import { BundleRefusedError } from '../api/client'
@@ -108,6 +108,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('Graph — a reader sees the graph and nothing that changes it (#807)', () => {
@@ -171,5 +172,135 @@ describe('Graph — an analyst keeps the link editor and the rebuild controls (#
   it('offers Build it now when no bundle has been built', async () => {
     renderGraph('analyst')
     expect(await screen.findByRole('button', { name: 'Build it now' })).toBeInTheDocument()
+  })
+})
+
+const EMPTY_LINT: BundleLint = {
+  findings: [],
+  counts: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`L0${i + 1}`, 0])),
+  truncated: {},
+  not_evaluated: {},
+  skipped_objects: 0,
+  unparsable_dates: 0,
+}
+
+describe('Graph — bundle consistency', () => {
+  async function openLint(bundle = BUNDLE) {
+    api.fetchBundle.mockResolvedValue(bundle)
+    renderGraph('reader')
+    fireEvent.click(await screen.findByRole('button', { name: 'Consistency' }))
+  }
+
+  it('distinguishes loading from a completed check with zero findings', async () => {
+    let finish!: (response: Response) => void
+    const fetch = vi.fn(() => new Promise<Response>(resolve => { finish = resolve }))
+    vi.stubGlobal('fetch', fetch)
+    await openLint()
+
+    expect(await screen.findByText('Checking…')).toBeInTheDocument()
+    expect(screen.queryByText('0 findings')).not.toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith('/api/jobs/job-1/bundle/lint', expect.anything())
+
+    finish(Response.json(EMPTY_LINT))
+    expect(await screen.findByText('0 findings')).toBeInTheDocument()
+    expect(screen.queryByText('Checking…')).not.toBeInTheDocument()
+  })
+
+  it('lists findings and opens the corresponding node detail on click', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      ...EMPTY_LINT, counts: { ...EMPTY_LINT.counts, L06: 107 }, truncated: { L06: true },
+      findings: [{ rule: 'L06', severity: 'info', message: 'Domain object has no relationship.',
+        object_ids: ['threat-actor--a'] }],
+    })))
+    await openLint()
+
+    expect(await screen.findByText('Domain object has no relationship.')).toBeInTheDocument()
+    expect(screen.getByText('107 findings')).toBeInTheDocument()
+    expect(screen.getByText(/list truncated/)).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'APT29' }))
+    expect(await screen.findByText('Why it is in the bundle')).toBeInTheDocument()
+    expect(screen.getByText('threat-actor--a')).toBeInTheDocument()
+  })
+
+  it('opens the corresponding edge detail for a relationship drawn in the graph', async () => {
+    const first = { id: 'tool--first', type: 'tool', name: 'First Tool' }
+    const second = { id: 'tool--second', type: 'tool', name: 'Second Tool' }
+    const edge = {
+      id: 'relationship--example', type: 'relationship', source_ref: first.id,
+      target_ref: second.id, relationship_type: 'related-to',
+    }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      ...EMPTY_LINT, counts: { ...EMPTY_LINT.counts, L08: 1 },
+      findings: [{ rule: 'L08', severity: 'info', message: 'No evidence', object_ids: [edge.id] }],
+    })))
+    await openLint({ ...BUNDLE, objects: [first, second, edge] })
+
+    expect(await screen.findByText('No evidence')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'First Tool related-to Second Tool' }))
+    expect(await screen.findByText('Why it is in the bundle')).toBeInTheDocument()
+    expect(screen.getByText(edge.id)).toBeInTheDocument()
+  })
+
+  it('labels findings for a shared STIX id with the last version in bundle order', async () => {
+    const first = { id: 'tool--first', type: 'tool', name: 'First Tool', modified: '2025-01-02T00:00:00Z' }
+    const last = { ...first, name: 'Renamed Tool', modified: '2025-01-01T00:00:00Z' }
+    const second = { id: 'tool--second', type: 'tool', name: 'Renamed Tool' }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      ...EMPTY_LINT, counts: { ...EMPTY_LINT.counts, L02: 1 },
+      findings: [{ rule: 'L02', severity: 'warning', message: 'Duplicate tool name Renamed Tool',
+        object_ids: [first.id, second.id] }],
+    })))
+    await openLint({ ...BUNDLE, objects: [first, last, second] })
+
+    expect(await screen.findByText('Duplicate tool name Renamed Tool')).toBeInTheDocument()
+    expect(screen.getByTitle(first.id)).toHaveTextContent('Renamed Tool')
+  })
+
+  it('displays the HTTP error message instead of zero findings', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(
+      { detail: 'Bundle not yet available' }, { status: 404 },
+    )))
+    await openLint()
+
+    expect(await screen.findByText('Check failed: Bundle not yet available')).toBeInTheDocument()
+    expect(screen.queryByText('0 findings')).not.toBeInTheDocument()
+  })
+
+  it('displays the bundle error instead of zero findings', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      ...EMPTY_LINT, bundle_error: 'objects is not a list',
+    })))
+    api.fetchBundle.mockResolvedValue({ ...BUNDLE, objects: {} })
+    renderGraph('reader')
+    fireEvent.click(await screen.findByRole('button', { name: 'Consistency' }))
+
+    expect(await screen.findByText('Check failed: objects is not a list')).toBeInTheDocument()
+    expect(screen.queryByText('0 findings')).not.toBeInTheDocument()
+  })
+
+  it('marks a report in a finding as outside the graph without offering selection', async () => {
+    const report = { id: 'report--a', type: 'report', name: 'Weekly report', object_refs: ['tool--missing'] }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      ...EMPTY_LINT, counts: { ...EMPTY_LINT.counts, L01: 1 },
+      findings: [{ rule: 'L01', severity: 'warning', message: 'Dangling report reference', object_ids: [report.id] }],
+    })))
+    await openLint({ ...BUNDLE, objects: [report] })
+
+    expect(await screen.findByText('Dangling report reference')).toBeInTheDocument()
+    expect(screen.getByText('Weekly report — not in the graph')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Weekly report/ })).not.toBeInTheDocument()
+  })
+
+  it('does not present unavailable rules as zero', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      ...EMPTY_LINT, not_evaluated: { L04: 'Mapping ledger is unavailable.', L08: 'Mapping ledger is unavailable.' },
+    })))
+    await openLint()
+
+    const unavailable = await screen.findAllByText(/Not evaluated — Mapping ledger is unavailable/)
+    expect(unavailable).toHaveLength(2)
+    expect(unavailable[0]).toHaveTextContent('L04: Not evaluated')
+    expect(unavailable[1]).toHaveTextContent('L08: Not evaluated')
+    expect(screen.getByText('0 findings')).toBeInTheDocument()
   })
 })

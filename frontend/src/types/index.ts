@@ -858,6 +858,21 @@ export interface LedgerWithheld {
   reason?: string
 }
 
+export interface BundleLint {
+  findings: {
+    rule: string
+    severity: 'warning' | 'info'
+    message: string
+    object_ids: string[]
+  }[]
+  counts: Record<string, number>
+  truncated: Record<string, boolean>
+  not_evaluated: Record<string, string>
+  skipped_objects: number
+  unparsable_dates: number
+  bundle_error?: string | null
+}
+
 export interface BundleLedger {
   version: number
   objects: Record<string, LedgerObjectInfo>
