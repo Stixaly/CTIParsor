@@ -412,7 +412,9 @@ def test_score_file_mismatch_still_fails(tmp_path: Path, capsys) -> None:
 
 @pytest.mark.parametrize("run_dir", REAL_RUNS, ids=lambda p: p.name)
 def test_real_run_read_only(run_dir: Path, tmp_path: Path) -> None:
-    assert run_dir.is_dir(), f"missing run folder {run_dir}"
+    # data/ is git-ignored: the real runs and the gold exist only on a measuring machine.
+    if not run_dir.is_dir() or not GOLD_ROOT.is_dir():
+        pytest.skip(f"{run_dir.relative_to(_ROOT)} or data/eval/inhouse is not in this checkout")
     before = _tree_hash(GOLD_ROOT)
     out = tmp_path / "out"
     code = rft.main(["--run-dir", str(run_dir), "--gold-dir", str(GOLD_ROOT), "--out-dir", str(out)])
