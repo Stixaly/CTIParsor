@@ -104,12 +104,15 @@ jobs:
       - name: Compatibility-table row of this run
         if: always()
         run: |
-          set -euo pipefail
-          if [ -f "$OUT_DIR/run.json" ] && [ -f "$OUT_DIR/report.json" ]; then
-            python3 scripts/opencti_expectations.py table-row --run "$OUT_DIR/run.json" --report "$OUT_DIR/report.json" \
-              --scope "$SCOPE" --source "$RUN_URL" | tee "$OUT_DIR/compat-row.md" >> "$GITHUB_STEP_SUMMARY"
+          # Never masks the check's own verdict: a row that cannot be produced is a
+          # warning in the summary, not a job failure.
+          set -uo pipefail
+          if [ -f "$OUT_DIR/run.json" ] && [ -f "$OUT_DIR/report.json" ] \
+             && python3 scripts/opencti_expectations.py table-row --run "$OUT_DIR/run.json" --report "$OUT_DIR/report.json" \
+                  --scope "$SCOPE" --source "$RUN_URL" | tee "$OUT_DIR/compat-row.md" >> "$GITHUB_STEP_SUMMARY"; then
+            :
           else
-            echo "no report was produced; no compatibility row" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::no compatibility row (no report, or table-row refused the records); the check's own result stands" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload the report
@@ -185,12 +188,15 @@ jobs:
       - name: Compatibility-table row of this run
         if: always()
         run: |
-          set -euo pipefail
-          if [ -f "$OUT_DIR/run.json" ] && [ -f "$OUT_DIR/report.json" ]; then
-            python3 scripts/opencti_expectations.py table-row --run "$OUT_DIR/run.json" --report "$OUT_DIR/report.json" \
-              --scope "$SCOPE" --source "$RUN_URL" | tee "$OUT_DIR/compat-row.md" >> "$GITHUB_STEP_SUMMARY"
+          # Never masks the check's own verdict: a row that cannot be produced is a
+          # warning in the summary, not a job failure.
+          set -uo pipefail
+          if [ -f "$OUT_DIR/run.json" ] && [ -f "$OUT_DIR/report.json" ] \
+             && python3 scripts/opencti_expectations.py table-row --run "$OUT_DIR/run.json" --report "$OUT_DIR/report.json" \
+                  --scope "$SCOPE" --source "$RUN_URL" | tee "$OUT_DIR/compat-row.md" >> "$GITHUB_STEP_SUMMARY"; then
+            :
           else
-            echo "no report was produced; no compatibility row" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::no compatibility row (no report, or table-row refused the records); the check's own result stands" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload the report

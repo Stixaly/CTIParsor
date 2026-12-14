@@ -212,6 +212,42 @@ def test_read_json_bounded_refuses_an_oversized_record(tmp_path):
         x.read_json_bounded(path, 5)
 
 
+def test_read_json_bounded_refuses_a_too_deep_record(tmp_path):
+    # A hostile record nesting deeper than the parser's limit must be a
+    # refusal (ValueError, exit 2), not a RecursionError traceback (exit 1).
+    path = tmp_path / "deep.json"
+    path.write_text("[" * 200000 + "]" * 200000, encoding="utf-8")
+    with pytest.raises(ValueError, match="too deeply"):
+        x.read_json_bounded(path)
+    report = tmp_path / "report.json"
+    report.write_text(json.dumps(synthetic_report()), encoding="utf-8")
+    assert x.main(["table-row", "--run", str(path), "--report", str(report), "--scope", "latest"]) == 2
+
+
+def test_md_code_cannot_be_closed_early_by_the_value():
+    tricky = "a ` b `` c | d\ne ![x](https://evil.example/p) <img src='https://evil.example/x'>"
+    span = x.md_code(tricky)
+    assert span.startswith("```") and span.endswith("```")  # longer than the value's longest run (``)
+    assert not re.search(r"`{3}", span[3:-3])  # no run as long as the delimiter inside the span
+    assert "\\|" in span and "\n" not in span
+
+
+def test_issue_body_and_table_row_wrap_untrusted_values_in_code_spans():
+    # BUG regression: the OpenCTI version comes from the platform's own answer,
+    # a third-party image on the `latest` job — it must never be rendered as
+    # markdown or HTML in the issue or the table row.
+    evil = '7.261210.0** ![pwn](https://evil.example/pixel.png) <img src="https://evil.example/x.png">'
+    run = synthetic_run()
+    report = synthetic_report(passed=False)
+    report["check"]["versions"]["opencti"] = evil
+    body = x.issue_body(run, report, evil, "https://example.test/run")
+    assert x.md_code(evil) in body
+    assert f"OpenCTI {evil} breaks" not in body  # never outside a code span
+    row = x.compatibility_row(run, report, "latest", "src")
+    assert x.md_code(evil) in row
+    assert "<img" not in row.replace(x.md_code(evil), "")  # the raw tag appears only inside the span
+
+
 def test_latest_opencti_follows_https_pages_and_selects_the_highest(monkeypatch):
     pages = [
         {"results": [{"name": "7.260930.0"}, {"name": "latest"}],
@@ -220,7 +256,7 @@ def test_latest_opencti_follows_https_pages_and_selects_the_highest(monkeypatch)
     ]
     calls: list[tuple[str, str]] = []
 
-    def fake_get(host: str, path: str, timeout: float, max_bytes: int) -> dict:
+    def fake_get(host: str, path: str, timeout: float, max_bytes: int, port: int = 443) -> dict:
         calls.append((host, path))
         return pages[len(calls) - 1]
 
@@ -279,7 +315,7 @@ def test_table_row_matches_the_documented_header(tmp_path, capsys):
     row = capsys.readouterr().out.strip()
     cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
     assert len(cells) == 6, row  # the header of docs/support-policy.md has 6 columns
-    assert cells[0] == "2026-12-14" and cells[1] == "qualified"
+    assert cells[0] == "2026-12-14" and cells[1] == "`qualified`"
     assert "7.260930.0" in cells[2] and "sha256:" in cells[2]
     assert "sha256:" in cells[3] and "5a7954a" in cells[3]
     assert cells[4].startswith("PASS") and " of " in cells[4]
@@ -288,7 +324,7 @@ def test_table_row_matches_the_documented_header(tmp_path, capsys):
 
 def test_table_row_names_the_latest_tag_from_the_run_record():
     row = x.compatibility_row(synthetic_run(), synthetic_report(), "latest", "src")
-    assert row.split("|")[2].strip() == "latest 7.261210.0"
+    assert row.split("|")[2].strip() == "`latest 7.261210.0`"
 
 
 def test_issue_body_carries_the_report_the_row_and_the_version(tmp_path):
@@ -304,7 +340,7 @@ def test_issue_body_carries_the_report_the_row_and_the_version(tmp_path):
     assert "7.261210.0" in body and "FAIL" in body
     assert "https://example.test/run" in body
     # the compatibility row is in the body, ready to paste into support-policy.md
-    assert "| 2026-12-14 | latest 7.261210.0 |" in body
+    assert "| 2026-12-14 | `latest 7.261210.0` |" in body
     # the report is embedded inside a fence its own content cannot close
     embed = x.summary_markdown(report)
     fence = x._fence_for(embed)

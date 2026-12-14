@@ -614,6 +614,18 @@ def _cell(value: Any) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ")
 
 
+def md_code(value: Any) -> str:
+    """An untrusted value as an inline code span: the delimiter is a backtick
+    run longer than any backtick run in the value, so the span cannot be
+    closed early, and inside a code span markdown and HTML are literal — no
+    image is fetched, no tag is interpreted.  `|` and newlines are escaped
+    first: in a GFM table a pipe breaks the cell even inside a code span."""
+    text = str(value).replace("|", "\\|").replace("\n", " ")
+    longest = max((len(m.group(0)) for m in re.finditer(r"`+", text)), default=0)
+    ticks = "`" * max(1, longest + 1)
+    return f"{ticks}{text}{ticks}"
+
+
 def _preview(value: Any) -> str:
     if value is None:
         return ""
@@ -661,14 +673,16 @@ def summary_markdown(report: dict[str, Any]) -> str:
              f"- Profile: {run.get('profile', '?')}",
              *_provenance(run), "",
              "## Consumer", "",
-             f"- OpenCTI {(result.get('versions') or {}).get('opencti', '?')}, "
-             f"pycti {(result.get('versions') or {}).get('pycti', '?')}",
-             f"- Import path: {result.get('import_path', '?')}"]
+             # versions come from the platform's own answer (`about { version }`): untrusted on a
+             # third-party image, so they are code spans, never rendered markdown.
+             f"- OpenCTI {md_code((result.get('versions') or {}).get('opencti', '?'))}, "
+             f"pycti {md_code((result.get('versions') or {}).get('pycti', '?'))}",
+             f"- Import path: {_cell(result.get('import_path', '?'))}"]
     for image, digest in sorted((run.get("opencti") or {}).get("images", {}).items()):
-        lines.append(f"- `{image}`: `{digest}`")
+        lines.append(f"- {md_code(image)}: {md_code(digest)}")
     image_ref = (run.get("opencti") or {}).get("image_ref")
     if image_ref:
-        lines.append(f"- Requested instead of the images compose.yaml pins: {image_ref}")
+        lines.append(f"- Requested instead of the images compose.yaml pins: {md_code(image_ref)}")
     lines += ["", "## Bundles", "",
               "| Bundle | Source | Objects | X-Bundle-Validation | sha256 |", "|---|---|---|---|---|"]
     for name, b in sorted((run.get("bundles") or {}).items()):
@@ -763,12 +777,16 @@ ISSUE_MAX_EMBED = 48_000
 
 
 def read_json_bounded(path: Path, max_bytes: int = MAX_RECORD_BYTES) -> Any:
-    """json.load with the size enforced while the file is read."""
+    """json.load with bounds: the size is enforced while the file is read, and
+    a nesting too deep to parse is a refusal (ValueError), not a crash."""
     with path.open("rb") as handle:
         data = handle.read(max_bytes + 1)
     if len(data) > max_bytes:
         raise ValueError(f"{path} is larger than {max_bytes} bytes; refusing to read it")
-    return json.loads(data.decode("utf-8"))
+    try:
+        return json.loads(data.decode("utf-8"))
+    except RecursionError:
+        raise ValueError(f"{path} nests too deeply to parse; refusing it") from None
 
 
 def version_key(tag: str) -> tuple[int, ...]:
@@ -824,8 +842,8 @@ def _read_bounded(resp: http.client.HTTPResponse, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
-def hub_get_json(host: str, path: str, timeout: float, max_bytes: int) -> dict[str, Any]:
-    """GET https://host/path as JSON, DNS-rebinding-safe and size-capped.
+def hub_get_json(host: str, path: str, timeout: float, max_bytes: int, port: int = 443) -> dict[str, Any]:
+    """GET https://host[:port]/path as JSON, DNS-rebinding-safe and size-capped.
 
     The connection goes to an IP verified by resolve_verified, with `host` as
     the TLS name (certificate checked against the name, not the IP).  A
@@ -834,11 +852,11 @@ def hub_get_json(host: str, path: str, timeout: float, max_bytes: int) -> dict[s
     Cookie header is sent on any hop (none is sent at all).
     """
     for _ in range(3):  # at most three redirects
-        ip = resolve_verified(host)
+        ip = resolve_verified(host, port)
         context = ssl.create_default_context()
-        with socket.create_connection((ip, 443), timeout=timeout) as raw:
+        with socket.create_connection((ip, port), timeout=timeout) as raw:
             with context.wrap_socket(raw, server_hostname=host) as tls:
-                conn = http.client.HTTPSConnection(host, 443, timeout=timeout)
+                conn = http.client.HTTPSConnection(host, port, timeout=timeout)
                 conn.sock = tls
                 conn.request("GET", path, headers={"Accept": "application/json"})
                 resp = conn.getresponse()
@@ -849,6 +867,7 @@ def hub_get_json(host: str, path: str, timeout: float, max_bytes: int) -> dict[s
                     if parts.scheme != "https" or not parts.hostname:
                         raise ValueError(f"refusing to follow the redirect to {location!r}")
                     host = parts.hostname
+                    port = parts.port or 443
                     path = parts.path + (f"?{parts.query}" if parts.query else "")
                     continue
                 body = _read_bounded(resp, max_bytes)
@@ -862,8 +881,9 @@ def latest_opencti_tag(repo: str, timeout: float, host: str = HUB_HOST) -> str:
     """The latest published full-version tag of a Docker Hub repository."""
     tags: list[str] = []
     path = f"/v2/repositories/{repo}/tags?page_size=100"
+    port = 443
     for _ in range(HUB_MAX_PAGES):
-        page = hub_get_json(host, path, timeout, HUB_MAX_BYTES)
+        page = hub_get_json(host, path, timeout, HUB_MAX_BYTES, port)
         tags += [str(t.get("name") or "") for t in page.get("results") or []]
         nxt = page.get("next")
         if not nxt:
@@ -871,7 +891,8 @@ def latest_opencti_tag(repo: str, timeout: float, host: str = HUB_HOST) -> str:
         parts = urllib.parse.urlsplit(str(nxt))
         if parts.scheme != "https" or not parts.hostname:
             raise ValueError(f"refusing the non-https 'next' link {nxt!r}")
-        host, path = parts.hostname, parts.path + (f"?{parts.query}" if parts.query else "")
+        host, port = parts.hostname, parts.port or 443
+        path = parts.path + (f"?{parts.query}" if parts.query else "")
     else:
         raise ValueError(f"more than {HUB_MAX_PAGES} tag pages for {repo}")
     tag = select_latest_tag(tags)
@@ -898,11 +919,11 @@ def compatibility_row(run: dict[str, Any], report: dict[str, Any], scope: str, s
     date = (run.get("date") or "?")[:10]
     versions = (report.get("check") or {}).get("versions") or {}
     image, digest = _platform_image(run)
-    opencti = versions.get("opencti") or "?"
+    opencti = md_code(versions.get("opencti") or "?")
     if digest != "?":
-        opencti = f"{opencti} (`{image}` = `{digest}`)"
+        opencti = f"{opencti} ({md_code(image)} = {md_code(digest)})"
     candidate = run.get("candidate") or {}
-    ctiparsor = f"`{candidate.get('digest_ref') or '?'}` (`{(candidate.get('commit') or '?')[:7]}`)"
+    ctiparsor = f"{md_code(candidate.get('digest_ref') or '?')} ({md_code((candidate.get('commit') or '?')[:7])})"
     checks = report.get("checks") or []
     passed = sum(1 for c in checks if c.get("pass"))
     warns = len(report.get("warnings") or [])
@@ -910,7 +931,7 @@ def compatibility_row(run: dict[str, Any], report: dict[str, Any], scope: str, s
     result = f"{verdict}, {passed} of {len(checks)} expectations"
     if warns:
         result += f", {warns} WARN"
-    cells = [date, _cell(scope), _cell(opencti), _cell(ctiparsor), _cell(result), _cell(source or "local run")]
+    cells = [_cell(date), md_code(scope), _cell(opencti), _cell(ctiparsor), _cell(result), _cell(source or "local run")]
     return "| " + " | ".join(cells) + " |"
 
 
@@ -939,14 +960,17 @@ def issue_body(run: dict[str, Any], report: dict[str, Any], opencti: str, run_ur
     if truncated:
         embed = embed[:ISSUE_MAX_EMBED] + "\n\n… truncated; the run's artifact holds the whole report."
     fence = _fence_for(embed)
+    # Everything below that comes from the run's records — OpenCTI's own answer
+    # above all — is untrusted: each value is an inline code span (md_code),
+    # so no markdown or HTML in it is interpreted when the issue is read.
     lines = [
-        f"The weekly OpenCTI qualification found that OpenCTI **{opencti}** breaks CTIParsor's STIX 2.1 import.",
+        f"The weekly OpenCTI qualification found that OpenCTI {md_code(opencti)} breaks CTIParsor's STIX 2.1 import.",
         "",
-        f"- Run: {run_url or 'local (see the run record)'} — {run.get('date', '?')}",
-        f"- CTIParsor image: `{candidate.get('digest_ref') or '?'}` "
-        f"(commit `{candidate.get('commit') or '?'}`)",
-        f"- OpenCTI {versions.get('opencti') or opencti}, platform `{image}` = `{digest}`, "
-        f"pycti {versions.get('pycti') or '?'}",
+        f"- Run: {run_url or 'local (see the run record)'} — {_cell(run.get('date', '?'))}",
+        f"- CTIParsor image: {md_code(candidate.get('digest_ref') or '?')} "
+        f"(commit {md_code(candidate.get('commit') or '?')})",
+        f"- OpenCTI {md_code(versions.get('opencti') or opencti)}, platform {md_code(image)} = {md_code(digest)}, "
+        f"pycti {md_code(versions.get('pycti') or '?')}",
         f"- Result: **FAIL**, {passed} of {len(checks)} expectations hold, {warns} WARN",
         "",
         "Row for the OpenCTI compatibility table of `docs/support-policy.md`:",
