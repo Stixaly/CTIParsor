@@ -17,6 +17,18 @@ theme.
 - **Bundle consistency checks (#963).** The graph's Consistency panel and `GET /api/jobs/{id}/bundle/lint`
   report issues such as dangling references, duplicates and date conflicts in the stored bundle without
   changing Stage 5's verdict.
+- **Versioned Grafana dashboard, alert runbooks and an optional `monitoring` Compose profile (#945, ADR-0122).**
+  `docs/monitoring/ctiparsor.dashboard.json` is a Grafana dashboard (schemaVersion 39) built only on
+  the metrics `GET /metrics` already exports; `tests/test_monitoring_consistency.py` scrapes the real
+  endpoint (bounded read) and fails if a cited metric is renamed, an alert has no runbook or points at a
+  missing section, or `/metrics` is unavailable or empty. Each alert runbook in `docs/operations.md`
+  gained a confirmation and a false-positive note. `docker compose --profile monitoring up -d` runs
+  Prometheus (scraping `/metrics` on loopback through the app's network namespace, no token, no published
+  port, rules from `docs/monitoring/ctiparsor.rules.yml`) and Grafana on `127.0.0.1:3000` only, with the
+  admin password read from `.secrets/grafana_admin_password` and digest-pinned images; the profile is
+  EXPERIMENTAL and off by default (ADR-0122). The metrics noticed missing while building the dashboard
+  (LLM call count/duration/errors/truncated answers, per-stage duration and failure rate, queue-wait
+  histogram) are listed in `docs/operations.md` and not added in this PR.
 - **A STIX Report uses the source publication date (#978, ADR-0120).** `published`
   uses the same source day at midnight UTC or build time as IoC Indicators' `valid_from`.
   A source anchor before 1990 falls back to build time and the Report's mapping ledger
