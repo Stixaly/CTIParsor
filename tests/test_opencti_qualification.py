@@ -269,8 +269,96 @@ def test_md_code_cannot_be_closed_early_by_the_value():
     tricky = "a ` b `` c | d\ne ![x](https://evil.example/p) <img src='https://evil.example/x'>"
     span = x.md_code(tricky)
     assert span.startswith("```") and span.endswith("```")  # longer than the value's longest run (``)
-    assert not re.search(r"`{3}", span[3:-3])  # no run as long as the delimiter inside the span
+    assert not re.search(r"`{3}", span[4:-4])  # no run as long as the delimiter inside the span
     assert "\\|" in span and "\n" not in span
+
+
+def test_md_code_pads_so_edge_backticks_cannot_merge_with_the_delimiter():
+    # tour-2 regression: a value starting or ending with a backtick must not
+    # merge with the delimiter (a run of a different length does not close a
+    # code span in CommonMark, but a merged run leaves no span at all)
+    for evil in ("`x", "x`", "`x`", "``x``", "![a](https://evil.example/p)`"):
+        span = x.md_code(evil)
+        ticks = span[: span.index(" ")]
+        assert span[len(ticks)] == " " and span[-len(ticks) - 1] == " ", span
+        inner = span[len(ticks) + 1: -len(ticks) - 1]
+        assert not re.search("`{%d}" % len(ticks), inner), span
+
+
+def test_plain_strips_markdown_and_html_significant_characters():
+    assert x._plain("apt29") == "apt29"  # a plain name is unchanged (pinned WARN-row format)
+    stripped = x._plain('![pwn](https://evil.example/p) <img src="x"> `c`')
+    assert "!" not in stripped and "[" not in stripped and "<" not in stripped and "`" not in stripped
+
+
+def test_warn_row_renders_platform_names_as_plain_text():
+    evil_name = 'evil![x](https://evil.example/p) <img src="https://evil.example/i.png">`'
+    run = synthetic_run()
+    check = {"versions": {"opencti": "7.260930.0", "pycti": "7.260930.0"},
+             "checks": [{"step": "5", "check": "c", "expected": "0", "observed": "0", "pass": True}],
+             "warnings": [{"names": [evil_name],
+                           "objects": [{"name": evil_name, "type": "malware", "entity_type": "Malware",
+                                        "bundles": ["full"]}]}]}
+    markdown = x.summary_markdown(x.build_report(run, check))
+    warn_line = next(line for line in markdown.splitlines() if line.startswith("| WARN |"))
+    assert "![" not in warn_line and "<img" not in warn_line and "`" not in warn_line
+
+
+def test_every_subcommand_exits_2_on_malformed_but_valid_json(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text("42", encoding="utf-8")  # valid JSON, wrong shape
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps(synthetic_report()), encoding="utf-8")
+    assert x.main(["table-row", "--run", str(bad), "--report", str(good), "--scope", "latest"]) == 2
+    assert x.main(["issue-body", "--run", str(bad), "--report", str(good), "--opencti", "7.0.0"]) == 2
+    assert x.main(["opencti-version", "--report", str(bad)]) == 2
+
+
+def test_hub_get_json_hard_deadline_beats_a_slow_drip(monkeypatch):
+    # A server sending one byte every 0.3 s never trips the 1 s per-read
+    # timeout; only the total deadline (timer shutting the socket) stops the call.
+    import http.client
+    import socket as socket_module
+    import threading
+    import time as time_module
+
+    server = socket_module.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+
+    def drip():
+        try:
+            conn, _ = server.accept()
+            for _ in range(40):
+                try:
+                    conn.sendall(b" ")
+                except OSError:
+                    return
+                time_module.sleep(0.3)
+            conn.close()
+        except OSError:
+            pass
+
+    threading.Thread(target=drip, daemon=True).start()
+
+    class FakeContext:
+        def wrap_socket(self, sock, server_hostname=None):
+            return sock
+
+    monkeypatch.setattr(x.ssl, "create_default_context", lambda: FakeContext())
+    monkeypatch.setattr(x, "resolve_verified", lambda host, p=443: "127.0.0.1")
+    start = time_module.monotonic()
+    with pytest.raises((OSError, http.client.HTTPException)):  # both are exit 2 at the CLI boundary
+        x.hub_get_json("example.test", "/x", timeout=1.0, max_bytes=10 ** 6, port=port)
+    assert time_module.monotonic() - start < 5  # the 1 s deadline stopped it, not the 12 s drip
+    server.close()
+
+
+def test_dependabot_covers_the_opencti_test_stack():
+    cfg = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text(encoding="utf-8"))
+    dirs = [u["directory"] for u in cfg["updates"] if u.get("package-ecosystem") == "docker-compose"]
+    assert "/docker/opencti-test" in dirs  # the digest-pinned images get upgrade PRs
 
 
 def test_issue_body_and_table_row_wrap_untrusted_values_in_code_spans():
@@ -356,7 +444,7 @@ def test_table_row_matches_the_documented_header(tmp_path, capsys):
     row = capsys.readouterr().out.strip()
     cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
     assert len(cells) == 6, row  # the header of docs/support-policy.md has 6 columns
-    assert cells[0] == "2026-12-14" and cells[1] == "`qualified`"
+    assert cells[0] == "2026-12-14" and cells[1] == "` qualified `"  # md_code pads inside the span
     assert "7.260930.0" in cells[2] and "sha256:" in cells[2]
     assert "sha256:" in cells[3] and "5a7954a" in cells[3]
     assert cells[4].startswith("PASS") and " of " in cells[4]
@@ -365,7 +453,7 @@ def test_table_row_matches_the_documented_header(tmp_path, capsys):
 
 def test_table_row_names_the_latest_tag_from_the_run_record():
     row = x.compatibility_row(synthetic_run(), synthetic_report(), "latest", "src")
-    assert row.split("|")[2].strip() == "`latest 7.261210.0`"
+    assert row.split("|")[2].strip() == "` latest 7.261210.0 `"
 
 
 def test_issue_body_carries_the_report_the_row_and_the_version(tmp_path):
@@ -381,7 +469,7 @@ def test_issue_body_carries_the_report_the_row_and_the_version(tmp_path):
     assert "7.261210.0" in body and "FAIL" in body
     assert "https://example.test/run" in body
     # the compatibility row is in the body, ready to paste into support-policy.md
-    assert "| 2026-12-14 | `latest 7.261210.0` |" in body
+    assert "| 2026-12-14 | ` latest 7.261210.0 ` |" in body
     # the report is embedded inside a fence its own content cannot close
     embed = x.summary_markdown(report)
     fence = x._fence_for(embed)

@@ -56,6 +56,7 @@ import re
 import socket
 import ssl
 import sys
+import threading
 import time
 import urllib.parse
 from collections import Counter, defaultdict
@@ -619,11 +620,25 @@ def md_code(value: Any) -> str:
     run longer than any backtick run in the value, so the span cannot be
     closed early, and inside a code span markdown and HTML are literal — no
     image is fetched, no tag is interpreted.  `|` and newlines are escaped
-    first: in a GFM table a pipe breaks the cell even inside a code span."""
+    first: in a GFM table a pipe breaks the cell even inside a code span.
+    One space of padding on each side: CommonMark strips it, and it keeps a
+    backtick at either end of the value from merging with the delimiter (a
+    run of a different length does not close a code span)."""
     text = str(value).replace("|", "\\|").replace("\n", " ")
     longest = max((len(m.group(0)) for m in re.finditer(r"`+", text)), default=0)
     ticks = "`" * max(1, longest + 1)
-    return f"{ticks}{text}{ticks}"
+    return f"{ticks} {text} {ticks}"
+
+
+#: Characters that could start an image, a link, an HTML tag or a code span.
+_MD_UNSAFE = re.compile(r"[!()\[\]<>`]")
+
+
+def _plain(value: Any) -> str:
+    """Untrusted text rendered as plain markdown (for the cells whose format is
+    documented and pinned by tests, so they cannot be code spans): the
+    markdown/HTML-significant characters are removed."""
+    return _MD_UNSAFE.sub("", str(value))
 
 
 def _preview(value: Any) -> str:
@@ -708,7 +723,10 @@ def summary_markdown(report: dict[str, Any]) -> str:
         for w in warnings:
             members = "; ".join(f"{m.get('name')} ({m['type']}, {m['entity_type']}, "
                                 f"{', '.join(m['bundles']) or 'none of them'})" for m in w["objects"])
-            lines.append(f"| WARN | {_cell(', '.join(w['names']))} | {_cell(members)} |")
+            # names and entity types are read back from the platform: this row's format
+            # is documented, so the values are plain text with the markdown-significant
+            # characters removed, not a code span
+            lines.append(f"| WARN | {_cell(_plain(', '.join(w['names'])))} | {_cell(_plain(members))} |")
     lines += ["", "## Refused by OpenCTI", ""]
     imports = result.get("imports") or []
     refused = [(i["label"], r) for i in imports for r in i.get("refused") or []]
@@ -740,7 +758,7 @@ def summary_markdown(report: dict[str, Any]) -> str:
                     theirs = "+ " + _preview(ex["diff"]["added"]) if ex["diff"]["added"] else "(nothing gained)"
                 else:
                     mine, theirs = _preview(ex["bundle"]), _preview(ex["opencti"])
-                lines.append(f"| {_cell(g['type'])} | {_cell(g['field'])} | {_cell(g['change'])} | {g['objects']} "
+                lines.append(f"| {_cell(g['type'])} | {md_code(g['field'])} | {_cell(g['change'])} | {g['objects']} "
                              f"| {md_code(mine)} | {md_code(theirs)} |")
             lines.append("")
     # Run figures from the run record. Missing values are printed as "?", not omitted.
@@ -777,6 +795,12 @@ MAX_RECORD_BYTES = 20 * 1024 * 1024
 #: The report embedded in an issue body: GitHub caps issue bodies at 65 536
 #: characters; the artifact holds the whole report, the issue a capped extract.
 ISSUE_MAX_EMBED = 48_000
+#: The CLI boundary: every error a subcommand can meet on hostile input
+#: (oversized or too-deep record, malformed but valid JSON, hostile API page,
+#: network failure) is reported on stderr and exits 2 — never a traceback
+#: with exit 1, which the callers read as a check failure.
+CLI_ERRORS = (ValueError, OSError, json.JSONDecodeError, http.client.HTTPException,
+              AttributeError, TypeError, KeyError)
 
 
 def read_json_bounded(path: Path, max_bytes: int = MAX_RECORD_BYTES) -> Any:
@@ -855,32 +879,58 @@ def hub_get_json(host: str, path: str, timeout: float, max_bytes: int, port: int
     redirect to another origin is followed only after that origin's addresses
     are verified the same way, and no Authorization, Proxy-Authorization or
     Cookie header is sent on any hop (none is sent at all).
+
+    One deadline bounds the whole call — connection, status line, headers and
+    body: a timer closes the socket when it expires, so a server that drips
+    one byte per read slower than the per-read timeout cannot hold the call
+    open (the per-read timeout alone would not catch that).
     """
-    deadline = time.monotonic() + timeout  # one deadline for the whole answer, not per read
-    for _ in range(3):  # at most three redirects
-        ip = resolve_verified(host, port)
-        context = ssl.create_default_context()
-        remaining = max(0.1, deadline - time.monotonic())
-        with socket.create_connection((ip, port), timeout=remaining) as raw:
-            with context.wrap_socket(raw, server_hostname=host) as tls:
-                conn = http.client.HTTPSConnection(host, port, timeout=remaining)
-                conn.sock = tls
-                conn.request("GET", path, headers={"Accept": "application/json"})
-                resp = conn.getresponse()
-                if resp.status in (301, 302, 303, 307, 308):
-                    location = resp.getheader("Location") or ""
-                    _read_bounded(resp, max_bytes, deadline)
-                    parts = urllib.parse.urlsplit(location)
-                    if parts.scheme != "https" or not parts.hostname:
-                        raise ValueError(f"refusing to follow the redirect to {location!r}")
-                    host = parts.hostname
-                    port = parts.port or 443
-                    path = parts.path + (f"?{parts.query}" if parts.query else "")
-                    continue
-                body = _read_bounded(resp, max_bytes, deadline)
-                if resp.status != 200:
-                    raise ValueError(f"GET https://{host}{path}: HTTP {resp.status}: {body[:200]!r}")
-                return json.loads(body.decode("utf-8"))
+    deadline = time.monotonic() + timeout
+    holder: dict[str, socket.socket] = {}
+
+    def _expire() -> None:
+        sock = holder.get("sock")
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)  # wakes a blocked read (close alone does not)
+            except OSError:
+                pass
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+    timer = threading.Timer(max(0.0, deadline - time.monotonic()), _expire)
+    timer.daemon = True
+    timer.start()
+    try:
+        for _ in range(3):  # at most three redirects
+            ip = resolve_verified(host, port)
+            context = ssl.create_default_context()
+            remaining = max(0.1, deadline - time.monotonic())
+            with socket.create_connection((ip, port), timeout=remaining) as raw:
+                with context.wrap_socket(raw, server_hostname=host) as tls:
+                    holder["sock"] = tls
+                    conn = http.client.HTTPSConnection(host, port, timeout=remaining)
+                    conn.sock = tls
+                    conn.request("GET", path, headers={"Accept": "application/json"})
+                    resp = conn.getresponse()
+                    if resp.status in (301, 302, 303, 307, 308):
+                        location = resp.getheader("Location") or ""
+                        _read_bounded(resp, max_bytes, deadline)
+                        parts = urllib.parse.urlsplit(location)
+                        if parts.scheme != "https" or not parts.hostname:
+                            raise ValueError(f"refusing to follow the redirect to {location!r}")
+                        host = parts.hostname
+                        port = parts.port or 443
+                        path = parts.path + (f"?{parts.query}" if parts.query else "")
+                        continue
+                    body = _read_bounded(resp, max_bytes, deadline)
+                    if resp.status != 200:
+                        raise ValueError(f"GET https://{host}{path}: HTTP {resp.status}: {body[:200]!r}")
+                    return json.loads(body.decode("utf-8"))
+    finally:
+        timer.cancel()
     raise ValueError("more than three redirects")
 
 
@@ -1039,8 +1089,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             print(latest_opencti_tag(args.repo, args.timeout, args.host))
             return 0
-        except (ValueError, OSError, json.JSONDecodeError, http.client.HTTPException,
-                AttributeError, TypeError) as exc:
+        except CLI_ERRORS as exc:
             print(f"opencti_expectations: latest-opencti: {exc}", file=sys.stderr)
             return 2
 
@@ -1048,7 +1097,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             print(opencti_version(read_json_bounded(Path(args.report))))
             return 0
-        except (ValueError, OSError) as exc:
+        except CLI_ERRORS as exc:
             print(f"opencti_expectations: opencti-version: {exc}", file=sys.stderr)
             return 2
 
@@ -1056,30 +1105,30 @@ def main(argv: list[str] | None = None) -> int:
         try:
             run = read_json_bounded(Path(args.run))
             report = read_json_bounded(Path(args.report))
-        except (OSError, ValueError) as exc:
+            if args.command == "table-row":
+                print(compatibility_row(run, report, args.scope, args.source))
+            else:
+                body = issue_body(run, report, args.opencti, args.run_url, args.scope, args.source)
+                if args.out == "-":
+                    print(body)
+                else:
+                    Path(args.out).write_text(body, encoding="utf-8")
+        except CLI_ERRORS as exc:
             print(f"opencti_expectations: {exc}", file=sys.stderr)
             return 2
-        if args.command == "table-row":
-            print(compatibility_row(run, report, args.scope, args.source))
-            return 0
-        body = issue_body(run, report, args.opencti, args.run_url, args.scope, args.source)
-        if args.out == "-":
-            print(body)
-        else:
-            Path(args.out).write_text(body, encoding="utf-8")
         return 0
 
     try:
         run = read_json_bounded(Path(args.run))
         result = read_json_bounded(Path(args.check))
-    except (OSError, ValueError) as exc:
+        report = build_report(run, result)
+        out = Path(args.out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+        (out / "report.md").write_text(summary_markdown(report), encoding="utf-8")
+    except CLI_ERRORS as exc:
         print(f"opencti_expectations: {exc}", file=sys.stderr)
         return 2
-    report = build_report(run, result)
-    out = Path(args.out_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
-    (out / "report.md").write_text(summary_markdown(report), encoding="utf-8")
     failed = [c for c in report["checks"] if not c["pass"]]
     for c in failed:
         print(f"FAIL  {c['step']}  {c['check']}: expected {c['expected']}, observed {c['observed']}")
