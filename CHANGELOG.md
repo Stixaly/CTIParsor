@@ -9,6 +9,9 @@ theme.
 
 ## [Unreleased]
 
+- **Bundle consistency checks (#963).** The graph's Consistency panel and `GET /api/jobs/{id}/bundle/lint`
+  report issues such as dangling references, duplicates and date conflicts in the stored bundle without
+  changing Stage 5's verdict.
 - **A STIX Report uses the source publication date (#978, ADR-0120).** `published`
   uses the same source day at midnight UTC or build time as IoC Indicators' `valid_from`.
   A source anchor before 1990 falls back to build time and the Report's mapping ledger
