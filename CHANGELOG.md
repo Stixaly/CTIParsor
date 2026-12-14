@@ -12,6 +12,20 @@ theme.
 - **Bundle consistency checks (#963).** The graph's Consistency panel and `GET /api/jobs/{id}/bundle/lint`
   report issues such as dangling references, duplicates and date conflicts in the stored bundle without
   changing Stage 5's verdict.
+
+- **Stage 3t can verify the type of every named entity with a citation, and is off by
+  default (#949, ADR-0121).** With `ENABLE_ENTITY_TYPE_VERIFICATION=true`, the LLM answers
+  a closed type list (or "aucun") for each entity candidate — all sources — with the report
+  sentence that establishes the type; the quote must be found word-for-word in the report
+  text (never a substring) and contain the name as a whole word, otherwise the entity is held
+  for review with its `held_reason` (ADR-0082), shown in the mapping ledger and on the review
+  card, never silently dropped. Unambiguous ATT&CK gazetteer entries (one MITRE id, one type)
+  skip the call. Measured on the in-house gold
+  ([docs/eval/entity-type-citation-2026-12-14-auto.md](docs/eval/entity-type-citation-2026-12-14-auto.md),
+  criterion fixed before the measurement): 0 of 225 false entities kept, but 85.7 % of the
+  258 true-typed ones held for review, so the default stays `false`
+  (`ENTITY_TYPE_VERIFY_BATCH_SIZE=40`, `ENTITY_TYPE_VERIFY_MIN_ENTITIES=1`).
+
 - **A STIX Report uses the source publication date (#978, ADR-0120).** `published`
   uses the same source day at midnight UTC or build time as IoC Indicators' `valid_from`.
   A source anchor before 1990 falls back to build time and the Report's mapping ledger
