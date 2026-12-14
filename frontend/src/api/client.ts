@@ -7,6 +7,7 @@
 import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleMeta, BundleStatus, FinalizeAccepted, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, LlmDiagnostic, SearchPage, RerunRequest, RerunResult, JobComparison } from '../types'
 
 import { sessionEnded, withCsrf } from './session'
+import { cacheBundle, dropBundle, cachedBundle, bundleEpoch } from './bundleCache'
 
 const BASE = '/api'
 
@@ -61,6 +62,16 @@ function refusedErrors(body: string): string[] | null {
   return null
 }
 
+/** The error a non-2xx answer throws: the refusal body becomes BundleRefusedError,
+ *  any other status an Error whose message starts with the status code.  `req`
+ *  and the bundle revalidation (fetchBundle, #1064) share it. */
+async function throwAnswerError(res: Response): Promise<never> {
+  const msg = await res.text().catch(() => res.statusText)
+  const refused = refusedErrors(msg)
+  if (refused) throw new BundleRefusedError(res.status, refused)
+  throw new Error(`${res.status}: ${msg}`)
+}
+
 export async function req<T>(path: string, init?: RequestInit): Promise<T> {
   // The caller's headers add to the JSON Content-Type; they must not replace it (#822).
   const { headers, ...rest } = init ?? {}
@@ -68,12 +79,7 @@ export async function req<T>(path: string, init?: RequestInit): Promise<T> {
     ...rest,
     headers: { 'Content-Type': 'application/json', ...headers },
   })
-  if (!res.ok) {
-    const msg = await res.text().catch(() => res.statusText)
-    const refused = refusedErrors(msg)
-    if (refused) throw new BundleRefusedError(res.status, refused)
-    throw new Error(`${res.status}: ${msg}`)
-  }
+  if (!res.ok) await throwAnswerError(res)
   return res.json()
 }
 
@@ -148,8 +154,58 @@ export const rerunJob = (id: string, body: RerunRequest = {}) =>
  *  technical STIX id.  409 with a reason when either bundle is absent or invalid. */
 export const compareJobs = (a: string, b: string) =>
   req<JobComparison>(`/jobs/${encodeURIComponent(a)}/compare/${encodeURIComponent(b)}`)
-export const fetchBundle = (id: string, mode?: ExportMode) =>
-  req<StixBundle>(`/jobs/${encodeURIComponent(id)}/bundle${mode ? `?mode=${mode}` : ''}`)
+/** GET /api/jobs/{id}/bundle (#1064): the stored bundle, revalidated in memory.
+ *  The server answers `Cache-Control: no-store` — a bundle can be TLP:RED, so
+ *  the browser keeps no copy on disk — and the page holds the last bundle it
+ *  fetched (one entry, src/api/bundleCache.ts) and sends `If-None-Match`
+ *  itself: a 304 answers with the cached object, a 200 replaces the entry.
+ *  A response that crosses a session end (sign-out, a 401) is returned to its
+ *  caller but never cached: the cache's epoch moves on with the session, and
+ *  cacheBundle stores only while the epoch read before the request is current.
+ *  With a `mode` the export is built on demand and never stored: no cache, no
+ *  `If-None-Match`.  The errors are the ones `req` throws. */
+export async function fetchBundle(id: string, mode?: ExportMode): Promise<StixBundle> {
+  const path = `/jobs/${encodeURIComponent(id)}/bundle${mode ? `?mode=${mode}` : ''}`
+  if (mode) return req<StixBundle>(path)
+  // The epoch before the request (#1064, security review): a session end bumps it
+  // and drops the entry, so a response that crosses one is returned to its caller
+  // but never cached — cacheBundle stores it only while this epoch is current.
+  const epoch = bundleEpoch()
+  const cached = cachedBundle(id)
+  const res = await apiFetch(`${BASE}${path}`, cached ? { headers: { 'If-None-Match': cached.etag } } : {})
+  if (res.status === 304) {
+    // A 304 vouches for the entry the page holds — but the entry may be gone: the
+    // session ended during the call (the epoch moved on) or another call dropped
+    // it.  Then re-fetch once without the tag, like a first fetch; a second 304
+    // answers a request that named nothing.
+    if (bundleEpoch() !== epoch || !cachedBundle(id)) {
+      const retry = await apiFetch(`${BASE}${path}`)
+      if (retry.status === 304) throw new Error('304 without a cached bundle')
+      // Cached under the epoch read before the first request: when the session
+      // ended during the call, the retry's answer reaches its caller but not the cache.
+      return serveFreshBundle(retry, id, epoch)
+    }
+    if (!cached) throw new Error('304 without a cached bundle')
+    return cached.bundle
+  }
+  return serveFreshBundle(res, id, epoch)
+}
+
+/** The first-fetch handling of a bundle answer: a 200 replaces the entry, tagged
+ *  with *epoch* — the generation read before the request, so a late answer across
+ *  a session end is returned but not cached (#1064) — and an error drops the entry
+ *  and throws, as `req` does. */
+async function serveFreshBundle(res: Response, id: string, epoch: number): Promise<StixBundle> {
+  if (!res.ok) {
+    dropBundle(id)
+    await throwAnswerError(res)
+  }
+  const bundle = await res.json() as StixBundle
+  const etag = res.headers.get('etag')
+  if (etag) cacheBundle(id, etag, bundle, epoch)
+  else dropBundle(id)   // no tag to revalidate with: not a session end
+  return bundle
+}
 
 /** GET /api/jobs/{id}/bundle with the `X-Bundle-Validation` / `X-Export-Mode`
  *  headers (ADR-0111, #930): the verdict the UI shows next to the download.

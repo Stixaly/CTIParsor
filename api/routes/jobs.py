@@ -1,6 +1,7 @@
 """Job routes under /api/jobs: list, read, baseline, status change, finalize, delete, and the source, bundle and
 bundle-ledger routes of a job."""
 import base64
+import hashlib
 import json
 import mimetypes
 import os
@@ -34,7 +35,7 @@ from api.response_models.jobs import (
     JobSummary,
     StatusResult,
 )
-from api.routes._common import require_job, storable_text, stored_extraction_scope
+from api.routes._common import if_none_match_matches, require_job, storable_text, stored_extraction_scope
 from api.worker import (
     FINALIZE_REFUSED_STATUSES,
     BundleInvalidError,
@@ -950,15 +951,45 @@ _MODE_PARAM = Query(None, description="Export mode of the served bundle (ADR-011
                           "in, that export is built on demand from the current rows (never stored).")
 
 
-def _serve_bundle(bundle: dict, *, validation: str, mode: str, ledger: dict | None = None) -> JSONResponse:
+# The format version of the bundle ETag (#1064): bump it when what is hashed, or
+# how it is hashed, changes, so every client's cached tag is refused at once.
+_ETAG_FORMAT = b"ctiparsor-bundle-etag-v1"
+
+
+def bundle_etag(bundle_json: str, validation: str, mode: str, ledger_json: str | None) -> str:
+    """The strong ETag of a stored bundle: the sha256 of the four stored parts
+    that decide the response — the bundle text, Stage 5's verdict, the resolved
+    export mode and the ledger — each length-prefixed (None a single marker byte)
+    so no split of the parts gives the same digest.  Computed on the column
+    values, before the bundle is parsed."""
+    digest = hashlib.sha256()
+    digest.update(_ETAG_FORMAT)
+    for part in (bundle_json, validation, mode, ledger_json):
+        if part is None:
+            digest.update(b"\x00")
+        else:
+            raw = part.encode("utf-8")
+            digest.update(b"\x01")
+            digest.update(len(raw).to_bytes(8, "big"))
+            digest.update(raw)
+    return f'"{digest.hexdigest()}"'
+
+
+def _serve_bundle(bundle: dict, *, validation: str, mode: str, ledger: dict | None = None,
+                  extra_headers: dict[str, str] | None = None) -> JSONResponse:
     """Serve a bundle with its verdict and export mode in the headers (ADR-0111
     option A, #930: the HTTP behaviour is unchanged, the file also carries them
     as `x_ctiparsor_validation` / `x_ctiparsor_export_mode` on the Report).  A
     stored bundle from before ADR-0111 gets the properties stamped on the fly,
     so every downloaded file is self-describing.  `ledger` (the stored mapping
-    ledger) keeps a baseline-kept Report unstamped, as at build time."""
+    ledger) keeps a baseline-kept Report unstamped, as at build time.
+    `extra_headers` are added to the response: the stored bundle's ETag and
+    Cache-Control (#1064)."""
     bundle_export.stamp_export_props(bundle, mode=mode, verdict=validation, ledger=ledger)
-    return JSONResponse(bundle, headers={"X-Bundle-Validation": validation, "X-Export-Mode": mode})
+    headers = {"X-Bundle-Validation": validation, "X-Export-Mode": mode}
+    if extra_headers:
+        headers.update(extra_headers)
+    return JSONResponse(bundle, headers=headers)
 
 
 @router.get("/{job_id}/bundle", responses={**_BUNDLE_REFUSED, 200: {
@@ -973,6 +1004,28 @@ def _serve_bundle(bundle: dict, *, validation: str, mode: str, ledger: dict | No
         "X-Export-Mode": {
             "description": "The export mode of the served bundle (ADR-0111): all or reviewed_only.",
             "schema": {"type": "string", "enum": EXPORT_MODE_VALUES},
+        },
+        "ETag": {
+            "description": "The stored bundle's ETag: the sha256 of the bundle, its verdict, its export mode "
+                           "and its ledger, quoted.  Absent on the on-demand export.",
+            "schema": {"type": "string"},
+        },
+        "Cache-Control": {
+            "description": "no-store on the stored bundle and the on-demand export; the web UI "
+                           "revalidates the stored bundle with If-None-Match.",
+            "schema": {"type": "string"},
+        },
+    },
+}, 304: {
+    "description": "The bundle the browser holds (If-None-Match) is the one served; no body.",
+    "headers": {
+        "ETag": {
+            "description": "The stored bundle's ETag, quoted.",
+            "schema": {"type": "string"},
+        },
+        "Cache-Control": {
+            "description": "no-store.",
+            "schema": {"type": "string"},
         },
     },
 }})
@@ -990,7 +1043,14 @@ def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM):
     export is rebuilt on demand from the current rows (never stored) and served
     with its own verdict and mode; 409 when the schemas refuse that build too.
     The served JSON always carries `x_ctiparsor_validation` and
-    `x_ctiparsor_export_mode` on the Report, so the file alone says both."""
+    `x_ctiparsor_export_mode` on the Report, so the file alone says both.
+
+    The stored bundle carries an `ETag` (#1064) — the sha256 of the bundle, its
+    verdict, its export mode and its ledger — with `Cache-Control: no-store`: a
+    matching `If-None-Match` gets a 304 and no body, and the browser keeps no
+    copy on disk.  The 409 for a refused bundle comes before any 304.  The
+    on-demand export carries no ETag and answers `Cache-Control: no-store` too:
+    it is never stored, and no proxy keeps a copy of a TLP:RED export either."""
     if mode is not None and mode not in EXPORT_MODES:
         raise HTTPException(400, f"Invalid export mode {mode!r}. Valid: {list(EXPORT_MODES)}")
     with get_conn() as conn:
@@ -1016,12 +1076,19 @@ def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM):
     if mode is None or mode == stored_mode:
         if stored_validation == "invalid":
             raise _bundle_refused(stored_errors)
+        # The stored bundle's ETag (#1064): the four stored parts that decide the
+        # response, hashed before the bundle is parsed.  A matching If-None-Match
+        # gets a 304; the 200 carries the tag and `no-store`.
+        etag = bundle_etag(stored_json, stored_validation or "unknown", stored_mode, row["bundle_ledger_json"])
+        cache_headers = {"ETag": etag, "Cache-Control": "no-store"}
+        if if_none_match_matches(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=cache_headers)
         try:
             bundle = json.loads(stored_json)
         except Exception as exc:
             raise HTTPException(500, "Bundle JSON is corrupted") from exc
         return _serve_bundle(bundle, validation=stored_validation or "unknown", mode=stored_mode,
-                             ledger=stored_ledger)
+                             ledger=stored_ledger, extra_headers=cache_headers)
 
     # The other export, built on demand from the rows as they stand.
     try:
@@ -1037,7 +1104,11 @@ def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM):
         built_ledger = json.loads(built["ledger_json"])
     except Exception as exc:
         raise HTTPException(500, "Bundle JSON is corrupted") from exc
-    return _serve_bundle(bundle, validation=built["validation"], mode=mode, ledger=built_ledger)
+    # The on-demand export is never stored and carries no ETag, but it is a bundle
+    # that can be TLP:RED like the stored one: `Cache-Control: no-store` keeps no
+    # proxy or browser copy either (#1064).
+    return _serve_bundle(bundle, validation=built["validation"], mode=mode, ledger=built_ledger,
+                         extra_headers={"Cache-Control": "no-store"})
 
 
 @router.get("/{job_id}/bundle/status", response_model=BundleStatus, response_model_exclude_unset=True)

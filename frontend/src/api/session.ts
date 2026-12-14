@@ -2,6 +2,8 @@
 // when the server says the session is over.  The token lives in memory only: a
 // reload asks `GET /api/auth/me` for it again, and the cookie is HttpOnly.
 
+import { clearBundleCache } from './bundleCache'
+
 export const CSRF_HEADER = 'X-CSRF-Token'
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
@@ -43,6 +45,9 @@ export function setSessionEndedHandler(handler: ((loginUrl: string) => void) | n
 
 /** A call answered 401: go to the sign-in page, once.  Nothing happens on the sign-in page itself. */
 export function sessionEnded(): void {
+  // The bundle the page holds in memory (#1064) can be TLP:RED: it goes with the
+  // session, first, whatever the guard below decides (on /login, or a second 401).
+  clearBundleCache()
   const { pathname, search, hash } = window.location
   if (pathname.startsWith('/login') || redirecting) return
   redirecting = true

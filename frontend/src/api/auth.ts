@@ -3,6 +3,7 @@
 // password are answers, not a session that ended.
 import { apiFetch } from './client'
 import { setCsrfToken } from './session'
+import { clearBundleCache } from './bundleCache'
 
 export type Role = 'reader' | 'analyst' | 'admin'
 const RANK: Record<Role, number> = { reader: 0, analyst: 1, admin: 2 }
@@ -92,10 +93,14 @@ export async function signIn(username: string, password: string): Promise<Me> {
 }
 
 export async function signOut(): Promise<void> {
-  // The session is over whatever the answer: do not leave the token behind.
+  // The session is over whatever the answer: do not leave the token behind.  The
+  // bundle the page holds in memory (#1064) goes at once, not when the POST settles.
+  clearBundleCache()
   try {
     await apiFetch('/api/auth/logout', { method: 'POST' })
   } finally {
     setCsrfToken(null)
+    // The bundle the page holds in memory (#1064) can be TLP:RED: it goes with the session.
+    clearBundleCache()
   }
 }

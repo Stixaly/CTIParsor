@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import shutil
 import tempfile
 from collections.abc import Mapping
@@ -250,6 +251,47 @@ def export_bundle(bundle_json: str, output_path: str, result: ValidationResult) 
     path = export_path(output_path, result)
     _write_file(bundle_json, path)
     return path
+
+
+def _stage_tmp(parent: Path) -> str:
+    """Create an empty temp file in `parent` and return its path.  The name is
+    short and fixed-length (`.ctiparsor-export-<16 hex>.tmp`), independent of any
+    final file name; it is created by the built-in open in exclusive mode ("x":
+    O_CREAT | O_EXCL), so it gets 0666 & ~umask exactly as `Path.write_text`
+    gives it, and os.umask is not touched (process-wide, not thread-safe).  On a
+    name collision a new random name is tried, at most 5 times."""
+    for _ in range(5):
+        path = parent / f".ctiparsor-export-{secrets.token_hex(8)}.tmp"
+        try:
+            with open(path, "x", encoding="utf-8"):
+                pass
+        except FileExistsError:
+            continue
+        return str(path)
+    raise FileExistsError(f"no unique export temp name in {parent} after 5 attempts")
+
+
+def stage_export(bundle_json: str, output_path: str, result: ValidationResult) -> tuple[str, str]:
+    """Write the bundle to a short, fixed-length temp file in the final file's
+    directory and return `(tmp, final)`.  The temp name is
+    `.ctiparsor-export-<16 hex>.tmp` — independent of the final name, so a final
+    name near NAME_MAX (which `export_bundle` writes) is still stageable — and the
+    file is created with the same permissions `export_bundle`'s write gives it
+    (0666 & ~umask).  The caller renames the temp file into place (`os.replace`)
+    when it publishes; the content is written here, before any database
+    transaction, so the write does not hold the job's row.  On any failure the
+    temp file is removed and the error re-raised, so nothing is left behind.
+    `final` is `export_path(output_path, result)`."""
+    final = export_path(output_path, result)
+    parent = Path(final).parent
+    parent.mkdir(parents=True, exist_ok=True)
+    tmp = _stage_tmp(parent)
+    try:
+        _write_file(bundle_json, tmp)
+    except Exception:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+    return tmp, final
 
 
 def validate_and_export(bundle: stix2.Bundle, output_path: str, *,
