@@ -172,13 +172,15 @@ def test_numeric_dict_anchor_falls_back_without_exporting_source_provenance():
     [
         (None, None),
         (Anchor(value="2023-05-04", source="file_metadata"), None),
-        (Anchor(value=(datetime.now(timezone.utc).date() + timedelta(days=1)).isoformat(),
-                source="publication_meta"), "future_anchor_date"),
+        ("tomorrow", "future_anchor_date"),   # computed when the test runs, not when it is collected
         (Anchor(value="2023-02-30", source="publication_meta"), "invalid_anchor_date"),
         (Anchor(value="", source="publication_meta"), None),
     ],
 )
 def test_report_uses_build_time_when_the_anchor_cannot_date_it(anchor, reason):
+    if anchor == "tomorrow":
+        anchor = Anchor(value=(datetime.now(timezone.utc).date() + timedelta(days=1)).isoformat(),
+                        source="publication_meta")
     before = datetime.now(timezone.utc)
     bundle, _, ledger = _build(anchor)
     after = datetime.now(timezone.utc)
