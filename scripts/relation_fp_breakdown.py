@@ -224,25 +224,42 @@ def analyse(run_dir: Path, gold_dir: Path) -> dict[str, Any]:
         names = gold_names(g)
         types = gold_end_types(g)
 
-        # The bundle's relationships, in file order. `based-on` links are not counted as
-        # relationships. Each bundle_relations row must describe the relationship at the
-        # same position, and the projection must list them in the same order.
+        # The bundle's relationships, in file order. The projection keeps the non-based-on
+        # relationships with resolved endpoints (evaluation/bundle.py: `based-on` is STIX
+        # plumbing between an Indicator and its SCO, and unresolved references go to
+        # `problems`), so it is compared to the NON-based-on count, never to the raw one.
+        # `_bundle_projection` already refuses a bundle with unresolved references (the
+        # document lands in `documents_unscored`), so `unresolved` is 0 here; the count is
+        # still stated as non-based-on minus unresolved to keep the invariant explicit.
         bundle_file = (run_dir / str(rec["bundle_file"])).resolve()
         bundle = _read_json_bounded(bundle_file, "bundle")   # the sha256 check stays in _bundle_projection
         objs = [o for o in bundle["objects"] if isinstance(o, dict)]
         by_id = {o["id"]: o for o in objs if isinstance(o.get("id"), str)}
         all_rel = [o for o in objs if o.get("type") == "relationship"]
         raw_rels = [o for o in all_rel if o.get("relationship_type") != "based-on"]
-        if len(raw_rels) != len(projection["relations"]):
-            raise SystemExit(f"{doc}: {len(raw_rels)} relationships in the bundle, "
+        unresolved = sum(1 for q in projection["problems"] if isinstance(q, str)
+                         and q.startswith("unresolved reference"))
+        if len(projection["relations"]) != len(raw_rels) - unresolved:
+            raise SystemExit(f"{doc}: {len(raw_rels)} non-based-on relationships in the bundle "
+                             f"({unresolved} with unresolved endpoints), "
                              f"{len(projection['relations'])} in the projection")
+        # `bundle_relations` is position-aligned with the bundle's relationships, but runs
+        # differ in what they list: older runs include the `based-on` rows, newer runs list
+        # only the projected (non-based-on) relationships.  Accept either alignment —
+        # never compare against the raw relationship count alone.
         br = _rows(rec, "bundle_relations")
-        if len(br) != len(all_rel):
-            raise SystemExit(f"{doc}: bundle_relations has {len(br)} rows for {len(all_rel)} relationships")
-        for o, row in zip(all_rel, br, strict=True):
+        if len(br) == len(all_rel):
+            aligned = all_rel
+        elif len(br) == len(raw_rels) - unresolved:
+            aligned = raw_rels
+        else:
+            raise SystemExit(f"{doc}: bundle_relations has {len(br)} rows, matching neither the "
+                             f"{len(all_rel)} relationships nor the {len(raw_rels) - unresolved} "
+                             f"projected (non-based-on) ones")
+        for o, row in zip(aligned, br, strict=True):
             if row.get("type") != o.get("relationship_type") or row.get("evidence_label") != o.get("x_evidence_label"):
                 raise SystemExit(f"{doc}: bundle_relations row does not match relationship {o.get('id')}")
-        position = {id(o): i for i, o in enumerate(all_rel)}
+        position = {id(o): i for i, o in enumerate(aligned)}
 
         # The stage 3 rows that hold the same claim, by names and by quote, and the rows that
         # verification held back in rel_review. They tell which stage produced each found row.
