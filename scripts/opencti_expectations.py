@@ -654,9 +654,13 @@ def _provenance(run: dict[str, Any]) -> list[str]:
     source = run.get("bundles_from") or {}
     if source.get("dir"):
         earlier = source.get("earlier_run") or {}
-        lines.append(f"- Bundles: **not produced by this run**: taken from `{source['dir']}`, whose record says "
-                     f"image `{earlier.get('digest_ref', '?')}`, commit `{earlier.get('commit', '?')}`, "
-                     f"{earlier.get('date', 'date unknown')}. The candidate above is the one that run recorded.")
+        # the record can come from --bundles DIR, chosen by the operator: plain text inside the spans
+        lines.append("- Bundles: **not produced by this run**: taken from "
+                     f"`{_plain(source['dir'])}`, whose record says "
+                     f"image `{_plain(earlier.get('digest_ref', '?'))}`, "
+                     f"commit `{_plain(earlier.get('commit', '?'))}`, "
+                     f"{_plain(earlier.get('date', 'date unknown'))}. "
+                     "The candidate above is the one that run recorded.")
     else:
         lines.append("- Bundles: produced by this run, through the candidate's API")
     checkout = run.get("checkout") or {}
@@ -664,7 +668,7 @@ def _provenance(run: dict[str, Any]) -> list[str]:
         dirty = checkout.get("dirty")
         state = ("tracked files modified" if dirty is True
                  else "no tracked file modified" if dirty is False else "state unknown")
-        lines.append(f"- Checkout that ran the check (fixtures, expectations): `{checkout['commit']}`, {state}")
+        lines.append(f"- Checkout that ran the check (fixtures, expectations): `{_plain(checkout['commit'])}`, {state}")
     else:
         lines.append("- Checkout that ran the check: unknown (not a git checkout, or git unavailable)")
     return lines
@@ -676,23 +680,25 @@ def summary_markdown(report: dict[str, Any]) -> str:
     warnings = report.get("warnings") or []
     passed = sum(1 for c in checks if c["pass"])
     cand = run.get("candidate") or {}
-    revs = ", ".join(f"`{r}`" for r in sorted(set(cand.get("job_git_revs") or []))) or "none"
+    revs = ", ".join(f"`{_plain(r)}`" for r in sorted(set(cand.get("job_git_revs") or []))) or "none"
     head = f"**{'PASS' if report['passed'] else 'FAIL'}**: {passed} of {len(checks)} expectations hold."
     if warnings:
         head += f" **{len(warnings)} WARN** (see Warnings)."
-    lines = [f"# OpenCTI import of the candidate, {run.get('date', '?')}", "", head, "",
+    # the run record can come from --bundles DIR or a hostile candidate: every value inside the
+    # spans is plain text (markdown/HTML-significant characters removed)
+    lines = [f"# OpenCTI import of the candidate, {_plain(run.get('date', '?'))}", "", head, "",
              "## Candidate", "",
-             f"- Image: `{cand.get('digest_ref', '?')}` (given as `{cand.get('image', '?')}`)",
-             f"- Commit: `{cand.get('commit', '?')}` (label `org.opencontainers.image.revision`); "
+             f"- Image: `{_plain(cand.get('digest_ref', '?'))}` (given as `{_plain(cand.get('image', '?'))}`)",
+             f"- Commit: `{_plain(cand.get('commit', '?'))}` (label `org.opencontainers.image.revision`); "
              f"the jobs' `git_rev`: {revs}",
-             f"- Profile: {run.get('profile', '?')}",
+             f"- Profile: {_cell(_plain(run.get('profile', '?')))}",
              *_provenance(run), "",
              "## Consumer", "",
              # versions come from the platform's own answer (`about { version }`): untrusted on a
              # third-party image, so they are code spans, never rendered markdown.
              f"- OpenCTI {md_code((result.get('versions') or {}).get('opencti', '?'))}, "
              f"pycti {md_code((result.get('versions') or {}).get('pycti', '?'))}",
-             f"- Import path: {_cell(result.get('import_path', '?'))}"]
+             f"- Import path: {md_code(result.get('import_path', '?'))}"]
     for image, digest in sorted((run.get("opencti") or {}).get("images", {}).items()):
         lines.append(f"- {md_code(image)}: {md_code(digest)}")
     image_ref = (run.get("opencti") or {}).get("image_ref")
@@ -703,9 +709,9 @@ def summary_markdown(report: dict[str, Any]) -> str:
     for name, b in sorted((run.get("bundles") or {}).items()):
         source = b.get("source", "")
         if b.get("baseline"):
-            source += f" on `{b['baseline']}`"
-        lines.append(f"| {_cell(name)} | {_cell(source)} | {b.get('objects')} | {_cell(b.get('validation'))} "
-                     f"| {md_code(b.get('sha256'))} |")
+            source += f" on `{_plain(b['baseline'])}`"
+        lines.append(f"| {_cell(_plain(name))} | {_cell(_plain(source))} | {b.get('objects')} "
+                     f"| {_cell(_plain(b.get('validation')))} | {md_code(b.get('sha256'))} |")
     lines += ["", "## Expectations", "", "| Step | Check | Expected | Observed | Result |", "|---|---|---|---|---|"]
     for c in checks:
         # expected/observed can carry values read back from the platform: code spans
@@ -733,7 +739,7 @@ def summary_markdown(report: dict[str, Any]) -> str:
     if not refused:
         lines.append(f"Nothing, in {len(imports)} imports.")
     for label, r in refused:
-        lines.append(f"- {_cell(label)}: {md_code(r.get('id'))} ({_cell(r.get('type'))}): "
+        lines.append(f"- {_cell(_plain(label))}: {md_code(r.get('id'))} ({_cell(_plain(r.get('type')))}): "
                      f"{md_code(str(r.get('error', ''))[:300])}")
     # Transformations: for each bundle, the fields OpenCTI changed on import, then the
     # changes made by the later imports. Each group of rows gets one table.
@@ -800,20 +806,29 @@ ISSUE_MAX_EMBED = 48_000
 #: network failure) is reported on stderr and exits 2 — never a traceback
 #: with exit 1, which the callers read as a check failure.
 CLI_ERRORS = (ValueError, OSError, json.JSONDecodeError, http.client.HTTPException,
-              AttributeError, TypeError, KeyError)
+              AttributeError, TypeError, KeyError, RecursionError)
+
+
+def parse_json_bounded(data: bytes) -> Any:
+    """json.loads with a depth bound: a nesting too deep to parse is a refusal
+    (ValueError), not a RecursionError crash."""
+    try:
+        return json.loads(data.decode("utf-8"))
+    except RecursionError:
+        raise ValueError("the JSON nests too deeply to parse; refusing it") from None
 
 
 def read_json_bounded(path: Path, max_bytes: int = MAX_RECORD_BYTES) -> Any:
     """json.load with bounds: the size is enforced while the file is read, and
-    a nesting too deep to parse is a refusal (ValueError), not a crash."""
+    the depth by parse_json_bounded."""
     with path.open("rb") as handle:
         data = handle.read(max_bytes + 1)
     if len(data) > max_bytes:
         raise ValueError(f"{path} is larger than {max_bytes} bytes; refusing to read it")
     try:
-        return json.loads(data.decode("utf-8"))
-    except RecursionError:
-        raise ValueError(f"{path} nests too deeply to parse; refusing it") from None
+        return parse_json_bounded(data)
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from None
 
 
 def version_key(tag: str) -> tuple[int, ...]:
@@ -928,7 +943,7 @@ def hub_get_json(host: str, path: str, timeout: float, max_bytes: int, port: int
                     body = _read_bounded(resp, max_bytes, deadline)
                     if resp.status != 200:
                         raise ValueError(f"GET https://{host}{path}: HTTP {resp.status}: {body[:200]!r}")
-                    return json.loads(body.decode("utf-8"))
+                    return parse_json_bounded(body)  # size-capped above, depth-capped here
     finally:
         timer.cancel()
     raise ValueError("more than three redirects")

@@ -265,6 +265,14 @@ def test_read_json_bounded_refuses_a_too_deep_record(tmp_path):
     assert x.main(["table-row", "--run", str(path), "--report", str(report), "--scope", "latest"]) == 2
 
 
+def test_http_answers_are_depth_bounded_too():
+    # tour-3 regression: the Docker Hub answer is size-capped while read, and
+    # must be depth-capped at parse time like any other JSON we read.
+    with pytest.raises(ValueError, match="too deeply"):
+        x.parse_json_bounded(b"[" * 200000 + b"]" * 200000)
+    assert x.parse_json_bounded(b'{"a": 1}') == {"a": 1}
+
+
 def test_md_code_cannot_be_closed_early_by_the_value():
     tricky = "a ` b `` c | d\ne ![x](https://evil.example/p) <img src='https://evil.example/x'>"
     span = x.md_code(tricky)
@@ -353,6 +361,29 @@ def test_hub_get_json_hard_deadline_beats_a_slow_drip(monkeypatch):
         x.hub_get_json("example.test", "/x", timeout=1.0, max_bytes=10 ** 6, port=port)
     assert time_module.monotonic() - start < 5  # the 1 s deadline stopped it, not the 12 s drip
     server.close()
+
+
+def test_report_renders_run_record_values_as_plain_text():
+    # tour-3 regression (F-R1): a hostile run.json (--bundles DIR, hostile
+    # candidate) must not reach report.md as renderable markdown anywhere.
+    evil = 'x![p](https://evil.example/p) <img src="https://evil.example/i.png">`'
+    run = synthetic_run()
+    run["candidate"]["digest_ref"] = evil
+    run["candidate"]["image"] = evil
+    run["candidate"]["commit"] = evil
+    run["candidate"]["job_git_revs"] = [evil]
+    run["profile"] = evil
+    run["bundles_from"] = {"dir": evil, "earlier_run": {"digest_ref": evil, "commit": evil, "date": evil}}
+    run["checkout"] = {"commit": evil, "dirty": True, "files": {}}
+    markdown = x.summary_markdown(x.build_report(run, synthetic_report()))
+    # the bullet lines (Candidate, provenance, Consumer, refused) are plain text:
+    # no markdown/HTML-significant character may survive there (table cells are
+    # code spans, covered by the md_code tests)
+    for line in markdown.splitlines():
+        if line.startswith("- "):
+            # the format backticks stay, but the value inside them is plain:
+            # no image/link/HTML syntax may survive
+            assert "![" not in line and "<img" not in line, line
 
 
 def test_dependabot_covers_the_opencti_test_stack():
