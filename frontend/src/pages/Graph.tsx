@@ -37,7 +37,7 @@ import { isImported, type LedgerRelationship } from '../types'
 import { typeDot, typeSoft, typeInk, typeLabel, REL_TYPES, suggestRelType, confPct, TYPE_GROUPS, verbsForPair } from '../components/review/tokens'
 import GraphCanvas, { type GraphCanvasHandle } from '../components/graph/GraphCanvas'
 import { type GraphNode, type GraphEdge, type EdgeKind, getTier } from '../components/graph/graphLayout'
-import { buildGraphData, type GraphData } from '../components/graph/buildGraphData'
+import { buildGraphData, filterEntities, filterRelations, isRecord, normalizeLedger, safeText, type GraphData } from '../components/graph/buildGraphData'
 import { buildBundleGraph } from '../components/graph/buildBundleGraph'
 import {
   BaselineLegend, BundleMeta, BundleNodeDetail, DiffPanel, EdgeDetail, FateChip, ProvenanceLegend,
@@ -232,7 +232,7 @@ function DetailPanel({
               {typeLabel(node.type)}
             </div>
             <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.3, wordBreak: 'break-word', ...SERIF }}>
-              {node.name}
+              {safeText(node.name)}
             </div>
           </div>
           <button onClick={onClose}
@@ -240,7 +240,7 @@ function DetailPanel({
             <X size={14} />
           </button>
         </div>
-        {node.mitre_id && (
+        {typeof node.mitre_id === 'string' && node.mitre_id && (
           <div style={{ fontSize: 10, color: 'var(--ink-3)', ...MONO }}>{node.mitre_id}</div>
         )}
       </div>
@@ -254,10 +254,10 @@ function DetailPanel({
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {(([
-              ['Value',      node.name],
+              ['Value',      safeText(node.name)],
               ['Confidence', ''],
-              ['Source',     node.source],
-              ...(node.context ? [['Context', node.context]] : []),
+              ['Source',     safeText(node.source)],
+              ...(typeof node.context === 'string' && node.context ? [['Context', node.context]] : []),
             ] as [string, string][])).map(([k, v]) => (
               <div key={k} style={{ display: 'flex', gap: 8, fontSize: 11 }}>
                 <dt style={{ color: 'var(--ink-4)', flexShrink: 0, width: 72, paddingTop: 1 }}>{k}</dt>
@@ -867,11 +867,14 @@ export default function Graph() {
   // After a refused rebuild, `served` is the previous build's: not what the server serves now.
   const refused = bundleError instanceof BundleRefusedError ? bundleError : null
   const bundle  = refused ? null : served
-  const graphBundle = Array.isArray(bundle?.objects) ? bundle : undefined
-  const { data: ledger = null } = useQuery({
+  const graphBundle = isRecord(bundle) && Array.isArray(bundle.objects) ? bundle : undefined
+  const { data: rawLedger = null } = useQuery({
     queryKey: ['bundle-ledger', jobId], enabled: !!jobId, retry: false,
     queryFn: () => fetchBundleLedger(jobId!),
   })
+  const ledger = useMemo(() => normalizeLedger(rawLedger), [rawLedger])
+  const entities = useMemo(() => filterEntities(rawEntities), [rawEntities])
+  const relations = useMemo(() => filterRelations(rawRelations), [rawRelations])
 
   // ── Derive graph data ──────────────────────────────────────────────────────
   // The review data always exists: the link editor works on the stored rows in
@@ -879,17 +882,17 @@ export default function Graph() {
 
   const [mode, setModeState] = useState<ViewMode>(readMode)
   const review = useMemo(
-    () => buildGraphData(rawEntities, rawRelations, ledger),
-    [rawEntities, rawRelations, ledger],
+    () => buildGraphData(entities, relations, ledger),
+    [entities, relations, ledger],
   )
   // Rows the analyst's STIX bundle supplied (ADR-0090): the server refuses to delete them.
   const importedRows = useMemo(
-    () => new Set(rawRelations.filter(r => isImported(r.enrichment_status)).map(r => r.id)),
-    [rawRelations],
+    () => new Set(relations.filter(r => isImported(r.enrichment_status)).map(r => r.id)),
+    [relations],
   )
   const bundleData = useMemo(
-    () => mode === 'bundle' ? buildBundleGraph(graphBundle, ledger, rawEntities, rawRelations) : null,
-    [mode, graphBundle, ledger, rawEntities, rawRelations],
+    () => mode === 'bundle' ? buildBundleGraph(graphBundle, ledger, entities, relations) : null,
+    [mode, graphBundle, ledger, entities, relations],
   )
   const view: GraphData = bundleData ?? review
   const { nodes, edges, byId, deg, adj, typeCounts, unmatchedCount } = view
@@ -1001,7 +1004,8 @@ export default function Graph() {
     for (const [id, info] of bundleData.nodeInfo) {
       if (info.rows.some(r => r.entity.id === entityId)) { focusNode(id); return }
     }
-    if (bundleData.byId.has(`ghost:entity:${entityId}`)) focusNode(`ghost:entity:${entityId}`)
+    const ghostId = bundleData.ghostEntityIds.get(entityId)
+    if (ghostId && bundleData.byId.has(ghostId)) focusNode(ghostId)
   }, [bundleData, focusNode])
 
   const showInBundle = useCallback((stixId: string) => {
@@ -1083,6 +1087,7 @@ export default function Graph() {
   const changedCount = edges.filter(e => e.changed && e.kind !== 'dropped').length
   const fromBundleCount = nodes.filter(n => n.baseline && !n.ghost).length
   const addedCount      = nodes.filter(n => !n.ghost && !n.baseline).length
+  const skippedObjects  = bundleData?.skippedObjects ?? 0
   const bundleRefused = mode === 'bundle' ? refused : null
   const noBundle     = mode === 'bundle' && !bundleLoading && !bundle && !refused
 
@@ -1195,6 +1200,11 @@ export default function Graph() {
             ))}
           </div>
 
+          {mode === 'bundle' && skippedObjects > 0 && (
+            <RailNote tone="warn" role="status">
+              {skippedObjects} object{skippedObjects === 1 ? '' : 's'} skipped (malformed or missing id/type).
+            </RailNote>
+          )}
           {mode === 'bundle' && bundle && !bundleData?.hasLedger && (
             <RailNote tone="warn">
               This bundle was built before provenance tracking: links are classified from their own
@@ -1459,8 +1469,8 @@ export default function Graph() {
                 ledger={ledger}
                 data={bundleData}
                 labelOf={labelOf}
-                entities={rawEntities}
-                relationships={rawRelations}
+                entities={entities}
+                relationships={relations}
                 onClose={() => setBaselineOpen(false)}
                 onPickNode={focusNode}
                 onPickEdge={pickEdge}
@@ -1542,10 +1552,10 @@ export default function Graph() {
   )
 }
 
-function RailNote({ tone, children }: { tone: 'warn' | 'no' | 'info'; children: React.ReactNode }) {
+function RailNote({ tone, role, children }: { tone: 'warn' | 'no' | 'info'; role?: 'status'; children: React.ReactNode }) {
   const c = tone === 'info' ? 'var(--frost)' : `var(--${tone})`
   return (
-    <div style={{
+    <div role={role} style={{
       fontSize: 10.5, color: 'var(--ink-2)', lineHeight: 1.45,
       background: `color-mix(in oklab, ${c} 8%, transparent)`,
       borderLeft: `2px solid ${c}`, borderRadius: 4, padding: '6px 8px',

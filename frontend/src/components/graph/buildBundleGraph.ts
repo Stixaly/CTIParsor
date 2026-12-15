@@ -17,11 +17,11 @@
  * came from by `baseline_stix_id`.
  */
 import type {
-  BundleLedger, Entity, LedgerEntity, LedgerRelationship, Relationship,
+  BundleLedger, Entity, LedgerEntity, LedgerObjectInfo, LedgerRelationship, Relationship,
   StixBundle, StixObject,
 } from '../../types'
 import type { EdgeKind, GraphEdge, GraphNode } from './graphLayout'
-import type { GraphData } from './buildGraphData'
+import { asArray, filterEntities, filterRelations, isRecord, normalizeLedger, type GraphData } from './buildGraphData'
 import { isImported } from '../../types'
 import { edgeKindOf, isFromBaseline, isRenamed } from './provenance'
 import { typeLabel } from '../review/tokens'
@@ -71,6 +71,16 @@ export interface BundleGraphData extends GraphData {
   meta: StixObject[]
   diff: DiffItem[]
   hasLedger: boolean
+  skippedObjects: number
+  /** Review entity row id -> synthetic ghost node id actually assigned (never collides). */
+  ghostEntityIds: Map<string, string>
+}
+
+/** True when x is a non-array object with non-empty string id and type. */
+export function isStixObject(x: unknown): x is StixObject {
+  if (!isRecord(x)) return false
+  return typeof x.id === 'string' && x.id.trim().length > 0
+    && typeof x.type === 'string' && x.type.trim().length > 0
 }
 
 const norm = (s: string) => s.trim().toLowerCase()
@@ -84,29 +94,40 @@ const NON_FACT_REFS = new Set(['created_by_ref', 'object_marking_refs', 'object_
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null)
 
+function pushToMap<K, V>(map: Map<K, V[]>, key: K, item: V): void {
+  const list = map.get(key)
+  if (list) list.push(item)
+  else map.set(key, [item])
+}
+
 /** A readable label for any STIX object. */
 export function stixLabel(o: StixObject): string {
+  if (!isRecord(o)) return ''
   switch (o.type) {
     case 'file': {
-      const h = o.hashes && Object.values(o.hashes)[0]
+      const h = isRecord(o.hashes) ? Object.values(o.hashes)[0] : undefined
       return str(o.name) ?? str(h) ?? 'file'
     }
     case 'autonomous-system':
-      return typeof o.number === 'number' ? `AS${o.number}` : str(o.name) ?? 'AS'
+      return typeof o.number === 'number' && Number.isFinite(o.number) ? `AS${o.number}` : str(o.name) ?? 'AS'
     case 'windows-registry-key': return str(o.key) ?? 'registry key'
     case 'user-account':         return str(o.user_id) ?? str(o.account_login) ?? 'account'
     case 'indicator':            return str(o.name) ?? str(o.pattern) ?? 'indicator'
     case 'location':             return str(o.name) ?? str(o.country) ?? 'location'
     case 'artifact':             return 'Source document'
   }
-  return str(o.name) ?? str(o.value) ?? `${o.type} ${o.id.slice(-6)}`
+  const typeStr = typeof o.type === 'string' ? o.type : 'object'
+  const idSuffix = typeof o.id === 'string' ? o.id.slice(-6) : ''
+  return str(o.name) ?? str(o.value) ?? `${typeStr} ${idSuffix}`
 }
 
 function externalId(o: StixObject): string | null {
-  const refs = Array.isArray(o.external_references) ? o.external_references as Array<Record<string, unknown>> : []
+  const refs = asArray(o.external_references)
   for (const r of refs) {
-    if (['mitre-attack', 'capec', 'cve'].includes(String(r.source_name)) && str(r.external_id)) {
-      return String(r.external_id)
+    if (!isRecord(r)) continue
+    const extId = str(r.external_id)
+    if (typeof r.source_name === 'string' && ['mitre-attack', 'capec', 'cve'].includes(r.source_name) && extId) {
+      return extId
     }
   }
   return null
@@ -128,14 +149,50 @@ export function buildBundleGraph(
   rawEntities: Entity[],
   rawRelations: Relationship[],
 ): BundleGraphData {
-  const objects = bundle?.objects ?? []
-  const origins = ledger?.objects ?? {}
+  // Filter malformed entries before any property access and keep the last valid
+  // version per STIX id in bundle order; discarded versions do not count as skipped.
+  const rawObjects = isRecord(bundle) ? asArray<unknown>(bundle.objects) : []
+  let skippedObjects = 0
+  const byStixId = new Map<string, StixObject>()
+  for (const raw of rawObjects) {
+    if (!isStixObject(raw)) {
+      skippedObjects++
+      continue
+    }
+    byStixId.set(raw.id, raw)
+  }
+  const objects = Array.from(byStixId.values())
+  const usedIds = new Set<string>(byStixId.keys())
+  const reserveId = (base: string): string => {
+    let candidate = base
+    for (let n = 1; usedIds.has(candidate); n++) candidate = `${base}#${n}`
+    usedIds.add(candidate)
+    return candidate
+  }
+  const ghostEntityIds = new Map<string, string>()
+
+  const safeLedger = normalizeLedger(ledger)
+  const hasLedger = safeLedger !== null
+  const originMap = new Map<string, LedgerObjectInfo>()
+  if (safeLedger) {
+    for (const [id, info] of Object.entries(safeLedger.objects)) {
+      originMap.set(id, info)
+    }
+  }
+  const originOf = (id: string): string | undefined => {
+    const o = originMap.get(id)?.origin
+    return typeof o === 'string' && o.length > 0 ? o : undefined
+  }
 
   // The author identity is every other object's created_by_ref.
-  const authorIds = new Set(objects.map(o => o.created_by_ref).filter((x): x is string => typeof x === 'string'))
-  const isMeta = (o: StixObject) =>
-    META_TYPES.has(o.type) || META_ORIGINS.has(origins[o.id]?.origin ?? '') || authorIds.has(o.id)
-    || o.type === 'artifact'
+  const authorIds = new Set(
+    objects.map(o => o.created_by_ref).filter((x): x is string => typeof x === 'string' && x.length > 0),
+  )
+  const isMeta = (o: StixObject) => {
+    const orig = originOf(o.id)
+    return META_TYPES.has(o.type) || (!!orig && META_ORIGINS.has(orig)) || authorIds.has(o.id)
+      || o.type === 'artifact'
+  }
 
   const meta = objects.filter(o => o.type !== 'relationship' && isMeta(o))
 
@@ -144,64 +201,77 @@ export function buildBundleGraph(
   const nodeInfo = new Map<string, BundleNodeInfo>()
   for (const o of objects) {
     if (o.type === 'relationship' || isMeta(o)) continue
-    const info = origins[o.id]
+    const info = originMap.get(o.id)
+    const origin = originOf(o.id) ?? 'unknown'
     nodes.push({
       id: o.id, type: o.type, name: stixLabel(o),
-      confidence: typeof o.confidence === 'number' ? o.confidence / 100 : 1,
-      source: info?.origin ?? 'unknown', mitre_id: externalId(o),
+      confidence: typeof o.confidence === 'number' && Number.isFinite(o.confidence) ? o.confidence / 100 : 1,
+      source: origin, mitre_id: externalId(o),
       context: str(o.description) ?? '', accepted: true,
       // Supplied by the analyst's STIX bundle, not built here (ADR-0090).
-      baseline: isFromBaseline(info?.origin),
+      baseline: isFromBaseline(origin),
     })
     const originInfo: Record<string, unknown> = { ...(info ?? {}) }
     delete originInfo.origin
-    nodeInfo.set(o.id, { object: o, origin: info?.origin ?? 'unknown', originInfo, rows: [] })
+    nodeInfo.set(o.id, { object: o, origin, originInfo, rows: [] })
   }
   const inBundle = (id: string | undefined): id is string => !!id && nodeInfo.has(id)
 
   const diff: DiffItem[] = []
-  const hasLedger = !!ledger
+
+  const safeEntities = filterEntities(rawEntities)
+  const safeRelations = filterRelations(rawRelations)
 
   // ── Review entities → the object each became, or a ghost ────────────────
+  const rawLedgerEntities = safeLedger?.entities ?? []
   const ledgerEntities = new Map<string, LedgerEntity[]>()
-  for (const e of ledger?.entities ?? []) {
-    const k = entKey(e.entity_type, e.value)
-    ledgerEntities.set(k, [...(ledgerEntities.get(k) ?? []), e])
+  const baselineMatchByStix = new Map<string, string>()
+  for (const e of rawLedgerEntities) {
+    pushToMap(ledgerEntities, entKey(e.entity_type, e.value), e)
+    if (e.reason === 'baseline_match' && typeof e.stix_id === 'string' && !baselineMatchByStix.has(e.stix_id)) {
+      baselineMatchByStix.set(e.stix_id, e.value)
+    }
   }
   // value → node, for placing ghost edges: bundle objects first, then ghosts.
   const valueToNode = new Map<string, string>()
-  for (const e of ledger?.entities ?? []) {
-    if (inBundle(e.stix_id) && !valueToNode.has(norm(e.value))) valueToNode.set(norm(e.value), e.stix_id)
+  for (const e of rawLedgerEntities) {
+    if (typeof e.stix_id === 'string' && inBundle(e.stix_id) && !valueToNode.has(norm(e.value))) {
+      valueToNode.set(norm(e.value), e.stix_id)
+    }
   }
 
-  const live = rawEntities.filter(e => e.accepted !== false)
+  const live = safeEntities.filter(e => e.accepted !== false)
   const liveKeys = new Set(live.map(e => entKey(e.entity_type, e.value)))
+  const liveBaselineIds = new Set(
+    live.map(e => e.baseline_stix_id).filter((x): x is string => typeof x === 'string'),
+  )
   const ghostValues = new Map<string, string>()
 
   // ADR-0090: an imported row ships as its bundle object, or left with the
   // reason the ledger's removals give; with neither, the bundle predates it.
+  const rawRemoved = safeLedger?.removed ?? []
   const baselineLeft = new Map<string, string>()
-  for (const r of ledger?.removed ?? []) if (r.kind === 'baseline') baselineLeft.set(r.stix_id, r.reason)
+  for (const r of rawRemoved) if (r.kind === 'baseline') baselineLeft.set(r.stix_id, r.reason)
 
   if (hasLedger) {
     // Review rows sharing a key (duplicates) are listed once.
     const seenRemovedEnts = new Set<string>()
     for (const ent of live) {
       const imported = isImported(ent.enrichment_status)
-      if (imported && inBundle(ent.baseline_stix_id ?? undefined)) {
+      const bsid = typeof ent.baseline_stix_id === 'string' ? ent.baseline_stix_id : undefined
+      if (imported && inBundle(bsid)) {
         // The baseline object it ships as: the node of its value (dropped
         // edges to it are drawn) and of its row (the editor finds it) (#345).
-        const sid = ent.baseline_stix_id!
-        if (!valueToNode.has(norm(ent.value))) valueToNode.set(norm(ent.value), sid)
-        nodeInfo.get(sid)!.rows.push({
+        if (!valueToNode.has(norm(ent.value))) valueToNode.set(norm(ent.value), bsid)
+        nodeInfo.get(bsid)!.rows.push({
           entity: ent,
-          ledger: { value: ent.value, entity_type: ent.entity_type, outcome: 'emitted', stix_id: sid },
+          ledger: { value: ent.value, entity_type: ent.entity_type, outcome: 'emitted', stix_id: bsid },
         })
         continue
       }
       const entries = imported ? [] : ledgerEntities.get(entKey(ent.entity_type, ent.value)) ?? []
-      const hit = entries.find(x => x.outcome !== 'dropped' && inBundle(x.stix_id))
-      if (hit && hit.stix_id) {
+      const hit = entries.find(x => x.outcome !== 'dropped' && inBundle(typeof x.stix_id === 'string' ? x.stix_id : undefined))
+      if (hit && typeof hit.stix_id === 'string') {
         nodeInfo.get(hit.stix_id)!.rows.push({ entity: ent, ledger: hit })
         if (hit.outcome === 'merged' || isRenamed(hit.reason)) {
           const into = nodeInfo.get(hit.stix_id)!.object
@@ -215,10 +285,11 @@ export function buildBundleGraph(
       const dropped = entries.find(x => x.outcome === 'dropped')
       // An imported object the ledger removed is listed under "removed", not
       // drawn; re-accepted after a rejection, a rebuild would ship it again.
-      const left = imported ? baselineLeft.get(ent.baseline_stix_id ?? '') : undefined
+      const left = imported && bsid ? baselineLeft.get(bsid) : undefined
       if (left && left !== 'baseline_rejected') continue
       const reason = dropped?.reason ?? (entries.length === 0 ? 'added_since_build' : 'missing_from_bundle')
-      const id = `ghost:entity:${ent.id}`
+      const id = reserveId(`ghost:entity:${ent.id}`)
+      if (!ghostEntityIds.has(ent.id)) ghostEntityIds.set(ent.id, id)
       nodes.push({
         id, type: ent.entity_type, name: ent.value, confidence: ent.confidence,
         source: ent.source, mitre_id: ent.mitre_id, context: ent.context ?? '',
@@ -235,11 +306,11 @@ export function buildBundleGraph(
       })
     }
     // Rejected since the build: the row's object may still ship.
-    for (const ent of rawEntities) {
+    for (const ent of safeEntities) {
       if (ent.accepted !== false) continue
       if (isImported(ent.enrichment_status)) {
-        const sid = ent.baseline_stix_id ?? undefined
-        if (inBundle(sid) && !live.some(e => e.baseline_stix_id === sid) && !seenRemovedEnts.has(sid)) {
+        const sid = typeof ent.baseline_stix_id === 'string' ? ent.baseline_stix_id : undefined
+        if (inBundle(sid) && !liveBaselineIds.has(sid) && !seenRemovedEnts.has(sid)) {
           seenRemovedEnts.add(sid)
           diff.push({ kind: 'stale', subject: 'entity', reason: 'removed_since_build', title: ent.value, nodeId: sid })
         }
@@ -247,8 +318,8 @@ export function buildBundleGraph(
       }
       const k = entKey(ent.entity_type, ent.value)
       if (liveKeys.has(k) || seenRemovedEnts.has(k)) continue
-      const hit = (ledgerEntities.get(k) ?? []).find(x => x.outcome !== 'dropped' && inBundle(x.stix_id))
-      if (hit && hit.stix_id && nodeInfo.get(hit.stix_id)!.rows.length === 0) {
+      const hit = (ledgerEntities.get(k) ?? []).find(x => x.outcome !== 'dropped' && inBundle(typeof x.stix_id === 'string' ? x.stix_id : undefined))
+      if (hit && typeof hit.stix_id === 'string' && nodeInfo.get(hit.stix_id)!.rows.length === 0) {
         seenRemovedEnts.add(k)
         diff.push({ kind: 'stale', subject: 'entity', reason: 'removed_since_build',
                     title: ent.value, nodeId: hit.stix_id, ledgerEntity: hit })
@@ -259,17 +330,19 @@ export function buildBundleGraph(
 
   // ── Edges: the bundle's SROs ─────────────────────────────────────────────
   const dbRels = new Map<string, Relationship[]>()
-  for (const r of rawRelations) {
-    const k = relKey(r.source_value, r.relationship_type, r.target_value)
-    dbRels.set(k, [...(dbRels.get(k) ?? []), r])
+  for (const r of safeRelations) {
+    pushToMap(dbRels, relKey(r.source_value, r.relationship_type, r.target_value), r)
   }
   const liveRel = (l: LedgerRelationship) =>
     (dbRels.get(relKey(l.source_value, l.relationship_type, l.target_value)) ?? [])
       .find(r => r.accepted !== false) ?? null
 
+  const ledgerRels = safeLedger?.relationships ?? []
   const ledgerByStix = new Map<string, LedgerRelationship[]>()
-  for (const l of ledger?.relationships ?? []) {
-    if (l.stix_id) ledgerByStix.set(l.stix_id, [...(ledgerByStix.get(l.stix_id) ?? []), l])
+  for (const l of ledgerRels) {
+    if (typeof l.stix_id === 'string' && l.stix_id) {
+      pushToMap(ledgerByStix, l.stix_id, l)
+    }
   }
 
   const edges: GraphEdge[] = []
@@ -277,13 +350,15 @@ export function buildBundleGraph(
   let unmatchedCount = 0
   for (const o of objects) {
     if (o.type !== 'relationship') continue
-    const src = String(o.source_ref ?? ''), tgt = String(o.target_ref ?? '')
+    const src = typeof o.source_ref === 'string' ? o.source_ref : ''
+    const tgt = typeof o.target_ref === 'string' ? o.target_ref : ''
     if (!inBundle(src) || !inBundle(tgt)) { unmatchedCount++; continue }
-    const origin = origins[o.id]?.origin ?? originFromProps(o)
+    const origin = originOf(o.id) ?? originFromProps(o)
     const rows = (ledgerByStix.get(o.id) ?? []).map(l => ({ rel: liveRel(l), ledger: l }))
     edges.push({
-      id: o.id, source: src, target: tgt, rel: String(o.relationship_type ?? ''),
-      confidence: typeof o.confidence === 'number' ? o.confidence / 100 : 1,
+      id: o.id, source: src, target: tgt,
+      rel: typeof o.relationship_type === 'string' ? o.relationship_type : '',
+      confidence: typeof o.confidence === 'number' && Number.isFinite(o.confidence) ? o.confidence / 100 : 1,
       accepted: true,
       // The quote only: `description` is the Markdown justification (ADR-0093).
       evidence: str(o.x_evidence_text) ?? '',
@@ -297,29 +372,41 @@ export function buildBundleGraph(
   // ATT&CK reference-grounding edges the export policy keeps out of the bundle
   // (completion.reference off, the default) stay visible as candidates: the
   // analyst accepts one by enabling the policy or adding the row by hand.
-  for (const w of ledger?.withheld ?? []) {
-    const src = w.source_ref, tgt = w.target_ref
-    if (!inBundle(src) || !inBundle(tgt) || src === tgt) continue
-    const id = `withheld:${w.rule ?? w.relationship_type}:${src}:${tgt}`
-    if (edgeInfo.has(id)) continue
-    edges.push({ id, source: src, target: tgt, rel: w.relationship_type, confidence: 0.85,
+  const seenWithheld = new Set<string>()
+  for (const w of safeLedger?.withheld ?? []) {
+    const src = w.source_ref
+    const tgt = w.target_ref
+    const relType = w.relationship_type
+    if (!inBundle(src) || !inBundle(tgt) || src === tgt || !relType) continue
+    const rule = typeof w.rule === 'string' ? w.rule : undefined
+    const origin = typeof w.origin === 'string' ? w.origin : 'completion_reference'
+    const reason = typeof w.reason === 'string' ? w.reason : 'reference_policy_off'
+    const baseId = `withheld:${rule ?? relType}:${src}:${tgt}`
+    if (seenWithheld.has(baseId)) continue
+    seenWithheld.add(baseId)
+    const id = reserveId(baseId)
+    edges.push({ id, source: src, target: tgt, rel: relType, confidence: 0.85,
                  accepted: true, evidence: '', kind: 'dropped' })
-    edgeInfo.set(id, { sro: null, origin: w.origin ?? 'completion_reference', rows: [] })
+    edgeInfo.set(id, { sro: null, origin, rows: [] })
     const sObj = nodeInfo.get(src)?.object, tObj = nodeInfo.get(tgt)?.object
     diff.push({ kind: 'dropped', subject: 'relationship',
-                title: `${sObj ? stixLabel(sObj) : src} ${w.relationship_type} ${tObj ? stixLabel(tObj) : tgt}`,
-                reason: w.reason ?? 'reference_policy_off', edgeId: id })
+                title: `${sObj ? stixLabel(sObj) : src} ${relType} ${tObj ? stixLabel(tObj) : tgt}`,
+                reason, edgeId: id })
   }
 
   // ── Edges: objects' own reference properties ─────────────────────────────
+  const seenRefs = new Set<string>()
   for (const o of objects) {
     if (o.type === 'relationship' || !inBundle(o.id)) continue
     for (const [prop, val] of Object.entries(o)) {
       if (NON_FACT_REFS.has(prop) || !(prop.endsWith('_ref') || prop.endsWith('_refs'))) continue
-      const targets = Array.isArray(val) ? val : [val]
+      const targets = prop.endsWith('_refs') ? asArray(val) : [val]
       for (const t of targets) {
         if (typeof t !== 'string' || !inBundle(t) || t === o.id) continue
-        const id = `ref:${o.id}:${prop}:${t}`
+        const baseId = `ref:${o.id}:${prop}:${t}`
+        if (seenRefs.has(baseId)) continue
+        seenRefs.add(baseId)
+        const id = reserveId(baseId)
         edges.push({ id, source: o.id, target: t, rel: prop, confidence: 1, accepted: true,
                      evidence: '', kind: 'embedded' })
         edgeInfo.set(id, { sro: null, origin: 'embedded', rows: [], property: prop })
@@ -329,9 +416,12 @@ export function buildBundleGraph(
 
   // ── What Stage 4 did to the relationship rows ────────────────────────────
   const ledgerKeys = new Set<string>()
-  for (const l of ledger?.relationships ?? []) {
+  const firstLedgerRelByKey = new Map<string, LedgerRelationship>()
+  const ghostRelEdgeIds = new Map<string, string>()
+  for (const l of ledgerRels) {
     const k = relKey(l.source_value, l.relationship_type, l.target_value)
     ledgerKeys.add(k)
+    if (!firstLedgerRelByKey.has(k)) firstLedgerRelByKey.set(k, l)
     const title = `${l.source_value} ${l.relationship_type} ${l.target_value}`
     const row = liveRel(l)
     if (!row) continue   // rejected or deleted since the build — see stale below
@@ -339,8 +429,12 @@ export function buildBundleGraph(
       const s = nodeForValue(l.source_value), t = nodeForValue(l.target_value)
       let edgeId: string | undefined
       if (s && t && s !== t) {
-        edgeId = `ghost:rel:${row.id}`
-        if (!edgeInfo.has(edgeId)) {
+        const existing = ghostRelEdgeIds.get(row.id)
+        if (existing) {
+          edgeId = existing
+        } else {
+          edgeId = reserveId(`ghost:rel:${row.id}`)
+          ghostRelEdgeIds.set(row.id, edgeId)
           edges.push({ id: edgeId, source: s, target: t, rel: l.relationship_type,
                        confidence: row.confidence, accepted: true, evidence: row.evidence_text ?? '',
                        kind: 'dropped' })
@@ -348,42 +442,54 @@ export function buildBundleGraph(
         }
       }
       diff.push({ kind: 'dropped', subject: 'relationship', title, reason: l.reason, ledgerRel: l,
-                  edgeId, nodeId: edgeId ? undefined : (l.stix_ref ?? s ?? t) })
+                  edgeId, nodeId: edgeId ? undefined : (typeof l.stix_ref === 'string' ? l.stix_ref : s ?? t) })
       continue
     }
-    if (l.changes.length > 0 && edgeInfo.has(l.stix_id ?? '')) {
+    if (l.changes.length > 0 && typeof l.stix_id === 'string' && edgeInfo.has(l.stix_id)) {
       diff.push({ kind: 'changed', subject: 'relationship', title, ledgerRel: l, edgeId: l.stix_id })
     }
     if (l.outcome === 'merged') {
       diff.push({ kind: 'merged', subject: 'relationship', title, ledgerRel: l,
-                  reason: 'merged_into_edge', edgeId: l.stix_id })
+                  reason: 'merged_into_edge', edgeId: typeof l.stix_id === 'string' ? l.stix_id : undefined })
     }
   }
 
   // A removed object has no name left to show (ADR-0090): title it from the
   // review row it came from, else by its type and the start of its id.
+  const removedNameByStix = new Map<string, string>()
+  for (const e of safeEntities) {
+    if (typeof e.baseline_stix_id === 'string' && !removedNameByStix.has(e.baseline_stix_id)) {
+      removedNameByStix.set(e.baseline_stix_id, e.value)
+    }
+  }
+  for (const r of safeRelations) {
+    if (typeof r.baseline_stix_id === 'string' && !removedNameByStix.has(r.baseline_stix_id)) {
+      removedNameByStix.set(r.baseline_stix_id, `${r.source_value} ${r.relationship_type} ${r.target_value}`)
+    }
+  }
   const removedTitle = (sid: string): string => {
-    const ent = rawEntities.find(e => e.baseline_stix_id === sid)
-    if (ent) return ent.value
-    const rel = rawRelations.find(r => r.baseline_stix_id === sid)
-    if (rel) return `${rel.source_value} ${rel.relationship_type} ${rel.target_value}`
+    const known = removedNameByStix.get(sid)
+    if (known) return known
     const [type, uuid = ''] = sid.split('--')
     return `${typeLabel(type)} ${uuid.slice(0, 8)}`
   }
-  for (const r of ledger?.removed ?? []) {
+  for (const r of rawRemoved) {
     // 'baseline' removals (ADR-0090) are objects the analyst's bundle held.
-    const isRel = r.kind === 'relationship' || (r.kind === 'baseline' && r.stix_id.startsWith('relationship--'))
+    const kind = r.kind === 'object' || r.kind === 'relationship' || r.kind === 'baseline' ? r.kind : 'object'
+    const isRel = kind === 'relationship' || (kind === 'baseline' && r.stix_id.startsWith('relationship--'))
+    const replacedBy = typeof r.replaced_by === 'string' ? r.replaced_by : undefined
     // A CTIParsor object a baseline object absorbed keeps no name: its title is
     // the ledger entity now pointing at that baseline object (as BaselinePanel).
-    const absorbed = r.reason === 'baseline_match' && r.replaced_by
-      ? ledger?.entities.find(e => e.reason === 'baseline_match' && e.stix_id === r.replaced_by)
+    const absorbedVal = r.reason === 'baseline_match' && replacedBy
+      ? baselineMatchByStix.get(replacedBy)
       : undefined
+    const rName = typeof r.name === 'string' ? r.name : undefined
     diff.push({
       kind: 'removed', subject: isRel ? 'relationship' : 'object',
-      title: r.name ?? (r.kind === 'object' && absorbed ? absorbed.value : removedTitle(r.stix_id)), reason: r.reason,
-      nodeId: r.kind === 'object' && inBundle(r.replaced_by ?? undefined) ? r.replaced_by ?? undefined : undefined,
-      edgeId: r.kind === 'relationship' && r.replaced_by && edgeInfo.has(r.replaced_by) ? r.replaced_by : undefined,
-      error: r.error,
+      title: rName ?? (kind === 'object' && absorbedVal ? absorbedVal : removedTitle(r.stix_id)), reason: r.reason,
+      nodeId: kind === 'object' && inBundle(replacedBy) ? replacedBy : undefined,
+      edgeId: kind === 'relationship' && replacedBy && edgeInfo.has(replacedBy) ? replacedBy : undefined,
+      error: typeof r.error === 'string' ? r.error : undefined,
     })
   }
 
@@ -391,11 +497,11 @@ export function buildBundleGraph(
   if (hasLedger) {
     const liveRelKeys = new Set<string>()
     const seenAddedRels = new Set<string>()
-    for (const r of rawRelations) {
+    for (const r of safeRelations) {
       if (isImported(r.enrichment_status)) {
         // Its SRO ships as received, or left with the objects it joins; left
         // by a rejection, a re-accepted one is stale (a rebuild would ship it).
-        const sid = r.baseline_stix_id ?? ''
+        const sid = typeof r.baseline_stix_id === 'string' ? r.baseline_stix_id : ''
         const ships = edgeInfo.has(sid)
         const left = baselineLeft.get(sid)
         if (r.accepted === false ? ships : !ships && (!left || left === 'baseline_rejected')) {
@@ -418,7 +524,7 @@ export function buildBundleGraph(
       }
     }
     const seen = new Set<string>()
-    for (const l of ledger?.relationships ?? []) {
+    for (const l of ledgerRels) {
       const k = relKey(l.source_value, l.relationship_type, l.target_value)
       // A relationship stix2 refused at build time (#997) was never in the bundle,
       // and often has no row: it was not removed since the build.
@@ -427,39 +533,46 @@ export function buildBundleGraph(
       seen.add(k)
       diff.push({ kind: 'stale', subject: 'relationship', reason: 'removed_since_build', ledgerRel: l,
                   title: `${l.source_value} ${l.relationship_type} ${l.target_value}`,
-                  edgeId: l.outcome !== 'dropped' && l.stix_id && edgeInfo.has(l.stix_id) ? l.stix_id : undefined })
+                  edgeId: l.outcome !== 'dropped' && typeof l.stix_id === 'string' && edgeInfo.has(l.stix_id) ? l.stix_id : undefined })
     }
     // A date set, changed or cleared since the build (ADR-0063): the ledger
     // recorded a decision for every date the rows had, so the two lists of
     // (role, value) differ.
-    const sig = (xs: Array<{ role: string; value?: string | null }>) =>
-      xs.map(x => `${x.role}|${x.value ?? ''}`).sort().join('\n')
-    const rowDates = new Map<string, Array<{ role: string; value?: string | null }>>()
-    for (const r of rawRelations) {
+    type DateItem = { role: string; value?: string | null }
+    const validDates = (raw: unknown): DateItem[] =>
+      asArray(raw).filter((x): x is DateItem => isRecord(x) && typeof x.role === 'string')
+    const sig = (xs: DateItem[]) =>
+      xs.map(x => `${x.role}|${typeof x.value === 'string' ? x.value : ''}`).sort().join('\n')
+    const rowDates = new Map<string, DateItem[]>()
+    for (const r of safeRelations) {
       if (r.accepted === false) continue
       const k = relKey(r.source_value, r.relationship_type, r.target_value)
-      rowDates.set(k, [...(rowDates.get(k) ?? []), ...(r.times ?? [])])
+      const list = rowDates.get(k)
+      const dates = validDates(r.times)
+      if (list) list.push(...dates); else rowDates.set(k, dates)
     }
-    const builtDates = new Map<string, Array<{ role: string; value?: string | null }>>()
-    for (const l of ledger?.relationships ?? []) {
+    const builtDates = new Map<string, DateItem[]>()
+    for (const l of ledgerRels) {
       const k = relKey(l.source_value, l.relationship_type, l.target_value)
-      builtDates.set(k, [...(builtDates.get(k) ?? []), ...(l.times ?? [])])
+      const list = builtDates.get(k)
+      const dates = validDates(l.times)
+      if (list) list.push(...dates); else builtDates.set(k, dates)
     }
     for (const [k, dates] of rowDates) {
       if (!ledgerKeys.has(k) || sig(dates) === sig(builtDates.get(k) ?? [])) continue
-      const l = (ledger?.relationships ?? []).find(x =>
-        relKey(x.source_value, x.relationship_type, x.target_value) === k)
+      const l = firstLedgerRelByKey.get(k)
       diff.push({ kind: 'stale', subject: 'relationship', reason: 'dates_changed_since_build', ledgerRel: l,
                   title: l ? `${l.source_value} ${l.relationship_type} ${l.target_value}` : k,
-                  edgeId: l && l.outcome !== 'dropped' && l.stix_id && edgeInfo.has(l.stix_id) ? l.stix_id : undefined })
+                  edgeId: l && l.outcome !== 'dropped' && typeof l.stix_id === 'string' && edgeInfo.has(l.stix_id) ? l.stix_id : undefined })
     }
   }
 
   // ── Degree, adjacency, counts ────────────────────────────────────────────
   // Ghost edges do not size nodes (they are not in the bundle), but they do
   // join the neighbour highlight so hovering a node shows what it lost.
-  const deg: Record<string, number> = {}
-  const adj: Record<string, Set<string>> = {}
+  // Null-prototype records prevent __proto__/constructor collisions when ids or types are untrusted.
+  const deg: Record<string, number> = Object.create(null) as Record<string, number>
+  const adj: Record<string, Set<string>> = Object.create(null) as Record<string, Set<string>>
   const byId = new Map(nodes.map(n => [n.id, n]))
   nodes.forEach(n => { deg[n.id] = 0; adj[n.id] = new Set() })
   const kindCounts: Partial<Record<EdgeKind, number>> = {}
@@ -472,9 +585,9 @@ export function buildBundleGraph(
     deg[e.source] = (deg[e.source] ?? 0) + 1
     deg[e.target] = (deg[e.target] ?? 0) + 1
   }
-  const typeCounts: Record<string, number> = {}
+  const typeCounts: Record<string, number> = Object.create(null) as Record<string, number>
   nodes.forEach(n => { typeCounts[n.type] = (typeCounts[n.type] || 0) + 1 })
 
   return { nodes, edges, byId, deg, adj, typeCounts, unmatchedCount,
-           nodeInfo, edgeInfo, kindCounts, meta, diff, hasLedger }
+           nodeInfo, edgeInfo, kindCounts, meta, diff, hasLedger, skippedObjects, ghostEntityIds }
 }

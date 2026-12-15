@@ -88,8 +88,11 @@ export const ENTITY_TIER: Record<string, number> = {
   'course-of-action': 4, incident: 4,
 }
 
+const own = <T>(table: Record<string, T>, key: string): T | undefined =>
+  Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined
+
 export function getTier(type: string): number {
-  return ENTITY_TIER[type] ?? 3
+  return own(ENTITY_TIER, type) ?? 3
 }
 
 export function nodeRadius(type: string, degree: number): number {
@@ -226,7 +229,7 @@ _SDO.cve                = _SDO.vulnerability
  * for an SDO entity type, or null for SCO / unknown types.
  */
 export function typeStixIcon(type: string): StixIconDef | null {
-  return _SDO[type] ?? null
+  return own(_SDO, type) ?? null
 }
 
 /** @deprecated use typeStixIcon() + typeIconPath() — kept for import compatibility */
@@ -292,7 +295,7 @@ const _SCO_PATH: Record<string, string> = {
  * Returns null for SDO types — use typeIconUrl() for those.
  */
 export function typeIconPath(type: string): string | null {
-  return _SCO_PATH[type] ?? null
+  return own(_SCO_PATH, type) ?? null
 }
 
 // ── Hierarchical layout ───────────────────────────────────────────────────────
@@ -300,10 +303,13 @@ export function typeIconPath(type: string): string | null {
 function _bary(
   id: string,
   adj: Record<string, Set<string>>,
-  rank: Record<string, number>,
+  rank: Map<string, number>,
 ): number {
   let s = 0, c = 0
-  adj[id]?.forEach(nb => { if (rank[nb] != null) { s += rank[nb]; c++ } })
+  own(adj, id)?.forEach(nb => {
+    const r = rank.get(nb)
+    if (r !== undefined) { s += r; c++ }
+  })
   return c ? s / c : 1e6
 }
 
@@ -318,23 +324,25 @@ export function layoutHierarchical(
   const colW  = opts.colW  ?? 128
   const rowH  = opts.rowH  ?? 200
 
-  const tiers: Record<number, GraphNode[]> = {}
+  const tiers = new Map<number, GraphNode[]>()
   for (const n of nodes) {
     const t = getTier(n.type)
-    ;(tiers[t] = tiers[t] || []).push(n)
+    const row = tiers.get(t)
+    if (row) row.push(n)
+    else tiers.set(t, [n])
   }
-  const tierKeys = Object.keys(tiers).map(Number).sort((a, b) => a - b)
+  const tierKeys = Array.from(tiers.keys()).sort((a, b) => a - b)
 
-  const pos: PosMap = {}
+  const pos: PosMap = Object.create(null) as PosMap
   let prevOrder: string[] | null = null
 
   tierKeys.forEach((tk, ti) => {
-    let row = tiers[tk]
+    let row = tiers.get(tk)!
     if (prevOrder) {
-      const rank = Object.fromEntries(prevOrder.map((id, i) => [id, i]))
+      const rank = new Map(prevOrder.map((id, i) => [id, i]))
       row = [...row].sort((a, b) => _bary(a.id, adj, rank) - _bary(b.id, adj, rank))
     } else {
-      row = [...row].sort((a, b) => (deg[b.id] || 0) - (deg[a.id] || 0))
+      row = [...row].sort((a, b) => (own(deg, b.id) || 0) - (own(deg, a.id) || 0))
     }
     const total = row.length
     const step  = total > 1 ? Math.min(colW, spanW / (total - 1)) : 0
@@ -359,35 +367,41 @@ export function layoutRadial(
 
   // No nodes (e.g. every type toggled off in the legend) — nothing to lay out.
   // Guard before dereferencing nodes[0].id below.
-  if (nodes.length === 0) return {}
+  if (nodes.length === 0) return Object.create(null) as PosMap
 
   // Root = highest-degree tier-0 node (or fallback to most-connected)
   let root = nodes[0]
   let best = -Infinity
   for (const n of nodes) {
-    const score = (deg[n.id] || 0) - getTier(n.type) * 100
+    const score = (own(deg, n.id) || 0) - getTier(n.type) * 100
     if (score > best) { best = score; root = n }
   }
 
   // BFS depth from root
-  const depth: Record<string, number> = { [root.id]: 0 }
+  const depth = new Map<string, number>([[root.id, 0]])
   const q = [root.id]
   while (q.length) {
     const cur = q.shift()!
-    adj[cur]?.forEach(nb => {
-      if (depth[nb] == null) { depth[nb] = depth[cur] + 1; q.push(nb) }
+    const dCur = depth.get(cur) ?? 0
+    own(adj, cur)?.forEach(nb => {
+      if (!depth.has(nb)) { depth.set(nb, dCur + 1); q.push(nb) }
     })
   }
   let maxD = 0
-  for (const id in depth) maxD = Math.max(maxD, depth[id])
-  for (const n of nodes) if (depth[n.id] == null) depth[n.id] = maxD + 1
+  for (const d of depth.values()) maxD = Math.max(maxD, d)
+  for (const n of nodes) if (!depth.has(n.id)) depth.set(n.id, maxD + 1)
 
-  const rings: Record<number, GraphNode[]> = {}
-  for (const n of nodes) (rings[depth[n.id]] = rings[depth[n.id]] || []).push(n)
+  const rings = new Map<number, GraphNode[]>()
+  for (const n of nodes) {
+    const d = depth.get(n.id)!
+    const row = rings.get(d)
+    if (row) row.push(n)
+    else rings.set(d, [n])
+  }
 
-  const pos: PosMap = {}
-  Object.keys(rings).map(Number).sort((a, b) => a - b).forEach(d => {
-    const row = rings[d]
+  const pos: PosMap = Object.create(null) as PosMap
+  Array.from(rings.keys()).sort((a, b) => a - b).forEach(d => {
+    const row = rings.get(d)!
     if (d === 0) { pos[row[0].id] = { x: 0, y: 0 }; return }
     const R = d * ringGap
     row.forEach((n, i) => {
@@ -419,7 +433,7 @@ export function parallelOffsets(
     const g = groups.get(key)
     if (g) g.push(e.id); else groups.set(key, [e.id])
   }
-  const out: Record<string, number> = {}
+  const out: Record<string, number> = Object.create(null) as Record<string, number>
   groups.forEach(ids => {
     ids.forEach((id, i) => { out[id] = (i - (ids.length - 1) / 2) * spacing })
   })
