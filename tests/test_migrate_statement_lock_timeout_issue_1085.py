@@ -25,30 +25,43 @@ import pytest
 from api import migrate
 from api import migrations as history
 from api.db_backend import PgConnection
-from api.logging_config import TextFormatter
+from api.logging_config import JSONFormatter, TextFormatter
 
 
 @pytest.fixture()
-def schema():
-    """An empty PostgreSQL schema and connections whose search_path is it."""
+def make_schema():
+    """Factory that creates disposable PostgreSQL schemas and returns connect() for each."""
     url = (os.getenv("CTIPARSOR_TEST_DATABASE_URL") or "").strip()
     if not url:
         pytest.fail("CTIPARSOR_TEST_DATABASE_URL is required (ADR-0053)")
-    name = "m1085_" + uuid4().hex[:12]
-    with psycopg.connect(url, autocommit=True) as admin:
-        admin.execute(f'CREATE SCHEMA "{name}"')
+    created_schemas: list[str] = []
     conns: list[PgConnection] = []
 
-    def connect() -> PgConnection:
-        c = PgConnection(url, schema=name)
-        conns.append(c)
-        return c
+    def new_schema():
+        name = "m1085_" + uuid4().hex[:12]
+        with psycopg.connect(url, autocommit=True) as admin:
+            admin.execute(f'CREATE SCHEMA "{name}"')
+        created_schemas.append(name)
 
-    yield connect
+        def connect() -> PgConnection:
+            c = PgConnection(url, schema=name)
+            conns.append(c)
+            return c
+
+        return connect
+
+    yield new_schema
     for c in conns:
         c.close()
     with psycopg.connect(url, autocommit=True) as admin:
-        admin.execute(f'DROP SCHEMA "{name}" CASCADE')
+        for name in created_schemas:
+            admin.execute(f'DROP SCHEMA "{name}" CASCADE')
+
+
+@pytest.fixture()
+def schema(make_schema):
+    """An empty PostgreSQL schema and connections whose search_path is it."""
+    return make_schema()
 
 
 def _lock_timeout(conn: PgConnection) -> str:
@@ -495,7 +508,7 @@ def test_unversioned_recognition_resumes_after_applied_version_and_later_failure
     ]
     assert partial == [
         *[(v, "recognised") for v in range(1, 16)],
-        (16, "applied"),
+        (16, "applied_while_recognising"),
         *[(v, "recognised") for v in range(17, 21)],
     ]
     db_errors = [rec.message for rec in caplog.records if rec.levelno == logging.ERROR and "[db]" in rec.message]
@@ -524,7 +537,8 @@ def test_unversioned_commits_each_version_independently_before_later_failure_iss
     schema, monkeypatch, caplog,
 ):
     """Per-version transactions: on an unversioned DB at v28, v1..v28 are recognised,
-    v29 commits and logs `applied` before v30 hits LockNotAvailable and rolls back."""
+    v29 commits as `applied_while_recognising` and logs `applied` before v30 hits
+    LockNotAvailable and rolls back; retry marks v29 and v30 as `applied`."""
     conn = schema()
     blocker = schema()
     for mg in history.load()[:28]:
@@ -544,7 +558,7 @@ def test_unversioned_commits_each_version_independently_before_later_failure_iss
     assert elapsed < 5.0
     rows = conn.execute("SELECT version, how FROM schema_migrations ORDER BY version").fetchall()
     assert [(r["version"], r["how"]) for r in rows] == (
-        [(v, "recognised") for v in range(1, 29)] + [(29, "applied")]
+        [(v, "recognised") for v in range(1, 29)] + [(29, "applied_while_recognising")]
     )
     info_msgs = [r.message for r in caplog.records if r.levelno == logging.INFO]
     assert any("schema version 29 applied" in m for m in info_msgs)
@@ -556,6 +570,260 @@ def test_unversioned_commits_each_version_independently_before_later_failure_iss
     assert report.recognised == []
     assert report.applied == list(range(30, history.latest_version() + 1))
     assert any("schema version 30 applied" in r.message for r in caplog.records if r.levelno == logging.INFO)
+    final = conn.execute("SELECT version, how FROM schema_migrations ORDER BY version").fetchall()
+    assert [(r["version"], r["how"]) for r in final] == (
+        [(v, "recognised") for v in range(1, 29)]
+        + [(v, "applied") for v in range(29, history.latest_version() + 1)]
+    )
+
+
+def test_b_rules_only_real_lock_timeout_on_v4_resumes_recognition_issue_1085(
+    make_schema, monkeypatch, capsys,
+):
+    """Real PostgreSQL LockNotAvailable (no monkeypatch of api.migrate):
+    on an unversioned DB with only the rules store (`v5`, `v16`), if `v4` hits
+    LockNotAvailable after `v1..v3` applied, `1..3` carry `applied_while_recognising`,
+    `status()` and the CLI display it cleanly, and retry produces the exact same
+    `schema_migrations` as an uninterrupted upgrade (`v5` and `v16` recognised)."""
+    ctrl_conn = make_schema()()
+    resumed_connect = make_schema()
+    conn = resumed_connect()
+    blocker = resumed_connect()
+
+    for c in (ctrl_conn, conn):
+        for stmt in history.store_statements("rules"):
+            c.execute_script(stmt)
+
+    migrate.upgrade(ctrl_conn)
+    ctrl_rows = [
+        (r["version"], r["how"])
+        for r in ctrl_conn.execute("SELECT version, how FROM schema_migrations ORDER BY version").fetchall()
+    ]
+    assert (5, "recognised") in ctrl_rows and (16, "recognised") in ctrl_rows
+
+    base = history.load()
+    v3 = base[2]
+    locked = threading.Event()
+
+    def _v3_applied_then_block(c):
+        ok = v3.is_applied(c)
+        if ok and not locked.is_set():
+            locked.set()
+            blocker.execute("BEGIN")
+            blocker.execute("SELECT COUNT(*) FROM relationships")
+        return ok
+
+    patched_v3 = history.Migration(
+        version=v3.version,
+        name=v3.name,
+        store=v3.store,
+        statements=v3.statements,
+        data=v3.data,
+        snapshot_tables=v3.snapshot_tables,
+        description=v3.description,
+        is_applied=_v3_applied_then_block,
+    )
+    monkeypatch.setenv("DB_MIGRATION_LOCK_TIMEOUT_S", "1")
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(history, "load", lambda: [*base[:2], patched_v3, *base[3:]])
+            exc, elapsed = _run_upgrade_bounded(conn, blocker, timeout_s=5.0)
+    finally:
+        if locked.is_set():
+            blocker.rollback()
+
+    assert isinstance(exc, psycopg.errors.LockNotAvailable), f"expected LockNotAvailable, got {exc!r}"
+    assert elapsed < 5.0
+    partial_rows = [
+        (r["version"], r["how"])
+        for r in conn.execute("SELECT version, how FROM schema_migrations ORDER BY version").fetchall()
+    ]
+    assert partial_rows == [
+        (1, "applied_while_recognising"),
+        (2, "applied_while_recognising"),
+        (3, "applied_while_recognising"),
+    ]
+
+    st = migrate.status(conn)
+    assert st["recognising"] is True
+    assert [row["how"] for row in st["history"][:4]] == [
+        "applied_while_recognising",
+        "applied_while_recognising",
+        "applied_while_recognising",
+        "pending",
+    ]
+    saved_handlers = logging.getLogger().handlers[:]
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr("api.db._postgres_conn", lambda: conn)
+            assert migrate.main(["status"]) == 0
+    finally:
+        root_logger = logging.getLogger()
+        for h in root_logger.handlers[:]:
+            root_logger.removeHandler(h)
+        for h in saved_handlers:
+            root_logger.addHandler(h)
+    cli_out = capsys.readouterr().out
+    assert "applied_while_recognising" in cli_out
+    assert "recognising: pending versions will be checked" in cli_out
+
+    migrate.upgrade(conn)
+    resumed_rows = [
+        (r["version"], r["how"])
+        for r in conn.execute("SELECT version, how FROM schema_migrations ORDER BY version").fetchall()
+    ]
+    assert resumed_rows == ctrl_rows, f"Mismatch:\nctrl={ctrl_rows}\nresumed={resumed_rows}"
+
+
+def test_b_unversioned_missing_v1_real_lock_timeout_on_v2_resumes_recognition_issue_1085(
+    make_schema, monkeypatch,
+):
+    """Real PostgreSQL LockNotAvailable (no monkeypatch of api.migrate):
+    unversioned DB with pre-ADR-0046 `jobs` missing `heartbeat_at` (`v1` must apply)
+    and `v2..v5` already present. After `v1` commits `applied_while_recognising`,
+    recording `v2` as `recognised` hits LockNotAvailable; retry without lock resumes
+    recognition (`v2..v5` recognised) matching the uninterrupted upgrade."""
+    uninterrupted = make_schema()()
+    resumed_connect = make_schema()
+    resumed = resumed_connect()
+    blocker = resumed_connect()
+
+    for c in (uninterrupted, resumed):
+        for mg in history.load()[:5]:
+            for stmt in mg.statements:
+                c.execute_script(stmt)
+        c.execute_script("ALTER TABLE jobs DROP COLUMN heartbeat_at")
+
+    r_ctrl = migrate.upgrade(uninterrupted)
+    assert 1 in r_ctrl.applied
+    assert all(v in r_ctrl.recognised for v in (2, 3, 4, 5))
+
+    base = history.load()
+    v2 = base[1]
+    locked = threading.Event()
+
+    def _v2_check_then_lock_migrations_table(c):
+        ok = v2.is_applied(c)
+        if ok and not locked.is_set():
+            locked.set()
+            blocker.execute("BEGIN")
+            blocker.execute("LOCK TABLE schema_migrations IN EXCLUSIVE MODE")
+        return ok
+
+    patched_v2 = history.Migration(
+        version=v2.version,
+        name=v2.name,
+        store=v2.store,
+        statements=v2.statements,
+        data=v2.data,
+        snapshot_tables=v2.snapshot_tables,
+        description=v2.description,
+        is_applied=_v2_check_then_lock_migrations_table,
+    )
+    monkeypatch.setenv("DB_MIGRATION_LOCK_TIMEOUT_S", "1")
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(history, "load", lambda: [base[0], patched_v2, *base[2:]])
+            exc, elapsed = _run_upgrade_bounded(resumed, blocker, timeout_s=5.0)
+    finally:
+        if locked.is_set():
+            blocker.rollback()
+
+    assert isinstance(exc, psycopg.errors.LockNotAvailable), f"expected LockNotAvailable, got {exc!r}"
+    assert elapsed < 5.0
+    partial_rows = [
+        (r["version"], r["how"])
+        for r in resumed.execute("SELECT version, how FROM schema_migrations ORDER BY version").fetchall()
+    ]
+    assert partial_rows == [(1, "applied_while_recognising")]
+
+    r_resumed = migrate.upgrade(resumed)
+    assert all(v in r_resumed.recognised for v in (2, 3, 4, 5))
+    ctrl_rows = [
+        (r["version"], r["how"])
+        for r in uninterrupted.execute("SELECT version, how FROM schema_migrations ORDER BY version").fetchall()
+    ]
+    resumed_rows = [
+        (r["version"], r["how"])
+        for r in resumed.execute("SELECT version, how FROM schema_migrations ORDER BY version").fetchall()
+    ]
+    assert resumed_rows == ctrl_rows, f"Mismatch:\nctrl={ctrl_rows}\nresumed={resumed_rows}"
+
+
+def test_b_unversioned_v20_applies_v21_v22_then_real_lock_on_v23_resumes_issue_1085(
+    make_schema, monkeypatch,
+):
+    """Real PostgreSQL LockNotAvailable (no monkeypatch of api.migrate):
+    unversioned DB at v20 recognises `1..20`, applies `21` and `22` as
+    `applied_while_recognising`, then hits LockNotAvailable on `v23` (`CREATE INDEX`
+    `SHARE` lock blocked by `ROW EXCLUSIVE` on `entities`); retry converges to the
+    exact same `schema_migrations` as an uninterrupted upgrade."""
+    ctrl = make_schema()()
+    resumed_connect = make_schema()
+    conn = resumed_connect()
+    blocker = resumed_connect()
+
+    for x in (ctrl, conn):
+        for mg in history.load()[:20]:
+            for stmt in mg.statements:
+                x.execute_script(stmt)
+
+    migrate.upgrade(ctrl)
+    ctrl_rows = [
+        (r["version"], r["how"])
+        for r in ctrl.execute("SELECT version, how FROM schema_migrations ORDER BY version").fetchall()
+    ]
+
+    base = history.load()
+    v22 = base[21]
+    locked = threading.Event()
+
+    def _v22_applied_then_block(c):
+        ok = v22.is_applied(c)
+        if ok and not locked.is_set():
+            locked.set()
+            blocker.execute("BEGIN")
+            blocker.execute("LOCK TABLE entities IN ROW EXCLUSIVE MODE")
+        return ok
+
+    patched_v22 = history.Migration(
+        version=v22.version,
+        name=v22.name,
+        store=v22.store,
+        statements=v22.statements,
+        data=v22.data,
+        snapshot_tables=v22.snapshot_tables,
+        description=v22.description,
+        is_applied=_v22_applied_then_block,
+    )
+    monkeypatch.setenv("DB_MIGRATION_LOCK_TIMEOUT_S", "1")
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(history, "load", lambda: [*base[:21], patched_v22, *base[22:]])
+            exc, elapsed = _run_upgrade_bounded(conn, blocker, timeout_s=5.0)
+    finally:
+        if locked.is_set():
+            blocker.rollback()
+
+    assert isinstance(exc, psycopg.errors.LockNotAvailable), f"expected LockNotAvailable, got {exc!r}"
+    assert elapsed < 5.0
+    mid_rows = [
+        (r["version"], r["how"])
+        for r in conn.execute("SELECT version, how FROM schema_migrations ORDER BY version").fetchall()
+    ]
+    assert mid_rows == (
+        [(v, "recognised") for v in range(1, 21)]
+        + [(21, "applied_while_recognising"), (22, "applied_while_recognising")]
+    )
+
+    r2 = migrate.upgrade(conn)
+    assert r2.recognised == []
+    assert r2.applied == list(range(23, history.latest_version() + 1))
+    got_rows = [
+        (r["version"], r["how"])
+        for r in conn.execute("SELECT version, how FROM schema_migrations ORDER BY version").fetchall()
+    ]
+    assert got_rows == ctrl_rows
 
 
 def test_recognise_prescan_crashes_when_later_is_applied_queries_earlier_table(schema, monkeypatch):
@@ -892,7 +1160,7 @@ def test_db_migration_failed_log_is_single_line_on_lock_timeout(schema, monkeypa
     assert len(db_records) == 1
     rendered = fmt.format(db_records[0])
     assert len(rendered.splitlines()) == 1, f"Expected 1 log line, got:\n{rendered}"
-    assert "55P03" in db_records[0].message
+    assert "55P03 LockNotAvailable" in db_records[0].message
 
 
 def test_db_migration_failed_log_prevents_multiline_injection_from_row_data(schema, monkeypatch, caplog):
@@ -1011,3 +1279,176 @@ def test_db_migration_failed_log_must_not_leak_dsn_password_on_reconnect(schema,
     assert len(db_records) == 1
     assert secret not in db_records[0].message, f"DSN password leaked in [db] log: {db_records[0].message}"
     assert db_records[0].message.endswith("ProgrammingError")
+
+
+def test_sec_log_strips_detail_hint_context_and_keeps_one_line_on_multiline_primary(
+    schema, monkeypatch, caplog,
+):
+    """DETAIL/HINT/CONTEXT and primary message values are never emitted in `[db]` logs."""
+    conn = schema()
+    migrate.upgrade(conn)
+    target = history.latest_version()
+
+    secret_detail = "DETAIL_SECRET_VALUE_111"
+    secret_hint = "HINT_SECRET_VALUE_222"
+    _with_extra(
+        monkeypatch,
+        history.Migration(
+            version=target + 1,
+            name="raise_with_detail_hint",
+            store="jobs",
+            statements=(
+                f"""DO $$
+                BEGIN
+                    RAISE EXCEPTION 'primary line1\nprimary line2\u2028line3\x85line4'
+                        USING DETAIL = '{secret_detail}', HINT = '{secret_hint}';
+                END $$""",
+            ),
+            is_applied=lambda c: False,
+        ),
+    )
+
+    with caplog.at_level(logging.ERROR, logger="api.migrate"):
+        with pytest.raises(psycopg.errors.RaiseException):
+            migrate.upgrade(conn)
+
+    db_records = [r for r in caplog.records if r.levelno == logging.ERROR and "[db]" in r.message]
+    assert len(db_records) == 1
+    msg = db_records[0].message
+    assert secret_detail not in msg
+    assert secret_hint not in msg
+    assert "PL/pgSQL" not in msg
+    assert "primary line1" not in msg
+    assert msg.endswith("P0001 RaiseException")
+    assert len(TextFormatter().format(db_records[0]).splitlines()) == 1
+    assert len(JSONFormatter().format(db_records[0]).splitlines()) == 1
+
+
+def test_sec_defect_type_cast_leaks_session_csrf_secret_in_message_primary(
+    schema, monkeypatch, caplog,
+):
+    """PostgreSQL `22P02` (`InvalidTextRepresentation`) cites the failing input value
+    in `diag.message_primary`; `[db] migration failed` must log only SQLSTATE and
+    exception class name, never `sessions.csrf_token`."""
+    conn = schema()
+    migrate.upgrade(conn)
+    target = history.latest_version()
+    csrf_secret = "csrf-super-secret-token-98765"
+    conn.execute(
+        "INSERT INTO users (id, username, auth_source, role, created_at) "
+        "VALUES ('u1', 'alice', 'local', 'admin', 't')"
+    )
+    conn.execute(
+        "INSERT INTO sessions (id_hash, user_id, csrf_token, created_at, expires_at, last_seen_at) "
+        "VALUES ('h1', 'u1', ?, 't', 't', 't')",
+        (csrf_secret,),
+    )
+
+    _with_extra(
+        monkeypatch,
+        history.Migration(
+            version=target + 1,
+            name="sessions_cast_1085",
+            store="jobs",
+            statements=(
+                "ALTER TABLE sessions ALTER COLUMN csrf_token TYPE uuid USING csrf_token::uuid",
+            ),
+            is_applied=lambda c: False,
+        ),
+    )
+
+    with caplog.at_level(logging.ERROR, logger="api.migrate"):
+        with pytest.raises(psycopg.errors.InvalidTextRepresentation):
+            migrate.upgrade(conn)
+
+    db_records = [r for r in caplog.records if r.levelno == logging.ERROR and "[db]" in r.message]
+    assert len(db_records) == 1
+    assert csrf_secret not in db_records[0].message, (
+        f"Secret leaked via message_primary in [db] log: {db_records[0].message}"
+    )
+    assert db_records[0].message.endswith("22P02 InvalidTextRepresentation")
+
+
+def test_sec_defect_type_cast_leaks_row_text_and_url_password_in_message_primary(
+    schema, monkeypatch, caplog,
+):
+    """Type conversion on `jobs.original_filename` (`22007`) quotes the failing URL and
+    password in `diag.message_primary`; `[db] migration failed` must log only SQLSTATE
+    and exception class name."""
+    conn = schema()
+    migrate.upgrade(conn)
+    target = history.latest_version()
+    url_with_pass = "https://analyst:SuperSecretPass99@cti.internal/report.pdf"
+    conn.execute(
+        "INSERT INTO jobs (id, original_filename, status, created_at, updated_at) "
+        "VALUES ('j-url', ?, 'uploaded', 't', 't')",
+        (url_with_pass,),
+    )
+
+    _with_extra(
+        monkeypatch,
+        history.Migration(
+            version=target + 1,
+            name="jobs_cast_ts_1085",
+            store="jobs",
+            statements=(
+                "ALTER TABLE jobs ALTER COLUMN original_filename TYPE timestamptz "
+                "USING original_filename::timestamptz",
+            ),
+            is_applied=lambda c: False,
+        ),
+    )
+
+    with caplog.at_level(logging.ERROR, logger="api.migrate"):
+        with pytest.raises(psycopg.errors.InvalidDatetimeFormat):
+            migrate.upgrade(conn)
+
+    db_records = [r for r in caplog.records if r.levelno == logging.ERROR and "[db]" in r.message]
+    assert len(db_records) == 1
+    msg = db_records[0].message
+    assert "SuperSecretPass99" not in msg, f"Password leaked via message_primary: {msg}"
+    assert "cti.internal" not in msg, f"URL/row text leaked via message_primary: {msg}"
+    assert msg.endswith("22007 InvalidDatetimeFormat")
+
+
+def test_sec_defect_row_text_leaked_on_type_cast_even_when_multiline_escaped(
+    schema, monkeypatch, caplog,
+):
+    """Casting untrusted row data in `jobs.original_filename` (`22P02`) must not print
+    the row text in `[db]` logs."""
+    conn = schema()
+    migrate.upgrade(conn)
+    target = history.latest_version()
+    forged = "report.pdf\n[2026-12-15 00:00:00] [INFO    ] [none] api.auth: FORGED_LOG_LINE"
+    conn.execute(
+        "INSERT INTO jobs (id, original_filename, status, created_at, updated_at) "
+        "VALUES ('j-row', ?, 'uploaded', 't', 't')",
+        (forged,),
+    )
+
+    _with_extra(
+        monkeypatch,
+        history.Migration(
+            version=target + 1,
+            name="jobs_cast_int_1085",
+            store="jobs",
+            statements=(
+                "ALTER TABLE jobs ALTER COLUMN original_filename TYPE integer "
+                "USING original_filename::integer",
+            ),
+            is_applied=lambda c: False,
+        ),
+    )
+
+    with caplog.at_level(logging.ERROR, logger="api.migrate"):
+        with pytest.raises(psycopg.errors.InvalidTextRepresentation):
+            migrate.upgrade(conn)
+
+    db_records = [r for r in caplog.records if r.levelno == logging.ERROR and "[db]" in r.message]
+    assert len(db_records) == 1
+    rendered = TextFormatter().format(db_records[0])
+    assert len(rendered.splitlines()) == 1
+    assert "FORGED_LOG_LINE" not in db_records[0].message, (
+        f"Row text leaked via message_primary: {db_records[0].message}"
+    )
+    assert db_records[0].message.endswith("22P02 InvalidTextRepresentation")

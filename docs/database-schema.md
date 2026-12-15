@@ -25,12 +25,16 @@ migrations".
 Each migration applies in its own transaction, so an interruption keeps
 earlier versions' rows in `schema_migrations`. Recognition mode is active
 whenever the database is unversioned **or** `schema_migrations` already
-contains at least one `how = 'recognised'` row: missing versions are checked
-in order (`is_applied` → `recognised`, otherwise applied), so a restart after a
-lock timeout resumes recognition without re-applying later versions that were
-already present. **Consequence:** on any database that holds `recognised` rows,
-a future migration's `is_applied` check must be exact so it is not falsely
-marked `recognised` instead of running.
+contains at least one row with `how` in `('recognised',
+'applied_while_recognising')`. While recognition mode is active, missing
+versions are checked in order (`is_applied` → `recognised`; otherwise applied
+and temporarily recorded as `applied_while_recognising`), and once the upgrade
+finishes every `applied_while_recognising` row becomes `applied`. Even if a lock
+timeout interrupts an unversioned upgrade before any `recognised` row is
+written, the restart resumes recognition without re-applying later versions
+that were already present. **Consequence:** on any database that holds
+`recognised` rows, a future migration's `is_applied` check must be exact so it
+is not falsely marked `recognised` instead of running.
 
 | Version | Change | ADR |
 |---|---|---|

@@ -133,20 +133,25 @@ def _record(conn: Any, mg: history.Migration, how: str, duration_ms: int, revisi
 def _format_migration_error(exc: BaseException) -> str:
     """One-line, secret-free summary of a migration failure for `[db]` logs.
 
-    PostgreSQL server errors carry `sqlstate` and `diag.message_primary`; DETAIL
-    and CONTEXT are omitted because they can expose row data or tokens. Any
+    PostgreSQL server errors log only `sqlstate` and exception class name
+    (never `diag.message_primary`, `DETAIL` or `CONTEXT`, which can quote
+    failing row values such as tokens, URLs or untrusted report text). Any
     other exception (such as a client-side DSN `ProgrammingError`) logs only
     its class name.
     """
     sqlstate = getattr(exc, "sqlstate", None)
-    diag = getattr(exc, "diag", None)
-    primary = getattr(diag, "message_primary", None)
-    if isinstance(sqlstate, str) and sqlstate and isinstance(primary, str) and primary:
-        return f"{one_line(sqlstate, limit=16)}: {one_line(primary)}"
+    if isinstance(sqlstate, str) and sqlstate:
+        return f"{one_line(sqlstate, limit=16)} {type(exc).__name__}"
     return type(exc).__name__
 
 
-def _apply(conn: Any, mg: history.Migration, revision: str | None) -> None:
+def _apply(
+    conn: Any,
+    mg: history.Migration,
+    revision: str | None,
+    *,
+    how: str = "applied",
+) -> None:
     from api.db import transaction
 
     t0 = time.monotonic()
@@ -162,7 +167,7 @@ def _apply(conn: Any, mg: history.Migration, revision: str | None) -> None:
         if not mg.is_applied(conn):
             raise VerificationFailed(f"schema version {mg.version} ({mg.name}) ran, but its check does not "
                                      f"find its changes: rolled back")
-        _record(conn, mg, "applied", int((time.monotonic() - t0) * 1000), revision)
+        _record(conn, mg, how, int((time.monotonic() - t0) * 1000), revision)
     logger.info(f"[db] schema version {mg.version} applied: {mg.name} ({int((time.monotonic() - t0) * 1000)} ms)")
 
 
@@ -196,9 +201,14 @@ def upgrade(conn: Any = None) -> Report:
                 report = Report(before=max(records, default=0), after=0, target=len(known))
                 unversioned = not records and any(history.table_exists(conn, t) for t in _OWN_TABLES)
                 # Keep recognition active across restarts if an earlier run left
-                # `recognised` rows before failing mid-way, so already-present
-                # later versions are still recognised rather than re-applied.
-                recognising = unversioned or any(row["how"] == "recognised" for row in records.values())
+                # `recognised` or `applied_while_recognising` rows before failing
+                # mid-way, so already-present versions are still recognised rather
+                # than re-applied even if interruption occurs before the first
+                # `recognised` row.
+                recognising = unversioned or any(
+                    row["how"] in ("recognised", "applied_while_recognising")
+                    for row in records.values()
+                )
                 # ADR-0077 part B: an empty database where the state volume says data
                 # existed on another cluster is a PostgreSQL upgrade that left the
                 # data behind; migrating would turn it into a fresh install.
@@ -216,8 +226,17 @@ def upgrade(conn: Any = None) -> Report:
                             report.recognised.append(mg.version)
                             continue
                     phase = f"schema version {mg.version} ({mg.name})"
-                    _apply(conn, mg, revision)
+                    if recognising:
+                        _apply(conn, mg, revision, how="applied_while_recognising")
+                    else:
+                        _apply(conn, mg, revision)
                     report.applied.append(mg.version)
+                if recognising:
+                    phase = "finalising migration records"
+                    conn.execute(
+                        f"UPDATE {VERSION_TABLE} SET how = 'applied' "
+                        "WHERE how = 'applied_while_recognising'"
+                    )
                 phase = "cluster identity"
                 report.after = report.target
                 db_identity.record(conn, report.after)
@@ -250,10 +269,16 @@ def status(conn: Any = None) -> dict:
     known = history.load()
     records = _records(conn)
     current = max(records, default=0)
+    unversioned = not records and any(history.table_exists(conn, t) for t in _OWN_TABLES)
+    recognising = unversioned or any(
+        row["how"] in ("recognised", "applied_while_recognising")
+        for row in records.values()
+    )
     return {
         "current": current,
         "target": len(known),
-        "unversioned": not records and any(history.table_exists(conn, t) for t in _OWN_TABLES),
+        "unversioned": unversioned,
+        "recognising": recognising,
         "pending": [mg.version for mg in known if mg.version not in records],
         "newer_than_code": sorted(v for v in records if v > len(known)),
         "edited": [mg.version for mg in known
@@ -296,10 +321,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     st = status()
     if args.command == "status":
+        how_width = max((len(row["how"]) for row in st["history"]), default=10)
+        how_width = max(10, how_width)
         for row in st["history"]:
-            print(f"  {row['version']:>4}  {row['how']:<10}  {row['name']:<40} {row['description']}")
-        print(f"database at version {st['current']}, this code at {st['target']}"
-              + (" (unversioned: versions will be recognised)" if st["unversioned"] else ""))
+            print(f"  {row['version']:>4}  {row['how']:<{how_width}}  {row['name']:<40} {row['description']}")
+        note = ""
+        if st["unversioned"]:
+            note = " (unversioned: versions will be recognised)"
+        elif st["recognising"] and st["pending"]:
+            note = " (recognising: pending versions will be checked)"
+        print(f"database at version {st['current']}, this code at {st['target']}{note}")
         for key in ("newer_than_code", "edited"):
             if st[key]:
                 print(f"  {key.replace('_', ' ')}: {st[key]}")
