@@ -37,6 +37,7 @@ from pipeline.detection.suricata_atoms import parse_options, rule_body, rule_hea
 from pipeline.detection.yara_atoms import split_rules
 from pipeline.detection.yara_check import DOES_NOT_COMPILE, prepare_embedded_rule
 from pipeline.edge_justification import justify
+from pipeline.host_artifacts import has_literal_value
 from pipeline.ioc_role import MALICIOUS as ROLE_MALICIOUS
 from pipeline.ioc_role import OBSERVABLE_IOC_TYPES as _OBSERVABLE_IOC_TYPES
 from pipeline.mitre_db import technique_stix_fields
@@ -456,7 +457,7 @@ def _cased_forms() -> frozenset[str]:
 
 def _object_name(obj) -> str | None:
     """The first of an object's name, value, key, account, AS number and hash, or None."""
-    for key in ("name", "value", "key"):
+    for key in ("name", "value", "key", "command_line"):
         text = _field(obj, key)
         if isinstance(text, str) and text:
             return text
@@ -646,7 +647,7 @@ def _revoked_info(revoked: attack_ids.Resolution | None) -> dict:
 # Frontend copy: OBSERVABLE_TYPES in frontend/src/stix/relConstraints.ts.
 _OBSERVABLE_SCO_TYPES: frozenset[str] = frozenset({
     "ipv4-addr", "ipv6-addr", "domain-name", "url", "email-addr", "mac-addr",
-    "autonomous-system", "file", "windows-registry-key", "mutex",
+    "autonomous-system", "file", "windows-registry-key", "mutex", "process",
     "user-account", "network-traffic", "software", "artifact",
 })
 
@@ -951,12 +952,21 @@ def build_stix_bundle(
     # --- SCOs from technical IoCs ---
     scos, value_to_sco, entity_scos = _map_iocs_to_scos_typed(raw_entities, ledger=led)
     stix_objects.extend(scos)
+    literal_scos: dict[str, dict[str, object]] = {}
+    literal_ids = {_field(sco, "id") for entity, sco in entity_scos if has_literal_value(entity)}
     for _value, _sco in value_to_sco.items():
-        name_to_stix.add(_value, _sco)
+        if _field(_sco, "id") not in literal_ids:
+            name_to_stix.add(_value, _sco)
     # Every observable under its value, one per type: a relationship naming
     # "svchost.exe" can reach the mutex as well as the file (#289).
     for _entity, _sco in entity_scos:
-        name_to_stix.add(_entity.value.lower(), _sco)
+        if _field(_sco, "id") in literal_ids:
+            literal_scos.setdefault(_entity.value, {})[str(_field(_sco, "type"))] = _sco
+        else:
+            name_to_stix.add(_entity.value.lower(), _sco)
+
+    def candidates(value: str) -> dict[str, Any]:
+        return {**name_to_stix.candidates(value.lower()), **literal_scos.get(value, {})}
 
     # --- #958 part 1: each observable's role in the sentence that cites it ---
     # Decided from the report's own words (pipeline/ioc_role.py), before any
@@ -968,7 +978,8 @@ def build_stix_bundle(
     if _role_ctx is not None:
         # One pass over the report indexes every observable value's mentions.
         _role_ctx.index_values([e.value for e in raw_entities
-                                if e.entity_type in _OBSERVABLE_IOC_TYPES])
+                                if e.entity_type in _OBSERVABLE_IOC_TYPES
+                                and not (e.mentions and has_literal_value(e))])
     _role_by_sco: dict[str, ioc_role.RoleDecision | None] = {}
     _role_sco_ids: set[str] = set()          # SCOs held back from an Indicator by their role
     _entity_by_value = {e.value.lower(): e for e in raw_entities
@@ -1516,8 +1527,8 @@ def build_stix_bundle(
         lists put in the bundle (keyed `location:` / `identity:`, not by bare
         name): a row that does not ship is matched against the targets product,
         which builds edges to those objects."""
-        src_cands = name_to_stix.candidates(rel.source_value.lower())
-        tgt_cands = name_to_stix.candidates(rel.target_value.lower())
+        src_cands = candidates(rel.source_value)
+        tgt_cands = candidates(rel.target_value)
         if targeted:
             src_cands = src_cands or _targeted_candidates(rel.source_value)
             tgt_cands = tgt_cands or _targeted_candidates(rel.target_value)
@@ -1664,7 +1675,7 @@ def build_stix_bundle(
         def names_it(row) -> bool:
             return any(_field(obj, "id") == sco_id
                        for value in (row.source_value, row.target_value)
-                       for obj in name_to_stix.candidates(value.lower()).values())
+                       for obj in candidates(value).values())
 
         refused = [row for row in refused_relationships if names_it(row)]
         if not refused:
@@ -1710,7 +1721,11 @@ def build_stix_bundle(
             continue
         ioc_key = assoc.ioc_value.lower()
         sco = value_to_sco.get(ioc_key)
-        if not sco and not name_to_stix.candidates(ioc_key):
+        if _field(sco, "id") in literal_ids:
+            # A free-text association cannot pick a literal host artifact by
+            # its case-folded spelling or use its Indicator for a different one.
+            sco = None
+        if not sco and not candidates(assoc.ioc_value):
             led.entity(assoc.ioc_value, "indicator", "dropped", reason="ioc_not_in_bundle",
                        input="ioc_association", malware_name=assoc.malware_name)
             continue
@@ -2498,7 +2513,7 @@ def build_stix_bundle(
 
         mentions_by_key: dict[str, list[dict]] = {}
         for e in raw_entities:
-            if e.mentions:
+            if e.mentions and not has_literal_value(e):
                 mentions_by_key.setdefault(e.value.lower(), []).extend(_mention_dicts(e.mentions))
         _quotes = {q.name.lower(): (q.evidence_text or "").strip()
                    for q in getattr(llm_result, "entity_quotes", []) if q.name}
@@ -2516,8 +2531,18 @@ def build_stix_bundle(
                 if _ms:
                     mentions_by_key[key] = _mention_dicts(_ms)
         mention_spans_by_id: dict[str, list[dict]] = {}
+        for entity, sco in entity_scos:
+            if not entity.mentions or not has_literal_value(entity):
+                continue
+            sco_id = str(_field(sco, "id"))
+            mention_spans_by_id.setdefault(sco_id, []).extend(_mention_dicts(entity.mentions))
+            indicator = sco_id_to_indicator.get(sco_id)
+            if indicator is not None:
+                mention_spans_by_id[str(_field(indicator, "id"))] = mention_spans_by_id[sco_id]
         for o in stix_objects:
             oid = str(_field(o, "id") or "")
+            if oid in mention_spans_by_id:
+                continue
             nm = str(_field(o, "name") or "")
             keys = [nm.lower()]
             # An attack-pattern is also keyed by its ATT&CK id (#966): a Stage 2
@@ -2644,16 +2669,18 @@ def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle,
     benign: list[dict] = []
     held_by_role: list[dict] = []
     skipped: list[dict] = []
-    seen: set[tuple[str, EntityType]] = set()
+    seen: set[tuple[str, str]] = set()
     role_ctx = ioc_role.ReportContext(report_text) if (ioc_role.enabled() and report_text) else None
     if role_ctx is not None:
         role_ctx.index_values([e.value for e in raw_entities
-                               if e.entity_type in _OBSERVABLE_IOC_TYPES])
+                               if e.entity_type in _OBSERVABLE_IOC_TYPES
+                               and not (e.mentions and has_literal_value(e))])
 
     for entity in raw_entities:
         if entity.entity_type not in _OBSERVABLE_IOC_TYPES:
             continue
-        key = (entity.value.lower(), entity.entity_type)
+        key = _observable_key(entity) if has_literal_value(entity) else (
+            entity.entity_type.value, entity.value.lower())
         if key in seen:
             continue
         seen.add(key)
@@ -2819,9 +2846,13 @@ def _schemeless_host(value: str) -> str:
 
 def _observable_key(entity: RawEntity) -> tuple[str, str]:
     """What makes two entities one observable: their type, and their value
-    normalized as that type allows (hive-expanded registry keys, URLs by
-    `_url_key`, ASNs by their number, everything else lower-cased).  The value
+    normalized as that type allows (literal host artifacts keep their case;
+    registry keys, URLs and ASNs each have their own rules). The value
     alone merged a file and a mutex both named svchost.exe into one SCO (#289)."""
+    if entity.entity_type == EntityType.COMMAND_LINE:
+        return (entity.entity_type.value, entity.value.strip())
+    if has_literal_value(entity):
+        return (entity.entity_type.value, entity.value)
     if entity.entity_type == EntityType.URL:
         return (entity.entity_type.value, _url_key(entity.value))
     if entity.entity_type == EntityType.ASN:
@@ -3051,6 +3082,8 @@ def _entity_to_sco(entity: RawEntity):
             return stix2.WindowsRegistryKey(key=_expand_registry_hive(v))
         if t == EntityType.MUTEX:
             return stix2.Mutex(name=v)
+        if t == EntityType.COMMAND_LINE:
+            return stix2.Process(id=stix_ids.process_id(v), command_line=v)
         if t == EntityType.USER_ACCOUNT:
             return stix2.UserAccount(user_id=v)
 
@@ -3202,6 +3235,8 @@ def _build_stix_pattern(ioc_value: str, sco) -> str | None:
         return f"[windows-registry-key:key = '{expanded}']"
     elif sco_type == "mutex":
         return f"[mutex:name = '{esc}']"
+    elif sco_type == "process":
+        return f"[process:command_line = '{esc}']"
     elif sco_type == "user-account":
         return f"[user-account:user_id = '{esc}']"
     elif sco_type == "network-traffic":

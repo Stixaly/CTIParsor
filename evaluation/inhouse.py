@@ -76,7 +76,10 @@ ROOT = Path(__file__).resolve().parent.parent / "data" / "eval" / "inhouse"
 SECOND_ROOT = ROOT.parent / "inhouse-second"
 LAYERS = ("iocs", "entities", "techniques", "relations")
 IOC_TYPES = {"ipv4", "ipv6", "domain", "url", "email", "md5", "sha1", "sha256", "sha512", "cve",
-             "file", "registry_key", "mutex", "mac_addr", "asn"}
+             "file", "registry_key", "mutex", "command_line", "mac_addr", "asn"}
+# The existing gold does not annotate these opt-in types. A missing annotation
+# cannot make every extracted candidate a false positive.
+HOST_ARTIFACT_IOC_TYPES = frozenset({"mutex", "command_line"})
 # The types the `entities` layer annotates (docs/eval/annotation-guide.md section 3).
 ENTITY_LAYER_TYPES = {"malware", "tool", "threat_actor", "campaign"}
 # Cap on one gold.json (issue #933): the largest gold of the set measures
@@ -419,7 +422,9 @@ def agreement_pair(a: dict, b: dict) -> str:
 
 def _ioc_norm(t: str, v: str) -> tuple[str, str]:
     from pipeline.stage2_extraction import refang
-    v = refang(v.strip())
+    v = v.strip()
+    if t not in ("command_line", "mutex"):
+        v = refang(v)
     if t == "cve":
         v = v.upper()
     elif t in ("md5", "sha1", "sha256", "sha512", "domain", "email", "ipv6", "mac_addr"):
@@ -432,6 +437,8 @@ def _obs_key(t: str, v: str) -> str:
     registry key without its hive, anything else as written, case ignored."""
     from pipeline.benign import registry_path
     v = v.strip()
+    if t in ("command_line", "process"):
+        return v
     return registry_path(v) if t in ("registry_key", "windows-registry-key") else v.lower()
 
 
@@ -479,7 +486,8 @@ def score(doc: InhouseDoc, pred: dict, canonical) -> dict:
     out: dict = {"layers": sorted(doc.layers)}
     if "iocs" in doc.layers:
         gold_i = {_ioc_norm(i["type"], i["value"]) for i in g.get("iocs", [])}
-        pred_i = {_ioc_norm(e["type"], e["value"]) for e in pred["entities"] if e["type"] in IOC_TYPES}
+        scored_types = (IOC_TYPES - HOST_ARTIFACT_IOC_TYPES) | {t for t, _ in gold_i}
+        pred_i = {_ioc_norm(e["type"], e["value"]) for e in pred["entities"] if e["type"] in scored_types}
         # A gold observable the pipeline extracted is neither a hit nor a
         # false positive: extracting it is right, an Indicator on it is not.
         observable = {_obs_key(o["type"], o["value"]) for o in g.get("observables", [])}
@@ -566,7 +574,8 @@ def score_bundle(doc: InhouseDoc, projection: dict, canonical) -> dict:
     pred_r = {(end(r["source"]), r["type"], end(r["target"])) for r in projection["relations"]}
     if "iocs" in doc.layers:
         gold_i = {_ioc_norm(i["type"], i["value"]) for i in g.get("iocs", [])}
-        pred_i = {_ioc_norm(i["type"], i["value"]) for i in projection["iocs"]}
+        scored_types = (IOC_TYPES - HOST_ARTIFACT_IOC_TYPES) | {t for t, _ in gold_i}
+        pred_i = {_ioc_norm(i["type"], i["value"]) for i in projection["iocs"] if i["type"] in scored_types}
         observable = {_obs_key(o["type"], o["value"]) for o in g.get("observables", [])}
         pred_i = {p for p in pred_i if p in gold_i or _obs_key(*p) not in observable}
         out["iocs"] = metrics.set_counts(pred_i, gold_i)

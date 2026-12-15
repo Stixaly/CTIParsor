@@ -115,6 +115,11 @@ function validateIoC(text: string, type: string): ValidationResult | null {
         valid: v.length >= 2 && !/^\d+$/.test(v),
         hint: 'Mutex name must not be a plain number',
       }
+    case 'command_line':
+      return {
+        valid: v.length > 0 && !/[\n\r]/.test(v),
+        hint: 'Command line must be a single non-empty line',
+      }
     case 'user_account':
       return {
         valid: v.length >= 1 && !v.includes('\n'),

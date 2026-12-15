@@ -57,6 +57,7 @@ OBSERVABLE_VALUES = {
     "email": "a@evil.test", "mac_addr": "00:11:22:33:44:55", "asn": "AS64500",
     "md5": MD5, "sha1": SHA1, "sha256": SHA256, "sha512": SHA512, "file": "svchost.exe",
     "registry_key": r"HKLM\Software\Run", "mutex": "Global\\FrostMtx", "user_account": "svc_frost",
+    "command_line": 'cmd /c echo "Report ready"',
 }
 
 

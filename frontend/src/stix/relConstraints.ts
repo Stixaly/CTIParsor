@@ -147,7 +147,7 @@ export function pairVerbs(src: string, tgt: string): string[] | null {
  *  pipeline/stage4_stix_mapping.py, checked by tests/test_rel_constraints_parity.py). */
 export const OBSERVABLE_TYPES = new Set([
   'ipv4-addr', 'ipv6-addr', 'domain-name', 'url', 'email-addr', 'mac-addr',
-  'autonomous-system', 'file', 'windows-registry-key', 'mutex',
+  'autonomous-system', 'file', 'windows-registry-key', 'mutex', 'process',
   'user-account', 'network-traffic', 'software', 'artifact',
 ])
 

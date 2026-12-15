@@ -20,7 +20,8 @@ detection rule quoted in the report itself is represented.
 | ASN | `autonomous-system` SCO |
 | File path (Windows/Unix) + bare filename | `file` SCO, the value as written in `name`, path included: no `directory` / `parent_directory_ref`, because OpenCTI identifies a hashless file by its name alone and would merge two directories' `svchost.exe` (ADR-0083) |
 | Registry key | `windows-registry-key` SCO |
-| Mutex † | `mutex` SCO |
+| Mutex (opt-in extraction) | `mutex` SCO with the original `name`; detection pattern `[mutex:name = '…']` |
+| Command line (opt-in extraction; internal type `command_line`) | `process` SCO with the original `command_line`; detection pattern `[process:command_line = '…']`. The OpenCTI standard ID uses the command line alone, with case preserved and no invented PID. Stage 5 reports the UUIDv4 check as a warning only when the PID-less object bears the exact OpenCTI standard ID. A strict external STIX validator can still refuse that ID. |
 | User account † | `user-account` SCO |
 | Network traffic † | `network-traffic` SCO |
 | CVE | `vulnerability` SDO |
@@ -54,10 +55,12 @@ detection rule quoted in the report itself is represented.
 | Review status of an object | `x_ctiparsor_review_status` on every object CTIParsor builds from a review row: `human` (an analyst accepted it), `automatic` (the auto-accept policy, the pipeline's own relationships, a baseline row, or a legacy decision), or `unreviewed` (pending — it ships in mode `all` only). Stamped by the export, not by Stage 4 (ADR-0111) |
 | Export mode, review summary, verdict | on the `report` SDO: `x_ctiparsor_export_mode` (`all` / `reviewed_only`), `x_ctiparsor_review_summary` (`entities` and `relationships`, each `accepted` / `rejected` / `pending` / `held`), and `x_ctiparsor_validation` (`validated` / `unverified` / `unknown` / `invalid`). A downloaded file says on its own which export it is and whether it was validated (ADR-0111, #929/#930) |
 
-† **Mappable, but never auto-extracted.** No Stage 2 pattern produces a mutex,
-user account or network-traffic entity — Stage 4 maps them so an analyst who adds
-one by hand in the Review page gets a correct SCO. Everything else in this table
-is produced by the pipeline itself.
+† **Mappable, but never auto-extracted.** Stage 4 maps user accounts and network
+traffic so an analyst who adds one by hand in Review gets a SCO.
+
+Direct OpenCTI export sends extracted processes with their STIX ID and literal
+`command_line`. The review mention spans (`x_ctiparsor_mentions`) stay in the
+STIX bundle and are not fields of the typed GraphQL mutation.
 
 ## Context in descriptions (ADR-0093)
 

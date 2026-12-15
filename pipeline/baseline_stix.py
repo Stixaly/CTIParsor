@@ -107,7 +107,7 @@ _OBSERVABLE_TO_STIX = {
     "ipv4": "ipv4-addr", "ipv6": "ipv6-addr", "domain": "domain-name", "url": "url",
     "email": "email-addr", "mac_addr": "mac-addr", "asn": "autonomous-system",
     "md5": "file", "sha1": "file", "sha256": "file", "sha512": "file", "file": "file",
-    "registry_key": "windows-registry-key", "mutex": "mutex",
+    "registry_key": "windows-registry-key", "mutex": "mutex", "command_line": "process",
     "network_traffic": "network-traffic", "user_account": "user-account",
 }
 ENTITY_TO_STIX: dict[str, str] = {
@@ -127,12 +127,13 @@ _ENTITY_OF_SCO = {
     "ipv4-addr": "ipv4", "ipv6-addr": "ipv6", "domain-name": "domain", "url": "url",
     "email-addr": "email", "mac-addr": "mac_addr", "autonomous-system": "asn",
     "windows-registry-key": "registry_key", "mutex": "mutex", "user-account": "user_account",
+    "process": "command_line",
 }
 # SCO type -> the property that holds its value, in an object and in a pattern.
 _SCO_VALUE_FIELD = {
     "ipv4-addr": "value", "ipv6-addr": "value", "domain-name": "value", "url": "value",
     "email-addr": "value", "mac-addr": "value", "autonomous-system": "number",
-    "windows-registry-key": "key", "mutex": "name", "user-account": "user_id",
+    "windows-registry-key": "key", "mutex": "name", "user-account": "user_id", "process": "command_line",
 }
 # The SDO types that get name keys (everything else keeps its id key only).
 _NAMED_STIX_TYPES = frozenset(set(ENTITY_TO_STIX.values()) - set(_OBSERVABLE_TO_STIX.values()))
@@ -190,6 +191,8 @@ def normalize_value(entity_type: str, value: str) -> str:
         # A lone surrogate ("\ud800", which JSON can carry): no value matches it,
         # and re2, which refang runs on where it is installed (CI), cannot read it.
         return ""
+    if et == "command_line":
+        return v
     if et in OBSERVABLE_ENTITY_TYPES:
         v = refang(v).strip()              # a defanged SCO value, or a defanged report one
     if et in ("ipv4", "ipv6"):

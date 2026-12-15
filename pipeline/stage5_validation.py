@@ -28,6 +28,7 @@ from stix2validator.errors import ValidationError
 
 # Initialize logging
 from api.logging_config import get_logger
+from pipeline.stix_ids import process_id
 
 logger = get_logger(__name__)
 
@@ -50,6 +51,25 @@ _missing_reported = False
 VALIDATED = "validated"
 INVALID = "invalid"
 UNVERIFIED = "unverified"
+
+_PROCESS_UUID_ERROR = ": A process object must use UUIDv4 for its id"
+
+
+def _opencti_process_uuid_errors(bundle_json: str) -> set[str]:
+    """ADR-0066: identify just the UUID check for an OpenCTI command-only Process."""
+    data = json.loads(bundle_json)
+    if not isinstance(data, dict):
+        return set()
+    objects = data.get("objects", [data])
+    return {
+        obj["id"] + _PROCESS_UUID_ERROR
+        for obj in objects
+        if isinstance(obj, dict)
+        and obj.get("type") == "process"
+        and "pid" not in obj
+        and isinstance(obj.get("command_line"), str)
+        and obj.get("id") == process_id(obj["command_line"])
+    }
 
 
 @dataclass
@@ -206,10 +226,15 @@ def validate_bundle(bundle_json: str, *, quiet: bool = False) -> ValidationResul
     found = getattr(results, "object_results", None) or [results]
     errors = [str(e) for r in found for e in (r.errors or [])]
     warnings = [str(w) for r in found for w in (r.warnings or [])]
+    compatible_errors = set()
+    if any(error.endswith(_PROCESS_UUID_ERROR) for error in errors):
+        compatible_errors = _opencti_process_uuid_errors(bundle_json).intersection(errors)
+        errors = [error for error in errors if error not in compatible_errors]
+        warnings.extend(f"{error} (OpenCTI standard ID, ADR-0066)" for error in sorted(compatible_errors))
     if warnings and not quiet:
         logger.info(f"[Stage 5] {len(warnings)} best-practice warning(s), e.g. {warnings[0]}")
 
-    if not results.is_valid:
+    if not results.is_valid and (errors or not compatible_errors):
         if not quiet:
             logger.error("STIX 2.1 validation errors detected:")
             print_results(results)

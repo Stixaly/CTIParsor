@@ -102,6 +102,11 @@ def indicator_id(pattern: str) -> str:
     return _gen("indicator", {"pattern": pattern.strip()})
 
 
+def process_id(command_line: str) -> str:
+    """OpenCTI identifier.js: without a PID, the trimmed command alone contributes."""
+    return _gen("process", {"command_line": command_line.strip()})
+
+
 def marking_id(definition_type: str, definition: str) -> str:
     """pycti MarkingDefinition, for a marking OpenCTI has no static id for.
 
