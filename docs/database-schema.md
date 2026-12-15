@@ -22,6 +22,16 @@ code's version at start (`api.migrate`); `python -m api.migrate status` says
 where a database is. How to add a version: docs/development.md, "Database
 migrations".
 
+Each migration applies in its own transaction, so an interruption keeps
+earlier versions' rows in `schema_migrations`. Recognition mode is active
+whenever the database is unversioned **or** `schema_migrations` already
+contains at least one `how = 'recognised'` row: missing versions are checked
+in order (`is_applied` → `recognised`, otherwise applied), so a restart after a
+lock timeout resumes recognition without re-applying later versions that were
+already present. **Consequence:** on any database that holds `recognised` rows,
+a future migration's `is_applied` check must be exact so it is not falsely
+marked `recognised` instead of running.
+
 | Version | Change | ADR |
 |---|---|---|
 | 1 | job store: jobs (with the worker lease), entities, relationships, progress, policy, figures, figure reads, CVE cache | 0045, 0046 |
@@ -65,8 +75,7 @@ migration sequence (`api/migrate.py`), from the advisory lock through
 until `pg_advisory_unlock`, before being reset once in `finally`.  A statement
 that cannot acquire its table or row lock within that window fails with
 `LockNotAvailable`: that version's transaction rolls back with no revision
-recorded (on an unversioned database, the entire upgrade — recognitions and
-applied versions — runs in one transaction and rolls back as a whole), the
+recorded (already-recorded earlier versions stay in `schema_migrations`), the
 advisory lock is released, `lock_timeout` is reset, and the process stops so an
 open transaction cannot hold up the migration indefinitely.
 Version 30's `DROP INDEX idx_entities_value_lower` takes

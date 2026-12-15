@@ -29,14 +29,13 @@ import argparse
 import functools
 import sys
 import time
-from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
 from api import db_identity
 from api import migrations as history
-from api.logging_config import get_logger
+from api.logging_config import get_logger, one_line
 from pipeline.env_flags import env_int
 
 logger = get_logger(__name__)
@@ -131,18 +130,27 @@ def _record(conn: Any, mg: history.Migration, how: str, duration_ms: int, revisi
                  (mg.version, mg.name, mg.checksum, how, _now(), duration_ms, revision))
 
 
-def _apply(
-    conn: Any,
-    mg: history.Migration,
-    revision: str | None,
-    *,
-    in_transaction: bool = False,
-    applied_logs: list[str] | None = None,
-) -> None:
+def _format_migration_error(exc: BaseException) -> str:
+    """One-line, secret-free summary of a migration failure for `[db]` logs.
+
+    PostgreSQL server errors carry `sqlstate` and `diag.message_primary`; DETAIL
+    and CONTEXT are omitted because they can expose row data or tokens. Any
+    other exception (such as a client-side DSN `ProgrammingError`) logs only
+    its class name.
+    """
+    sqlstate = getattr(exc, "sqlstate", None)
+    diag = getattr(exc, "diag", None)
+    primary = getattr(diag, "message_primary", None)
+    if isinstance(sqlstate, str) and sqlstate and isinstance(primary, str) and primary:
+        return f"{one_line(sqlstate, limit=16)}: {one_line(primary)}"
+    return type(exc).__name__
+
+
+def _apply(conn: Any, mg: history.Migration, revision: str | None) -> None:
     from api.db import transaction
 
     t0 = time.monotonic()
-    with nullcontext(conn) if in_transaction else transaction(conn):
+    with transaction(conn):
         for table in mg.snapshot_tables:
             snapshot = f"_pre_v{mg.version:04d}_{table}"
             conn.execute_script(f'DROP TABLE IF EXISTS "{snapshot}"')
@@ -154,13 +162,8 @@ def _apply(
         if not mg.is_applied(conn):
             raise VerificationFailed(f"schema version {mg.version} ({mg.name}) ran, but its check does not "
                                      f"find its changes: rolled back")
-        elapsed_ms = int((time.monotonic() - t0) * 1000)
-        _record(conn, mg, "applied", elapsed_ms, revision)
-    msg = f"[db] schema version {mg.version} applied: {mg.name} ({elapsed_ms} ms)"
-    if in_transaction and applied_logs is not None:
-        applied_logs.append(msg)
-    else:
-        logger.info(msg)
+        _record(conn, mg, "applied", int((time.monotonic() - t0) * 1000), revision)
+    logger.info(f"[db] schema version {mg.version} applied: {mg.name} ({int((time.monotonic() - t0) * 1000)} ms)")
 
 
 def upgrade(conn: Any = None) -> Report:
@@ -192,41 +195,29 @@ def upgrade(conn: Any = None) -> Report:
                 _verify_records(records, known)
                 report = Report(before=max(records, default=0), after=0, target=len(known))
                 unversioned = not records and any(history.table_exists(conn, t) for t in _OWN_TABLES)
+                # Keep recognition active across restarts if an earlier run left
+                # `recognised` rows before failing mid-way, so already-present
+                # later versions are still recognised rather than re-applied.
+                recognising = unversioned or any(row["how"] == "recognised" for row in records.values())
                 # ADR-0077 part B: an empty database where the state volume says data
                 # existed on another cluster is a PostgreSQL upgrade that left the
                 # data behind; migrating would turn it into a fresh install.
                 why = db_identity.refusal(conn, empty=not records and not unversioned)
                 if why:
                     raise ClusterChanged(why)
-                from api.db import transaction
-
                 revision = _revision() if len(records) < len(known) else None
-                applied_logs: list[str] = []
-                # On an unversioned database, evaluate/recognise and apply in
-                # the original version order inside one transaction (all or
-                # nothing), so an error mid-way leaves schema_migrations empty
-                # rather than turning the next start into a non-unversioned one.
-                with transaction(conn) if unversioned else nullcontext(conn):
-                    for mg in known:
-                        if mg.version in records:
+                for mg in known:
+                    if mg.version in records:
+                        continue
+                    if recognising:
+                        phase = f"recognising version {mg.version} ({mg.name})"
+                        if mg.is_applied(conn):
+                            _record(conn, mg, "recognised", 0, revision)
+                            report.recognised.append(mg.version)
                             continue
-                        if unversioned:
-                            phase = f"recognising version {mg.version} ({mg.name})"
-                            if mg.is_applied(conn):
-                                _record(conn, mg, "recognised", 0, revision)
-                                report.recognised.append(mg.version)
-                                continue
-                        phase = f"schema version {mg.version} ({mg.name})"
-                        _apply(
-                            conn,
-                            mg,
-                            revision,
-                            in_transaction=unversioned,
-                            applied_logs=applied_logs if unversioned else None,
-                        )
-                        report.applied.append(mg.version)
-                for msg in applied_logs:
-                    logger.info(msg)
+                    phase = f"schema version {mg.version} ({mg.name})"
+                    _apply(conn, mg, revision)
+                    report.applied.append(mg.version)
                 phase = "cluster identity"
                 report.after = report.target
                 db_identity.record(conn, report.after)
@@ -234,7 +225,10 @@ def upgrade(conn: Any = None) -> Report:
             finally:
                 conn.execute(f"SELECT pg_advisory_unlock({_LOCK_KEY})")
         except Exception as exc:
-            logger.error(f"[db] migration failed during {phase} (timeout {timeout_s}s): {exc}")
+            logger.error(
+                f"[db] migration failed during {one_line(phase)} (timeout {timeout_s}s): "
+                f"{_format_migration_error(exc)}"
+            )
             raise
     finally:
         conn.execute("RESET lock_timeout")
