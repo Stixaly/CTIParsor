@@ -368,6 +368,7 @@ _GATED_CALL_LLM = {
     ("pipeline/stage3_llm.py", "_ttp_verify_call"),
     ("pipeline/stage3_llm.py", "_select_call"),
     ("pipeline/stage3_llm.py", "enrich_document_relations"),
+    ("pipeline/stage3_llm.py", "_entity_type_call"),   # #949: Stage 3t, inside Stage 3's egress gate
     ("pipeline/stage4c_long_distance.py", "default_long_distance_inferer"),
 }
 

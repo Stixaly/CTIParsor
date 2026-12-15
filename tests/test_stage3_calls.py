@@ -45,7 +45,12 @@ def _forget_the_last_call():
 
 
 def _delta(before: dict) -> dict:
-    return llm_stats.delta(before, llm_stats.snapshot())
+    # The token counters (provider_prompt_tokens / provider_completion_tokens,
+    # #949) have their own test below; the call/failure/retry/ceiling counters
+    # are asserted exactly here.
+    d = llm_stats.delta(before, llm_stats.snapshot())
+    return {k: v for k, v in d.items()
+            if k not in ("provider_prompt_tokens", "provider_completion_tokens")}
 
 
 # ── Clients ──────────────────────────────────────────────────────────────────
@@ -246,6 +251,28 @@ def test_an_anthropic_answer_stopped_at_max_tokens_is_counted_and_the_ceiling_is
     assert llm_stats.last_call_at_ceiling() is False
     assert [c["max_tokens"] for c in messages.calls] == [2048, s3._MAX_OUTPUT_TOKENS]
     assert _delta(before) == {"provider_calls": 2, "provider_at_ceiling": 1}
+
+
+def test_the_token_counters_come_from_the_response_usage(monkeypatch):
+    """#949: every provider answer feeds provider_prompt_tokens /
+    provider_completion_tokens from its usage (absent usage → no bump)."""
+    monkeypatch.setenv("ANTHROPIC_MODEL", "claude-test")
+    _anthropic(monkeypatch, _answer('{"a": 1}'))          # usage has output_tokens=7 only
+    before = llm_stats.snapshot()
+    assert s3._call_anthropic("s", "u") == '{"a": 1}'
+    d = llm_stats.delta(before, llm_stats.snapshot())
+    assert d["provider_completion_tokens"] == 7
+    assert "provider_prompt_tokens" not in d      # _answer's usage has no input_tokens
+
+    monkeypatch.setattr(s3, "_get_anthropic_client",
+                        lambda: SimpleNamespace(messages=_Messages(
+                            SimpleNamespace(content=[SimpleNamespace(type="text", text="x")],
+                                            usage=SimpleNamespace(input_tokens=41, output_tokens=5),
+                                            stop_reason="end_turn"))))
+    before = llm_stats.snapshot()
+    assert s3._call_anthropic("s", "u") == "x"
+    d = llm_stats.delta(before, llm_stats.snapshot())
+    assert d["provider_prompt_tokens"] == 41 and d["provider_completion_tokens"] == 5
 
 
 def test_a_retry_error_is_reported_as_retries_exhausted(monkeypatch):

@@ -429,6 +429,12 @@
         "true"
       ]
     },
+    "env ENABLE_ENTITY_TYPE_VERIFICATION": {
+      "set": false,
+      "values": [
+        "false"
+      ]
+    },
     "env ENABLE_STIX_VERIFICATION": {
       "set": true,
       "values": [
@@ -445,6 +451,18 @@
       "set": true,
       "values": [
         "true"
+      ]
+    },
+    "env ENTITY_TYPE_VERIFY_BATCH_SIZE": {
+      "set": false,
+      "values": [
+        "40"
+      ]
+    },
+    "env ENTITY_TYPE_VERIFY_MIN_ENTITIES": {
+      "set": false,
+      "values": [
+        "1"
       ]
     },
     "env ENV": {

@@ -146,6 +146,9 @@
     "stage 3r": {
       "can_disable": false
     },
+    "stage 3t": {
+      "can_disable": true
+    },
     "stage 4": {
       "can_disable": true
     },

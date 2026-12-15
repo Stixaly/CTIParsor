@@ -73,6 +73,24 @@ SHIPS = "(accepted = 1 OR (accepted IS NULL AND held_reason IS NULL))"
 # `SHIPS` is NULL and so is its negation, and the row would be missed.
 WITHHELD = "(accepted = 0 OR (accepted IS NULL AND held_reason IS NOT NULL))"
 
+# ── held_reason vocabulary of Stage 3t, entity type verification (#949) ─────
+# The reasons the type-verification pass writes into `entities.held_reason`
+# when it cannot type a named-entity candidate with a citation located in the
+# report (ADR-0082).  One vocabulary shared by the producer
+# (pipeline/stage3b_validate.py) and the tests: a reason is never reworded in
+# one place only, and a test refuses a reason outside this list.
+TYPE_HELD_REASONS: tuple[str, ...] = (
+    "type verification call failed",
+    "type verification answer unparseable",
+    "type verification answer silent on this entity",
+    "type verification gave no type",
+    "type outside the closed list",
+    "type given without a quote",
+    "quote not found in the text",
+    "quote does not name the entity",
+    "no type established for this name",
+)
+
 # ── Export modes (ADR-0111, issue #929) ──────────────────────────────────────
 #
 # The mode `all` ships SHIPS, the mode `reviewed_only` ships only rows with a

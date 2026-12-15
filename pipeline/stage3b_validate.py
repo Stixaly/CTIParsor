@@ -23,13 +23,23 @@ What is intentionally NOT filtered:
 
 from __future__ import annotations
 
+import json
 import re
 import threading
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 
 # Initialize logging
 from api.logging_config import get_logger
-from pipeline.stage3_llm import LLMEnrichmentResult
+from pipeline import decisions
+from pipeline.evidence_span import stated_in, words
+from pipeline.llm_parse import JsonScan, ScanExhausted, fit_report, parse_numbered_claims
+from pipeline.stage3_llm import (
+    ENTITY_TYPE_CHOICES,
+    TYPE_NONE,
+    EntityTypeReview,
+    LLMEnrichmentResult,
+)
 
 logger = get_logger(__name__)
 
@@ -373,3 +383,307 @@ def validate_llm_result(
         "ioc_associations": filtered_ioc_assoc,
         "campaign_name": campaign,
     })
+
+
+# ---------------------------------------------------------------------------
+# Stage 3t — verify the TYPE of named-entity candidates with a citation (#949)
+# ---------------------------------------------------------------------------
+# On the model of Stage 3d (pipeline/stage3d_verify.py): for every named-entity
+# candidate (malware, tool, threat actor, campaign — gazetteer, CyNER, GLiNER
+# and LLM alike), the LLM answers with a type of a CLOSED list, or "aucun",
+# and quotes the sentence of the report that establishes it.  The code checks
+# the citation exactly as 3d checks its quotes: located in the report text,
+# word for word (stated_in — never a substring match), and containing the
+# entity's name as a whole word.  No valid citation → the candidate is HELD
+# for review with its reason (ADR-0082), never dropped silently.
+#
+# A valid citation that establishes a DIFFERENT type than the claimed one
+# retypes the candidate (recorded in the MappingLedger by the orchestrator).
+
+#: Cap on the quote kept on a held candidate (as 3d's quote cap, document pass).
+_TYPE_QUOTE_CAP = 1_000
+
+
+@dataclass(frozen=True)
+class TypeCandidate:
+    """One named-entity candidate the pass must type: `name` as the source
+    wrote it, `entity_type` the claimed type (an EntityType value), `source`
+    the extractor that claimed it, `mitre_id` when it has one (gazetteer)."""
+    name: str
+    entity_type: str
+    source: str = "llm"
+    mitre_id: str | None = None
+
+    @property
+    def key(self) -> tuple[str, str]:
+        """(name stripped and lowercased, claimed type) — the gazetteer exemption key."""
+        return (self.name.strip().lower(), self.entity_type)
+
+
+@dataclass
+class TypeVerification:
+    """What the pass decided: `kept` the candidates whose type is established
+    by a citation in the text (retyped ones carry the verified type in
+    `entity_type`, `retyped` counts them), `held` the ones it could not decide
+    (ADR-0082), `exempt` how many were spared the pass (unambiguous gazetteer
+    ATT&CK entries, #949 point 4).  `verified` maps the key of every kept
+    candidate, as CLAIMED, to the type it ships under: a name claimed under two
+    types may have one kept and the other held, which the name alone cannot tell."""
+    kept: list[TypeCandidate] = field(default_factory=list)
+    held: list[EntityTypeReview] = field(default_factory=list)
+    retyped: int = 0
+    exempt: int = 0
+    verified: dict[tuple[str, str], str] = field(default_factory=dict)
+
+    def keep(self, claimed: TypeCandidate, verified_type: str | None = None) -> None:
+        """Keep `claimed`, under `verified_type` when the citation established another."""
+        vtype = verified_type or claimed.entity_type
+        self.verified[claimed.key] = vtype
+        self.kept.append(TypeCandidate(name=claimed.name, entity_type=vtype,
+                                       source=claimed.source, mitre_id=claimed.mitre_id))
+
+
+def unambiguous_gazetteer_keys() -> frozenset[tuple[str, str]]:
+    """The (canonical_lower, entity_type) the ATT&CK gazetteer recognizes
+    without ambiguity: exactly ONE index entry for the canonical — one MITRE
+    id, one type (#949 point 4).  Computed from the gazetteer index, read-only.
+    A gazetteer that cannot be read gives NO exemption: the pass then asks the
+    LLM, it never spares a candidate silently."""
+    try:
+        from pipeline.stage2b_gazetteer import _read_index
+        entries = _read_index()
+    except Exception as exc:      # unreadable index → no exemption, said
+        logger.warning(f"gazetteer index unreadable, no 3t exemption: {exc}")
+        return frozenset()
+    by_canonical: dict[str, set[tuple[str, str | None]]] = {}
+    for e in entries:
+        try:
+            by_canonical.setdefault(e["canonical"].lower(), set()).add(
+                (e["entity_type"], e.get("mitre_id")))
+        except (KeyError, TypeError):
+            continue
+    out: set[tuple[str, str]] = set()
+    for canonical, pairs in by_canonical.items():
+        if len(pairs) == 1:
+            (etype, mitre_id), = pairs
+            if mitre_id:          # one MITRE id AND one type, else not exempt
+                out.add((canonical, etype))
+    return frozenset(out)
+
+
+def _cut_type_quote(quote: str, cap: int = _TYPE_QUOTE_CAP) -> str:
+    """`quote` kept to `cap` characters, cut at the last space before the cap
+    with an ellipsis, as stage3d_verify._cut_quote does."""
+    if len(quote) <= cap:
+        return quote
+    head = quote[:cap - 1]
+    cut = head.rfind(" ")
+    if cut > 0:
+        head = head[:cut]
+    return head.rstrip() + "…"
+
+
+def _name_whole_word_in(name: str, quote: str) -> bool:
+    """True when `quote` contains `name` as a whole word (never a substring:
+    "APT28" is not in "APT280", "FIN" is not in "financial").  Same boundary
+    rule as `_name_in_text`'s exact pass."""
+    n = (name or "").lower().strip()
+    if not n:
+        return False
+    pattern = r'(?<![a-z0-9])' + re.escape(n) + r'(?![a-z0-9])'
+    return re.search(pattern, quote.lower()) is not None
+
+
+def verify_entity_types(
+    text: str,
+    candidates: Sequence[TypeCandidate],
+    llm_fn,                        # stage3_llm._entity_type_call — injected, no import cycle
+    *,
+    enabled: bool | None = None,
+    max_prompt_chars: int | None = None,
+    exempt: frozenset[tuple[str, str]] | None = None,
+) -> TypeVerification:
+    """Verify the type of every named-entity candidate against the report text.
+
+    Args:
+        text:      the whole report text (the pass is document-level: an
+                   entity's establishing sentence may sit in any chunk).
+        candidates: the (name, claimed type, source) candidates, deduplicated
+                   by (name_lower, type) by the caller.
+        llm_fn:    the callable that reaches _call_llm (stage3_llm._entity_type_call).
+        enabled:   the orchestrator's 3t switch; None follows
+                   ENABLE_ENTITY_TYPE_VERIFICATION.
+        max_prompt_chars: the prompt limit `llm_fn` applies; past it the TEXT
+                   is cut here, so the entity list after it always reaches the
+                   model (fit_report, as 3d does).
+        exempt:    (name_lower, type) keys spared the pass — the unambiguous
+                   gazetteer ATT&CK entries (#949 point 4).  A key is exempt
+                   only for a gazetteer candidate carrying a MITRE id.
+
+    Returns:
+        A TypeVerification: `kept` (verified with a citation located in the
+        text and naming the entity whole-word; a different type established by
+        the citation retypes the candidate, counted in `retyped`), `held` for
+        every other candidate, with its reason (ADR-0082) and the quote it
+        gave.  A failed call, an unparseable answer, a silent answer, a missing
+        or out-of-list type, a missing quote, a quote not in the text or not
+        naming the entity, and "aucun" all HOLD — nothing is dropped silently.
+        Candidates are sent in batches of ENTITY_TYPE_VERIFY_BATCH_SIZE (one
+        call per batch, bounding the cost); counters in llm_stats:
+        type_verification_ok / _unparsed / _failed / _held / _retyped / _exempt.
+    """
+    from pipeline import llm_stats, stage3_llm
+
+    if enabled is None:
+        enabled = stage3_llm.entity_type_verification_enabled()
+    out = TypeVerification()
+    if not enabled or not candidates:
+        for c in candidates:
+            out.keep(c)
+        return out
+
+    min_entities = max(1, stage3_llm._TYPE_VERIFY_MIN)
+    if len(candidates) < min_entities:
+        for c in candidates:
+            out.keep(c)
+        return out
+
+    exempt = exempt or frozenset()
+    todo: list[TypeCandidate] = []
+    for c in candidates:
+        if (c.source == "gazetteer" and c.mitre_id and c.key in exempt):
+            out.keep(c)
+            out.exempt += 1
+            llm_stats.bump("type_verification_exempt")
+        else:
+            todo.append(c)
+    if not todo:
+        return out
+
+    batch_size = max(1, stage3_llm._TYPE_VERIFY_BATCH)
+    text_words = words(text)
+    system = stage3_llm._TYPE_VERIFY_SYSTEM
+    template = stage3_llm._TYPE_VERIFY_USER_TEMPLATE
+    for start in range(0, len(todo), batch_size):
+        batch = todo[start:start + batch_size]
+        _verify_type_batch(text, text_words, batch, llm_fn, system, template,
+                           max_prompt_chars, out)
+    if out.held:
+        llm_stats.bump("type_verification_held", len(out.held))
+    logger.info(
+        f"Type verification (3t): {len(out.kept) - out.exempt}/{len(todo)} candidates verified, "
+        f"{out.retyped} retyped, {out.exempt} exempt, {len(out.held)} held for review"
+    )
+    return out
+
+
+def _parse_type_answers(raw: str, batch: list[TypeCandidate]) -> dict[int, dict] | None:
+    """The batch's answers as {1-based n -> object}.  Primary key is the
+    number `{"n": 1, ...}` (parse_numbered_claims, as 3d reads its answers).
+    Measured on the LAN vLLM 2026-12-14: the model also echoes the entity's
+    NAME (`{"name": "APT44", ...}`), sometimes mixing both forms in one array —
+    so the scan merges them: `n` wins, a `name` fills the candidates `n` did
+    not answer.  A name matches within THIS batch only (whole, case-
+    insensitive), never across batches, so an echoed name cannot answer
+    another candidate."""
+    import math
+
+    answers = parse_numbered_claims(raw, len(batch)) or {}
+    by_name = {c.name.strip().lower(): i for i, c in enumerate(batch)}
+    scan = JsonScan(raw)
+    for i, ch in enumerate(raw):
+        if ch != "[":
+            continue
+        try:
+            arr, _ = scan.decode(i)
+        except json.JSONDecodeError:
+            continue
+        except ScanExhausted:
+            break               # too deep, or too costly, to read (#617)
+        if not isinstance(arr, list):
+            continue
+        for item in arr:
+            if not isinstance(item, dict):
+                continue
+            n = item.get("n")
+            if (isinstance(n, (int, float)) and not isinstance(n, bool)
+                    and math.isfinite(n) and n == int(n) and 1 <= int(n) <= len(batch)):
+                answers[int(n)] = item
+                continue
+            nm = item.get("name")
+            if isinstance(nm, str):
+                idx = by_name.get(nm.strip().lower())
+                if idx is not None and idx + 1 not in answers:
+                    answers[idx + 1] = item
+    return answers or None
+
+
+def _verify_type_batch(text: str, text_words: str, batch: list[TypeCandidate], llm_fn,
+                       system: str, template: str, max_prompt_chars: int | None,
+                       out: TypeVerification) -> None:
+    """One batch of candidates, one LLM call.  Mutates `out`."""
+    from pipeline import llm_stats
+
+    def hold(c: TypeCandidate, reason: str, quote: str | None = None) -> None:
+        if reason not in decisions.TYPE_HELD_REASONS:
+            raise ValueError(f"unknown held reason {reason!r}")
+        out.held.append(EntityTypeReview(
+            name=c.name, entity_type=c.entity_type, source=c.source, reason=reason,
+            quote=_cut_type_quote(quote) if quote else None))
+
+    entities_str = "\n".join(
+        f'{i + 1}. "{c.name}" (claimed: {c.entity_type})' for i, c in enumerate(batch)
+    )
+    prompt, spotlight = fit_report(template, text, max_prompt_chars, entities=entities_str)
+    raw = llm_fn(f"{system}\n\n{spotlight}", prompt)
+    if not raw:
+        logger.warning(f"Type verification call failed — {len(batch)} candidates held for review")
+        llm_stats.bump("type_verification_failed")
+        for c in batch:
+            hold(c, "type verification call failed")
+        return
+
+    answers = _parse_type_answers(raw, batch)
+    if answers is None:
+        logger.warning(f"Could not parse type-verification answer — {len(batch)} candidates held")
+        llm_stats.bump("type_verification_unparsed")
+        for c in batch:
+            hold(c, "type verification answer unparseable")
+        return
+    llm_stats.bump("type_verification_ok")
+
+    for i, c in enumerate(batch):
+        v = answers.get(i + 1)
+        if v is None:
+            hold(c, "type verification answer silent on this entity")
+            continue
+        raw_type = v.get("type")
+        if not isinstance(raw_type, str) or not raw_type.strip():
+            hold(c, "type verification gave no type")
+            continue
+        vtype = raw_type.strip().lower()
+        if vtype == TYPE_NONE:
+            # The report establishes no type of the closed list for this name:
+            # held, never silently removed.
+            quote = v.get("quote")
+            hold(c, "no type established for this name",
+                 quote.strip() if isinstance(quote, str) else None)
+            continue
+        if vtype not in ENTITY_TYPE_CHOICES:
+            hold(c, "type outside the closed list")
+            continue
+        quote = v.get("quote")
+        quote = quote.strip() if isinstance(quote, str) else ""
+        if not quote:
+            hold(c, "type given without a quote")
+            continue
+        if not stated_in(quote, text_words):
+            hold(c, "quote not found in the text", quote)
+            continue
+        if not _name_whole_word_in(c.name, quote):
+            hold(c, "quote does not name the entity", quote)
+            continue
+        if vtype != c.entity_type:
+            out.retyped += 1
+            llm_stats.bump("type_verification_retyped")
+        out.keep(c, vtype)

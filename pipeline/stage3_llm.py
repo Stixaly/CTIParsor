@@ -523,6 +523,26 @@ class RelationshipReview(RelationshipExtracted):
     reason: str
 
 
+class EntityTypeReview(BaseModel):
+    """A named-entity candidate Stage 3t could not type with a citation
+    (issue #949, ADR-0082): its call failed, its answer was unreadable or
+    silent on it, or the quote it gave is not in the report or does not name
+    the entity.  Kept out of the bundle, stored pending with `reason` and the
+    quote it gave (for the analyst to judge); ships if an analyst accepts it.
+
+    `entity_type` is the type the candidate was claimed with (the list it came
+    from); `source` the extractor that claimed it.  `verified_type`, when the
+    verifier established another type with a valid citation, is the type the
+    candidate ships under — a retype, recorded in the MappingLedger.
+    """
+    name: str
+    entity_type: str
+    source: str = "llm"
+    reason: str = ""
+    quote: str | None = None
+    verified_type: str | None = None
+
+
 class IoCAssociation(BaseModel):
     """Links a specific IoC value (hash, domain, IP, URL) to a named malware family."""
     ioc_value: str
@@ -563,6 +583,10 @@ class LLMEnrichmentResult(BaseModel):
     ttp_review: list[TtpReview] = []
     # ADR-0082: relationships Stage 3d could not decide.  Same treatment.
     rel_review: list[RelationshipReview] = []
+    # Issue #949: named-entity candidates Stage 3t could not type with a
+    # citation in the report.  Same treatment: out of the lists below, stored
+    # pending with the reason; ships if an analyst accepts it.
+    entity_review: list[EntityTypeReview] = []
 
 
 # --- Prompts ---
@@ -960,8 +984,16 @@ def _call_anthropic_impl(system: str, user: str, max_tokens: int | None = None) 
             **sampling_options(seed_ok=False),
         )
         elapsed = time.monotonic() - t0
-        tokens_out = getattr(getattr(response, "usage", None), "output_tokens", "?")
+        _usage = getattr(response, "usage", None)
+        tokens_out = getattr(_usage, "output_tokens", "?")
         logger.debug(f"Anthropic responded in {elapsed:.1f}s ({tokens_out} output tokens)")
+        # Jetons consommés, pour le coût des passes de vérification (#949).
+        _it = getattr(_usage, "input_tokens", None)
+        _ot = getattr(_usage, "output_tokens", None)
+        if isinstance(_it, int) and not isinstance(_it, bool):
+            llm_stats.bump("provider_prompt_tokens", _it)
+        if isinstance(_ot, int) and not isinstance(_ot, bool):
+            llm_stats.bump("provider_completion_tokens", _ot)
         at_ceiling = getattr(response, "stop_reason", None) == "max_tokens"
         if not response.content:
             logger.error("Anthropic returned an empty content list (possible content filter)")
@@ -1051,6 +1083,14 @@ def _call_openai_compatible_impl(client_param, model: str, system: str, user: st
         usage  = getattr(response, "usage", None)
         tokens = getattr(usage, "completion_tokens", "?") if usage else "?"
         logger.debug(f"{label} responded in {elapsed:.1f}s ({tokens} output tokens)")
+        # Jetons consommés, pour le coût des passes de vérification (#949):
+        # comptés quand le provider les renvoie, jamais inventés.
+        _pt = getattr(usage, "prompt_tokens", None) if usage else None
+        _ct = getattr(usage, "completion_tokens", None) if usage else None
+        if isinstance(_pt, int) and not isinstance(_pt, bool):
+            llm_stats.bump("provider_prompt_tokens", _pt)
+        if isinstance(_ct, int) and not isinstance(_ct, bool):
+            llm_stats.bump("provider_completion_tokens", _ct)
         if not response.choices:
             logger.error(f"{label} returned an empty choices list (possible content filter)")
             return ""
@@ -1259,12 +1299,13 @@ def all_prompts_fingerprint() -> str:
              stage3d_verify._VERIFY_SYSTEM, stage3d_verify._VERIFY_USER_TEMPLATE,
              stage3f_ttp_verify._VERIFY_SYSTEM, stage3f_ttp_verify._VERIFY_USER_TEMPLATE,
              stage3f_ttp_select._SELECT_SYSTEM, stage3f_ttp_select._SELECT_USER_TEMPLATE,
+             _TYPE_VERIFY_SYSTEM, _TYPE_VERIFY_USER_TEMPLATE,
              SPOTLIGHT_RULE]
     return hashlib.sha256("\x00".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
 def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
-                    ttp_mode: str = "verify") -> dict:
+                    ttp_mode: str = "verify", verify_types: bool | None = None) -> dict:
     """Every setting that changes what Stage 3 returns for a given input — the
     Stage 3 checkpoint must not resume across a change in any of them."""
     from pipeline.stage3e_consensus import consensus_provider
@@ -1287,6 +1328,10 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
         "vllm": vllm_extra_body() if _PROVIDER == "vllm" else {},
         "verify_relationships": verify_rels,
         "verify_ttps": verify_ttps,
+        # #949: Stage 3t changes the named lists, so its switch belongs to the
+        # fingerprint (None reads the environment).
+        "verify_entity_types": (entity_type_verification_enabled()
+                                if verify_types is None else verify_types),
         "max_output_tokens": _MAX_OUTPUT_TOKENS,
         "max_prompt_length": _MAX_PROMPT_LENGTH,
         # 3f reads the technique descriptions of the selected ATT&CK release.
@@ -2171,6 +2216,83 @@ def document_level_relations_enabled() -> bool:
     turns it off."""
     from pipeline.env_flags import env_bool
     return env_bool("ENABLE_DOCUMENT_LEVEL_RELATIONS", default=True)
+
+
+# ---------------------------------------------------------------------------
+# Stage 3t — entity TYPE verification with a citation (issue #949)
+# ---------------------------------------------------------------------------
+# The closed list the verifier must pick from, plus TYPE_NONE ("aucun") when
+# the report establishes none of them for the name.  Anything else in an
+# answer is held, never guessed.
+ENTITY_TYPE_CHOICES: tuple[str, ...] = ("malware", "tool", "threat_actor", "campaign")
+TYPE_NONE = "aucun"
+
+_TYPE_VERIFY_ENABLED = None   # read lazily: the default is decided by ADR-0121
+_TYPE_VERIFY_BATCH = env_int("ENTITY_TYPE_VERIFY_BATCH_SIZE", default=40)
+_TYPE_VERIFY_MIN = env_int("ENTITY_TYPE_VERIFY_MIN_ENTITIES", default=1)
+
+
+def entity_type_verification_enabled() -> bool:
+    """True when the Stage 3t type-verification pass (issue #949) should run.
+    ENABLE_ENTITY_TYPE_VERIFICATION=true turns it on; the default is the one
+    ADR-0121 fixed from the published measurement (docs/eval/) — off until the
+    measurement says the pass earns its LLM calls."""
+    from pipeline.env_flags import env_bool
+    global _TYPE_VERIFY_ENABLED
+    if _TYPE_VERIFY_ENABLED is None:
+        _TYPE_VERIFY_ENABLED = env_bool("ENABLE_ENTITY_TYPE_VERIFICATION", default=False)
+    return _TYPE_VERIFY_ENABLED
+
+
+_TYPE_VERIFY_SYSTEM = """\
+You are a strict CTI fact-checker.
+
+For each numbered named entity, decide its TYPE from the provided text, and
+quote the EXACT sentence of the text that establishes it.
+
+Rules:
+- "type" is one of the closed list only: "malware", "tool", "threat_actor",
+  "campaign" — or "aucun" when no sentence establishes any of them for this
+  name.  Anything else is not an answer.
+- "quote" is the exact sentence from the text that says what the entity IS
+  ("X is a Russia-based threat actor", "Y is a remote access trojan", "Z is a
+  tool used to ...").  It MUST contain the entity's name as a whole word.
+- The sentence may state a DIFFERENT type than the one claimed: return the type
+  the sentence establishes, not the claimed one.
+- If no sentence in the text establishes a type for the name, return
+  "type": "aucun" and "quote": null.
+- Return ONLY valid JSON, no surrounding text or markdown fences.
+"""
+
+# The JSON example below is literal output text: its braces are escaped ({{ }})
+# so `str.format` (pipeline.llm_parse.fit_text_kept) does not read them as fields.
+_TYPE_VERIFY_USER_TEMPLATE = """\
+Text excerpt:
+---
+{text}
+---
+
+Decide the type of each named entity below against the text above.
+For each, return its type from the closed list and the exact sentence that
+establishes it (the sentence must contain the entity's name).
+
+Entities:
+{entities}
+
+Return a JSON array — one object per entity, with its NUMBER in "n" (no other
+keys, never the name in place of the number):
+[
+  {{"n": 1, "type": "threat_actor", "quote": "exact sentence from text containing the name"}},
+  {{"n": 2, "type": "aucun", "quote": null}},
+  ...
+]"""
+
+
+def _entity_type_call(system: str, user: str) -> str:
+    """Stage 3t's LLM call (issue #949).  This is a new path to _call_llm: it is
+    registered in tests/test_egress.py::_GATED_CALL_LLM and runs only inside
+    Stage 3, after the orchestrator's TLP egress decision (ADR-0097)."""
+    return _call_llm(system, user)
 
 
 def enrich_document_relations(

@@ -38,7 +38,12 @@ def _forget_the_last_call():
 
 
 def _delta(before: dict) -> dict:
-    return llm_stats.delta(before, llm_stats.snapshot())
+    # The token counters (provider_prompt_tokens / provider_completion_tokens,
+    # #949) are asserted in tests/test_stage3_calls.py; the call/failure/retry
+    # counters are asserted exactly here.
+    d = llm_stats.delta(before, llm_stats.snapshot())
+    return {k: v for k, v in d.items()
+            if k not in ("provider_prompt_tokens", "provider_completion_tokens")}
 
 
 def _client(*outcomes):
