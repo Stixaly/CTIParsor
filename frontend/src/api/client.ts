@@ -274,6 +274,46 @@ export function summaryFilename(originalFilename?: string | null): string {
   return `${base || 'report'}_summary.md`
 }
 
+export const NAVIGATOR_DOMAINS = {
+  'enterprise-attack': 'Enterprise',
+  'mobile-attack': 'Mobile',
+  'ics-attack': 'ICS',
+} as const
+
+export type NavigatorDomain = keyof typeof NAVIGATOR_DOMAINS
+
+export const navigatorUrl = (jobId: string, domain: NavigatorDomain) =>
+  `/api/jobs/${encodeURIComponent(jobId)}/navigator?domain=${domain}`
+
+export const navigatorFilename = (domain: NavigatorDomain, originalFilename?: string | null) =>
+  summaryFilename(originalFilename).replace(/_summary\.md$/, `_${domain}_layer.json`)
+
+export async function downloadNavigatorLayer(
+  jobId: string, domain: NavigatorDomain, originalFilename?: string | null,
+): Promise<{ blob: Blob; filename: string; empty: boolean; skipped: number }> {
+  const res = await apiFetch(navigatorUrl(jobId, domain))
+  if (!res.ok) await throwAnswerError(res)
+  const disposition = res.headers.get('content-disposition') ?? ''
+  let filename = /;\s*filename="([^"]+)"/i.exec(disposition)?.[1] ?? navigatorFilename(domain, originalFilename)
+  const encoded = /;\s*filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
+  if (encoded) {
+    try {
+      filename = decodeURIComponent(encoded)
+    } catch {
+      // Retain the ASCII filename if the extended value is malformed.
+    }
+  }
+  return {
+    blob: await res.blob(),
+    filename,
+    empty: res.headers.get('X-Navigator-Techniques') === '0',
+    // A decimal count only: anything else (absent, '1.5', '0x10', 'Infinity') shows no count.
+    skipped: /^[0-9]+$/.test(res.headers.get('X-Navigator-Skipped') ?? '')
+      ? Number(res.headers.get('X-Navigator-Skipped'))
+      : 0,
+  }
+}
+
 // Upload
 export interface UploadOptions {
   tlpLevel?: string

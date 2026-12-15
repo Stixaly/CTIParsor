@@ -8,6 +8,7 @@ import os
 import re
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -45,10 +46,11 @@ from api.worker import (
     build_export_bundle,
     re_run_final_stages,
 )
-from pipeline import bundle_export
+from pipeline import attack_data, bundle_export, mitre_db
 from pipeline.bundle_lint import LintResult, lint_bundle
 from pipeline.decisions import REVIEW_EXPORT_MODES as EXPORT_MODES
 from pipeline.env_flags import env_int
+from pipeline.navigator_layer import DOMAIN_CHAINS, build_layer
 from pipeline.orchestrator import STAGE_LABELS
 from pipeline.summary import (
     collect_summary,
@@ -977,21 +979,50 @@ def bundle_etag(bundle_json: str, validation: str, mode: str, ledger_json: str |
     return f'"{digest.hexdigest()}"'
 
 
-def _serve_bundle(bundle: dict, *, validation: str, mode: str, ledger: dict | None = None,
-                  extra_headers: dict[str, str] | None = None) -> JSONResponse:
-    """Serve a bundle with its verdict and export mode in the headers (ADR-0111
-    option A, #930: the HTTP behaviour is unchanged, the file also carries them
-    as `x_ctiparsor_validation` / `x_ctiparsor_export_mode` on the Report).  A
-    stored bundle from before ADR-0111 gets the properties stamped on the fly,
-    so every downloaded file is self-describing.  `ledger` (the stored mapping
-    ledger) keeps a baseline-kept Report unstamped, as at build time.
-    `extra_headers` are added to the response: the stored bundle's ETag and
-    Cache-Control (#1064)."""
-    bundle_export.stamp_export_props(bundle, mode=mode, verdict=validation, ledger=ledger)
-    headers = {"X-Bundle-Validation": validation, "X-Export-Mode": mode}
-    if extra_headers:
-        headers.update(extra_headers)
-    return JSONResponse(bundle, headers=headers)
+def _select_bundle_export(job_id: str, mode: str | None) -> tuple[Any, str, dict | None]:
+    """Resolve the stored or on-demand export, applying the common refusal rules."""
+    if mode is not None and mode not in EXPORT_MODES:
+        raise HTTPException(400, f"Invalid export mode {mode!r}. Valid: {list(EXPORT_MODES)}")
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT bundle_json, bundle_validation, bundle_validation_errors, bundle_build_json, "
+            "bundle_ledger_json, original_filename FROM jobs WHERE id=?",
+            (job_id,),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if not row["bundle_json"]:
+        raise HTTPException(404, "Bundle not yet available")
+    stored_mode = bundle_export.resolve_export_mode(None, row["bundle_build_json"])
+    if mode is None or mode == stored_mode:
+        if row["bundle_validation"] == "invalid":
+            raise _bundle_refused(_stored_errors(row["bundle_validation_errors"]))
+        return row, stored_mode, None
+
+    try:
+        built = build_export_bundle(job_id, mode)
+    except BundleInvalidError as exc:
+        raise _bundle_refused(exc.errors) from exc
+    except FinalizeRefused as exc:
+        raise HTTPException(409, f"Cannot build the export while the job is {exc.status!r}") from exc
+    if built is None:
+        raise HTTPException(404, "Job not found")
+    return row, mode, built
+
+
+def _decode_bundle_export(row: Any, built: dict | None) -> tuple[Any, Any, str]:
+    """Decode the selected bundle and ledger; a corrupt stored ledger is optional."""
+    if built is None:
+        try:
+            ledger = json.loads(row["bundle_ledger_json"]) if row["bundle_ledger_json"] else None
+        except ValueError:
+            ledger = None
+    try:
+        if built is None:
+            return json.loads(row["bundle_json"]), ledger, row["bundle_validation"] or "unknown"
+        return json.loads(built["bundle_json"]), json.loads(built["ledger_json"]), built["validation"]
+    except Exception as exc:
+        raise HTTPException(500, "Bundle JSON is corrupted") from exc
 
 
 @router.get("/{job_id}/bundle", responses={**_BUNDLE_REFUSED, 200: {
@@ -1053,64 +1084,23 @@ def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM):
     copy on disk.  The 409 for a refused bundle comes before any 304.  The
     on-demand export carries no ETag and answers `Cache-Control: no-store` too:
     it is never stored, and no proxy keeps a copy of a TLP:RED export either."""
-    if mode is not None and mode not in EXPORT_MODES:
-        raise HTTPException(400, f"Invalid export mode {mode!r}. Valid: {list(EXPORT_MODES)}")
-    with get_conn() as conn:
-        row = conn.execute(
-            "SELECT bundle_json, bundle_validation, bundle_validation_errors, bundle_build_json, "
-            "bundle_ledger_json FROM jobs WHERE id=?",
-            (job_id,),
-        ).fetchone()
-        if not row:
-            raise HTTPException(404, "Job not found")
-        if not row["bundle_json"]:
-            raise HTTPException(404, "Bundle not yet available")
-        # The one mode fallback (ADR-0111): stored build's mode, else EXPORT_MODE.
-        stored_mode = bundle_export.resolve_export_mode(None, row["bundle_build_json"])
-        stored_validation = row["bundle_validation"]
-        stored_errors = _stored_errors(row["bundle_validation_errors"])
-        stored_json = row["bundle_json"]
-        try:
-            stored_ledger = json.loads(row["bundle_ledger_json"]) if row["bundle_ledger_json"] else None
-        except ValueError:
-            stored_ledger = None
-
-    if mode is None or mode == stored_mode:
-        if stored_validation == "invalid":
-            raise _bundle_refused(stored_errors)
+    row, export_mode, built = _select_bundle_export(job_id, mode)
+    cache_headers = {"Cache-Control": "no-store"}
+    if built is None:
         # The stored bundle's ETag (#1064): the four stored parts that decide the
         # response, hashed before the bundle is parsed.  A matching If-None-Match
         # gets a 304; the 200 carries the tag and `no-store`.
-        etag = bundle_etag(stored_json, stored_validation or "unknown", stored_mode, row["bundle_ledger_json"])
+        etag = bundle_etag(row["bundle_json"], row["bundle_validation"] or "unknown",
+                           export_mode, row["bundle_ledger_json"])
         cache_headers = {"ETag": etag, "Cache-Control": "no-store"}
         if if_none_match_matches(request.headers.get("if-none-match"), etag):
             return Response(status_code=304, headers=cache_headers)
-        try:
-            bundle = json.loads(stored_json)
-        except Exception as exc:
-            raise HTTPException(500, "Bundle JSON is corrupted") from exc
-        return _serve_bundle(bundle, validation=stored_validation or "unknown", mode=stored_mode,
-                             ledger=stored_ledger, extra_headers=cache_headers)
-
-    # The other export, built on demand from the rows as they stand.
-    try:
-        built = build_export_bundle(job_id, mode)
-    except BundleInvalidError as exc:
-        raise _bundle_refused(exc.errors) from exc
-    except FinalizeRefused as exc:
-        raise HTTPException(409, f"Cannot build the export while the job is {exc.status!r}") from exc
-    if built is None:
-        raise HTTPException(404, "Job not found")
-    try:
-        bundle = json.loads(built["bundle_json"])
-        built_ledger = json.loads(built["ledger_json"])
-    except Exception as exc:
-        raise HTTPException(500, "Bundle JSON is corrupted") from exc
-    # The on-demand export is never stored and carries no ETag, but it is a bundle
-    # that can be TLP:RED like the stored one: `Cache-Control: no-store` keeps no
-    # proxy or browser copy either (#1064).
-    return _serve_bundle(bundle, validation=built["validation"], mode=mode, ledger=built_ledger,
-                         extra_headers={"Cache-Control": "no-store"})
+    bundle, ledger, validation = _decode_bundle_export(row, built)
+    # Older stored bundles get the report properties on the fly; a baseline
+    # Report stays as received, as at build time (ADR-0111).
+    bundle_export.stamp_export_props(bundle, mode=export_mode, verdict=validation, ledger=ledger)
+    return JSONResponse(bundle, headers={"X-Bundle-Validation": validation, "X-Export-Mode": export_mode,
+                                         **cache_headers})
 
 
 @router.get("/{job_id}/bundle/status", response_model=BundleStatus, response_model_exclude_unset=True)
@@ -1298,6 +1288,142 @@ def get_summary(job_id: str, format: str = Query("markdown", pattern="^(markdown
     return Response(render_markdown(summary), media_type="text/markdown; charset=utf-8",
                     headers={"Content-Disposition": disposition,
                              "X-Bundle-Validation": validation})
+
+
+def _navigator_numeric_release(value: object) -> str | None:
+    return value if isinstance(value, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", value) else None
+
+
+def _navigator_release(build_json: str | None) -> str | None:
+    """Read the recorded ATT&CK release, including legacy jobs with no manifest."""
+    try:
+        value = json.loads(build_json) if build_json else None
+    except ValueError:
+        return None
+    for key in ("manifest", "attack", "release"):
+        if not isinstance(value, dict):
+            return None
+        value = value.get(key)
+    return _navigator_numeric_release(value)
+
+
+@lru_cache(maxsize=8)
+def _navigator_track_index(directory: Path) -> dict:
+    """Read a shipped index without switching the process's current ATT&CK track."""
+    try:
+        index = json.loads((directory / "mitre_index.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, "ATT&CK index unavailable") from exc
+    if not isinstance(index, dict) or not all(isinstance(index.get(key), list) for key in ("tactics", "techniques")):
+        raise HTTPException(503, "ATT&CK index unavailable")
+    return index
+
+
+def _navigator_domain_values(records: list[dict], domain: str, key: str) -> set[str]:
+    return {record[key] for record in records if isinstance(record, dict) and record.get("domain") == domain
+            and isinstance(record.get(key), str) and record[key]}
+
+
+def _navigator_index(
+    domain: str, current: attack_data.Release, recorded: str | None, *, on_demand: bool,
+) -> tuple[set[str], set[str], bool]:
+    track = None
+    if not on_demand and recorded is not None:
+        try:
+            track = attack_data.release(recorded)
+        except attack_data.UnknownAttackRelease:
+            pass
+    if track is not None and track != current:
+        index = _navigator_track_index(track.directory)
+        tactics, techniques = index["tactics"], index["techniques"]
+    else:
+        tactics, techniques = mitre_db.get_tactics(), mitre_db.get_techniques()
+    valid_tactics = _navigator_domain_values(tactics, domain, "shortname")
+    if not valid_tactics:
+        raise HTTPException(503, "ATT&CK index unavailable")
+    return valid_tactics, _navigator_domain_values(techniques, domain, "id"), not on_demand and track is None
+
+
+@router.get("/{job_id}/navigator", responses={**_BUNDLE_REFUSED, 200: {
+    "description": "ATT&CK Navigator layer (4.5) as a UTF-8 JSON attachment. A domain with no techniques "
+                   "returns an empty layer.",
+    "content": {"application/json": {}},
+    "headers": {
+        "Content-Disposition": {"schema": {"type": "string"}},
+        "Cache-Control": {"schema": {"type": "string"}, "description": "no-store"},
+        "X-Navigator-Techniques": {"schema": {"type": "integer"}, "description": "Scored technique entries."},
+        "X-Navigator-Skipped": {"schema": {"type": "integer"}, "description": "Unusable attack-patterns."},
+        "X-Navigator-Warning": {
+            "schema": {"type": "string"},
+            "description": "Comma-separated warnings: attack-release-unknown if no numeric ATT&CK release "
+                           "is available; attack-index-mismatch if a stored export falls back to the running index.",
+        },
+    },
+}, 400: {"description": "Unknown domain or export mode."},
+   401: {"description": "Sign-in required."},
+   404: {"description": "Job or bundle not found."},
+   429: {"description": "Rate limit exceeded."},
+   500: {"description": "Bundle JSON is corrupted."},
+   503: {"description": "ATT&CK index unavailable."}})
+@limiter.limit("10/minute")
+def get_navigator(request: Request, job_id: str,
+                  domain: str = Query(description="enterprise-attack, mobile-attack or ics-attack."),
+                  mode: str | None = _MODE_PARAM) -> Response:
+    """Download a Navigator layer for one ATT&CK domain from the served bundle."""
+    if domain not in DOMAIN_CHAINS:
+        raise HTTPException(400, f"Invalid Navigator domain {domain!r}. Valid: {list(DOMAIN_CHAINS)}")
+    row, export_mode, built = _select_bundle_export(job_id, mode)
+    bundle, ledger, validation = _decode_bundle_export(row, built)
+    objects = bundle.get("objects") if isinstance(bundle, dict) else None
+    if not isinstance(objects, list):
+        raise HTTPException(500, "Bundle JSON is corrupted")
+    reports = [obj for obj in objects if isinstance(obj, dict) and obj.get("type") == "report"]
+    # Per-object review status is already stamped at build time. The serving
+    # pass only stamps Reports; ignore malformed report IDs and legacy ledgers.
+    stampable = [report for report in reports if isinstance(report.get("id"), str)]
+    if not isinstance(ledger, dict) or not isinstance(ledger.get("objects"), dict):
+        ledger = None
+    bundle_export.stamp_export_props({"objects": stampable}, mode=export_mode, verdict=validation, ledger=ledger)
+
+    original_filename = row["original_filename"]
+    report_name = reports[0].get("name") if reports else None
+    if not isinstance(report_name, str) or not report_name:
+        report_name = Path(original_filename or "").stem or "report"
+    try:
+        current = attack_data.current()
+    except attack_data.UnknownAttackRelease as exc:
+        raise HTTPException(503, "ATT&CK index unavailable") from exc
+    on_demand = built is not None
+    release = (_navigator_numeric_release(current.version) if on_demand
+               else _navigator_release(row["bundle_build_json"]))
+    valid_tactics, domain_techniques, index_mismatch = _navigator_index(domain, current, release, on_demand=on_demand)
+    layer, counts = build_layer(
+        bundle, domain, release, name=report_name, job_id=job_id,
+        valid_tactics=valid_tactics, domain_techniques=domain_techniques,
+    )
+
+    suffix = f"_{domain}_layer.json"
+    name = summary_filename(original_filename, "markdown").removesuffix("_summary.md") + suffix
+    ascii_name = summary_filename_ascii(original_filename, "markdown").removesuffix("_summary.md") + suffix
+    disposition = f'attachment; filename="{ascii_name}"'
+    if name != ascii_name:
+        disposition += f"; filename*=UTF-8''{quote(name, safe='')}"
+    headers = {
+        "Cache-Control": "no-store",
+        "Content-Disposition": disposition,
+        "X-Navigator-Techniques": str(counts["techniques"]),
+        "X-Navigator-Skipped": str(counts["skipped"]),
+    }
+    warnings = []
+    if release is None:
+        warnings.append("attack-release-unknown")
+    if index_mismatch:
+        warnings.append("attack-index-mismatch")
+    if warnings:
+        headers["X-Navigator-Warning"] = ", ".join(warnings)
+    # Preserve valid Unicode as UTF-8; only an unpaired surrogate in legacy JSON needs escaping.
+    body = json.dumps(layer, ensure_ascii=False).encode("utf-8", errors="backslashreplace")
+    return Response(body, media_type="application/json; charset=utf-8", headers=headers)
 
 
 @router.get("/{job_id}/funnel", response_model=JobFunnel, response_model_exclude_unset=True)
