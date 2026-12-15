@@ -4222,6 +4222,87 @@
         "any"
       ]
     },
+    "GET /api/jobs/{}/navigator": {
+      "deprecated": false
+    },
+    "GET /api/jobs/{}/navigator param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/navigator param:query:domain": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/navigator param:query:mode": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/navigator response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/navigator response:200 header:cache-control": {
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/navigator response:200 header:content-disposition": {
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/navigator response:200 header:x-navigator-skipped": {
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/navigator response:200 header:x-navigator-techniques": {
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/navigator response:200 header:x-navigator-warning": {
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/navigator response:400": {
+      "media": []
+    },
+    "GET /api/jobs/{}/navigator response:401": {
+      "media": []
+    },
+    "GET /api/jobs/{}/navigator response:404": {
+      "media": []
+    },
+    "GET /api/jobs/{}/navigator response:409": {
+      "media": []
+    },
+    "GET /api/jobs/{}/navigator response:429": {
+      "media": []
+    },
+    "GET /api/jobs/{}/navigator response:500": {
+      "media": []
+    },
+    "GET /api/jobs/{}/navigator response:503": {
+      "media": []
+    },
     "GET /api/jobs/{}/progress": {
       "deprecated": false
     },
