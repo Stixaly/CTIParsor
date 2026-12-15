@@ -230,18 +230,25 @@ HTTP 409 for an identical source before a new job is created. All three routes
 require `analyst` or `admin`, including to receive a 409.
 
 The server stores an indexed SHA-256 of the uploaded file bytes, the stored UTF-8
-paste (with normalized line endings), or the UTF-8 text rendered from the URL.
-It does not use a client-supplied hash. The archive PDF of a URL is not hashed
-for matching. A forced URL import captures the page again, so its text may have
-changed. Reports imported before migration 31 have no fingerprint and cannot
-match; reruns inherit the parent's fingerprint without a duplicate check.
+paste, or the UTF-8 text rendered from the URL. It does not use a client-supplied
+hash. The comparison is on exact bytes: one changed byte is a different source.
+Pasted text is stored with LF line ends (CR LF and CR become LF), so a CRLF file
+does not match its own pasted text, and the reverse holds too. The archive PDF of
+a URL is not hashed for matching. A forced URL import captures the page again, so
+its text may have changed. Reports imported before migration 31 have no fingerprint
+and cannot match.
+
+A report still `uploaded` does not match: its start failed, so no worker will run
+it. A `create` import is `uploaded` from its insert until it is queued, so an `ask`
+in that instant does not see it. Reruns are never blocked, and they count in `total`.
 
 The 409 `detail` has `reason: "duplicate"`, `total`, `reports` (up to five, newest
 first) and `requested` (the import's settings). Each report gives `id`, `filename`,
 `created_at` and `status`, plus `tlp_level`, `pap_level`, `extraction_scope`, and
 `pipeline_mode`; these four settings are also in `requested`. Null scope means all
-types. Failed reports can match; deleted reports cannot. To proceed, resubmit with
-`create`. Existing reports and their review decisions are never copied.
+types. For enrichment only the mode (`full` or `enrich`) is compared, not the STIX
+baseline bundle: the same source matches whatever bundle it was enriched with. Failed
+reports can match; deleted reports cannot. To proceed, resubmit with `create`. Existing reports and their review decisions are never copied.
 
 With `ask`, a failed duplicate check or full queue answers 503; no job or baseline
 is created and the request's source files are removed. A 409 also removes them.

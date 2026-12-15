@@ -312,14 +312,21 @@ def _check_duplicate(conn: DBConnection, source_sha256: str, requested: ImportSe
     key = int.from_bytes(bytes.fromhex(source_sha256[:16]), signed=True)
     conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
     conn.execute("SET LOCAL lock_timeout = '2s'")
+    # The session's own statement_timeout is read first, so the lookup can give it back: the INSERT that follows
+    # in this transaction (the job, then its baseline of up to MAX_BASELINE_BYTES) keeps the session's limit.
+    session_timeout = conn.execute("SELECT current_setting('statement_timeout')").fetchone()[0]
     conn.execute("SET LOCAL statement_timeout = '5s'")
     conn.execute("SELECT pg_advisory_xact_lock(?::bigint)", (key,))
+    # A job still "uploaded" is no duplicate: no worker takes that status, so it never runs (its start failed, or it
+    # is a rerun child whose start raised). The listing and the total both leave it out. Accepted trade-off: a
+    # `create` import is "uploaded" from its insert until it is queued, so an `ask` in that instant does not see it.
     rows = conn.execute(
         "SELECT id, original_filename, created_at, status, tlp_level, pap_level, pipeline_mode, "
-        "extraction_scope_json, (SELECT count(*) FROM jobs WHERE source_sha256=?) AS total "
-        "FROM jobs WHERE source_sha256=? ORDER BY created_at DESC, id DESC LIMIT 5",
+        "extraction_scope_json, (SELECT count(*) FROM jobs WHERE source_sha256=? AND status <> 'uploaded') AS total "
+        "FROM jobs WHERE source_sha256=? AND status <> 'uploaded' ORDER BY created_at DESC, id DESC LIMIT 5",
         (source_sha256, source_sha256),
     ).fetchall()
+    conn.execute("SELECT set_config('statement_timeout', ?, true)", (session_timeout,))
     if not rows:
         return
     reports = [

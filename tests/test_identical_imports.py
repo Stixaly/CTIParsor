@@ -346,6 +346,64 @@ def test_rerun_copies_the_fingerprint_and_remains_detectable_after_parent_deleti
     assert duplicate.json()["detail"]["reports"][0]["id"] == rerun.json()["job_id"]
 
 
+def test_failed_create_that_cannot_be_marked_leaves_no_matchable_fingerprint(client, temp_db, monkeypatch):
+    # A `create` import whose queue call raises, and whose failure cannot be recorded, stays "uploaded": no worker
+    # takes that status, so it never runs. An `ask` for the same text must not be refused for it.
+    from api import worker
+    from api.routes import _common
+
+    def boom(job_id, file_path, original_filename):
+        raise RuntimeError("queue store unavailable")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(worker, "run_pipeline_async", boom)
+        broken.setattr(_common, "_fail_unqueued_job", lambda job_id: None)
+        first = client.post("/api/ingest/text", json={"text": TEXT})
+    assert first.status_code == 503, first.text
+    assert [row["status"] for row in _rows(temp_db)] == ["uploaded"]
+    second = client.post("/api/ingest/text", json={"text": TEXT, "on_duplicate": "ask"})
+    assert second.status_code == 200, second.text
+    assert sorted(row["status"] for row in _rows(temp_db)) == ["queued", "uploaded"]
+
+
+def test_rerun_child_whose_start_fails_is_not_a_matchable_duplicate(client, temp_db, monkeypatch):
+    # A rerun writes its child "uploaded", with the copied fingerprint, before starting it. When the start raises,
+    # nothing marks the child: it never runs, so an `ask` import of the same source must not be refused for it.
+    from api.routes import rerun
+
+    created = _upload(client, policy="create")
+    assert created.status_code == 200, created.text
+    parent = created.json()["job_id"]
+    temp_db.get_conn().execute("UPDATE jobs SET status='failed' WHERE id=?", (parent,))
+
+    def boom(job_id, file_path, original_filename):
+        raise RuntimeError("queue store unavailable")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(rerun, "run_pipeline_async", boom)
+        with pytest.raises(RuntimeError):
+            client.post(f"/api/jobs/{parent}/rerun", json={})
+    assert client.delete(f"/api/jobs/{parent}").status_code == 200
+    assert [row["status"] for row in _rows(temp_db)] == ["uploaded"]
+    second = _upload(client, policy="ask")
+    assert second.status_code == 200, second.text
+    assert sorted(row["status"] for row in _rows(temp_db)) == ["queued", "uploaded"]
+
+
+def test_slow_job_insert_is_not_cut_by_the_lookup_timeout(client, temp_db):
+    # The lookup sets a 5 s statement_timeout; the INSERT of the job that follows it in the same transaction must
+    # keep the session's own limit. A trigger makes that INSERT take 6 s.
+    conn = temp_db.get_conn()
+    conn.execute(
+        "CREATE FUNCTION slow_job_insert() RETURNS trigger LANGUAGE plpgsql AS $$ "
+        "BEGIN PERFORM pg_sleep(6); RETURN NEW; END $$"
+    )
+    conn.execute("CREATE TRIGGER slow_job_insert BEFORE INSERT ON jobs FOR EACH ROW EXECUTE FUNCTION slow_job_insert()")
+    response = _upload(client, policy="ask")
+    assert response.status_code == 200, response.text
+    assert [row["status"] for row in _rows(temp_db)] == ["queued"]
+
+
 def test_reader_cannot_see_duplicate_details_on_any_import_route(client, temp_db, monkeypatch):
     from api.auth import store
 
