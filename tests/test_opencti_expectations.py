@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -669,10 +670,6 @@ def test_the_report_says_where_the_bundles_and_the_checkout_come_from():
     assert "Checkout that ran the check: unknown" in markdown(run_record())
 
 
-def _port_in_use(port: int) -> bool:
-    with socket.socket() as s:
-        return s.connect_ex(("127.0.0.1", port)) == 0
-
 
 def _free_port() -> int:
     with socket.socket() as s:
@@ -711,24 +708,25 @@ exit 0
 @pytest.mark.skipif(sys.platform != "linux" or not all(shutil.which(t) for t in ("curl", "free", "getent")),
                     reason="the entry point runs on Linux, with curl, free and getent")
 def test_compose_runs_without_the_callers_environment_and_a_digest_is_used_as_given(tmp_path):
-    if _port_in_use(4000):
-        pytest.skip("port 4000 is in use (an OpenCTI is running)")
+    script = ROOT / "scripts" / "check_opencti_candidate.sh"
+    pinned = re.search(r"^PYCTI_VERSION=(\S+)$", script.read_text(encoding="utf-8"), re.MULTILINE)
+    assert pinned, "no PYCTI_VERSION in scripts/check_opencti_candidate.sh"
     log = tmp_path / "docker.log"
     docker = tmp_path / "bin" / "docker"
     docker.parent.mkdir()
     docker.write_text(FAKE_DOCKER.replace("LOG", str(log)), encoding="utf-8")
     venv_python = tmp_path / "venv" / "bin" / "python"
     venv_python.parent.mkdir(parents=True)
-    venv_python.write_text("#!/bin/sh" + chr(10) + "echo 7.260930.0" + chr(10), encoding="utf-8")
+    venv_python.write_text("#!/bin/sh" + chr(10) + f"echo {pinned[1]}" + chr(10), encoding="utf-8")
     for path in (docker, venv_python):
         path.chmod(0o755)
     (tmp_path / "tmp").mkdir()
     digest = "ghcr.io/example/ctiparsor@sha256:" + "a" * 64
     env = {**os.environ, "DOCKER_BIN": str(docker), "PYCTI_VENV": str(tmp_path / "venv"),
-           "CANDIDATE_PORT": str(_free_port()), "TMPDIR": str(tmp_path / "tmp"),
+           "CANDIDATE_PORT": str(_free_port()), "OPENCTI_PORT": str(_free_port()), "TMPDIR": str(tmp_path / "tmp"),
            "CTI_IMAGE": "leaked:tag", "CTI_ENV_FILE": "/leaked/.env", "OPENCTI_ADMIN_TOKEN": "leaked"}
 
-    run = subprocess.run(["bash", str(ROOT / "scripts" / "check_opencti_candidate.sh"), "--image", digest,
+    run = subprocess.run(["bash", str(script), "--image", digest,
                           "--out", str(tmp_path / "out")], capture_output=True, text=True, env=env, check=False)
 
     calls = log.read_text(encoding="utf-8").splitlines()
