@@ -72,6 +72,8 @@ export interface BundleGraphData extends GraphData {
   diff: DiffItem[]
   hasLedger: boolean
   skippedObjects: number
+  /** Review entity row id -> synthetic ghost node id actually assigned (never collides). */
+  ghostEntityIds: Map<string, string>
 }
 
 /** True when x is a non-array object with non-empty string id and type. */
@@ -160,6 +162,14 @@ export function buildBundleGraph(
     byStixId.set(raw.id, raw)
   }
   const objects = Array.from(byStixId.values())
+  const usedIds = new Set<string>(byStixId.keys())
+  const reserveId = (base: string): string => {
+    let candidate = base
+    for (let n = 1; usedIds.has(candidate); n++) candidate = `${base}#${n}`
+    usedIds.add(candidate)
+    return candidate
+  }
+  const ghostEntityIds = new Map<string, string>()
 
   const safeLedger = normalizeLedger(ledger)
   const hasLedger = safeLedger !== null
@@ -278,8 +288,8 @@ export function buildBundleGraph(
       const left = imported && bsid ? baselineLeft.get(bsid) : undefined
       if (left && left !== 'baseline_rejected') continue
       const reason = dropped?.reason ?? (entries.length === 0 ? 'added_since_build' : 'missing_from_bundle')
-      let id = `ghost:entity:${ent.id}`
-      for (let n = 1; nodeInfo.has(id); n++) id = `ghost:entity:${ent.id}#${n}`
+      const id = reserveId(`ghost:entity:${ent.id}`)
+      if (!ghostEntityIds.has(ent.id)) ghostEntityIds.set(ent.id, id)
       nodes.push({
         id, type: ent.entity_type, name: ent.value, confidence: ent.confidence,
         source: ent.source, mitre_id: ent.mitre_id, context: ent.context ?? '',
@@ -362,6 +372,7 @@ export function buildBundleGraph(
   // ATT&CK reference-grounding edges the export policy keeps out of the bundle
   // (completion.reference off, the default) stay visible as candidates: the
   // analyst accepts one by enabling the policy or adding the row by hand.
+  const seenWithheld = new Set<string>()
   for (const w of safeLedger?.withheld ?? []) {
     const src = w.source_ref
     const tgt = w.target_ref
@@ -370,8 +381,10 @@ export function buildBundleGraph(
     const rule = typeof w.rule === 'string' ? w.rule : undefined
     const origin = typeof w.origin === 'string' ? w.origin : 'completion_reference'
     const reason = typeof w.reason === 'string' ? w.reason : 'reference_policy_off'
-    const id = `withheld:${rule ?? relType}:${src}:${tgt}`
-    if (edgeInfo.has(id)) continue
+    const baseId = `withheld:${rule ?? relType}:${src}:${tgt}`
+    if (seenWithheld.has(baseId)) continue
+    seenWithheld.add(baseId)
+    const id = reserveId(baseId)
     edges.push({ id, source: src, target: tgt, rel: relType, confidence: 0.85,
                  accepted: true, evidence: '', kind: 'dropped' })
     edgeInfo.set(id, { sro: null, origin, rows: [] })
@@ -382,6 +395,7 @@ export function buildBundleGraph(
   }
 
   // ── Edges: objects' own reference properties ─────────────────────────────
+  const seenRefs = new Set<string>()
   for (const o of objects) {
     if (o.type === 'relationship' || !inBundle(o.id)) continue
     for (const [prop, val] of Object.entries(o)) {
@@ -389,8 +403,10 @@ export function buildBundleGraph(
       const targets = prop.endsWith('_refs') ? asArray(val) : [val]
       for (const t of targets) {
         if (typeof t !== 'string' || !inBundle(t) || t === o.id) continue
-        const id = `ref:${o.id}:${prop}:${t}`
-        if (edgeInfo.has(id)) continue
+        const baseId = `ref:${o.id}:${prop}:${t}`
+        if (seenRefs.has(baseId)) continue
+        seenRefs.add(baseId)
+        const id = reserveId(baseId)
         edges.push({ id, source: o.id, target: t, rel: prop, confidence: 1, accepted: true,
                      evidence: '', kind: 'embedded' })
         edgeInfo.set(id, { sro: null, origin: 'embedded', rows: [], property: prop })
@@ -401,6 +417,7 @@ export function buildBundleGraph(
   // ── What Stage 4 did to the relationship rows ────────────────────────────
   const ledgerKeys = new Set<string>()
   const firstLedgerRelByKey = new Map<string, LedgerRelationship>()
+  const ghostRelEdgeIds = new Map<string, string>()
   for (const l of ledgerRels) {
     const k = relKey(l.source_value, l.relationship_type, l.target_value)
     ledgerKeys.add(k)
@@ -412,8 +429,12 @@ export function buildBundleGraph(
       const s = nodeForValue(l.source_value), t = nodeForValue(l.target_value)
       let edgeId: string | undefined
       if (s && t && s !== t) {
-        edgeId = `ghost:rel:${row.id}`
-        if (!edgeInfo.has(edgeId)) {
+        const existing = ghostRelEdgeIds.get(row.id)
+        if (existing) {
+          edgeId = existing
+        } else {
+          edgeId = reserveId(`ghost:rel:${row.id}`)
+          ghostRelEdgeIds.set(row.id, edgeId)
           edges.push({ id: edgeId, source: s, target: t, rel: l.relationship_type,
                        confidence: row.confidence, accepted: true, evidence: row.evidence_text ?? '',
                        kind: 'dropped' })
@@ -568,5 +589,5 @@ export function buildBundleGraph(
   nodes.forEach(n => { typeCounts[n.type] = (typeCounts[n.type] || 0) + 1 })
 
   return { nodes, edges, byId, deg, adj, typeCounts, unmatchedCount,
-           nodeInfo, edgeInfo, kindCounts, meta, diff, hasLedger, skippedObjects }
+           nodeInfo, edgeInfo, kindCounts, meta, diff, hasLedger, skippedObjects, ghostEntityIds }
 }

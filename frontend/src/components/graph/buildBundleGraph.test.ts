@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildBundleGraph, stixLabel } from './buildBundleGraph'
 import { buildGraphData, normalizeLedger } from './buildGraphData'
+import { makeLabelOf } from './BundlePanels'
 import { typeLabel } from '../review/tokens'
 import type {
   BundleLedger, Entity, LedgerEntity, LedgerRelationship, Relationship, StixBundle,
@@ -744,5 +745,112 @@ describe('buildBundleGraph — malformed, duplicate, huge and hostile bundles (#
     expect(ids).toHaveLength(2)
     expect(g.nodeInfo.get('ghost:entity:e1')?.object?.name).toBe('BundleFakeGhost')
     expect(g.nodes.find(n => n.name === 'RealDropped')?.ghost).toBe(true)
+  })
+
+  it('draws a ghost edge and links DiffItem to it even when a bundle SRO has id ghost:rel:<row.id>', () => {
+    const bundle: StixBundle = {
+      id: 'b',
+      type: 'bundle',
+      objects: [
+        obj('malware--a', 'malware', { name: 'MalA' }),
+        obj('malware--b', 'malware', { name: 'MalB' }),
+        sro('ghost:rel:r1', 'malware--a', 'related-to', 'malware--b'),
+      ],
+    }
+    const e1 = { ...entity('MalA', 'malware'), id: 'e1' }
+    const e2 = { ...entity('MalB', 'malware'), id: 'e2' }
+    const r1 = { ...rel('MalA', 'uses', 'MalB'), id: 'r1' }
+    const ledger: BundleLedger = {
+      version: 1,
+      objects: { 'malware--a': { origin: 'entity' }, 'malware--b': { origin: 'entity' }, 'ghost:rel:r1': { origin: 'baseline' } },
+      entities: [
+        lent('MalA', 'malware', { stix_id: 'malware--a' }),
+        lent('MalB', 'malware', { stix_id: 'malware--b' }),
+      ],
+      relationships: [
+        lrel('MalA', 'uses', 'MalB', { outcome: 'dropped', reason: 'invalid' }),
+      ],
+      removed: [],
+    }
+
+    const g = buildBundleGraph(bundle, ledger, [e1, e2], [r1])
+    const droppedEdge = g.edges.find(e => e.kind === 'dropped')
+    const droppedDiff = g.diff.find(d => d.kind === 'dropped' && d.subject === 'relationship')
+    expect(droppedEdge).toBeDefined()
+    expect(droppedDiff?.edgeId).toBe(droppedEdge?.id)
+    expect(droppedDiff?.edgeId).not.toBe('ghost:rel:r1')
+    expect(g.edgeInfo.get('ghost:rel:r1')?.origin).toBe('baseline')
+  })
+
+  it('draws a withheld edge even when a bundle SRO has id withheld:<rule>:<src>:<tgt>', () => {
+    const bundle: StixBundle = {
+      id: 'b',
+      type: 'bundle',
+      objects: [
+        obj('malware--a', 'malware', { name: 'MalA' }),
+        obj('attack-pattern--t', 'attack-pattern', { name: 'Phishing' }),
+        sro('withheld:uses:malware--a:attack-pattern--t', 'malware--a', 'uses', 'attack-pattern--t'),
+      ],
+    }
+    const ledger: BundleLedger = {
+      version: 1,
+      objects: {
+        'malware--a': { origin: 'entity' },
+        'attack-pattern--t': { origin: 'entity' },
+        'withheld:uses:malware--a:attack-pattern--t': { origin: 'baseline' },
+      },
+      entities: [],
+      relationships: [],
+      removed: [],
+      withheld: [
+        { source_ref: 'malware--a', relationship_type: 'uses', target_ref: 'attack-pattern--t' },
+      ],
+    }
+
+    const g = buildBundleGraph(bundle, ledger, [], [])
+    expect(g.edges.filter(e => e.kind === 'dropped')).toHaveLength(1)
+  })
+
+  it('draws an embedded ref edge even when a bundle SRO has id ref:<id>:<prop>:<t>', () => {
+    const bundle: StixBundle = {
+      id: 'b',
+      type: 'bundle',
+      objects: [
+        obj('indicator--1', 'indicator', { name: 'Ind1', x_sample_ref: 'file--1' }),
+        obj('file--1', 'file', { name: 'a.exe' }),
+        sro('ref:indicator--1:x_sample_ref:file--1', 'indicator--1', 'based-on', 'file--1'),
+      ],
+    }
+
+    const g = buildBundleGraph(bundle, null, [], [])
+    expect(g.edges.filter(e => e.kind === 'embedded')).toHaveLength(1)
+    expect(g.edges.find(e => e.kind === 'embedded')?.id).not.toBe('ref:indicator--1:x_sample_ref:file--1')
+  })
+
+  it('avoids id collision with a meta object (report) carrying id ghost:entity:<id>', () => {
+    const bundle: StixBundle = {
+      id: 'b',
+      type: 'bundle',
+      objects: [
+        { id: 'ghost:entity:e1', type: 'report', name: 'MyReport', object_refs: [] },
+      ],
+    }
+    const droppedEnt: Entity = {
+      id: 'e1', job_id: 'j', value: 'DroppedMal', entity_type: 'malware',
+      context: '', confidence: 1, mitre_id: null, accepted: true, source: 'llm',
+    }
+    const ledger: BundleLedger = {
+      version: 1,
+      objects: {},
+      entities: [{ value: 'DroppedMal', entity_type: 'malware', outcome: 'dropped', reason: 'no_iso_country' }],
+      relationships: [],
+      removed: [],
+    }
+
+    const g = buildBundleGraph(bundle, ledger, [droppedEnt], [])
+    const ghost = g.nodes.find(n => n.ghost)
+    expect(ghost).toBeDefined()
+    expect(ghost?.id).not.toBe('ghost:entity:e1')
+    expect(makeLabelOf(g.byId, bundle.objects)('ghost:entity:e1')).toBe('MyReport')
   })
 })

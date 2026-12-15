@@ -723,4 +723,30 @@ describe('Graph page — malformed bundle, malformed ledger & duplicate STIX ids
     const errorText = errSpy.mock.calls.flat().join(' ')
     expect(errorText).not.toMatch(/same key|duplicate key/i)
   })
+
+  it('pickEntity focuses the disambiguated ghost node when bundle uses id ghost:entity:<id>', async () => {
+    api.fetchBundle.mockResolvedValue({
+      id: 'b',
+      type: 'bundle',
+      objects: [{ id: 'ghost:entity:e1', type: 'malware', name: 'BundleFakeGhost' }],
+    })
+    api.fetchEntities.mockResolvedValue([
+      { id: 'e1', job_id: 'job-1', value: 'AddedMal', entity_type: 'malware', source: 'llm', context: '', mitre_id: null, confidence: 1, accepted: true },
+      { id: 'e2', job_id: 'job-1', value: 'TargetActor', entity_type: 'threat_actor', source: 'llm', context: '', mitre_id: null, confidence: 1, accepted: true },
+    ])
+    api.fetchRelationships.mockResolvedValue([
+      { id: 'r1', job_id: 'job-1', source_value: 'AddedMal', relationship_type: 'uses', target_value: 'TargetActor', confidence: 1, accepted: true, evidence_text: null },
+    ])
+    api.fetchBundleLedger.mockResolvedValue({
+      version: 1, objects: {}, entities: [], relationships: [], removed: [],
+    } as unknown as never)
+
+    renderGraph()
+    expect(await screen.findByText('BundleFakeGhost')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit links' }))
+    fireEvent.click(screen.getByRole('button', { name: 'AddedMal' }))
+    fireEvent.click(screen.getByTitle('Show node detail'))
+    expect(await screen.findByText('not in the bundle')).toBeInTheDocument()
+    expect(screen.getByText(/Rebuild the bundle to include it/)).toBeInTheDocument()
+  })
 })

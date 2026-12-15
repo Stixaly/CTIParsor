@@ -1004,7 +1004,8 @@ export default function Graph() {
     for (const [id, info] of bundleData.nodeInfo) {
       if (info.rows.some(r => r.entity.id === entityId)) { focusNode(id); return }
     }
-    if (bundleData.byId.has(`ghost:entity:${entityId}`)) focusNode(`ghost:entity:${entityId}`)
+    const ghostId = bundleData.ghostEntityIds.get(entityId)
+    if (ghostId && bundleData.byId.has(ghostId)) focusNode(ghostId)
   }, [bundleData, focusNode])
 
   const showInBundle = useCallback((stixId: string) => {
