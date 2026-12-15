@@ -71,13 +71,20 @@ from a fresh volume (`.env.example`, section 11).
 
 Every start of the API, of a worker and of `bootstrap` brings the schema up to
 date (ADR-0077). The first process to start migrates, under a PostgreSQL
-advisory lock; the others wait for it, then find nothing left to do. They wait
-at most this long, then stop with an error. Compose restarts the API and
-the worker (`restart: unless-stopped`), not `bootstrap`:
+advisory lock; the others wait for it, then find nothing left to do.
+`DB_MIGRATION_LOCK_TIMEOUT_S` stays in force across the advisory lock and every
+migration step (`schema_migrations` DDL, snapshots, schema statements, data
+backfills) until `pg_advisory_unlock`, then resets once at the end. When the
+database is busy — another process migrating, or an open transaction holding a
+conflicting lock on a table a migration touches — the starting process fails
+with `LockNotAvailable` after this delay, rolls back the failing version,
+releases the advisory lock, and stops. Compose restarts the API and the worker
+(`restart: unless-stopped`), not `bootstrap`:
 
 ```env
-# Seconds a starting process waits for another one's migration.  Raise it
-# before an upgrade whose data migration is known to be long.
+# Seconds a starting process waits for the migration advisory lock or for a
+# lock needed by a migration statement.  Raise it before an upgrade whose
+# preceding migration or table lock wait is known to be long.
 # DB_MIGRATION_LOCK_TIMEOUT_S=600
 ```
 

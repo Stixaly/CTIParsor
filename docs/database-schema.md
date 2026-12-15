@@ -59,9 +59,15 @@ Index builds in a migration run inside its transaction — `CREATE INDEX`, not
 `CONCURRENTLY`, which PostgreSQL refuses inside a transaction block and which
 ADR-0077's one-transaction-per-version rule has no slot for. `CREATE INDEX`
 takes a `SHARE` lock on its table: reads continue, writes wait for the build;
-`DB_MIGRATION_LOCK_TIMEOUT_S` bounds only the wait for the migration advisory
-lock (`api/migrate.py`), not the statements, so the build waits for any open
-writer on the table.  Version 30's `DROP INDEX idx_entities_value_lower` takes
+`DB_MIGRATION_LOCK_TIMEOUT_S` (default 600 s) stays in force across the entire
+migration sequence (`api/migrate.py`), from the advisory lock through
+`schema_migrations` DDL and each version's statements, snapshots and data step
+until `pg_advisory_unlock`, before being reset once in `finally`.  A statement
+that cannot acquire its table or row lock within that window fails with
+`LockNotAvailable`: that version's transaction rolls back with no revision
+recorded, the advisory lock is released, `lock_timeout` is reset, and the
+process stops so an open transaction cannot hold up the migration indefinitely.
+Version 30's `DROP INDEX idx_entities_value_lower` takes
 an ACCESS EXCLUSIVE lock on `entities`: reads AND writes of that table wait
 until the version's transaction commits — the DROP and the hash rebuild are in
 the same transaction. Measured for version 23 on
