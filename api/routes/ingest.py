@@ -271,6 +271,7 @@ async def ingest_text(request: Request, body: TextIngestRequest):
     dest = uploads / f"{job_id}{suffix}"
 
     def store_and_start() -> dict[str, object]:
+        """Store the pasted text and start its job; on any failure remove the file."""
         try:
             uploads.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(raw)
@@ -401,6 +402,7 @@ async def ingest_url(request: Request, body: UrlIngestRequest):
     meta_dest = capture_meta_path(text_dest)
 
     def store_and_start() -> dict[str, object]:
+        """Store the page, its text and its metadata, then start the job; on any failure remove them all."""
         try:
             try:
                 staging.replace(dest)
