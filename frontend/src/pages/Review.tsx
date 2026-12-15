@@ -20,7 +20,7 @@ import {
   fetchCoverageReportRules, detectionsExportUrl,
   errorDetail, fetchThresholds, BundleRefusedError, apiFetch, fetchBundleMeta, fetchBundleWithVerdict,
   waitForBundleCurrent,
-  summaryUrl, summaryFilename,
+  summaryUrl, summaryFilename, downloadNavigatorLayer, NAVIGATOR_DOMAINS, type NavigatorDomain,
 } from '../api/client'
 import { downloadBundle } from '../stix/downloadBundle'
 import type { ClientDecisionOrigin, Entity, ExportMode, Job, Relationship } from '../types'
@@ -318,6 +318,8 @@ export default function Review() {
   const [reviewCompleted, setReviewCompleted] = useState(false)
   /** True while the detected-Sigma-rules ZIP is being built/streamed. */
   const [downloadingSigma, setDownloadingSigma] = useState(false)
+  const [downloadingNavigator, setDownloadingNavigator] = useState(false)
+  const navigatorInFlight = useRef(false)
   const [popover, setPopover] = useState<PopoverState | null>(null)
   const [relCreator, setRelCreator] = useState<RelCreatorState | null>(null)
   const [dragState, setDragState] = useState<{ srcId: string; from: Point; to: Point } | null>(null)
@@ -911,6 +913,35 @@ export default function Review() {
     window.open(summaryUrl(jobId, 'html'), '_blank', 'noopener')
   }, [jobId])
 
+  const handleDownloadNavigator = useCallback(async (domain: NavigatorDomain) => {
+    if (!jobId || navigatorInFlight.current) return
+    navigatorInFlight.current = true
+    setDownloadingNavigator(true)
+    try {
+      const { blob, filename, empty, skipped } = await downloadNavigatorLayer(jobId, domain, job?.original_filename)
+      const a = document.createElement('a')
+      const url = URL.createObjectURL(blob)
+      try {
+        a.href = url
+        a.download = filename
+        document.body.appendChild(a)
+        a.click()
+      } finally {
+        a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 100)
+      }
+      if (empty) {
+        const skippedNotice = skipped > 0 ? ` ${skipped} attack-patterns skipped.` : ''
+        alert(`No ATT&CK techniques for ${NAVIGATOR_DOMAINS[domain]}: the layer is empty.${skippedNotice}`)
+      }
+    } catch (e) {
+      alert(e instanceof BundleRefusedError ? e.summary() : errorDetail(e))
+    } finally {
+      navigatorInFlight.current = false
+      setDownloadingNavigator(false)
+    }
+  }, [jobId, job?.original_filename])
+
   // ── download all detected Sigma rules (ZIP) ───────────────────────────────
   // The server builds the archive on the fly (can be tens of MB), so we fetch it
   // with an explicit loading state rather than a bare anchor click — the button
@@ -1121,6 +1152,8 @@ export default function Review() {
         onDownload={handleDownload}
         onDownloadSummary={handleDownloadSummary}
         onPrintSummary={handlePrintSummary}
+        onDownloadNavigator={jobId ? handleDownloadNavigator : undefined}
+        navigatorDownloading={downloadingNavigator}
         bundleValidation={bundleMeta?.validation ?? null}
         unreviewed={bundleMeta?.unreviewed ?? null}
         onRevalidate={handleRevalidate}

@@ -1,4 +1,6 @@
+import { useRef, useState } from 'react'
 import { ArrowLeft, GitGraph, ShieldCheck, Download, FileCode, FileText, Loader2, Printer, BadgeCheck, BadgeAlert, RotateCcw, GitCompareArrows } from 'lucide-react'
+import { NAVIGATOR_DOMAINS, type NavigatorDomain } from '../../api/client'
 import { useAppTheme, themeLabel, THEME_LABELS } from '../../context/ThemeContext'
 import { JOB_STATUS_LABEL } from '../jobStatus'
 import { useReadOnly } from './readOnly'
@@ -31,6 +33,8 @@ interface Props {
   onDownloadSummary: () => void
   /** Open the printable HTML summary in a new tab (ADR-0114). */
   onPrintSummary: () => void
+  onDownloadNavigator?: (domain: NavigatorDomain) => void
+  navigatorDownloading?: boolean
   /** Download a ZIP of every detected rule for this report, in every format.
    *  (The `sigma*` prop names predate the multi-format store — ADR-0015/0022.) */
   onDownloadSigma: () => void
@@ -54,7 +58,8 @@ interface Props {
 
 export default function TopChrome({
   title, status, pendingCount, finalizing,
-  onBack, onGraph, onCoverage, onFinalize, onDownload, onDownloadSummary, onPrintSummary, onDownloadSigma,
+  onBack, onGraph, onCoverage, onFinalize, onDownload, onDownloadSummary, onPrintSummary,
+  onDownloadNavigator, navigatorDownloading, onDownloadSigma,
   sigmaRuleCount, sigmaDownloading, reviewCompleted,
   bundleStale, autoFinalizing,
   bundleValidation, unreviewed, onRevalidate, revalidating,
@@ -65,6 +70,8 @@ export default function TopChrome({
   const { theme, accentKey, isDark, lightTheme, toggleDark } = useAppTheme()
   // A reader gets no Finalize (a write) and no rule export (an analyst's read, docs/api-permissions.md).
   const readOnly = useReadOnly()
+  const [navigatorOpen, setNavigatorOpen] = useState(false)
+  const navigatorToggle = useRef<HTMLButtonElement>(null)
 
   return (
     <header className="top-chrome">
@@ -151,6 +158,36 @@ export default function TopChrome({
           <Printer size={14} />
           Summary · HTML
         </button>
+        {onDownloadNavigator && <div style={{ position: 'relative' }} onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setNavigatorOpen(false)
+        }} onKeyDown={event => {
+          if (event.key === 'Escape' && navigatorOpen) {
+            event.stopPropagation()
+            navigatorToggle.current?.focus()
+            setNavigatorOpen(false)
+          }
+        }}>
+          <button ref={navigatorToggle} type="button" className="btn-ghost" aria-expanded={navigatorOpen}
+                  disabled={navigatorDownloading}
+                  onClick={() => setNavigatorOpen(open => !open)}>
+            <Download size={14} />
+            Navigator layer
+          </button>
+          {navigatorOpen && (
+            <div style={{ position: 'absolute', top: '100%', right: 0, zIndex: 2, display: 'grid',
+                          background: 'var(--bg-elev)', border: '1px solid var(--rule)' }}>
+              {(Object.keys(NAVIGATOR_DOMAINS) as NavigatorDomain[]).map(domain => (
+                <button key={domain} type="button" className="btn-ghost" disabled={navigatorDownloading} onClick={() => {
+                  navigatorToggle.current?.focus()
+                  setNavigatorOpen(false)
+                  onDownloadNavigator(domain)
+                }}>
+                  {NAVIGATOR_DOMAINS[domain]}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>}
 
         {/* ── Bundle status indicator ─────────────────────────────────────── */}
         {autoFinalizing ? (

@@ -9,6 +9,11 @@ theme.
 
 ## [Unreleased]
 
+- **ATT&CK Navigator layers (#703).** Download a UTF-8 Enterprise, Mobile, or ICS layer from Review or
+  `GET /api/jobs/{id}/navigator`, with tactics and parent expansion from the export's ATT&CK track and
+  the strongest review colour and evidence for each technique and tactic. The API warns when a stored
+  export falls back to the running index and returns 503 when the selected index has no tactics for the
+  domain. Review shows a notice when the download contains no techniques.
 - **Bundle consistency checks (#963).** The graph's Consistency panel and `GET /api/jobs/{id}/bundle/lint`
   report issues such as dangling references, duplicates and date conflicts in the stored bundle without
   changing Stage 5's verdict.

@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Entity, Job, Relationship } from '../types'
-import { finalizeJobQuick } from '../api/client'
+import { finalizeJobQuick, navigatorFilename, navigatorUrl } from '../api/client'
 import { ThemeProvider } from '../context/ThemeContext'
 import App from '../App'
 import Review from './Review'
@@ -54,26 +54,29 @@ const api = vi.hoisted(() => ({
   fetchJobFunnel: vi.fn(),
 }))
 
-vi.mock('../api/client', async () => ({
-  BundleRefusedError: (await vi.importActual<typeof import('../api/client')>('../api/client')).BundleRefusedError,
-  fetchJob: api.fetchJob,
-  fetchEntities: api.fetchEntities,
-  fetchRelationships: api.fetchRelationships,
-  fetchThresholds: () => Promise.resolve({ enabled: true, auto_accept_level: 0.9, control_sample_rate: 0.1 }),
-  fetchCoverageReportRules: api.fetchCoverageReportRules,
-  fetchJobFunnel: api.fetchJobFunnel,
-  updateEntity: api.updateEntity,
-  updateRelationship: api.updateRelationship,
-  createEntity: vi.fn(), createRelationship: vi.fn(),
-  finalizeJob: api.finalizeJob, finalizeJobQuick: vi.fn(() => Promise.resolve({})),
-  waitForBundleCurrent: vi.fn(() => Promise.resolve(true)),
-  fetchBundleWithVerdict: vi.fn(() => Promise.resolve({ bundle: {}, validation: 'validated', exportMode: 'all' })),
-  bulkUpdateEntities: vi.fn(),
-  sourceUrl: (id: string) => `/api/jobs/${id}/source`,
-  detectionsExportUrl: (id: string) => `/api/jobs/${id}/detections/export`,
-  errorDetail: (e: unknown) => String(e),
-  apiFetch: (input: string, init?: RequestInit) => globalThis.fetch(input, { ...init, credentials: 'same-origin' }),
-}))
+vi.mock('../api/client', async importOriginal => {
+  const { BundleRefusedError, navigatorUrl, navigatorFilename, downloadNavigatorLayer, NAVIGATOR_DOMAINS, errorDetail } =
+    await importOriginal<typeof import('../api/client')>()
+  return {
+    BundleRefusedError, navigatorUrl, navigatorFilename, downloadNavigatorLayer, NAVIGATOR_DOMAINS, errorDetail,
+    fetchJob: api.fetchJob,
+    fetchEntities: api.fetchEntities,
+    fetchRelationships: api.fetchRelationships,
+    fetchThresholds: () => Promise.resolve({ enabled: true, auto_accept_level: 0.9, control_sample_rate: 0.1 }),
+    fetchCoverageReportRules: api.fetchCoverageReportRules,
+    fetchJobFunnel: api.fetchJobFunnel,
+    updateEntity: api.updateEntity,
+    updateRelationship: api.updateRelationship,
+    createEntity: vi.fn(), createRelationship: vi.fn(),
+    finalizeJob: api.finalizeJob, finalizeJobQuick: vi.fn(() => Promise.resolve({})),
+    waitForBundleCurrent: vi.fn(() => Promise.resolve(true)),
+    fetchBundleWithVerdict: vi.fn(() => Promise.resolve({ bundle: {}, validation: 'validated', exportMode: 'all' })),
+    bulkUpdateEntities: vi.fn(),
+    sourceUrl: (id: string) => `/api/jobs/${id}/source`,
+    detectionsExportUrl: (id: string) => `/api/jobs/${id}/detections/export`,
+    apiFetch: (input: string, init?: RequestInit) => globalThis.fetch(input, { ...init, credentials: 'same-origin' }),
+  }
+})
 
 // The whole App is rendered below: authentication is off, as it is by default.
 vi.mock('../api/auth', async importOriginal => ({
@@ -115,6 +118,158 @@ beforeEach(() => {
 })
 
 const opened = () => screen.findAllByText('WellMess', {}, { timeout: 10_000 })
+
+it('encodes Navigator job IDs and builds a domain-specific filename', () => {
+  expect(navigatorUrl('job #?+é', 'ics-attack')).toBe('/api/jobs/job%20%23%3F%2B%C3%A9/navigator?domain=ics-attack')
+  expect(navigatorFilename('ics-attack', 'Rêve.txt')).toBe('Reve_ics-attack_layer.json')
+})
+
+it('shows the API error when a Navigator download is unavailable', async () => {
+  const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"detail":"Bundle not yet available"}', {
+    status: 404,
+    headers: { 'Content-Type': 'application/json' },
+  })))
+  try {
+    renderReview()
+    await opened()
+    fireEvent.click(screen.getByRole('button', { name: 'Navigator layer' }))
+    fireEvent.click(screen.getByText('Enterprise', { selector: 'button, a' }))
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Bundle not yet available'))
+  } finally {
+    vi.unstubAllGlobals()
+    alert.mockRestore()
+  }
+})
+
+it.each([
+  ['Enterprise', 'enterprise-attack', 'attachment; filename="server.json"; filename*=UTF-8\'\'R%C3%AAve.json', 'Rêve.json'],
+  ['Mobile', 'mobile-attack', 'attachment; filename="server.json"', 'server.json'],
+  ['ICS', 'ics-attack', '', 'r_ics-attack_layer.json'],
+])('downloads the %s Navigator layer', async (label, domain, disposition, expectedFilename) => {
+  const fetchLayer = vi.fn(async () => new Response('{}', {
+    headers: { 'Content-Disposition': disposition, 'Content-Type': 'application/json' },
+  }))
+  const save = vi.fn()
+  const revoke = vi.fn()
+  vi.stubGlobal('fetch', fetchLayer)
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => 'blob:navigator')
+    static revokeObjectURL = revoke
+  })
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    save(this.href, this.download)
+  })
+  try {
+    renderReview()
+    await opened()
+    const toggle = screen.getByRole('button', { name: 'Navigator layer' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    await waitFor(() => expect(save).toHaveBeenCalledWith('blob:navigator', expectedFilename))
+    expect(fetchLayer).toHaveBeenCalledWith(`/api/jobs/job-1/navigator?domain=${domain}`, { credentials: 'same-origin' })
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:navigator'))
+  } finally {
+    vi.unstubAllGlobals()
+    click.mockRestore()
+  }
+})
+
+describe('Navigator download feedback', () => {
+  const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Navigator layer' }))
+  const selectIcs = () => {
+    openMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'ICS' }))
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:navigator')
+      static revokeObjectURL = vi.fn()
+    })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    vi.spyOn(window, 'alert').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['0', 'No ATT&CK techniques for ICS: the layer is empty.'],
+    ['2', 'No ATT&CK techniques for ICS: the layer is empty. 2 attack-patterns skipped.'],
+  ])('downloads an empty layer and shows a notice (%s skipped)', async (skipped, notice) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"techniques":[]}', {
+      headers: { 'X-Navigator-Techniques': '0', 'X-Navigator-Skipped': skipped },
+    })))
+    renderReview()
+    await opened()
+    selectIcs()
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith(notice))
+    expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledOnce()
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:navigator'))
+  })
+
+  it.each([200, 503])('disables the Navigator menu while a download is in flight, then re-enables it after HTTP %s',
+    async status => {
+      let complete!: (response: Response) => void
+      const fetchLayer = vi.fn(() => new Promise<Response>(resolve => { complete = resolve }))
+      vi.stubGlobal('fetch', fetchLayer)
+      renderReview()
+      await opened()
+      selectIcs()
+      const toggle = screen.getByRole('button', { name: 'Navigator layer' })
+      expect(toggle).toBeDisabled()
+      fireEvent.click(toggle)
+      expect(screen.queryByRole('button', { name: 'ICS' })).toBeNull()
+      expect(fetchLayer).toHaveBeenCalledOnce()
+      complete(new Response(status === 200 ? '{}' : '{"detail":"ATT&CK index unavailable"}', {
+        status, headers: { 'Content-Type': 'application/json' },
+      }))
+      await waitFor(() => expect(toggle).toBeEnabled())
+      openMenu()
+      expect(screen.getByRole('button', { name: 'ICS' })).toBeEnabled()
+    })
+
+  it.each([null, 'garbage', 'Infinity', '1.5', '0x10', '-3', ''])(
+    'does not show an invented skip count for X-Navigator-Skipped=%s', async skipped => {
+      const headers = new Headers({ 'X-Navigator-Techniques': '0' })
+      if (skipped !== null) headers.set('X-Navigator-Skipped', skipped)
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('{"techniques":[]}', { headers })))
+      renderReview()
+      await opened()
+      selectIcs()
+      await waitFor(() => expect(window.alert).toHaveBeenCalledWith(
+        'No ATT&CK techniques for ICS: the layer is empty.',
+      ))
+    })
+
+  it('removes the anchor and revokes its object URL when the download click throws', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')))
+    vi.mocked(HTMLAnchorElement.prototype.click).mockImplementation(() => { throw new Error('Save failed') })
+    const revoke = URL.revokeObjectURL
+    renderReview()
+    await opened()
+    selectIcs()
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith('Save failed'))
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:navigator'))
+    expect(document.querySelector('a[href="blob:navigator"]')).toBeNull()
+  })
+
+  it('shows a rejected Navigator request and allows retry', async () => {
+    const fetchLayer = vi.fn().mockRejectedValue(new Error('Network unavailable'))
+    vi.stubGlobal('fetch', fetchLayer)
+    renderReview()
+    await opened()
+    selectIcs()
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith('Network unavailable'))
+    selectIcs()
+    await waitFor(() => expect(fetchLayer).toHaveBeenCalledTimes(2))
+  })
+})
 
 describe('Review — decisions come from the server (ADR-0058)', () => {
 

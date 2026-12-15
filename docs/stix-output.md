@@ -440,6 +440,46 @@ nothing valid to reference. The downloaded file then carries no
 `x_ctiparsor_*` property; only the `X-Export-Mode` / `X-Bundle-Validation`
 headers say the mode and the verdict (ADR-0111, consequences).
 
+### Navigator layer
+
+Review → **Navigator layer** downloads a JSON layer for Enterprise, Mobile or ICS.
+The [Navigator route](api.md) uses the same stored or on-demand bundle as the STIX download.
+An attack-pattern's `x_mitre_domains` identifies its matrices; when the field is
+absent, empty, or not a list, the layer uses the kill chain names in
+`kill_chain_phases`. Each valid tactic in the
+selected matrix gets a separate entry. Unknown tactic phases are counted in the
+description; a technique with no valid tactic is exported without one. An
+unscored parent is added to expand a sub-technique only if the parent's ID
+exists in the selected matrix's ATT&CK index.
+
+Score `1` means the technique ships. Green is analyst reviewed, blue automatically
+reviewed, and amber unreviewed (including objects with no recorded review status).
+The technique's description is exported as a comment of at most 500 characters.
+When patterns share a technique and tactic, one entry keeps the comment and
+colour of the strongest review (analyst reviewed, then automatically reviewed,
+then unreviewed). Its metadata lists up to 10 distinct contributing STIX IDs in
+sorted order, only IDs of the form `attack-pattern--<UUID>`. `Other STIX IDs`
+counts any additional distinct IDs, including malformed ones. Patterns with
+no known domain, no valid ATT&CK ID, or conflicting ATT&CK IDs are omitted and
+counted in `X-Navigator-Skipped` and the layer description. A pattern in the selected
+domain whose ID is absent from that domain's index is counted under
+`technique not in the ATT&CK index`. Techniques in other matrices are left out.
+`X-Navigator-Techniques` counts scored entries.
+
+The UTF-8 JSON file targets Navigator 5.3.2 and layer format 4.5.
+`versions.attack` is the major version of the stored bundle's recorded ATT&CK
+release or, for an on-demand export, the application's current ATT&CK release.
+The corresponding track's index validates tactics and determines which parents
+can be expanded. If the recorded release is unknown or its track is not shipped,
+a stored export uses the running index and warns with `attack-index-mismatch`.
+If the release is missing or non-numeric, `versions.attack` is omitted and the
+route warns with `attack-release-unknown`. `X-Navigator-Warning` lists applicable
+warnings separated by commas.
+
+If the selected index supplies no tactics for the requested domain, the route
+returns 503 (`ATT&CK index unavailable`). An available matrix with no techniques
+in the bundle still returns an empty layer; Review downloads it and shows a notice.
+
 ### Bundle consistency checks (#963)
 
 The graph's **Consistency** panel checks the stored bundle on demand.
