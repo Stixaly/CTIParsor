@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -400,5 +400,133 @@ describe('Graph page — the bundle view’s panels stay in the bundle view (#34
     await waitFor(() => expect(document.querySelector('.graph-panel')).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: 'STIX bundle' }))
     expect(screen.getByRole('button', { name: /Differences/ })).toHaveClass('btn-ghost')
+  })
+})
+
+describe('Graph page — malformed bundle, malformed ledger & duplicate STIX ids (#1094)', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    api.fetchJob.mockResolvedValue(JOB)
+    api.fetchEntities.mockResolvedValue([])
+    api.fetchRelationships.mockResolvedValue([])
+    api.fetchBundleLedger.mockResolvedValue(null)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('shows the N object(s) skipped status banner and renders valid graph nodes', async () => {
+    api.fetchBundle.mockResolvedValue({
+      id: 'bundle--bad',
+      type: 'bundle',
+      objects: [null, 'x', 42, {}, { id: 1, type: 'malware' }, { id: 'malware--valid', type: 'malware', name: 'ValidMalware' }],
+    } as unknown as StixBundle)
+    renderGraph()
+
+    expect(await screen.findByRole('status')).toHaveTextContent('5 objects skipped')
+    expect(await screen.findByText('ValidMalware')).toBeInTheDocument()
+    expect(document.querySelectorAll('[data-node="malware--valid"]')).toHaveLength(1)
+  })
+
+  it('uses singular for 1 skipped object', async () => {
+    api.fetchBundle.mockResolvedValue({
+      id: 'bundle--one',
+      type: 'bundle',
+      objects: [null, { id: 'malware--ok', type: 'malware', name: 'OnlyValid' }],
+    } as unknown as StixBundle)
+    renderGraph()
+
+    expect(await screen.findByRole('status')).toHaveTextContent('1 object skipped')
+    expect(await screen.findByText('OnlyValid')).toBeInTheDocument()
+  })
+
+  it('renders no skipped banner when 0 objects are skipped', async () => {
+    api.fetchBundle.mockResolvedValue({
+      id: 'bundle--clean',
+      type: 'bundle',
+      objects: [{ id: 'malware--ok', type: 'malware', name: 'CleanMalware' }],
+    } as StixBundle)
+    renderGraph()
+
+    expect(await screen.findByText('CleanMalware')).toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('keeps existing behavior when bundle.objects is not an array', async () => {
+    api.fetchBundle.mockResolvedValue({ id: 'bundle--noarr', type: 'bundle', objects: {} } as unknown as StixBundle)
+    renderGraph()
+
+    expect(await screen.findByText('No entities to display')).toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('deduplicates repeated STIX ids keeping the last label with zero React duplicate-key warnings', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.fetchBundle.mockResolvedValue({
+      id: 'bundle--dup',
+      type: 'bundle',
+      objects: [
+        { id: 'malware--dup', type: 'malware', name: 'FirstVersion', modified: '2025-01-02T00:00:00Z' },
+        { id: 'malware--dup', type: 'malware', name: 'LatestVersion', modified: '2025-01-01T00:00:00Z' },
+        { id: 'report--r', type: 'report', name: 'R1', object_refs: [] },
+        { id: 'report--r', type: 'report', name: 'R2', object_refs: ['malware--dup'] },
+      ],
+    } as StixBundle)
+    renderGraph()
+
+    expect(await screen.findByText('LatestVersion')).toBeInTheDocument()
+    expect(screen.queryByText('FirstVersion')).not.toBeInTheDocument()
+    expect(document.querySelectorAll('[data-node="malware--dup"]')).toHaveLength(1)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    const errorText = errSpy.mock.calls.flat().join(' ')
+    expect(errorText).not.toMatch(/same key|duplicate key/i)
+  })
+
+  it('renders a bundle with hostile __proto__ id without throwing or NaN attributes', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.fetchBundle.mockResolvedValue(JSON.parse(JSON.stringify({
+      id: 'bundle--proto',
+      type: 'bundle',
+      objects: [
+        { id: '__proto__', type: 'malware', name: 'ProtoMal' },
+        { id: 'malware--2', type: 'malware', name: 'PeerMal' },
+        { id: 'relationship--p', type: 'relationship', source_ref: '__proto__', relationship_type: 'uses', target_ref: 'malware--2' },
+      ],
+    })) as StixBundle)
+    api.fetchBundleLedger.mockResolvedValue(JSON.parse(
+      '{"version":1,"objects":{"__proto__":{"origin":"baseline"},"malware--2":{"origin":"entity"},"relationship--p":{"origin":"extracted"}},"entities":[],"relationships":[],"removed":[]}',
+    ))
+    renderGraph()
+
+    expect(await screen.findByText('ProtoMal')).toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('Search nodes…'), { target: { value: 'ProtoMal' } })
+    fireEvent.mouseDown(await screen.findByRole('button', { name: /ProtoMal/ }))
+    expect(await screen.findByText('From your STIX bundle, as received')).toBeInTheDocument()
+    const errorText = errSpy.mock.calls.flat().join(' ')
+    expect(errorText).not.toMatch(/NaN/i)
+  })
+
+  it('opens Against your bundle safely when enrich ledger fields are malformed', async () => {
+    api.fetchJob.mockResolvedValue({ ...JOB, pipeline_mode: 'enrich' })
+    api.fetchBundle.mockResolvedValue({
+      id: 'bundle--e',
+      type: 'bundle',
+      objects: [{ id: 'malware--1', type: 'malware', name: 'WellMess' }],
+    })
+    api.fetchBundleLedger.mockResolvedValue({
+      version: 1,
+      objects: 'bad',
+      entities: 'bad',
+      relationships: {},
+      removed: 'bad',
+      withheld: 42,
+    })
+    renderGraph()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Against your bundle' }))
+    expect(await screen.findByText('Against your STIX bundle')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /WellMess/ })).toBeInTheDocument()
   })
 })

@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { BundleNodeDetail, EdgeDetail } from './BundlePanels'
+import { BundleNodeDetail, EdgeDetail, FateChip, ReviewEdgeDetail, makeLabelOf } from './BundlePanels'
 import { buildBundleGraph } from './buildBundleGraph'
-import type { StixBundle, StixObject } from '../../types'
+import type { LedgerRelationship, StixBundle, StixObject } from '../../types'
 
 const AUTHOR = 'identity--ctiparsor'
 const obj = (id: string, type: string, extra: Record<string, unknown> = {}): StixObject =>
@@ -81,5 +81,32 @@ describe('BundleNodeDetail — an object’s description is Markdown, whole (ADR
     const { container } = renderNode('Long note. '.repeat(60) + 'THE END.')
 
     expect(container.querySelector('.md-preview')?.textContent).toContain('THE END.')
+  })
+})
+
+describe('makeLabelOf & panels — malformed objects and ledger fields (#1094)', () => {
+  it('makeLabelOf ignores invalid entries in objects and resolves valid ones', () => {
+    const valid = obj('malware--w', 'malware', { name: 'WINELOADER' })
+    const malformed = [null, 'x', 42, {}, { id: 1, type: 'malware' }, valid] as unknown as StixObject[]
+    const labelOf = makeLabelOf(new Map(), malformed)
+    expect(labelOf('malware--w')).toBe('WINELOADER')
+    expect(labelOf('missing--id')).toBe('missing--id')
+  })
+
+  it('does not throw when ReviewEdgeDetail / FateChip receive malformed changes', () => {
+    const badFate = {
+      source_value: 'APT29', relationship_type: 'uses', target_value: 'WINELOADER',
+      outcome: 'emitted', changes: 'not-a-list', times: 'not-a-list',
+    } as unknown as LedgerRelationship
+    const edge = {
+      id: 'r1', source: 'a', target: 'b', rel: 'uses', confidence: 0.9, accepted: true, evidence: '',
+    }
+    expect(() => render(
+      <>
+        <FateChip fate={badFate} hasLedger={true} labelOf={s => s} />
+        <ReviewEdgeDetail edge={edge} fate={badFate} hasLedger={true} byId={new Map()}
+          onClose={vi.fn()} onPick={vi.fn()} onShowInBundle={vi.fn()} labelOf={s => s} />
+      </>,
+    )).not.toThrow()
   })
 })

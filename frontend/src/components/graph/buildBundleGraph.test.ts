@@ -498,3 +498,165 @@ describe('buildBundleGraph — an SRO’s quote and justification (ADR-0093)', (
     expect(node?.context).toBe('Mentioned in *report*:\n\n> APT29 deployed WINELOADER')
   })
 })
+
+describe('buildBundleGraph — malformed, duplicate, huge and hostile bundles (#1094)', () => {
+  it('skips non-objects and entries missing text id/type, and counts skippedObjects', () => {
+    const valid = obj('malware--valid', 'malware', { name: 'ValidMal' })
+    const malformed = {
+      id: 'bundle--bad',
+      type: 'bundle',
+      objects: [null, 'x', 42, {}, { id: 1, type: 'malware' }, valid],
+    } as unknown as StixBundle
+
+    const g = buildBundleGraph(malformed, null, [], [])
+    expect(g.nodes.map(n => n.id)).toEqual(['malware--valid'])
+    expect(g.skippedObjects).toBe(5)
+  })
+
+  it('skips empty/whitespace id or type, arrays, and treats non-array objects as empty', () => {
+    const valid = obj('malware--ok', 'malware', { name: 'OK' })
+    const malformed = {
+      id: 'bundle--bad2',
+      type: 'bundle',
+      objects: [[], { id: '', type: 'malware' }, { id: '   ', type: 'malware' }, { id: 'malware--x', type: '' }, valid],
+    } as unknown as StixBundle
+
+    const g = buildBundleGraph(malformed, null, [], [])
+    expect(g.nodes.map(n => n.id)).toEqual(['malware--ok'])
+    expect(g.skippedObjects).toBe(4)
+
+    const empty = buildBundleGraph({ id: 'b', type: 'bundle', objects: [] }, null, [], [])
+    expect(empty.nodes).toEqual([])
+    expect(empty.skippedObjects).toBe(0)
+
+    const nonArray = buildBundleGraph({ id: 'b', type: 'bundle', objects: 'not-array' } as unknown as StixBundle, null, [], [])
+    expect(nonArray.nodes).toEqual([])
+    expect(nonArray.skippedObjects).toBe(0)
+  })
+
+  it('does not throw when ledger fields are non-arrays or contain non-objects', () => {
+    const { bundle, entities, relations } = fixture()
+    const badLedger = {
+      version: 1,
+      objects: 'not-an-object',
+      entities: { bad: true },
+      removed: 'not-a-list',
+      withheld: 42,
+      relationships: { not: 'a-list' },
+    } as unknown as BundleLedger
+
+    const g1 = buildBundleGraph(bundle, badLedger, entities, relations)
+    expect(g1.nodes.length).toBeGreaterThan(0)
+
+    const badItemsLedger = {
+      version: 1,
+      objects: { 'threat-actor--a': null, 'malware--w': 'bad' },
+      entities: [null, 'x', { value: 123, entity_type: null }],
+      removed: [null, 'bad', {}],
+      withheld: [null, 42, { source_ref: 5, target_ref: 'malware--w' }],
+      relationships: [
+        null,
+        'bad',
+        { source_value: 'APT29', relationship_type: 'uses', target_value: 'WINELOADER', outcome: 'emitted', changes: 'not-array', times: 'not-array' },
+        { source_value: 'WINELOADER', relationship_type: 'uses', target_value: 'Mimikatz', outcome: 'emitted', changes: { bad: 1 }, times: { bad: 1 } },
+      ],
+    } as unknown as BundleLedger
+
+    const g2 = buildBundleGraph(bundle, badItemsLedger, entities, relations)
+    expect(g2.edges.length).toBeGreaterThan(0)
+  })
+
+  it('ignores non-textual references without throwing or creating edges to non-text ids', () => {
+    const bundle = {
+      id: 'bundle--refs',
+      type: 'bundle',
+      objects: [
+        { id: '5', type: 'malware', name: 'NumericIdTarget', hashes: 'not-an-object', external_references: [null, 42] },
+        { id: 'malware--src', type: 'malware', name: 'Src', created_by_ref: 5, some_ref: 5, other_refs: [null, 3, {}], resolves_to_refs: '5' },
+        { id: 'report--r', type: 'report', name: 'R', object_refs: [null, 3] },
+        { id: 'relationship--bad1', type: 'relationship', source_ref: {}, relationship_type: 'uses', target_ref: '5' },
+        { id: 'relationship--bad2', type: 'relationship', source_ref: 5, relationship_type: 'uses', target_ref: 'malware--src' },
+      ],
+    } as unknown as StixBundle
+
+    const g = buildBundleGraph(bundle, null, [], [])
+    expect(g.skippedObjects).toBe(0)
+    expect(g.edges).toEqual([])
+    expect(g.unmatchedCount).toBe(2)
+  })
+
+  it('deduplicates repeated STIX ids keeping the last valid version in bundle order', () => {
+    const bundle: StixBundle = {
+      id: 'bundle--dup',
+      type: 'bundle',
+      objects: [
+        obj('malware--1', 'malware', { name: 'First Name', modified: '2025-01-02T00:00:00Z' }),
+        obj('malware--1', 'malware', { name: 'Last Name', modified: '2025-01-01T00:00:00Z' }),
+        { id: 'malware--1', type: 99 } as unknown as StixObject,
+        obj('report--1', 'report', { name: 'First Report', object_refs: [] }),
+        obj('report--1', 'report', { name: 'Last Report', object_refs: ['malware--1'] }),
+        sro('relationship--1', 'malware--1', 'uses', 'malware--1'),
+        sro('relationship--1', 'malware--1', 'related-to', 'malware--1'),
+      ],
+    }
+
+    const g = buildBundleGraph(bundle, null, [], [])
+    expect(g.nodes).toHaveLength(1)
+    expect(g.nodes[0].name).toBe('Last Name')
+    expect(g.meta).toHaveLength(1)
+    expect(g.meta[0].name).toBe('Last Report')
+    expect(g.edges).toHaveLength(1)
+    expect(g.edges[0].rel).toBe('related-to')
+    // Duplicate valid ids are not counted as skippedObjects; only the invalid 3rd entry is.
+    expect(g.skippedObjects).toBe(1)
+  })
+
+  it('handles 10,000 objects including 1,000 invalid ones in reasonable time', () => {
+    const objects: unknown[] = []
+    for (let i = 0; i < 9000; i++) {
+      objects.push(obj(`malware--${i}`, 'malware', { name: `Mal-${i}` }))
+    }
+    for (let i = 0; i < 1000; i++) {
+      objects.push(i % 2 === 0 ? null : { id: i, type: 'malware' })
+    }
+    const t0 = performance.now()
+    const g = buildBundleGraph({ id: 'bundle--big', type: 'bundle', objects } as StixBundle, null, [], [])
+    const elapsedMs = performance.now() - t0
+    expect(g.nodes).toHaveLength(9000)
+    expect(g.skippedObjects).toBe(1000)
+    expect(elapsedMs).toBeLessThan(2000)
+  })
+
+  it('safely handles hostile keys (__proto__, constructor, toString) and long strings without prototype pollution', () => {
+    const longStr = 'A'.repeat(50_000)
+    const bundle = JSON.parse(JSON.stringify({
+      id: 'bundle--hostile',
+      type: 'bundle',
+      objects: [
+        { id: '__proto__', type: 'malware', name: 'ProtoMal' },
+        { id: 'constructor', type: 'tool', name: 'CtorTool' },
+        { id: 'toString', type: '__proto__', name: longStr },
+        { id: 'relationship--p', type: 'relationship', source_ref: '__proto__', relationship_type: 'uses', target_ref: 'constructor' },
+      ],
+    })) as StixBundle
+    const ledger = JSON.parse(
+      '{"version":1,"objects":{"__proto__":{"origin":"baseline"},"constructor":{"origin":"entity"}},"entities":[],"relationships":[],"removed":[]}',
+    ) as BundleLedger
+
+    const g = buildBundleGraph(bundle, ledger, [], [])
+    expect(({} as Record<string, unknown>).origin).toBeUndefined()
+    expect(g.byId.get('__proto__')?.name).toBe('ProtoMal')
+    expect(g.nodeInfo.get('__proto__')?.origin).toBe('baseline')
+    expect(g.byId.get('constructor')?.name).toBe('CtorTool')
+    expect(g.byId.get('toString')?.name).toBe(longStr)
+    expect(g.deg['__proto__']).toBe(1)
+    expect(g.adj['__proto__']?.has('constructor')).toBe(true)
+    expect(g.typeCounts['__proto__']).toBe(1)
+  })
+
+  it('stixLabel handles malformed objects without throwing', () => {
+    expect(stixLabel(null as unknown as StixObject)).toBe('')
+    expect(stixLabel({ type: 'malware' } as unknown as StixObject)).toBe('malware ')
+    expect(stixLabel({ id: 'file--1', type: 'file', hashes: null } as unknown as StixObject)).toBe('file')
+  })
+})

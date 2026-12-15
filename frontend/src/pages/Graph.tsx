@@ -37,7 +37,7 @@ import { isImported, type LedgerRelationship } from '../types'
 import { typeDot, typeSoft, typeInk, typeLabel, REL_TYPES, suggestRelType, confPct, TYPE_GROUPS, verbsForPair } from '../components/review/tokens'
 import GraphCanvas, { type GraphCanvasHandle } from '../components/graph/GraphCanvas'
 import { type GraphNode, type GraphEdge, type EdgeKind, getTier } from '../components/graph/graphLayout'
-import { buildGraphData, type GraphData } from '../components/graph/buildGraphData'
+import { buildGraphData, isRecord, normalizeLedger, type GraphData } from '../components/graph/buildGraphData'
 import { buildBundleGraph } from '../components/graph/buildBundleGraph'
 import {
   BaselineLegend, BundleMeta, BundleNodeDetail, DiffPanel, EdgeDetail, FateChip, ProvenanceLegend,
@@ -867,11 +867,12 @@ export default function Graph() {
   // After a refused rebuild, `served` is the previous build's: not what the server serves now.
   const refused = bundleError instanceof BundleRefusedError ? bundleError : null
   const bundle  = refused ? null : served
-  const graphBundle = Array.isArray(bundle?.objects) ? bundle : undefined
-  const { data: ledger = null } = useQuery({
+  const graphBundle = isRecord(bundle) && Array.isArray(bundle.objects) ? bundle : undefined
+  const { data: rawLedger = null } = useQuery({
     queryKey: ['bundle-ledger', jobId], enabled: !!jobId, retry: false,
     queryFn: () => fetchBundleLedger(jobId!),
   })
+  const ledger = useMemo(() => normalizeLedger(rawLedger), [rawLedger])
 
   // ── Derive graph data ──────────────────────────────────────────────────────
   // The review data always exists: the link editor works on the stored rows in
@@ -1083,6 +1084,7 @@ export default function Graph() {
   const changedCount = edges.filter(e => e.changed && e.kind !== 'dropped').length
   const fromBundleCount = nodes.filter(n => n.baseline && !n.ghost).length
   const addedCount      = nodes.filter(n => !n.ghost && !n.baseline).length
+  const skippedObjects  = bundleData?.skippedObjects ?? 0
   const bundleRefused = mode === 'bundle' ? refused : null
   const noBundle     = mode === 'bundle' && !bundleLoading && !bundle && !refused
 
@@ -1195,6 +1197,11 @@ export default function Graph() {
             ))}
           </div>
 
+          {mode === 'bundle' && skippedObjects > 0 && (
+            <RailNote tone="warn" role="status">
+              {skippedObjects} object{skippedObjects === 1 ? '' : 's'} skipped (malformed or missing id/type).
+            </RailNote>
+          )}
           {mode === 'bundle' && bundle && !bundleData?.hasLedger && (
             <RailNote tone="warn">
               This bundle was built before provenance tracking: links are classified from their own
@@ -1542,10 +1549,10 @@ export default function Graph() {
   )
 }
 
-function RailNote({ tone, children }: { tone: 'warn' | 'no' | 'info'; children: React.ReactNode }) {
+function RailNote({ tone, role, children }: { tone: 'warn' | 'no' | 'info'; role?: 'status'; children: React.ReactNode }) {
   const c = tone === 'info' ? 'var(--frost)' : `var(--${tone})`
   return (
-    <div style={{
+    <div role={role} style={{
       fontSize: 10.5, color: 'var(--ink-2)', lineHeight: 1.45,
       background: `color-mix(in oklab, ${c} 8%, transparent)`,
       borderLeft: `2px solid ${c}`, borderRadius: 4, padding: '6px 8px',

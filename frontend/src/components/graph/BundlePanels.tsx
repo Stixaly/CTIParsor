@@ -8,7 +8,8 @@ import { X, ArrowRight } from 'lucide-react'
 import type { LedgerRelationship, StixObject } from '../../types'
 import type { EdgeKind, GraphEdge, GraphNode } from './graphLayout'
 import type { BundleEdgeInfo, BundleNodeInfo, DiffItem, DiffKind } from './buildBundleGraph'
-import { stixLabel } from './buildBundleGraph'
+import { isStixObject, stixLabel } from './buildBundleGraph'
+import { asArray, asObjectArray, isRecord } from './buildGraphData'
 import {
   EDGE_KIND_ORDER, EDGE_KIND_STYLE, EDGE_ORIGIN_LABEL, OBJECT_ORIGIN_LABEL,
   benignReason, describeChange, describeTime, entityReason, entryReason, isRenamed, relationshipReason,
@@ -23,8 +24,7 @@ type ShippedTime = {
 }
 
 function shippedTimes(sro: StixObject | null): ShippedTime[] {
-  const raw = sro?.x_temporal_assertions
-  return Array.isArray(raw) ? (raw as ShippedTime[]) : []
+  return asObjectArray<ShippedTime>(sro?.x_temporal_assertions)
 }
 import { typeDot, typeInk, typeLabel, typeSoft } from '../review/tokens'
 
@@ -36,6 +36,8 @@ const HEAD: React.CSSProperties = {
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null)
+const ownLabel = (table: Record<string, string>, key: string | undefined): string | undefined =>
+  key && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined
 
 function KindSwatch({ kind }: { kind: EdgeKind }) {
   const s = EDGE_KIND_STYLE[kind]
@@ -128,7 +130,8 @@ export function BaselineLegend({ fromBundle, added }: { fromBundle: number; adde
 // ── Left rail: what else the bundle carries ───────────────────────────────────
 
 export function BundleMeta({ meta }: { meta: StixObject[] }) {
-  if (meta.length === 0) return null
+  const items = asArray(meta).filter(isStixObject)
+  if (items.length === 0) return null
   const line = (o: StixObject) => {
     switch (o.type) {
       case 'report': {
@@ -148,7 +151,7 @@ export function BundleMeta({ meta }: { meta: StixObject[] }) {
     <div>
       <div style={HEAD}>Also in the bundle</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-        {meta.map(o => (
+        {items.map(o => (
           <div key={o.id} title={o.id} style={{ fontSize: 10.5, color: 'var(--ink-3)', lineHeight: 1.35 }}>
             {line(o)}
           </div>
@@ -261,7 +264,7 @@ export function BundleNodeDetail({
   const incident = edges.filter(e => e.source === node.id || e.target === node.id)
   const o = info?.object ?? null
   const description = str(o?.description)
-  const hashes = o?.hashes && typeof o.hashes === 'object' ? Object.entries(o.hashes) : []
+  const hashes = isRecord(o?.hashes) ? Object.entries(o.hashes) : []
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <PanelHeader
@@ -281,7 +284,7 @@ export function BundleNodeDetail({
           <div style={{ marginBottom: 14 }}>
             <div style={HEAD}>Why it is in the bundle</div>
             <div style={{ fontSize: 11.5, color: 'var(--ink)' }}>
-              {OBJECT_ORIGIN_LABEL[info?.origin ?? ''] ?? info?.origin ?? 'Unrecorded'}
+              {ownLabel(OBJECT_ORIGIN_LABEL, info?.origin) ?? info?.origin ?? 'Unrecorded'}
             </div>
             {typeof info?.originInfo.ioc_value === 'string' && (
               <div style={{ fontSize: 10.5, color: 'var(--ink-3)', marginTop: 2 }}>from IoC {info.originInfo.ioc_value}</div>
@@ -309,7 +312,7 @@ export function BundleNodeDetail({
             )}
             {Array.isArray(info?.originInfo.added_imports) && (
               <Note tone="warn">
-                The report declares <code>{(info.originInfo.added_imports as string[]).map(m => `import "${m}"`).join(', ')}</code> outside
+                The report declares <code>{(info.originInfo.added_imports as unknown[]).filter((m): m is string => typeof m === 'string').map(m => `import "${m}"`).join(', ')}</code> outside
                 the rule; it was added to the pattern.
               </Note>
             )}
@@ -335,13 +338,17 @@ export function BundleNodeDetail({
                   <span style={{ color: 'var(--ink-4)' }}> · {typeLabel(entity.entity_type)} · {entity.source}</span>
                   {ledger.outcome === 'merged' && <div style={{ color: 'var(--warn)' }}>merged: {entryReason(ledger)}</div>}
                   {ledger.outcome === 'emitted' && isRenamed(ledger.reason) && (
-                    <div style={{ color: 'var(--warn)' }}>renamed “{ledger.stix_name}”: {entryReason(ledger)}</div>
+                    <div style={{ color: 'var(--warn)' }}>renamed “{typeof ledger.stix_name === 'string' ? ledger.stix_name : ''}”: {entryReason(ledger)}</div>
                   )}
-                  {ledger.outcome === 'emitted' && ledger.reason === 'type_conflict' && (
-                    <div style={{ color: 'var(--warn)' }}>
-                      type conflict{ledger.mitre_ids?.length ? ` (MITRE ${ledger.mitre_ids.join(', ')}: ${(ledger.mitre_types ?? []).join(', ')})` : ''}: {entityReason(ledger.reason)}
-                    </div>
-                  )}
+                  {ledger.outcome === 'emitted' && ledger.reason === 'type_conflict' && (() => {
+                    const mitreIds = asArray(ledger.mitre_ids).filter((x): x is string => typeof x === 'string')
+                    const mitreTypes = asArray(ledger.mitre_types).filter((x): x is string => typeof x === 'string')
+                    return (
+                      <div style={{ color: 'var(--warn)' }}>
+                        type conflict{mitreIds.length ? ` (MITRE ${mitreIds.join(', ')}: ${mitreTypes.join(', ')})` : ''}: {entityReason(ledger.reason)}
+                      </div>
+                    )
+                  })()}
                 </div>
               ))}
             </div>
@@ -400,7 +407,7 @@ export function EdgeDetail({
   const src = byId.get(edge.source), tgt = byId.get(edge.target)
   const sro = info?.sro ?? null
   const kind = edge.kind ?? 'unknown'
-  const premises = Array.isArray(sro?.x_inferred_from) ? sro!.x_inferred_from as string[] : []
+  const premises = asArray(sro?.x_inferred_from).filter((p): p is string => typeof p === 'string')
   // The quote is x_evidence_text; `description` is the Markdown justification (ADR-0093).
   const quote = str(sro?.x_evidence_text) ?? edge.evidence
   const description = str(sro?.description)
@@ -437,7 +444,7 @@ export function EdgeDetail({
           <div style={{ marginBottom: 14 }}>
             <div style={HEAD}>Why it is in the bundle</div>
             <div style={{ fontSize: 11.5, color: 'var(--ink)', marginBottom: 6 }}>
-              {EDGE_ORIGIN_LABEL[info?.origin ?? 'unknown'] ?? info?.origin}
+              {ownLabel(EDGE_ORIGIN_LABEL, info?.origin) ?? info?.origin ?? EDGE_ORIGIN_LABEL.unknown}
             </div>
             <dl style={{ display: 'flex', flexDirection: 'column', gap: 4, margin: 0 }}>
               {typeof sro.x_evidence_label === 'string' && <Row k="evidence">{sro.x_evidence_label}</Row>}
@@ -470,8 +477,8 @@ export function EdgeDetail({
             {premises.length > 0 && (
               <div style={{ marginTop: 8 }}>
                 <div style={{ fontSize: 10.5, color: 'var(--ink-3)', marginBottom: 3 }}>Composed from</div>
-                {premises.map(p => (
-                  <button key={p} onClick={() => onPickEdge(p)}
+                {premises.map((p, i) => (
+                  <button key={`${p}-${i}`} onClick={() => onPickEdge(p)}
                     style={{ display: 'block', fontSize: 10.5, color: 'var(--accent)', background: 'none', border: 'none',
                              padding: '1px 0', cursor: 'pointer', textAlign: 'left', ...MONO }}>
                     {labelOf(p)}
@@ -512,10 +519,10 @@ export function EdgeDetail({
                   {ledger.outcome === 'merged' && (
                     <div style={{ color: 'var(--ink-3)' }}>Same edge as another row or a Stage 4 edge — merged into this one.</div>
                   )}
-                  {ledger.changes.map((c, j) => (
+                  {asObjectArray<LedgerRelationship['changes'][number]>(ledger.changes).map((c, j) => (
                     <div key={j} style={{ color: 'var(--warn)' }}>{describeChange(c, labelOf)}</div>
                   ))}
-                  {(ledger.times ?? []).map((t, j) => (
+                  {asObjectArray<NonNullable<LedgerRelationship['times']>[number]>(ledger.times).map((t, j) => (
                     <div key={`t${j}`} style={{ color: t.outcome === 'withheld' ? 'var(--ink-3)' : 'var(--ink-2)' }}>
                       {describeTime(t)}
                     </div>
@@ -551,7 +558,7 @@ function diffReason(d: DiffItem, labelOf: (id: string) => string): string {
   if (d.reason === 'removed_since_build') return 'rejected or deleted after the build — still in the stored bundle'
   if (d.reason === 'dates_changed_since_build') return 'its dates changed after the build'
   if (d.reason === 'merged_into_edge') return 'same edge as another row or a Stage 4 edge'
-  if (d.kind === 'changed' && d.ledgerRel) return d.ledgerRel.changes.map(c => describeChange(c, labelOf)).join(' · ')
+  if (d.kind === 'changed' && d.ledgerRel) return asObjectArray<LedgerRelationship['changes'][number]>(d.ledgerRel.changes).map(c => describeChange(c, labelOf)).join(' · ')
   if (d.subject === 'entity' || d.subject === 'object') return entityReason(d.reason)
   return relationshipReason(d.reason)
 }
@@ -671,21 +678,24 @@ export function ReviewEdgeDetail({
           <Note tone="warn">Added or restored after the bundle was built — the next rebuild includes it.</Note>
         ) : fate.outcome === 'dropped' ? (
           <Note tone="no"><b>Not in the bundle</b>: {relationshipReason(fate.reason)}.</Note>
-        ) : (
-          <>
-            <Note tone={fate.changes.length ? 'warn' : 'ok'}>
-              {fate.outcome === 'merged' ? 'Merged into an edge that already exists' : 'Ships'} as{' '}
-              <span style={MONO}>{fate.final_type}</span>
-              {fate.source_ref && fate.target_ref && <> — {labelOf(fate.source_ref)} → {labelOf(fate.target_ref)}</>}
-              {fate.changes.map((c, i) => <div key={i} style={{ marginTop: 4 }}>{describeChange(c, labelOf)}</div>)}
-            </Note>
-            {fate.stix_id && (
-              <button onClick={() => onShowInBundle(fate.stix_id!)} className="btn-ghost" style={{ fontSize: 11 }}>
-                Show it in the bundle view
-              </button>
-            )}
-          </>
-        )}
+        ) : (() => {
+          const changes = asObjectArray<LedgerRelationship['changes'][number]>(fate.changes)
+          return (
+            <>
+              <Note tone={changes.length ? 'warn' : 'ok'}>
+                {fate.outcome === 'merged' ? 'Merged into an edge that already exists' : 'Ships'} as{' '}
+                <span style={MONO}>{fate.final_type}</span>
+                {fate.source_ref && fate.target_ref && <> — {labelOf(fate.source_ref)} → {labelOf(fate.target_ref)}</>}
+                {changes.map((c, i) => <div key={i} style={{ marginTop: 4 }}>{describeChange(c, labelOf)}</div>)}
+              </Note>
+              {fate.stix_id && (
+                <button onClick={() => onShowInBundle(fate.stix_id!)} className="btn-ghost" style={{ fontSize: 11 }}>
+                  Show it in the bundle view
+                </button>
+              )}
+            </>
+          )
+        })()}
         {edge.evidence && (
           <div style={{ marginTop: 14 }}>
             <div style={HEAD}>Quoted evidence</div>
@@ -709,14 +719,15 @@ export function FateChip({ fate, hasLedger, rejected, labelOf }: {
 }) {
   if (!hasLedger || rejected) return null
   let text: string, tone: string, title: string
+  const changes = fate ? asObjectArray<LedgerRelationship['changes'][number]>(fate.changes) : []
   if (!fate) {
     text = 'not built yet'; tone = 'var(--warn)'
     title = 'Added or restored after the bundle was built — the next rebuild includes it.'
   } else if (fate.outcome === 'dropped') {
     text = 'not in bundle'; tone = 'var(--no)'; title = relationshipReason(fate.reason)
-  } else if (fate.changes.length > 0) {
+  } else if (changes.length > 0) {
     text = `ships as ${fate.final_type}`; tone = 'var(--warn)'
-    title = fate.changes.map(c => describeChange(c, labelOf)).join('\n')
+    title = changes.map(c => describeChange(c, labelOf)).join('\n')
   } else if (fate.outcome === 'merged') {
     text = 'merged'; tone = 'var(--frost)'; title = 'Same edge as another row or a Stage 4 edge'
   } else {
@@ -732,15 +743,23 @@ export function FateChip({ fate, hasLedger, rejected, labelOf }: {
 
 /** Label for any STIX id: the drawn node's name, else the object's own. */
 export function makeLabelOf(byId: Map<string, GraphNode>, objects: StixObject[]) {
-  const byStix = new Map(objects.map(o => [o.id, o]))
+  const byStix = new Map<string, StixObject>()
+  for (const o of asArray(objects)) {
+    if (isStixObject(o)) byStix.set(o.id, o)
+  }
   return (id: string) => {
+    if (typeof id !== 'string') return String(id ?? '')
     const n = byId.get(id)
     if (n) return n.name
     const o = byStix.get(id)
     if (!o) return id
     if (o.type === 'relationship') {
-      const s = byStix.get(String(o.source_ref)), t = byStix.get(String(o.target_ref))
-      return `${s ? stixLabel(s) : o.source_ref} ${o.relationship_type} ${t ? stixLabel(t) : o.target_ref}`
+      const srcRef = typeof o.source_ref === 'string' ? o.source_ref : ''
+      const tgtRef = typeof o.target_ref === 'string' ? o.target_ref : ''
+      const relType = typeof o.relationship_type === 'string' ? o.relationship_type : ''
+      const s = srcRef ? byStix.get(srcRef) : undefined
+      const t = tgtRef ? byStix.get(tgtRef) : undefined
+      return `${s ? stixLabel(s) : srcRef} ${relType} ${t ? stixLabel(t) : tgtRef}`
     }
     return stixLabel(o)
   }

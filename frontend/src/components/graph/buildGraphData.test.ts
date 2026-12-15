@@ -85,4 +85,43 @@ describe('buildGraphData', () => {
     expect(g.unmatchedCount).toBe(0)
     expect(g.byId.size).toBe(0)
   })
+
+  it('does not throw when ledger fields are malformed (non-list relationships or changes)', () => {
+    const a = entity('APT29', 'threat_actor')
+    const m = entity('WellMess', 'malware')
+    const r = rel('APT29', 'WellMess')
+
+    const objLedger = { version: 1, objects: {}, entities: [], relationships: { bad: true }, removed: [] }
+    expect(() => buildGraphData([a, m], [r], objLedger as unknown as never)).not.toThrow()
+
+    const strLedger = { version: 1, objects: {}, entities: [], relationships: 'bad', removed: [] }
+    expect(() => buildGraphData([a, m], [r], strLedger as unknown as never)).not.toThrow()
+
+    const badRowLedger = {
+      version: 1,
+      objects: {},
+      entities: [],
+      relationships: [
+        null,
+        'bad',
+        { source_value: 'APT29', relationship_type: 'uses', target_value: 'WellMess', outcome: 'emitted', changes: 'not-array' },
+      ],
+      removed: [],
+    }
+    const g = buildGraphData([a, m], [r], badRowLedger as unknown as never)
+    expect(g.edges).toHaveLength(1)
+    expect(g.edges[0].changed).toBeUndefined()
+  })
+
+  it('handles hostile __proto__ / constructor entity ids and types safely', () => {
+    const e1 = { ...entity('Alpha', '__proto__'), id: '__proto__' }
+    const e2 = { ...entity('Beta', 'constructor'), id: 'constructor' }
+    const r = rel('Alpha', 'Beta')
+    const g = buildGraphData([e1, e2], [r])
+    expect(g.byId.get('__proto__')?.name).toBe('Alpha')
+    expect(g.deg['__proto__']).toBe(1)
+    expect(g.adj['__proto__']?.has('constructor')).toBe(true)
+    expect(g.typeCounts['__proto__']).toBe(1)
+    expect(g.typeCounts['constructor']).toBe(1)
+  })
 })
