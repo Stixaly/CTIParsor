@@ -23,13 +23,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Download, Eye, Link2, X, Search, RotateCcw,
   Maximize2, Tag, Network, AlignCenter, CircleDot, Check, Trash2,
-  Plus, ChevronLeft, GitCompare, GitMerge, RefreshCw, ClipboardCheck,
+  Plus, ChevronLeft, GitCompare, GitMerge, RefreshCw, ClipboardCheck, Scissors,
 } from 'lucide-react'
 
 import {
   fetchJob, fetchEntities, fetchRelationships, fetchBundle, fetchBundleLedger, fetchBundleLint,
-  createRelationship, updateRelationship, deleteRelationship,
-  createEntity, BundleRefusedError, errorDetail,
+  fetchBundleStatus, createRelationship, updateRelationship, deleteRelationship,
+  createEntity, req, BundleRefusedError, errorDetail,
 } from '../api/client'
 import { downloadBundle } from '../stix/downloadBundle'
 import { useDebouncedFinalize } from '../stix/useDebouncedFinalize'
@@ -204,7 +204,7 @@ function ConfBar({ value }: { value: number }) {
 // ── Detail Panel ──────────────────────────────────────────────────────────────
 
 function DetailPanel({
-  node, edges, byId, onClose, onPick, onPickEdge, fate, labelOf,
+  node, edges, byId, onClose, onPick, onPickEdge, fate, labelOf, canEdit, onMerge, onSplit,
 }: {
   node: GraphNode
   edges: GraphEdge[]
@@ -215,6 +215,10 @@ function DetailPanel({
   /** What the stored bundle did with each row (absent without a ledger). */
   fate?: Map<string, LedgerRelationship>
   labelOf: (id: string) => string
+  /** #704: an analyst (not a reader) gets the merge/split operations on the node. */
+  canEdit?: boolean
+  onMerge?: (id: string) => void
+  onSplit?: (id: string) => void
 }) {
   const incident = edges.filter(e => e.source === node.id || e.target === node.id)
 
@@ -268,6 +272,31 @@ function DetailPanel({
             ))}
           </div>
         </div>
+
+        {/* Graph operations (#704): merge this node into another, or split it */}
+        {canEdit && (onMerge || onSplit) && (
+          <div style={{ marginBottom: 14 }}>
+            <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--ink-3)', marginBottom: 7 }}>
+              Graph operations
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {onMerge && (
+                <button onClick={() => onMerge(node.id)} className="btn-ghost"
+                  title="Absorb this entity into another one: its links are rewired"
+                  style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, padding: '4px 9px' }}>
+                  <GitMerge size={11} /> Merge into…
+                </button>
+              )}
+              {onSplit && (
+                <button onClick={() => onSplit(node.id)} className="btn-ghost"
+                  title="Move some of this entity's links to a new entity"
+                  style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, padding: '4px 9px' }}>
+                  <Scissors size={11} /> Split…
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Relationships */}
         <div>
@@ -819,6 +848,474 @@ function AddRelForm({
   )
 }
 
+// ── Graph edition: merge / split of entities (#704, ADR-0126) ──────────────────
+// The server owns the semantics (api/routes/relationships.py); these helpers only
+// preview them from the already-loaded review rows, so the analyst sees what a
+// merge or a split will do before confirming.  Relationships reference entities
+// by VALUE, so an edge "touches" a node when one of its ends' value matches.
+
+export interface GraphMergeResult {
+  keep_id: string
+  absorb_id: string
+  absorbed_value: string
+  rewired: string[]
+  dropped_self_loops: string[]
+  duplicates: string[][]
+  skipped_imported: string[]
+  revision: number
+}
+
+export interface GraphSplitResult {
+  entity_id: string
+  target_id: string
+  created: boolean
+  moved: string[]
+  duplicates: string[][]
+  revision: number
+}
+
+/** The value key the server rewires on (lower-cased, trimmed). */
+const valKey = (v: string) => v.trim().toLowerCase()
+
+export interface MergePreview {
+  /** Why the merge cannot run at all (type mismatch, baseline row…): shown, confirm off. */
+  conflict: string | null
+  rewired: GraphEdge[]
+  /** Rewired edges that would become self-loops: the server deletes and reports them. */
+  selfLoops: GraphEdge[]
+  /** Groups of edges sharing (source, verb, target) after the merge, left in place. */
+  duplicates: GraphEdge[][]
+  /** Baseline rows referencing the absorbed value, already rejected: left untouched. */
+  skippedImported: GraphEdge[]
+}
+
+export function computeMergePreview(
+  absorb: GraphNode,
+  keep: GraphNode | null,
+  edges: GraphEdge[],
+  byId: Map<string, GraphNode>,
+  importedRelIds: Set<string>,
+  importedEntIds: Set<string>,
+): MergePreview {
+  const aKey = valKey(absorb.name)
+  const touches = (e: GraphEdge) =>
+    valKey(byId.get(e.source)?.name ?? '') === aKey || valKey(byId.get(e.target)?.name ?? '') === aKey
+  const rewiredAll = edges.filter(touches)
+  const skippedImported = rewiredAll.filter(e => importedRelIds.has(e.id) && e.accepted === false)
+  const shippingImported = rewiredAll.filter(e => importedRelIds.has(e.id) && e.accepted !== false)
+  const rewired = rewiredAll.filter(e => !importedRelIds.has(e.id))
+  const kKey = keep ? valKey(keep.name) : null
+  // After the rewire, an edge's ends become the kept value where they were the absorbed one.
+  const endAfter = (id: string) => {
+    const n = byId.get(id)
+    const k = n ? valKey(n.name) : ''
+    return k === aKey ? (kKey ?? k) : k
+  }
+  const selfLoops = rewired.filter(e => endAfter(e.source) === endAfter(e.target))
+  // Duplicate groups over the rows that would ship (not rejected), after the rewire.
+  const groups = new Map<string, GraphEdge[]>()
+  for (const e of edges) {
+    if (e.accepted === false) continue
+    const key = [endAfter(e.source), e.rel.trim().toLowerCase(), endAfter(e.target)].join('\u0000')
+    const arr = groups.get(key) ?? []
+    arr.push(e)
+    groups.set(key, arr)
+  }
+  const duplicates = [...groups.values()].filter(g => g.length > 1)
+  let conflict: string | null = null
+  if (importedEntIds.has(absorb.id)) {
+    conflict = `“${absorb.name}” is a row of your STIX bundle (ADR-0090): accept or reject it, do not merge it`
+  } else if (shippingImported.length > 0) {
+    conflict = `${shippingImported.length} relationship(s) of your STIX bundle reference “${absorb.name}” and cannot be rewired — reject them first`
+  } else if (keep && keep.type !== absorb.type) {
+    conflict = `alias collision: “${keep.name}” is ${typeLabel(keep.type)} but “${absorb.name}” is ${typeLabel(absorb.type)} — edit one of them first`
+  }
+  return { conflict, rewired, selfLoops, duplicates, skippedImported }
+}
+
+export interface SplitPreview {
+  moved: GraphEdge[]
+  /** Moved edges whose both ends are the split entity: they stay self-loops on the new value. */
+  selfLoops: GraphEdge[]
+  duplicates: GraphEdge[][]
+}
+
+export function computeSplitPreview(
+  entity: GraphNode,
+  edges: GraphEdge[],
+  byId: Map<string, GraphNode>,
+  movedIds: Set<string>,
+  newValue: string,
+): SplitPreview {
+  const eKey = valKey(entity.name)
+  const nKey = valKey(newValue)
+  const endAfter = (id: string) => {
+    const n = byId.get(id)
+    const k = n ? valKey(n.name) : ''
+    return k === eKey ? nKey : k
+  }
+  const moved = edges.filter(e => movedIds.has(e.id))
+  const selfLoops = moved.filter(e => endAfter(e.source) === endAfter(e.target) && endAfter(e.source) === nKey)
+  const groups = new Map<string, GraphEdge[]>()
+  for (const e of edges) {
+    if (e.accepted === false) continue
+    const inMove = movedIds.has(e.id)
+    const sk = inMove ? endAfter(e.source) : valKey(byId.get(e.source)?.name ?? '')
+    const tk = inMove ? endAfter(e.target) : valKey(byId.get(e.target)?.name ?? '')
+    const key = [sk, e.rel.trim().toLowerCase(), tk].join('\u0000')
+    const arr = groups.get(key) ?? []
+    arr.push(e)
+    groups.set(key, arr)
+  }
+  const duplicates = [...groups.values()].filter(g => g.length > 1)
+  return { moved, selfLoops, duplicates }
+}
+
+// ── MergePanel ────────────────────────────────────────────────────────────────
+
+export function MergePanel({
+  jobId, absorb, initialKeepId, nodes, edges, byId, importedRelIds, importedEntIds, revision,
+  onClose, onDone,
+}: {
+  jobId: string
+  absorb: GraphNode
+  initialKeepId: string | null
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+  byId: Map<string, GraphNode>
+  importedRelIds: Set<string>
+  importedEntIds: Set<string>
+  /** jobs.review_revision as loaded — the CAS token of the merge request. */
+  revision: number | undefined
+  onClose: () => void
+  onDone: (result: GraphMergeResult) => void
+}) {
+  const [keepId, setKeepId] = useState<string | null>(initialKeepId)
+  const [query, setQuery] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const keep = keepId ? byId.get(keepId) ?? null : null
+  const preview = useMemo(
+    () => computeMergePreview(absorb, keep, edges, byId, importedRelIds, importedEntIds),
+    [absorb, keep, edges, byId, importedRelIds, importedEntIds],
+  )
+  const options = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return nodes
+      .filter(n => n.id !== absorb.id && (!q || n.name.toLowerCase().includes(q) || n.type.includes(q)))
+      .slice(0, 8)
+  }, [nodes, absorb.id, query])
+
+  const confirm = async () => {
+    if (!keep || busy || preview.conflict) return
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await req<GraphMergeResult>(`/jobs/${encodeURIComponent(jobId)}/relationships/merge`, {
+        method: 'POST',
+        body: JSON.stringify({
+          keep_id: keep.id,
+          absorb_id: absorb.id,
+          ...(revision !== undefined ? { expected_revision: revision } : {}),
+        }),
+      })
+      onDone(res)
+    } catch (err) {
+      // A 409 (another session changed the rows) or a refusal is shown here, not swallowed.
+      setError(errorDetail(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const inputStyle: React.CSSProperties = {
+    width: '100%', fontSize: 11, padding: '5px 7px', borderRadius: 6,
+    border: '1px solid var(--rule)', background: 'var(--bg-soft)',
+    color: 'var(--ink)', fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box',
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <div style={{ padding: '13px 16px 10px', borderBottom: '1px solid var(--rule)', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <GitMerge size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>Merge entities</div>
+            <div style={{ fontSize: 10, color: 'var(--ink-3)' }}>
+              <span style={{ color: 'var(--ink-2)' }}>{safeText(absorb.name)}</span> is absorbed into the entity you pick
+            </div>
+          </div>
+          <button onClick={onClose}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-4)', display: 'flex', padding: 2 }}>
+            <X size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
+        <div style={{ fontSize: 10, color: 'var(--ink-4)', marginBottom: 2, fontWeight: 500 }}>
+          Keep (surviving entity)
+        </div>
+        {keep ? (
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 6,
+            padding: '5px 7px', background: 'var(--bg-soft)',
+            border: '1px solid var(--rule)', borderRadius: 6, fontSize: 11,
+          }}>
+            <span style={{ width: 7, height: 7, borderRadius: '50%', background: typeDot(keep.type), flexShrink: 0 }} />
+            <span style={{ color: 'var(--ink-3)', fontSize: 9.5, flexShrink: 0 }}>{typeLabel(keep.type)}</span>
+            <span style={{ flex: 1, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {safeText(keep.name)}
+            </span>
+            <button onClick={() => setKeepId(null)}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-4)', padding: 0, fontSize: 14, lineHeight: 1 }}>
+              ×
+            </button>
+          </div>
+        ) : (
+          <>
+            <input value={query} onChange={e => setQuery(e.target.value)} className="field-ring"
+              placeholder="Search entities…" style={inputStyle} />
+            {options.length > 0 && (
+              <div style={{
+                marginTop: 3, background: 'var(--bg-elev)', border: '1px solid var(--rule)',
+                borderRadius: 6, boxShadow: 'var(--shadow-pop)', maxHeight: 180, overflowY: 'auto',
+              }}>
+                {options.map(n => (
+                  <button key={n.id} onClick={() => { setKeepId(n.id); setQuery('') }}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 6, width: '100%',
+                      padding: '5px 9px', border: 'none', background: 'transparent',
+                      cursor: 'pointer', textAlign: 'left', fontSize: 11, color: 'var(--ink)',
+                    }}
+                    onMouseEnter={ev => (ev.currentTarget.style.background = 'var(--accent-soft)')}
+                    onMouseLeave={ev => (ev.currentTarget.style.background = 'transparent')}
+                  >
+                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: typeDot(n.type), flexShrink: 0 }} />
+                    <span style={{ color: 'var(--ink-3)', fontSize: 9.5, flexShrink: 0 }}>{typeLabel(n.type)}</span>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{safeText(n.name)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
+        {error && (
+          <p role="alert" style={{ fontSize: 11, color: 'var(--no)', margin: '10px 0 0', wordBreak: 'break-word' }}>
+            Not merged: {error}
+          </p>
+        )}
+        {preview.conflict && (
+          <p role="alert" style={{ fontSize: 11, color: 'var(--no)', margin: '10px 0 0', wordBreak: 'break-word' }}>
+            {preview.conflict}
+          </p>
+        )}
+
+        {keep && (
+          <div style={{ marginTop: 12, fontSize: 11, color: 'var(--ink-2)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div>{preview.rewired.length} relationship(s) will be rewired to “{safeText(keep.name)}”</div>
+            {preview.selfLoops.length > 0 && (
+              <div style={{ color: 'var(--warn)' }}>
+                {preview.selfLoops.length} will become self-loop(s) and be deleted
+              </div>
+            )}
+            {preview.duplicates.length > 0 && (
+              <div style={{ color: 'var(--warn)' }}>
+                {preview.duplicates.length} duplicate group(s) after the merge (kept, shown parallel)
+              </div>
+            )}
+            {preview.skippedImported.length > 0 && (
+              <div style={{ color: 'var(--ink-4)' }}>
+                {preview.skippedImported.length} rejected baseline row(s) left untouched
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div style={{ display: 'flex', gap: 6, padding: '10px 16px', borderTop: '1px solid var(--rule-soft)', flexShrink: 0 }}>
+        <button onClick={onClose} className="btn-ghost" style={{ flex: 1, fontSize: 11, padding: '5px 0', justifyContent: 'center' }}>
+          Cancel
+        </button>
+        <button onClick={() => void confirm()} disabled={!keep || busy || !!preview.conflict} className="btn-primary"
+          style={{ flex: 1, fontSize: 11, padding: '5px 0', justifyContent: 'center' }}>
+          {busy ? 'Merging…' : 'Merge'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ── SplitPanel ────────────────────────────────────────────────────────────────
+
+export function SplitPanel({
+  jobId, entity, edges, byId, revision, onClose, onDone,
+}: {
+  jobId: string
+  entity: GraphNode
+  edges: GraphEdge[]
+  byId: Map<string, GraphNode>
+  revision: number | undefined
+  onClose: () => void
+  onDone: (result: GraphSplitResult) => void
+}) {
+  const [newValue, setNewValue] = useState('')
+  const [newType, setNewType] = useState(entity.type)
+  const [moved, setMoved] = useState<Set<string>>(new Set())
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const eKey = valKey(entity.name)
+  const incident = useMemo(
+    () => edges.filter(e =>
+      valKey(byId.get(e.source)?.name ?? '') === eKey || valKey(byId.get(e.target)?.name ?? '') === eKey),
+    [edges, byId, eKey],
+  )
+  const preview = useMemo(
+    () => computeSplitPreview(entity, edges, byId, moved, newValue),
+    [entity, edges, byId, moved, newValue],
+  )
+  const valueConflict = newValue.trim().toLowerCase() === eKey
+
+  const toggle = (id: string) => setMoved(prev => {
+    const next = new Set(prev)
+    if (next.has(id)) next.delete(id); else next.add(id)
+    return next
+  })
+
+  const confirm = async () => {
+    if (busy || !newValue.trim() || valueConflict) return
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await req<GraphSplitResult>(`/jobs/${encodeURIComponent(jobId)}/relationships/split`, {
+        method: 'POST',
+        body: JSON.stringify({
+          entity_id: entity.id,
+          new_value: newValue.trim(),
+          new_entity_type: newType,
+          move_relationship_ids: [...moved],
+          ...(revision !== undefined ? { expected_revision: revision } : {}),
+        }),
+      })
+      onDone(res)
+    } catch (err) {
+      setError(errorDetail(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const inputStyle: React.CSSProperties = {
+    width: '100%', fontSize: 11, padding: '5px 7px', borderRadius: 6,
+    border: '1px solid var(--rule)', background: 'var(--bg-soft)',
+    color: 'var(--ink)', fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box',
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <div style={{ padding: '13px 16px 10px', borderBottom: '1px solid var(--rule)', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Scissors size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>Split entity</div>
+            <div style={{ fontSize: 10, color: 'var(--ink-3)' }}>
+              <span style={{ color: 'var(--ink-2)' }}>{safeText(entity.name)}</span> keeps its rows; the selected links move to a new entity
+            </div>
+          </div>
+          <button onClick={onClose}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-4)', display: 'flex', padding: 2 }}>
+            <X size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div>
+            <div style={{ fontSize: 10, color: 'var(--ink-4)', marginBottom: 2, fontWeight: 500 }}>New entity value</div>
+            <input value={newValue} onChange={e => setNewValue(e.target.value)} placeholder="e.g. APT29 Cluster"
+              className="field-ring" style={inputStyle} />
+            {valueConflict && (
+              <div role="alert" style={{ fontSize: 10, color: 'var(--no)', marginTop: 3 }}>
+                The new value must differ from “{safeText(entity.name)}”
+              </div>
+            )}
+          </div>
+          <div>
+            <div style={{ fontSize: 10, color: 'var(--ink-4)', marginBottom: 2, fontWeight: 500 }}>New entity type</div>
+            <select value={newType} onChange={e => setNewType(e.target.value)} style={inputStyle}>
+              {TYPE_GROUPS.map(grp => (
+                <optgroup key={grp.label} label={grp.label}>
+                  {grp.types.map(t => <option key={t} value={t}>{typeLabel(t)}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div style={{ marginTop: 12 }}>
+          <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--ink-3)', marginBottom: 6 }}>
+            Move to the new entity · {moved.size}/{incident.length}
+          </div>
+          {incident.length === 0 && (
+            <p style={{ fontSize: 11, color: 'var(--ink-4)', margin: 0 }}>No relationships touch this entity</p>
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            {incident.map(e => {
+              const out = valKey(byId.get(e.source)?.name ?? '') === eKey
+              const other = byId.get(out ? e.target : e.source)
+              return (
+                <label key={e.id} style={{
+                  display: 'flex', alignItems: 'center', gap: 7, padding: '5px 7px',
+                  borderRadius: 6, background: 'var(--bg-soft)', cursor: 'pointer', fontSize: 11,
+                }}>
+                  <input type="checkbox" checked={moved.has(e.id)} onChange={() => toggle(e.id)} />
+                  <span style={{ color: out ? 'var(--accent)' : 'var(--ink-3)', flexShrink: 0, fontSize: 13 }}>
+                    {out ? '→' : '←'}
+                  </span>
+                  <span style={{ color: 'var(--ink-3)', ...MONO, fontSize: 10, flexShrink: 0 }}>{e.rel}</span>
+                  <span style={{ color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {other ? safeText(other.name) : '?'}
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+        </div>
+
+        {error && (
+          <p role="alert" style={{ fontSize: 11, color: 'var(--no)', margin: '10px 0 0', wordBreak: 'break-word' }}>
+            Not split: {error}
+          </p>
+        )}
+        {preview.moved.length > 0 && (
+          <div style={{ marginTop: 10, fontSize: 11, color: 'var(--ink-2)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div>{preview.moved.length} relationship(s) will point at “{newValue.trim() || '…'}”</div>
+            {preview.selfLoops.length > 0 && (
+              <div style={{ color: 'var(--warn)' }}>{preview.selfLoops.length} moved link(s) stay self-loops on the new entity</div>
+            )}
+            {preview.duplicates.length > 0 && (
+              <div style={{ color: 'var(--warn)' }}>{preview.duplicates.length} duplicate group(s) after the split (kept, shown parallel)</div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div style={{ display: 'flex', gap: 6, padding: '10px 16px', borderTop: '1px solid var(--rule-soft)', flexShrink: 0 }}>
+        <button onClick={onClose} className="btn-ghost" style={{ flex: 1, fontSize: 11, padding: '5px 0', justifyContent: 'center' }}>
+          Cancel
+        </button>
+        <button onClick={() => void confirm()} disabled={busy || !newValue.trim() || valueConflict} className="btn-primary"
+          style={{ flex: 1, fontSize: 11, padding: '5px 0', justifyContent: 'center' }}>
+          {busy ? 'Splitting…' : 'Split'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Main Graph page
 // ─────────────────────────────────────────────────────────────────────────────
@@ -890,6 +1387,11 @@ export default function Graph() {
     () => new Set(relations.filter(r => isImported(r.enrichment_status)).map(r => r.id)),
     [relations],
   )
+  // #704: baseline entity rows (ADR-0090) — the merge preview refuses to absorb one.
+  const importedEntIds = useMemo(
+    () => new Set(entities.filter(e => isImported(e.enrichment_status)).map(e => e.id)),
+    [entities],
+  )
   const bundleData = useMemo(
     () => mode === 'bundle' ? buildBundleGraph(graphBundle, ledger, entities, relations) : null,
     [mode, graphBundle, ledger, entities, relations],
@@ -911,9 +1413,21 @@ export default function Graph() {
   const [diffOpen,     setDiffOpen]      = useState(false)
   const [baselineOpen, setBaselineOpen]  = useState(false)
   const [lintOpen,     setLintOpen]      = useState(false)
+  // #704: the merge/split panels (review view only).  mergeSel's absorbId is
+  // absorbed into keepId; splitId is the entity to split.
+  const [mergeSel,     setMergeSel]      = useState<{ absorbId: string; keepId: string | null } | null>(null)
+  const [splitId,      setSplitId]       = useState<string | null>(null)
   const lint = useQuery({
     queryKey: ['bundle', jobId, 'lint'], enabled: !!jobId && mode === 'bundle' && lintOpen, retry: false,
     queryFn: () => fetchBundleLint(jobId!),
+  })
+  // The job's review_revision (ADR-0086): the CAS token the merge/split requests send
+  // as expected_revision, so a second session's write is a visible 409, not an overwrite.
+  // Fetched lazily, only while a merge/split panel is open (#704).
+  const { data: bundleStatus } = useQuery({
+    queryKey: ['bundle-status', jobId],
+    enabled: !!jobId && (mergeSel !== null || splitId !== null), retry: false,
+    queryFn: () => fetchBundleStatus(jobId!),
   })
   const [deleteError,  setDeleteError]   = useState<string | null>(null)
   const [relError,     setRelError]      = useState<string | null>(null)
@@ -928,6 +1442,8 @@ export default function Graph() {
     setModeState(m)
     setSelectedId(null)
     setSelectedEdge(null)
+    setMergeSel(null)
+    setSplitId(null)
     setHiddenTypes(new Set())
     // The differences and baseline panels and the provenance filter belong to
     // the bundle view: kept across a switch, they left an empty drawer and
@@ -939,9 +1455,10 @@ export default function Graph() {
     try { localStorage.setItem(MODE_KEY, m) } catch { /* private mode: not remembered */ }
   }, [])
 
-  // Right panel: an explicit panel (editor, differences) wins over selection.
+  // Right panel: an explicit panel (merge/split, editor, differences) wins over selection.
   const editing = editMode && !readOnly
-  const rightPanel = editing ? 'editor' : diffOpen && bundleData ? 'diff' : baselineOpen && bundleData ? 'baseline'
+  const rightPanel = mergeSel ? 'merge' : splitId ? 'split' : editing ? 'editor'
+                   : diffOpen && bundleData ? 'diff' : baselineOpen && bundleData ? 'baseline'
                    : lintOpen ? 'lint' : selectedEdge ? 'edge' : selectedId ? 'detail' : null
   const selectedNode = selectedId ? byId.get(selectedId) ?? null : null
   const selectedEdgeObj = selectedEdge ? edges.find(e => e.id === selectedEdge) ?? null : null
@@ -1021,10 +1538,26 @@ export default function Graph() {
   // A rebuild is an analyst's write: a reader's click on it sends nothing.
   const rebuild = () => { if (!readOnly) void finalize.rebuild() }
 
+  // #704 — after a merge/split landed: the graph redraws from the new rows, the
+  // revision moves (the next operation's CAS token), and the bundle is rebuilt.
+  const onGraphOpDone = useCallback(() => {
+    qc.invalidateQueries({ queryKey: ['entities', jobId] })
+    qc.invalidateQueries({ queryKey: ['relationships', jobId] })
+    qc.invalidateQueries({ queryKey: ['bundle-status', jobId] })
+    qc.invalidateQueries({ queryKey: ['job', jobId] })
+    finalize.markDirty()
+    setSelectedId(null)
+    setSelectedEdge(null)
+    setMergeSel(null)
+    setSplitId(null)
+  }, [qc, jobId, finalize])
+
   // ── Relationship mutations ─────────────────────────────────────────────────
 
   const onRowsChanged = () => {
     qc.invalidateQueries({ queryKey: ['relationships', jobId] })
+    // #704: keep the merge/split CAS token (review_revision) in step with the rows.
+    qc.invalidateQueries({ queryKey: ['bundle-status', jobId] })
     finalize.markDirty()
   }
 
@@ -1073,6 +1606,13 @@ export default function Graph() {
   useEffect(() => {
     if (selectedEdge && !edges.some(e => e.id === selectedEdge)) setSelectedEdge(null)
   }, [edges, selectedEdge])
+  // #704: a merge/split whose node left the graph closes its panel too.
+  useEffect(() => {
+    if (mergeSel && !review.byId.has(mergeSel.absorbId)) setMergeSel(null)
+  }, [review, mergeSel])
+  useEffect(() => {
+    if (splitId && !review.byId.has(splitId)) setSplitId(null)
+  }, [review, splitId])
   // A refused delete or link change is reported where it happened: a new selection
   // or a closed editor drops it.
   useEffect(() => { setDeleteError(null); setRelError(null) }, [editMode, selectedId, selectedEdge])
@@ -1346,6 +1886,11 @@ export default function Graph() {
               onSelectEdge={pickEdge}
               onHover={setHoverId}
               focusSignal={focusSignal}
+              // #704: dropping a node on another asks for a merge (review view
+              // only — bundle-view ids are STIX ids, and a reader never writes).
+              onNodeDrop={!bundleData && !readOnly
+                ? (dragged, target) => { setSplitId(null); setMergeSel({ absorbId: dragged, keepId: target }) }
+                : undefined}
             />
           )}
 
@@ -1430,8 +1975,37 @@ export default function Graph() {
                 onPickEdge={pickEdge}
                 fate={review.fate}
                 labelOf={labelOf}
+                canEdit={!readOnly}
+                onMerge={id => { setSplitId(null); setMergeSel({ absorbId: id, keepId: null }) }}
+                onSplit={id => { setMergeSel(null); setSplitId(id) }}
               />
             ))}
+            {rightPanel === 'merge' && mergeSel && review.byId.get(mergeSel.absorbId) && (
+              <MergePanel
+                jobId={jobId!}
+                absorb={review.byId.get(mergeSel.absorbId)!}
+                initialKeepId={mergeSel.keepId}
+                nodes={review.nodes}
+                edges={review.edges}
+                byId={review.byId}
+                importedRelIds={importedRows}
+                importedEntIds={importedEntIds}
+                revision={bundleStatus?.review_revision}
+                onClose={() => setMergeSel(null)}
+                onDone={onGraphOpDone}
+              />
+            )}
+            {rightPanel === 'split' && splitId && review.byId.get(splitId) && (
+              <SplitPanel
+                jobId={jobId!}
+                entity={review.byId.get(splitId)!}
+                edges={review.edges}
+                byId={review.byId}
+                revision={bundleStatus?.review_revision}
+                onClose={() => setSplitId(null)}
+                onDone={onGraphOpDone}
+              />
+            )}
             {rightPanel === 'edge' && selectedEdgeObj && (bundleData ? (
               <EdgeDetail
                 edge={selectedEdgeObj}

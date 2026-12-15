@@ -167,13 +167,16 @@ interface Props {
   selectedEdgeId?: string | null
   /** Makes edges clickable. */
   onSelectEdge?:   (id: string) => void
+  /** #704: a dragged node released on top of another node asks for a merge
+   *  (dragged is absorbed into target).  Unset: a drag only moves the node. */
+  onNodeDrop?:     (draggedId: string, targetId: string) => void
 }
 
 // ── Component ──────────────────────────────────────────────────────────────
 
 const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
   { nodes, edges, byId, deg, adj, layout, hiddenTypes, selectedId, hoverId,
-    showLabels, onSelect, onHover, focusSignal, hiddenKinds, selectedEdgeId, onSelectEdge },
+    showLabels, onSelect, onHover, focusSignal, hiddenKinds, selectedEdgeId, onSelectEdge, onNodeDrop },
   ref,
 ) {
   const svgRef    = useRef<SVGSVGElement>(null)
@@ -490,8 +493,29 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
       window.removeEventListener('pointercancel', cancel)
       endDrag.current = null
     }
-    const up = () => {
+    // #704 — a node dragged onto another node is a merge request (the dragged
+    // one is absorbed into the one it lands on); released elsewhere, the drag
+    // only moved the node, and a click (no move) still selects.
+    const nodeAt = (wx: number, wy: number): string | null => {
+      let best: string | null = null
+      let bestD = Infinity
+      for (const n of nodes) {
+        if (n.id === id) continue
+        const p = ownGet(posRef.current, n.id)
+        if (!p) continue
+        const r = nodeRadius(n.type, ownGet(deg, n.id) || 0) + 8
+        const d = Math.hypot(p.x - wx, p.y - wy)
+        if (d <= r && d < bestD) { best = n.id; bestD = d }
+      }
+      return best
+    }
+    const up = (ev: PointerEvent) => {
       release()
+      if (di.moved && onNodeDrop) {
+        const w2 = screenToWorld(ev.clientX, ev.clientY)
+        const over = nodeAt(w2.x, w2.y)
+        if (over) { onNodeDrop(id, over); stop(); return }
+      }
       if (!di.moved) onSelect(id)
       stop()
     }
@@ -501,7 +525,7 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', cancel)
-  }, [screenToWorld, repaint, onSelect])
+  }, [screenToWorld, repaint, onSelect, onNodeDrop, nodes, deg])
 
   // Unmounted mid-drag: the window listeners and the pinned node go (#832).
   useEffect(() => () => { endDrag.current?.() }, [])

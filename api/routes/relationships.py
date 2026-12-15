@@ -13,7 +13,7 @@ from api.response_models.relationships import (
     RelationshipOut,
 )
 from api.routes._common import renew_retention, require_job, storable_text
-from models.schemas import STIX_RELATIONSHIP_TYPES, assertion_from_json, assertion_to_json, coerce_assertion
+from models.schemas import STIX_RELATIONSHIP_TYPES, EntityType, assertion_from_json, assertion_to_json, coerce_assertion
 from pipeline import baseline_stix, decisions
 from pipeline.temporal import (
     TemporalAssertion,
@@ -496,3 +496,359 @@ def delete_relationship(job_id: str, rel_id: str):
                     raise HTTPException(404, "Relationship not found")
                 renew_retention(conn, job_id)
     return {"deleted": rel_id}
+
+
+# ── Graph edition: merge and split of entities (#704, ADR-0126) ────────────
+#
+# Relationships reference entities by VALUE, so a merge rewires every edge
+# whose source_value / target_value is the absorbed entity's value, and a split
+# re-points the chosen edges at a new (or existing) entity.  Both run in one
+# transaction under `_lock`, and both take `expected_revision`: the job's
+# `review_revision` as the caller saw it.  The revision is read FOR UPDATE, so
+# a second session whose write landed in between gets a 409 naming the
+# conflict, never a silent overwrite.
+
+_VALID_ENTITY_TYPES = {e.value for e in EntityType}
+
+# Same bound as the bulk decide: one call rewires a bounded set of rows.
+_GRAPH_OP_MAX = 500
+
+_CONFLICT_ROW: dict[int | str, dict[str, Any]] = {409: {
+    "description": "Conflict: the review rows changed since the caller loaded them (expected_revision), the two "
+                   "entities' types differ (alias collision), or a row of the analyst's STIX bundle (ADR-0090) "
+                   "would be modified or orphaned. Nothing was changed."}}
+
+
+class GraphMergeIn(BaseModel):
+    keep_id: str
+    absorb_id: str
+    # CAS token: jobs.review_revision as the analyst's view was loaded.  Omit to
+    # skip the check (the lock still serializes the write itself).
+    expected_revision: int | None = None
+
+    @field_validator("keep_id", "absorb_id")
+    @classmethod
+    def _storable(cls, v: str | None) -> str | None:
+        return storable_text(v)
+
+
+class GraphMergeOut(BaseModel):
+    keep_id: str
+    absorb_id: str
+    absorbed_value: str
+    # Relationship ids whose source_value or target_value was rewired to the kept value.
+    rewired: list[str]
+    # Rewired rows that became self-loops (kept value on both ends) and were deleted.
+    dropped_self_loops: list[str]
+    # Groups of rows that now share (source, type, target): left in place, reported.
+    duplicates: list[list[str]]
+    # Baseline rows referencing the absorbed value that were already rejected: left untouched.
+    skipped_imported: list[str]
+    # The job's review_revision after the merge.
+    revision: int
+
+
+class GraphSplitIn(BaseModel):
+    entity_id: str
+    new_value: str
+    new_entity_type: str
+    # Relationship ids to re-point at the new entity; each must touch the split entity.
+    move_relationship_ids: list[str] = Field(default_factory=list)
+    expected_revision: int | None = None
+
+    @field_validator("entity_id", "new_value", "new_entity_type")
+    @classmethod
+    def _storable(cls, v: str | None) -> str | None:
+        return storable_text(v)
+
+    @field_validator("move_relationship_ids")
+    @classmethod
+    def _storable_ids(cls, v: list[str]) -> list[str]:
+        for rid in v:
+            storable_text(rid)
+        return v
+
+
+class GraphSplitOut(BaseModel):
+    entity_id: str
+    # The entity the moved edges now point at: a new row, or an existing one with the same value and type.
+    target_id: str
+    created: bool
+    moved: list[str]
+    duplicates: list[list[str]]
+    revision: int
+
+
+def _revision_for_update(conn, job_id: str) -> int:
+    """The job's review_revision, read under a row lock so a concurrent writer's
+    trigger bump cannot land between this read and our writes: any committed
+    change to the job's entities or relationships is either already visible here
+    (and fails the caller's expected_revision) or blocks on this lock until we
+    commit."""
+    row = conn.execute(
+        "SELECT review_revision FROM jobs WHERE id=? FOR UPDATE", (job_id,)
+    ).fetchone()
+    return int(row["review_revision"]) if row else 0
+
+
+def _require_revision(conn, job_id: str, expected: int | None) -> None:
+    current = _revision_for_update(conn, job_id)
+    if expected is not None and expected != current:
+        raise HTTPException(
+            409,
+            f"conflict: another session changed this report's review rows since you loaded them "
+            f"(expected revision {expected}, current {current}); reload and retry",
+        )
+
+
+def _imported_placeholders() -> str:
+    return ",".join("?" * len(baseline_stix.IMPORTED))
+
+
+def _not_imported_sql() -> str:
+    return f"(enrichment_status IS NULL OR enrichment_status NOT IN ({_imported_placeholders()}))"
+
+
+def _imported_touching(conn, job_id: str, value: str) -> tuple[list[str], list[str]]:
+    """Baseline relationship rows referencing `value`, split into the ones that
+    would still ship (accepted is not 0) and the already-rejected ones."""
+    rows = conn.execute(
+        f"SELECT id, COALESCE(accepted, 1) AS acc FROM relationships "
+        f"WHERE job_id=? AND (lower(source_value)=lower(?) OR lower(target_value)=lower(?)) "
+        f"AND enrichment_status IN ({_imported_placeholders()})",
+        (job_id, value, value, *baseline_stix.IMPORTED),
+    ).fetchall()
+    shipping = sorted(r["id"] for r in rows if r["acc"] != 0)
+    rejected = sorted(r["id"] for r in rows if r["acc"] == 0)
+    return shipping, rejected
+
+
+def _duplicate_groups(conn, job_id: str) -> list[list[str]]:
+    """Groups of shippable rows (accepted is not 0) sharing source, verb and
+    target — compared lowercased, as Stage 4 resolves them."""
+    rows = conn.execute(
+        "SELECT array_agg(id ORDER BY id) AS ids FROM relationships "
+        "WHERE job_id=? AND COALESCE(accepted, 1)<>0 "
+        "GROUP BY lower(source_value), relationship_type, lower(target_value) "
+        "HAVING count(*)>1",
+        (job_id,),
+    ).fetchall()
+    return [sorted(r["ids"]) for r in rows]
+
+
+def _journal_graph_op(conn, job_id: str, kind: str, target_id: str) -> None:
+    conn.execute(
+        "INSERT INTO review_decisions "
+        "(job_id, target_kind, target_id, previous, accepted, origin, created_at) "
+        "VALUES (?,?,?,NULL,NULL,?,?)",
+        (job_id, kind, target_id, decisions.HUMAN, now_iso()),
+    )
+
+
+@router.post("/merge", response_model=GraphMergeOut, response_model_exclude_unset=True,
+             responses=_CONFLICT_ROW)
+def merge_entities(job_id: str, body: GraphMergeIn):
+    """Merge the entity `absorb_id` into `keep_id` (ADR-0126): every relationship
+    referencing the absorbed value is rewired to the kept value — in and out —
+    rows that would become self-loops are deleted and reported, the absorbed
+    row is deleted, and the operation is journaled.  Answer 400 for a self-merge,
+    404 for an unknown entity, and 409 for a type mismatch, a baseline row, a
+    shipping baseline edge, or a stale expected_revision; in every refusal
+    nothing is changed."""
+    if body.keep_id == body.absorb_id:
+        raise HTTPException(400, "keep_id and absorb_id must differ")
+    with _lock:
+        with get_conn() as conn:
+            with transaction(conn):
+                require_job(conn, job_id)
+                keep = conn.execute(
+                    "SELECT * FROM entities WHERE id=? AND job_id=?", (body.keep_id, job_id)
+                ).fetchone()
+                absorb = conn.execute(
+                    "SELECT * FROM entities WHERE id=? AND job_id=?", (body.absorb_id, job_id)
+                ).fetchone()
+                if not keep:
+                    raise HTTPException(404, "Keep entity not found")
+                if not absorb:
+                    raise HTTPException(404, "Entity to absorb not found")
+                _require_revision(conn, job_id, body.expected_revision)
+                # ADR-0090: a row of the analyst's STIX bundle is accepted or rejected, never deleted.
+                if absorb["enrichment_status"] in baseline_stix.IMPORTED:
+                    raise HTTPException(
+                        409,
+                        f"'{absorb['value']}' is a row of your STIX bundle (ADR-0090): "
+                        f"accept or reject it, do not merge it",
+                    )
+                if keep["entity_type"] != absorb["entity_type"]:
+                    raise HTTPException(
+                        409,
+                        f"alias collision: '{keep['value']}' is {keep['entity_type']} but "
+                        f"'{absorb['value']}' is {absorb['entity_type']}; edit one of them first",
+                    )
+                shipping, rejected = _imported_touching(conn, job_id, absorb["value"])
+                if shipping:
+                    shown = ", ".join(shipping[:10]) + ("…" if len(shipping) > 10 else "")
+                    raise HTTPException(
+                        409,
+                        f"{len(shipping)} relationship(s) of your STIX bundle reference "
+                        f"'{absorb['value']}' and cannot be rewired ({shown}); reject them first",
+                    )
+                # Rewire in and out, by value (lowercased, as Stage 4 resolves values);
+                # baseline rows are never touched — the shipping ones 409'd above, the
+                # rejected ones stay as they are and are reported.
+                rewired: set[str] = set()
+                for col in ("source_value", "target_value"):
+                    cur = conn.execute(
+                        f"UPDATE relationships SET {col}=? WHERE job_id=? AND lower({col})=lower(?) "
+                        f"AND {_not_imported_sql()} RETURNING id",
+                        (keep["value"], job_id, absorb["value"], *baseline_stix.IMPORTED),
+                    )
+                    rewired.update(r["id"] for r in cur.fetchall())
+                # A rewired edge whose two ends are now the kept value says nothing
+                # (Stage 4 drops self-loops at export): delete it and report it.
+                dropped: list[str] = []
+                if rewired:
+                    cur = conn.execute(
+                        "DELETE FROM relationships WHERE job_id=? AND id IN "
+                        f"({','.join('?' * len(rewired))}) AND source_value=target_value RETURNING id",
+                        (job_id, *sorted(rewired)),
+                    )
+                    dropped = sorted(r["id"] for r in cur.fetchall())
+                    rewired -= set(dropped)
+                gone = conn.execute(
+                    "DELETE FROM entities WHERE id=? AND job_id=?", (body.absorb_id, job_id)
+                )
+                if gone.rowcount == 0:
+                    raise HTTPException(404, "Entity to absorb not found")
+                _journal_graph_op(conn, job_id, "entity_merge", body.absorb_id)
+                renew_retention(conn, job_id)
+                revision = _revision_for_update(conn, job_id)
+                duplicates = _duplicate_groups(conn, job_id)
+    return {
+        "keep_id": body.keep_id,
+        "absorb_id": body.absorb_id,
+        "absorbed_value": absorb["value"],
+        "rewired": sorted(rewired),
+        "dropped_self_loops": dropped,
+        "duplicates": duplicates,
+        "skipped_imported": rejected,
+        "revision": revision,
+    }
+
+
+@router.post("/split", response_model=GraphSplitOut, response_model_exclude_unset=True,
+             responses=_CONFLICT_ROW)
+def split_entity(job_id: str, body: GraphSplitIn):
+    """Split `entity_id` (ADR-0126): the listed relationships are re-pointed at
+    `new_value` / `new_entity_type` — a new manual entity, or an existing one with
+    the same value and type.  Answer 400 for a bad value, type, or a relationship
+    id that does not touch the entity, and 409 for a baseline row, a shipping
+    baseline edge among the moved ones, a value owned by another type, or a stale
+    expected_revision; in every refusal nothing is changed."""
+    new_value = body.new_value.strip()
+    if not new_value:
+        raise HTTPException(400, "new_value must not be empty")
+    if body.new_entity_type not in _VALID_ENTITY_TYPES:
+        raise HTTPException(400, f"Unknown entity_type '{body.new_entity_type}'")
+    ids = list(dict.fromkeys(i for i in body.move_relationship_ids if i))
+    if len(ids) > _GRAPH_OP_MAX:
+        raise HTTPException(400, f"at most {_GRAPH_OP_MAX} relationship ids per call")
+    with _lock:
+        with get_conn() as conn:
+            with transaction(conn):
+                require_job(conn, job_id)
+                row = conn.execute(
+                    "SELECT * FROM entities WHERE id=? AND job_id=?", (body.entity_id, job_id)
+                ).fetchone()
+                if not row:
+                    raise HTTPException(404, "Entity not found")
+                if new_value.lower() == str(row["value"]).lower():
+                    raise HTTPException(400, "new_value must differ from the entity's own value")
+                _require_revision(conn, job_id, body.expected_revision)
+                if row["enrichment_status"] in baseline_stix.IMPORTED:
+                    raise HTTPException(
+                        409,
+                        f"'{row['value']}' is a row of your STIX bundle (ADR-0090): "
+                        f"accept or reject it, do not split it",
+                    )
+                if ids:
+                    found = conn.execute(
+                        "SELECT id, source_value, target_value, enrichment_status, accepted FROM relationships "
+                        f"WHERE job_id=? AND id IN ({','.join('?' * len(ids))})",
+                        (job_id, *ids),
+                    ).fetchall()
+                    found_ids = {r["id"] for r in found}
+                    missing = [i for i in ids if i not in found_ids]
+                    if missing:
+                        raise HTTPException(400, f"unknown relationship ids: {', '.join(missing[:10])}")
+                    v = str(row["value"])
+                    not_touching = [
+                        r["id"] for r in found
+                        if str(r["source_value"]).lower() != v.lower()
+                        and str(r["target_value"]).lower() != v.lower()
+                    ]
+                    if not_touching:
+                        raise HTTPException(
+                            400,
+                            f"relationships do not touch '{v}': {', '.join(not_touching[:10])}",
+                        )
+                    shipping = sorted(
+                        r["id"] for r in found
+                        if r["enrichment_status"] in baseline_stix.IMPORTED
+                        and (r["accepted"] is None or r["accepted"] != 0)
+                    )
+                    if shipping:
+                        raise HTTPException(
+                            409,
+                            f"relationships of your STIX bundle cannot be re-pointed: {', '.join(shipping[:10])}",
+                        )
+                    # `found` is validated above: every id exists in this job and touches the entity.
+                # The target of the moved edges: an existing entity with the same
+                # value and type, else a new manual row.  A value owned by another
+                # type is an alias collision and is refused, not silently resolved.
+                existing = conn.execute(
+                    "SELECT * FROM entities WHERE job_id=? AND lower(value)=lower(?) AND id<>?",
+                    (job_id, new_value, body.entity_id),
+                ).fetchall()
+                same_type = [e for e in existing if e["entity_type"] == body.new_entity_type]
+                if existing and not same_type:
+                    other = existing[0]
+                    raise HTTPException(
+                        409,
+                        f"alias collision: '{new_value}' already exists as {other['entity_type']}, "
+                        f"not {body.new_entity_type}",
+                    )
+                if same_type:
+                    target = same_type[0]
+                    created = False
+                else:
+                    target_id = str(uuid4())
+                    conn.execute(
+                        "INSERT INTO entities (id,job_id,value,entity_type,context,confidence,mitre_id,source) "
+                        "VALUES (?,?,?,?,?,1.0,NULL,'manual')",
+                        (target_id, job_id, new_value, body.new_entity_type, ""),
+                    )
+                    target = {"id": target_id}
+                    created = True
+                moved: set[str] = set()
+                if ids:
+                    for col in ("source_value", "target_value"):
+                        cur = conn.execute(
+                            f"UPDATE relationships SET {col}=? WHERE job_id=? AND id IN "
+                            f"({','.join('?' * len(ids))}) AND lower({col})=lower(?) "
+                            f"AND {_not_imported_sql()} RETURNING id",
+                            (new_value, job_id, *ids, row["value"], *baseline_stix.IMPORTED),
+                        )
+                        moved.update(r["id"] for r in cur.fetchall())
+                _journal_graph_op(conn, job_id, "entity_split", body.entity_id)
+                renew_retention(conn, job_id)
+                revision = _revision_for_update(conn, job_id)
+                duplicates = _duplicate_groups(conn, job_id)
+    return {
+        "entity_id": body.entity_id,
+        "target_id": target["id"],
+        "created": created,
+        "moved": sorted(moved),
+        "duplicates": duplicates,
+        "revision": revision,
+    }
