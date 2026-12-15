@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -182,10 +183,9 @@ def test_worker_startup_calls_export_tmp_sweep_and_survives_error(temp_db, monke
 
 def test_sweep_keeps_recent_and_boundary_files_while_removing_aged(caplog):
     """(#1089) Only files strictly older than MIN_AGE_S are removed; recent or exact-age files stay."""
-    import api.worker as worker
     from api.export_tmp_sweep import MIN_AGE_S, sweep_orphan_export_temps
 
-    assert MIN_AGE_S > worker._MAX_JOB_TIMEOUT
+    assert MIN_AGE_S == 3600
 
     out_dir = output_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -470,11 +470,135 @@ def test_stage5_exports_matching_prefix_and_regex(tmp_path):
     assert EXPORT_TMP_RE.fullmatch(name)
 
 
-def test_sweep_rejects_negative_min_age():
-    """(#1089) Invalid min_age_s fails fast instead of deleting live temp files."""
+@pytest.mark.parametrize("bad_min_age", [-1, float("nan"), float("inf"), float("-inf")])
+def test_sweep_rejects_invalid_min_age(bad_min_age: float):
+    """(#1089) Negative or non-finite min_age_s fails fast without touching fresh temp files."""
     from api.export_tmp_sweep import sweep_orphan_export_temps
 
+    out_dir = output_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fresh = out_dir / ".ctiparsor-export-0123456789abcdef.tmp"
+    fresh.write_text("fresh", encoding="utf-8")
+
     with pytest.raises(ValueError):
-        sweep_orphan_export_temps(min_age_s=-1)
+        sweep_orphan_export_temps(min_age_s=bad_min_age)
+
+    assert fresh.exists()
+
+
+@pytest.mark.parametrize("bad_now", [float("nan"), float("inf"), float("-inf")])
+def test_sweep_rejects_non_finite_now_without_touching_fresh_file(bad_now: float):
+    """(#1089) Passing nan or +/-inf for `now` must raise ValueError instead of
+    bypassing the age guard and deleting a brand-new temp file."""
+    from api.export_tmp_sweep import sweep_orphan_export_temps
+
+    out_dir = output_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fresh = out_dir / ".ctiparsor-export-0123456789abcdef.tmp"
+    fresh.write_text("fresh", encoding="utf-8")
+
     with pytest.raises(ValueError):
-        sweep_orphan_export_temps(min_age_s=float("nan"))
+        sweep_orphan_export_temps(now=bad_now)
+
+    assert fresh.exists()
+
+
+def test_sweep_through_symlinked_output_dir_and_extra_hostile_entries(tmp_path, monkeypatch):
+    """(#1089) Docker mounts output/ as a symlink into /app/state/output. Inside output/,
+    FIFOs, symlinks to directories, Unicode digit lookalikes, and uppercase .TMP must stay."""
+    from api.export_tmp_sweep import MIN_AGE_S, sweep_orphan_export_temps
+
+    real_out = tmp_path / "real_state_output"
+    real_out.mkdir()
+    link_out = tmp_path / "symlink_output"
+    link_out.symlink_to(real_out)
+    monkeypatch.setenv("CTIPARSOR_OUTPUT_DIR", str(link_out))
+
+    now = 1_700_000_000.0
+    old_age = MIN_AGE_S + 100
+
+    aged = real_out / ".ctiparsor-export-abcdef0123456789.tmp"
+    aged.write_text("old", encoding="utf-8")
+    _age_file(aged, old_age, now=now)
+
+    fifo = real_out / ".ctiparsor-export-6666666666666666.tmp"
+    os.mkfifo(fifo)
+    _age_file(fifo, old_age, now=now)
+
+    dir_target = tmp_path / "dir_target"
+    dir_target.mkdir()
+    (dir_target / "keep.txt").write_text("keep", encoding="utf-8")
+    dir_link = real_out / ".ctiparsor-export-7777777777777777.tmp"
+    dir_link.symlink_to(dir_target)
+
+    keepers = [
+        real_out / ".ctiparsor-export-\u0660123456789abcdef.tmp",  # Arabic-Indic digit
+        real_out / ".ctiparsor-export-0123456789abcdef.TMP",       # uppercase suffix
+        real_out / ".ctiparsor-export-0123456789abcdef.tmp.tmp",   # double .tmp
+        real_out / " .ctiparsor-export-0123456789abcdef.tmp",      # leading space
+        real_out / "abcd_stage3.ckpt.tmp",                         # stage3 ckpt tmp
+    ]
+    for k in keepers:
+        k.write_text("keep", encoding="utf-8")
+        _age_file(k, old_age, now=now)
+
+    removed, failures = sweep_orphan_export_temps(now=now)
+    assert (removed, failures) == (1, 0)
+    assert not aged.exists()
+    assert fifo.exists()
+    assert dir_link.is_symlink()
+    assert (dir_target / "keep.txt").exists()
+    for k in keepers:
+        assert k.exists(), f"{k.name!r} was deleted!"
+
+
+def test_sweep_readonly_dir_real_permission_error(caplog):
+    """(#1089) Real chmod 0o555 on output_dir allows scandir/lstat but causes real PermissionError on unlink."""
+    from api.export_tmp_sweep import MIN_AGE_S, sweep_orphan_export_temps
+
+    out_dir = output_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    now = 1_700_000_000.0
+    f1 = out_dir / ".ctiparsor-export-1111111111111111.tmp"
+    f1.write_text("x", encoding="utf-8")
+    _age_file(f1, MIN_AGE_S + 10, now=now)
+
+    os.chmod(out_dir, 0o555)
+    try:
+        with caplog.at_level(logging.ERROR, logger="api.export_tmp_sweep"):
+            removed, failures = sweep_orphan_export_temps(now=now)
+    finally:
+        os.chmod(out_dir, 0o755)
+
+    assert (removed, failures) == (0, 1)
+    assert f1.exists()
+    assert any(
+        r.levelno == logging.ERROR and "[cleanup]" in r.message and f1.name in r.message
+        for r in caplog.records
+    )
+
+
+def test_sweep_if_due_still_deletes_expired_jobs_when_output_dir_unreadable(temp_db, monkeypatch, caplog):
+    """(#1089) Unreadable output_dir during sweep_if_due logs [cleanup] error and does NOT block sweep_expired_jobs."""
+    out_dir = output_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    old_ts = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+    with temp_db.get_conn() as conn:
+        conn.execute(
+            "INSERT INTO jobs (id, original_filename, status, created_at, updated_at) VALUES (?,?,?,?,?)",
+            ("expired-1", "old.txt", "completed", old_ts, old_ts),
+        )
+        conn.commit()
+
+    monkeypatch.setattr("api.routes.jobs.JOB_RETENTION_DAYS", 1)
+    loop = queue_loop.WorkerLoop(max_concurrent=1, spawn=lambda *a: None)
+    os.chmod(out_dir, 0o000)
+    try:
+        with caplog.at_level(logging.ERROR, logger="api.export_tmp_sweep"):
+            deleted = loop.sweep_if_due(time.monotonic() + queue_loop.RETENTION_SWEEP_S + 1)
+    finally:
+        os.chmod(out_dir, 0o755)
+
+    assert deleted == 1
+    assert temp_db.get_conn().execute("SELECT COUNT(*) FROM jobs WHERE id='expired-1'").fetchone()[0] == 0
+    assert "[cleanup]" in caplog.text
