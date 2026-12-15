@@ -123,8 +123,9 @@ function externalId(o: StixObject): string | null {
   const refs = asArray(o.external_references)
   for (const r of refs) {
     if (!isRecord(r)) continue
-    if (['mitre-attack', 'capec', 'cve'].includes(String(r.source_name)) && str(r.external_id)) {
-      return String(r.external_id)
+    const extId = str(r.external_id)
+    if (typeof r.source_name === 'string' && ['mitre-attack', 'capec', 'cve'].includes(r.source_name) && extId) {
+      return extId
     }
   }
   return null

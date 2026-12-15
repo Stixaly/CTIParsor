@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { BundleNodeDetail, EdgeDetail, FateChip, ReviewEdgeDetail, makeLabelOf } from './BundlePanels'
+import { BundleMeta, BundleNodeDetail, EdgeDetail, FateChip, ReviewEdgeDetail, makeLabelOf } from './BundlePanels'
 import { buildBundleGraph } from './buildBundleGraph'
 import type { LedgerRelationship, StixBundle, StixObject } from '../../types'
 
@@ -108,5 +108,51 @@ describe('makeLabelOf & panels — malformed objects and ledger fields (#1094)',
           onClose={vi.fn()} onPick={vi.fn()} onShowInBundle={vi.fn()} labelOf={s => s} />
       </>,
     )).not.toThrow()
+  })
+
+  it('does not throw when ReviewEdgeDetail / FateChip / EdgeDetail receive non-string fields or {toString: 1} objects', () => {
+    const badObj = { toString: 1 }
+    const badFate = {
+      source_value: 'APT29', relationship_type: 'uses', target_value: 'WINELOADER',
+      outcome: 'emitted', final_type: badObj, source_ref: badObj, target_ref: badObj,
+      changes: [{ kind: 'verb', from: badObj, to: badObj, reason: badObj }],
+      times: [{ kind: 'time', id: '1', role: badObj, value: badObj, precision: badObj, status: badObj, outcome: 'withheld', reason: badObj }],
+    } as unknown as LedgerRelationship
+    const sro = {
+      id: 'relationship--bad', type: 'relationship', source_ref: 'a', target_ref: 'b', relationship_type: 'uses',
+      x_temporal_assertions: [{ id: '1', role: badObj, time_text: badObj, origin: badObj, value: badObj, precision: badObj, status: badObj, native: badObj }],
+    } as unknown as StixObject
+    const edge = {
+      id: 'relationship--bad', source: 'a', target: 'b', rel: 'uses', confidence: 0.9, accepted: true, evidence: '',
+    }
+    expect(() => render(
+      <>
+        <FateChip fate={badFate} hasLedger={true} labelOf={s => s} />
+        <ReviewEdgeDetail edge={edge} fate={badFate} hasLedger={true} byId={new Map()}
+          onClose={vi.fn()} onPick={vi.fn()} onShowInBundle={vi.fn()} labelOf={s => s} />
+        <EdgeDetail edge={edge} info={{ sro, origin: 'extracted', rows: [{ rel: null, ledger: badFate }] }}
+          byId={new Map()} onClose={vi.fn()} onPick={vi.fn()} onPickEdge={vi.fn()} labelOf={s => s} />
+      </>,
+    )).not.toThrow()
+  })
+
+  it('does not throw on objects with non-callable {toString: 1} in BundleMeta, BundleNodeDetail and makeLabelOf', () => {
+    const badVal = { toString: 1 }
+    const hostileReport = { id: 'report--1', type: 'report', name: badVal, object_refs: [] } as unknown as StixObject
+    const hostileNodeObj = {
+      id: 'malware--h', type: 'malware', name: badVal, value: badVal, hashes: { 'SHA-256': badVal },
+    } as unknown as StixObject
+    const g = buildBundleGraph({ id: 'b', type: 'bundle', objects: [hostileReport, hostileNodeObj] }, null, [], [])
+    expect(() => render(
+      <>
+        <BundleMeta meta={g.meta} />
+        <BundleNodeDetail
+          node={g.byId.get('malware--h')!}
+          info={{ object: hostileNodeObj, origin: 'embedded_rule', originInfo: { retyped_from: badVal, pattern_type: badVal }, rows: [] }}
+          edges={[]} byId={g.byId} onClose={vi.fn()} onPickEdge={vi.fn()} />
+      </>,
+    )).not.toThrow()
+    const labelOf = makeLabelOf(g.byId, [hostileNodeObj])
+    expect(() => labelOf(badVal as unknown as string)).not.toThrow()
   })
 })

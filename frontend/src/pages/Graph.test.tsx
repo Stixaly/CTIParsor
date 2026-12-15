@@ -529,4 +529,97 @@ describe('Graph page — malformed bundle, malformed ledger & duplicate STIX ids
     expect(await screen.findByText('Against your STIX bundle')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /WellMess/ })).toBeInTheDocument()
   })
+
+  it.each(['__proto__', 'constructor', 'toString'])('renders Graph page safely when a bundle object has type %s', async hostileType => {
+    api.fetchBundle.mockResolvedValue(JSON.parse(JSON.stringify({
+      id: 'bundle--hostile-type',
+      type: 'bundle',
+      objects: [{ id: 'malware--1', type: hostileType, name: `Hostile-${hostileType}` }],
+    })) as StixBundle)
+
+    renderGraph()
+    await waitFor(() => expect(document.querySelector('[data-node="malware--1"]')).not.toBeNull())
+    fireEvent.click(screen.getByTitle('Show all labels'))
+    expect(await screen.findByText(`Hostile-${hostileType}`)).toBeInTheDocument()
+  })
+
+  it('switches to Radial layout with non-root hostile ids ("toString", "__proto__", "constructor") without crashing', async () => {
+    api.fetchBundle.mockResolvedValue(JSON.parse(JSON.stringify({
+      id: 'bundle--hostile-radial',
+      type: 'bundle',
+      objects: [
+        { id: 'threat-actor--root', type: 'threat-actor', name: 'RootActor' },
+        { id: 'toString', type: 'malware', name: 'ToStrMal' },
+        { id: '__proto__', type: 'malware', name: 'ProtoMal' },
+        { id: 'constructor', type: 'malware', name: 'CtorMal' },
+        { id: 'relationship--1', type: 'relationship', source_ref: 'threat-actor--root', relationship_type: 'uses', target_ref: 'toString' },
+      ],
+    })) as StixBundle)
+
+    renderGraph()
+    expect(await screen.findByText('RootActor')).toBeInTheDocument()
+    fireEvent.click(screen.getByTitle('Radial'))
+    expect(screen.getByText('ToStrMal')).toBeInTheDocument()
+  })
+
+  it('renders a finite SVG path when an edge has id "__proto__"', async () => {
+    api.fetchBundle.mockResolvedValue(JSON.parse(JSON.stringify({
+      id: 'bundle--hostile-edge-proto',
+      type: 'bundle',
+      objects: [
+        { id: 'malware--1', type: 'malware', name: 'MalA' },
+        { id: 'malware--2', type: 'malware', name: 'MalB' },
+        { id: '__proto__', type: 'relationship', source_ref: 'malware--1', relationship_type: 'uses', target_ref: 'malware--2' },
+      ],
+    })) as StixBundle)
+
+    renderGraph()
+    expect(await screen.findByText('MalA')).toBeInTheDocument()
+    const path = document.querySelector('path[data-edge="__proto__"]')
+    expect(path).not.toBeNull()
+    expect(path!.getAttribute('d')).not.toContain('NaN')
+  })
+
+  it('opens BundleNodeDetail safely when ledger entity reason is non-string (D5)', async () => {
+    api.fetchBundle.mockResolvedValue({
+      id: 'bundle--1',
+      type: 'bundle',
+      objects: [{ id: 'malware--1', type: 'malware', name: 'MalOne' }],
+    } as StixBundle)
+    api.fetchEntities.mockResolvedValue([
+      { id: 'e1', job_id: 'job-1', value: 'DroppedOne', entity_type: 'malware', context: '', confidence: 1, mitre_id: null, accepted: true, source: 'llm' },
+    ])
+    api.fetchBundleLedger.mockResolvedValue({
+      version: 1,
+      objects: { 'malware--1': { origin: 'entity' } },
+      entities: [{ value: 'DroppedOne', entity_type: 'malware', outcome: 'dropped', reason: 42 }],
+      relationships: [],
+      removed: [],
+    } as unknown as never)
+
+    renderGraph()
+    expect(await screen.findByText('DroppedOne')).toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('Search nodes…'), { target: { value: 'DroppedOne' } })
+    fireEvent.mouseDown(await screen.findByRole('button', { name: /DroppedOne/ }))
+    expect(await screen.findByText(/This review entity is/)).toBeInTheDocument()
+  })
+
+  it('handles null entries inside rawEntities and rawRelations without crashing Graph or BaselinePanel', async () => {
+    api.fetchJob.mockResolvedValue({ ...JOB, pipeline_mode: 'enrich' })
+    api.fetchEntities.mockResolvedValue([null] as unknown as Entity[])
+    api.fetchRelationships.mockResolvedValue([null] as unknown as Relationship[])
+    api.fetchBundle.mockResolvedValue({
+      id: 'bundle--null-rows',
+      type: 'bundle',
+      objects: [{ id: 'malware--1', type: 'malware', name: 'SafeMal' }],
+    })
+    api.fetchBundleLedger.mockResolvedValue({
+      version: 1, objects: { 'malware--1': { origin: 'entity' } }, entities: [], relationships: [], removed: [],
+    })
+
+    renderGraph()
+    expect(await screen.findByText('SafeMal')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Against your bundle' }))
+    expect(await screen.findByText('Against your STIX bundle')).toBeInTheDocument()
+  })
 })

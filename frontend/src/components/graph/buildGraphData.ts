@@ -41,6 +41,25 @@ export const asArray = <T = unknown>(v: unknown): T[] =>
 export const asObjectArray = <T>(v: unknown): T[] =>
   asArray(v).filter(isRecord) as unknown as T[]
 
+/** Own-property lookup on plain dictionaries so prototype keys never leak. */
+export const ownGet = <T>(table: Record<string, T>, key: string): T | undefined =>
+  Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined
+
+export const optStr = (v: unknown): string | undefined =>
+  typeof v === 'string' ? v : undefined
+
+/** Convert untrusted values to string without throwing on `{ toString: 1 }` or null-prototype objects. */
+export function safeText(v: unknown, fallback = ''): string {
+  if (typeof v === 'string') return v
+  if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'bigint') return String(v)
+  if (v == null) return fallback
+  try {
+    return String(v)
+  } catch {
+    return fallback
+  }
+}
+
 /** Filter untrusted review entities to records with required string fields. */
 export const filterEntities = (rawEntities: unknown): Entity[] =>
   asArray(rawEntities).filter(
@@ -68,12 +87,47 @@ export function normalizeLedgerRel(raw: unknown): LedgerRelationship | null {
   ) {
     return null
   }
-  const changes = asObjectArray<LedgerRelationship['changes'][number]>(raw.changes)
-  const times = raw.times !== undefined
-    ? asObjectArray<NonNullable<LedgerRelationship['times']>[number]>(raw.times)
-    : undefined
+  const changes: LedgerRelationship['changes'] = []
+  for (const c of asArray(raw.changes)) {
+    if (!isRecord(c) || typeof c.kind !== 'string' || typeof c.from !== 'string' || typeof c.to !== 'string') continue
+    if (c.kind !== 'verb' && c.kind !== 'reroute' && c.kind !== 'direction') continue
+    changes.push({
+      kind: c.kind,
+      from: c.from,
+      to: c.to,
+      reason: optStr(c.reason),
+      ...(c.end === 'source' || c.end === 'target' ? { end: c.end } : {}),
+    })
+  }
+  let times: LedgerRelationship['times']
+  if (raw.times !== undefined) {
+    times = []
+    for (const t of asArray(raw.times)) {
+      if (!isRecord(t) || typeof t.role !== 'string') continue
+      times.push({
+        kind: 'time',
+        id: optStr(t.id) ?? '',
+        role: t.role as NonNullable<LedgerRelationship['times']>[number]['role'],
+        value: optStr(t.value),
+        precision: optStr(t.precision),
+        status: (optStr(t.status) ?? 'unresolved') as NonNullable<LedgerRelationship['times']>[number]['status'],
+        outcome: (optStr(t.outcome) ?? 'withheld') as NonNullable<LedgerRelationship['times']>[number]['outcome'],
+        reason: optStr(t.reason),
+        ...(t.field === 'start_time' || t.field === 'stop_time' ? { field: t.field } : {}),
+      })
+    }
+  }
   return {
     ...(raw as unknown as LedgerRelationship),
+    outcome: (optStr(raw.outcome) ?? 'emitted') as LedgerRelationship['outcome'],
+    stix_id: optStr(raw.stix_id),
+    final_type: optStr(raw.final_type),
+    source_ref: optStr(raw.source_ref),
+    target_ref: optStr(raw.target_ref),
+    reason: optStr(raw.reason),
+    merged_with: optStr(raw.merged_with),
+    stix_ref: optStr(raw.stix_ref),
+    detail: optStr(raw.detail),
     changes,
     ...(times !== undefined ? { times } : {}),
   }
@@ -87,7 +141,7 @@ export function normalizeLedger(raw: unknown): BundleLedger | null {
     for (const [id, info] of Object.entries(raw.objects)) {
       if (isRecord(info)) {
         Object.defineProperty(objects, id, {
-          value: info as LedgerObjectInfo,
+          value: { ...info, origin: optStr(info.origin) ?? '' } as LedgerObjectInfo,
           enumerable: true,
           writable: true,
           configurable: true,
@@ -98,20 +152,43 @@ export function normalizeLedger(raw: unknown): BundleLedger | null {
   return {
     version: typeof raw.version === 'number' && Number.isFinite(raw.version) ? raw.version : 1,
     objects,
-    entities: asObjectArray<LedgerEntity>(raw.entities).filter(
-      e => typeof e.entity_type === 'string' && typeof e.value === 'string',
-    ),
+    entities: asObjectArray<LedgerEntity>(raw.entities)
+      .filter(e => typeof e.entity_type === 'string' && typeof e.value === 'string')
+      .map(e => ({
+        ...e,
+        outcome: (optStr(e.outcome) ?? 'emitted') as LedgerEntity['outcome'],
+        stix_id: optStr(e.stix_id),
+        stix_type: optStr(e.stix_type),
+        stix_name: optStr(e.stix_name),
+        reason: optStr(e.reason),
+        input: optStr(e.input),
+        mitre_id: optStr(e.mitre_id),
+        written: optStr(e.written),
+        replaced_by: optStr(e.replaced_by),
+        attack_release: optStr(e.attack_release),
+      })),
     relationships: asArray(raw.relationships)
       .map(normalizeLedgerRel)
       .filter((l): l is LedgerRelationship => l !== null),
-    removed: asObjectArray<LedgerRemoval>(raw.removed).filter(
-      r => typeof r.stix_id === 'string' && typeof r.reason === 'string',
-    ),
+    removed: asObjectArray<LedgerRemoval>(raw.removed)
+      .filter(r => typeof r.stix_id === 'string' && typeof r.reason === 'string')
+      .map(r => ({
+        ...r,
+        kind: (r.kind === 'object' || r.kind === 'relationship' || r.kind === 'baseline' ? r.kind : 'object'),
+        replaced_by: optStr(r.replaced_by),
+        name: optStr(r.name),
+        error: optStr(r.error),
+      })),
     ...(raw.withheld !== undefined
       ? {
-          withheld: asObjectArray<LedgerWithheld>(raw.withheld).filter(
-            w => typeof w.source_ref === 'string' && typeof w.target_ref === 'string' && typeof w.relationship_type === 'string',
-          ),
+          withheld: asObjectArray<LedgerWithheld>(raw.withheld)
+            .filter(w => typeof w.source_ref === 'string' && typeof w.target_ref === 'string' && typeof w.relationship_type === 'string')
+            .map(w => ({
+              ...w,
+              origin: optStr(w.origin),
+              rule: optStr(w.rule),
+              reason: optStr(w.reason),
+            })),
         }
       : {}),
   }

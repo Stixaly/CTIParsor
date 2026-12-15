@@ -115,3 +115,41 @@ describe('edgePath', () => {
     expect(edgePath({ x: 0, y: 0 }, { x: 5, y: 0 }, 'a', 'b', 10, 10)).toBe('M 0 0 L 5 0')
   })
 })
+
+describe('hostile keys (__proto__, constructor, toString) (#1094)', () => {
+  it('does not leak Object.prototype from typeStixIcon, typeIconPath or getTier', () => {
+    expect(typeStixIcon('__proto__')).toBeNull()
+    expect(typeStixIcon('constructor')).toBeNull()
+    expect(typeStixIcon('toString')).toBeNull()
+    expect(typeIconPath('toString')).toBeNull()
+    expect(typeIconPath('constructor')).toBeNull()
+    expect(getTier('toString')).toBe(3)
+    expect(getTier('constructor')).toBe(3)
+    expect(getTier('__proto__')).toBe(3)
+  })
+
+  it('layoutHierarchical handles hostile type "toString" and id "__proto__"', () => {
+    expect(() => layoutHierarchical(
+      [node('__proto__', 'toString'), node('toString', 'malware')],
+      [],
+      Object.assign(Object.create(null), { __proto__: 0, toString: 0 }),
+      Object.assign(Object.create(null), { __proto__: new Set<string>(), toString: new Set<string>() }),
+    )).not.toThrow()
+  })
+
+  it('layoutRadial handles non-root hostile ids ("toString", "__proto__", "constructor")', () => {
+    const nodes = [node('a', 'threat-actor'), node('toString', 'malware'), node('__proto__', 'malware'), node('constructor', 'malware')]
+    const edges = [edge('e1', 'a', 'toString')]
+    const deg = Object.assign(Object.create(null), { a: 1, toString: 1, __proto__: 0, constructor: 0 })
+    const adj = Object.assign(Object.create(null), {
+      a: new Set(['toString']), toString: new Set(['a']), __proto__: new Set<string>(), constructor: new Set<string>(),
+    })
+    const pos = layoutRadial(nodes, edges, deg, adj)
+    expect(Object.keys(pos)).toHaveLength(4)
+  })
+
+  it('parallelOffsets sets an own property for edge id "__proto__"', () => {
+    const o = parallelOffsets([{ id: '__proto__', source: 'a', target: 'b' }])
+    expect(o['__proto__']).toBe(0)
+  })
+})

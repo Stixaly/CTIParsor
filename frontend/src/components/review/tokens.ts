@@ -173,8 +173,11 @@ function isDark(): boolean {
     document.documentElement.dataset.theme === 'dark'
 }
 
+const own = <T>(table: Record<string, T>, key: string): T | undefined =>
+  Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined
+
 export function typeColor(type: string, mode: 'underline' | 'block' = 'underline'): Record<string, string> {
-  const t = TYPE_STYLE[type]
+  const t = own(TYPE_STYLE, type)
   if (!t) return {}
   const h = t.hue
   const dark = isDark()
@@ -190,13 +193,13 @@ export function typeColor(type: string, mode: 'underline' | 'block' = 'underline
 }
 
 export function typeDot(type: string): string {
-  const t = TYPE_STYLE[type]
+  const t = own(TYPE_STYLE, type)
   if (!t) return '#999'
   return `oklch(0.58 0.18 ${t.hue})`
 }
 
 export function typeSoft(type: string): string {
-  const t = TYPE_STYLE[type]
+  const t = own(TYPE_STYLE, type)
   if (!t) return '#eee'
   return isDark()
     ? `oklch(0.28 0.05 ${t.hue})`
@@ -204,7 +207,7 @@ export function typeSoft(type: string): string {
 }
 
 export function typeInk(type: string): string {
-  const t = TYPE_STYLE[type]
+  const t = own(TYPE_STYLE, type)
   if (!t) return '#333'
   return isDark()
     ? `oklch(0.88 0.07 ${t.hue})`
@@ -212,7 +215,7 @@ export function typeInk(type: string): string {
 }
 
 export function typeLabel(type: string): string {
-  return TYPE_STYLE[type]?.label ?? type
+  return own(TYPE_STYLE, type)?.label ?? type
 }
 
 export function hashHue(str: string): number {
@@ -385,7 +388,7 @@ export function verbsForPair(srcType: string, tgtType: string): {
   }
   const norm = (t: string) => {
     const h = t.replace(/_/g, '-')
-    return aliases[h] ?? aliases[t] ?? h
+    return own(aliases, h) ?? own(aliases, t) ?? h
   }
 
   const all = REL_TYPES

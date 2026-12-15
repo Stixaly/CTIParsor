@@ -166,3 +166,42 @@ describe('GraphCanvas — a drag cut short (#832)', () => {
     expect(viewTransform(container)).toBe(panned)
   })
 })
+
+describe('GraphCanvas — hostile __proto__ node and edge ids (#1094)', () => {
+  it('fits a lone node with id "__proto__" and sets a finite transform', () => {
+    const rectSpy = vi.spyOn(SVGElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0, y: 0, width: 800, height: 600, top: 0, left: 0, right: 800, bottom: 600, toJSON: () => ({}),
+    })
+    const n = node('__proto__', 'malware')
+    const deg = Object.assign(Object.create(null), { __proto__: 0 }) as Record<string, number>
+    const adj = Object.assign(Object.create(null), { __proto__: new Set<string>() }) as Record<string, Set<string>>
+    const { container } = render(
+      <GraphCanvas
+        nodes={[n]}
+        edges={[]}
+        byId={new Map([[n.id, n]])}
+        deg={deg}
+        adj={adj}
+        layout="force"
+        hiddenTypes={new Set()}
+        selectedId={null}
+        hoverId={null}
+        showLabels={false}
+        onSelect={() => {}}
+        onHover={() => {}}
+        focusSignal={null}
+      />,
+    )
+    rectSpy.mockRestore()
+    const g = container.querySelector('svg > g')
+    expect(g?.getAttribute('transform')).toBeTruthy()
+    expect(g?.getAttribute('transform')).not.toContain('NaN')
+  })
+
+  it('draws a finite SVG path when an edge has id "__proto__"', () => {
+    const { container } = renderCanvas([edge('__proto__', 'a', 'b')])
+    const path = container.querySelector('path[data-edge="__proto__"]')
+    expect(path).not.toBeNull()
+    expect(path?.getAttribute('d')).not.toContain('NaN')
+  })
+})

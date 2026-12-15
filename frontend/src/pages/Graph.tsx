@@ -37,7 +37,7 @@ import { isImported, type LedgerRelationship } from '../types'
 import { typeDot, typeSoft, typeInk, typeLabel, REL_TYPES, suggestRelType, confPct, TYPE_GROUPS, verbsForPair } from '../components/review/tokens'
 import GraphCanvas, { type GraphCanvasHandle } from '../components/graph/GraphCanvas'
 import { type GraphNode, type GraphEdge, type EdgeKind, getTier } from '../components/graph/graphLayout'
-import { buildGraphData, isRecord, normalizeLedger, type GraphData } from '../components/graph/buildGraphData'
+import { buildGraphData, filterEntities, filterRelations, isRecord, normalizeLedger, type GraphData } from '../components/graph/buildGraphData'
 import { buildBundleGraph } from '../components/graph/buildBundleGraph'
 import {
   BaselineLegend, BundleMeta, BundleNodeDetail, DiffPanel, EdgeDetail, FateChip, ProvenanceLegend,
@@ -873,6 +873,8 @@ export default function Graph() {
     queryFn: () => fetchBundleLedger(jobId!),
   })
   const ledger = useMemo(() => normalizeLedger(rawLedger), [rawLedger])
+  const entities = useMemo(() => filterEntities(rawEntities), [rawEntities])
+  const relations = useMemo(() => filterRelations(rawRelations), [rawRelations])
 
   // ── Derive graph data ──────────────────────────────────────────────────────
   // The review data always exists: the link editor works on the stored rows in
@@ -880,17 +882,17 @@ export default function Graph() {
 
   const [mode, setModeState] = useState<ViewMode>(readMode)
   const review = useMemo(
-    () => buildGraphData(rawEntities, rawRelations, ledger),
-    [rawEntities, rawRelations, ledger],
+    () => buildGraphData(entities, relations, ledger),
+    [entities, relations, ledger],
   )
   // Rows the analyst's STIX bundle supplied (ADR-0090): the server refuses to delete them.
   const importedRows = useMemo(
-    () => new Set(rawRelations.filter(r => isImported(r.enrichment_status)).map(r => r.id)),
-    [rawRelations],
+    () => new Set(relations.filter(r => isImported(r.enrichment_status)).map(r => r.id)),
+    [relations],
   )
   const bundleData = useMemo(
-    () => mode === 'bundle' ? buildBundleGraph(graphBundle, ledger, rawEntities, rawRelations) : null,
-    [mode, graphBundle, ledger, rawEntities, rawRelations],
+    () => mode === 'bundle' ? buildBundleGraph(graphBundle, ledger, entities, relations) : null,
+    [mode, graphBundle, ledger, entities, relations],
   )
   const view: GraphData = bundleData ?? review
   const { nodes, edges, byId, deg, adj, typeCounts, unmatchedCount } = view
@@ -1466,8 +1468,8 @@ export default function Graph() {
                 ledger={ledger}
                 data={bundleData}
                 labelOf={labelOf}
-                entities={rawEntities}
-                relationships={rawRelations}
+                entities={entities}
+                relationships={relations}
                 onClose={() => setBaselineOpen(false)}
                 onPickNode={focusNode}
                 onPickEdge={pickEdge}

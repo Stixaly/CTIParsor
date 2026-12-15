@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildBundleGraph, stixLabel } from './buildBundleGraph'
-import { buildGraphData } from './buildGraphData'
+import { buildGraphData, normalizeLedger } from './buildGraphData'
 import { typeLabel } from '../review/tokens'
 import type {
   BundleLedger, Entity, LedgerEntity, LedgerRelationship, Relationship, StixBundle,
@@ -658,5 +658,33 @@ describe('buildBundleGraph — malformed, duplicate, huge and hostile bundles (#
     expect(stixLabel(null as unknown as StixObject)).toBe('')
     expect(stixLabel({ type: 'malware' } as unknown as StixObject)).toBe('malware ')
     expect(stixLabel({ id: 'file--1', type: 'file', hashes: null } as unknown as StixObject)).toBe('file')
+  })
+
+  it('normalizeLedger strips non-string reason on entities and relationships and avoids String() on non-string external_references', () => {
+    const normalized = normalizeLedger({
+      version: 1,
+      objects: {},
+      entities: [{ value: 'Mal', entity_type: 'malware', outcome: 'dropped', reason: 42 }],
+      relationships: [{ source_value: 'A', relationship_type: 'uses', target_value: 'B', outcome: 'dropped', reason: { bad: 1 } }],
+      removed: [],
+    })
+    expect(normalized?.entities[0].reason).toBeUndefined()
+    expect(normalized?.relationships[0].reason).toBeUndefined()
+
+    const hostileRefs = {
+      id: 'bundle--ext',
+      type: 'bundle',
+      objects: [{
+        id: 'attack-pattern--1',
+        type: 'attack-pattern',
+        name: 'Phishing',
+        external_references: [
+          { source_name: { toString: 1 }, external_id: 'T1566' },
+          { source_name: 'mitre-attack', external_id: { toString: 1 } },
+        ],
+      }],
+    } as unknown as StixBundle
+    const g = buildBundleGraph(hostileRefs, null, [], [])
+    expect(g.nodes[0].mitre_id).toBeNull()
   })
 })
