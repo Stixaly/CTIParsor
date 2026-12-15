@@ -162,7 +162,7 @@ class FinalizeAccepted(ApiResponse):
                                                              "null when no bundle is stored yet.")
     bundle_stale: bool = Field(description="True when the stored bundle is not built from the current rows "
                                           "(review_revision differs from bundle_review_revision) or a rebuild is "
-                                          "pending or failed — poll GET /bundle/status or wait for the "
+                                          "pending, running or failed — poll GET /bundle/status or wait for the "
                                           "bundle_ready SSE event.")
 
 
@@ -173,7 +173,7 @@ class BundleStatus(ApiResponse):
     bundle_review_revision: int | None = Field(description="The review_revision the stored bundle was built at; "
                                                              "null when no bundle is stored yet.")
     bundle_stale: bool = Field(description="review_revision differs from bundle_review_revision, or a rebuild "
-                                          "is pending or failed in rebuild_jobs.")
+                                          "is pending, running or failed in rebuild_jobs.")
 
 
 class DeleteResult(ApiResponse):

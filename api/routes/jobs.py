@@ -557,12 +557,13 @@ def _bundle_stale(conn, job_id: str) -> bool:
     """Whether the job's stored bundle is not the one its current rows build (#1063).
 
     True when `review_revision` moved past `bundle_review_revision` (ADR-0086), or a
-    rebuild is pending or failed in `rebuild_jobs`.  A NULL `bundle_review_revision`
-    (no bundle stored yet) counts as stale.
+    rebuild is pending, running or failed in `rebuild_jobs`: a full finalize of rows that
+    are already built moves no revision, and completes the job only when it ends.  A NULL
+    `bundle_review_revision` (no bundle stored yet) counts as stale.
     """
     row = conn.execute(
         "SELECT (j.review_revision IS DISTINCT FROM j.bundle_review_revision) "
-        "OR EXISTS (SELECT 1 FROM rebuild_jobs r WHERE r.job_id = j.id AND r.status IN ('pending','failed')) "
+        "OR EXISTS (SELECT 1 FROM rebuild_jobs r WHERE r.job_id = j.id AND r.status IN ('pending','running','failed')) "
         "FROM jobs j WHERE j.id=?",
         (job_id,),
     ).fetchone()
@@ -1108,7 +1109,7 @@ def get_bundle_status(job_id: str):
     """Whether the stored bundle is the one the job's current rows build (#1063).
 
     404 when the job does not exist.  `bundle_stale` is true while a rebuild is
-    pending or failed in `rebuild_jobs`, or when `review_revision` moved past the
+    pending, running or failed in `rebuild_jobs`, or when `review_revision` moved past the
     revision the stored bundle was built at (ADR-0086).  The async finalize
     (POST /finalize, 202) leaves the client to poll this route — or wait for the
     `bundle_ready` SSE event — before re-reading the bundle.

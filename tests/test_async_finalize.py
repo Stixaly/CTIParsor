@@ -231,6 +231,29 @@ def test_bundle_status_reports_the_revisions_and_the_staleness(db, temp_db_clien
         "review_revision": 2, "bundle_review_revision": 1, "bundle_stale": True}
 
 
+def test_a_running_finalize_is_not_reported_current(db, temp_db_client):
+    """The auto-finalize (quick) already built the current rows, then the reviewer
+    completes the report: no revision moves, so while the full finalize runs only its
+    row says it is not over.  Answering "current" there made the review page announce
+    a completed report that was still `reviewing`."""
+    _add_job(db, status="reviewing")
+    _entity(db)
+    temp_db_client.post("/api/jobs/j1/finalize?quick=true")
+    _claim_and_run(db)
+    stale = lambda: temp_db_client.get("/api/jobs/j1/bundle/status").json()["bundle_stale"]  # noqa: E731
+    assert stale() is False
+
+    temp_db_client.post("/api/jobs/j1/finalize")
+    assert stale() is True                                             # pending
+    job_id, revision, quick, mode = queue_loop.claim_next_rebuild()
+    assert _rebuild_row(db)["status"] == "running" and _job_row(db)["status"] == "reviewing"
+    assert stale() is True                                             # running: not over yet
+
+    queue_loop.run_rebuild(job_id, revision, quick, mode)
+    assert stale() is False
+    assert _job_row(db)["status"] == "completed"
+
+
 # ── (d) the SSE events around the rebuild ───────────────────────────────────
 
 def test_the_rebuild_emits_bundle_building_and_bundle_ready(db, temp_db_client):

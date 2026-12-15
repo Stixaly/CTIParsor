@@ -121,8 +121,8 @@ export const finalizeJobQuick = (id: string) =>
   req<FinalizeAccepted>(`/jobs/${encodeURIComponent(id)}/finalize?quick=true`, { method: 'POST' })
 
 /** GET /api/jobs/{id}/bundle/status (#1063): the job's revisions and whether the stored
- *  bundle is the one the current rows build — false while a rebuild is pending or
- *  failed, or the rows moved past the built bundle. */
+ *  bundle is the one the current rows build — stale while a rebuild is pending,
+ *  running or failed, or the rows moved past the built bundle. */
 export const fetchBundleStatus = (id: string) =>
   req<BundleStatus>(`/jobs/${encodeURIComponent(id)}/bundle/status`)
 
