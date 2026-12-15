@@ -158,4 +158,31 @@ describe('BaselinePanel — naming what left', () => {
     expect(screen.getByText('the match with your STIX bundle made it a duplicate of a relationship the bundle already ships')).toBeTruthy()
     expect(screen.queryByText('duplicate_after_baseline_merge')).toBeNull()
   })
+
+  it('does not leak Object.prototype on hostile origin or exclusion reason and ignores null rows (#1094)', () => {
+    const hostileLedger: BundleLedger = {
+      ...ledger,
+      objects: { 'malware--c': { origin: 'toString' }, 'threat-actor--b': { origin: 'baseline' } },
+      removed: [],
+    }
+    const hostileJob: Job = {
+      ...job,
+      enrichment: {
+        ...job.enrichment!,
+        intake: {
+          ...job.enrichment!.intake!,
+          excluded: [{ id: 'malware--x-0000', type: 'malware', reason: 'toString', detail: 'bad' }],
+          excluded_total: 1,
+        },
+      },
+    }
+    const data = buildBundleGraph(bundle, hostileLedger, [], [])
+    render(
+      <BaselinePanel job={hostileJob} ledger={hostileLedger} data={data} labelOf={makeLabelOf(data.byId, bundle.objects)}
+        onClose={() => {}} onPickNode={() => {}} onPickEdge={() => {}}
+        entities={[null as unknown as never]} relationships={[null as unknown as never]} />,
+    )
+    expect(screen.getByText(/Malware · toString/)).toBeTruthy()
+    expect(screen.getByText('toString')).toBeTruthy()
+  })
 })

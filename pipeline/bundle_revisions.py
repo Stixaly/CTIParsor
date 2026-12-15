@@ -286,6 +286,12 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "A new Report uses the source publication date when known and carries the threat-report type "
      "(ADR-0120; #978)",
      "mapping"),
+    ("21ffbe46", "2026-12-14",
+     "Stage 3t (off by default, ADR-0121): with ENABLE_ENTITY_TYPE_VERIFICATION=true each entity "
+     "candidate's type is verified against a citation located word-for-word in the report, and an "
+     "entity without a valid citation is held for review with its reason instead of shipping "
+     "(#949)",
+     "extraction"),
 )
 
 

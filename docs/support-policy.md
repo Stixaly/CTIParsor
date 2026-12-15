@@ -81,8 +81,8 @@ Three things, and only these.
   ([ADR-0054](adr/0054-full-docker-installation.md)).
 - **Fixes on an older version line, or a support duration**
   ([Maintenance of 1.x](#maintenance-of-1x)).
-- **An import into a consumer other than the OpenCTI version the
-  [matrix](#capability-matrix) names.**
+- **An import into a consumer other than the OpenCTI versions the
+  [compatibility table](#opencti-compatibility) qualifies.**
 - **What the matrix marks experimental or not supported.**
 
 ## Stable surfaces
@@ -511,7 +511,7 @@ evidence.
 | Enrich an existing STIX 2.1 bundle ([ADR-0090](adr/0090-enriching-an-existing-stix-bundle.md)) | supported, on by default | STIX 2.1 only (2.0 is refused with 400); 20 MB; `STIX_ENRICHMENT_ENABLED=false` turns it off; OpenCTI- and MISP-shaped baselines checked on repository fixtures, not on live exports | `tests/test_baseline_*.py`; round trip and ablation on 7 real reports, 2026-10-25: 0 duplicate rows, 175 of 179 removed entries recovered ([TESTING.md](../TESTING.md)) |
 | Detection rules quoted in a report (YARA, Sigma, Suricata, Snort) | supported | a rule ships only if the parser OpenCTI uses accepts it; without that parser it ships `unverified` | `tests/test_yara_check.py`, `tests/test_pattern_check.py` |
 | Detection coverage from rule corpora (Sigma, Suricata, YARA): matrix, proposals, ZIP export | supported | corpora downloaded by `bootstrap` from third-party repositories, each under its own licence; no Snort corpus | `tests/test_detection_coverage.py`, `tests/test_sigma_adapter.py`, `tests/test_suricata_yara_adapters.py` |
-| Import into OpenCTI | supported for OpenCTI 7.260930.0 | other versions not tested. OpenCTI drops the bundle's `x_` properties and the Report's `original_document` reference. Report `published` and `report_types` are sent as native fields; their round trip after re-finalizing a report is pending verification. An import at a higher confidence rewrites the object it reaches by its standard id: an analyst's malware of the same name gets CTIParsor's author, confidence and description, and loses its `first_seen`. OpenCTI merges an object into another that holds its name as an alias; the check fails on such a merge. One name can be held by two types (APT29 as the analyst's Intrusion-Set and CTIParsor's Threat Actor): reported as a WARN ([TESTING.md](../TESTING.md) lists what OpenCTI changes) | `scripts/check_opencti_candidate.sh` ([TESTING.md](../TESTING.md), ADR-0094 item 8), not in CI: the bundles a candidate image produces through its API, offline, each imported twice into a throwaway OpenCTI and read back. 83 of 83 expectations and 1 WARN on 2026-11-01, on main's image at 4df5cbd (`sha256:3301b5c43038a8ef3dcc8948ee8c6c84c2aa1ec5b5cb90fa17047b574ae0408f`). Run again on the image of each release from 1.0 ([releasing.md](releasing.md)) |
+| Import into OpenCTI | supported for the [qualified version](#opencti-compatibility) | other versions probed weekly, not qualified; the table records each run. OpenCTI drops the bundle's `x_` properties and the Report's `original_document` reference. Report `published` and `report_types` are sent as native fields; their round trip after re-finalizing a report is pending verification. An import at a higher confidence rewrites the object it reaches by its standard id: an analyst's malware of the same name gets CTIParsor's author, confidence and description, and loses its `first_seen`. OpenCTI merges an object into another that holds its name as an alias; the check fails on such a merge. One name can be held by two types (APT29 as the analyst's Intrusion-Set and CTIParsor's Threat Actor): reported as a WARN ([TESTING.md](../TESTING.md) lists what OpenCTI changes) | `scripts/check_opencti_candidate.sh` ([TESTING.md](../TESTING.md), ADR-0094 item 8), not in CI: the bundles a candidate image produces through its API, offline, each imported twice into a throwaway OpenCTI and read back. 83 of 83 expectations and 1 WARN on 2026-11-01, on main's image at 4df5cbd (`sha256:3301b5c43038a8ef3dcc8948ee8c6c84c2aa1ec5b5cb90fa17047b574ae0408f`). Run again on the image of each release from 1.0 ([releasing.md](releasing.md)) |
 | Import into MISP | not supported in 1.0; a target after it (ADR-0094, decision 14) | no connector and no import test. A MISP-shaped STIX 2.1 bundle is accepted as a baseline (row above) | — |
 | LLM: vLLM serving `Inferact/Qwen3.8-27B-NVFP4` | supported; the qualified LLM configuration of 1.0 ([ADR-0100](adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md)) | `VLLM_ENABLE_THINKING=false`, `LLM_TIMEOUT=600`, `VISION_PROVIDER=vllm` for figures; repeatable runs need `LLM_TEMPERATURE` and `LLM_SEED` set | every evaluation run recorded in [eval/](eval/README.md) that calls an LLM |
 | LLM: `anthropic`, the default `LLM_PROVIDER` | supported; not qualified for 1.0 ([ADR-0100](adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md)) | `ANTHROPIC_MODEL` defaults to `claude-sonnet-5-5`; the report's text goes to Anthropic's API, billed per call; no seed (`LLM_SEED` reaches vLLM, Ollama and LM Studio only), so two runs can differ. With the shipped `STIX_TLP=amber`, Stage 3 refuses this provider for every report: it runs only on CLEAR or GREEN reports, and an unmarked report takes `STIX_TLP` ([configuration.md](configuration.md#egress-policy-tlp)) | the request code, with a fake client: `tests/test_stage3_calls.py`, `tests/test_stage3_providers.py`. No recorded run; not a gate of 1.0 (ADR-0100) |
@@ -589,6 +589,23 @@ what it did not cover.
 | Shared service for one team: several analysts on one install (ADR-0097) | **yes**, opt-in: `api/auth/`, `api/audit.py`, `pipeline/egress.py`, and the rows for accounts, OIDC, audit, egress, metrics and backups above | **partly** (2026-11-13): each piece is tested, and the browser journeys ran with a reader, an analyst and an admin account. The 1.0 candidate was used by one analyst on five real reports (2026-11-15, [qualification](releases/1.0-qualification.md#real-use-on-five-reports)). **no** run has several analysts working at once on one install ([readiness](releases/1.0-readiness.md)); the final status stays *not qualified* until it does | Off by default. One host, one database, no failover. Every user sees every report | #707 |
 | Isolation between teams (multi-tenancy), SAML | **no** | **no** | Not supported in 1.0. After 1.0, and not scheduled ([ADR-0097](adr/0097-1-0-is-a-shared-service-for-one-team.md), *Not covered*; [ROADMAP](../ROADMAP.md#after-10)) | — |
 | GPU, host install, a Python package | **no** | **no** | Not supported in 1.0 ([support policy](#capability-matrix)) | — |
+
+## OpenCTI compatibility
+
+The import of the exported STIX 2.1 bundle into OpenCTI is qualified per
+OpenCTI version, not once for all: each row below is one run of
+`scripts/check_opencti_candidate.sh` (TESTING.md, *OpenCTI import (A4)*)
+against the published image of a commit. The rows come from the weekly
+[OpenCTI qualification workflow](../.github/workflows/opencti-qualification.yml)
+(scope `qualified`: the version `docker/opencti-test/compose.yaml` pins by
+digest; scope `latest <tag>`: the latest published `opencti/platform` tag) —
+its `compat-row.md` artifact, pasted here by the maintainer — or from a
+documented local run. Which version is qualified, and when the previous one
+stops being: [releasing.md](releasing.md#opencti-qualification).
+
+| Date (UTC) | Scope | OpenCTI (platform image = digest) | CTIParsor image (commit) | Result | Run |
+|---|---|---|---|---|---|
+| 2026-12-14 | qualified | 7.260930.0 (`opencti/platform:7.260930.0@sha256:f0b54e06dea96560d8c8da6f5f8739d90e1d964ff7be0b0265bd039815c241d2` = `opencti/platform@sha256:f0b54e06dea96560d8c8da6f5f8739d90e1d964ff7be0b0265bd039815c241d2`) | `ghcr.io/stixaly/ctiparsor@sha256:f09f8d6ede7507962210f13611d30cbe3291c9d831ab7cb0deb791cd3841c250` (`5a7954a`) | PASS, 87 of 87 expectations, 1 WARN | local run 2026-12-14, `output/opencti-qualification/local-20261214` |
 
 ## Quality: what is measured and published
 

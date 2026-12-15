@@ -7,6 +7,11 @@ import {
   confPct,
   relNeedsReview,
   heldPending,
+  typeDot,
+  typeSoft,
+  typeInk,
+  typeColor,
+  typeLabel,
 } from './tokens'
 
 type E = { id: string; value: string; entity_type: string; accepted: boolean | null }
@@ -301,5 +306,18 @@ describe('buildRanges — server mention spans (#966)', () => {
       { start: null, end: null, sentence: 'Ghost', mapped: false },
     ] }
     expect(buildRanges(text, [e], true)).toHaveLength(0)
+  })
+})
+
+describe('tokens — hostile type names (#1094)', () => {
+  it('ignores Object.prototype keys in TYPE_STYLE and verbsForPair aliases', () => {
+    expect(typeDot('toString')).toBe('#999')
+    expect(typeDot('constructor')).toBe('#999')
+    expect(typeDot('__proto__')).toBe('#999')
+    expect(typeSoft('toString')).toBe('#eee')
+    expect(typeInk('toString')).toBe('#333')
+    expect(typeColor('toString')).toEqual({})
+    expect(typeLabel('toString')).toBe('toString')
+    expect(verbsForPair('constructor', 'constructor').valid).toContain('duplicate-of')
   })
 })

@@ -6,6 +6,7 @@
 #
 #   scripts/check_opencti_candidate.sh --image REF [--out DIR]
 #   scripts/check_opencti_candidate.sh --bundles DIR [--out DIR]
+#   ... [--opencti-image opencti/platform:TAG | --opencti-latest]
 #
 # 1. resolves REF: `name@sha256:<digest>` is used as given (pulled when
 #    absent), a tag is pulled and named by its registry digest; reads the
@@ -22,7 +23,15 @@
 # 4. starts a throwaway OpenCTI, docker/opencti-test/compose.yaml in the
 #    project ctiparsor-opencti-check, with secrets generated for the run
 #    (docker/opencti-test/.env is not read), and waits for its health
-#    endpoint and its API;
+#    endpoint and its API.  The stack runs the images compose.yaml pins by
+#    digest (the qualified OpenCTI version); --opencti-image
+#    opencti/platform:TAG runs it against another platform tag instead (the
+#    worker takes the same tag): both are pulled and pinned by digest in an
+#    override file for this run only, and the run's record names them.
+#    --opencti-latest resolves the latest published opencti/platform tag
+#    (scripts/opencti_expectations.py latest-opencti: Docker Hub's API, every
+#    resolved IP verified before the connection) and runs against it; a
+#    failure there means OpenCTI changed, not CTIParsor;
 # 5. runs scripts/opencti_import_check.py in the pycti venv: the baseline,
 #    the enriched, the rejected and the full bundle, each imported twice;
 # 6. writes report.json and report.md (scripts/opencti_expectations.py) next
@@ -52,6 +61,9 @@
 #   owner; created from requirements/requirements-opencti.lock.txt, see the
 #   message when it is missing), CANDIDATE_PORT (default 8790),
 #   CANDIDATE_TIMEOUT (seconds a report may take, default 600),
+#   OPENCTI_PORT (the port the throwaway OpenCTI publishes on 127.0.0.1,
+#   default 4000; set another one to run the check beside a manual
+#   ctiparsor-opencti-test stack, which holds 4000),
 #   OPENCTI_READY_TIMEOUT (seconds, default 900), OPENCTI_MIN_AVAILABLE_MB
 #   (memory free -m must show available before OpenCTI starts, default 8000).
 # Run it as root when Docker needs root: what it writes goes to the checkout's owner.
@@ -70,7 +82,8 @@ CANDIDATE_PROJECT=ctiparsor-opencti-candidate
 OPENCTI_PROJECT=ctiparsor-opencti-check
 CANDIDATE_PORT="${CANDIDATE_PORT:-8790}"
 CANDIDATE_TIMEOUT="${CANDIDATE_TIMEOUT:-600}"
-OPENCTI_URL="http://127.0.0.1:4000"
+OPENCTI_PORT="${OPENCTI_PORT:-4000}"
+OPENCTI_URL="http://127.0.0.1:$OPENCTI_PORT"
 OPENCTI_READY_TIMEOUT="${OPENCTI_READY_TIMEOUT:-900}"
 OPENCTI_MIN_AVAILABLE_MB="${OPENCTI_MIN_AVAILABLE_MB:-8000}"
 PYCTI_VERSION=7.260930.0
@@ -89,11 +102,15 @@ export PYTHONDONTWRITEBYTECODE=1
 IMAGE=""
 FROM=""
 OUT=""
+OPENCTI_IMAGE=""
+OPENCTI_LATEST=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --image) IMAGE="${2:-}"; shift ;;
         --bundles) FROM="${2:-}"; shift ;;
         --out) OUT="${2:-}"; shift ;;
+        --opencti-image) OPENCTI_IMAGE="${2:-}"; shift ;;
+        --opencti-latest) OPENCTI_LATEST=1 ;;
         -h|--help) sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "check_opencti_candidate: unknown option $1 (see --help)" >&2; exit 2 ;;
     esac
@@ -105,6 +122,8 @@ unusable() { echo "check_opencti_candidate: $*" >&2; exit 2; }
 
 { [ -n "$IMAGE" ] && [ -z "$FROM" ]; } || { [ -z "$IMAGE" ] && [ -n "$FROM" ]; } \
     || unusable "give --image REF, or --bundles DIR (see --help)"
+[ "$OPENCTI_LATEST" = 0 ] || [ -z "$OPENCTI_IMAGE" ] \
+    || unusable "--opencti-latest and --opencti-image are exclusive (see --help)"
 command -v "$DOCKER_BIN" >/dev/null || unusable "$DOCKER_BIN is missing"
 "$DOCKER_BIN" compose version >/dev/null 2>&1 || unusable "docker compose (v2) is missing"
 command -v curl >/dev/null || unusable "curl is missing"
@@ -125,7 +144,7 @@ if [ "$found" != "$PYCTI_VERSION" ]; then
 fi
 
 port_free() { ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
-port_free 4000 || unusable "port 4000 is in use (another OpenCTI?): docker/opencti-test/compose.yaml publishes it"
+port_free "$OPENCTI_PORT" || unusable "port $OPENCTI_PORT is in use (another OpenCTI?): set OPENCTI_PORT to a free one"
 [ -n "$FROM" ] || port_free "$CANDIDATE_PORT" || unusable "port $CANDIDATE_PORT is in use: set CANDIDATE_PORT"
 for project in "$CANDIDATE_PROJECT" "$OPENCTI_PROJECT"; do
     left="$("$DOCKER_BIN" ps -aq --filter "label=com.docker.compose.project=$project")$("$DOCKER_BIN" volume ls -q --filter "label=com.docker.compose.project=$project")"
@@ -139,8 +158,53 @@ mkdir -p "$OUT/logs" || unusable "cannot create $OUT"
 OUT="$(cd "$OUT" && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/ctiparsor-opencti.XXXXXX")" || unusable "mktemp failed"
 chmod 755 "$TMP"
+# The OpenCTI stack: the qualified images compose.yaml pins by digest, or
+# another platform tag, pulled and pinned by digest in an override for this
+# run only (the worker takes the platform's tag).
+OPENCTI_IMAGE_REF=""
+if [ "$OPENCTI_LATEST" = 1 ]; then
+    say "resolving the latest published opencti/platform tag"
+    LATEST_TAG="$("$PYTHON" "$ROOT/scripts/opencti_expectations.py" latest-opencti --repo opencti/platform --timeout 30)" \
+        || unusable "cannot resolve the latest opencti/platform tag (scripts/opencti_expectations.py latest-opencti)"
+    OPENCTI_IMAGE="opencti/platform:$LATEST_TAG"
+fi
+# The published port comes from OPENCTI_PORT (!override: the base file's
+# 4000 must not be published too, it would conflict with a manual stack).
+cat >"$TMP/opencti-ports.yaml" <<EOF
+services:
+  opencti:
+    ports: !override ["127.0.0.1:${OPENCTI_PORT}:8080"]
+EOF
+OPENCTI_EXTRA=(-f "$TMP/opencti-ports.yaml")
+if [ -n "$OPENCTI_IMAGE" ]; then
+    case "$OPENCTI_IMAGE" in
+        opencti/platform:*) ;;
+        *) unusable "--opencti-image must be opencti/platform:<tag> (the worker takes the same tag), got '$OPENCTI_IMAGE'" ;;
+    esac
+    tag="${OPENCTI_IMAGE##*:}"
+    case "$tag" in
+        ""|*[!A-Za-z0-9._-]*) unusable "bad tag in '$OPENCTI_IMAGE'" ;;
+    esac
+    say "pulling $OPENCTI_IMAGE and opencti/worker:$tag, pinning them by digest for this run"
+    "$DOCKER_BIN" pull "opencti/platform:$tag" >"$OUT/logs/opencti-pull.log" 2>&1 \
+        || unusable "cannot pull opencti/platform:$tag (logs/opencti-pull.log)"
+    "$DOCKER_BIN" pull "opencti/worker:$tag" >>"$OUT/logs/opencti-pull.log" 2>&1 \
+        || unusable "cannot pull opencti/worker:$tag (logs/opencti-pull.log)"
+    plat="$("$DOCKER_BIN" image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "opencti/platform:$tag" | grep -m1 '^opencti/platform@sha256:')"
+    work="$("$DOCKER_BIN" image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "opencti/worker:$tag" | grep -m1 '^opencti/worker@sha256:')"
+    [ -n "$plat" ] && [ -n "$work" ] || unusable "no registry digest for opencti/platform:$tag / opencti/worker:$tag"
+    cat >"$TMP/opencti-override.yaml" <<EOF
+services:
+  opencti:
+    image: "$plat"
+  worker:
+    image: "$work"
+EOF
+    OPENCTI_IMAGE_REF="$OPENCTI_IMAGE (platform $plat, worker $work)"
+    OPENCTI_EXTRA+=(-f "$TMP/opencti-override.yaml")
+fi
 CANDIDATE=("${CLEAN_ENV[@]}" "$DOCKER_BIN" compose -p "$CANDIDATE_PROJECT" --env-file "$TMP/compose.env" -f "$ROOT/compose.yaml" -f "$TMP/override.yaml")
-OPENCTI=("${CLEAN_ENV[@]}" "$DOCKER_BIN" compose -p "$OPENCTI_PROJECT" --env-file "$TMP/opencti.env" -f "$ROOT/docker/opencti-test/compose.yaml")
+OPENCTI=("${CLEAN_ENV[@]}" "$DOCKER_BIN" compose -p "$OPENCTI_PROJECT" --env-file "$TMP/opencti.env" -f "$ROOT/docker/opencti-test/compose.yaml" "${OPENCTI_EXTRA[@]}")
 SAMPLER=""
 CANDIDATE_UP=0
 OPENCTI_UP=0
@@ -293,6 +357,7 @@ umask 077
 TOKEN="$(cat /proc/sys/kernel/random/uuid)"
 HEALTH_KEY="$(cat /proc/sys/kernel/random/uuid)"
 cat >"$TMP/opencti.env" <<EOF
+OPENCTI_PORT=$OPENCTI_PORT
 OPENCTI_ADMIN_EMAIL=admin@opencti.test
 OPENCTI_ADMIN_PASSWORD=$(secret 24)
 OPENCTI_ADMIN_TOKEN=$TOKEN
@@ -339,6 +404,7 @@ done)"
 STARTED_S=$((SECONDS - STARTED)) CANDIDATE_S="$CANDIDATE_S" OPENCTI_S="$OPENCTI_S" CHECK_S="$CHECK_S" \
 TOTAL_MB="$TOTAL_MB" BEFORE_MB="$BEFORE_MB" PEAK_MB="$PEAK_MB" IMAGES="$IMAGES" BUNDLES_FROM="$BUNDLES_FROM" \
 CHECKOUT_COMMIT="$CHECKOUT_COMMIT" CHECKOUT_DIRTY="$CHECKOUT_DIRTY" CHECKOUT_FILES="$CHECKOUT_FILES" \
+OPENCTI_IMAGE_REF="$OPENCTI_IMAGE_REF" \
     "$PYTHON" -c 'import json, os, platform, sys, time
 out = sys.argv[1]
 env = os.environ
@@ -346,7 +412,8 @@ run = {
     "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     "candidate": json.load(open(out + "/candidate.json")),
     "bundles": json.load(open(out + "/bundles/manifest.json"))["bundles"],
-    "opencti": {"images": dict(line.split("=", 1) for line in env["IMAGES"].splitlines() if "=" in line)},
+    "opencti": {"images": dict(line.split("=", 1) for line in env["IMAGES"].splitlines() if "=" in line),
+                "image_ref": env.get("OPENCTI_IMAGE_REF") or None},
     "durations_s": {"candidate": int(env["CANDIDATE_S"]), "opencti_start": int(env["OPENCTI_S"]),
                     "check": int(env["CHECK_S"]), "total": int(env["STARTED_S"])},
     "memory_mb": {"total": int(env["TOTAL_MB"]), "before_opencti": int(env["BEFORE_MB"]), "peak_used": int(env["PEAK_MB"])},

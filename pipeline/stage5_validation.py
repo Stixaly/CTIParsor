@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import shutil
 import tempfile
@@ -253,6 +254,14 @@ def export_bundle(bundle_json: str, output_path: str, result: ValidationResult) 
     return path
 
 
+EXPORT_TMP_PREFIX = ".ctiparsor-export-"
+EXPORT_TMP_SUFFIX = ".tmp"
+EXPORT_TMP_HEX_BYTES = 8
+EXPORT_TMP_RE = re.compile(
+    rf"^{re.escape(EXPORT_TMP_PREFIX)}[0-9a-f]{{{EXPORT_TMP_HEX_BYTES * 2}}}{re.escape(EXPORT_TMP_SUFFIX)}\Z"
+)
+
+
 def _stage_tmp(parent: Path) -> str:
     """Create an empty temp file in `parent` and return its path.  The name is
     short and fixed-length (`.ctiparsor-export-<16 hex>.tmp`), independent of any
@@ -261,7 +270,7 @@ def _stage_tmp(parent: Path) -> str:
     gives it, and os.umask is not touched (process-wide, not thread-safe).  On a
     name collision a new random name is tried, at most 5 times."""
     for _ in range(5):
-        path = parent / f".ctiparsor-export-{secrets.token_hex(8)}.tmp"
+        path = parent / f"{EXPORT_TMP_PREFIX}{secrets.token_hex(EXPORT_TMP_HEX_BYTES)}{EXPORT_TMP_SUFFIX}"
         try:
             with open(path, "x", encoding="utf-8"):
                 pass

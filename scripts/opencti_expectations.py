@@ -23,15 +23,42 @@ OpenCTI: Python's standard library only.
     python3 scripts/opencti_expectations.py report --run run.json --check check.json --out-dir DIR
 
   exit 0 when every expectation holds, 1 otherwise, 2 on a missing file.
+
+The weekly OpenCTI qualification (#937) adds three subcommands, standard
+library only:
+
+    python3 scripts/opencti_expectations.py latest-opencti [--repo opencti/platform]
+        print the latest published full-version tag of a Docker Hub repository
+        (the API is queried over TLS to an IP verified after resolution: every
+        address the name resolves to must be global, the connection goes to a
+        verified one with the host's TLS name, the answer is size-capped while
+        it is read, and every redirect target is verified the same way; no
+        Authorization or Cookie header is ever sent);
+    python3 scripts/opencti_expectations.py table-row --run run.json --report report.json \
+        --scope SCOPE [--source SOURCE]
+        print the markdown row of the run for docs/support-policy.md's OpenCTI
+        compatibility table;
+    python3 scripts/opencti_expectations.py issue-body --run run.json --report report.json \
+        --opencti VERSION [--run-url URL] [--out FILE]
+        write the body of the `interop` issue opened when the latest published
+        OpenCTI fails the check.  The report is untrusted data (OpenCTI's
+        output): it is embedded in a fenced block long enough that its content
+        cannot close it, size-capped, and never executed or rendered as HTML.
 """
 
 from __future__ import annotations
 
 import argparse
+import http.client
+import ipaddress
 import json
 import re
+import socket
+import ssl
 import sys
+import threading
 import time
+import urllib.parse
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Callable
@@ -588,6 +615,32 @@ def _cell(value: Any) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ")
 
 
+def md_code(value: Any) -> str:
+    """An untrusted value as an inline code span: the delimiter is a backtick
+    run longer than any backtick run in the value, so the span cannot be
+    closed early, and inside a code span markdown and HTML are literal — no
+    image is fetched, no tag is interpreted.  `|` and newlines are escaped
+    first: in a GFM table a pipe breaks the cell even inside a code span.
+    One space of padding on each side: CommonMark strips it, and it keeps a
+    backtick at either end of the value from merging with the delimiter (a
+    run of a different length does not close a code span)."""
+    text = str(value).replace("|", "\\|").replace("\n", " ")
+    longest = max((len(m.group(0)) for m in re.finditer(r"`+", text)), default=0)
+    ticks = "`" * max(1, longest + 1)
+    return f"{ticks} {text} {ticks}"
+
+
+#: Characters that could start an image, a link, an HTML tag or a code span.
+_MD_UNSAFE = re.compile(r"[!()\[\]<>`]")
+
+
+def _plain(value: Any) -> str:
+    """Untrusted text rendered as plain markdown (for the cells whose format is
+    documented and pinned by tests, so they cannot be code spans): the
+    markdown/HTML-significant characters are removed."""
+    return _MD_UNSAFE.sub("", str(value))
+
+
 def _preview(value: Any) -> str:
     if value is None:
         return ""
@@ -601,9 +654,13 @@ def _provenance(run: dict[str, Any]) -> list[str]:
     source = run.get("bundles_from") or {}
     if source.get("dir"):
         earlier = source.get("earlier_run") or {}
-        lines.append(f"- Bundles: **not produced by this run**: taken from `{source['dir']}`, whose record says "
-                     f"image `{earlier.get('digest_ref', '?')}`, commit `{earlier.get('commit', '?')}`, "
-                     f"{earlier.get('date', 'date unknown')}. The candidate above is the one that run recorded.")
+        # the record can come from --bundles DIR, chosen by the operator: plain text inside the spans
+        lines.append("- Bundles: **not produced by this run**: taken from "
+                     f"`{_plain(source['dir'])}`, whose record says "
+                     f"image `{_plain(earlier.get('digest_ref', '?'))}`, "
+                     f"commit `{_plain(earlier.get('commit', '?'))}`, "
+                     f"{_plain(earlier.get('date', 'date unknown'))}. "
+                     "The candidate above is the one that run recorded.")
     else:
         lines.append("- Bundles: produced by this run, through the candidate's API")
     checkout = run.get("checkout") or {}
@@ -611,7 +668,7 @@ def _provenance(run: dict[str, Any]) -> list[str]:
         dirty = checkout.get("dirty")
         state = ("tracked files modified" if dirty is True
                  else "no tracked file modified" if dirty is False else "state unknown")
-        lines.append(f"- Checkout that ran the check (fixtures, expectations): `{checkout['commit']}`, {state}")
+        lines.append(f"- Checkout that ran the check (fixtures, expectations): `{_plain(checkout['commit'])}`, {state}")
     else:
         lines.append("- Checkout that ran the check: unknown (not a git checkout, or git unavailable)")
     return lines
@@ -623,34 +680,43 @@ def summary_markdown(report: dict[str, Any]) -> str:
     warnings = report.get("warnings") or []
     passed = sum(1 for c in checks if c["pass"])
     cand = run.get("candidate") or {}
-    revs = ", ".join(f"`{r}`" for r in sorted(set(cand.get("job_git_revs") or []))) or "none"
+    revs = ", ".join(f"`{_plain(r)}`" for r in sorted(set(cand.get("job_git_revs") or []))) or "none"
     head = f"**{'PASS' if report['passed'] else 'FAIL'}**: {passed} of {len(checks)} expectations hold."
     if warnings:
         head += f" **{len(warnings)} WARN** (see Warnings)."
-    lines = [f"# OpenCTI import of the candidate, {run.get('date', '?')}", "", head, "",
+    # the run record can come from --bundles DIR or a hostile candidate: every value inside the
+    # spans is plain text (markdown/HTML-significant characters removed)
+    lines = [f"# OpenCTI import of the candidate, {_plain(run.get('date', '?'))}", "", head, "",
              "## Candidate", "",
-             f"- Image: `{cand.get('digest_ref', '?')}` (given as `{cand.get('image', '?')}`)",
-             f"- Commit: `{cand.get('commit', '?')}` (label `org.opencontainers.image.revision`); "
+             f"- Image: `{_plain(cand.get('digest_ref', '?'))}` (given as `{_plain(cand.get('image', '?'))}`)",
+             f"- Commit: `{_plain(cand.get('commit', '?'))}` (label `org.opencontainers.image.revision`); "
              f"the jobs' `git_rev`: {revs}",
-             f"- Profile: {run.get('profile', '?')}",
+             f"- Profile: {_cell(_plain(run.get('profile', '?')))}",
              *_provenance(run), "",
              "## Consumer", "",
-             f"- OpenCTI {(result.get('versions') or {}).get('opencti', '?')}, "
-             f"pycti {(result.get('versions') or {}).get('pycti', '?')}",
-             f"- Import path: {result.get('import_path', '?')}"]
+             # versions come from the platform's own answer (`about { version }`): untrusted on a
+             # third-party image, so they are code spans, never rendered markdown.
+             f"- OpenCTI {md_code((result.get('versions') or {}).get('opencti', '?'))}, "
+             f"pycti {md_code((result.get('versions') or {}).get('pycti', '?'))}",
+             f"- Import path: {md_code(result.get('import_path', '?'))}"]
     for image, digest in sorted((run.get("opencti") or {}).get("images", {}).items()):
-        lines.append(f"- `{image}`: `{digest}`")
+        lines.append(f"- {md_code(image)}: {md_code(digest)}")
+    image_ref = (run.get("opencti") or {}).get("image_ref")
+    if image_ref:
+        lines.append(f"- Requested instead of the images compose.yaml pins: {md_code(image_ref)}")
     lines += ["", "## Bundles", "",
               "| Bundle | Source | Objects | X-Bundle-Validation | sha256 |", "|---|---|---|---|---|"]
     for name, b in sorted((run.get("bundles") or {}).items()):
         source = b.get("source", "")
         if b.get("baseline"):
-            source += f" on `{b['baseline']}`"
-        lines.append(f"| {name} | {_cell(source)} | {b.get('objects')} | {b.get('validation')} | `{b.get('sha256')}` |")
+            source += f" on `{_plain(b['baseline'])}`"
+        lines.append(f"| {_cell(_plain(name))} | {_cell(_plain(source))} | {b.get('objects')} "
+                     f"| {_cell(_plain(b.get('validation')))} | {md_code(b.get('sha256'))} |")
     lines += ["", "## Expectations", "", "| Step | Check | Expected | Observed | Result |", "|---|---|---|---|---|"]
     for c in checks:
-        lines.append(f"| {c['step']} | {_cell(c['check'])} | {_cell(c['expected'])} | {_cell(c['observed'])} "
-                     f"| {'PASS' if c['pass'] else 'FAIL'} |")
+        # expected/observed can carry values read back from the platform: code spans
+        lines.append(f"| {_cell(c['step'])} | {_cell(c['check'])} | {md_code(c['expected'])} "
+                     f"| {md_code(c['observed'])} | {'PASS' if c['pass'] else 'FAIL'} |")
     # Warnings: one entry per name held by objects of two types, with each object's STIX
     # type, its OpenCTI type and the bundles it came from.
     lines += ["", "## Warnings", ""]
@@ -663,14 +729,18 @@ def summary_markdown(report: dict[str, Any]) -> str:
         for w in warnings:
             members = "; ".join(f"{m.get('name')} ({m['type']}, {m['entity_type']}, "
                                 f"{', '.join(m['bundles']) or 'none of them'})" for m in w["objects"])
-            lines.append(f"| WARN | {_cell(', '.join(w['names']))} | {_cell(members)} |")
+            # names and entity types are read back from the platform: this row's format
+            # is documented, so the values are plain text with the markdown-significant
+            # characters removed, not a code span
+            lines.append(f"| WARN | {_cell(_plain(', '.join(w['names'])))} | {_cell(_plain(members))} |")
     lines += ["", "## Refused by OpenCTI", ""]
     imports = result.get("imports") or []
     refused = [(i["label"], r) for i in imports for r in i.get("refused") or []]
     if not refused:
         lines.append(f"Nothing, in {len(imports)} imports.")
     for label, r in refused:
-        lines.append(f"- {label}: `{r.get('id')}` ({r.get('type')}): {_cell(r.get('error', ''))[:300]}")
+        lines.append(f"- {_cell(_plain(label))}: {md_code(r.get('id'))} ({_cell(_plain(r.get('type')))}): "
+                     f"{md_code(str(r.get('error', ''))[:300])}")
     # Transformations: for each bundle, the fields OpenCTI changed on import, then the
     # changes made by the later imports. Each group of rows gets one table.
     lines += ["", "## What OpenCTI holds differently (informational)", "",
@@ -694,8 +764,8 @@ def summary_markdown(report: dict[str, Any]) -> str:
                     theirs = "+ " + _preview(ex["diff"]["added"]) if ex["diff"]["added"] else "(nothing gained)"
                 else:
                     mine, theirs = _preview(ex["bundle"]), _preview(ex["opencti"])
-                lines.append(f"| {g['type']} | {_cell(g['field'])} | {g['change']} | {g['objects']} "
-                             f"| {_cell(mine)} | {_cell(theirs)} |")
+                lines.append(f"| {_cell(g['type'])} | {md_code(g['field'])} | {_cell(g['change'])} | {g['objects']} "
+                             f"| {md_code(mine)} | {md_code(theirs)} |")
             lines.append("")
     # Run figures from the run record. Missing values are printed as "?", not omitted.
     durations = run.get("durations_s") or {}
@@ -715,6 +785,294 @@ def build_report(run: dict[str, Any], check_result: dict[str, Any]) -> dict[str,
             "run": run, "check": check_result}
 
 
+# --- the weekly OpenCTI qualification (#937) --------------------------------
+
+#: Docker Hub's API, queried for the latest published OpenCTI version tag.
+HUB_HOST = "hub.docker.com"
+#: Full version tags only: `7.261210.0`, not `7.261210.0-ubi9`, not `latest`.
+VERSION_TAG = re.compile(r"^\d+(\.\d+)+$")
+#: Bounds on the tag listing: pages, and bytes read in all (the answer is read
+#: in chunks and the read stops as soon as the cap is exceeded).
+HUB_MAX_PAGES = 10
+HUB_MAX_BYTES = 4 * 1024 * 1024
+#: Bounds on the records the other subcommands read (run.json, report.json):
+#: a record larger than this is refused, not truncated.
+MAX_RECORD_BYTES = 20 * 1024 * 1024
+#: The report embedded in an issue body: GitHub caps issue bodies at 65 536
+#: characters; the artifact holds the whole report, the issue a capped extract.
+ISSUE_MAX_EMBED = 48_000
+#: The CLI boundary: every error a subcommand can meet on hostile input
+#: (oversized or too-deep record, malformed but valid JSON, hostile API page,
+#: network failure) is reported on stderr and exits 2 — never a traceback
+#: with exit 1, which the callers read as a check failure.
+CLI_ERRORS = (ValueError, OSError, json.JSONDecodeError, http.client.HTTPException,
+              AttributeError, TypeError, KeyError, RecursionError)
+
+
+def parse_json_bounded(data: bytes) -> Any:
+    """json.loads with a depth bound: a nesting too deep to parse is a refusal
+    (ValueError), not a RecursionError crash."""
+    try:
+        return json.loads(data.decode("utf-8"))
+    except RecursionError:
+        raise ValueError("the JSON nests too deeply to parse; refusing it") from None
+
+
+def read_json_bounded(path: Path, max_bytes: int = MAX_RECORD_BYTES) -> Any:
+    """json.load with bounds: the size is enforced while the file is read, and
+    the depth by parse_json_bounded."""
+    with path.open("rb") as handle:
+        data = handle.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise ValueError(f"{path} is larger than {max_bytes} bytes; refusing to read it")
+    try:
+        return parse_json_bounded(data)
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from None
+
+
+def version_key(tag: str) -> tuple[int, ...]:
+    """Numeric sort key of a full version tag: 7.260930.0 < 7.261210.0."""
+    return tuple(int(part) for part in tag.split("."))
+
+
+def select_latest_tag(tags: list[str]) -> str | None:
+    """The highest full numeric version among `tags` (None when there is none)."""
+    versions = [t for t in tags if VERSION_TAG.match(t)]
+    return max(versions, key=version_key) if versions else None
+
+
+def verify_resolved_ips(host: str, ips: list[str]) -> str:
+    """Every address `host` resolved to must be global; return one to dial.
+
+    DNS rebinding: the name is resolved here, all its addresses are checked,
+    and the connection then goes to a checked address with the host's TLS
+    name.  Any non-global address (loopback, private, link-local, reserved)
+    fails the whole resolution, not just that address.
+    """
+    if not ips:
+        raise ValueError(f"{host} resolved to nothing")
+    addresses = []
+    for raw in ips:
+        try:
+            addresses.append(ipaddress.ip_address(raw.split("%", 1)[0]))
+        except ValueError:
+            raise ValueError(f"{host} resolved to a non-address: {raw!r}") from None
+    for address in addresses:
+        if not address.is_global:
+            raise ValueError(f"{host} resolved to the non-global {address}; refusing to connect")
+    return str(addresses[0])
+
+
+def resolve_verified(host: str, port: int = 443) -> str:
+    """Resolve `host`, verify every address, return a verified IP to dial."""
+    infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    return verify_resolved_ips(host, sorted({str(info[4][0]) for info in infos}))
+
+
+def _read_bounded(resp: http.client.HTTPResponse, max_bytes: int, deadline: float | None = None) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        if deadline is not None and time.monotonic() > deadline:
+            raise ValueError("the answer is still coming past the deadline; refusing to read more")
+        chunk = resp.read(min(65536, max_bytes - total + 1))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError(f"the answer is larger than {max_bytes} bytes; refusing to read more")
+    return b"".join(chunks)
+
+
+def hub_get_json(host: str, path: str, timeout: float, max_bytes: int, port: int = 443) -> dict[str, Any]:
+    """GET https://host[:port]/path as JSON, DNS-rebinding-safe and size-capped.
+
+    The connection goes to an IP verified by resolve_verified, with `host` as
+    the TLS name (certificate checked against the name, not the IP).  A
+    redirect to another origin is followed only after that origin's addresses
+    are verified the same way, and no Authorization, Proxy-Authorization or
+    Cookie header is sent on any hop (none is sent at all).
+
+    One deadline bounds the whole call — connection, status line, headers and
+    body: a timer closes the socket when it expires, so a server that drips
+    one byte per read slower than the per-read timeout cannot hold the call
+    open (the per-read timeout alone would not catch that).
+    """
+    deadline = time.monotonic() + timeout
+    holder: dict[str, socket.socket] = {}
+
+    def _expire() -> None:
+        sock = holder.get("sock")
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)  # wakes a blocked read (close alone does not)
+            except OSError:
+                pass
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+    timer = threading.Timer(max(0.0, deadline - time.monotonic()), _expire)
+    timer.daemon = True
+    timer.start()
+    try:
+        for _ in range(3):  # at most three redirects
+            ip = resolve_verified(host, port)
+            context = ssl.create_default_context()
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            remaining = max(0.1, deadline - time.monotonic())
+            with socket.create_connection((ip, port), timeout=remaining) as raw:
+                with context.wrap_socket(raw, server_hostname=host) as tls:
+                    holder["sock"] = tls
+                    conn = http.client.HTTPSConnection(host, port, timeout=remaining)
+                    conn.sock = tls
+                    conn.request("GET", path, headers={"Accept": "application/json"})
+                    resp = conn.getresponse()
+                    if resp.status in (301, 302, 303, 307, 308):
+                        location = resp.getheader("Location") or ""
+                        _read_bounded(resp, max_bytes, deadline)
+                        parts = urllib.parse.urlsplit(location)
+                        if parts.scheme != "https" or not parts.hostname:
+                            raise ValueError(f"refusing to follow the redirect to {location!r}")
+                        host = parts.hostname
+                        port = parts.port or 443
+                        path = parts.path + (f"?{parts.query}" if parts.query else "")
+                        continue
+                    body = _read_bounded(resp, max_bytes, deadline)
+                    if resp.status != 200:
+                        raise ValueError(f"GET https://{host}{path}: HTTP {resp.status}: {body[:200]!r}")
+                    return parse_json_bounded(body)  # size-capped above, depth-capped here
+    finally:
+        timer.cancel()
+    raise ValueError("more than three redirects")
+
+
+def latest_opencti_tag(repo: str, timeout: float, host: str = HUB_HOST) -> str:
+    """The latest published full-version tag of a Docker Hub repository."""
+    tags: list[str] = []
+    path = f"/v2/repositories/{repo}/tags?page_size=100"
+    port = 443
+    for _ in range(HUB_MAX_PAGES):
+        page = hub_get_json(host, path, timeout, HUB_MAX_BYTES, port)
+        tags += [str(t.get("name") or "") for t in page.get("results") or []]
+        nxt = page.get("next")
+        if not nxt:
+            break
+        parts = urllib.parse.urlsplit(str(nxt))
+        if parts.scheme != "https" or not parts.hostname:
+            raise ValueError(f"refusing the non-https 'next' link {nxt!r}")
+        host, port = parts.hostname, parts.port or 443
+        path = parts.path + (f"?{parts.query}" if parts.query else "")
+    else:
+        raise ValueError(f"more than {HUB_MAX_PAGES} tag pages for {repo}")
+    tag = select_latest_tag(tags)
+    if not tag:
+        raise ValueError(f"no full version tag among the {len(tags)} tags of {repo}")
+    return tag
+
+
+def _platform_image(run: dict[str, Any]) -> tuple[str, str]:
+    """The opencti/platform image of the run and its digest, or ("?", "?")."""
+    images = (run.get("opencti") or {}).get("images") or {}
+    for image, digest in sorted(images.items()):
+        if "opencti/platform" in image:
+            return image, digest
+    return "?", "?"
+
+
+def opencti_version(report: dict[str, Any]) -> str:
+    """The platform's version as a plain version number, or a refusal.
+
+    The version is the platform's own answer (`about { version }`): on a
+    third-party image it is untrusted, so it is used in shell commands and
+    issue titles only after this validation (digits and dots only).
+    """
+    version = str(((report.get("check") or {}).get("versions") or {}).get("opencti") or "")
+    if not VERSION_TAG.match(version):
+        raise ValueError(f"the platform's version is not a plain version number: {version!r}")
+    return version
+
+
+def compatibility_row(run: dict[str, Any], report: dict[str, Any], scope: str, source: str) -> str:
+    """One row of docs/support-policy.md's OpenCTI compatibility table (6 cells)."""
+    if scope == "latest":
+        image_ref = (run.get("opencti") or {}).get("image_ref") or ""
+        if "opencti/platform:" in image_ref:
+            scope = f"latest {image_ref.split('opencti/platform:', 1)[1].split()[0]}"
+    date = (run.get("date") or "?")[:10]
+    versions = (report.get("check") or {}).get("versions") or {}
+    image, digest = _platform_image(run)
+    opencti = md_code(versions.get("opencti") or "?")
+    if digest != "?":
+        opencti = f"{opencti} ({md_code(image)} = {md_code(digest)})"
+    candidate = run.get("candidate") or {}
+    ctiparsor = f"{md_code(candidate.get('digest_ref') or '?')} ({md_code((candidate.get('commit') or '?')[:7])})"
+    checks = report.get("checks") or []
+    passed = sum(1 for c in checks if c.get("pass"))
+    warns = len(report.get("warnings") or [])
+    verdict = "PASS" if report.get("passed") else "FAIL"
+    result = f"{verdict}, {passed} of {len(checks)} expectations"
+    if warns:
+        result += f", {warns} WARN"
+    cells = [_cell(date), md_code(scope), _cell(opencti), _cell(ctiparsor), _cell(result), _cell(source or "local run")]
+    return "| " + " | ".join(cells) + " |"
+
+
+def _fence_for(text: str) -> str:
+    """A backtick fence the text cannot close (longer than its longest run)."""
+    longest = max((len(m.group(0)) for m in re.finditer(r"`+", text)), default=0)
+    return "`" * max(3, longest + 1)
+
+
+def issue_body(run: dict[str, Any], report: dict[str, Any], opencti: str, run_url: str,
+               scope: str = "latest", source: str = "") -> str:
+    """The body of the `interop` issue opened when a check fails.
+
+    The report is OpenCTI's output, untrusted: it is embedded size-capped,
+    inside a fence its own content cannot close, so nothing in it is rendered
+    (no image is fetched, no HTML is interpreted) — it is read as text.
+    """
+    candidate = run.get("candidate") or {}
+    versions = (report.get("check") or {}).get("versions") or {}
+    image, digest = _platform_image(run)
+    checks = report.get("checks") or []
+    passed = sum(1 for c in checks if c.get("pass"))
+    warns = len(report.get("warnings") or [])
+    embed = summary_markdown(report)
+    truncated = len(embed) > ISSUE_MAX_EMBED
+    if truncated:
+        embed = embed[:ISSUE_MAX_EMBED] + "\n\n… truncated; the run's artifact holds the whole report."
+    fence = _fence_for(embed)
+    # Everything below that comes from the run's records — OpenCTI's own answer
+    # above all — is untrusted: each value is an inline code span (md_code),
+    # so no markdown or HTML in it is interpreted when the issue is read.
+    lines = [
+        f"The weekly OpenCTI qualification found that OpenCTI {md_code(opencti)} breaks CTIParsor's STIX 2.1 import.",
+        "",
+        f"- Run: {run_url or 'local (see the run record)'} — {_cell(run.get('date', '?'))}",
+        f"- CTIParsor image: {md_code(candidate.get('digest_ref') or '?')} "
+        f"(commit {md_code(candidate.get('commit') or '?')})",
+        f"- OpenCTI {md_code(versions.get('opencti') or opencti)}, platform {md_code(image)} = {md_code(digest)}, "
+        f"pycti {md_code(versions.get('pycti') or '?')}",
+        f"- Result: **FAIL**, {passed} of {len(checks)} expectations hold, {warns} WARN",
+        "",
+        "Row for the OpenCTI compatibility table of `docs/support-policy.md`:",
+        "",
+        compatibility_row(run, report, scope, source or run_url or "weekly workflow"),
+        "",
+        "Report (untrusted OpenCTI output, shown as text, images never fetched):",
+        "",
+        fence,
+        embed,
+        fence,
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Write the report of an OpenCTI check (ADR-0094 item 8).")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -722,18 +1080,71 @@ def main(argv: list[str] | None = None) -> int:
     rep.add_argument("--run", required=True, help="run.json, written by scripts/check_opencti_candidate.sh")
     rep.add_argument("--check", required=True, help="the JSON scripts/opencti_import_check.py wrote (--out)")
     rep.add_argument("--out-dir", required=True, help="where report.json and report.md go")
+    lat = sub.add_parser("latest-opencti", help="print the latest published full-version tag of a Docker Hub repo")
+    lat.add_argument("--repo", default="opencti/platform", help="the Docker Hub repository, e.g. opencti/platform")
+    lat.add_argument("--timeout", type=float, default=30.0, help="seconds per connection/read")
+    lat.add_argument("--host", default=HUB_HOST, help=argparse.SUPPRESS)
+    row = sub.add_parser("table-row", help="one markdown row for docs/support-policy.md's compatibility table")
+    row.add_argument("--run", required=True, help="run.json, written by scripts/check_opencti_candidate.sh")
+    row.add_argument("--report", required=True, help="report.json, written by the report subcommand")
+    row.add_argument("--scope", required=True, help="'qualified' (the pinned version) or 'latest <tag>'")
+    row.add_argument("--source", default="", help="where the run is recorded (workflow run, local dir)")
+    iss = sub.add_parser("issue-body", help="the body of the interop issue opened when the latest OpenCTI fails")
+    iss.add_argument("--run", required=True)
+    iss.add_argument("--report", required=True)
+    iss.add_argument("--opencti", required=True, help="the OpenCTI version that failed")
+    iss.add_argument("--scope", default="latest")
+    iss.add_argument("--source", default="")
+    iss.add_argument("--run-url", default="")
+    iss.add_argument("--out", default="-", help="where the body goes ('-' for stdout)")
+    ver = sub.add_parser("opencti-version", help="print the report's OpenCTI version, validated as digits and dots")
+    ver.add_argument("--report", required=True, help="report.json, written by the report subcommand")
     args = parser.parse_args(argv)
+
+    if args.command == "latest-opencti":
+        try:
+            print(latest_opencti_tag(args.repo, args.timeout, args.host))
+            return 0
+        except CLI_ERRORS as exc:
+            print(f"opencti_expectations: latest-opencti: {exc}", file=sys.stderr)
+            return 2
+
+    if args.command == "opencti-version":
+        try:
+            print(opencti_version(read_json_bounded(Path(args.report))))
+            return 0
+        except CLI_ERRORS as exc:
+            print(f"opencti_expectations: opencti-version: {exc}", file=sys.stderr)
+            return 2
+
+    if args.command in ("table-row", "issue-body"):
+        try:
+            run = read_json_bounded(Path(args.run))
+            report = read_json_bounded(Path(args.report))
+            if args.command == "table-row":
+                print(compatibility_row(run, report, args.scope, args.source))
+            else:
+                body = issue_body(run, report, args.opencti, args.run_url, args.scope, args.source)
+                if args.out == "-":
+                    print(body)
+                else:
+                    Path(args.out).write_text(body, encoding="utf-8")
+        except CLI_ERRORS as exc:
+            print(f"opencti_expectations: {exc}", file=sys.stderr)
+            return 2
+        return 0
+
     try:
-        run = json.loads(Path(args.run).read_text(encoding="utf-8"))
-        result = json.loads(Path(args.check).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        run = read_json_bounded(Path(args.run))
+        result = read_json_bounded(Path(args.check))
+        report = build_report(run, result)
+        out = Path(args.out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+        (out / "report.md").write_text(summary_markdown(report), encoding="utf-8")
+    except CLI_ERRORS as exc:
         print(f"opencti_expectations: {exc}", file=sys.stderr)
         return 2
-    report = build_report(run, result)
-    out = Path(args.out_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
-    (out / "report.md").write_text(summary_markdown(report), encoding="utf-8")
     failed = [c for c in report["checks"] if not c["pass"]]
     for c in failed:
         print(f"FAIL  {c['step']}  {c['check']}: expected {c['expected']}, observed {c['observed']}")

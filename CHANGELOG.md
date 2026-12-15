@@ -29,6 +29,20 @@ theme.
   EXPERIMENTAL and off by default (ADR-0122). The metrics noticed missing while building the dashboard
   (LLM call count/duration/errors/truncated answers, per-stage duration and failure rate, queue-wait
   histogram) are listed in `docs/operations.md` and not added in this PR.
+
+- **Stage 3t can verify the type of every named entity with a citation, and is off by
+  default (#949, ADR-0121).** With `ENABLE_ENTITY_TYPE_VERIFICATION=true`, the LLM answers
+  a closed type list (or "aucun") for each entity candidate — all sources — with the report
+  sentence that establishes the type; the quote must be found word-for-word in the report
+  text (never a substring) and contain the name as a whole word, otherwise the entity is held
+  for review with its `held_reason` (ADR-0082), shown in the mapping ledger and on the review
+  card, never silently dropped. Unambiguous ATT&CK gazetteer entries (one MITRE id, one type)
+  skip the call. Measured on the in-house gold
+  ([docs/eval/entity-type-citation-2026-12-14-auto.md](docs/eval/entity-type-citation-2026-12-14-auto.md),
+  criterion fixed before the measurement): 0 of 225 false entities kept, but 85.7 % of the
+  258 true-typed ones held for review, so the default stays `false`
+  (`ENTITY_TYPE_VERIFY_BATCH_SIZE=40`, `ENTITY_TYPE_VERIFY_MIN_ENTITIES=1`).
+
 - **A STIX Report uses the source publication date (#978, ADR-0120).** `published`
   uses the same source day at midnight UTC or build time as IoC Indicators' `valid_from`.
   A source anchor before 1990 falls back to build time and the Report's mapping ledger
@@ -675,6 +689,27 @@ theme.
   edges down — does not apply. Known limitation: in the LIKE pattern, a `%` or `_` written in the
   report's path stays a wildcard (STIX 2.1 LIKE has no escape), so such a path can over-match only —
   the literal itself cannot be broken out of (quotes and backslashes are escaped).
+
+- **The OpenCTI import is requalified weekly by a scheduled workflow (#937).**
+  `.github/workflows/opencti-qualification.yml` runs every Monday and on demand,
+  against the published image of the commit it runs on: the `qualified` job
+  checks the OpenCTI version `docker/opencti-test/compose.yaml` pins by digest
+  (a failure is a CTIParsor regression), the `latest` job checks the latest
+  published `opencti/platform` tag and opens an issue labeled `interop` with the
+  report when it fails; the workflow never runs on a pull request. All six
+  images of the test stack are pinned by digest (`name:tag@sha256:…`), and
+  Dependabot proposes their upgrades (new `docker-compose` entry for
+  `/docker/opencti-test`). Each run uploads its report as an artifact and writes
+  the run's row of the new OpenCTI compatibility table of
+  `docs/support-policy.md` (first row: 2026-12-14, 87 of 87 expectations and
+  1 WARN on main's image at `5a7954a`, documented local run).
+  `scripts/check_opencti_candidate.sh` gains `--opencti-image` / `--opencti-latest`
+  and `OPENCTI_PORT`; `scripts/opencti_expectations.py` gains the
+  `latest-opencti`, `table-row`, `issue-body` and `opencti-version` subcommands
+  (Docker Hub queried over TLS to a verified IP, records bounded in size and
+  depth, untrusted values rendered as code spans). `docs/releasing.md` states
+  which OpenCTI version is qualified and when the previous one stops being.
+  `tests/test_opencti_qualification.py` (38 tests).
 
 ## [1.0.0] - 2026-11-14
 

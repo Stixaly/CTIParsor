@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
-  benignReason, describeTime, edgeKindOf, EDGE_KIND_ORDER, EDGE_KIND_STYLE, EDGE_ORIGIN_LABEL, entityReason,
+  benignReason, describeChange, describeTime, edgeKindOf, EDGE_KIND_ORDER, EDGE_KIND_STYLE, EDGE_ORIGIN_LABEL, entityReason,
   entryReason, isFromBaseline, isRenamed, OBJECT_ORIGIN_LABEL, reasonRef, relationshipReason,
 } from './provenance'
+import type { LedgerChange, LedgerTime } from '../../types'
 
 describe('describeTime — what the export did with a date (ADR-0063)', () => {
   it('names the native property an exported date fills', () => {
@@ -115,5 +116,25 @@ describe('why an observable has no Indicator (ADR-0095)', () => {
   it('keeps an unknown code as it is', () => {
     expect(benignReason('legitimate_file:beos')).toBe('legitimate_file:beos')
     expect(benignReason(undefined)).toBe('no reason recorded')
+  })
+})
+
+describe('provenance — hostile keys and non-string fields (#1094)', () => {
+  it('does not leak Object.prototype from reason tables', () => {
+    expect(entityReason('toString')).toBe('toString')
+    expect(entityReason('constructor')).toBe('constructor')
+    expect(relationshipReason('toString')).toBe('toString')
+    expect(relationshipReason('constructor')).toBe('constructor')
+    expect(describeTime({ kind: 'time', id: '1', role: 'start', status: 'verified', outcome: 'withheld', reason: 'toString' }))
+      .toContain(': toString')
+    expect(describeChange({ kind: 'verb', from: 'uses', to: 'related-to', reason: 'toString' }, s => s))
+      .toContain(': toString')
+  })
+
+  it('handles non-string fields in describeTime and describeChange without throwing', () => {
+    const badTime = { kind: 'time', id: '1', role: { toString: 1 }, value: { toString: 1 }, precision: { toString: 1 }, status: 'verified', outcome: 'withheld', reason: { toString: 1 } } as unknown as LedgerTime
+    const badChange = { kind: 'verb', from: { toString: 1 }, to: { toString: 1 }, reason: { toString: 1 } } as unknown as LedgerChange
+    expect(() => describeTime(badTime)).not.toThrow()
+    expect(() => describeChange(badChange, s => s)).not.toThrow()
   })
 })

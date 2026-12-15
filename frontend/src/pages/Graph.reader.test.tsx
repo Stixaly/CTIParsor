@@ -303,4 +303,21 @@ describe('Graph — bundle consistency', () => {
     expect(unavailable[1]).toHaveTextContent('L08: Not evaluated')
     expect(screen.getByText('0 findings')).toBeInTheDocument()
   })
+
+  it('remains usable with Consistency panel when the bundle contains malformed objects (#1094)', async () => {
+    const malformed = {
+      id: 'bundle--bad',
+      type: 'bundle',
+      objects: [null, 'x', { id: 'threat-actor--a', type: 'threat-actor', name: 'APT29' }],
+    } as unknown as StixBundle
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      ...EMPTY_LINT, skipped_objects: 2, counts: { ...EMPTY_LINT.counts, L06: 1 },
+      findings: [{ rule: 'L06', severity: 'info', message: 'Domain object has no relationship.', object_ids: ['threat-actor--a'] }],
+    })))
+    await openLint(malformed)
+
+    expect(await screen.findByRole('status')).toHaveTextContent('2 objects skipped')
+    expect(await screen.findByText('Objects skipped: 2')).toBeInTheDocument()
+    expect(screen.getByText('Domain object has no relationship.')).toBeInTheDocument()
+  })
 })

@@ -22,6 +22,7 @@ from api.logging_config import (
     REQUEST_ID_SCOPE_KEY,
     clear_request_id,
     get_logger,
+    one_line,
     request_id_for,
     set_request_id,
     setup_logging,
@@ -108,6 +109,12 @@ async def lifespan(app: FastAPI):
     # The files of deleted jobs that an earlier run could not remove are retried first (#724).
     from api.routes.jobs import retry_pending_cleanups
     retry_pending_cleanups()
+    # Orphan `.ctiparsor-export-*.tmp` files left by a killed finalize (#1089).
+    try:
+        from api.export_tmp_sweep import sweep_orphan_export_temps
+        sweep_orphan_export_temps()
+    except Exception as exc:
+        logger.error(f"[cleanup] orphan export temp sweep failed: {one_line(exc)}")
     # Who runs the pipeline depends on CTIPARSOR_ROLE (ADR-0046).  `all`, the
     # host-install default: this process, through the queue loop in a background
     # thread — and a job left `processing` at boot is an orphan of a restart,

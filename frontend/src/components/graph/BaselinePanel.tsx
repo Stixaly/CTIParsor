@@ -9,6 +9,7 @@ import { BASELINE_REASON_LABEL, type BundleLedger, type Entity, type Job, type R
 import type { BundleGraphData } from './buildBundleGraph'
 import { EDGE_ORIGIN_LABEL, OBJECT_ORIGIN_LABEL, entityReason, isFromBaseline, reasonRef, relationshipReason } from './provenance'
 import { Note, PanelHeader } from './BundlePanels'
+import { asArray, filterEntities, filterRelations, isRecord, normalizeLedger, ownGet, safeText } from './buildGraphData'
 import { typeLabel } from '../review/tokens'
 
 const MONO: React.CSSProperties = { fontFamily: "'JetBrains Mono', ui-monospace, monospace" }
@@ -38,9 +39,12 @@ export function BaselinePanel({
   onPickEdge: (id: string) => void
 }) {
   const [open, setOpen] = useState<Set<Section>>(() => new Set<Section>(['added', 'matched', 'left', 'report']))
-  const intake = job.enrichment?.intake ?? null
-  const excluded = intake?.excluded ?? []
-  const excludedTotal = intake?.excluded_total ?? excluded.length
+  const intake = isRecord(job.enrichment?.intake) ? job.enrichment.intake : null
+  const excluded = asArray(intake?.excluded).filter(isRecord)
+  const excludedTotal = typeof intake?.excluded_total === 'number' ? intake.excluded_total : excluded.length
+  const safeLedger = useMemo(() => normalizeLedger(ledger), [ledger])
+  const safeEntities = useMemo(() => filterEntities(entities), [entities])
+  const safeRelationships = useMemo(() => filterRelations(relationships), [relationships])
 
   // Added: what ships and was not in the analyst's bundle.  The bundle's
   // metadata (report, author identity, markings) is not in data.nodes.
@@ -57,42 +61,42 @@ export function BaselinePanel({
   // review row apply_baseline_merge re-pointed to the same baseline object.
   const matched = useMemo(() => {
     const values = new Map<string, string[]>()
-    for (const e of ledger.entities) {
+    for (const e of safeLedger?.entities ?? []) {
       if (e.reason !== 'baseline_match' || !e.stix_id) continue
       values.set(e.stix_id, [...(values.get(e.stix_id) ?? []), e.value])
     }
-    return ledger.removed
+    return (safeLedger?.removed ?? [])
       .filter(r => r.kind === 'object' && r.reason === 'baseline_match')
       .map(r => ({
         from: values.get(r.replaced_by ?? '')?.shift() ?? `${typeOf(r.stix_id)} ${shortId(r.stix_id)}`,
         to: r.replaced_by ?? '',
       }))
-  }, [ledger])
+  }, [safeLedger])
 
   // Left out: the baseline objects the ledger removed (the ledger's kind
   // 'baseline'), then the intake's exclusions, which are counted in full.
-  const leftOut = useMemo(() => ledger.removed.filter(r => r.kind === 'baseline'), [ledger])
+  const leftOut = useMemo(() => (safeLedger?.removed ?? []).filter(r => r.kind === 'baseline'), [safeLedger])
   const rowName = useMemo(() => {
     const names = new Map<string, string>()
-    for (const e of entities) if (e.baseline_stix_id) names.set(e.baseline_stix_id, e.value)
-    for (const r of relationships) {
-      if (r.baseline_stix_id) names.set(r.baseline_stix_id, `${r.source_value} ${r.relationship_type} ${r.target_value}`)
+    for (const e of safeEntities) if (typeof e.baseline_stix_id === 'string' && e.baseline_stix_id) names.set(e.baseline_stix_id, e.value)
+    for (const r of safeRelationships) {
+      if (typeof r.baseline_stix_id === 'string' && r.baseline_stix_id) names.set(r.baseline_stix_id, `${r.source_value} ${r.relationship_type} ${r.target_value}`)
     }
     return (id: string) => names.get(id) ?? `${typeLabel(typeOf(id))} ${shortId(id)}`
-  }, [entities, relationships])
+  }, [safeEntities, safeRelationships])
   const leftCount = leftOut.length + excludedTotal
 
   // The analyst's Report, re-issued under its own id with CTIParsor's additions.
   const reissued = useMemo(() => {
-    const hit = Object.entries(ledger.objects).find(([, o]) => o.origin === 'baseline_report_upsert')
+    const hit = Object.entries(safeLedger?.objects ?? {}).find(([, o]) => o.origin === 'baseline_report_upsert')
     if (!hit) return null
     const [id, info] = hit
     return {
       id,
-      added: info.added_refs ?? 0,
-      removed: info.removed_refs?.length ?? 0,
+      added: typeof info.added_refs === 'number' ? info.added_refs : 0,
+      removed: Array.isArray(info.removed_refs) ? info.removed_refs.length : 0,
     }
-  }, [ledger])
+  }, [safeLedger])
 
   const toggle = (k: Section) => setOpen(prev => {
     const next = new Set(prev)
@@ -105,7 +109,7 @@ export function BaselinePanel({
       <PanelHeader
         kicker={<span style={{ fontSize: 10, color: 'var(--ink-3)' }}>Your STIX bundle → this bundle</span>}
         title="Against your STIX bundle"
-        sub={intake?.bundle_id}
+        sub={typeof intake?.bundle_id === 'string' ? intake.bundle_id : undefined}
         onClose={onClose}
       />
       <div style={{ flex: 1, overflowY: 'auto', padding: '10px 12px' }}>
@@ -113,24 +117,30 @@ export function BaselinePanel({
         <Block title="Added by CTIParsor" tone="ok" count={added.nodes.length + added.edges.length}
           hint="Objects and links that ship and were not in your bundle: built from the report."
           isOpen={open.has('added')} onToggle={() => toggle('added')}>
-          {added.nodes.map(n => (
-            <PickRow key={n.id} onPick={() => onPickNode(n.id)}>
-              <div style={ROW_TITLE}>{n.name}</div>
-              <div style={ROW_SUB}>
-                {typeLabel(n.type)} · {OBJECT_ORIGIN_LABEL[data.nodeInfo.get(n.id)?.origin ?? ''] ?? data.nodeInfo.get(n.id)?.origin}
-              </div>
-            </PickRow>
-          ))}
-          {added.edges.map(e => (
-            <PickRow key={e.id} onPick={() => onPickEdge(e.id)}>
-              <div style={ROW_TITLE}>
-                {data.byId.get(e.source)?.name ?? e.source} <span style={MONO}>{e.rel}</span> {data.byId.get(e.target)?.name ?? e.target}
-              </div>
-              <div style={ROW_SUB}>
-                {EDGE_ORIGIN_LABEL[data.edgeInfo.get(e.id)?.origin ?? ''] ?? data.edgeInfo.get(e.id)?.origin}
-              </div>
-            </PickRow>
-          ))}
+          {added.nodes.map(n => {
+            const orig = data.nodeInfo.get(n.id)?.origin
+            return (
+              <PickRow key={n.id} onPick={() => onPickNode(n.id)}>
+                <div style={ROW_TITLE}>{n.name}</div>
+                <div style={ROW_SUB}>
+                  {typeLabel(n.type)} · {(orig ? ownGet(OBJECT_ORIGIN_LABEL, orig) : undefined) ?? safeText(orig)}
+                </div>
+              </PickRow>
+            )
+          })}
+          {added.edges.map(e => {
+            const orig = data.edgeInfo.get(e.id)?.origin
+            return (
+              <PickRow key={e.id} onPick={() => onPickEdge(e.id)}>
+                <div style={ROW_TITLE}>
+                  {data.byId.get(e.source)?.name ?? e.source} <span style={MONO}>{e.rel}</span> {data.byId.get(e.target)?.name ?? e.target}
+                </div>
+                <div style={ROW_SUB}>
+                  {(orig ? ownGet(EDGE_ORIGIN_LABEL, orig) : undefined) ?? safeText(orig)}
+                </div>
+              </PickRow>
+            )
+          })}
         </Block>
 
         <Block title="Matched to your objects" tone="info" count={matched.length}
@@ -156,12 +166,18 @@ export function BaselinePanel({
               </div>
             </PickRow>
           ))}
-          {excluded.map((x, i) => (
-            <div key={`x${i}`} title={x.detail} style={{ padding: '5px 8px', borderRadius: 6, background: 'var(--bg-soft)' }}>
-              <div style={ROW_TITLE}>{typeLabel(x.type)} {shortId(x.id)}</div>
-              <div style={ROW_SUB}>{BASELINE_REASON_LABEL[x.reason] ?? x.reason}</div>
-            </div>
-          ))}
+          {excluded.map((x, i) => {
+            const xType = typeof x.type === 'string' ? x.type : 'object'
+            const xId = typeof x.id === 'string' ? x.id : ''
+            const xReason = typeof x.reason === 'string' ? x.reason : ''
+            const xDetail = typeof x.detail === 'string' ? x.detail : undefined
+            return (
+              <div key={`x${i}`} title={xDetail} style={{ padding: '5px 8px', borderRadius: 6, background: 'var(--bg-soft)' }}>
+                <div style={ROW_TITLE}>{typeLabel(xType)} {shortId(xId)}</div>
+                <div style={ROW_SUB}>{ownGet(BASELINE_REASON_LABEL, xReason) ?? safeText(x.reason)}</div>
+              </div>
+            )
+          })}
           {excludedTotal > excluded.length && (
             <div style={{ ...ROW_SUB, margin: '2px 8px' }}>and {excludedTotal - excluded.length} more</div>
           )}

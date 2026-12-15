@@ -8,6 +8,7 @@
  */
 import type { EdgeKind } from './graphLayout'
 import type { LedgerChange, LedgerEntity, LedgerTime } from '../../types'
+import { ownGet, safeText } from './buildGraphData'
 
 /** Ledger `origin` of an SRO → the edge kind it is drawn as. */
 export function edgeKindOf(origin: string | undefined): EdgeKind {
@@ -157,7 +158,9 @@ const VERB_REASON: Record<string, string> = {
 }
 
 export function relationshipReason(code: string | undefined): string {
-  return (code && RELATIONSHIP_REASON[code]) || code || 'no reason recorded'
+  return (typeof code === 'string' && ownGet(RELATIONSHIP_REASON, code))
+    || safeText(code, 'no reason recorded')
+    || 'no reason recorded'
 }
 
 /** Why an observable got no Indicator (pipeline/benign.py). */
@@ -189,7 +192,9 @@ export function roleReason(code: unknown): string {
 }
 
 export function entityReason(code: string | undefined): string {
-  return (code && (ENTITY_REASON[code] ?? ENTITY_REASON[reasonBase(code)])) || code || 'no reason recorded'
+  return (typeof code === 'string' && (ownGet(ENTITY_REASON, code) ?? ownGet(ENTITY_REASON, reasonBase(code))))
+    || safeText(code, 'no reason recorded')
+    || 'no reason recorded'
 }
 
 /** An emitted row whose object ships under another name than the row's value. */
@@ -200,9 +205,9 @@ export function isRenamed(code: string | undefined): boolean {
 /** What a revoked ATT&CK id the report wrote became (#980): the id as written, the release that revoked it
  *  and the id that replaces it, e.g. "T1562 written in the report, revoked in ATT&CK 19.2, replaced by T1685". */
 export function revokedReason(e: Pick<LedgerEntity, 'written' | 'replaced_by' | 'attack_release'>): string {
-  const written = e.written ?? 'an ATT&CK id'
-  const release = e.attack_release ? ` in ATT&CK ${e.attack_release}` : ''
-  const replaced = e.replaced_by ? `, replaced by ${e.replaced_by}` : ''
+  const written = typeof e.written === 'string' ? e.written : 'an ATT&CK id'
+  const release = typeof e.attack_release === 'string' && e.attack_release ? ` in ATT&CK ${e.attack_release}` : ''
+  const replaced = typeof e.replaced_by === 'string' && e.replaced_by ? `, replaced by ${e.replaced_by}` : ''
   return `${written} written in the report, revoked${release}${replaced}`
 }
 
@@ -214,11 +219,12 @@ export function entryReason(e: Pick<LedgerEntity, 'reason' | 'written' | 'replac
 /** A reason may name the object behind it: `baseline_refs_closure:<id>`
  *  (pipeline/baseline_stix.ref_closure). */
 export function reasonBase(code: string): string {
-  return code.split(':', 1)[0]
+  return typeof code === 'string' ? code.split(':', 1)[0] : ''
 }
 export function reasonRef(code: string | undefined): string | null {
-  const i = code ? code.indexOf(':') : -1
-  return code && i > 0 ? code.slice(i + 1) : null
+  if (typeof code !== 'string') return null
+  const i = code.indexOf(':')
+  return i > 0 ? code.slice(i + 1) : null
 }
 
 /** Why a date stays out of start_time / stop_time (pipeline/temporal.export_plan). */
@@ -240,21 +246,31 @@ const TIME_WITHHELD: Record<string, string> = {
 /** One sentence per date Stage 4 exported or kept out of the native bounds
  *  (ADR-0063 §7-8).  Every date ships in x_temporal_assertions either way. */
 export function describeTime(t: LedgerTime): string {
-  const what = `${t.role} ${t.value ?? '(no value)'}${t.precision ? ` (${t.precision})` : ''}`
-  if (t.outcome === 'exported') return `${what} fills ${t.field}`
+  const role = safeText(t.role)
+  const val = t.value != null ? safeText(t.value, '(no value)') : '(no value)'
+  const prec = typeof t.precision === 'string' && t.precision ? ` (${t.precision})` : ''
+  const what = `${role} ${val}${prec}`
+  if (t.outcome === 'exported') return `${what} fills ${safeText(t.field)}`
   if (t.outcome === 'projected') {
-    return `${what} fills ${t.field}, projected on the whole day in UTC — the time and zone are the policy's, not the source's`
+    return `${what} fills ${safeText(t.field)}, projected on the whole day in UTC — the time and zone are the policy's, not the source's`
   }
-  return `${what} kept in x_temporal_assertions only: ${TIME_WITHHELD[t.reason ?? ''] ?? t.reason ?? 'no reason recorded'}`
+  const reason = (typeof t.reason === 'string' && ownGet(TIME_WITHHELD, t.reason))
+    || safeText(t.reason, 'no reason recorded')
+    || 'no reason recorded'
+  return `${what} kept in x_temporal_assertions only: ${reason}`
 }
 
 /** One sentence per change Stage 4 made to a row. */
 export function describeChange(c: LedgerChange, label: (id: string) => string): string {
+  const fromStr = safeText(c.from)
+  const toStr = safeText(c.to)
   if (c.kind === 'verb') {
-    return `“${c.from}” → “${c.to}”: ${VERB_REASON[c.reason ?? ''] ?? c.reason ?? ''}`
+    const reason = (typeof c.reason === 'string' && ownGet(VERB_REASON, c.reason))
+      || safeText(c.reason)
+    return `“${fromStr}” → “${toStr}”: ${reason}`
   }
   if (c.kind === 'direction') {
-    return `Turned around: ${label(c.to)} → ${label(c.from)} (an observable indicates a technique, not the other way round — ADR-0065)`
+    return `Turned around: ${label(toStr)} → ${label(fromStr)} (an observable indicates a technique, not the other way round — ADR-0065)`
   }
-  return `${c.end === 'source' ? 'Source' : 'Target'} ${label(c.from)} replaced by its Indicator ${label(c.to)} (an observable opposite an SDO goes through its Indicator unless STIX defines the verb on the observable itself — ADR-0041, ADR-0062)`
+  return `${c.end === 'source' ? 'Source' : 'Target'} ${label(fromStr)} replaced by its Indicator ${label(toStr)} (an observable opposite an SDO goes through its Indicator unless STIX defines the verb on the observable itself — ADR-0041, ADR-0062)`
 }

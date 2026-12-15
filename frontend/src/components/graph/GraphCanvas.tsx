@@ -20,6 +20,7 @@ import {
   typeStixIcon, typeIconPath, parallelOffsets, edgePath, edgeMid,
 } from './graphLayout'
 import { EDGE_KIND_STYLE } from './provenance'
+import { ownGet } from './buildGraphData'
 
 // One arrow marker per stroke colour: a marker's fill cannot follow the path.
 const MARKER_COLORS: Record<string, string> = {
@@ -113,8 +114,9 @@ function makeSimulation(
 
 function bounds(pos: PosMap) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
-  for (const id in pos) {
+  for (const id of Object.keys(pos)) {
     const p = pos[id]
+    if (!p) continue
     if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x
     if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y
   }
@@ -177,7 +179,7 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
   const svgRef    = useRef<SVGSVGElement>(null)
   const gRef      = useRef<SVGGElement>(null)
   const simRef    = useRef<ReturnType<typeof makeSimulation> | null>(null)
-  const posRef    = useRef<PosMap>({})
+  const posRef    = useRef<PosMap>(Object.create(null) as PosMap)
   const [tick, setTick] = useState(0)
   const view      = useRef({ x: 0, y: 0, k: 1 })
   // Set once the user pans, zooms, drags a node or picks a search result:
@@ -265,10 +267,13 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
     const autoFit = (animate: boolean) => { if (!userMoved.current) fit(animate) }
 
     // Keep only the current nodes' positions: removed entities used to stay
-    // in posRef and pull Fit towards where they had been.
+    // in posRef and pull Fit towards where they had been.  Null-prototype avoids __proto__ keys.
     const prevPos = posRef.current
-    const kept: PosMap = {}
-    for (const n of nodes) if (prevPos[n.id]) kept[n.id] = prevPos[n.id]
+    const kept: PosMap = Object.create(null) as PosMap
+    for (const n of nodes) {
+      const p = ownGet(prevPos, n.id)
+      if (p) kept[n.id] = p
+    }
     posRef.current = kept
     // Not one node in common (the page switched between the review and the
     // bundle view): a new graph, so a fresh view — a pan made on the old one
@@ -279,9 +284,9 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
 
     if (layout === 'force') {
       // Seed positions on a phyllotaxis spiral
-      const allSeeded = nodes.every(n => kept[n.id])
+      const allSeeded = nodes.every(n => !!ownGet(kept, n.id))
       const sNodes: SimNode[] = nodes.map((n, i) => {
-        const seed = kept[n.id] ?? phyllotaxis(i)
+        const seed = ownGet(kept, n.id) ?? phyllotaxis(i)
         return { id: n.id, x: seed.x, y: seed.y }
       })
       const nodeById = new Map(sNodes.map(n => [n.id, n]))
@@ -292,8 +297,8 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
           target: e.target as unknown as SimNode,
         }))
 
-      const radii: Record<string, number> = {}
-      nodes.forEach(n => { radii[n.id] = nodeRadius(n.type, deg[n.id] || 0) })
+      const radii: Record<string, number> = Object.create(null) as Record<string, number>
+      nodes.forEach(n => { radii[n.id] = nodeRadius(n.type, ownGet(deg, n.id) || 0) })
 
       // All d3-force API calls go through makeSimulation() which uses
       // unknown-cast wrappers to avoid TypeScript's overload-resolution
@@ -361,7 +366,7 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
 
   useEffect(() => {
     if (!focusSignal?.id) return
-    const p   = posRef.current[focusSignal.id]
+    const p   = ownGet(posRef.current, focusSignal.id)
     const svg = svgRef.current
     if (!p || !svg) return
     userMoved.current = true
@@ -455,7 +460,7 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
     // A drag whose pointerup never came ends before this one starts.
     endDrag.current?.()
     const w  = screenToWorld(e.clientX, e.clientY)
-    const p  = posRef.current[id] ?? { x: 0, y: 0 }
+    const p  = ownGet(posRef.current, id) ?? { x: 0, y: 0 }
     const di = { id, dx: p.x - w.x, dy: p.y - w.y, moved: false }
 
     const move = (ev: PointerEvent) => {
@@ -507,7 +512,7 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
   const neighborSet = useMemo(() => {
     if (!focusId) return null
     const s = new Set([focusId])
-    adj[focusId]?.forEach(n => s.add(n))
+    ownGet(adj, focusId)?.forEach(n => s.add(n))
     return s
   }, [focusId, adj])
 
@@ -523,7 +528,7 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
   )
   const radiusOf = (id: string) => {
     const n = byId.get(id)
-    return n ? nodeRadius(n.type, deg[id] || 0) : 12
+    return n ? nodeRadius(n.type, ownGet(deg, id) || 0) : 12
   }
 
   return (
@@ -554,7 +559,7 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
       <g ref={gRef}>
         {/* ── Edges ────────────────────────────────────────────────── */}
         {activeEdges.map(e => {
-          const a = pos[e.source], b = pos[e.target]
+          const a = ownGet(pos, e.source), b = ownGet(pos, e.target)
           if (!a || !b) return null
           if (edgeHidden(e, byId, hiddenTypes, hiddenKinds)) return null
           const sel     = e.id === selectedEdgeId
@@ -570,7 +575,7 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
                         : style?.stroke ?? 'var(--rule)'
           const stroke  = hot ? 'var(--accent)' : dim ? 'var(--rule-soft)' : base
           const dash    = style?.dash ?? (pending ? '5 4' : undefined)
-          const offset  = offsets[e.id] ?? 0
+          const offset  = ownGet(offsets, e.id) ?? 0
           // Ends on the target's rim (outside its selection ring, r + 7, when
           // selected) so the arrow head shows; parallel and reciprocal links
           // bow apart.  The marker scales with the stroke and its tip overhangs
@@ -627,8 +632,8 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
 
         {/* ── Nodes ────────────────────────────────────────────────── */}
         {nodes.map(n => {
-          const p = pos[n.id]; if (!p) return null
-          const r     = nodeRadius(n.type, deg[n.id] || 0)
+          const p = ownGet(pos, n.id); if (!p) return null
+          const r     = nodeRadius(n.type, ownGet(deg, n.id) || 0)
           const fill  = typeDot(n.type)
           const dim   = hiddenTypes.has(n.type)
                      || (!!neighborSet && !neighborSet.has(n.id))

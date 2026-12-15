@@ -14,8 +14,9 @@
 
 CTIParsor reads a threat-intelligence report — a PDF, DOCX, PPTX, XLSX, CSV,
 HTML, TXT or Markdown file, pasted text, or a URL — and produces a valid **STIX 2.1 bundle**
-ready for OpenCTI (its import is qualified for one OpenCTI version; see the
-[support policy](docs/support-policy.md#capabilities-implemented-qualified-limits)).
+ready for OpenCTI — qualified per OpenCTI version, see the
+[compatibility table](docs/support-policy.md#opencti-compatibility) in the
+support policy.
 MISP is not supported in 1.0. Given a STIX 2.1 bundle you already hold, it
 enriches that bundle instead: the bundle's objects ship as received (what it
 cannot keep is listed with the reason), CTIParsor adds what the report states,
