@@ -33,6 +33,14 @@ updates:
     schedule:
       interval: weekly
 
+  # The throwaway OpenCTI test stack (#937): its images are pinned by digest
+  # (name:tag@sha256:...), and Dependabot proposes the new tag and digest as a
+  # PR.  This directory needs its own entry: Dependabot does not recurse.
+  - package-ecosystem: docker-compose
+    directory: /docker/opencti-test
+    schedule:
+      interval: weekly
+
   - package-ecosystem: npm
     directory: /frontend
     schedule:
