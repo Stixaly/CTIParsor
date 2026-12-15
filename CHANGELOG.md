@@ -9,6 +9,12 @@ theme.
 
 ## [Unreleased]
 
+- **An import can ask before analysing content already imported (#682, ADR-0125).** `POST /api/upload`,
+  `/api/ingest/text` and `/api/ingest/url` take `on_duplicate`: `create`, the default, behaves as before; `ask`
+  answers 409 when a report with the same content exists, with the five newest matches and their TLP, PAP,
+  extraction scope and mode, and creates no job. The New report dialog asks, then offers to open a report,
+  analyse anyway or cancel. Migration 31 adds `jobs.source_sha256`; reports imported before it never match, and
+  no review decision is reused.
 - **ATT&CK Navigator layers (#703).** Download a UTF-8 Enterprise, Mobile, or ICS layer from Review or
   `GET /api/jobs/{id}/navigator`, with tactics and parent expansion from the export's ATT&CK track and
   the strongest review colour and evidence for each technique and tactic. The API warns when a stored

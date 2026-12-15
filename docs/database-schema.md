@@ -68,6 +68,7 @@ is not falsely marked `recognised` instead of running.
 | 28 | `relationships.assertion_json`: the assertion status of a relationship — polarity, modality, epoch, source | 0119 (#954) |
 | 29 | `jobs.parent_job_id` / `run_label` / `run_config_overrides_json` / `inherit_decisions`: a rerun is a child job of the one it re-runs | #690, #687 |
 | 30 | search indexes: HASH indexes on `relationships lower(source_value)` / `lower(target_value)` for the exact IoC match, and `idx_entities_value_lower` rebuilt as hash — a B-tree index row is capped at 2704 bytes, so a relationship end over ~2700 characters failed the insert and the upgrade (measured on 10 000 relationships: 2.9 ms → 0.013 ms and 3.4 ms → 0.011 ms; the search route's `strpos` substring arm still seq-scans). `entities (job_id, accepted)` was measured and not built: no gain over `idx_entities_job`. The rebuild's `DROP INDEX` takes an ACCESS EXCLUSIVE lock on `entities`: reads and writes wait until the version's transaction commits | #1065 |
+| 31 | `jobs.source_sha256` and its non-unique index: the server's SHA-256 of the report's source, for identical imports; existing rows stay NULL | 0125 (#682) |
 
 Index builds in a migration run inside its transaction — `CREATE INDEX`, not
 `CONCURRENTLY`, which PostgreSQL refuses inside a transaction block and which
@@ -157,6 +158,7 @@ CREATE TABLE jobs (
                                     -- report (same transaction as the write); NULL
                                     -- when none is known. The retention sweep keeps
                                     -- a report while this or updated_at is recent
+    source_sha256   TEXT,           -- ADR-0125: SHA-256 of the source as imported; NULL before version 31
     extraction_scope_json TEXT,     -- ADR-0117: the STIX types the report extracts, as
                                     -- {"preset": ..., "types": [sorted STIX types]};
                                     -- NULL = every type (never written for a choice
