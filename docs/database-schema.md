@@ -65,8 +65,10 @@ migration sequence (`api/migrate.py`), from the advisory lock through
 until `pg_advisory_unlock`, before being reset once in `finally`.  A statement
 that cannot acquire its table or row lock within that window fails with
 `LockNotAvailable`: that version's transaction rolls back with no revision
-recorded, the advisory lock is released, `lock_timeout` is reset, and the
-process stops so an open transaction cannot hold up the migration indefinitely.
+recorded (on an unversioned database, the entire upgrade — recognitions and
+applied versions — runs in one transaction and rolls back as a whole), the
+advisory lock is released, `lock_timeout` is reset, and the process stops so an
+open transaction cannot hold up the migration indefinitely.
 Version 30's `DROP INDEX idx_entities_value_lower` takes
 an ACCESS EXCLUSIVE lock on `entities`: reads AND writes of that table wait
 until the version's transaction commits — the DROP and the hash rebuild are in

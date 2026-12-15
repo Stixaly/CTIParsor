@@ -602,3 +602,42 @@ def test_recognise_prescan_differs_when_earlier_migration_satisfies_later_check(
     assert report.applied == [target + 1]
     assert (target + 2) in report.recognised
     assert data_calls == []
+
+
+def test_unversioned_rollback_must_not_log_version_as_applied_issue_1085(schema, monkeypatch, caplog):
+    """When an unversioned upgrade applies v29 inside the outer transaction and
+    then v30 fails (rolling back v29 too), api.migrate must not log v29 as
+    applied before commit; on retry without the lock, v29 and v30 apply and log."""
+    conn = schema()
+    blocker = schema()
+    for mg in history.load()[:28]:
+        for stmt in mg.statements:
+            conn.execute_script(stmt)
+
+    monkeypatch.setenv("DB_MIGRATION_LOCK_TIMEOUT_S", "1")
+    blocker.execute("BEGIN")
+    blocker.execute("SELECT COUNT(*) FROM entities")
+    try:
+        with caplog.at_level(logging.INFO, logger="api.migrate"):
+            exc, elapsed = _run_upgrade_bounded(conn, blocker, timeout_s=5.0)
+    finally:
+        blocker.rollback()
+
+    assert isinstance(exc, psycopg.errors.LockNotAvailable)
+    assert elapsed < 5.0
+    assert conn.execute("SELECT version FROM schema_migrations").fetchall() == []
+    false_applied = [
+        r.message
+        for r in caplog.records
+        if r.levelno == logging.INFO and "schema version 29 applied" in r.message
+    ]
+    assert false_applied == [], f"logged applied for rolled-back version 29: {false_applied!r}"
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="api.migrate"):
+        report = migrate.upgrade(conn)
+    assert report.recognised == list(range(1, 29))
+    assert report.applied == list(range(29, history.latest_version() + 1))
+    info_msgs = [r.message for r in caplog.records if r.levelno == logging.INFO]
+    assert any("schema version 29 applied" in m for m in info_msgs)
+    assert any("schema version 30 applied" in m for m in info_msgs)

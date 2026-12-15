@@ -137,6 +137,7 @@ def _apply(
     revision: str | None,
     *,
     in_transaction: bool = False,
+    applied_logs: list[str] | None = None,
 ) -> None:
     from api.db import transaction
 
@@ -153,8 +154,13 @@ def _apply(
         if not mg.is_applied(conn):
             raise VerificationFailed(f"schema version {mg.version} ({mg.name}) ran, but its check does not "
                                      f"find its changes: rolled back")
-        _record(conn, mg, "applied", int((time.monotonic() - t0) * 1000), revision)
-    logger.info(f"[db] schema version {mg.version} applied: {mg.name} ({int((time.monotonic() - t0) * 1000)} ms)")
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        _record(conn, mg, "applied", elapsed_ms, revision)
+    msg = f"[db] schema version {mg.version} applied: {mg.name} ({elapsed_ms} ms)"
+    if in_transaction and applied_logs is not None:
+        applied_logs.append(msg)
+    else:
+        logger.info(msg)
 
 
 def upgrade(conn: Any = None) -> Report:
@@ -195,6 +201,7 @@ def upgrade(conn: Any = None) -> Report:
                 from api.db import transaction
 
                 revision = _revision() if len(records) < len(known) else None
+                applied_logs: list[str] = []
                 # On an unversioned database, evaluate/recognise and apply in
                 # the original version order inside one transaction (all or
                 # nothing), so an error mid-way leaves schema_migrations empty
@@ -210,8 +217,16 @@ def upgrade(conn: Any = None) -> Report:
                                 report.recognised.append(mg.version)
                                 continue
                         phase = f"schema version {mg.version} ({mg.name})"
-                        _apply(conn, mg, revision, in_transaction=unversioned)
+                        _apply(
+                            conn,
+                            mg,
+                            revision,
+                            in_transaction=unversioned,
+                            applied_logs=applied_logs if unversioned else None,
+                        )
                         report.applied.append(mg.version)
+                for msg in applied_logs:
+                    logger.info(msg)
                 phase = "cluster identity"
                 report.after = report.target
                 db_identity.record(conn, report.after)
