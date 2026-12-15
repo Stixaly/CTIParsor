@@ -62,20 +62,44 @@ export function safeText(v: unknown, fallback = ''): string {
 
 /** Filter untrusted review entities to records with required string fields. */
 export const filterEntities = (rawEntities: unknown): Entity[] =>
-  asArray(rawEntities).filter(
-    (e): e is Entity => isRecord(e) && typeof e.id === 'string' && typeof e.value === 'string' && typeof e.entity_type === 'string',
-  )
+  asArray(rawEntities)
+    .filter(
+      (e): e is Entity => isRecord(e) && typeof e.id === 'string' && typeof e.value === 'string' && typeof e.entity_type === 'string',
+    )
+    .map(e => ({
+      ...e,
+      job_id: optStr(e.job_id) ?? '',
+      context: optStr(e.context) ?? '',
+      source: optStr(e.source) ?? '',
+      mitre_id: optStr(e.mitre_id) ?? null,
+      confidence: typeof e.confidence === 'number' && Number.isFinite(e.confidence) ? e.confidence : 0,
+      accepted: typeof e.accepted === 'boolean' || e.accepted == null ? e.accepted : null,
+      held_reason: optStr(e.held_reason) ?? null,
+      baseline_stix_id: optStr(e.baseline_stix_id) ?? null,
+    }))
 
 /** Filter untrusted review relationships to records with required string fields. */
 export const filterRelations = (rawRelations: unknown): Relationship[] =>
-  asArray(rawRelations).filter(
-    (r): r is Relationship =>
-      isRecord(r)
-      && typeof r.id === 'string'
-      && typeof r.source_value === 'string'
-      && typeof r.relationship_type === 'string'
-      && typeof r.target_value === 'string',
-  )
+  asArray(rawRelations)
+    .filter(
+      (r): r is Relationship =>
+        isRecord(r)
+        && typeof r.id === 'string'
+        && typeof r.source_value === 'string'
+        && typeof r.relationship_type === 'string'
+        && typeof r.target_value === 'string',
+    )
+    .map(r => ({
+      ...r,
+      job_id: optStr(r.job_id) ?? '',
+      evidence_text: optStr(r.evidence_text) ?? null,
+      confidence: typeof r.confidence === 'number' && Number.isFinite(r.confidence) ? r.confidence : 0,
+      accepted: typeof r.accepted === 'boolean' || r.accepted == null ? r.accepted : null,
+      start_time: optStr(r.start_time) ?? null,
+      stop_time: optStr(r.stop_time) ?? null,
+      held_reason: optStr(r.held_reason) ?? null,
+      baseline_stix_id: optStr(r.baseline_stix_id) ?? null,
+    }))
 
 /** Normalize one ledger relationship entry from untrusted JSON, or null if unusable. */
 export function normalizeLedgerRel(raw: unknown): LedgerRelationship | null {
@@ -140,8 +164,10 @@ export function normalizeLedger(raw: unknown): BundleLedger | null {
   if (isRecord(raw.objects)) {
     for (const [id, info] of Object.entries(raw.objects)) {
       if (isRecord(info)) {
+        const { origin: rawOrigin, ...rest } = info
+        const origin = typeof rawOrigin === 'string' && rawOrigin.length > 0 ? rawOrigin : undefined
         Object.defineProperty(objects, id, {
-          value: { ...info, origin: optStr(info.origin) ?? '' } as LedgerObjectInfo,
+          value: { ...rest, ...(origin !== undefined ? { origin } : {}) } as LedgerObjectInfo,
           enumerable: true,
           writable: true,
           configurable: true,

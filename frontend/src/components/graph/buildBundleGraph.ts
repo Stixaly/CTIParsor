@@ -171,7 +171,7 @@ export function buildBundleGraph(
   }
   const originOf = (id: string): string | undefined => {
     const o = originMap.get(id)?.origin
-    return typeof o === 'string' ? o : undefined
+    return typeof o === 'string' && o.length > 0 ? o : undefined
   }
 
   // The author identity is every other object's created_by_ref.
@@ -278,7 +278,8 @@ export function buildBundleGraph(
       const left = imported && bsid ? baselineLeft.get(bsid) : undefined
       if (left && left !== 'baseline_rejected') continue
       const reason = dropped?.reason ?? (entries.length === 0 ? 'added_since_build' : 'missing_from_bundle')
-      const id = `ghost:entity:${ent.id}`
+      let id = `ghost:entity:${ent.id}`
+      for (let n = 1; nodeInfo.has(id); n++) id = `ghost:entity:${ent.id}#${n}`
       nodes.push({
         id, type: ent.entity_type, name: ent.value, confidence: ent.confidence,
         source: ent.source, mitre_id: ent.mitre_id, context: ent.context ?? '',

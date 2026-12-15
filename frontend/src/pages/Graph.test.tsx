@@ -622,4 +622,105 @@ describe('Graph page — malformed bundle, malformed ledger & duplicate STIX ids
     fireEvent.click(screen.getByRole('button', { name: 'Against your bundle' }))
     expect(await screen.findByText('Against your STIX bundle')).toBeInTheDocument()
   })
+
+  it('D-R2-2 (1a): renders DetailPanel safely when entity source, context and mitre_id are objects', async () => {
+    const bad = { toString: 1 } as unknown as string
+    api.fetchEntities.mockResolvedValue([
+      {
+        id: 'e1', job_id: 'job-1', value: 'MalX', entity_type: 'malware',
+        context: { bad: 1 } as unknown as string, confidence: 0.8,
+        mitre_id: bad, accepted: true, source: bad,
+      },
+    ])
+    api.fetchRelationships.mockResolvedValue([])
+    localStorage.setItem('ctiparsor.graph.mode', 'review')
+
+    renderGraph()
+    fireEvent.change(await screen.findByPlaceholderText('Search nodes…'), { target: { value: 'MalX' } })
+    fireEvent.mouseDown(await screen.findByRole('button', { name: /MalX/ }))
+    expect(await screen.findByText('Properties')).toBeInTheDocument()
+  })
+
+  it('D-R2-2 (1b): renders ReviewEdgeDetail safely when relationship evidence_text is non-string', async () => {
+    const bad = { bad: 1 } as unknown as string
+    api.fetchEntities.mockResolvedValue([
+      { id: 'e1', job_id: 'job-1', value: 'APT29', entity_type: 'threat_actor', source: 'llm', context: '', mitre_id: null, confidence: 1, accepted: true },
+      { id: 'e2', job_id: 'job-1', value: 'WellMess', entity_type: 'malware', source: 'llm', context: '', mitre_id: null, confidence: 1, accepted: true },
+    ])
+    api.fetchRelationships.mockResolvedValue([
+      {
+        id: 'r1', job_id: 'job-1', source_value: 'APT29', relationship_type: 'uses', target_value: 'WellMess',
+        confidence: 1, accepted: true, evidence_text: bad,
+      },
+    ])
+    localStorage.setItem('ctiparsor.graph.mode', 'review')
+
+    renderGraph()
+    await screen.findByText('APT29')
+    fireEvent.click(document.querySelector('path[data-edge-hit="r1"]')!)
+    expect(await screen.findByText('In the bundle')).toBeInTheDocument()
+  })
+
+  it('D-R2-2 (1c): renders EdgeDetail on dropped ghost edge safely when evidence_text is non-string', async () => {
+    const bad = { bad: 1 } as unknown as string
+    api.fetchEntities.mockResolvedValue([
+      { id: 'e1', job_id: 'job-1', value: 'APT29', entity_type: 'threat_actor', source: 'llm', context: '', mitre_id: null, confidence: 1, accepted: true },
+      { id: 'e2', job_id: 'job-1', value: 'WellMess', entity_type: 'malware', source: 'llm', context: '', mitre_id: null, confidence: 1, accepted: true },
+    ])
+    api.fetchRelationships.mockResolvedValue([
+      {
+        id: 'r1', job_id: 'job-1', source_value: 'APT29', relationship_type: 'uses', target_value: 'WellMess',
+        confidence: 1, accepted: true, evidence_text: bad,
+      },
+    ])
+    api.fetchBundle.mockResolvedValue({
+      id: 'b',
+      type: 'bundle',
+      objects: [
+        { id: 'threat-actor--a', type: 'threat-actor', name: 'APT29' },
+        { id: 'malware--w', type: 'malware', name: 'WellMess' },
+      ],
+    })
+    api.fetchBundleLedger.mockResolvedValue({
+      version: 1,
+      objects: { 'threat-actor--a': { origin: 'entity' }, 'malware--w': { origin: 'entity' } },
+      entities: [
+        { value: 'APT29', entity_type: 'threat_actor', outcome: 'emitted', stix_id: 'threat-actor--a' },
+        { value: 'WellMess', entity_type: 'malware', outcome: 'emitted', stix_id: 'malware--w' },
+      ],
+      relationships: [
+        { source_value: 'APT29', relationship_type: 'uses', target_value: 'WellMess', outcome: 'dropped', reason: 'invalid', changes: [] },
+      ],
+      removed: [],
+    } as unknown as never)
+
+    renderGraph()
+    await screen.findByText('APT29')
+    fireEvent.click(document.querySelector('path[data-edge-hit="ghost:rel:r1"]')!)
+    expect(await screen.findByText(/This review row is/)).toBeInTheDocument()
+  })
+
+  it('renders without duplicate React key warnings when a bundle object collides with ghost:entity:<id>', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.fetchBundle.mockResolvedValue({
+      id: 'b',
+      type: 'bundle',
+      objects: [{ id: 'ghost:entity:e1', type: 'malware', name: 'BundleFakeGhost' }],
+    })
+    api.fetchEntities.mockResolvedValue([
+      { id: 'e1', job_id: 'job-1', value: 'RealDropped', entity_type: 'malware', source: 'llm', context: '', mitre_id: null, confidence: 1, accepted: true },
+    ])
+    api.fetchBundleLedger.mockResolvedValue({
+      version: 1,
+      objects: {},
+      entities: [{ value: 'RealDropped', entity_type: 'malware', outcome: 'dropped', reason: 'no_iso_country' }],
+      relationships: [],
+      removed: [],
+    } as unknown as never)
+
+    renderGraph()
+    expect(await screen.findByText('BundleFakeGhost')).toBeInTheDocument()
+    const errorText = errSpy.mock.calls.flat().join(' ')
+    expect(errorText).not.toMatch(/same key|duplicate key/i)
+  })
 })

@@ -2,7 +2,8 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { BundleMeta, BundleNodeDetail, EdgeDetail, FateChip, ReviewEdgeDetail, makeLabelOf } from './BundlePanels'
 import { buildBundleGraph } from './buildBundleGraph'
-import type { LedgerRelationship, StixBundle, StixObject } from '../../types'
+import { normalizeLedger } from './buildGraphData'
+import type { BundleLedger, LedgerRelationship, StixBundle, StixObject } from '../../types'
 
 const AUTHOR = 'identity--ctiparsor'
 const obj = (id: string, type: string, extra: Record<string, unknown> = {}): StixObject =>
@@ -154,5 +155,50 @@ describe('makeLabelOf & panels — malformed objects and ledger fields (#1094)',
     )).not.toThrow()
     const labelOf = makeLabelOf(g.byId, [hostileNodeObj])
     expect(() => labelOf(badVal as unknown as string)).not.toThrow()
+  })
+
+  it('falls back to Unrecorded in BundleNodeDetail and EdgeDetail when ledger origin is missing or non-string', () => {
+    const norm = normalizeLedger({
+      version: 1,
+      objects: { 'malware--1': { origin: 42 } },
+      entities: [],
+      relationships: [],
+      removed: [],
+    } as unknown as BundleLedger)!
+    const nodeObj = { id: 'malware--1', type: 'malware', name: 'Mal' } as StixObject
+    render(
+      <BundleNodeDetail
+        node={{ id: 'malware--1', type: 'malware', name: 'Mal', confidence: 1, source: '', mitre_id: null, context: '', accepted: true }}
+        info={{ object: nodeObj, origin: norm.objects['malware--1'].origin, originInfo: {}, rows: [] }}
+        edges={[]}
+        byId={new Map()}
+        onClose={vi.fn()}
+        onPickEdge={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('Unrecorded')).toBeInTheDocument()
+
+    const g = buildBundleGraph(
+      {
+        id: 'b',
+        type: 'bundle',
+        objects: [nodeObj, { id: 'relationship--1', type: 'relationship', source_ref: 'malware--1', relationship_type: 'uses', target_ref: 'malware--1' } as StixObject],
+      },
+      { version: 1, objects: { 'relationship--1': { origin: 42 } }, entities: [], relationships: [], removed: [] } as unknown as BundleLedger,
+      [],
+      [],
+    )
+    render(
+      <EdgeDetail
+        edge={g.edges[0]}
+        info={g.edgeInfo.get('relationship--1')}
+        byId={g.byId}
+        onClose={vi.fn()}
+        onPick={vi.fn()}
+        onPickEdge={vi.fn()}
+        labelOf={s => s}
+      />,
+    )
+    expect(screen.getAllByText('Unrecorded').length).toBeGreaterThanOrEqual(2)
   })
 })

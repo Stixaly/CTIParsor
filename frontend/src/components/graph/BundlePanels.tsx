@@ -299,9 +299,14 @@ export function BundleNodeDetail({
         ) : (
           <div style={{ marginBottom: 14 }}>
             <div style={HEAD}>Why it is in the bundle</div>
-            <div style={{ fontSize: 11.5, color: 'var(--ink)' }}>
-              {(info?.origin ? ownGet(OBJECT_ORIGIN_LABEL, info.origin) : undefined) ?? info?.origin ?? 'Unrecorded'}
-            </div>
+            {(() => {
+              const originText = typeof info?.origin === 'string' && info.origin ? info.origin : undefined
+              return (
+                <div style={{ fontSize: 11.5, color: 'var(--ink)' }}>
+                  {(originText ? ownGet(OBJECT_ORIGIN_LABEL, originText) : undefined) ?? originText ?? 'Unrecorded'}
+                </div>
+              )
+            })()}
             {typeof info?.originInfo.ioc_value === 'string' && (
               <div style={{ fontSize: 10.5, color: 'var(--ink-3)', marginTop: 2 }}>from IoC {info.originInfo.ioc_value}</div>
             )}
@@ -390,7 +395,7 @@ export function BundleNodeDetail({
                 </Row>
               ))}
               {hashes.map(([alg, h]) => <Row key={alg} k={alg}><span style={MONO}>{safeText(h)}</span></Row>)}
-              {node.mitre_id && <Row k="external id"><span style={MONO}>{node.mitre_id}</span></Row>}
+              {typeof node.mitre_id === 'string' && node.mitre_id && <Row k="external id"><span style={MONO}>{node.mitre_id}</span></Row>}
             </dl>
           </div>
         )}
@@ -425,7 +430,7 @@ export function EdgeDetail({
   const kind = edge.kind ?? 'unknown'
   const premises = asArray(sro?.x_inferred_from).filter((p): p is string => typeof p === 'string')
   // The quote is x_evidence_text; `description` is the Markdown justification (ADR-0093).
-  const quote = str(sro?.x_evidence_text) ?? edge.evidence
+  const quote = str(sro?.x_evidence_text) ?? (typeof edge.evidence === 'string' ? edge.evidence : '')
   const description = str(sro?.description)
   const endpoint = (n: GraphNode | undefined) => n && (
     <button onClick={() => onPick(n.id)}
@@ -459,9 +464,14 @@ export function EdgeDetail({
         {sro && (
           <div style={{ marginBottom: 14 }}>
             <div style={HEAD}>Why it is in the bundle</div>
-            <div style={{ fontSize: 11.5, color: 'var(--ink)', marginBottom: 6 }}>
-              {(info?.origin ? ownGet(EDGE_ORIGIN_LABEL, info.origin) : undefined) ?? info?.origin ?? EDGE_ORIGIN_LABEL.unknown}
-            </div>
+            {(() => {
+              const originText = typeof info?.origin === 'string' && info.origin ? info.origin : undefined
+              return (
+                <div style={{ fontSize: 11.5, color: 'var(--ink)', marginBottom: 6 }}>
+                  {(originText ? ownGet(EDGE_ORIGIN_LABEL, originText) : undefined) ?? originText ?? EDGE_ORIGIN_LABEL.unknown}
+                </div>
+              )
+            })()}
             <dl style={{ display: 'flex', flexDirection: 'column', gap: 4, margin: 0 }}>
               {typeof sro.x_evidence_label === 'string' && <Row k="evidence">{sro.x_evidence_label}</Row>}
               {typeof sro.confidence === 'number' && <Row k="confidence">{sro.confidence}</Row>}
@@ -686,7 +696,7 @@ export function ReviewEdgeDetail({
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <PanelHeader
         kicker={<span style={{ fontSize: 10, color: 'var(--ink-3)' }}>Review row · {status}</span>}
-        title={<span style={{ ...MONO, fontSize: 14 }}>{edge.rel}</span>}
+        title={<span style={{ ...MONO, fontSize: 14 }}>{safeText(edge.rel)}</span>}
         onClose={onClose}
       />
       <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
@@ -725,7 +735,7 @@ export function ReviewEdgeDetail({
             </>
           )
         })()}
-        {edge.evidence && (
+        {typeof edge.evidence === 'string' && edge.evidence && (
           <div style={{ marginTop: 14 }}>
             <div style={HEAD}>Quoted evidence</div>
             <blockquote style={{ margin: 0, fontSize: 11.5, color: 'var(--ink-2)', lineHeight: 1.5,

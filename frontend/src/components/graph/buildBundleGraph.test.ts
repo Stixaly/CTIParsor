@@ -687,4 +687,62 @@ describe('buildBundleGraph — malformed, duplicate, huge and hostile bundles (#
     const g = buildBundleGraph(hostileRefs, null, [], [])
     expect(g.nodes[0].mitre_id).toBeNull()
   })
+
+  it('D-R2-1: leaves missing or non-string ledger object origin undefined so unknown and policy_pin fallbacks work', () => {
+    const bundle: StixBundle = {
+      id: 'b',
+      type: 'bundle',
+      objects: [
+        { id: 'malware--1', type: 'malware', name: 'Mal' },
+        {
+          id: 'relationship--1',
+          type: 'relationship',
+          source_ref: 'malware--1',
+          relationship_type: 'uses',
+          target_ref: 'malware--1',
+          x_policy_rule: 'malware uses malware',
+        },
+      ],
+    }
+    const ledger = {
+      version: 1,
+      objects: { 'malware--1': { origin: 42 }, 'relationship--1': {} },
+      entities: [],
+      relationships: [],
+      removed: [],
+    } as unknown as BundleLedger
+
+    const norm = normalizeLedger(ledger)
+    expect(norm?.objects['malware--1'].origin).toBeUndefined()
+    expect(norm?.objects['relationship--1'].origin).toBeUndefined()
+
+    const g = buildBundleGraph(bundle, ledger, [], [])
+    expect(g.nodeInfo.get('malware--1')?.origin).toBe('unknown')
+    expect(g.edgeInfo.get('relationship--1')?.origin).toBe('policy_pin')
+  })
+
+  it('avoids id collision when a bundle object uses a ghost:entity:<id> id', () => {
+    const bundle: StixBundle = {
+      id: 'b',
+      type: 'bundle',
+      objects: [{ id: 'ghost:entity:e1', type: 'malware', name: 'BundleFakeGhost' }],
+    }
+    const droppedEnt: Entity = {
+      id: 'e1', job_id: 'j', value: 'RealDropped', entity_type: 'malware',
+      context: '', confidence: 1, mitre_id: null, accepted: true, source: 'llm',
+    }
+    const ledger: BundleLedger = {
+      version: 1,
+      objects: {},
+      entities: [lent('RealDropped', 'malware', { outcome: 'dropped', reason: 'no_iso_country' })],
+      relationships: [],
+      removed: [],
+    }
+    const g = buildBundleGraph(bundle, ledger, [droppedEnt], [])
+    const ids = g.nodes.map(n => n.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids).toHaveLength(2)
+    expect(g.nodeInfo.get('ghost:entity:e1')?.object?.name).toBe('BundleFakeGhost')
+    expect(g.nodes.find(n => n.name === 'RealDropped')?.ghost).toBe(true)
+  })
 })

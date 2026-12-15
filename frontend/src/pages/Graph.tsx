@@ -37,7 +37,7 @@ import { isImported, type LedgerRelationship } from '../types'
 import { typeDot, typeSoft, typeInk, typeLabel, REL_TYPES, suggestRelType, confPct, TYPE_GROUPS, verbsForPair } from '../components/review/tokens'
 import GraphCanvas, { type GraphCanvasHandle } from '../components/graph/GraphCanvas'
 import { type GraphNode, type GraphEdge, type EdgeKind, getTier } from '../components/graph/graphLayout'
-import { buildGraphData, filterEntities, filterRelations, isRecord, normalizeLedger, type GraphData } from '../components/graph/buildGraphData'
+import { buildGraphData, filterEntities, filterRelations, isRecord, normalizeLedger, safeText, type GraphData } from '../components/graph/buildGraphData'
 import { buildBundleGraph } from '../components/graph/buildBundleGraph'
 import {
   BaselineLegend, BundleMeta, BundleNodeDetail, DiffPanel, EdgeDetail, FateChip, ProvenanceLegend,
@@ -232,7 +232,7 @@ function DetailPanel({
               {typeLabel(node.type)}
             </div>
             <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.3, wordBreak: 'break-word', ...SERIF }}>
-              {node.name}
+              {safeText(node.name)}
             </div>
           </div>
           <button onClick={onClose}
@@ -240,7 +240,7 @@ function DetailPanel({
             <X size={14} />
           </button>
         </div>
-        {node.mitre_id && (
+        {typeof node.mitre_id === 'string' && node.mitre_id && (
           <div style={{ fontSize: 10, color: 'var(--ink-3)', ...MONO }}>{node.mitre_id}</div>
         )}
       </div>
@@ -254,10 +254,10 @@ function DetailPanel({
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {(([
-              ['Value',      node.name],
+              ['Value',      safeText(node.name)],
               ['Confidence', ''],
-              ['Source',     node.source],
-              ...(node.context ? [['Context', node.context]] : []),
+              ['Source',     safeText(node.source)],
+              ...(typeof node.context === 'string' && node.context ? [['Context', node.context]] : []),
             ] as [string, string][])).map(([k, v]) => (
               <div key={k} style={{ display: 'flex', gap: 8, fontSize: 11 }}>
                 <dt style={{ color: 'var(--ink-4)', flexShrink: 0, width: 72, paddingTop: 1 }}>{k}</dt>

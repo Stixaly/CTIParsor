@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildGraphData } from './buildGraphData'
+import { buildGraphData, filterEntities, filterRelations } from './buildGraphData'
 import type { Entity, Relationship } from '../../types'
 
 let _id = 0
@@ -123,5 +123,22 @@ describe('buildGraphData', () => {
     expect(g.adj['__proto__']?.has('constructor')).toBe(true)
     expect(g.typeCounts['__proto__']).toBe(1)
     expect(g.typeCounts['constructor']).toBe(1)
+  })
+
+  it('D-R2-2: filterEntities and filterRelations strip non-string source, context, mitre_id and evidence_text', () => {
+    const bad = { toString: 1 } as unknown as string
+    const ents = filterEntities([
+      { id: 'e1', job_id: 'j', value: 'MalX', entity_type: 'malware', source: bad, context: { bad: 1 }, mitre_id: bad, confidence: 0.8, accepted: true },
+    ])
+    expect(ents).toHaveLength(1)
+    expect(ents[0].source).toBe('')
+    expect(ents[0].context).toBe('')
+    expect(ents[0].mitre_id).toBeNull()
+
+    const rels = filterRelations([
+      { id: 'r1', job_id: 'j', source_value: 'A', relationship_type: 'uses', target_value: 'B', confidence: 0.9, accepted: true, evidence_text: bad },
+    ])
+    expect(rels).toHaveLength(1)
+    expect(rels[0].evidence_text).toBeNull()
   })
 })
