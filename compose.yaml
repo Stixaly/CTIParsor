@@ -227,7 +227,7 @@ services:
   # runs as root with CHOWN as its only capability, no network, no secret, and
   # a read-only root filesystem; `backup` itself stays uid 70 with no capability.
   backup-init:
-    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    image: postgres:19-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
     profiles: [backup]
     entrypoint: ["/bin/sh", "-c", "chown 70:70 /backup-status"]
     user: "0:0"                          # the only root container of the stack: chown needs it
@@ -248,7 +248,7 @@ services:
       disable: true
 
   backup:
-    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    image: postgres:19-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
     profiles: [backup]
     entrypoint: ["/bin/sh", "/backup/run.sh"]
     user: "70:70"                        # as `postgres`: the target directory must be writable by uid 70
@@ -297,7 +297,7 @@ services:
   postgres:
     # Images are pinned to the multi-arch index digest their tag resolved to on
     # 2026-10-03 (Docker Hub); move a tag and its digest together.
-    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    image: postgres:19-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
     user: "70:70"
     environment:
       POSTGRES_USER: ${CTI_DB_USER:-ctiparsor}
