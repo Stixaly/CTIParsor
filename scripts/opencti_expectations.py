@@ -922,6 +922,7 @@ def hub_get_json(host: str, path: str, timeout: float, max_bytes: int, port: int
         for _ in range(3):  # at most three redirects
             ip = resolve_verified(host, port)
             context = ssl.create_default_context()
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             remaining = max(0.1, deadline - time.monotonic())
             with socket.create_connection((ip, port), timeout=remaining) as raw:
                 with context.wrap_socket(raw, server_hostname=host) as tls:
