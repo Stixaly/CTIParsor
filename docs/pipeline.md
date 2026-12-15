@@ -567,12 +567,26 @@ inflate past 512 MiB is refused before it is parsed, as is one with more than 50
 members (checked on the file size first), one nesting an archive (zip depth bounded at
 one) or one carrying a VBA macro; a lying zip header is read in blocks of at most 1 MiB
 (`ZipExtFile.MAX_N` bounded at import), and any input file over 50 MB is refused
-(`_check_ooxml_size`, `_MAX_INPUT_BYTES`, `pipeline/stage1_ingestion.py`, ADR-0113). OCR
-reads each page in the languages of `OCR_LANG`: by default `auto`, where Tesseract's
+(`_check_ooxml_size`, `_MAX_INPUT_BYTES`, `pipeline/stage1_ingestion.py`, ADR-0113).
+
+- **Word:** the body includes content controls, tracked insertions and moved-to
+  text. Text boxes use one representation and follow their anchoring paragraph.
+  Headers, footers, footnotes and endnotes follow the body under part markers.
+  An unreadable optional part or a walk cut at 32 levels degrades the read.
+- **HTML:** a supported BOM takes precedence over an allow-listed encoding
+  declaration in the first 1,024 bytes, then strict UTF-8 and Windows-1252.
+  Publication metadata uses the same decoder. Suspect declarations and
+  Windows-1252 fallback are reported. Simple data rows keep their cells together;
+  nested or multi-block layout tables keep their original text boundaries.
+- **PDF:** text pages in a mixed PDF use the same rich-text preference as
+  text-only PDFs. Recovered wrapped rows stay with their source page. Scanned
+  pages use OCR in place.
+
+OCR reads each page in the languages of `OCR_LANG`: by default `auto`, where Tesseract's
 script detection on the page picks the languages of its script, and otherwise the
 values written there (see [configuration.md](configuration.md#ocr)). It runs in
-batches of ten pages: a
-Tesseract failure on one page is logged and costs only that page, and a batch that cannot be rendered is logged and skipped whole
+batches of ten for wholly scanned documents. A Tesseract failure costs only the
+affected page; a batch that cannot be rendered is logged and skipped whole
 (`pipeline/stage1_ingestion.py`).
 
 ### 3. Hallucination filter (Stage 3b)
