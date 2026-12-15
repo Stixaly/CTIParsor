@@ -13,9 +13,8 @@ import math
 import os
 import stat
 import time
-from pathlib import Path
 
-from api.logging_config import get_logger
+from api.logging_config import get_logger, one_line
 from api.paths import output_dir
 from pipeline.stage5_validation import EXPORT_TMP_RE
 
@@ -36,6 +35,12 @@ logger = get_logger(__name__)
 MIN_AGE_S = 3600
 
 
+def _safe_os_error(exc: OSError) -> str:
+    """Format an OSError on one line without leaking directory paths."""
+    detail = exc.strerror if exc.strerror else exc
+    return f"{type(exc).__name__}: {one_line(detail)}"
+
+
 def sweep_orphan_export_temps(
     min_age_s: float = MIN_AGE_S,
     *,
@@ -43,35 +48,41 @@ def sweep_orphan_export_temps(
 ) -> tuple[int, int]:
     """Remove aged orphan export temp files directly inside `output_dir()`.
 
-    Scans only the top level of `output_dir()` (`os.scandir`, `follow_symlinks=False`)
-    and removes regular files matching `EXPORT_TMP_RE` whose `now - st_mtime > min_age_s`.
-    Logs removed count and every filesystem failure under `[cleanup]`.
+    Pins the target directory via an open directory descriptor (`O_RDONLY | O_DIRECTORY`,
+    following a symlinked `output/` mount root once at open time), scans only its top level
+    (`os.scandir(dir_fd)`), checks `os.stat(..., dir_fd=dir_fd, follow_symlinks=False)`,
+    and unlinks regular files matching `EXPORT_TMP_RE` whose `now - st_mtime > min_age_s`
+    with `os.unlink(..., dir_fd=dir_fd)`.
+
+    Logs removed count and every filesystem failure under `[cleanup]` without full paths.
     Returns `(removed, failures)` and never raises on missing/unreadable directories or
     per-file filesystem errors.
     """
-    if not math.isfinite(min_age_s) or min_age_s < 0:
+    if isinstance(min_age_s, bool) or not math.isfinite(min_age_s) or min_age_s < 0:
         raise ValueError(f"min_age_s must be finite and non-negative, got {min_age_s!r}")
-    if now is not None and not math.isfinite(now):
+    if now is not None and (isinstance(now, bool) or not math.isfinite(now)):
         raise ValueError(f"now must be finite, got {now!r}")
 
     out_dir = output_dir()
     now_ts = time.time() if now is None else now
     removed = 0
     failures = 0
+    dir_fd = -1
 
     try:
-        with os.scandir(out_dir) as entries:
+        dir_fd = os.open(out_dir, os.O_RDONLY | os.O_DIRECTORY)
+        with os.scandir(dir_fd) as entries:
             for entry in entries:
                 if not EXPORT_TMP_RE.fullmatch(entry.name):
                     continue
                 try:
-                    st = entry.stat(follow_symlinks=False)
+                    st = os.stat(entry.name, dir_fd=dir_fd, follow_symlinks=False)
                 except FileNotFoundError:
-                    # Vanished between readdir and lstat (e.g. a concurrent finalize finished).
+                    # Vanished between readdir and fstatat (e.g. a concurrent finalize finished).
                     continue
                 except OSError as exc:
                     failures += 1
-                    logger.error(f"[cleanup] could not stat orphan export temp {entry.path}: {exc}")
+                    logger.error(f"[cleanup] could not stat orphan export temp {entry.name}: {one_line(exc)}")
                     continue
 
                 if not stat.S_ISREG(st.st_mode):
@@ -80,13 +91,13 @@ def sweep_orphan_export_temps(
                     continue
 
                 try:
-                    Path(entry.path).unlink()
+                    os.unlink(entry.name, dir_fd=dir_fd)
                 except FileNotFoundError:
-                    # Vanished between lstat and unlink (e.g. another sweep or rename).
+                    # Vanished between fstatat and unlinkat (e.g. another sweep or rename).
                     continue
                 except OSError as exc:
                     failures += 1
-                    logger.error(f"[cleanup] could not remove orphan export temp {entry.path}: {exc}")
+                    logger.error(f"[cleanup] could not remove orphan export temp {entry.name}: {one_line(exc)}")
                     continue
 
                 removed += 1
@@ -94,8 +105,13 @@ def sweep_orphan_export_temps(
         return 0, 0
     except OSError as exc:
         failures += 1
-        logger.error(f"[cleanup] could not scan {out_dir} for orphan export temp files: {exc}")
+        logger.error(
+            f"[cleanup] could not scan output directory for orphan export temp files: {_safe_os_error(exc)}"
+        )
+    finally:
+        if dir_fd >= 0:
+            os.close(dir_fd)
 
     if removed:
-        logger.info(f"[cleanup] removed {removed} orphan export temp file(s) from {out_dir}")
+        logger.info(f"[cleanup] removed {removed} orphan export temp file(s)")
     return removed, failures

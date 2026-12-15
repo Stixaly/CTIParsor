@@ -7,6 +7,7 @@ import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -214,6 +215,7 @@ def test_sweep_keeps_recent_and_boundary_files_while_removing_aged(caplog):
     assert future.exists()
     assert "[cleanup]" in caplog.text
     assert "1" in caplog.text
+    assert str(out_dir) not in caplog.text
 
 
 def test_sweep_preserves_non_matching_names_dirs_symlinks_and_nested(tmp_path):
@@ -308,15 +310,15 @@ def test_sweep_missing_output_dir_and_vanished_files(monkeypatch, caplog):
     _age_file(vanishing, MIN_AGE_S + 10, now=now)
     _age_file(survivor, MIN_AGE_S + 10, now=now)
 
-    real_unlink = Path.unlink
+    real_unlink = os.unlink
 
-    def race_unlink(self: Path, missing_ok: bool = False) -> None:
-        if self.name == vanishing.name:
-            real_unlink(self)
-            raise FileNotFoundError(2, "No such file or directory", str(self))
-        return real_unlink(self, missing_ok=missing_ok)
+    def race_unlink(path, *, dir_fd=None):
+        if dir_fd is not None and path == vanishing.name:
+            real_unlink(path, dir_fd=dir_fd)
+            raise FileNotFoundError(2, "No such file or directory", path)
+        return real_unlink(path, dir_fd=dir_fd)
 
-    monkeypatch.setattr(Path, "unlink", race_unlink)
+    monkeypatch.setattr(os, "unlink", race_unlink)
     with caplog.at_level(logging.ERROR):
         removed, failures = sweep_orphan_export_temps(now=now)
 
@@ -327,52 +329,50 @@ def test_sweep_missing_output_dir_and_vanished_files(monkeypatch, caplog):
 
 
 def test_sweep_handles_stat_vanished_and_stat_oserror(monkeypatch, caplog):
-    """(#1089) FileNotFoundError during stat is ignored; other stat OSErrors are logged,
-    counted as failures, and do not stop subsequent entries."""
-    from contextlib import nullcontext
-
+    """(#1089) FileNotFoundError during stat is ignored; other stat OSErrors are logged
+    on one line with only the entry name, counted as failures, and do not stop other entries."""
     from api.export_tmp_sweep import MIN_AGE_S, sweep_orphan_export_temps
 
     out_dir = output_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
     now = 1_700_000_000.0
+    vanished = out_dir / ".ctiparsor-export-1111111111111111.tmp"
+    bad = out_dir / ".ctiparsor-export-2222222222222222.tmp"
     survivor = out_dir / ".ctiparsor-export-eeeeeeeeeeeeeeee.tmp"
-    survivor.write_text("{}", encoding="utf-8")
-    _age_file(survivor, MIN_AGE_S + 10, now=now)
-    with os.scandir(out_dir) as scan:
-        survivor_entry = next(scan)
+    for p in (vanished, bad, survivor):
+        p.write_text("{}", encoding="utf-8")
+        _age_file(p, MIN_AGE_S + 10, now=now)
 
-    class _BadStatEntry:
-        def __init__(self, name: str, exc: OSError) -> None:
-            self.name = name
-            self.path = str(out_dir / name)
-            self._exc = exc
+    real_stat = os.stat
 
-        def stat(self, *, follow_symlinks: bool = True) -> os.stat_result:
-            assert follow_symlinks is False
-            raise self._exc
+    def fake_stat(path, *, dir_fd=None, follow_symlinks=True):
+        if dir_fd is not None and path == vanished.name:
+            raise FileNotFoundError(2, "gone", path)
+        if dir_fd is not None and path == bad.name:
+            raise PermissionError(13, "denied\nforged line", path)
+        return real_stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
 
-    entries = [
-        _BadStatEntry(".ctiparsor-export-1111111111111111.tmp", FileNotFoundError("gone")),
-        _BadStatEntry(".ctiparsor-export-2222222222222222.tmp", PermissionError(13, "denied")),
-        survivor_entry,
-    ]
-    monkeypatch.setattr(os, "scandir", lambda _path: nullcontext(iter(entries)))
+    monkeypatch.setattr(os, "stat", fake_stat)
 
     with caplog.at_level(logging.INFO, logger="api.export_tmp_sweep"):
         removed, failures = sweep_orphan_export_temps(now=now)
 
     assert (removed, failures) == (1, 1)
     assert not survivor.exists()
-    assert any(
-        r.levelno == logging.ERROR and "[cleanup]" in r.message and "2222222222222222" in r.message
-        for r in caplog.records
-    )
+    assert vanished.exists()
+    assert bad.exists()
+    err_msgs = [r.message for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(err_msgs) == 1
+    assert "[cleanup]" in err_msgs[0]
+    assert bad.name in err_msgs[0]
+    assert "denied\\nforged line" in err_msgs[0]
+    assert "\n" not in err_msgs[0]
+    assert str(out_dir) not in err_msgs[0]
 
 
 def test_sweep_logs_and_counts_permission_failure_and_continues(monkeypatch, caplog):
-    """(#1089) An unlink PermissionError is logged under [cleanup], counted, and
-    the remaining orphan files are still removed."""
+    """(#1089) An unlink PermissionError is logged under [cleanup] on one line with only
+    the filename, counted, and the remaining orphan files are still removed."""
     from api.export_tmp_sweep import MIN_AGE_S, sweep_orphan_export_temps
 
     out_dir = output_dir()
@@ -386,32 +386,35 @@ def test_sweep_logs_and_counts_permission_failure_and_continues(monkeypatch, cap
     _age_file(locked, MIN_AGE_S + 10, now=now)
     _age_file(removable, MIN_AGE_S + 10, now=now)
 
-    real_unlink = Path.unlink
+    real_unlink = os.unlink
 
-    def deny_locked(self: Path, missing_ok: bool = False) -> None:
-        if self.name == locked.name:
-            raise PermissionError(13, "Permission denied", str(self))
-        return real_unlink(self, missing_ok=missing_ok)
+    def deny_locked(path, *, dir_fd=None):
+        if dir_fd is not None and path == locked.name:
+            raise PermissionError(13, "Permission denied\nforged", path)
+        return real_unlink(path, dir_fd=dir_fd)
 
-    monkeypatch.setattr(Path, "unlink", deny_locked)
+    monkeypatch.setattr(os, "unlink", deny_locked)
     with caplog.at_level(logging.INFO, logger="api.export_tmp_sweep"):
         removed, failures = sweep_orphan_export_temps(now=now)
 
     assert (removed, failures) == (1, 1)
     assert locked.exists()
     assert not removable.exists()
+    err_msgs = [r.message for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(err_msgs) == 1
+    assert "[cleanup]" in err_msgs[0]
+    assert locked.name in err_msgs[0]
+    assert "Permission denied\\nforged" in err_msgs[0]
+    assert "\n" not in err_msgs[0]
+    assert str(out_dir) not in err_msgs[0]
     assert any(
-        r.levelno == logging.ERROR and "[cleanup]" in r.message and locked.name in r.message
-        for r in caplog.records
-    )
-    assert any(
-        r.levelno == logging.INFO and "[cleanup]" in r.message and "1" in r.message
+        r.levelno == logging.INFO and "[cleanup]" in r.message and "1" in r.message and str(out_dir) not in r.message
         for r in caplog.records
     )
 
 
 def test_sweep_logs_unreadable_output_dir(caplog):
-    """(#1089) An unreadable output_dir() is logged under [cleanup] and does not raise."""
+    """(#1089) An unreadable output_dir() is logged under [cleanup] without leaking path and does not raise."""
     from api.export_tmp_sweep import sweep_orphan_export_temps
 
     out_dir = output_dir()
@@ -424,7 +427,10 @@ def test_sweep_logs_unreadable_output_dir(caplog):
         os.chmod(out_dir, 0o755)
 
     assert (removed, failures) == (0, 1)
-    assert any(r.levelno == logging.ERROR and "[cleanup]" in r.message for r in caplog.records)
+    assert any(
+        r.levelno == logging.ERROR and "[cleanup]" in r.message and str(out_dir) not in r.message
+        for r in caplog.records
+    )
 
 
 @pytest.mark.parametrize("count", [1, 5000])
@@ -602,3 +608,122 @@ def test_sweep_if_due_still_deletes_expired_jobs_when_output_dir_unreadable(temp
     assert deleted == 1
     assert temp_db.get_conn().execute("SELECT COUNT(*) FROM jobs WHERE id='expired-1'").fetchone()[0] == 0
     assert "[cleanup]" in caplog.text
+
+
+@pytest.mark.parametrize("bad_bool", [True, False])
+def test_sweep_rejects_bool_for_min_age_and_now(bad_bool: bool):
+    """(#1089) Booleans are ints in Python and must raise ValueError instead of
+    acting as min_age_s=0/1 or now=0/1."""
+    from api.export_tmp_sweep import sweep_orphan_export_temps
+
+    out_dir = output_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fresh = out_dir / ".ctiparsor-export-0123456789abcdef.tmp"
+    fresh.write_text("fresh", encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        sweep_orphan_export_temps(min_age_s=bad_bool)
+    with pytest.raises(ValueError):
+        sweep_orphan_export_temps(now=bad_bool)
+
+    assert fresh.exists()
+
+
+def _run_concurrent_dir_swap(tmp_path: Path, monkeypatch, dir_a: Path, dir_b: Path, now: float) -> None:
+    from api.export_tmp_sweep import sweep_orphan_export_temps
+
+    link_out = tmp_path / "output"
+    link_out.symlink_to(dir_a)
+    monkeypatch.setenv("CTIPARSOR_OUTPUT_DIR", str(link_out))
+
+    stop = threading.Event()
+    started = threading.Event()
+
+    def flipper() -> None:
+        i = 0
+        while not stop.is_set():
+            nxt = tmp_path / "output.next"
+            try:
+                nxt.unlink()
+            except FileNotFoundError:
+                pass
+            nxt.symlink_to(dir_b if (i % 2 == 0) else dir_a)
+            os.replace(nxt, link_out)
+            if i == 0:
+                started.set()
+            i += 1
+
+    thread = threading.Thread(target=flipper, daemon=True)
+    thread.start()
+    started.wait(timeout=2.0)
+    try:
+        for _ in range(3):
+            if not list(dir_a.iterdir()):
+                break
+            sweep_orphan_export_temps(now=now)
+    finally:
+        stop.set()
+        thread.join(timeout=2.0)
+
+
+def test_toctou_symlinked_output_dir_swap_deletes_fresh_files_in_other_dir(tmp_path, monkeypatch):
+    """(#1089) Pinning output_dir() with dir_fd prevents concurrent output/ symlink
+    swaps between scandir/stat and unlink from deleting fresh files in dir_b."""
+    from api.export_tmp_sweep import MIN_AGE_S
+
+    dir_a = tmp_path / "dir_a"
+    dir_b = tmp_path / "dir_b"
+    dir_a.mkdir()
+    dir_b.mkdir()
+    now = 1_700_000_000.0
+    count = 300
+
+    for i in range(count):
+        name = f".ctiparsor-export-{i:016x}.tmp"
+        aged = dir_a / name
+        aged.write_text("old", encoding="utf-8")
+        os.utime(aged, (now - MIN_AGE_S - 100, now - MIN_AGE_S - 100))
+
+        fresh = dir_b / name
+        fresh.write_text("fresh", encoding="utf-8")
+        os.utime(fresh, (now - 1, now - 1))
+
+    _run_concurrent_dir_swap(tmp_path, monkeypatch, dir_a, dir_b, now)
+
+    remaining = list(dir_b.iterdir())
+    assert len(remaining) == count, (
+        f"TOCTOU deleted {count - len(remaining)}/{count} fresh file(s) from dir_b"
+    )
+
+
+def test_toctou_symlinked_output_dir_swap_deletes_symlinks_in_other_dir(tmp_path, monkeypatch):
+    """(#1089) Pinning output_dir() with dir_fd prevents concurrent output/ symlink
+    swaps between scandir/stat and unlink from deleting symlinks in dir_b."""
+    from api.export_tmp_sweep import MIN_AGE_S
+
+    dir_a = tmp_path / "dir_a"
+    dir_b = tmp_path / "dir_b"
+    dir_a.mkdir()
+    dir_b.mkdir()
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep", encoding="utf-8")
+    now = 1_700_000_000.0
+    count = 300
+
+    for i in range(count):
+        name = f".ctiparsor-export-{i:016x}.tmp"
+        aged = dir_a / name
+        aged.write_text("old", encoding="utf-8")
+        os.utime(aged, (now - MIN_AGE_S - 100, now - MIN_AGE_S - 100))
+
+        link = dir_b / name
+        link.symlink_to(victim)
+
+    _run_concurrent_dir_swap(tmp_path, monkeypatch, dir_a, dir_b, now)
+
+    remaining = list(dir_b.iterdir())
+    assert len(remaining) == count, (
+        f"TOCTOU deleted {count - len(remaining)}/{count} symlink(s) from dir_b"
+    )
+    assert all(p.is_symlink() for p in remaining)
+    assert victim.read_text(encoding="utf-8") == "keep"

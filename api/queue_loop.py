@@ -704,7 +704,7 @@ class WorkerLoop:
 
             sweep_orphan_export_temps()
         except Exception as exc:
-            logger.error(f"[cleanup] orphan export temp sweep failed: {exc}")
+            logger.error(f"[cleanup] orphan export temp sweep failed: {one_line(exc)}")
         from api.routes.jobs import sweep_expired_jobs
 
         return sweep_expired_jobs()
@@ -918,7 +918,7 @@ def main(argv: list[str] | None = None) -> int:
         from api.export_tmp_sweep import sweep_orphan_export_temps
         sweep_orphan_export_temps()
     except Exception as exc:
-        logger.error(f"[cleanup] orphan export temp sweep failed: {exc}")
+        logger.error(f"[cleanup] orphan export temp sweep failed: {one_line(exc)}")
 
     logger.info(
         f"[queue] worker {WORKER_ID} starting: max_concurrent={args.max_concurrent}, "

@@ -22,6 +22,7 @@ from api.logging_config import (
     REQUEST_ID_SCOPE_KEY,
     clear_request_id,
     get_logger,
+    one_line,
     request_id_for,
     set_request_id,
     setup_logging,
@@ -113,7 +114,7 @@ async def lifespan(app: FastAPI):
         from api.export_tmp_sweep import sweep_orphan_export_temps
         sweep_orphan_export_temps()
     except Exception as exc:
-        logger.error(f"[cleanup] orphan export temp sweep failed: {exc}")
+        logger.error(f"[cleanup] orphan export temp sweep failed: {one_line(exc)}")
     # Who runs the pipeline depends on CTIPARSOR_ROLE (ADR-0046).  `all`, the
     # host-install default: this process, through the queue loop in a background
     # thread — and a job left `processing` at boot is an orphan of a restart,
