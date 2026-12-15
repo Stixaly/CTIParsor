@@ -24,6 +24,11 @@
     "compose service capture-proxy": {
       "profiles": []
     },
+    "compose service grafana": {
+      "profiles": [
+        "monitoring"
+      ]
+    },
     "compose service ollama": {
       "profiles": [
         "ollama"
@@ -31,6 +36,11 @@
     },
     "compose service postgres": {
       "profiles": []
+    },
+    "compose service prometheus": {
+      "profiles": [
+        "monitoring"
+      ]
     },
     "compose service proxy": {
       "profiles": [
@@ -43,8 +53,10 @@
     "compose volume cti-backup-status": {},
     "compose volume cti-cache": {},
     "compose volume cti-state": {},
+    "compose volume grafana-data": {},
     "compose volume ollama-models": {},
     "compose volume pg-data-18": {},
+    "compose volume prometheus-data": {},
     "env ANTHROPIC_API_KEY": {
       "set": true,
       "values": [
@@ -303,6 +315,24 @@
         ""
       ]
     },
+    "env CTI_GRAFANA_CPUS": {
+      "set": false,
+      "values": [
+        "0.5"
+      ]
+    },
+    "env CTI_GRAFANA_MEMORY": {
+      "set": false,
+      "values": [
+        "256m"
+      ]
+    },
+    "env CTI_GRAFANA_PORT": {
+      "set": false,
+      "values": [
+        "3000"
+      ]
+    },
     "env CTI_IMAGE": {
       "set": false,
       "values": [
@@ -337,6 +367,18 @@
       "set": false,
       "values": [
         "8000"
+      ]
+    },
+    "env CTI_PROMETHEUS_CPUS": {
+      "set": false,
+      "values": [
+        "0.5"
+      ]
+    },
+    "env CTI_PROMETHEUS_MEMORY": {
+      "set": false,
+      "values": [
+        "256m"
       ]
     },
     "env CTI_PROXY_CPUS": {
@@ -541,6 +583,12 @@
       "set": true,
       "values": [
         "0.40"
+      ]
+    },
+    "env GRAFANA_ADMIN_USER": {
+      "set": false,
+      "values": [
+        "admin"
       ]
     },
     "env HF_TOKEN": {

@@ -21,10 +21,10 @@ name: ctiparsor-opencti-test
 
 services:
   redis:
-    image: redis:8.6.4@sha256:a051e4f48a5d0ceda6554974f3ad0f5369f4479197f36829332c1325cecad2b7
+    image: redis:8.12.2@sha256:e490f9a6ba3361161b216cfd6f2fc4126c6e41d63b4c3611fb36dd3f14757030
     restart: unless-stopped
   elasticsearch:
-    image: elasticsearch:8.19.22@sha256:909a569c9c973d1de81cee7a002b69e65726f8d6317de4627ccfeb690a6d0ccb
+    image: elasticsearch:9.5.7@sha256:6a49bc82dbe14b1619032578b0769e0ae56f0ddec5e4fe9e3eea1bf468e22500
     environment:
       - discovery.type=single-node
       - xpack.security.enabled=false
@@ -42,7 +42,7 @@ services:
     command: server /data
     restart: unless-stopped
   rabbitmq:
-    image: rabbitmq:4.3.7-management@sha256:8e913a7748f808be4ce117c3df11817935775bcd83934d4de92441a7e93e9899
+    image: rabbitmq:4.4.1-management@sha256:73dca939cbad888a3111f3db20800f1d30d6c66cae55339423bbfa4e7a425fb7
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?set it in .env}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?set it in .env}
@@ -81,7 +81,7 @@ services:
     depends_on: [redis, elasticsearch, minio, rabbitmq]
     restart: unless-stopped
   worker:
-    image: opencti/worker:7.260930.0@sha256:7c93ef4bd42ff4beebda5b3b154006c965db6a0e73ecf6d3ee5c9379c30267c9
+    image: opencti/worker:7.261210.0@sha256:5f8a239f37e624e987f73c51d8ff55f216daa2d7fc742a3e3f2eecfc379e42d1
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN:?set it in .env}

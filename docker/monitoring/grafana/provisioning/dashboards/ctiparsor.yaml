@@ -1,0 +1,15 @@
+# Grafana dashboard provider for the `monitoring` Compose profile (#945, ADR-0122).
+# Loads the versioned dashboard mounted at
+# /var/lib/grafana/dashboards/ctiparsor/ctiparsor.dashboard.json
+# (docs/monitoring/ctiparsor.dashboard.json in the repository).
+apiVersion: 1
+providers:
+  - name: ctiparsor
+    orgId: 1
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards/ctiparsor
+      foldersFromFiles: false
