@@ -690,16 +690,21 @@ class WorkerLoop:
         return False
 
     def sweep_if_due(self, now: float | None = None) -> int:
-        """Run the job-retention sweep at most once per RETENTION_SWEEP_S.
+        """Run orphan export temp sweep and job-retention sweep at most once per RETENTION_SWEEP_S.
 
-        A no-op call when JOB_RETENTION_DAYS=0 (the default) still costs the
-        monotonic-clock check but nothing else -- sweep_expired_jobs() returns
-        immediately without touching the DB.
+        When JOB_RETENTION_DAYS=0 (the default), aged orphan `.ctiparsor-export-*.tmp`
+        files are still swept before `sweep_expired_jobs()` returns without touching the DB.
         """
         now = now or time.monotonic()
         if now - self._last_sweep < RETENTION_SWEEP_S:
             return 0
         self._last_sweep = now
+        try:
+            from api.export_tmp_sweep import sweep_orphan_export_temps
+
+            sweep_orphan_export_temps()
+        except Exception as exc:
+            logger.error(f"[cleanup] orphan export temp sweep failed: {exc}")
         from api.routes.jobs import sweep_expired_jobs
 
         return sweep_expired_jobs()
@@ -908,6 +913,12 @@ def main(argv: list[str] | None = None) -> int:
     # The files of deleted jobs that a previous run could not remove (#724).
     from api.routes.jobs import retry_pending_cleanups
     retry_pending_cleanups()
+    # Orphan `.ctiparsor-export-*.tmp` files left by a killed finalize (#1089).
+    try:
+        from api.export_tmp_sweep import sweep_orphan_export_temps
+        sweep_orphan_export_temps()
+    except Exception as exc:
+        logger.error(f"[cleanup] orphan export temp sweep failed: {exc}")
 
     logger.info(
         f"[queue] worker {WORKER_ID} starting: max_concurrent={args.max_concurrent}, "
