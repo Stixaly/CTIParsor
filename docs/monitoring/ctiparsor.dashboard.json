@@ -1,0 +1,244 @@
+{
+  "title": "CTIParsor operations",
+  "uid": "ctiparsor-operations",
+  "description": "Queue, workers, stage health, disk, database and backup metrics of GET /metrics (docs/operations.md, Monitoring and alerts). Every panel queries a metric the endpoint exports; tests/test_monitoring_consistency.py fails if one is renamed. Alert rules: docs/monitoring/ctiparsor.rules.yml.",
+  "tags": ["ctiparsor", "operations"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "editable": true,
+  "time": { "from": "now-6h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Workers alive (busy+idle)",
+      "description": "Alert CtiparsorNoLiveWorker fires at 0 for 5 minutes. Runbook: docs/operations.md#no-live-worker",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum(ctiparsor_workers{state=~\"busy|idle\"})", "legendFormat": "workers" }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] } },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Database up",
+      "description": "Alert CtiparsorDatabaseDown fires at 0 for 1 minute. Runbook: docs/operations.md#database-down",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "ctiparsor_database_up", "legendFormat": "database_up" }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "mappings": [ { "type": "value", "options": { "0": { "text": "down", "color": "red" }, "1": { "text": "up", "color": "green" } } } ], "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] } },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Queued reports",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum(ctiparsor_jobs{status=\"queued\"})", "legendFormat": "queued" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Failed reports",
+      "description": "Alert CtiparsorFailedJobsRising fires when more than 3 more failed jobs than an hour ago. Runbook: docs/operations.md#failed-reports-rising",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "ctiparsor_failed_jobs", "legendFormat": "failed" }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Oldest queued wait (min)",
+      "description": "Alert CtiparsorQueueWaitTooLong fires above 1800 s for 5 minutes. Runbook: docs/operations.md#queue-wait-too-long",
+      "gridPos": { "h": 4, "w": 8, "x": 0, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "ctiparsor_oldest_queued_job_age_seconds / 60", "legendFormat": "minutes" }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 30 }, { "color": "red", "value": 60 } ] } },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Free disk under state dir",
+      "description": "Alert CtiparsorDiskNearlyFull fires below 10 % or 2 GiB for 10 minutes. Runbook: docs/operations.md#disk-nearly-full",
+      "gridPos": { "h": 4, "w": 8, "x": 8, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "ctiparsor_state_dir_free_bytes / ctiparsor_state_dir_total_bytes", "legendFormat": "free fraction" }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "percentunit", "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "orange", "value": 0.10 }, { "color": "green", "value": 0.25 } ] } },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Hours since last successful backup",
+      "description": "Alert CtiparsorBackupTooOld fires above 26 h or when the metric is absent (no backup status file). Runbook: docs/operations.md#backup-too-old. No data: the backup service has written no status file.",
+      "gridPos": { "h": 4, "w": 8, "x": 16, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "(time() - ctiparsor_backup_last_success_timestamp_seconds) / 3600", "legendFormat": "hours" }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 26 }, { "color": "red", "value": 48 } ] } },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Last backup attempt",
+      "description": "Alert CtiparsorBackupLastAttemptFailed fires at 0. Runbook: docs/operations.md#backup-failed. No data: the backup service has written no status file.",
+      "gridPos": { "h": 4, "w": 8, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "ctiparsor_backup_last_attempt_ok", "legendFormat": "ok" }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "mappings": [ { "type": "value", "options": { "0": { "text": "failed", "color": "red" }, "1": { "text": "ok", "color": "green" } } } ], "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] } },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Jobs by status",
+      "gridPos": { "h": 8, "w": 12, "x": 8, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "ctiparsor_jobs", "legendFormat": "{{status}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Workers by state",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "ctiparsor_workers", "legendFormat": "{{state}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Oldest queued job age",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "ctiparsor_oldest_queued_job_age_seconds", "legendFormat": "seconds" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Failed jobs over time",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "ctiparsor_failed_jobs", "legendFormat": "failed" },
+        { "refId": "B", "expr": "delta(ctiparsor_failed_jobs[1h])", "legendFormat": "delta 1h" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Jobs with degraded or failed stages",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "ctiparsor_jobs_with_degraded_stages", "legendFormat": "degraded" },
+        { "refId": "B", "expr": "ctiparsor_jobs_with_failed_stages", "legendFormat": "failed stage" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Reports read only in part, by stage (#940)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 28 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum by (stage) (ctiparsor_jobs_with_partial_reads)", "legendFormat": "stage {{stage}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Stored bundles by Stage 5 verdict",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 28 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "ctiparsor_bundles", "legendFormat": "{{validation}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Free bytes on the state filesystem",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 36 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "ctiparsor_state_dir_free_bytes", "legendFormat": "free" },
+        { "refId": "B", "expr": "ctiparsor_state_dir_total_bytes", "legendFormat": "total" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] }
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Age of the last successful backup",
+      "description": "No data until one backup succeeds (the metric is absent before).",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 36 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "time() - ctiparsor_backup_last_success_timestamp_seconds", "legendFormat": "age" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "id": 18,
+      "type": "text",
+      "title": "Alert runbooks",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 44 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "options": {
+        "mode": "markdown",
+        "content": "Alert rules: `docs/monitoring/ctiparsor.rules.yml` (loaded by the `monitoring` Compose profile). Each alert's runbook is a section of [docs/operations.md](operations.md#monitoring-and-alerts):\n\n- `CtiparsorNoLiveWorker` — [No live worker](operations.md#no-live-worker)\n- `CtiparsorQueueWaitTooLong` — [Queue wait too long](operations.md#queue-wait-too-long)\n- `CtiparsorFailedJobsRising` — [Failed reports rising](operations.md#failed-reports-rising)\n- `CtiparsorDatabaseDown` — [Database down](operations.md#database-down)\n- `CtiparsorDiskNearlyFull` — [Disk nearly full](operations.md#disk-nearly-full)\n- `CtiparsorBackupTooOld` — [Backup too old](operations.md#backup-too-old)\n- `CtiparsorBackupLastAttemptFailed` — [Backup failed](operations.md#backup-failed)\n\nEvery panel of this dashboard queries a metric that `GET /metrics` exports; `tests/test_monitoring_consistency.py` fails the build if a panel or a rule names a metric the endpoint does not export."
+      }
+    }
+  ]
+}

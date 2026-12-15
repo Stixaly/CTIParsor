@@ -449,6 +449,9 @@ The alert rules are in `docs/monitoring/ctiparsor.rules.yml`. Each alert below
 names its rule. Routing the alerts to people (Alertmanager, mail, chat) is the
 operator's to set up.
 The failure cases that check these alerts, and the restore drill, are in [1.0-failure-recipe.md](releases/1.0-failure-recipe.md).
+A versioned Grafana dashboard of the same metrics is in
+[docs/monitoring/ctiparsor.dashboard.json](monitoring/ctiparsor.dashboard.json)
+— see *Grafana dashboard and monitoring profile* below.
 
 ### No live worker
 
@@ -457,6 +460,9 @@ Queued reports do not run. Check `docker compose ps worker` and
 `docker compose logs worker`; the *Health* and *The queue and its workers*
 sections say what the worker's state and log mean. A worker container that
 exits is restarted by Docker; one that is `unhealthy` is not.
+Confirm on `/metrics`: `ctiparsor_workers{state=~"busy|idle"}` at 0, or
+`GET /api/queue/status` with no `busy`/`idle` worker. Not this alert when one
+worker is `busy` on a long report: the queue is running, only slow.
 
 ### Queue wait too long
 
@@ -465,20 +471,26 @@ exits is restarted by Docker; one that is `unhealthy` is not.
 minutes. Look at `worker_summary.idle_slots` in `GET /api/queue/status`. Zero
 slots with busy workers means the reports are running and the queue is simply
 long. Free slots with no progress means a worker is stuck: its log names the
-report.
+report. Confirm the age held for the rule's 5 minutes
+(`ctiparsor_oldest_queued_job_age_seconds` above 1800 on `/metrics`). Not this
+alert when every worker is busy: a long queue with no free slot is
+throughput, not a stall.
 
 ### Failed reports rising
 
 `CtiparsorFailedJobsRising`: more than 3 more jobs are in status `failed` than
 an hour ago. The rule is net of requeues and deletions. Read the reason of each
-recent failure, as in *Failed reports* above.
+recent failure, as in *Failed reports* above. Confirm with
+`delta(ctiparsor_failed_jobs[1h])` on `/metrics`. Not this alert when failures
+were requeued or deleted within the same hour: the rule nets both out.
 
 ### Database down
 
 `CtiparsorDatabaseDown`: `ctiparsor_database_up` is 0 for 1 minute.
 `GET /api/health` returns 503 in the same case. Check `docker compose ps
 postgres` and `docker compose logs postgres`, then the app's log
-(`[health] job store unreachable`).
+(`[health] job store unreachable`). Confirm both signals agree. Not this alert
+during a planned Postgres restart shorter than the rule's 1 minute.
 
 ### Disk nearly full
 
@@ -490,6 +502,10 @@ with the table in *Disk* above.
 The alert was checked on 2026-11-13 on a 4 GiB dedicated filesystem filled to
 1 GiB free: it held for its 10 minutes and cleared after the filler was removed
 ([failure recipe run of 2026-11-13](releases/1.0-failure-recipe.md#run-of-2026-11-13-on-3c4fd6c-ops-qualification-710)).
+Confirm the fraction, not the directory: `ctiparsor_state_dir_free_bytes /
+ctiparsor_state_dir_total_bytes` below 0.10 on `/metrics`. Not this alert when
+another mount sharing the disk (the backup target, say) is the one full: the
+metric measures the state directory's own filesystem only.
 
 ### Backup too old
 
@@ -499,14 +515,87 @@ the `backup` service has not written its status file: it is not started
 (`docker compose --profile backup up -d backup`), or it has no volume. An
 installation that runs no scheduled backup gets this alert too; run the
 backup or leave the rule out. The status file holds the timestamps:
-`docker compose --profile backup logs backup`.
+`docker compose --profile backup logs backup`. Confirm the distinction: an
+absent `ctiparsor_backup_last_success_timestamp_seconds` means the `backup`
+service never reported (not started, or no volume), and the rule fires on that
+too. Not this alert when you run backups on your own schedule: adjust the 26 h
+or leave the rule out.
 
 ### Backup failed
 
 `CtiparsorBackupLastAttemptFailed`: the last backup attempt reported
 `ok: false`. The `error` field of the status file says why, and the older
 backups are kept. Fix the cause (the target path, the disk, the database
-password) and run the backup again with `BACKUP_RUN_NOW=1`.
+password) and run the backup again with `BACKUP_RUN_NOW=1`. Confirm
+`ctiparsor_backup_last_attempt_ok` is 0 on `/metrics`. Not this alert when the
+failure was a one-off and the next scheduled run succeeded: the metric reports
+the last attempt only.
+
+### Grafana dashboard and monitoring profile (#945)
+
+[docs/monitoring/ctiparsor.dashboard.json](monitoring/ctiparsor.dashboard.json)
+is a versioned Grafana dashboard built ONLY on the metrics of `/metrics` above:
+queue and oldest queued age, workers by state, failed jobs (level and 1 h
+delta), degraded/failed stages, partial reads by stage, bundle verdicts,
+database, free disk, and the age/result of the last backup. Import it into any
+Grafana 10.2+ (it declares `schemaVersion` 39 and the Prometheus datasource
+uid `prometheus`), or run the ready-made stack:
+
+```bash
+mkdir -p .secrets && umask 077
+openssl rand -hex 32 > .secrets/grafana_admin_password   # chmod 600, never committed
+docker compose --profile monitoring up -d
+# Grafana on http://127.0.0.1:3000 (loopback only), admin user + that password
+```
+
+Prometheus shares the app's network namespace and scrapes `GET /metrics` on
+loopback, so it needs no `METRICS_TOKEN` and publishes no port; it loads
+`docs/monitoring/ctiparsor.rules.yml` and evaluates the alerts. Grafana is
+provisioned with the Prometheus datasource and the dashboard. Both images are
+pinned by digest in compose.yaml. **Experimental** (ADR-0122): the profile is
+off by default, outside the supported perimeter, and its ports, provisioning
+and digests may change without a migration note.
+
+`tests/test_monitoring_consistency.py` keeps the three files honest against
+the code: it scrapes the real `/metrics` (bounded read) and fails if a metric
+cited by the dashboard or by a rule is not exported, if an alert has no runbook
+or points at a section that does not exist, or if `/metrics` is unavailable or
+empty. Renaming a metric in the API without updating the files fails the build.
+
+**Metrics noticed missing while building the dashboard** (listed here, NOT
+added in this PR — they need an API change, out of scope for #945): LLM calls
+per report (count, duration, errors, truncated answers — `pipeline/llm_stats.py`
+tracks them per run but `/metrics` does not export them), per-stage duration
+and per-stage failure RATE (only job counts with degraded/failed stages are
+exported, not how long a stage took or how often it fails), and a queue-wait
+histogram (only the oldest age is exported).
+
+**Checked locally on 2026-12-14** against the API started on `127.0.0.1:8030`
+(feature branch, job store `ctiparsor_f945`): the full `/metrics` output was
+3 631 bytes and 13 families; every metric cited by the dashboard and by the
+rules is among them. The two backup alerts were exercised by rewriting the
+backup status file between scrapes: no status file → both `ctiparsor_backup_*`
+metrics absent, so `CtiparsorBackupTooOld` fires on `absent(...)`;
+`ok: false` → `ctiparsor_backup_last_attempt_ok 0`, the condition of
+`CtiparsorBackupLastAttemptFailed`; `last_success` 30 h old → age 108 000 s >
+93 600 s, the condition of `CtiparsorBackupTooOld`; `ok: true` just now →
+neither fires. A request carrying `X-Forwarded-For` without the token gets 403.
+`docker compose --profile monitoring config` validates (RC 0) and the profile
+adds only `prometheus` and `grafana` to the default four services. The profile
+was also started once locally on 2026-12-14 (`up -d --no-deps` of the three
+services, app pointed at a throwaway PostgreSQL): Prometheus shared the app's
+network namespace and scraped `127.0.0.1:8000` with no token (target `up`),
+loaded all 7 rules of `ctiparsor.rules.yml`, and evaluated them
+(`CtiparsorNoLiveWorker` went `pending` — no worker was running, as expected);
+Grafana 11.6.6 served on `127.0.0.1:3000` only, provisioned the `prometheus`
+datasource (`http://app:9090`, default) and the dashboard
+(`ctiparsor-operations`, schemaVersion 39, 18 panels), and answered PromQL
+queries through it (`ctiparsor_database_up`, `sum by (status) (ctiparsor_jobs)`,
+`ctiparsor_backup_last_attempt_ok`, `ALERTS`); anonymous access and a wrong
+password both got 401, the admin password came only from
+`.secrets/grafana_admin_password`. Note for operators: Grafana applies that file
+at first initialization of its data volume — create the file before the first
+`up`, not after.
 
 ## OpenCTI export (#677, ADR-0118)
 
