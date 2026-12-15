@@ -29,6 +29,7 @@ import argparse
 import functools
 import sys
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -130,11 +131,17 @@ def _record(conn: Any, mg: history.Migration, how: str, duration_ms: int, revisi
                  (mg.version, mg.name, mg.checksum, how, _now(), duration_ms, revision))
 
 
-def _apply(conn: Any, mg: history.Migration, revision: str | None) -> None:
+def _apply(
+    conn: Any,
+    mg: history.Migration,
+    revision: str | None,
+    *,
+    in_transaction: bool = False,
+) -> None:
     from api.db import transaction
 
     t0 = time.monotonic()
-    with transaction(conn):
+    with nullcontext(conn) if in_transaction else transaction(conn):
         for table in mg.snapshot_tables:
             snapshot = f"_pre_v{mg.version:04d}_{table}"
             conn.execute_script(f'DROP TABLE IF EXISTS "{snapshot}"')
@@ -148,25 +155,6 @@ def _apply(conn: Any, mg: history.Migration, revision: str | None) -> None:
                                      f"find its changes: rolled back")
         _record(conn, mg, "applied", int((time.monotonic() - t0) * 1000), revision)
     logger.info(f"[db] schema version {mg.version} applied: {mg.name} ({int((time.monotonic() - t0) * 1000)} ms)")
-
-
-def _recognise_unversioned(
-    conn: Any,
-    known: list[history.Migration],
-    revision: str | None,
-) -> list[int]:
-    """Detect every migration already present in an unversioned database, then
-    record all of them atomically so a failure mid-scan leaves
-    `schema_migrations` empty for the next start."""
-    from api.db import transaction
-
-    recognised = [mg for mg in known if mg.is_applied(conn)]
-    if not recognised:
-        return []
-    with transaction(conn):
-        for mg in recognised:
-            _record(conn, mg, "recognised", 0, revision)
-    return [mg.version for mg in recognised]
 
 
 def upgrade(conn: Any = None) -> Report:
@@ -204,18 +192,26 @@ def upgrade(conn: Any = None) -> Report:
                 why = db_identity.refusal(conn, empty=not records and not unversioned)
                 if why:
                     raise ClusterChanged(why)
+                from api.db import transaction
+
                 revision = _revision() if len(records) < len(known) else None
-                recognised_versions: set[int] = set()
-                if unversioned:
-                    phase = "recognising unversioned schema"
-                    report.recognised = _recognise_unversioned(conn, known, revision)
-                    recognised_versions = set(report.recognised)
-                for mg in known:
-                    if mg.version in records or mg.version in recognised_versions:
-                        continue
-                    phase = f"schema version {mg.version} ({mg.name})"
-                    _apply(conn, mg, revision)
-                    report.applied.append(mg.version)
+                # On an unversioned database, evaluate/recognise and apply in
+                # the original version order inside one transaction (all or
+                # nothing), so an error mid-way leaves schema_migrations empty
+                # rather than turning the next start into a non-unversioned one.
+                with transaction(conn) if unversioned else nullcontext(conn):
+                    for mg in known:
+                        if mg.version in records:
+                            continue
+                        if unversioned:
+                            phase = f"recognising version {mg.version} ({mg.name})"
+                            if mg.is_applied(conn):
+                                _record(conn, mg, "recognised", 0, revision)
+                                report.recognised.append(mg.version)
+                                continue
+                        phase = f"schema version {mg.version} ({mg.name})"
+                        _apply(conn, mg, revision, in_transaction=unversioned)
+                        report.applied.append(mg.version)
                 phase = "cluster identity"
                 report.after = report.target
                 db_identity.record(conn, report.after)

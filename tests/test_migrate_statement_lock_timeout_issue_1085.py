@@ -453,3 +453,152 @@ def test_unversioned_recognition_record_batch_rolls_back_on_write_error_issue_10
     assert report.recognised == list(range(1, 11))
     assert report.applied == list(range(11, history.latest_version() + 1))
     assert _lock_timeout(conn) == before
+
+
+def test_unversioned_apply_failure_rolls_back_all_recognitions_and_recovers_issue_1085(
+    schema, monkeypatch, caplog,
+):
+    """On an unversioned DB at v29, an open reader (`ACCESS SHARE`) lets `v1..v29`
+    recognise and then blocks `v30`'s `DROP INDEX` with `LockNotAvailable`: the single
+    unversioned transaction rolls back every recognition so `schema_migrations` stays
+    empty and a retry recognises `1..29` without re-applying."""
+    conn = schema()
+    blocker = schema()
+    probe = schema()
+    for mg in history.load()[:29]:
+        for stmt in mg.statements:
+            conn.execute_script(stmt)
+    before = _lock_timeout(conn)
+
+    monkeypatch.setenv("DB_MIGRATION_LOCK_TIMEOUT_S", "1")
+    blocker.execute("BEGIN")
+    blocker.execute("SELECT COUNT(*) FROM entities")
+    try:
+        with caplog.at_level(logging.ERROR, logger="api.migrate"):
+            exc, elapsed = _run_upgrade_bounded(conn, blocker, timeout_s=5.0)
+    finally:
+        blocker.rollback()
+
+    assert isinstance(exc, psycopg.errors.LockNotAvailable), f"expected LockNotAvailable, got {exc!r}"
+    assert elapsed < 5.0
+    _assert_clean_after_failure(conn, probe, before)
+    assert conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall() == []
+    db_errors = [rec.message for rec in caplog.records if rec.levelno == logging.ERROR and "[db]" in rec.message]
+    assert len(db_errors) == 1
+
+    report = migrate.upgrade(conn)
+    target = history.latest_version()
+    assert report.recognised == list(range(1, 30))
+    assert report.applied == list(range(30, target + 1))
+    assert _lock_timeout(conn) == before
+
+
+def test_recognise_prescan_crashes_when_later_is_applied_queries_earlier_table(schema, monkeypatch):
+    """Original interleaved order: v_{target+1} applies before v_{target+2}.is_applied()
+    runs, so v_{target+2}'s check can query the table v_{target+1} just created."""
+    conn = schema()
+    for mg in history.load():
+        for stmt in mg.statements:
+            conn.execute_script(stmt)
+    target = history.latest_version()
+
+    extra1 = history.Migration(
+        version=target + 1,
+        name="create_extra_1085",
+        store="jobs",
+        statements=("CREATE TABLE IF NOT EXISTS extra_1085 (id INTEGER PRIMARY KEY, note TEXT)",),
+        is_applied=lambda c: history.table_exists(c, "extra_1085"),
+    )
+    extra2 = history.Migration(
+        version=target + 2,
+        name="seed_extra_1085",
+        store="jobs",
+        statements=("INSERT INTO extra_1085 (id, note) VALUES (1, 'ok') ON CONFLICT DO NOTHING",),
+        is_applied=lambda c: c.execute("SELECT 1 FROM extra_1085 WHERE id = 1").fetchone() is not None,
+    )
+    _with_extra(monkeypatch, extra1, extra2)
+
+    report = migrate.upgrade(conn)
+    assert report.applied == [target + 1, target + 2]
+    assert conn.execute("SELECT note FROM extra_1085 WHERE id = 1").fetchone()["note"] == "ok"
+
+
+def test_recognise_prescan_overwrites_later_recognised_migration_when_earlier_gap_applies(
+    schema, monkeypatch,
+):
+    """Original interleaved order: when v_{target+1} applies over an already-present
+    v_{target+2}, v_{target+2}.is_applied() sees v_{target+1}'s effect, returns False,
+    and re-applies v_{target+2} so fn_1085() stays 2."""
+    conn = schema()
+    for mg in history.load():
+        for stmt in mg.statements:
+            conn.execute_script(stmt)
+    conn.execute_script("CREATE FUNCTION fn_1085() RETURNS INTEGER LANGUAGE SQL AS $$ SELECT 2 $$")
+    target = history.latest_version()
+
+    def _fn_is_two(c) -> bool:
+        row = c.execute(
+            "SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "WHERE n.nspname = current_schema() AND p.proname = 'fn_1085'"
+        ).fetchone()
+        if row is None:
+            return False
+        return c.execute("SELECT fn_1085()").fetchone()[0] == 2
+
+    m1 = history.Migration(
+        version=target + 1,
+        name="legacy_fn_v1",
+        store="jobs",
+        statements=(
+            "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS old_col_1085 TEXT",
+            "CREATE OR REPLACE FUNCTION fn_1085() RETURNS INTEGER LANGUAGE SQL AS $$ SELECT 1 $$",
+        ),
+        is_applied=lambda c: history.column_exists(c, "jobs", "old_col_1085"),
+    )
+    m2 = history.Migration(
+        version=target + 2,
+        name="upgrade_fn_v2",
+        store="jobs",
+        statements=(
+            "CREATE OR REPLACE FUNCTION fn_1085() RETURNS INTEGER LANGUAGE SQL AS $$ SELECT 2 $$",
+        ),
+        is_applied=_fn_is_two,
+    )
+    _with_extra(monkeypatch, m1, m2)
+
+    migrate.upgrade(conn)
+    assert conn.execute("SELECT fn_1085()").fetchone()[0] == 2
+
+
+def test_recognise_prescan_differs_when_earlier_migration_satisfies_later_check(schema, monkeypatch):
+    """Original interleaved order (BASE semantics): when v_{target+1} makes
+    v_{target+2}.is_applied() True, v_{target+1} is applied and v_{target+2} is
+    recognised without running its data() step."""
+    conn = schema()
+    for mg in history.load():
+        for stmt in mg.statements:
+            conn.execute_script(stmt)
+    target = history.latest_version()
+    data_calls: list[int] = []
+
+    m1 = history.Migration(
+        version=target + 1,
+        name="create_marker_1085",
+        store="jobs",
+        statements=("CREATE TABLE IF NOT EXISTS marker_1085 (id INT PRIMARY KEY)",),
+        is_applied=lambda c: history.table_exists(c, "marker_1085"),
+    )
+    m2 = history.Migration(
+        version=target + 2,
+        name="check_marker_1085",
+        store="jobs",
+        statements=(),
+        data=lambda c: data_calls.append(1),
+        is_applied=lambda c: history.table_exists(c, "marker_1085"),
+    )
+    _with_extra(monkeypatch, m1, m2)
+
+    report = migrate.upgrade(conn)
+    assert report.applied == [target + 1]
+    assert (target + 2) in report.recognised
+    assert data_calls == []
