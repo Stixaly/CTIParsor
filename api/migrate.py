@@ -35,7 +35,7 @@ from typing import Any
 
 from api import db_identity
 from api import migrations as history
-from api.logging_config import get_logger
+from api.logging_config import get_logger, one_line
 from pipeline.env_flags import env_int
 
 logger = get_logger(__name__)
@@ -130,7 +130,28 @@ def _record(conn: Any, mg: history.Migration, how: str, duration_ms: int, revisi
                  (mg.version, mg.name, mg.checksum, how, _now(), duration_ms, revision))
 
 
-def _apply(conn: Any, mg: history.Migration, revision: str | None) -> None:
+def _format_migration_error(exc: BaseException) -> str:
+    """One-line, secret-free summary of a migration failure for `[db]` logs.
+
+    PostgreSQL server errors log only `sqlstate` and exception class name
+    (never `diag.message_primary`, `DETAIL` or `CONTEXT`, which can quote
+    failing row values such as tokens, URLs or untrusted report text). Any
+    other exception (such as a client-side DSN `ProgrammingError`) logs only
+    its class name.
+    """
+    sqlstate = getattr(exc, "sqlstate", None)
+    if isinstance(sqlstate, str) and sqlstate:
+        return f"{one_line(sqlstate, limit=16)} {type(exc).__name__}"
+    return type(exc).__name__
+
+
+def _apply(
+    conn: Any,
+    mg: history.Migration,
+    revision: str | None,
+    *,
+    how: str = "applied",
+) -> None:
     from api.db import transaction
 
     t0 = time.monotonic()
@@ -146,7 +167,7 @@ def _apply(conn: Any, mg: history.Migration, revision: str | None) -> None:
         if not mg.is_applied(conn):
             raise VerificationFailed(f"schema version {mg.version} ({mg.name}) ran, but its check does not "
                                      f"find its changes: rolled back")
-        _record(conn, mg, "applied", int((time.monotonic() - t0) * 1000), revision)
+        _record(conn, mg, how, int((time.monotonic() - t0) * 1000), revision)
     logger.info(f"[db] schema version {mg.version} applied: {mg.name} ({int((time.monotonic() - t0) * 1000)} ms)")
 
 
@@ -157,41 +178,79 @@ def upgrade(conn: Any = None) -> Report:
         from api.db import _postgres_conn
         conn = _postgres_conn()
     known = history.load()
-    conn.execute(f"SET lock_timeout = '{env_int('DB_MIGRATION_LOCK_TIMEOUT_S', default=600)}s'")
-    # Issue #443: the RESET runs even when the lock is not obtained
-    # (LockNotAvailable), so the connection, reused by the next query, does not
-    # keep the migration's lock_timeout. The connection is autocommit: a failed
-    # lock leaves no open transaction to roll back before the RESET.
+    timeout_s = env_int("DB_MIGRATION_LOCK_TIMEOUT_S", default=600)
+    if isinstance(timeout_s, bool) or not isinstance(timeout_s, int):
+        raise TypeError(f"DB_MIGRATION_LOCK_TIMEOUT_S must be an int, got {timeout_s!r}")
+    # Issues #443 & #1085: keep DB_MIGRATION_LOCK_TIMEOUT_S in force across the
+    # advisory lock, _VERSION_TABLE_DDL, unversioned recognition, every
+    # migration's _apply and db_identity, until pg_advisory_unlock, so DDL and
+    # data backfills do not wait forever behind an open transaction. The single
+    # outer finally resets lock_timeout even if pg_advisory_lock or a migration
+    # fails (with autocommit and transaction() rollback on error, no transaction
+    # stays open).
+    conn.execute(f"SET lock_timeout = '{timeout_s}s'")
+    phase = "advisory lock"
     try:
-        conn.execute(f"SELECT pg_advisory_lock({_LOCK_KEY})")
+        try:
+            conn.execute(f"SELECT pg_advisory_lock({_LOCK_KEY})")
+            phase = "schema migrations"
+            try:
+                conn.execute_script(_VERSION_TABLE_DDL)
+                records = _records(conn)
+                _verify_records(records, known)
+                report = Report(before=max(records, default=0), after=0, target=len(known))
+                unversioned = not records and any(history.table_exists(conn, t) for t in _OWN_TABLES)
+                # Keep recognition active across restarts if an earlier run left
+                # `recognised` or `applied_while_recognising` rows before failing
+                # mid-way, so already-present versions are still recognised rather
+                # than re-applied even if interruption occurs before the first
+                # `recognised` row.
+                recognising = unversioned or any(
+                    row["how"] in ("recognised", "applied_while_recognising")
+                    for row in records.values()
+                )
+                # ADR-0077 part B: an empty database where the state volume says data
+                # existed on another cluster is a PostgreSQL upgrade that left the
+                # data behind; migrating would turn it into a fresh install.
+                why = db_identity.refusal(conn, empty=not records and not unversioned)
+                if why:
+                    raise ClusterChanged(why)
+                revision = _revision() if len(records) < len(known) else None
+                for mg in known:
+                    if mg.version in records:
+                        continue
+                    if recognising:
+                        phase = f"recognising version {mg.version} ({mg.name})"
+                        if mg.is_applied(conn):
+                            _record(conn, mg, "recognised", 0, revision)
+                            report.recognised.append(mg.version)
+                            continue
+                    phase = f"schema version {mg.version} ({mg.name})"
+                    if recognising:
+                        _apply(conn, mg, revision, how="applied_while_recognising")
+                    else:
+                        _apply(conn, mg, revision)
+                    report.applied.append(mg.version)
+                if recognising:
+                    phase = "finalising migration records"
+                    conn.execute(
+                        f"UPDATE {VERSION_TABLE} SET how = 'applied' "
+                        "WHERE how = 'applied_while_recognising'"
+                    )
+                phase = "cluster identity"
+                report.after = report.target
+                db_identity.record(conn, report.after)
+                phase = "advisory unlock"
+            finally:
+                conn.execute(f"SELECT pg_advisory_unlock({_LOCK_KEY})")
+        except Exception as exc:
+            logger.error(
+                f"[db] migration failed during {one_line(phase)} (timeout {timeout_s}s): "
+                f"{_format_migration_error(exc)}"
+            )
+            raise
     finally:
         conn.execute("RESET lock_timeout")
-    try:
-        conn.execute_script(_VERSION_TABLE_DDL)
-        records = _records(conn)
-        _verify_records(records, known)
-        report = Report(before=max(records, default=0), after=0, target=len(known))
-        unversioned = not records and any(history.table_exists(conn, t) for t in _OWN_TABLES)
-        # ADR-0077 part B: an empty database where the state volume says data
-        # existed on another cluster is a PostgreSQL upgrade that left the
-        # data behind; migrating would turn it into a fresh install.
-        why = db_identity.refusal(conn, empty=not records and not unversioned)
-        if why:
-            raise ClusterChanged(why)
-        revision = _revision() if len(records) < len(known) else None
-        for mg in known:
-            if mg.version in records:
-                continue
-            if unversioned and mg.is_applied(conn):
-                _record(conn, mg, "recognised", 0, revision)
-                report.recognised.append(mg.version)
-                continue
-            _apply(conn, mg, revision)
-            report.applied.append(mg.version)
-        report.after = report.target
-        db_identity.record(conn, report.after)
-    finally:
-        conn.execute(f"SELECT pg_advisory_unlock({_LOCK_KEY})")
     if report.recognised:
         logger.info(f"[db] database from before versioned migrations: recognised versions "
                     f"{_span(report.recognised)}")
@@ -210,10 +269,16 @@ def status(conn: Any = None) -> dict:
     known = history.load()
     records = _records(conn)
     current = max(records, default=0)
+    unversioned = not records and any(history.table_exists(conn, t) for t in _OWN_TABLES)
+    recognising = unversioned or any(
+        row["how"] in ("recognised", "applied_while_recognising")
+        for row in records.values()
+    )
     return {
         "current": current,
         "target": len(known),
-        "unversioned": not records and any(history.table_exists(conn, t) for t in _OWN_TABLES),
+        "unversioned": unversioned,
+        "recognising": recognising,
         "pending": [mg.version for mg in known if mg.version not in records],
         "newer_than_code": sorted(v for v in records if v > len(known)),
         "edited": [mg.version for mg in known
@@ -256,10 +321,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     st = status()
     if args.command == "status":
+        how_width = max((len(row["how"]) for row in st["history"]), default=10)
+        how_width = max(10, how_width)
         for row in st["history"]:
-            print(f"  {row['version']:>4}  {row['how']:<10}  {row['name']:<40} {row['description']}")
-        print(f"database at version {st['current']}, this code at {st['target']}"
-              + (" (unversioned: versions will be recognised)" if st["unversioned"] else ""))
+            print(f"  {row['version']:>4}  {row['how']:<{how_width}}  {row['name']:<40} {row['description']}")
+        note = ""
+        if st["unversioned"]:
+            note = " (unversioned: versions will be recognised)"
+        elif st["recognising"] and st["pending"]:
+            note = " (recognising: pending versions will be checked)"
+        print(f"database at version {st['current']}, this code at {st['target']}{note}")
         for key in ("newer_than_code", "edited"):
             if st[key]:
                 print(f"  {key.replace('_', ' ')}: {st[key]}")
