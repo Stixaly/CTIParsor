@@ -426,11 +426,21 @@ class TypeVerification:
     by a citation in the text (retyped ones carry the verified type in
     `entity_type`, `retyped` counts them), `held` the ones it could not decide
     (ADR-0082), `exempt` how many were spared the pass (unambiguous gazetteer
-    ATT&CK entries, #949 point 4)."""
+    ATT&CK entries, #949 point 4).  `verified` maps the key of every kept
+    candidate, as CLAIMED, to the type it ships under: a name claimed under two
+    types may have one kept and the other held, which the name alone cannot tell."""
     kept: list[TypeCandidate] = field(default_factory=list)
     held: list[EntityTypeReview] = field(default_factory=list)
     retyped: int = 0
     exempt: int = 0
+    verified: dict[tuple[str, str], str] = field(default_factory=dict)
+
+    def keep(self, claimed: TypeCandidate, verified_type: str | None = None) -> None:
+        """Keep `claimed`, under `verified_type` when the citation established another."""
+        vtype = verified_type or claimed.entity_type
+        self.verified[claimed.key] = vtype
+        self.kept.append(TypeCandidate(name=claimed.name, entity_type=vtype,
+                                       source=claimed.source, mitre_id=claimed.mitre_id))
 
 
 def unambiguous_gazetteer_keys() -> frozenset[tuple[str, str]]:
@@ -528,19 +538,21 @@ def verify_entity_types(
         enabled = stage3_llm.entity_type_verification_enabled()
     out = TypeVerification()
     if not enabled or not candidates:
-        out.kept = list(candidates)
+        for c in candidates:
+            out.keep(c)
         return out
 
     min_entities = max(1, stage3_llm._TYPE_VERIFY_MIN)
     if len(candidates) < min_entities:
-        out.kept = list(candidates)
+        for c in candidates:
+            out.keep(c)
         return out
 
     exempt = exempt or frozenset()
     todo: list[TypeCandidate] = []
     for c in candidates:
         if (c.source == "gazetteer" and c.mitre_id and c.key in exempt):
-            out.kept.append(c)
+            out.keep(c)
             out.exempt += 1
             llm_stats.bump("type_verification_exempt")
         else:
@@ -674,5 +686,4 @@ def _verify_type_batch(text: str, text_words: str, batch: list[TypeCandidate], l
         if vtype != c.entity_type:
             out.retyped += 1
             llm_stats.bump("type_verification_retyped")
-        out.kept.append(TypeCandidate(name=c.name, entity_type=vtype,
-                                      source=c.source, mitre_id=c.mitre_id))
+        out.keep(c, vtype)

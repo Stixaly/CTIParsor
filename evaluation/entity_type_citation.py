@@ -160,7 +160,6 @@ def _verdicts(items: list[Item], texte: str, llm_fn, llm_mode: str) -> tuple[dic
     )
     seconds = time.monotonic() - t0
     d = llm_stats.delta(before, llm_stats.snapshot())
-    kept = {(c.name.lower(), c.entity_type): c for c in ver.kept}
     held = {(h.name.lower(), h.entity_type): h for h in ver.held}
     verdicts: dict[tuple[str, str, str], dict] = {}
     for i in items:
@@ -168,13 +167,10 @@ def _verdicts(items: list[Item], texte: str, llm_fn, llm_mode: str) -> tuple[dic
         item_key = (i.name.lower(), i.claimed_type)
         if item_key in held:
             verdicts[key] = {"verdict": REVIEW, "reason": held[item_key].reason}
-        elif item_key in kept:
-            verdicts[key] = {"verdict": RETENU}
         else:
-            # Retypé : le nom est retenu sous un autre type.
-            other = [c for (n, _t), c in kept.items() if n == i.name.lower()]
-            verdicts[key] = {"verdict": RETYPED,
-                             "verified_type": other[0].entity_type if other else None}
+            vtype = ver.verified.get((i.name.strip().lower(), i.claimed_type))
+            verdicts[key] = ({"verdict": RETENU} if vtype == i.claimed_type
+                             else {"verdict": RETYPED, "verified_type": vtype})
     cout = {
         "appels": d.get("provider_calls", 0),
         "appels_echoues": d.get("provider_failures", 0),
@@ -190,6 +186,15 @@ def _verdicts(items: list[Item], texte: str, llm_fn, llm_mode: str) -> tuple[dic
         "held": len(ver.held),
     }
     return verdicts, cout
+
+
+def _published_root(gold_root: Path) -> str:
+    """`gold_root` as a report names it: relative to the repository, else its
+    folder name — a published report never names the machine that measured."""
+    try:
+        return gold_root.resolve().relative_to(Path(__file__).resolve().parent.parent).as_posix()
+    except ValueError:
+        return gold_root.name
 
 
 def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: int | None = None,
@@ -282,7 +287,7 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
         "format": FORMAT,
         "run": run,
         "date": today,
-        "gold": {"source": "inhouse", "root": str(gold_root), "documents": len(docs),
+        "gold": {"source": "inhouse", "root": _published_root(gold_root), "documents": len(docs),
                  "items": len(items),
                  "type_vrai": glob["type_vrai"], "faux": glob["faux"]},
         "llm": {"mode": llm_mode, "seed": os.getenv("LLM_SEED", ""),

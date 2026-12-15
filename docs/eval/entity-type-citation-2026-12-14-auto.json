@@ -4,7 +4,7 @@
   "date": "2026-12-14",
   "gold": {
     "source": "inhouse",
-    "root": "/mnt/c/Users/parra/Documents/tools-NLP/CTIParsor-wt/949/data/eval/inhouse",
+    "root": "data/eval/inhouse",
     "documents": 8,
     "items": 483,
     "type_vrai": 258,

@@ -1,6 +1,6 @@
 # Banc de mesure — passe 3t, type des entités nommées vérifié avec citation — entity-type-citation-2026-12-14
 
-Date : 2026-12-14. Gold : inhouse sous `/mnt/c/Users/parra/Documents/tools-NLP/CTIParsor-wt/949/data/eval/inhouse` — 8 rapports, 483 candidats (258 types vrais, 225 faux).
+Date : 2026-12-14. Gold : inhouse sous `data/eval/inhouse` — 8 rapports, 483 candidats (258 types vrais, 225 faux).
 
 Bras LLM : `off` — témoin neutre (passe désactivée). Graine : LLM_SEED=13 ; provider vllm / modèle qwen4-35b-a3b (une IP littérale, aucune résolution DNS).
 

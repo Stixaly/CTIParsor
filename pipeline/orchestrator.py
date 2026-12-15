@@ -1271,29 +1271,34 @@ class _Run:
         r = self.r
         if r.llm_result is None:   # enrich() always sets it
             raise RuntimeError("Stage 3t reached without a Stage 3 result")
-        kept_keys = {c.key for c in ver.kept}
-        kept_by_name: dict[str, list[str]] = {}
-        for c in ver.kept:
-            kept_by_name.setdefault(c.name.strip().lower(), []).append(c.entity_type)
-
-        # A candidate whose claimed (name, type) is not kept but whose name is
-        # kept under another type was retyped by a valid citation.
+        # A candidate kept under another type than the claimed one was retyped by
+        # a valid citation.  `ver.verified` says it per candidate: a held one whose
+        # name is kept under another claimed type is not a retype.
         for c in candidates:
-            if c.key in kept_keys:
-                continue
-            alts = sorted(kept_by_name.get(c.name.strip().lower(), []))
-            if alts:
-                r.type_retyped.append((c.name, c.entity_type, alts[0], c.source))
+            vtype = ver.verified.get(c.key)
+            if vtype is not None and vtype != c.entity_type:
+                r.type_retyped.append((c.name, c.entity_type, vtype, c.source))
+
+        # One entry per verified (name, type): two claims of a name may be
+        # verified as the same type.
+        kept: dict[tuple[str, str], Any] = {}
+        for c in ver.kept:
+            kept.setdefault(c.key, c)
 
         # The named lists, rebuilt from the verified candidates (whatever
         # source claimed them — with_named_entities merges the Stage 2 ones
         # into the lists at Stage 4 anyway); a held name leaves them.
         update: dict[str, Any] = {}
         for etype, field_name in NAMED_LISTS.items():
-            update[field_name] = [c.name for c in ver.kept if c.entity_type == etype.value]
-        kept_campaigns = [c.name for c in ver.kept
-                          if c.entity_type == EntityType.CAMPAIGN.value]
-        update["campaign_name"] = kept_campaigns[0] if kept_campaigns else None
+            update[field_name] = [c.name for c in kept.values() if c.entity_type == etype.value]
+        campaigns = {key[0]: c for key, c in kept.items()
+                     if c.entity_type == EntityType.CAMPAIGN.value}
+        # The LLM's own campaign keeps the one `campaign_name` slot when it is verified.
+        campaign_key = (r.llm_result.campaign_name or "").strip().lower()
+        if campaign_key not in campaigns:
+            campaign_key = next(iter(campaigns), "")
+        shipped_campaign = campaigns.get(campaign_key)
+        update["campaign_name"] = shipped_campaign.name if shipped_campaign else None
         update["entity_review"] = [*r.llm_result.entity_review, *ver.held]
         r.llm_result = r.llm_result.model_copy(update=update)
 
@@ -1303,18 +1308,26 @@ class _Run:
         # comes from `entity_review`.
         named = {EntityType.MALWARE, EntityType.THREAT_ACTOR, EntityType.TOOL, EntityType.CAMPAIGN}
         new_entities: list[RawEntity] = []
+        seen: set[tuple[str, str]] = set()
         for e in r.entities:
             if e.entity_type not in named:
                 new_entities.append(e)
                 continue
-            key = (e.value.strip().lower(), e.entity_type.value)
-            if key in kept_keys:
-                new_entities.append(e)
-                continue
-            alts = sorted(kept_by_name.get(e.value.strip().lower(), []))
-            if alts:
-                new_entities.append(e.model_copy(update={"entity_type": EntityType(alts[0])}))
-            # else: held — out of `entities`; entity_review carries it with its reason
+            name_key = e.value.strip().lower()
+            vtype = ver.verified.get((name_key, e.entity_type.value))
+            if vtype is None:
+                continue    # held: entity_review carries it with its reason
+            if (name_key, vtype) in seen:
+                continue    # a second claim verified as the same type
+            seen.add((name_key, vtype))
+            new_entities.append(e if vtype == e.entity_type.value
+                                else e.model_copy(update={"entity_type": EntityType(vtype)}))
+        # A further verified campaign that only the LLM named has no slot: it goes
+        # to `entities`, where it is stored and ledgered as a Stage 2 one is.
+        for key, c in campaigns.items():
+            if key != campaign_key and (key, EntityType.CAMPAIGN.value) not in seen:
+                new_entities.append(RawEntity(value=c.name, entity_type=EntityType.CAMPAIGN,
+                                              source=c.source))
         r.entities = new_entities
 
     def _verify_entity_types(self) -> None:

@@ -539,3 +539,90 @@ class TestOrchestrator:
         assert counts["calls"] == 1
         assert counts["prompt_tokens"] == 111
         assert counts["completion_tokens"] == 22
+
+
+# ── One claim per (name, type): what a name alone cannot tell ────────────────
+
+def _apply(entities, ver_answers, *, campaign=None, tools=(), malware=()):
+    """Run the 3t pass and its application on a run holding `entities`."""
+    from types import SimpleNamespace
+
+    from pipeline.orchestrator import _Run
+    from pipeline.stage3_llm import LLMEnrichmentResult
+
+    r = SimpleNamespace(entities=list(entities), type_retyped=[],
+                        llm_result=LLMEnrichmentResult(campaign_name=campaign, tools=list(tools),
+                                                       malware_families=list(malware)))
+    run = SimpleNamespace(r=r)
+    candidates = _Run._entity_type_candidates(run)
+
+    def llm_fn(system, user):
+        return json.dumps([{"n": int(n), "type": ver_answers[(name, claimed)][0],
+                            "quote": ver_answers[(name, claimed)][1]}
+                           for n, name, claimed in _ENT.findall(user)])
+    text = " ".join(q for _, q in ver_answers.values() if q != "not in the report")
+    _Run._apply_type_verification(
+        run, verify_entity_types(text, candidates, llm_fn, enabled=True), candidates)
+    return r
+
+
+def _raw(value, etype, source="cyner"):
+    from models.schemas import EntityType, RawEntity
+    return RawEntity(value=value, entity_type=EntityType(etype), source=source)
+
+
+class TestApplication:
+    def test_the_llm_s_verified_campaign_is_not_replaced_by_a_stage_2_one(self):
+        r = _apply([_raw("Dust Storm", "campaign", "gazetteer")],
+                   {("Dust Storm", "campaign"): ("campaign", "Dust Storm was a campaign."),
+                    ("QX-9917", "campaign"): ("campaign", "QX-9917 is a new campaign.")},
+                   campaign="QX-9917")
+        assert r.llm_result.campaign_name == "QX-9917"
+        assert [e.value for e in r.entities] == ["Dust Storm"]
+
+    def test_a_further_verified_campaign_is_kept_as_an_entity(self):
+        """One campaign_name slot: a malware name of the LLM retyped to campaign
+        while the slot is taken must not vanish."""
+        r = _apply([], {("QX-9917", "campaign"): ("campaign", "QX-9917 is a new campaign."),
+                        ("Flarbul", "malware"): ("campaign", "Flarbul is the second campaign.")},
+                   campaign="QX-9917", malware=["Flarbul"])
+        assert r.llm_result.campaign_name == "QX-9917"
+        assert [(e.value, e.entity_type.value, e.source) for e in r.entities] == [
+            ("Flarbul", "campaign", "llm")]
+
+    def test_a_held_claim_is_not_retyped_by_another_claim_of_the_same_name(self):
+        r = _apply([_raw("Foo", "malware")],
+                   {("Foo", "malware"): ("malware", "not in the report"),
+                    ("Foo", "tool"): ("tool", "Foo is an administration tool.")},
+                   tools=["Foo"])
+        assert r.entities == [] and r.type_retyped == []
+        assert [(h.name, h.entity_type) for h in r.llm_result.entity_review] == [("Foo", "malware")]
+        assert r.llm_result.tools == ["Foo"] and r.llm_result.malware_families == []
+
+    def test_two_claims_verified_as_one_type_ship_once(self):
+        answer = ("tool", "Foo is an administration tool.")
+        r = _apply([_raw("Foo", "malware"), _raw("Foo", "tool")],
+                   {("Foo", "malware"): answer, ("Foo", "tool"): answer}, tools=["Foo"])
+        assert [(e.value, e.entity_type.value) for e in r.entities] == [("Foo", "tool")]
+        assert r.llm_result.tools == ["Foo"]
+        assert r.type_retyped == [("Foo", "malware", "tool", "cyner")]
+
+
+def test_a_relation_to_a_held_entity_neither_ships_it_nor_vanishes(mock_llm):
+    from pipeline.orchestrator import Document, run_document
+
+    relation = {"source_value": "Zorglub", "relationship_type": "uses", "target_value": "Flarbul",
+                "evidence_text": "It deployed Flarbul, a custom backdoor malware, against energy companies."}
+    _type_aware_llm(mock_llm, {**T3T_EXTRACTION, "relationships": [relation]}, T3T_ANSWERS)
+    result = run_document(Document(text=T3T_TEXT), _opts())
+    assert result.outcome("3t").counts["held"] == 1
+    assert "Flarbul" not in [o.get("name") for o in result.bundle.objects]
+    assert [x for x in result.ledger["relationships"] if "Flarbul" in json.dumps(x)]
+
+
+def test_the_published_report_does_not_name_the_measuring_machine(tmp_path):
+    from evaluation import inhouse
+    from evaluation.entity_type_citation import _published_root
+
+    assert _published_root(inhouse.ROOT) == "data/eval/inhouse"
+    assert _published_root(tmp_path) == tmp_path.name
