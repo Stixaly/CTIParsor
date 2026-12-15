@@ -190,13 +190,13 @@ def rerun_job(request: Request, job_id: str, body: RerunRequest):
                                                  "still active — wait for it to finish")
                     conn.execute(
                         "INSERT INTO jobs (id, original_filename, status, report_text, tlp_level, pap_level, "
-                        "pipeline_mode, imported_by, extraction_scope_json, parent_job_id, run_label, "
+                        "pipeline_mode, imported_by, extraction_scope_json, source_sha256, parent_job_id, run_label, "
                         "run_config_overrides_json, inherit_decisions, created_at, updated_at) "
-                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (child_id, parent["original_filename"], "uploaded", parent["report_text"],
                          parent["tlp_level"], parent["pap_level"], parent["pipeline_mode"],
                          importing_user_id(request) or parent["imported_by"],
-                         parent["extraction_scope_json"], parent_id, label,
+                         parent["extraction_scope_json"], parent["source_sha256"], parent_id, label,
                          stored_overrides_json(overrides) if overrides else None,
                          1 if body.inherit_decisions else 0, ts, ts),
                     )

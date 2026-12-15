@@ -10,11 +10,13 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from fastapi import HTTPException
+from psycopg import Error as PostgresError
 
 from api.baseline_store import intake_json, log_exclusions, scrubbed
-from api.db import EVENT_DONE, _insert_progress_event, _lock, get_conn, now_iso, transaction
+from api.db import EVENT_DONE, EVENT_QUEUED, _insert_progress_event, _lock, get_conn, now_iso, transaction
 from api.db_backend import DBConnection
 from api.logging_config import get_logger
+from api.response_models.upload import DuplicateDetail, DuplicateImportResponse, DuplicateReport, ImportSettings
 from pipeline import baseline_stix
 from pipeline.baseline_stix import MAX_BASELINE_BYTES, BaselineError, BaselineIndex, Intake
 from pipeline.env_flags import env_bool
@@ -97,6 +99,13 @@ BASELINE_REFUSED: dict[int | str, dict[str, Any]] = {
     503: {"description": "Busy reading other STIX bundles (retry), or the processing queue is full."},
 }
 
+IMPORT_RESPONSES = {
+    **BASELINE_REFUSED,
+    409: {"model": DuplicateImportResponse,
+          "description": "Identical source content exists and on_duplicate is ask. No job was created."},
+    503: {"description": "Busy reading other STIX bundles, the processing queue is full, or the job store "
+                         "could not check or accept the import. Retry later."},
+}
 # At most this many baselines are read at once in this process, whichever route
 # they come by: a read is CPU and memory (a 20 MB bundle parses to hundreds of
 # MB), and the four rate limits that guard these routes are independent.
@@ -296,6 +305,63 @@ def stored_extraction_scope(raw: str | None) -> dict | None:
     return {"preset": scope["preset"], "types": scope["types"]}
 
 
+def _check_duplicate(conn: DBConnection, source_sha256: str, requested: ImportSettings) -> None:
+    # PostgreSQL releases this lock with the transaction, including on refusal.
+    # Only the lock key is truncated: the lookup uses the entire fingerprint.
+    # At READ COMMITTED, the separate SELECT sees the previous holder's commit.
+    key = int.from_bytes(bytes.fromhex(source_sha256[:16]), signed=True)
+    conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+    conn.execute("SET LOCAL lock_timeout = '2s'")
+    conn.execute("SET LOCAL statement_timeout = '5s'")
+    conn.execute("SELECT pg_advisory_xact_lock(?::bigint)", (key,))
+    rows = conn.execute(
+        "SELECT id, original_filename, created_at, status, tlp_level, pap_level, pipeline_mode, "
+        "extraction_scope_json, (SELECT count(*) FROM jobs WHERE source_sha256=?) AS total "
+        "FROM jobs WHERE source_sha256=? ORDER BY created_at DESC, id DESC LIMIT 5",
+        (source_sha256, source_sha256),
+    ).fetchall()
+    if not rows:
+        return
+    reports = [
+        DuplicateReport(
+            id=row["id"], filename=row["original_filename"], created_at=row["created_at"],
+            status=row["status"], tlp_level=row["tlp_level"], pap_level=row["pap_level"],
+            pipeline_mode=row["pipeline_mode"],
+            extraction_scope=stored_extraction_scope(row["extraction_scope_json"]),
+        )
+        for row in rows
+    ]
+    detail = DuplicateDetail(total=rows[0]["total"], reports=reports, requested=requested)
+    raise HTTPException(409, detail.model_dump())
+
+
+def _checked_queue_position(conn: DBConnection) -> int:
+    """Reserve room in the queue for a checked import before it creates any rows."""
+    from api.worker import _QUEUE_MAX_DEPTH
+
+    # Independently keyed from the source lock (two-int advisory key space).
+    conn.execute("SELECT pg_advisory_xact_lock(682, 1)")
+    position = conn.execute("SELECT count(*) FROM jobs WHERE status='queued'").fetchone()[0] + 1
+    if 0 < _QUEUE_MAX_DEPTH < position:
+        raise HTTPException(503, "The processing queue is full — try again in a few minutes.")
+    return position
+
+
+def _kick_checked_import(job_id: str) -> str:
+    """The job is already durable: a failed kick must never discard its source."""
+    from api import queue_loop
+
+    if queue_loop.role() == "all":
+        try:
+            queue_loop.start_embedded().kick()
+            row = get_conn().execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if row and row["status"] == "processing":
+                return "processing"
+        except Exception as exc:
+            logger.error("Could not start queued import %s immediately: %s", job_id, exc)
+    return "queued"
+
+
 def _fail_unqueued_job(job_id: str) -> str | None:
     """Mark a job that never reached the queue as failed, with its `done` event.
     Returns the job's status afterwards: "failed" when it was still "uploaded",
@@ -306,7 +372,8 @@ def _fail_unqueued_job(job_id: str) -> str | None:
             with get_conn() as conn:
                 with transaction(conn):
                     cur = conn.execute(
-                        "UPDATE jobs SET status='failed', updated_at=? WHERE id=? AND status='uploaded'",
+                        "UPDATE jobs SET status='failed', source_sha256=NULL, updated_at=? "
+                        "WHERE id=? AND status='uploaded'",
                         (now_iso(), job_id))
                     if cur.rowcount == 1:
                         _insert_progress_event(conn, job_id, EVENT_DONE, {
@@ -325,6 +392,7 @@ def start_job(
     job_id: str, dest: Path, filename: str, tlp: str | None, pap: str | None,
     *, baseline: StoredBaseline | None = None, imported_by: str | None = None,
     extraction_scope: dict | None = None,
+    source_sha256: str | None = None, check_duplicate: bool = False,
 ) -> dict[str, object]:
     """Insert the `jobs` row and hand the file to the pipeline.
 
@@ -345,15 +413,25 @@ def start_job(
 
     tlp, pap = baseline_markings(baseline, tlp, pap)
 
+    mode = "enrich" if baseline else "full"
     ts = now_iso()
-    with _lock:
+    try:
         with get_conn() as conn:
             with transaction(conn):
+                position = None
+                if check_duplicate:
+                    if source_sha256 is None:
+                        raise ValueError("A checked import requires a source fingerprint")
+                    _check_duplicate(conn, source_sha256, ImportSettings(
+                        tlp_level=tlp, pap_level=pap, extraction_scope=extraction_scope, pipeline_mode=mode,
+                    ))
+                    position = _checked_queue_position(conn)
                 conn.execute(
                     "INSERT INTO jobs (id, original_filename, status, tlp_level, pap_level, pipeline_mode, "
-                    "imported_by, extraction_scope_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    (job_id, filename, "uploaded", tlp, pap, "enrich" if baseline else "full", imported_by,
-                     json.dumps(extraction_scope) if extraction_scope is not None else None, ts, ts),
+                    "imported_by, extraction_scope_json, source_sha256, created_at, updated_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (job_id, filename, "queued" if check_duplicate else "uploaded", tlp, pap, mode, imported_by,
+                     json.dumps(extraction_scope) if extraction_scope is not None else None, source_sha256, ts, ts),
                 )
                 if baseline is not None:
                     # ASCII JSON: a NUL or a lone surrogate in a string is an escape, which PostgreSQL accepts.
@@ -364,8 +442,20 @@ def start_job(
                          baseline.raw.decode("utf-8"), baseline.index.to_json(), intake_json(baseline.intake),
                          ts, ts),
                     )
+                if position is not None:
+                    _insert_progress_event(conn, job_id, EVENT_QUEUED, {"status": "queued", "position": position})
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if not check_duplicate and not isinstance(exc, PostgresError):
+            raise
+        logger.error("Could not check or store report import %s: %s", job_id, exc)
+        raise HTTPException(503, "The report import could not be checked or stored — try again later.") from exc
     if baseline is not None:
         log_exclusions(job_id, baseline.intake.excluded)
+
+    if check_duplicate:
+        return {"job_id": job_id, "filename": filename, "status": _kick_checked_import(job_id)}
 
     try:
         outcome = run_pipeline_async(job_id, str(dest), filename)
@@ -382,6 +472,9 @@ def start_job(
         logger.error(f"[jobs] job {job_id} is queued but its start reported an error: {exc}")
         outcome = "queued"
     if outcome == "rejected":
+        # Preserve the legacy failed history entry, but it no longer has a source.
+        with get_conn() as conn:
+            conn.execute("UPDATE jobs SET source_sha256=NULL WHERE id=?", (job_id,))
         dest.unlink(missing_ok=True)
         raise HTTPException(503, "The processing queue is full — try again in a few minutes.")
 

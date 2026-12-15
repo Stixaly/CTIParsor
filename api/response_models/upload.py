@@ -11,3 +11,36 @@ class UploadResult(ApiResponse):
     job_id: str
     filename: str
     status: Literal["queued", "processing"]
+
+
+OnDuplicate = Literal["create", "ask"]
+
+
+class DuplicateScope(ApiResponse):
+    preset: str
+    types: list[str]
+
+
+class ImportSettings(ApiResponse):
+    tlp_level: str | None
+    pap_level: str | None
+    extraction_scope: DuplicateScope | None
+    pipeline_mode: Literal["full", "enrich"]
+
+
+class DuplicateReport(ImportSettings):
+    id: str
+    filename: str
+    created_at: str
+    status: str
+
+
+class DuplicateDetail(ApiResponse):
+    reason: Literal["duplicate"] = "duplicate"
+    total: int
+    reports: list[DuplicateReport]
+    requested: ImportSettings
+
+
+class DuplicateImportResponse(ApiResponse):
+    detail: DuplicateDetail

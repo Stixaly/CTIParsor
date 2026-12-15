@@ -6,7 +6,7 @@
 // report's banner and the Installation page.
 import { expect, test } from '@playwright/test'
 import {
-  attach, closeProgress, findJob, fixture, kanbanCard, markings, openNewReport, settledStatus, uniqueName,
+  attach, closeProgress, findJob, kanbanCard, markings, openNewReport, reportFixture, settledStatus, uniqueName,
 } from './journey'
 
 test('a fresh install says the LLM stage did not run, and how to enable it', async ({ page, request }) => {
@@ -36,7 +36,7 @@ test('a fresh install says the LLM stage did not run, and how to enable it', asy
   const name = uniqueName('no-llm', '.txt')
   const dialog = await openNewReport(page)
   await attach(page, dialog.getByRole('button', { name: 'Browse files…' }),
-    { name, mimeType: 'text/plain', buffer: fixture('sample_report.txt') })
+    { name, mimeType: 'text/plain', buffer: reportFixture(name, 'sample_report.txt') })
   await markings(dialog).tlp('CLEAR').click()
   await markings(dialog).pap('WHITE').click()
   await dialog.getByRole('button', { name: 'Create job' }).click()

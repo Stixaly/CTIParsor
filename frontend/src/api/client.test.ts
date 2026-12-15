@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import {
-  BundleRefusedError, bulkUpdateEntities, bulkUpdateRelationships, createEntity, createRelationship, acceptAllPendingEntities,
+  BundleRefusedError, bulkUpdateEntities, bulkUpdateRelationships,
+  createEntity, createRelationship, acceptAllPendingEntities,
   deleteEntity, deleteJob, deleteRelationship, detectionsExportUrl, downloadExportSelection, errorDetail, fetchAttackIndex,
   fetchBaselineIntake, fetchBaselineStatus, fetchBundle, fetchBundleLedger, fetchCoverage, fetchCoverageReportRules,
   fetchCoverageRules, fetchDetectionProposals, fetchEntities, fetchJob, fetchRelationships, finalizeJob, finalizeJobQuick,
   fetchBundleStatus, waitForBundleCurrent, compareJobs, rerunJob,
-  inspectBaseline, req, sourceUrl, updateEntity, updateJobStatus, updateRelationship, uploadFile,
+  ingestText, ingestUrl, inspectBaseline, req, sourceUrl, updateEntity, updateJobStatus, updateRelationship, uploadFile,
 } from './client'
 import { enrichmentView, isImported } from '../types'
 import { clearBundleCache } from './bundleCache'
@@ -36,6 +37,33 @@ function answer(status: number, body: string) {
 }
 
 const failure = (p: Promise<unknown>) => p.catch((e: unknown) => e) as Promise<Error>
+
+describe('identical imports', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('sends ask and decodes the structured 409 on all three import routes', async () => {
+    const requested = { tlp_level: 'GREEN', pap_level: 'WHITE', extraction_scope: null, pipeline_mode: 'full' }
+    const detail = {
+      reason: 'duplicate', total: 1, requested,
+      reports: [{ ...requested, id: 'existing', filename: 'report.txt', created_at: '2026-01-01', status: 'failed' }],
+    }
+    answer(409, JSON.stringify({ detail }))
+    const file = new File(['report body'], 'report.txt')
+    const errors = await Promise.all([
+      uploadFile(file, { onDuplicate: 'ask' }),
+      ingestText({ text: 'report body', on_duplicate: 'ask' }),
+      ingestUrl({ url: 'https://example.com/report', on_duplicate: 'ask' }),
+    ].map(failure))
+    for (const error of errors) {
+      expect(error).toHaveProperty('name', 'DuplicateImportError')
+      expect(error).toHaveProperty('detail', detail)
+    }
+    const [[, upload], [, text], [, url]] = vi.mocked(fetch).mock.calls
+    expect((upload?.body as FormData).get('on_duplicate')).toBe('ask')
+    expect(JSON.parse(text?.body as string)).toHaveProperty('on_duplicate', 'ask')
+    expect(JSON.parse(url?.body as string)).toHaveProperty('on_duplicate', 'ask')
+  })
+})
 
 describe('a bundle the STIX schemas refused', () => {
   afterEach(() => vi.unstubAllGlobals())

@@ -6,7 +6,7 @@
 // which the keyboard drives there; Playwright stands in for it.
 import { expect, test, type Locator } from '@playwright/test'
 import {
-  entities, entity, entityCard, expectStixBundle, findJob, fixture, kanbanCard, progressDialog,
+  entities, entity, entityCard, expectStixBundle, findJob, kanbanCard, progressDialog, reportFixture,
   recordDialogs, settledStatus, downloadedJson, tabTo, uniqueName, JOB_TIMEOUT,
 } from './journey'
 
@@ -25,7 +25,7 @@ test('import, decide, complete and download with the keyboard only', async ({ pa
   await reach(dialog.getByRole('button', { name: 'Browse files…' }), true)
   const chooser = page.waitForEvent('filechooser')
   await press('Enter')
-  await (await chooser).setFiles({ name, mimeType: 'text/plain', buffer: fixture('sample_report.txt') })
+  await (await chooser).setFiles({ name, mimeType: 'text/plain', buffer: reportFixture(name, 'sample_report.txt') })
   await expect(dialog.getByText(name, { exact: true })).toBeVisible()
   await reach(dialog.getByRole('radiogroup', { name: 'TLP marking' }).getByRole('radio', { name: 'CLEAR', exact: true }))
   await press('Space')

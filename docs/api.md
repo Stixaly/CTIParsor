@@ -221,6 +221,31 @@ bundle names the build that made it in `jobs.bundle_build_json` (kind `run`,
 `finalize` or `quick`, time, `git_rev`, policy, the captured environment
 variables, manifest).
 
+### Identical imports (#682)
+
+`POST /api/upload` accepts the optional multipart field `on_duplicate`; `POST /api/ingest/text`
+and `POST /api/ingest/url` accept the same field in JSON. Omit it or use `create` to
+create a new report even if the source is already known. Use `ask` to receive
+HTTP 409 for an identical source before a new job is created. All three routes
+require `analyst` or `admin`, including to receive a 409.
+
+The server stores an indexed SHA-256 of the uploaded file bytes, the stored UTF-8
+paste (with normalized line endings), or the UTF-8 text rendered from the URL.
+It does not use a client-supplied hash. The archive PDF of a URL is not hashed
+for matching. A forced URL import captures the page again, so its text may have
+changed. Reports imported before migration 31 have no fingerprint and cannot
+match; reruns inherit the parent's fingerprint without a duplicate check.
+
+The 409 `detail` has `reason: "duplicate"`, `total`, `reports` (up to five, newest
+first) and `requested` (the import's settings). Each report gives `id`, `filename`,
+`created_at` and `status`, plus `tlp_level`, `pap_level`, `extraction_scope`, and
+`pipeline_mode`; these four settings are also in `requested`. Null scope means all
+types. Failed reports can match; deleted reports cannot. To proceed, resubmit with
+`create`. Existing reports and their review decisions are never copied.
+
+With `ask`, a failed duplicate check or full queue answers 503; no job or baseline
+is created and the request's source files are removed. A 409 also removes them.
+
 ### The STIX types a report extracts (ADR-0117)
 
 An import may choose which STIX types the report extracts. `GET /api/extraction-scope` (minimum role `reader`) lists
