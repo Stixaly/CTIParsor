@@ -134,27 +134,39 @@ def _apply(conn: Any, mg: history.Migration, revision: str | None) -> None:
     from api.db import transaction
 
     t0 = time.monotonic()
-    try:
-        with transaction(conn):
-            for table in mg.snapshot_tables:
-                snapshot = f"_pre_v{mg.version:04d}_{table}"
-                conn.execute_script(f'DROP TABLE IF EXISTS "{snapshot}"')
-                conn.execute_script(f'CREATE TABLE "{snapshot}" AS TABLE "{table}"')
-            for statement in mg.statements:
-                conn.execute_script(statement)
-            if mg.data is not None:
-                mg.data(conn)
-            if not mg.is_applied(conn):
-                raise VerificationFailed(f"schema version {mg.version} ({mg.name}) ran, but its check does not "
-                                         f"find its changes: rolled back")
-            _record(conn, mg, "applied", int((time.monotonic() - t0) * 1000), revision)
-    except Exception as exc:
-        logger.error(
-            f"[db] schema version {mg.version} ({mg.name}) failed after "
-            f"{int((time.monotonic() - t0) * 1000)} ms: {exc}"
-        )
-        raise
+    with transaction(conn):
+        for table in mg.snapshot_tables:
+            snapshot = f"_pre_v{mg.version:04d}_{table}"
+            conn.execute_script(f'DROP TABLE IF EXISTS "{snapshot}"')
+            conn.execute_script(f'CREATE TABLE "{snapshot}" AS TABLE "{table}"')
+        for statement in mg.statements:
+            conn.execute_script(statement)
+        if mg.data is not None:
+            mg.data(conn)
+        if not mg.is_applied(conn):
+            raise VerificationFailed(f"schema version {mg.version} ({mg.name}) ran, but its check does not "
+                                     f"find its changes: rolled back")
+        _record(conn, mg, "applied", int((time.monotonic() - t0) * 1000), revision)
     logger.info(f"[db] schema version {mg.version} applied: {mg.name} ({int((time.monotonic() - t0) * 1000)} ms)")
+
+
+def _recognise_unversioned(
+    conn: Any,
+    known: list[history.Migration],
+    revision: str | None,
+) -> list[int]:
+    """Detect every migration already present in an unversioned database, then
+    record all of them atomically so a failure mid-scan leaves
+    `schema_migrations` empty for the next start."""
+    from api.db import transaction
+
+    recognised = [mg for mg in known if mg.is_applied(conn)]
+    if not recognised:
+        return []
+    with transaction(conn):
+        for mg in recognised:
+            _record(conn, mg, "recognised", 0, revision)
+    return [mg.version for mg in recognised]
 
 
 def upgrade(conn: Any = None) -> Report:
@@ -168,48 +180,51 @@ def upgrade(conn: Any = None) -> Report:
     if isinstance(timeout_s, bool) or not isinstance(timeout_s, int):
         raise TypeError(f"DB_MIGRATION_LOCK_TIMEOUT_S must be an int, got {timeout_s!r}")
     # Issues #443 & #1085: keep DB_MIGRATION_LOCK_TIMEOUT_S in force across the
-    # advisory lock, _VERSION_TABLE_DDL, every migration's _apply and
-    # db_identity, until pg_advisory_unlock, so DDL and data backfills do not
-    # wait forever behind an open transaction. The single outer finally resets
-    # lock_timeout even if pg_advisory_lock or a migration fails (with
-    # autocommit and transaction() rollback on error, no transaction stays open).
+    # advisory lock, _VERSION_TABLE_DDL, unversioned recognition, every
+    # migration's _apply and db_identity, until pg_advisory_unlock, so DDL and
+    # data backfills do not wait forever behind an open transaction. The single
+    # outer finally resets lock_timeout even if pg_advisory_lock or a migration
+    # fails (with autocommit and transaction() rollback on error, no transaction
+    # stays open).
     conn.execute(f"SET lock_timeout = '{timeout_s}s'")
+    phase = "advisory lock"
     try:
         try:
             conn.execute(f"SELECT pg_advisory_lock({_LOCK_KEY})")
-        except Exception as exc:
-            logger.error(f"[db] migration advisory lock failed (timeout {timeout_s}s): {exc}")
-            raise
-        try:
+            phase = "schema migrations"
             try:
                 conn.execute_script(_VERSION_TABLE_DDL)
-            except Exception as exc:
-                logger.error(f"[db] schema version table DDL failed (timeout {timeout_s}s): {exc}")
-                raise
-            records = _records(conn)
-            _verify_records(records, known)
-            report = Report(before=max(records, default=0), after=0, target=len(known))
-            unversioned = not records and any(history.table_exists(conn, t) for t in _OWN_TABLES)
-            # ADR-0077 part B: an empty database where the state volume says data
-            # existed on another cluster is a PostgreSQL upgrade that left the
-            # data behind; migrating would turn it into a fresh install.
-            why = db_identity.refusal(conn, empty=not records and not unversioned)
-            if why:
-                raise ClusterChanged(why)
-            revision = _revision() if len(records) < len(known) else None
-            for mg in known:
-                if mg.version in records:
-                    continue
-                if unversioned and mg.is_applied(conn):
-                    _record(conn, mg, "recognised", 0, revision)
-                    report.recognised.append(mg.version)
-                    continue
-                _apply(conn, mg, revision)
-                report.applied.append(mg.version)
-            report.after = report.target
-            db_identity.record(conn, report.after)
-        finally:
-            conn.execute(f"SELECT pg_advisory_unlock({_LOCK_KEY})")
+                records = _records(conn)
+                _verify_records(records, known)
+                report = Report(before=max(records, default=0), after=0, target=len(known))
+                unversioned = not records and any(history.table_exists(conn, t) for t in _OWN_TABLES)
+                # ADR-0077 part B: an empty database where the state volume says data
+                # existed on another cluster is a PostgreSQL upgrade that left the
+                # data behind; migrating would turn it into a fresh install.
+                why = db_identity.refusal(conn, empty=not records and not unversioned)
+                if why:
+                    raise ClusterChanged(why)
+                revision = _revision() if len(records) < len(known) else None
+                recognised_versions: set[int] = set()
+                if unversioned:
+                    phase = "recognising unversioned schema"
+                    report.recognised = _recognise_unversioned(conn, known, revision)
+                    recognised_versions = set(report.recognised)
+                for mg in known:
+                    if mg.version in records or mg.version in recognised_versions:
+                        continue
+                    phase = f"schema version {mg.version} ({mg.name})"
+                    _apply(conn, mg, revision)
+                    report.applied.append(mg.version)
+                phase = "cluster identity"
+                report.after = report.target
+                db_identity.record(conn, report.after)
+                phase = "advisory unlock"
+            finally:
+                conn.execute(f"SELECT pg_advisory_unlock({_LOCK_KEY})")
+        except Exception as exc:
+            logger.error(f"[db] migration failed during {phase} (timeout {timeout_s}s): {exc}")
+            raise
     finally:
         conn.execute("RESET lock_timeout")
     if report.recognised:

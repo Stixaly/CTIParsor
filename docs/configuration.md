@@ -78,13 +78,16 @@ backfills) until `pg_advisory_unlock`, then resets once at the end. When the
 database is busy — another process migrating, or an open transaction holding a
 conflicting lock on a table a migration touches — the starting process fails
 with `LockNotAvailable` after this delay, rolls back the failing version,
-releases the advisory lock, and stops. Compose restarts the API and the worker
-(`restart: unless-stopped`), not `bootstrap`:
+releases the advisory lock, and stops. Setting `0` disables the lock timeout
+(PostgreSQL waits without limit); non-integer values fall back to `600` with
+a warning. Compose restarts the API and the worker (`restart: unless-stopped`),
+not `bootstrap`:
 
 ```env
 # Seconds a starting process waits for the migration advisory lock or for a
-# lock needed by a migration statement.  Raise it before an upgrade whose
-# preceding migration or table lock wait is known to be long.
+# lock needed by a migration statement (0 = no limit, PostgreSQL semantics).
+# Raise it before an upgrade whose preceding migration or table lock wait is
+# known to be long.
 # DB_MIGRATION_LOCK_TIMEOUT_S=600
 ```
 

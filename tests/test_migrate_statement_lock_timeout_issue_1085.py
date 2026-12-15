@@ -146,7 +146,8 @@ def test_create_index_blocked_by_open_writer_fails_with_lock_timeout_issue_1085(
         "SELECT 1 FROM schema_migrations WHERE version = ?", (target + 1,)
     ).fetchone() is None
     _assert_clean_after_failure(conn, probe, before)
-    assert any("[db]" in rec.message for rec in caplog.records)
+    db_errors = [rec.message for rec in caplog.records if rec.levelno == logging.ERROR and "[db]" in rec.message]
+    assert len(db_errors) == 1
 
 
 def test_second_migration_alter_table_blocked_by_open_reader_keeps_lock_timeout_issue_1085(
@@ -195,7 +196,7 @@ def test_second_migration_alter_table_blocked_by_open_reader_keeps_lock_timeout_
     _assert_clean_after_failure(conn, probe, before)
 
 
-def test_version_table_ddl_is_also_bounded_by_lock_timeout_issue_1085(schema, monkeypatch):
+def test_version_table_ddl_is_also_bounded_by_lock_timeout_issue_1085(schema, monkeypatch, caplog):
     """`_VERSION_TABLE_DDL` runs before `_apply`; it must also respect lock_timeout."""
     conn = schema()
     blocker = schema()
@@ -207,13 +208,16 @@ def test_version_table_ddl_is_also_bounded_by_lock_timeout_issue_1085(schema, mo
     blocker.execute("BEGIN")
     blocker.execute("LOCK TABLE schema_migrations IN ACCESS EXCLUSIVE MODE")
     try:
-        exc, elapsed = _run_upgrade_bounded(conn, blocker, timeout_s=5.0)
+        with caplog.at_level(logging.ERROR, logger="api.migrate"):
+            exc, elapsed = _run_upgrade_bounded(conn, blocker, timeout_s=5.0)
     finally:
         blocker.rollback()
 
     assert isinstance(exc, psycopg.errors.LockNotAvailable), f"expected LockNotAvailable, got {exc!r}"
     assert elapsed < 5.0
     _assert_clean_after_failure(conn, probe, before)
+    db_errors = [rec.message for rec in caplog.records if rec.levelno == logging.ERROR and "[db]" in rec.message]
+    assert len(db_errors) == 1
 
 
 def test_lock_timeout_active_during_apply_and_reset_on_success_issue_1085(schema, monkeypatch):
@@ -367,4 +371,85 @@ def test_invalid_lock_timeout_falls_back_to_env_int_default_and_non_int_is_rejec
     monkeypatch.setattr(migrate, "env_int", lambda *_a, **_kw: "1s'; DROP TABLE jobs; --")
     with pytest.raises(TypeError, match="must be an int"):
         migrate.upgrade(conn)
+    assert _lock_timeout(conn) == before
+
+
+def test_unversioned_recognition_is_atomic_on_lock_failure_and_recovers_issue_1085(
+    schema, monkeypatch, caplog,
+):
+    """Items B & C: on an unversioned DB, if `is_applied` of version > 1 (e.g. v6 reading
+    `entities`) fails with LockNotAvailable after v1..v5 checked true, nothing is recorded
+    in `schema_migrations`, retrying without the lock recognises 1..29 without re-applying
+    6..29, and exactly one [db] error is logged."""
+    conn = schema()
+    blocker = schema()
+    probe = schema()
+    for mg in history.load()[:29]:
+        for stmt in mg.statements:
+            conn.execute_script(stmt)
+    before = _lock_timeout(conn)
+
+    monkeypatch.setenv("DB_MIGRATION_LOCK_TIMEOUT_S", "1")
+    blocker.execute("BEGIN")
+    blocker.execute("LOCK TABLE entities IN ACCESS EXCLUSIVE MODE")
+    try:
+        with caplog.at_level(logging.ERROR, logger="api.migrate"):
+            exc, elapsed = _run_upgrade_bounded(conn, blocker, timeout_s=5.0)
+    finally:
+        blocker.rollback()
+
+    assert isinstance(exc, psycopg.errors.LockNotAvailable), f"expected LockNotAvailable, got {exc!r}"
+    assert elapsed < 5.0
+    _assert_clean_after_failure(conn, probe, before)
+    assert conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall() == []
+
+    report = migrate.upgrade(conn)
+    target = history.latest_version()
+    assert report.recognised == list(range(1, 30))
+    assert report.applied == list(range(30, target + 1))
+    rows = conn.execute("SELECT version, how FROM schema_migrations ORDER BY version").fetchall()
+    assert [(r["version"], r["how"]) for r in rows] == (
+        [(v, "recognised") for v in range(1, 30)]
+        + [(v, "applied") for v in range(30, target + 1)]
+    )
+    assert _lock_timeout(conn) == before
+    db_errors = [rec.message for rec in caplog.records if rec.levelno == logging.ERROR and "[db]" in rec.message]
+    assert len(db_errors) == 1
+
+
+def test_unversioned_recognition_record_batch_rolls_back_on_write_error_issue_1085(schema, monkeypatch, caplog):
+    """If recording the recognised versions fails partway through the batch, the
+    transaction rolls back every row so `unversioned` remains True on retry."""
+    conn = schema()
+    probe = schema()
+    for mg in history.load()[:10]:
+        for stmt in mg.statements:
+            conn.execute_script(stmt)
+    before = _lock_timeout(conn)
+
+    real_record = migrate._record
+    calls = 0
+
+    def _fail_third(c, mg, how, duration_ms, revision):
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise RuntimeError("simulated write failure during recognition")
+        return real_record(c, mg, how, duration_ms, revision)
+
+    monkeypatch.setenv("DB_MIGRATION_LOCK_TIMEOUT_S", "1")
+    with monkeypatch.context() as mp:
+        mp.setattr(migrate, "_record", _fail_third)
+        with caplog.at_level(logging.ERROR, logger="api.migrate"):
+            with pytest.raises(RuntimeError, match="simulated write failure"):
+                migrate.upgrade(conn)
+
+    _assert_clean_after_failure(conn, probe, before)
+    assert conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall() == []
+    db_errors = [rec.message for rec in caplog.records if rec.levelno == logging.ERROR and "[db]" in rec.message]
+    assert len(db_errors) == 1
+
+    report = migrate.upgrade(conn)
+    assert report.recognised == list(range(1, 11))
+    assert report.applied == list(range(11, history.latest_version() + 1))
     assert _lock_timeout(conn) == before
