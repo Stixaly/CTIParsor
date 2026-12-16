@@ -156,3 +156,38 @@ def test_docx_depth_limit_does_not_limit_document_volume(tmp_path, volume):
     with s1.ingestion_record():
         assert s1.ingest(str(path)).splitlines() == ["Recovered"] * volume + ["After"]
         assert s1.ingestion_notes() == ["DOCX body nesting limit reached (32)"]
+
+
+@pytest.mark.parametrize("wrapper", ["fldSimple", "smartTag"])
+def test_docx_field_and_smart_tag_text_is_read_in_place(tmp_path, wrapper):
+    doc = docx.Document()
+    p = doc.add_paragraph("See ")
+    attributes = 'w:instr=" HYPERLINK "' if wrapper == "fldSimple" else 'w:uri="urn:x" w:element="place"'
+    p._p.append(_element(f'<w:{wrapper} {attributes}><w:r><w:t>{IOC}</w:t></w:r></w:{wrapper}>'))
+    assert s1.ingest(str(_save(doc, tmp_path))) == f"See {IOC}"
+
+
+def test_docx_body_level_custom_xml_block_is_read_in_place(tmp_path):
+    doc = docx.Document()
+    doc.add_paragraph("Before")
+    doc.element.body.insert(1, _element(
+        '<w:customXml w:uri="urn:x" w:element="e"><w:p><w:r><w:t>' + IOC + '</w:t></w:r></w:p></w:customXml>'))
+    doc.add_paragraph("After")
+    assert s1.ingest(str(_save(doc, tmp_path))) == f"Before\n{IOC}\nAfter"
+
+
+def test_docx_in_strict_ooxml_is_refused_with_a_clear_error(tmp_path):
+    doc = docx.Document()
+    doc.add_paragraph("Strict body")
+    path = _save(doc, tmp_path)
+    with zipfile.ZipFile(path) as source:
+        rels = source.read("_rels/.rels").replace(
+            b"http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+            b"http://purl.oclc.org/ooxml/officeDocument/relationships")
+        document = source.read("word/document.xml").replace(
+            b"http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+            b"http://purl.oclc.org/ooxml/wordprocessingml/main")
+    _rewrite(path, "_rels/.rels", rels)
+    _rewrite(path, "word/document.xml", document)
+    with pytest.raises(ValueError, match="strict OOXML"):
+        s1.ingest(str(path))

@@ -8,6 +8,15 @@ from tests.test_ingestion_structure import BLANK_SCAN, _make_pdf
 HASH = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 
+@pytest.fixture(autouse=True)
+def _fresh_ocr_language_caches(monkeypatch):
+    """The Tesseract language caches are process-wide: this file's fake languages
+    must not be left for the next test file (as tests/test_stage1_ocr_languages.py
+    resets them)."""
+    monkeypatch.setattr(s1, "_ocr_langs_in_use", {})
+    monkeypatch.setattr(s1, "_installed_cache", {})
+
+
 def _table_page():
     operators = [f"{x} 592 m {x} 720 l S" for x in (72, 210, 400, 540)]
     operators.extend(f"72 {y} m 540 {y} l S" for y in (720, 688, 632, 592))

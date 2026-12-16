@@ -31,7 +31,7 @@ from zipfile import ZipFile
 import defusedxml.ElementTree as ET
 import openpyxl
 import pdfplumber
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup, NavigableString, Tag
 from pdfminer.converter import TextConverter
 from pdfminer.layout import LAParams
 from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
@@ -1072,7 +1072,8 @@ _WORD = {"w": _WORD_NS}
 _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _PKG_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
-_DOCX_WRAPPERS = {_W + name for name in ("sdt", "sdtContent", "ins", "moveTo")}
+_DOCX_WRAPPERS = {_W + name for name in ("sdt", "sdtContent", "ins", "moveTo", "fldSimple", "smartTag",
+                                         "customXml")}
 _DOCX_HIDDEN = {_W + "del", _W + "moveFrom"}
 # Bounds the rendering walk, independently of archive size or paragraph count.
 _MAX_DOCX_DEPTH = 32
@@ -1117,6 +1118,10 @@ def _read_docx(path: Path) -> str:
         main_rel = next((rel for rel in _docx_relationships(archive).values()
                          if rel.get("Type") == f"{_REL}/officeDocument"), None)
         if main_rel is None:
+            # python-docx and this reader know the transitional format only; a strict
+            # file (purl.oclc.org namespaces) is refused by name, not as a corrupt file.
+            if any("purl.oclc.org" in rel.get("Type", "") for rel in _docx_relationships(archive).values()):
+                raise ValueError("DOCX in strict OOXML (purl.oclc.org namespaces) is not supported")
             raise ValueError("DOCX has no main document relationship")
         member = _docx_target(main_rel, "")
         document = _docx_xml(archive, member)
@@ -1439,6 +1444,130 @@ _HTML_BLOCKS = frozenset({
 })
 
 
+# A line break inside a table cell is a space, so it is not a block there.
+_HTML_CELL_BLOCKS = _HTML_BLOCKS - {"br"}
+# A cell with more block elements than this is layout, whatever their text.
+_MAX_CELL_BLOCKS = 64
+# A row-spanning cell repeats its text on each row it covers, so the grid of a table can
+# hold more values than the table has cells.  The grid is rendered row by row only while
+# it holds at most _HTML_GRID_FACTOR values per cell, plus one per row and _HTML_GRID_SLACK.
+_HTML_GRID_FACTOR = 4
+_HTML_GRID_SLACK = 1024
+
+
+def _html_text(node: Tag) -> str:
+    """The text of an element on one line: a <br> is a space and comments are not text."""
+    parts: list[str] = []
+    for item in node.descendants:
+        if type(item) is NavigableString:
+            parts.append(str(item))
+        elif isinstance(item, Tag) and item.name == "br":
+            parts.append(" ")
+    return " ".join("".join(parts).split())
+
+
+def _html_span(cell: Tag, name: str) -> int:
+    """rowspan or colspan as the HTML table model reads it: an unreadable value is 1,
+    a rowspan of 0 runs to the end of the table (returned as 0), and the HTML caps apply."""
+    raw = cell.get(name, "1")
+    try:
+        value = int(raw) if isinstance(raw, str) else 1
+    except ValueError:
+        return 1
+    if name == "rowspan":
+        return min(max(value, 0), 65534)
+    return min(max(value, 1), 1000)
+
+
+def _html_cell(cell: Tag) -> tuple[str, int, int] | None:
+    """(text, rowspan, colspan) of a cell with one block at most; None for a cell with
+    several non-empty blocks, which is layout.  Empty blocks do not count."""
+    blocks = cell.find_all(_HTML_CELL_BLOCKS, limit=_MAX_CELL_BLOCKS + 1)
+    if len(blocks) > _MAX_CELL_BLOCKS:
+        return None
+    filled = [block for block in blocks if _html_text(block)]
+    # Blocks come in document order, and the filled blocks inside a block follow it at once:
+    # a block is innermost when the next filled block is not inside it.
+    innermost = [
+        block for i, block in enumerate(filled)
+        if i + 1 == len(filled) or not any(parent is block for parent in filled[i + 1].parents)
+    ]
+    if len(innermost) > 1:
+        return None
+    text = _html_text(cell)
+    if innermost and _html_text(innermost[0]) != text:
+        return None
+    return text, _html_span(cell, "rowspan"), _html_span(cell, "colspan")
+
+
+def _html_grid_row(cells: list[tuple[str, int, int]], carried: dict[int, tuple[str, int, int]],
+                   total_rows: int) -> tuple[list[str], dict[int, tuple[str, int, int]]]:
+    """The texts of one row of a table grid, in column order, and the row-spanning cells
+    that continue below it.  `carried` maps a start column to (text, rows still covered
+    from the next row on, colspan) for the cells of the rows above."""
+    values: list[str] = []
+    below: dict[int, tuple[str, int, int]] = {}
+    starts = sorted(carried)
+    k = 0
+    position = 0
+    queue = iter(cells)
+    while True:
+        if k < len(starts) and starts[k] <= position:
+            start = starts[k]
+            k += 1
+            text, left, width = carried[start]
+            values.append(text)
+            if left > 1:
+                below[start] = (text, left - 1, width)
+            position = max(position, start + width)
+            continue
+        cell = next(queue, None)
+        if cell is None:
+            if k == len(starts):
+                break
+            position = starts[k]
+            continue
+        text, rowspan, colspan = cell
+        values.append(text)
+        if rowspan != 1:
+            below[position] = (text, rowspan - 1 if rowspan else total_rows, colspan)
+        position += colspan
+    return values, below
+
+
+def _html_table_rows(table: Tag) -> list[tuple[Tag, str]] | None:
+    """Each row of a data table with its text, one line per row, its cells joined by " | ";
+    None for a layout table, which is left alone."""
+    parsed: list[tuple[Tag, list[tuple[str, int, int]]]] = []
+    for row in table.find_all("tr"):
+        cells: list[tuple[str, int, int]] = []
+        for child in row.children:
+            if isinstance(child, Tag):
+                if child.name not in ("td", "th"):
+                    return None
+                cell = _html_cell(child)
+                if cell is None:
+                    return None
+                cells.append(cell)
+            elif type(child) is NavigableString and child.strip():
+                # Text or markup outside the cells: a malformed row, left alone.
+                return None
+        parsed.append((row, cells))
+    grid_limit = (_HTML_GRID_FACTOR * sum(len(cells) for _, cells in parsed)
+                  + len(parsed) + _HTML_GRID_SLACK)
+    rows: list[tuple[Tag, str]] = []
+    carried: dict[int, tuple[str, int, int]] = {}
+    values_total = 0
+    for row, cells in parsed:
+        values, carried = _html_grid_row(cells, carried, len(parsed))
+        values_total += len(values)
+        if values_total > grid_limit:
+            _note_incomplete("HTML table too large to render row by row, left as text")
+            return None
+        rows.append((row, " | ".join(values) if any(values) else ""))
+    return rows
+
+
 def _html_data_rows(soup: BeautifulSoup) -> None:
     """Render simple data rows; leave an entire layout table alone."""
     nested: set[int] = set()
@@ -1449,30 +1578,9 @@ def _html_data_rows(soup: BeautifulSoup) -> None:
         if inner:
             nested.update(id(child) for child in inner)
             continue
-        rows: list[tuple[Tag, str]] = []
-        for row in table.find_all("tr"):
-            cells = row.find_all(["td", "th"], recursive=False)
-            # A malformed row with text or markup outside cells is left alone.
-            if not cells or any(
-                child.name not in ("td", "th") if isinstance(child, Tag) else str(child).strip()
-                for child in row.children
-            ):
-                break
-            values: list[str] = []
-            for cell in cells:
-                blocks = cell.find_all(_HTML_BLOCKS, limit=2)
-                text = cell.get_text()
-                if blocks and (len(blocks) > 1 or text.strip() != blocks[0].get_text().strip()):
-                    break
-                values.append(" ".join(text.split()))
-            else:
-                rows.append((row, " | ".join(values) if any(values) else ""))
-                continue
-            break
-        else:
-            for row, text in rows:
-                row.clear()
-                row.append(text)
+        for row, text in _html_table_rows(table) or []:
+            row.clear()
+            row.append(text)
 
 
 def html_to_text(html: str) -> str:
@@ -1504,9 +1612,20 @@ def html_to_text(html: str) -> str:
 # parser so a comment or a quoted attribute containing "<meta" is not a tag.
 _HTML_PRESCAN_BYTES = 1024
 _HTML_CHARSET = re.compile(r"(?:^|;)\s*charset\s*=\s*['\"]?([^\s;'\"]+)", re.IGNORECASE)
-_HTML_TEXT_ENCODINGS = {
-    "ascii", "utf-8", "utf-16-le", "utf-16-be", "utf-16", "iso8859-1", "iso8859-15", "cp1252",
+# The codecs a page may declare, by codecs.lookup() name.  A label is read as the WHATWG
+# Encoding Standard reads it, with a superset where the standard names one: ascii and
+# iso-8859-1 are windows-1252, gb2312 and gbk are gb18030, shift_jis is cp932, euc-kr is
+# cp949 and big5 is big5hkscs.  utf-7, iso-2022-*, hz and utf-32 are refused.
+_HTML_DECODERS = {
+    "ascii": "cp1252", "iso8859-1": "cp1252", "gb2312": "gb18030", "gbk": "gb18030",
+    "shift_jis": "cp932", "euc_kr": "cp949", "big5": "big5hkscs",
 }
+_HTML_TEXT_ENCODINGS = frozenset({
+    "utf-8", "utf-16", "utf-16-le", "utf-16-be", "cp1252", "koi8-r", "koi8-u", "cp932", "euc_jp",
+    "gb18030", "big5hkscs", "cp949",
+    *(f"cp{number}" for number in range(1250, 1259)),
+    *(f"iso8859-{number}" for number in range(2, 17) if number != 12),
+})
 _HTML_BOMS = (
     (codecs.BOM_UTF32_LE, "utf-32-le"),
     (codecs.BOM_UTF32_BE, "utf-32-be"),
@@ -1552,6 +1671,7 @@ def _html_declared_encoding(labels: list[str]) -> str | None:
             name = codecs.lookup(label.strip()).name
         except (LookupError, ValueError):
             name = ""
+        name = _HTML_DECODERS.get(name, name)
         if name in _HTML_TEXT_ENCODINGS:
             encodings.add(name)
         else:
@@ -1560,6 +1680,60 @@ def _html_declared_encoding(labels: list[str]) -> str | None:
         _html_note("conflicting declared encodings")
         return None
     return next(iter(encodings), None)
+
+
+def _strict(raw: bytes, encoding: str) -> str | None:
+    try:
+        return raw.decode(encoding)
+    except UnicodeDecodeError:
+        return None
+
+
+def _has_utf8_sequence(raw: bytes) -> bool:
+    """True when the bytes hold at least one valid multi-byte UTF-8 sequence."""
+    return any(ord(char) > 0x7F for char in raw.decode("utf-8", errors="ignore"))
+
+
+def _windows_1252(raw: bytes) -> str:
+    text = _strict(raw, "cp1252")
+    if text is None:
+        _html_note("fell back to Windows-1252; undefined bytes replaced")
+        return raw.decode("cp1252", errors="replace")
+    _html_note("fell back to Windows-1252")
+    return text
+
+
+def _damaged_utf8_or_windows_1252(raw: bytes) -> str:
+    """For bytes that are not valid UTF-8 and have no usable declaration.  Any valid
+    multi-byte sequence makes them damaged UTF-8: only the invalid bytes are replaced,
+    so a page of accents with one bad byte loses one character.  With none, the page
+    is Windows-1252 (a single accidental pair in such a page costs its accents, as
+    it did before, but never its IoCs)."""
+    if _has_utf8_sequence(raw):
+        _html_note("UTF-8 bytes damaged: invalid bytes replaced")
+        return raw.decode("utf-8", errors="replace")
+    return _windows_1252(raw)
+
+
+def _decode_html(raw: bytes, declared: str | None) -> str:
+    """The text of an HTML file without a byte order mark (#983, decision A)."""
+    utf8 = _strict(raw, "utf-8")
+    if utf8 is not None and not raw.isascii():
+        # Valid UTF-8 with 8-bit bytes is UTF-8, whatever an 8-bit declaration says.
+        if declared not in (None, "utf-8"):
+            _html_note("declaration does not match the bytes, read as UTF-8")
+        return utf8
+    if declared not in (None, "utf-8"):
+        text = _strict(raw, declared)
+        if text is not None:
+            return text
+        _html_note(f"bytes do not match declared encoding {declared}: invalid bytes replaced")
+        return raw.decode(declared, errors="replace")
+    if utf8 is not None:
+        return utf8
+    if declared == "utf-8":
+        _html_note("bytes do not match declared encoding UTF-8")
+    return _damaged_utf8_or_windows_1252(raw)
 
 
 def _read_html_source(path: Path) -> str:
@@ -1571,10 +1745,15 @@ def _read_html_source(path: Path) -> str:
         if raw.startswith(bom):
             if encoding not in _HTML_TEXT_ENCODINGS:
                 raise ValueError(f"{path.name}: unsupported HTML byte order mark")
-            try:
-                text = raw[len(bom):].decode(encoding)
-            except UnicodeDecodeError as exc:
-                raise ValueError(f"{path.name}: invalid HTML for its byte order mark ({encoding})") from exc
+            body = raw[len(bom):]
+            text = _strict(body, encoding)
+            if text is None:
+                if encoding == "utf-8":
+                    _html_note("UTF-8 byte order mark over bytes that are not UTF-8")
+                    text = _damaged_utf8_or_windows_1252(body)
+                else:
+                    _html_note("UTF-16 bytes damaged: invalid units replaced")
+                    text = body.decode(encoding, errors="replace")
             code_unit_bytes = 2 if encoding.startswith("utf-16") else 1
             prefix = text[:_HTML_PRESCAN_BYTES // code_unit_bytes]
             declared = _html_declared_encoding(_html_charset_labels(prefix))
@@ -1586,18 +1765,7 @@ def _read_html_source(path: Path) -> str:
         if declared and declared.startswith("utf-16"):
             _html_note("UTF-16 declaration requires a byte order mark")
             declared = None
-        for encoding in dict.fromkeys(filter(None, (declared, "utf-8", "cp1252"))):
-            try:
-                text = raw.decode(encoding)
-            except UnicodeDecodeError:
-                if encoding == declared:
-                    _html_note("bytes do not match declared encoding")
-                continue
-            if encoding == "cp1252" and encoding != declared:
-                _html_note("fell back to Windows-1252")
-            break
-        else:
-            raise ValueError(f"{path.name}: invalid HTML encoding (declared encoding, UTF-8 and Windows-1252 failed)")
+        text = _decode_html(raw, declared)
     # Match the previous read_text() universal newline handling.
     return text.replace("\r\n", "\n").replace("\r", "\n")
 

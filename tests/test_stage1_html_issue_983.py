@@ -2,6 +2,20 @@ import pytest
 
 from pipeline import stage1_ingestion as s1
 
+IP = "185.220.101.45"
+HASH = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+
+def _write(tmp_path, data: bytes, name="report.html"):
+    path = tmp_path / name
+    path.write_bytes(data)
+    return path
+
+
+def _lines(tmp_path, html: bytes | str, name="report.html") -> list[str]:
+    raw = html if isinstance(html, bytes) else html.encode("utf-8")
+    return [line.strip() for line in s1.ingest(str(_write(tmp_path, raw, name))).splitlines() if line.strip()]
+
 
 def test_html_supported_encodings_and_publication_anchor(tmp_path):
     samples = [
@@ -45,13 +59,15 @@ def test_html_rejected_or_false_declarations_are_visible(tmp_path, html, visible
         assert len(set(s1.ingestion_notes())) == len(s1.ingestion_notes())
 
 
-def test_html_keeps_empty_input_but_rejects_invalid_bytes(tmp_path):
+def test_html_empty_input_is_empty_and_invalid_bytes_are_read_not_refused(tmp_path):
     path = tmp_path / "report.html"
     path.write_bytes(b"")
     assert s1.ingest(str(path)) == ""
+    # A UTF-8 byte order mark over a byte that is no UTF-8: read as Windows-1252, and said so.
     path.write_bytes(b"\xef\xbb\xbf<p>\xff</p>")
-    with pytest.raises(ValueError, match="invalid HTML"):
-        s1.ingest(str(path))
+    with s1.ingestion_record():
+        assert s1.ingest(str(path)).strip() == "ÿ"
+        assert any("fell back to Windows-1252" in note for note in s1.ingestion_notes())
 
 
 @pytest.mark.parametrize("volume", [1, 20_000])
@@ -81,6 +97,186 @@ def test_html_simple_rows_preserve_spans_and_leave_layout_tables_alone(tmp_path)
         """.encode())
     lines = [line.strip() for line in s1.ingest(str(path)).splitlines() if line.strip()]
     assert lines == [
-        "Advisory", "Indicators", f"dropper.exe | {digest}", "Other value",
+        "Advisory", "Indicators", f"dropper.exe | {digest}", "dropper.exe | Other value",
         "Layout first", "Layout second", "Layout third", "Nested one", "Nested two",
     ]
+
+
+# ── Encodings (#983, decisions A1 to A5) ────────────────────────────────────
+
+@pytest.mark.parametrize("label", ["iso-8859-1", "us-ascii", "windows-1252"])
+def test_latin1_and_ascii_labels_are_read_as_windows_1252(tmp_path, label):
+    # WHATWG: iso-8859-1 and ascii are windows-1252, so 0x80-0x9F are the euro sign and the quotes.
+    phrase = "“APT29” cost 10 €, Été"
+    path = _write(tmp_path, f'<meta charset="{label}"><p>{phrase}</p>'.encode("cp1252"))
+    with s1.ingestion_record():
+        assert s1.ingest(str(path)).strip() == phrase
+        assert s1.ingestion_notes() == []
+
+
+@pytest.mark.parametrize(("label", "codec", "phrase"), [
+    ("windows-1251", "cp1251", "Вредоносная программа APT29, C2 185.220.101.45"),
+    ("windows-1250", "cp1250", "Złośliwe oprogramowanie, C2 185.220.101.45"),
+    ("windows-1258", "cp1258", "Đà phát, C2 185.220.101.45"),
+    ("iso-8859-2", "iso8859-2", "Ľudia zo Žiliny: 185.220.101.45"),
+    ("iso-8859-16", "iso8859-16", "Żółw: 185.220.101.45"),
+    ("koi8-r", "koi8-r", "Вредонос C2 185.220.101.45"),
+    ("koi8-u", "koi8-u", "Зловмисне ПЗ, C2 185.220.101.45"),
+    ("shift_jis", "shift_jis", f"マルウェア、C2: {IP} sha256 {HASH}"),
+    ("euc-jp", "euc_jp", f"マルウェア、C2: {IP}"),
+    ("gb2312", "gb2312", "恶意软件，C2：185.220.101.45"),
+    ("gbk", "gbk", "恶意软件，C2：185.220.101.45"),
+    ("big5", "big5", "惡意程式，C2：185.220.101.45"),
+    ("euc-kr", "euc_kr", "악성코드 C2 185.220.101.45"),
+])
+def test_allow_listed_declared_encodings_are_read_exactly(tmp_path, label, codec, phrase):
+    # Japanese with ASCII IoCs is the trap: the IoCs must come through untouched.
+    path = _write(tmp_path, f'<meta charset="{label}"><p>{phrase}</p>'.encode(codec))
+    with s1.ingestion_record():
+        assert s1.ingest(str(path)).strip() == phrase
+        assert s1.ingestion_notes() == []
+
+
+@pytest.mark.parametrize(("label", "codec"), [("iso-2022-jp", "iso2022_jp"), ("hz", "hz")])
+def test_refused_declared_encodings_are_noted_and_ascii_iocs_survive(tmp_path, label, codec):
+    path = _write(tmp_path, f'<meta charset="{label}"><p>マルウェア C2 {IP}</p>'.encode(codec))
+    with s1.ingestion_record():
+        assert IP in s1.ingest(str(path))
+        assert any("unsupported declared encoding" in note for note in s1.ingestion_notes())
+
+
+@pytest.mark.parametrize(("label", "phrase"), [
+    ("iso-8859-1", "Café de l’évasion"),
+    ("us-ascii", "Café de l’évasion"),
+    ("windows-1251", "Привет, C2 — café"),
+    ("shift_jis", "マルウェア、C2: café"),
+    ("gb18030", "恶意软件，C2：café"),
+])
+def test_utf8_bytes_under_an_8bit_or_multibyte_declaration_are_utf8(tmp_path, label, phrase):
+    path = _write(tmp_path, f'<meta charset="{label}"><p>{phrase}</p>'.encode("utf-8"))
+    with s1.ingestion_record():
+        assert s1.ingest(str(path)).strip() == phrase
+        assert s1.ingestion_notes() == ["HTML encoding: declaration does not match the bytes, read as UTF-8"]
+
+
+def test_ascii_only_page_under_an_8bit_declaration_has_no_note(tmp_path):
+    path = _write(tmp_path, f'<meta charset="iso-8859-1"><p>APT29 C2 {IP}</p>'.encode("ascii"))
+    with s1.ingestion_record():
+        assert s1.ingest(str(path)).strip() == f"APT29 C2 {IP}"
+        assert s1.ingestion_notes() == []
+
+
+def test_utf8_declared_page_with_windows_1252_bytes_is_read_as_windows_1252(tmp_path):
+    phrase = "Publié — 10 €"
+    path = _write(tmp_path, f'<meta charset="utf-8"><p>{phrase}</p>'.encode("cp1252"))
+    with s1.ingestion_record():
+        assert s1.ingest(str(path)).strip() == phrase
+        notes = s1.ingestion_notes()
+    assert any("bytes do not match declared encoding" in note for note in notes), notes
+    assert any("fell back to Windows-1252" in note for note in notes), notes
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_utf8_page_with_one_broken_byte_loses_only_that_character(tmp_path, declared):
+    # Accents on every line: one stray byte must cost one character, not the accents.
+    text = "Café déjà vu, à côté, élève, naïve. " * 40
+    broken = text.encode("utf-8").replace("é".encode("utf-8"), b"\xe9", 1)
+    meta = b'<meta charset="utf-8">' if declared else b""
+    path = _write(tmp_path, meta + b"<p>" + broken + b"</p>")
+    with s1.ingestion_record():
+        assert s1.ingest(str(path)).strip() == text.replace("é", "�", 1).strip()
+        assert any("UTF-8 bytes damaged" in note for note in s1.ingestion_notes())
+
+
+def test_utf8_bom_page_with_one_broken_byte_keeps_the_rest(tmp_path):
+    text = "Publié à Paris, déjà vu. " * 20
+    broken = text.encode("utf-8").replace("é".encode("utf-8"), b"\xe9", 1)
+    path = _write(tmp_path, b"\xef\xbb\xbf<p>" + broken + b"</p>")
+    with s1.ingestion_record():
+        assert s1.ingest(str(path)).strip() == text.replace("é", "�", 1).strip()
+        assert any("UTF-8 bytes damaged" in note for note in s1.ingestion_notes())
+
+
+def test_utf8_bom_page_that_is_not_utf8_is_read_as_windows_1252(tmp_path):
+    phrase = "Publié — 10 €"
+    path = _write(tmp_path, b"\xef\xbb\xbf<p>" + phrase.encode("cp1252") + b"</p>")
+    with s1.ingestion_record():
+        assert s1.ingest(str(path)).strip() == phrase
+        assert any("fell back to Windows-1252" in note for note in s1.ingestion_notes())
+
+
+def test_utf16_bom_page_with_damaged_units_is_read_with_replacement(tmp_path):
+    raw = (b"\xff\xfe" + "Café 185.220.101.45".encode("utf-16-le") + b"\x00\xd8"   # a lone high surrogate
+           + "fin".encode("utf-16-le") + b"\x41")                                    # an odd trailing byte
+    path = _write(tmp_path, raw)
+    with s1.ingestion_record():
+        assert s1.ingest(str(path)).strip() == "Café 185.220.101.45�fin�"
+        assert any("UTF-16 bytes damaged" in note for note in s1.ingestion_notes())
+
+
+def test_utf32_byte_order_mark_stays_an_error(tmp_path):
+    path = _write(tmp_path, b"\xff\xfe\x00\x00" + "<p>x</p>".encode("utf-32-le"))
+    with pytest.raises(ValueError, match="byte order mark"):
+        s1.ingest(str(path))
+
+
+def test_declared_encoding_with_an_undefined_byte_loses_only_that_byte(tmp_path):
+    # 0x98 is undefined in windows-1251: one replacement character, the rest of the page as declared.
+    raw = ('<meta charset="windows-1251"><p>Привет'.encode("cp1251") + b"\x98"
+           + " мир</p>".encode("cp1251"))
+    path = _write(tmp_path, raw)
+    with s1.ingestion_record():
+        assert s1.ingest(str(path)).strip() == "Привет� мир"
+        assert any("bytes do not match declared encoding" in note for note in s1.ingestion_notes())
+
+
+# ── Tables (#983, decision B) ───────────────────────────────────────────────
+
+def test_line_break_in_a_cell_is_a_space_and_other_rows_stay_rows(tmp_path):
+    html = (f'<table><tr><td>C2</td><td>{IP}<br>185.220.101.46</td></tr>'
+            f'<tr><td>dropper.exe</td><td>{HASH}</td></tr></table>')
+    assert _lines(tmp_path, html) == [f"C2 | {IP} 185.220.101.46", f"dropper.exe | {HASH}"]
+
+
+def test_comments_and_empty_blocks_in_a_cell_or_row_are_ignored(tmp_path):
+    html = (f'<table><tr><!-- row note --><td><!-- cell --><p></p>C2</td>'
+            f'<td><div></div>{IP}</td></tr>'
+            f'<tr><td>dropper.exe</td><td>{HASH}</td></tr></table>')
+    assert _lines(tmp_path, html) == [f"C2 | {IP}", f"dropper.exe | {HASH}"]
+
+
+def test_rowspan_repeats_the_cell_at_its_column_and_colspan_is_kept_once(tmp_path):
+    html = ('<table><tr><td>A</td><td rowspan="2">B</td><td>C</td></tr>'
+            '<tr><td>D</td><td>E</td></tr></table>')
+    assert _lines(tmp_path, html) == ["A | B | C", "D | B | E"]
+
+
+def test_huge_spans_are_bounded_by_the_rows_present(tmp_path):
+    html = ('<table><tr><td rowspan="999999999">X</td><td colspan="999999999">Y</td></tr>'
+            '<tr><td>Z</td></tr></table>')
+    assert _lines(tmp_path, html) == ["X | Y", "X | Z"]
+
+
+def test_span_grid_larger_than_the_cells_present_leaves_the_table_alone(tmp_path):
+    # 1,000 cells spanning 1,000 rows, the rows given empty: the grid would hold a million values.
+    html = ("<table><tr>" + "<td rowspan=\"1000\">c</td>" * 1000 + "</tr>"
+            + "<tr></tr>" * 999 + "</table>")
+    with s1.ingestion_record():
+        text = s1.ingest(str(_write(tmp_path, html.encode())))
+        assert any("too large to render row by row" in note for note in s1.ingestion_notes())
+    assert text.split().count("c") == 1000
+
+
+def test_cells_with_several_blocks_keep_their_line_breaks(tmp_path):
+    html = f'<table><tr><td><div><p>one</p><p>two</p></div></td><td>{HASH}</td></tr></table>'
+    assert _lines(tmp_path, html) == ["one", "two", HASH]
+
+
+def test_text_beside_a_block_in_a_cell_is_layout(tmp_path):
+    html = f'<table><tr><td>a<p>{IP}</p></td><td>b</td></tr></table>'
+    assert _lines(tmp_path, html) == ["a", IP, "b"]
+
+
+def test_a_single_block_wrapper_is_a_data_cell(tmp_path):
+    html = f'<table><tr><td><div><p>{HASH}</p></div></td><td>dropper.exe</td></tr></table>'
+    assert _lines(tmp_path, html) == [f"{HASH} | dropper.exe"]
