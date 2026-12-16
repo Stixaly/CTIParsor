@@ -353,7 +353,7 @@ def test_common_threshold_by_strength_and_cohort(temp_db, temp_db_client, cohort
     ("http://Evil.com/a", "http://evil.com/a", True),
     ("HTTP://evil.com/a", "http://evil.com/a", True),
     ("http://evil.com:8080/a", "http://EVIL.com:8080/a", True),
-    ("https://Évil.com/a", "https://évil.com/a", True),
+    ("https://Évil.com/a", "https://évil.com/a", False),  # a non-ASCII host is compared exactly
     ("https://evil.com/A", "https://evil.com/a", False),
     ("https://evil.com/a?Q=1", "https://evil.com/a?q=1", False),
     ("https://evil.com/a#Frag", "https://evil.com/a#frag", False),
@@ -456,6 +456,7 @@ def test_deep_rerun_chain_answers_within_budget(temp_db, temp_db_client):
     assert elapsed < 2.0, f"deep family took {elapsed:.2f}s"
 
 
+
 def test_large_source_starves_shared_actor_but_says_so(temp_db, temp_db_client):
     """A source with 300 strong rows reads only 257 entity rows, strong first. A medium actor shared with
     another report is then never compared, and the answer must say so (source_limited)."""
@@ -543,8 +544,215 @@ def test_measured_latency_5000_reports(temp_db, temp_db_client):
     plan = conn.execute("EXPLAIN " + related._SOURCE_SQL, (
         _id(1), ["md5"], ["domain"], ["for_review"], ["md5"], 257, ["for_review"], 1000, 1024, 1024)).fetchall()
     print("PLAN SOURCE:", *(row[0] for row in plan))
-    probe = ([0], ["domain"], ["d1.invalid"], [None], [None], [None], [None])
+    probe = ([0], ["domain"], ["d1.invalid"], [None], [None], [None], [None], [None])
     plan = conn.execute("EXPLAIN " + related._MATCH_SQL, (*probe, 257, 256, 256)).fetchall()
     print("PLAN MATCH:", *(row[0] for row in plan))
     assert any("idx_entities_value_lower" in row[0] for row in plan)
+
+
+# ---- URLs and ASCII-only folding ----------------------------------------------------
+
+def test_url_path_after_a_backslash_is_exact(temp_db, temp_db_client):
+    """A backslash ends the authority: 'evil.com\\Payload.exe' and 'evil.com\\payload.exe' are different."""
+    _job(temp_db, 1)
+    _job(temp_db, 2)
+    _entities(temp_db, (1, "url", "http://evil.com\\Payload.exe", 1, None),
+              (2, "url", "http://evil.com\\payload.exe", 1, None))
+    assert _read(temp_db_client)["reports"] == []
+
+
+@pytest.mark.parametrize("first, second, linked", [
+    ("http://EVIL.com\\x", "http://evil.com\\x", True),    # plain host folds; everything after is exact
+    ("http://evil.com\\X", "http://evil.com\\x", False),
+    ("http://evil.com:abc/x", "http://EVIL.com:abc/x", False),  # port is not digits: host not plain, exact
+    ("http://evil.com:8080/x", "http://EVIL.com:8080/x", True),
+    ("http://evil.com/a b", "http://EVIL.com/a b", True),
+    ("http://evil.com/a b", "http://EVIL.com/a%20b", False),
+])
+def test_url_host_must_be_plain_to_fold(temp_db, temp_db_client, first, second, linked):
+    _job(temp_db, 1)
+    _job(temp_db, 2)
+    _entities(temp_db, (1, "url", first, 1, None), (2, "url", second, 1, None))
+    page = _read(temp_db_client)
+    assert [hit["job_id"] for hit in page["reports"]] == ([_id(2)] if linked else [])
+
+
+def test_evidence_value_fits_the_documented_1024_bytes(temp_db, temp_db_client):
+    """Evidence shows the value as stored, with only ASCII letters of a URL's scheme and host lower-cased,
+    so a 1,024-byte stored value is shown at 1,024 bytes."""
+    value = "Ⱥ" * 512
+    _job(temp_db, 1)
+    _job(temp_db, 2)
+    _entities(temp_db, (1, "domain", value, 1, None), (2, "domain", value, 1, None))
+    shown = _read(temp_db_client)["reports"][0]["evidence"][0]["value"]
+    assert len(shown.encode("utf-8")) <= 1024
+
+
+@pytest.mark.parametrize("kind, first, second", [
+    ("domain", "İ.invalid", "i.invalid"),
+    ("domain", "i.invalid", "İ.invalid"),
+    ("domain", "K.invalid", "k.invalid"),           # KELVIN SIGN lower-cases to 'k'
+    ("domain", "k.invalid", "K.invalid"),
+    ("email", "İ@evil.invalid", "i@evil.invalid"),
+    ("email", "i@evil.invalid", "İ@evil.invalid"),
+    ("registry_key", "HKCU\\İ\\Run", "HKCU\\i\\Run"),
+    ("registry_key", "HKCU\\i\\Run", "HKCU\\İ\\Run"),
+    ("malware", "Zq-İ-loader", "zq-i-loader"),
+    ("malware", "zq-i-loader", "Zq-İ-loader"),
+    ("malware", "Zq-K-loader", "zq-k-loader"),
+    ("malware", "zq-k-loader", "Zq-K-loader"),
+])
+def test_non_ascii_letters_never_fold_into_ascii(temp_db, temp_db_client, kind, first, second):
+    """Folding is ASCII only. PostgreSQL lower() maps U+0130 and U+212A to ASCII; a non-ASCII value must
+    not be linked to its ASCII lookalike, in either direction."""
+    _job(temp_db, 1)
+    _job(temp_db, 2)
+    _entities(temp_db, (1, kind, first, 1, None), (2, kind, second, 1, None))
+    assert _read(temp_db_client)["reports"] == []
+
+
+def test_non_ascii_values_still_link_when_identical(temp_db, temp_db_client):
+    _job(temp_db, 1)
+    _job(temp_db, 2)
+    _entities(temp_db, (1, "domain", "İ.invalid", 1, None), (2, "domain", "İ.invalid", 1, None))
+    assert [hit["job_id"] for hit in _read(temp_db_client)["reports"]] == [_id(2)]
+
+
+# ---- guards: each test fails when its guard is removed ----------------------------
+
+@pytest.mark.parametrize("rejected, linked", [(254, True), (255, False)])
+def test_a_spelling_with_more_than_256_rows_is_skipped_and_counted(temp_db, temp_db_client, rejected, linked):
+    """The lookup reads at most 256 rows of any type and review state. Source and candidate plus 254
+    rejected rows fit; 255 rejected rows do not: the value is skipped and counted in probe_limited."""
+    _job(temp_db, 1)
+    _job(temp_db, 2)
+    for number in range(3, 3 + rejected):
+        _job(temp_db, number)
+    _entities(temp_db, (1, "domain", "cap.invalid", 1, None), (2, "domain", "cap.invalid", 1, None),
+              *((number, "domain", "cap.invalid", 0, None) for number in range(3, 3 + rejected)))
+    page = _read(temp_db_client)
+    assert [hit["job_id"] for hit in page["reports"]] == ([_id(2)] if linked else [])
+    assert page["excluded"]["probe_limited"] == (0 if linked else 1)
+
+
+def test_blank_values_never_link(temp_db, temp_db_client):
+    _job(temp_db, 1)
+    _job(temp_db, 2)
+    _entities(temp_db, (1, "domain", "   ", 1, None), (2, "domain", "   ", 1, None))
+    page = _read(temp_db_client)
+    assert page["reports"] == []
+    assert page["excluded"]["blank"] == 1
+
+
+def test_custom_plan_setting_is_in_force_during_the_match(temp_db, monkeypatch):
+    """The match runs in the comparison's transaction with plan_cache_mode = force_custom_plan."""
+    from api.routes import related
+
+    real = related.get_conn()
+    seen = []
+
+    class Observe:
+        def execute(self, sql, params=None):
+            if "unnest(" in sql:
+                seen.append(real.execute("SHOW plan_cache_mode").fetchone()[0])
+            return real.execute(sql, params)
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+    monkeypatch.setattr(related, "get_conn", lambda: Observe())
+    _job(temp_db, 1)
+    related._suggest(_id(1), 10)
+    assert seen == ["force_custom_plan"]
+
+
+@pytest.mark.parametrize("spell", [
+    lambda text: text.upper(),
+    lambda text: text.replace("-", ""),
+    lambda text: f"urn:uuid:{text}",
+])
+def test_job_id_spellings_are_normalised(temp_db, temp_db_client, spell):
+    """The id 0xABC has letters, so upper-casing changes it; the answer must still be the same report."""
+    _job(temp_db, 0xABC)
+    _job(temp_db, 0xABD)
+    _entities(temp_db, (0xABC, "domain", "norm.invalid", 1, None), (0xABD, "domain", "norm.invalid", 1, None))
+    response = temp_db_client.get(f"/api/jobs/{spell(_id(0xABC))}/related")
+    assert response.status_code == 200, response.text
+    assert [hit["job_id"] for hit in response.json()["reports"]] == [_id(0xABD)]
+
+
+def test_a_rerun_sharing_only_weak_values_is_not_counted(temp_db, temp_db_client):
+    """Weak values alone never propose a report, so the rerun they share is not counted as excluded."""
+    _job(temp_db, 1)
+    _job(temp_db, 2, parent=1)
+    _entities(temp_db, (1, "tool", "Mimikatz-x", 1, None), (2, "tool", "Mimikatz-x", 1, None))
+    page = _read(temp_db_client)
+    assert (page["excluded"]["reruns"], page["excluded"]["identical_imports"], page["reports"]) == (0, 0, [])
+
+
+def test_source_deleted_before_the_filename_read_answers_404(temp_db, temp_db_client, monkeypatch):
+    from api.routes import related
+
+    _job(temp_db, 1)
+    _job(temp_db, 2)
+    _entities(temp_db, (1, "domain", "gone.invalid", 1, None), (2, "domain", "gone.invalid", 1, None))
+    real = related.get_conn()
+
+    class DeleteSourceBeforeFilenames:
+        def execute(self, sql, params=None):
+            if "CASE WHEN length(filename)" in sql:
+                real.execute("DELETE FROM jobs WHERE id = ?", (_id(1),))
+            return real.execute(sql, params)
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+    monkeypatch.setattr(related, "get_conn", lambda: DeleteSourceBeforeFilenames())
+    response = temp_db_client.get(f"/api/jobs/{_id(1)}/related")
+    assert response.status_code == 404
+
+
+def test_reports_not_yet_analysed_do_not_count_as_documents(temp_db, temp_db_client):
+    """Source and three analysed candidates hold a medium value: four documents, under the floor of 5.
+    A queued report holding it too must not make it common."""
+    for number in range(1, 21):
+        _job(temp_db, number)
+    _job(temp_db, 21, status="queued")
+    _entities(temp_db, *((number, "malware", "Fakeware", 1, None) for number in (1, 2, 3, 4, 21)))
+    page = _read(temp_db_client)
+    assert sorted(hit["job_id"] for hit in page["reports"]) == [_id(2), _id(3), _id(4)]
+    assert page["excluded"]["common"] == 0
+
+
+def test_family_cycle_answers_within_the_budget(temp_db, temp_db_client):
+    """The source 1 and 2 form a two-report cycle; 3 is its own parent, so it is not in the source's family.
+    Without the cycle guard (UNION) the family never ends: the answer must come quickly and be correct."""
+    _job(temp_db, 1, parent=2)
+    _job(temp_db, 2, parent=1)
+    _job(temp_db, 3, parent=3)
+    _job(temp_db, 4)
+    _entities(temp_db, *((number, "domain", "cycle.invalid", 1, None) for number in (1, 2, 3, 4)))
+    started = time.monotonic()
+    page = _read(temp_db_client)
+    assert time.monotonic() - started < 2.0
+    assert [hit["job_id"] for hit in page["reports"]] == [_id(3), _id(4)]
+    assert page["excluded"]["reruns"] == 1
+
+
+def test_slow_comparison_is_cut_by_the_statement_timeout(temp_db, temp_db_client, monkeypatch):
+    """The 750 ms statement timeout must be in force inside the comparison. The candidate read sleeps for
+    five seconds: the timeout must cut it, and the answer is 503 (unavailable), not a late success."""
+    from api.routes import related
+
+    monkeypatch.setattr(related, "STATEMENT_TIMEOUT", "100ms")
+    monkeypatch.setattr(related, "_CANDIDATE_SQL",
+                        "SELECT ?::text AS id, 'for_review' AS status, (pg_sleep(5)::text IS NULL) AS in_family, "
+                        "false AS identical FROM unnest(?::text[]) AS found(x)")
+    _job(temp_db, 1)
+    _job(temp_db, 2)
+    _entities(temp_db, (1, "domain", "slow.invalid", 1, None), (2, "domain", "slow.invalid", 1, None))
+    started = time.monotonic()
+    response = temp_db_client.get(f"/api/jobs/{_id(1)}/related")
+    assert response.status_code == 503
+    assert time.monotonic() - started < 4.0
 

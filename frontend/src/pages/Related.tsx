@@ -31,8 +31,9 @@ function RelatedResults({ data }: { data: RelatedReports }) {
                 <h2><Link to={`/review/${encodeURIComponent(report.job_id)}`}>{report.filename}</Link></h2>
                 <p>Shares {report.counts.strong} strong, {report.counts.medium} medium, and {report.counts.weak} weak values.</p>
                 <ul aria-label="Shared values">
-                  {report.evidence.map(item => (
-                    <li key={`${item.entity_type}:${item.value}`}>
+                  {report.evidence.map((item, index) => (
+                    // The position makes the key unique even when two rows show the same type and value.
+                    <li key={`${index}:${item.entity_type}:${item.value}`}>
                       {item.strength} · {item.entity_type} · <code>{item.value}</code>
                     </li>
                   ))}

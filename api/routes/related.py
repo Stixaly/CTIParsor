@@ -31,8 +31,8 @@ SOURCE_ROWS = 256
 VALUE_BYTES = 1024
 PROBE_ROWS = 256
 # Spellings looked up per comparison. A probe returns at most PROBE_ROWS rows, so the work is bounded by
-# spellings x rows. Measured on 5,000 reports with 255 rows per spelling: 159 ms median at 256 spellings,
-# 394 ms with the whole 673-spelling set of 256 actor values (measure_694.py, spellings).
+# spellings x rows. Measured on 5,000 reports with 255 rows per spelling: about 170 ms median at 256
+# spellings, about 380 ms with the whole 673-spelling set of 256 actor values.
 PROBE_SPELLINGS = 256
 FILENAME_CHARS = 240
 EVIDENCE_LIMIT = 5
@@ -58,8 +58,8 @@ _NAMED = {
     EntityType.THREAT_ACTOR: "threat-actor", EntityType.INTRUSION_SET: "intrusion-set",
     EntityType.MALWARE: "malware",
 }
-# The index finds case variants. Mutexes and command lines are compared exactly. A URL folds its scheme
-# and host only: user info, path, query and fragment are exact.
+# The index finds case variants; the checks below keep only the ASCII ones. Mutexes and command lines are
+# compared exactly. A URL folds its scheme and host only: user info, path, query and fragment are exact.
 _EXACT = (EntityType.MUTEX, EntityType.COMMAND_LINE)
 _URL_START = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://")
 _STRENGTHS: tuple[Strength, ...] = ("strong", "medium", "weak")
@@ -96,12 +96,12 @@ _SOURCE_SQL = f"""
 # type and review filters, so rejected or mis-typed rows cannot force an unbounded scan.
 _MATCH_SQL = f"""
     SELECT probe.key, hit.capped, hit.job_id
-    FROM unnest(?::int[], ?::text[], ?::text[], ?::int[], ?::text[], ?::int[], ?::text[])
-        probe(key, kind, spelling, at1, text1, at2, text2)
+    FROM unnest(?::int[], ?::text[], ?::text[], ?::int[], ?::text[], ?::int[], ?::text[], ?::int[])
+        probe(key, kind, spelling, at1, text1, at2, text2, chars)
     CROSS JOIN LATERAL (
         WITH raw AS MATERIALIZED (
             SELECT job_id, entity_type, accepted, held_reason,
-                   CASE WHEN probe.at1 IS NOT NULL THEN value END AS exact_value
+                   CASE WHEN probe.at1 IS NOT NULL OR probe.chars IS NOT NULL THEN value END AS exact_value
             FROM entities
             WHERE lower(value) = lower(probe.spelling)
             LIMIT ?
@@ -110,6 +110,7 @@ _MATCH_SQL = f"""
         WHERE probe_size.size <= ? AND entity_type = probe.kind AND {SHIPS}
           AND (probe.at1 IS NULL OR substr(exact_value, probe.at1, length(probe.text1)) = probe.text1)
           AND (probe.at2 IS NULL OR substr(exact_value, probe.at2) = probe.text2)
+          AND (probe.chars IS NULL OR octet_length(left(exact_value, probe.chars)) = probe.chars)
         GROUP BY job_id
         UNION ALL
         SELECT true, NULL FROM probe_size WHERE probe_size.size > ?
@@ -145,26 +146,43 @@ class _Key:
     value: str
     strength: Strength
     spellings: tuple[str, ...]
-    # Exact spans (1-based start, text) a candidate's value must carry verbatim; the index covers the rest.
+    # Exact spans (1-based start, text) that a candidate's value must carry verbatim; the lookup covers the rest.
     spans: tuple[tuple[int, str], ...] = ()
+    # Characters from the start that a candidate must hold as ASCII: the folded part of a URL.
+    prefix: int | None = None
+
+
+# A URL's authority (scheme-and-host, user info, port) ends at the first of these; a backslash ends it too.
+_AUTHORITY_END = "/?#\\"
+# A host folds only when it is plainly a host: letters, digits, dots, hyphens, underscores, an optional port,
+# or a bracketed IPv6 address. Anything else is compared exactly.
+_PLAIN_HOST = re.compile(r"(?:\[[0-9A-Fa-f:.]*\]|[A-Za-z0-9._-]*)(?::[0-9]*)?")
+
+
+def _exact(kind: EntityType, value: str) -> _Key:
+    """A value compared exactly: the candidate's text must be the same."""
+    return _Key(kind, value, _FORCE[kind], (value,), ((1, value),))
 
 
 def _url_key(value: str, folded: str) -> _Key:
-    """Scheme and host fold; the user info, the path, the query and the fragment are exact.
+    """Scheme and host fold, ASCII only; the user info, the path, the query and the fragment are exact.
 
     The user info sits between the scheme and the host, so it is one exact span and the rest after the
-    host is another. A value without a scheme is exact as a whole."""
+    host is another. A URL is compared exactly as a whole when it has no scheme, when its scheme, user info
+    or host is not ASCII, or when its host is not plainly a host."""
     start = _URL_START.match(value)
     if start is None:
-        return _Key(EntityType.URL, value, _FORCE[EntityType.URL], (folded,), ((1, value),))
+        return _exact(EntityType.URL, value)
     end = start.end()
-    stop = next((i for i in range(end, len(value)) if value[i] in "/?#"), len(value))
+    stop = next((i for i in range(end, len(value)) if value[i] in _AUTHORITY_END), len(value))
     authority = value[end:stop]
     at = authority.rfind("@")
     userinfo, host = authority[:at + 1], authority[at + 1:]
+    if not value[:stop].isascii() or not _PLAIN_HOST.fullmatch(host):
+        return _exact(EntityType.URL, value)
     display = value[:end].lower() + userinfo + host.lower() + value[stop:]
     return _Key(EntityType.URL, display, _FORCE[EntityType.URL], (folded,),
-                ((end + 1, userinfo), (stop + 1, value[stop:])))
+                ((end + 1, userinfo), (stop + 1, value[stop:])), prefix=stop)
 
 
 def _key(kind: EntityType, value: str, folded: str) -> _Key:
@@ -173,7 +191,7 @@ def _key(kind: EntityType, value: str, folded: str) -> _Key:
     if kind is EntityType.URL:
         return _url_key(value, folded)
     if kind in _EXACT:
-        return _Key(kind, value, strength, (value,), ((1, value),))
+        return _exact(kind, value)
     stix_type = _NAMED.get(kind)
     mid = mitre_id_for(value, stix_type) if stix_type and value == value.strip() else None
     if mid:
@@ -182,13 +200,24 @@ def _key(kind: EntityType, value: str, folded: str) -> _Key:
         name = canonical_name(value, stix_type)
         display = name if mitre_id_for(name, stix_type) == mid else mid
         return _Key(kind, display, strength, spellings)
+    # Literal values fold ASCII letters only. PostgreSQL lower() also maps some non-ASCII letters to ASCII
+    # (U+0130, U+212A), so a non-ASCII literal is compared exactly.
+    if not value.isascii():
+        return _exact(kind, value)
     return _Key(kind, folded, strength, (folded,))
 
 
-def _slots(key: _Key) -> tuple[int | None, str | None, int | None, str | None]:
-    """The two exact spans of a key as SQL probe columns; NULL where the key has no such span."""
-    first, second = [*key.spans, None, None][:2]
-    return (*(first or (None, None)), *(second or (None, None)))
+def _slots(key: _Key, spelling: str) -> tuple[int | None, str | None, int | None, str | None, int | None]:
+    """The exact checks of a probe as SQL columns: two spans, then the ASCII prefix length (NULL where absent).
+
+    A spelling checked for ASCII folding: a candidate whose first characters are not ASCII is another value
+    (PostgreSQL lower() may fold it to ASCII). A non-ASCII spelling is compared exactly."""
+    if key.spans:
+        first, second = [*key.spans, None, None][:2]
+        return (*(first or (None, None)), *(second or (None, None)), key.prefix)
+    if spelling.isascii():
+        return (None, None, None, None, len(spelling))
+    return (1, spelling, None, None, None)
 
 
 def _document(candidate: str, row: Any) -> tuple[str, str]:
@@ -250,7 +279,7 @@ def _suggest(job_id: str, limit: int) -> RelatedReports:
 
         # Strongest values first. A value whose spellings do not fit the remaining budget is skipped and counted
         # in probe_limited; smaller values after it can still be looked up.
-        probes: list[tuple[int, EntityType, str, int | None, str | None, int | None, str | None]] = []
+        probes: list[tuple[int, EntityType, str, int | None, str | None, int | None, str | None, int | None]] = []
         skipped: set[int] = set()
         looked_up = 0
         for i, key in enumerate(eligible):
@@ -258,12 +287,12 @@ def _suggest(job_id: str, limit: int) -> RelatedReports:
                 skipped.add(i)
                 continue
             looked_up += len(key.spellings)
-            probes.extend((i, key.kind, spelling, *_slots(key)) for spelling in key.spellings)
-        indices, kinds, spellings, at1, text1, at2, text2 = (
-            zip(*probes, strict=True) if probes else ((), (), (), (), (), (), ()))
+            probes.extend((i, key.kind, spelling, *_slots(key, spelling)) for spelling in key.spellings)
+        indices, kinds, spellings, at1, text1, at2, text2, chars = (
+            zip(*probes, strict=True) if probes else ((), (), (), (), (), (), (), ()))
         matches = conn.execute(_MATCH_SQL, (
             list(indices), list(kinds), list(spellings), list(at1), list(text1), list(at2), list(text2),
-            PROBE_ROWS + 1, PROBE_ROWS, PROBE_ROWS,
+            list(chars), PROBE_ROWS + 1, PROBE_ROWS, PROBE_ROWS,
         )).fetchall()
         found = sorted({candidate for _, cap_hit, candidate in matches if not cap_hit})
         info = {row["id"]: row for row in conn.execute(_CANDIDATE_SQL, (job_id, found)).fetchall()}

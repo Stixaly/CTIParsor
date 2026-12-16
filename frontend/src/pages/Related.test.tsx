@@ -96,6 +96,21 @@ describe('Related reports', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
   })
 
+  it('renders two evidence rows with the same type and value, without a duplicate-key warning', async () => {
+    const item = { entity_type: 'url', value: 'http://evil.com/a', strength: 'strong' as const }
+    const match: RelatedReports = {
+      ...empty, state: 'matches',
+      reports: [{ job_id: 'target', filename: 'Target.pdf', counts: { strong: 2, medium: 0, weak: 0 }, evidence: [item, item] }],
+    }
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(match)))
+    renderPage()
+    expect(await screen.findAllByText('http://evil.com/a')).toHaveLength(2)
+    const duplicateKey = errors.mock.calls.some(call => String(call[0]).includes('same key'))
+    errors.mockRestore()
+    expect(duplicateKey).toBe(false)
+  })
+
   it('says the report does not exist, without a retry, when the server answers 404', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: 'Job not found' }), { status: 404 }))
     vi.stubGlobal('fetch', fetch)
