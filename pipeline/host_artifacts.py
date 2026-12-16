@@ -58,6 +58,7 @@ _PATH_CHARS = frozenset(string.ascii_letters + string.digits + "_-.:\\/%~")
 
 
 def enabled() -> bool:
+    """Whether EXTRACT_HOST_ARTIFACTS asks for the pass (off by default, ADR-0124)."""
     return env_bool("EXTRACT_HOST_ARTIFACTS")
 
 
