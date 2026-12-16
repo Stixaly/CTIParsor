@@ -96,9 +96,8 @@ test('the triage table: axe-clean, keyboard bulk over the filtered rows, refused
   expect(alerts.filter(a => !a.includes('not saved')), 'no other alert on the way').toEqual([])
 })
 
-test.skip(process.env.E2E_AUTH !== 'local', 'needs scripts/check_browser_e2e.sh --auth local')
-
 test('a reader gets the read-only table; a direct write is refused 403', async ({ browser }) => {
+  test.skip(process.env.E2E_AUTH !== 'local', 'needs scripts/check_browser_e2e.sh --auth local')
   const analystContext = await browser.newContext()
   const readerContext = await browser.newContext()
   const analyst = await analystContext.newPage()
