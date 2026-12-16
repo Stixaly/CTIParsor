@@ -9,6 +9,13 @@ theme.
 
 ## [Unreleased]
 
+- **Merge and split of entities from the graph (#704, ADR-0126).** On the Graph page's review view, a node's panel
+  offers Merge into… and Split…, and dragging a node onto another opens the merge; both show a preview (links
+  rewired, self-loops deleted, duplicate groups, conflicts) before calling the new analyst-only
+  `POST /api/jobs/{id}/relationships/merge` and `…/split`, which rewire relationships by value in one transaction
+  and report everything that happened. Conflicts — another session's edit (409 on a stale `expected_revision`),
+  an alias collision between types, or a row of your STIX bundle (ADR-0090) — change nothing and say so; a reader
+  gets 403. The bundle rebuild after the operation stays coherent with the decisions.
 - **Stage 1 reads document parts it lost (#983, ADR-0123).** Word headers, footers, footnotes, endnotes, text
   boxes, content controls, simple fields and tracked insertions are read; deleted text is not. An HTML page is
   decoded from its byte order mark, its bytes or its declared encoding (Windows-125x, ISO-8859, KOI8, Chinese,

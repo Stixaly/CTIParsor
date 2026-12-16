@@ -216,7 +216,8 @@ def test_every_operation_of_these_routes_declares_its_response():
         for path, item in paths.items() if path.startswith(_PREFIXES)
         for method in item
     ]
-    assert len(operations) == 17
+    # 17 on BASE; +2 with #704's POST …/relationships/merge and …/split (ADR-0126).
+    assert len(operations) == 19
 
     for path, method in operations:
         responses = paths[path][method]["responses"]

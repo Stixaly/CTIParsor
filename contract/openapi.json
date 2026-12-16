@@ -9299,6 +9299,252 @@
         "integer"
       ]
     },
+    "POST /api/jobs/{}/relationships/merge": {
+      "deprecated": false
+    },
+    "POST /api/jobs/{}/relationships/merge body": {
+      "media": [
+        "application/json"
+      ],
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge body.absorb_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge body.expected_revision": {
+      "required": false,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge body.keep_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.absorb_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.absorbed_value": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.dropped_self_loops": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.dropped_self_loops[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.duplicates": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.duplicates[]": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.duplicates[][]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.keep_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.revision": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.rewired": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.rewired[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.skipped_imported": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.skipped_imported[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:409": {
+      "media": []
+    },
+    "POST /api/jobs/{}/relationships/split": {
+      "deprecated": false
+    },
+    "POST /api/jobs/{}/relationships/split body": {
+      "media": [
+        "application/json"
+      ],
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split body.entity_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split body.expected_revision": {
+      "required": false,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split body.move_relationship_ids": {
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split body.move_relationship_ids[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split body.new_entity_type": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split body.new_value": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.created": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.duplicates": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.duplicates[]": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.duplicates[][]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.entity_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.moved": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.moved[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.revision": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.target_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:409": {
+      "media": []
+    },
     "POST /api/jobs/{}/rerun": {
       "deprecated": false
     },
