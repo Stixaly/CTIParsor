@@ -23,18 +23,15 @@ MAX_MENTIONS = 256
 
 _MUTEX_WORDS = ("mutexes", "mutex", "mutant")
 _MUTEX = compile_pattern("|".join(_MUTEX_WORDS), re.IGNORECASE | re.ASCII)
-_LIST_ITEM = compile_pattern(r"[ \t]*[-*+][ \t]+")
 _GUID = compile_pattern(r"[{]?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[}]?", re.IGNORECASE)
 _COMMAND_NAMES = ("powershell", "pwsh", "cmd", "rundll32", "reg", "schtasks", "certutil", "wmic", "bash", "curl")
 _COMMAND = compile_pattern(rf"(?:{'|'.join(_COMMAND_NAMES)})(?:\.exe)?", re.IGNORECASE | re.ASCII)
-_COMMAND_PREFIX = compile_pattern(r"[ \t]*(?:[-*+>$][ \t]+)?")
-_POWERSHELL_VERB_NOUN = compile_pattern(r"[A-Za-z]+-[A-Za-z][A-Za-z0-9-]*")
 _PHYSICAL_LINE = compile_pattern(r"[^\r\n]*(?:\r\n|\r|\n|$)")
 # A next line that can only continue a command cut by the layout (#974 review): a
 # %NAME% or $NAME placeholder then a blank, a pipe, && or ||, a redirection. A path
 # (%NAME%\x), a known command, a list item or prose does not match.
 _CONTINUES_LINE = compile_pattern(
-    r"[ \t]*(?:(?:%[A-Za-z_][A-Za-z0-9_]*%|\$[A-Za-z_][A-Za-z0-9_]*)[ \t]|\||&&|[0-9]?[<>])")
+    r"(?:(?:%[A-Za-z_][A-Za-z0-9_]*%|\$[A-Za-z_][A-Za-z0-9_]*)[ \t]|\||&&|[0-9]?[<>])")
 _PROSE = frozenset({
     "is", "are", "was", "were", "has", "have", "had", "can", "could", "will", "would",
     "should", "then", "which", "while", "followed", "follows", "used", "runs", "ran",
@@ -90,6 +87,22 @@ def _skip_space(text: str, pos: int) -> int:
     while pos < len(text) and text[pos] in " \t":
         pos += 1
     return pos
+
+
+def _after_marker(line: str, markers: str) -> int | None:
+    """Where the text after a leading marker (a bullet, a prompt) and its blanks starts; None without one."""
+    pos = _skip_space(line, 0)
+    if pos >= len(line) or line[pos] not in markers:
+        return None
+    after = _skip_space(line, pos + 1)
+    return after if after > pos + 1 else None
+
+
+def _verb_noun(token: str) -> bool:
+    """A PowerShell command name: Verb-Noun, in ASCII letters, digits after the noun's first letter."""
+    verb, dash, noun = token.partition("-")
+    return (token.isascii() and bool(dash) and verb.isalpha() and noun[:1].isalpha()
+            and noun.replace("-", "").isalnum())
 
 
 def _word_at(text: str, pos: int, word: str) -> bool:
@@ -279,7 +292,7 @@ def _has_argument(args: str, bare: str) -> bool:
     if first[0] in "-/'\"$%\\" or any(c in first for c in "=\\/:."):
         return True
     if bare in {"powershell", "pwsh"}:
-        return bool(_POWERSHELL_VERB_NOUN.fullmatch(first))
+        return _verb_noun(first)
     if bare == "reg":
         return first.lower() in {"add", "compare", "copy", "delete", "export", "import",
                                  "load", "query", "restore", "save", "unload", "flags"}
@@ -459,9 +472,9 @@ def extract_host_artifacts(text: str) -> tuple[list[RawEntity], dict[str, int]]:
     mutex_list = False
     for i, line in enumerate(lines):
         line_end = starts[i] + len(line)
-        bullet = _LIST_ITEM.match(line) if mutex_list else None
+        bullet = _after_marker(line, "-*+") if mutex_list else None
         read_item = False
-        for value, start, end in _mutex_values(line, counts, list_start=bullet.end() if bullet else None):
+        for value, start, end in _mutex_values(line, counts, list_start=bullet):
             emit(EntityType.MUTEX, value, starts[i] + start, starts[i] + end, starts[i], line_end)
             read_item = True
         label = line.strip(" \t")
@@ -470,8 +483,8 @@ def extract_host_artifacts(text: str) -> tuple[list[RawEntity], dict[str, int]]:
 
         if i <= through_line:
             continue
-        prefix = _COMMAND_PREFIX.match(line)
-        prefix_end = prefix.end() if prefix else 0
+        marked = _after_marker(line, "-*+>$")
+        prefix_end = _skip_space(line, 0) if marked is None else marked
         trimmed = len(line.rstrip(" \t"))   # once per line: rstrip copies a long line that ends in blanks
         passed = 0
         previous = 0
@@ -503,7 +516,7 @@ def extract_host_artifacts(text: str) -> tuple[list[RawEntity], dict[str, int]]:
             if bare not in _COMMAND_NAMES:
                 continue
             next_option = i + 1 < len(lines) and _starts_option(lines[i + 1])
-            next_continues = i + 1 < len(lines) and _CONTINUES_LINE.match(lines[i + 1]) is not None
+            next_continues = i + 1 < len(lines) and _CONTINUES_LINE.match(lines[i + 1].lstrip(" \t")) is not None
             if _skip_space(line, end) == len(line) and next_option:
                 counts["host_artifact_ambiguous"] += 1
                 continue
