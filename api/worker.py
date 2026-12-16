@@ -1436,15 +1436,15 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
                     (job_id,),
                 ).fetchall()
 
-                # The rows the mode leaves out, for the ledger (ADR-0111 §5), and
-                # the per-state counts stamped on the Report.
-                excluded_entity_rows: list = []
-                if mode == decisions.EXPORT_MODE_REVIEWED_ONLY:
-                    excluded_entity_rows = conn.execute(
-                        "SELECT value, entity_type, accepted, held_reason, decision_origin "
-                        "FROM entities WHERE job_id=? AND " + withheld,
-                        (job_id,),
-                    ).fetchall()
+                # The rows the mode leaves out: their names keep no alias (#975), in every
+                # mode, and in `reviewed_only` they are the rows the ledger records (ADR-0111 §5).
+                withheld_entity_rows = conn.execute(
+                    "SELECT value, entity_type, accepted, held_reason, decision_origin "
+                    "FROM entities WHERE job_id=? AND " + withheld,
+                    (job_id,),
+                ).fetchall()
+                excluded_entity_rows = withheld_entity_rows if mode == decisions.EXPORT_MODE_REVIEWED_ONLY else []
+                # The per-state counts stamped on the Report.
                 summary = bundle_export.review_counts(conn, job_id)
 
                 # The rejected entity rows, for the JSON-blob fields below.
@@ -1737,6 +1737,16 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         logger.debug(f"[finalize] document anchor unavailable: {exc}")
         document_anchor = None
 
+    # The names that do not ship keep no alias (#975): the rows of this mode that are
+    # rejected, held or not reviewed yet (read in the snapshot above, with the same reason
+    # the relationships get), and every active deny row, whether or not the LLM returned
+    # it.  A row with a null or blank value names nothing.
+    from pipeline.object_aliases import DENIED, withheld_mapping
+    from pipeline.overrides import denied_keys
+    withheld_names = withheld_mapping(
+        [(row["value"], _refusal_reason(row)) for row in withheld_entity_rows]
+        + [(name, DENIED) for name, _etype in denied_keys()])
+
     # Stage 4 through the same function a pipeline run uses (ADR-0059).
     from pipeline.bundle_ledger import MappingLedger
     ledger = MappingLedger()
@@ -1763,6 +1773,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         baseline=baseline_build,
         refused_relationships=refused_relationships,
         indicators=scope is None or "indicator" in scope["types"],
+        withheld_entity_names=withheld_names,
     )
     bundle_json = baseline_stix.serialize_bundle(
         bundle, baseline_build.verbatim if baseline_build is not None else None)

@@ -122,18 +122,28 @@ An object holds at most 16 aliases.
 A spelling the report writes has a sentence in the ledger, even when a shipping
 row also carries it; a spelling that only a shipping row carries has none. The
 sentence is the window of at most 300 characters on each side of the spelling,
-marked `...` where it is cut. The names of rows that do not ship come from
-`withheld_entity_names` (rejected or held by the analyst) and from Stage 4's own
-review (a held row whose type is not verified, `held_for_review`). While that
-snapshot is unknown (`None`, the current production default), a spelling that no
-shipping row carries is refused as `not_checked`.
+marked `...` where it is cut.
+
+The pipeline run and the finalize name the spellings that do not ship, and such a
+name keeps no alias: a row the mode leaves out is refused with its reason
+(`rejected_by_analyst` when the analyst rejected it, `held_for_review` when it is
+held, `not_reviewed` when it is pending in `reviewed_only`); a name held by the
+type verification of a run is `held_for_review`; an active deny row is `denied`,
+whether the LLM returned the name or only the text holds it. A name carried by
+several rows keeps the first reason in that order. A name that a shipping row
+carries as well is refused too: the shipping row still ships. Deny rows match the
+name whatever their type, since an alias is a name: a deny row for a malware also
+refuses the same spelling as an actor's alias, which only refuses. Only callers
+outside those two paths pass no names: then a spelling that no shipping row
+carries is refused as `not_checked`.
 
 The mapping ledger records each spelling considered in `object_aliases`:
 `attack_text` (written in the report) or `attack_row` (carried by a row), its
 sentence when there is one, and the outcome or refusal reason. The reasons are
 `ambiguous_attack_name`, `other_object_name`, `part_of_other_name`, `in_url`,
 `not_nfkc`, `invisible_characters`, `generic_or_short`, `attack_identifier`,
-`rejected_by_analyst`, `held_for_review`, `not_checked` and `alias_limit`.
+`rejected_by_analyst`, `denied`, `held_for_review`, `not_reviewed`, `not_checked`
+and `alias_limit`.
 
 ## Context in descriptions (ADR-0093)
 

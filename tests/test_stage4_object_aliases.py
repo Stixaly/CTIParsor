@@ -648,12 +648,12 @@ def test_finalize_publishes_no_rejected_or_held_spelling_and_is_stable(temp_db, 
         conn.execute("UPDATE entities SET accepted=1, held_reason=NULL WHERE id='e4'")
         conn.commit()
     assert actors_after_two_rebuilds() == [("APT29", ["Cozy Bear", "NOBELIUM"])]
-    # The analyst merges NOBELIUM into APT29: the absorbed row is deleted. Its spelling is no
-    # longer carried by a shipping row, and the snapshot is unknown here (not wired yet): refused.
+    # The analyst merges NOBELIUM into APT29: the absorbed row is deleted, so no row withholds the
+    # spelling any more, and the report writes it: it is published (the worker passes the names).
     with temp_db.get_conn() as conn:
         conn.execute("DELETE FROM entities WHERE id='e4'")
         conn.commit()
-    assert actors_after_two_rebuilds() == [("APT29", ["Cozy Bear"])]
+    assert actors_after_two_rebuilds() == [("APT29", ["Cozy Bear", "NOBELIUM"])]
     assert all("Midnight Blizzard" not in a and "Mandiant" not in a
                for _, aliases in actors_after_two_rebuilds() for a in aliases)
 

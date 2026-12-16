@@ -25,7 +25,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -550,6 +550,7 @@ def build_bundle(
     baseline=None,
     refused_relationships=None,
     indicators: bool = True,
+    withheld_entity_names: Mapping[str, str] | None = None,
 ):
     """Stage 4 (with the Stage 4c long-distance inferer it needs) — shared by
     a pipeline run and by finalize.  `cve_metadata` comes from lookup_cves().
@@ -559,7 +560,11 @@ def build_bundle(
     `refused_relationships` are the rows that do not ship (rejected, or held
     for review), whose triples graph completion may not add back (ADR-0013,
     amendment 2026-10-26).  `indicators` is False when `indicator` is outside the
-    report's extraction scope (ADR-0117): Stage 4 builds none."""
+    report's extraction scope (ADR-0117): Stage 4 builds none.
+    `withheld_entity_names` maps the names that do not ship to their reason
+    (`rejected_by_analyst`, `denied`, `held_for_review`, `not_reviewed`): such a
+    name is not published as an alias (#975).  Both production paths pass it; None
+    means the names are unknown to the caller (Stage 4 documents what that allows)."""
     from pipeline.stage4_stix_mapping import build_stix_bundle
     from pipeline.stage4c_long_distance import default_long_distance_inferer
 
@@ -582,6 +587,7 @@ def build_bundle(
         document_anchor=document_anchor,
         baseline=baseline,
         refused_relationships=refused_relationships,
+        withheld_entity_names=withheld_entity_names,
         indicators=indicators,
     )
 
@@ -1900,7 +1906,8 @@ class _Run:
         from pipeline.bundle_ledger import MappingLedger
         from pipeline.mitre_db import revoked_error
         from pipeline.named_entities import with_named_entities
-        from pipeline.overrides import without_denied_listed
+        from pipeline.object_aliases import DENIED, withheld_mapping
+        from pipeline.overrides import denied_keys, without_denied_listed
         from pipeline.stage4b_graph_completion import HELD_FOR_REVIEW, RefusedRelationship, attack_pairs_error
         ledger = MappingLedger()
         # Enrich mode (ADR-0090 lot 4): the baseline is merged into Stage 4's
@@ -1953,6 +1960,13 @@ class _Run:
         for value, claimed, verified, source in r.type_retyped:
             ledger.entity(value, claimed, "dropped", reason="type_retyped",
                           verified_type=verified, source=source)
+        # The names that do not ship keep no alias (#975): the ones Stage 3t held, and every
+        # active deny row, whether the LLM returned the name or only the text holds it (the
+        # deny list is read whole, not only the names it met above).  Complete, never None.
+        withheld_names = withheld_mapping([
+            *((h.name, HELD_FOR_REVIEW) for h in r.llm_result.entity_review),
+            *((name, DENIED) for name, _etype in denied_keys()),
+        ])
         from pipeline import llm_stats
         ld_before = llm_stats.snapshot()   # for the 4c record (#998)
         indicators = self.scope is None or "indicator" in self.scope
@@ -1974,6 +1988,7 @@ class _Run:
             baseline=build,
             refused_relationships=held,
             indicators=indicators,
+            withheld_entity_names=withheld_names,
         )
         r.ledger = ledger.to_dict()
         n_objects = len(list(r.bundle.objects))

@@ -916,15 +916,15 @@ def build_stix_bundle(
       rule, nor Stage 4b (ADR-0013, amendment 2026-10-26); the ledger's
       `refused` lists what was not built.
 
-    withheld_entity_names - {name: reason} for every entity row of the job that
-      does not ship: rejected (`rejected_by_analyst`) or held (`held_for_review`)
-      by the analyst. Used only for the object aliases (#975, object_aliases.py).
-      None means the snapshot is unknown: an alias is then published only if a
-      shipping row carries its spelling, and any other is refused `not_checked`.
-      An empty mapping states that the job has no such row. Not wired yet: the
-      worker (api/worker.py) and the orchestrator (pipeline/orchestrator.py) will
-      pass the job's review decisions here once the pending merges land, so the
-      default None applies until then.
+    withheld_entity_names - {name: reason} for the names that do not ship: the
+      rows the mode leaves out (`rejected_by_analyst`, `held_for_review`,
+      `not_reviewed`) and the active deny rows (`denied`). Used only for the
+      object aliases (#975, object_aliases.py), so a name in it keeps no alias.
+      The pipeline run and the finalize pass it, complete (an empty mapping when
+      nothing is withheld). None means the caller does not know the names: an
+      alias is then published only if a shipping row carries its spelling, and
+      any other is refused `not_checked`. Only callers outside those two paths
+      (scripts, the replay) pass None.
 
     Relationship dates (ADR-0063 §7): each SRO carries every assertion in
     `x_temporal_assertions`; `start_time` / `stop_time` are set only where the

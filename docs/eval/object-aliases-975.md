@@ -10,9 +10,10 @@ times. Report texts, sentences and full bundles stay local, and so does the list
 of published aliases. Each published alias is an ATT&CK spelling of its object's
 own identifier.
 
-The withheld-names snapshot is measured in two states: `None` (unknown, the
-production default today) and an empty mapping (a job with no rejected or held
-row). The counts are entries of `object_aliases` in the mapping ledger.
+The replay calls Stage 4 directly with the two shapes of names a caller can pass:
+`None` (the names are unknown; the pipeline run and the finalize never pass it)
+and an empty mapping (a job with no row kept out and no deny row). The counts are
+entries of `object_aliases` in the mapping ledger.
 
 `None` (a spelling carried by a row publishes; others are `not_checked`):
 
@@ -22,7 +23,7 @@ row). The counts are entries of `object_aliases` in the mapping ledger.
 | Emitted, carried by a shipping row | 0 | 1 |
 | Refused: generic or short | 8 | 6 |
 | Refused: other object owns the name | 4 | 2 |
-| Refused: not checked (no snapshot) | 5 | 1 |
+| Refused: not checked (names unknown) | 5 | 1 |
 | Refused: inside a URL | 0 | 1 |
 | Refused: part of another object's name | 0 | 1 |
 | Refused: ambiguous ATT&CK form | 0 | 0 |
@@ -123,5 +124,6 @@ and ATT&CK aliases imported into this instance (the probes use invented names).
   its ATT&CK object in Stage 4, whose name lookup strips and lowercases only. It
   ships as a separate object with those spaces. This is Stage 4's existing naming,
   left as it is; only aliases change in this feature.
-- While the worker does not pass the withheld-names snapshot, a spelling that
-  only the report writes is refused as `not_checked`.
+- A caller that passes no names (`None`: scripts, the replay) refuses a spelling
+  that no shipping row carries as `not_checked`. The pipeline run and the finalize
+  pass the names of the rows they keep out, and the active deny rows.

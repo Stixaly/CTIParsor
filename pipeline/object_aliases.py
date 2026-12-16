@@ -28,7 +28,12 @@ from pipeline.aliases import alias_surface_forms, attack_ids_for_surface, mitre_
 from pipeline.bundle_ledger import MappingLedger
 from pipeline.evidence_span import sentence_bounds
 from pipeline.stage3_llm import _GENERIC_ACTOR_TERMS, _GENERIC_MALWARE_TERMS
-from pipeline.stage4b_graph_completion import _norm_name  # the key Stage 4b merges names on
+from pipeline.stage4b_graph_completion import (  # the key Stage 4b merges names on, and the reasons
+    HELD_FOR_REVIEW,
+    NOT_REVIEWED,
+    REJECTED_BY_ANALYST,
+    _norm_name,
+)
 from pipeline.stix_access import field
 
 # The largest group of the shipped gazetteer has 16 spellings, its name included.
@@ -57,6 +62,29 @@ class _Occurrence:
     right: int
     refusal: str | None
     covered: tuple[str, ...]
+
+
+# Why a name is kept out of the aliases. A name that several rows or rules keep out is
+# reported with the first of these, in this order (the analyst's rejection before a rule).
+DENIED = "denied"
+WITHHELD_ORDER: tuple[str, ...] = (REJECTED_BY_ANALYST, DENIED, HELD_FOR_REVIEW, NOT_REVIEWED)
+
+
+def _rank(reason: str) -> int:
+    return WITHHELD_ORDER.index(reason) if reason in WITHHELD_ORDER else len(WITHHELD_ORDER)
+
+
+def withheld_mapping(pairs: Iterable[tuple[str | None, str]]) -> dict[str, str]:
+    """{name: reason} from (name, reason) pairs, as `withheld_entities` takes it. A missing or
+    blank name is skipped; a name with several reasons keeps the first in WITHHELD_ORDER, so
+    the result does not depend on the order of the pairs."""
+    out: dict[str, str] = {}
+    for name, reason in pairs:
+        if isinstance(name, str) and name.strip():
+            key = name.strip()
+            if key not in out or _rank(reason) < _rank(out[key]):
+                out[key] = reason
+    return out
 
 
 def _key(value: str) -> str:
@@ -286,6 +314,7 @@ def collect_object_aliases(
     do not ship, each with its reason (`rejected_by_analyst` or `held_for_review`).
     None means the snapshot is unknown: then only a spelling carried by a shipping
     row may become an alias, and another spelling is refused as `not_checked`.
+    The pipeline run and the finalize pass a mapping; None is left to callers outside them.
     An empty mapping states that there is no such row.
 
     `held_names` (rows Stage 4 keeps out, held for review), `rejected_objects` (the
@@ -302,13 +331,13 @@ def collect_object_aliases(
         return {}
     shipped_of = {oid: _shipped_names(registered_rows[oid]) for oid in targets}
     withheld: dict[str, str] = {}
-    for value, why in (withheld_entities or {}).items():
-        withheld.setdefault(_wide(value), why)
-    for obj in rejected_objects:
-        for value in _names(obj):
-            withheld.setdefault(_wide(value), "rejected_by_analyst")
-    for value in held_names:
-        withheld.setdefault(_wide(value), "held_for_review")
+    sources = [*(withheld_entities or {}).items(),
+               *((value, REJECTED_BY_ANALYST) for obj in rejected_objects for value in _names(obj)),
+               *((value, HELD_FOR_REVIEW) for value in held_names)]
+    for value, why in sources:      # the first reason in WITHHELD_ORDER, whatever the order of the sources
+        key = _wide(value)
+        if key not in withheld or _rank(why) < _rank(withheld[key]):
+            withheld[key] = why
 
     owners: dict[str, set[str]] = defaultdict(set)
     named: list[tuple[str, str]] = []
