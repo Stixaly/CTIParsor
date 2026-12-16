@@ -342,13 +342,16 @@ def _check_duplicate(conn: DBConnection, source_sha256: str, requested: ImportSe
     raise HTTPException(409, detail.model_dump())
 
 
-def _checked_queue_position(conn: DBConnection) -> int:
-    """Reserve room in the queue for a checked import before it creates any rows."""
+def _checked_queue_position(conn: DBConnection, job_id: str) -> int:
+    """The place in the queue of a checked import whose rows this transaction just wrote.  503 when the queue is
+    full: the caller's transaction then rolls those rows back.  Called last, because every checked import takes
+    this one lock: held across a slow insert, it would refuse the others."""
     from api.worker import _QUEUE_MAX_DEPTH
 
     # Independently keyed from the source lock (two-int advisory key space).
     conn.execute("SELECT pg_advisory_xact_lock(682, 1)")
-    position = conn.execute("SELECT count(*) FROM jobs WHERE status='queued'").fetchone()[0] + 1
+    position = conn.execute(
+        "SELECT count(*) FROM jobs WHERE status='queued' AND id <> ?", (job_id,)).fetchone()[0] + 1
     if 0 < _QUEUE_MAX_DEPTH < position:
         raise HTTPException(503, "The processing queue is full — try again in a few minutes.")
     return position
@@ -425,14 +428,12 @@ def start_job(
     try:
         with get_conn() as conn:
             with transaction(conn):
-                position = None
                 if check_duplicate:
                     if source_sha256 is None:
                         raise ValueError("A checked import requires a source fingerprint")
                     _check_duplicate(conn, source_sha256, ImportSettings(
                         tlp_level=tlp, pap_level=pap, extraction_scope=extraction_scope, pipeline_mode=mode,
                     ))
-                    position = _checked_queue_position(conn)
                 conn.execute(
                     "INSERT INTO jobs (id, original_filename, status, tlp_level, pap_level, pipeline_mode, "
                     "imported_by, extraction_scope_json, source_sha256, created_at, updated_at) "
@@ -449,14 +450,17 @@ def start_job(
                          baseline.raw.decode("utf-8"), baseline.index.to_json(), intake_json(baseline.intake),
                          ts, ts),
                     )
-                if position is not None:
+                if check_duplicate:
+                    position = _checked_queue_position(conn, job_id)
                     _insert_progress_event(conn, job_id, EVENT_QUEUED, {"status": "queued", "position": position})
     except HTTPException:
         raise
     except Exception as exc:
         if not check_duplicate and not isinstance(exc, PostgresError):
             raise
-        logger.error("Could not check or store report import %s: %s", job_id, exc)
+        # Never str(exc): PostgreSQL's DETAIL quotes the row it refused, report content included.
+        logger.error("Could not check or store report import %s: %s (SQLSTATE %s)",
+                     job_id, type(exc).__name__, getattr(exc, "sqlstate", None))
         raise HTTPException(503, "The report import could not be checked or stored — try again later.") from exc
     if baseline is not None:
         log_exclusions(job_id, baseline.intake.excluded)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import errno
+import logging
 import multiprocessing
 import os
 import socket
@@ -423,3 +424,36 @@ def test_reader_cannot_see_duplicate_details_on_any_import_route(client, temp_db
     ):
         assert response.status_code == 403 and response.json()["detail"] != {"reason": "duplicate"}
     assert len(_rows(temp_db)) == len(_files()) == 1
+
+
+def test_slow_checked_import_does_not_refuse_an_unrelated_one(client, temp_db):
+    conn = temp_db.get_conn()
+    conn.execute(
+        "CREATE FUNCTION slow_named_import() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+        "IF NEW.original_filename = 'slow.txt' THEN PERFORM pg_sleep(4); END IF; RETURN NEW; END $$"
+    )
+    conn.execute("CREATE TRIGGER slow_named_import BEFORE INSERT ON jobs "
+                 "FOR EACH ROW EXECUTE FUNCTION slow_named_import()")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(_upload, client, TEXT_BYTES, "slow.txt")
+        deadline = time.monotonic() + 15
+        while not conn.execute("SELECT count(*) FROM pg_stat_activity WHERE state='active' "
+                               "AND query LIKE 'INSERT INTO jobs%'").fetchone()[0]:
+            assert time.monotonic() < deadline, "the slow import never reached its INSERT"
+            time.sleep(0.02)
+        unrelated = _upload(client, TEXT_BYTES + b"another report", "other.txt")
+        assert first.result(timeout=60).status_code == 200
+    assert unrelated.status_code == 200, unrelated.text
+
+
+def test_refused_baseline_insert_logs_no_report_content(client, temp_db, caplog):
+    raw = (Path(__file__).parent / "fixtures" / "baselines" / "opencti_report.json").read_text(encoding="utf-8")
+    temp_db.get_conn().execute("ALTER TABLE job_baselines ADD CONSTRAINT refuse_all CHECK (size_bytes < 0)")
+    with caplog.at_level(logging.DEBUG):
+        response = client.post("/api/ingest/text", json={
+            "text": TEXT_BYTES.decode(), "on_duplicate": "ask", "baseline_bundle": raw,
+        })
+    assert response.status_code == 503, response.text
+    assert "SQLSTATE 23514" in caplog.text
+    assert "bundle--" not in caplog.text
+    assert _rows(temp_db) == [] and _files() == set()

@@ -250,7 +250,8 @@ types. For enrichment only the mode (`full` or `enrich`) is compared, not the ST
 baseline bundle: the same source matches whatever bundle it was enriched with. Failed
 reports can match; deleted reports cannot. To proceed, resubmit with `create`. Existing reports and their review decisions are never copied.
 
-With `ask`, a failed duplicate check or full queue answers 503; no job or baseline
+With `ask`, an import waits at most 2 seconds for another one of the same content, then
+answers 503 (a retry gets the 409). A failed duplicate check or full queue answers 503; no job or baseline
 is created and the request's source files are removed. A 409 also removes them.
 
 ### The STIX types a report extracts (ADR-0117)
