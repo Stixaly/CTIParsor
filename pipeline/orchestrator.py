@@ -776,11 +776,22 @@ class _Run:
         # (ADR-0063 §4) — a pasted text has no file, but may have a header line.
         # Read from the final text (figures included), the same text finalize
         # reads it from, so a rebuild finds the same anchor.
+        # #1117: extract_anchor() reads the HTML publication metadata, and a
+        # read that fails there is noted in the ingestion record — the record
+        # is kept open around the call so the note reaches the stage report
+        # (ADR-0104: the stage is degraded, with the reason).
         try:
-            self.r.anchor = extract_anchor(self.doc.file_path, self.r.text)
+            with ingestion_record():
+                self.r.anchor = extract_anchor(self.doc.file_path, self.r.text)
+                anchor_notes = ingestion_notes()
+                anchor_ref_error = reference_date_error()
         except Exception as exc:   # an anchor must never fail a run
             logger.warning(f"[Stage 1] document anchor unavailable: {exc}")
             self.r.anchor = None
+            anchor_notes, anchor_ref_error = [], None
+        # A note raised both by the read and by the anchor is said once.
+        notes = [*notes, *(n for n in anchor_notes if n not in notes)]
+        ref_error = ref_error or anchor_ref_error
 
         t0 = time.monotonic()
         max_chars = chunk_size_for(len(self.r.text))
