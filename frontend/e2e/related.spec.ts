@@ -1,26 +1,33 @@
 import { randomBytes } from 'node:crypto'
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test } from '@playwright/test'
+import { expect, test, type APIResponse } from '@playwright/test'
 import { settledStatus, uniqueName } from './journey'
 
 test('open related reports from review and follow plain-text evidence with the keyboard', async ({ page, request }) => {
   const hash = randomBytes(32).toString('hex')
-  const upload = async (name: string, context: string, digest: string) => {
-    const response = await request.post('/api/upload', { multipart: {
-      file: { name, mimeType: 'text/plain', buffer: Buffer.from(`${context}\n\nSHA-256: ${digest}\n`) },
-      tlp_level: 'CLEAR',
-      pap_level: 'WHITE',
-    } })
-    expect(response.ok()).toBeTruthy()
+  const finished = async (response: APIResponse) => {
+    expect(response.status(), await response.text()).toBe(200)
     const job = await response.json() as { job_id: string; filename: string }
     expect(await settledStatus(request, job.job_id)).toBe('for_review')
     return job
   }
-  const source = await upload(uniqueName('related-source', '.txt'), 'An indicator was reported in a file.', hash)
-  const target = await upload(uniqueName('<img src=x data-untrusted-related>', '.txt'),
-    'An analyst observed this file indicator.', hash)
+  // Pasted text: every journey shares the 10 uploads a minute the API allows, and only the
+  // hostile file name needs a real upload.
+  const paste = async (title: string, context: string, digest: string) => finished(
+    await request.post('/api/ingest/text', { data: {
+      title, text: `${context}\n\nSHA-256: ${digest}\n`, tlp_level: 'CLEAR', pap_level: 'WHITE',
+    } }))
+  const source = await paste(uniqueName('related-source', ''), 'An indicator was reported in a file.', hash)
+  const target = await finished(await request.post('/api/upload', { multipart: {
+    file: {
+      name: uniqueName('<img src=x data-untrusted-related>', '.txt'), mimeType: 'text/plain',
+      buffer: Buffer.from(`An analyst observed this file indicator.\n\nSHA-256: ${hash}\n`),
+    },
+    tlp_level: 'CLEAR',
+    pap_level: 'WHITE',
+  } }))
   expect(target.filename).toContain('<img')
-  const unrelated = await upload(uniqueName('related-empty', '.txt'), 'A separate file indicator was reported.',
+  const unrelated = await paste(uniqueName('related-empty', ''), 'A separate file indicator was reported.',
     randomBytes(32).toString('hex'))
 
   await page.goto(`/review/${source.job_id}`)
