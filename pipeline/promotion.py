@@ -48,6 +48,13 @@ DEFAULT_SHARE = 0.8
 # The gazetteer skips shorter keys (stage2b_gazetteer._MIN_NAME_LEN).
 _MIN_TERM_LEN = 4
 
+# The UNIQUE (term, entity_type, action) index of entity_overrides is a
+# B-tree whose row PostgreSQL caps at 2 704 bytes: a longer term makes the
+# upsert fail outright (#1086), so terms are capped at the entry points.
+# 2 048 bytes leaves room for the entity type, the action and the row
+# overhead well under that cap.
+_MAX_TERM_BYTES = 2048
+
 # pipeline.baseline_stix.SOURCE; not imported, that module pulls Stage 4.
 _BASELINE_SOURCE = "baseline_stix"
 
@@ -127,6 +134,14 @@ def compute_candidates(
     for value, entity_type, source, accepted, job_id in decisions:
         term = normalise(value)
         if not term or entity_type not in NAMED_TYPES:
+            continue
+        term_bytes = len(term.encode("utf-8"))
+        if term_bytes > _MAX_TERM_BYTES:
+            # #1086: the term would make the upsert fail on the B-tree row
+            # cap — refused here, visibly (the term itself is not logged: it
+            # comes from a report).
+            logger.warning(f"[promotion] a {term_bytes}-byte term was dropped "
+                           f"(max {_MAX_TERM_BYTES} bytes, entity_type={entity_type})")
             continue
         t = tallies.setdefault((term, entity_type), _Tally())
         # A NULL source names no stage: not listed (sorting it beside a string raised TypeError, #418).
@@ -314,11 +329,16 @@ def add_manual(conn, term: str, entity_type: str, action: str, now: str, *,
     """
     if not term.strip():
         raise ValueError("'term' must not be empty")
+    key = normalise(term)
+    if len(key.encode("utf-8")) > _MAX_TERM_BYTES:
+        # #1086: a longer term would make the upsert fail on the B-tree row
+        # cap of the UNIQUE (term, entity_type, action) index.
+        raise ValueError(f"'term' must be at most {_MAX_TERM_BYTES} bytes "
+                         f"({len(key.encode('utf-8'))} given)")
     if action == "promote":
         reason = validate_promote_term(term)
         if reason:
             raise ValueError(reason)
-    key = normalise(term)
     # A blank display would be stored as "": the term stands in for it (#890).
     display = (display or "").strip() or term.strip()
     conn.execute(
