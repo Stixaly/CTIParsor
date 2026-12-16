@@ -9,6 +9,14 @@ theme.
 
 ## [Unreleased]
 
+- **Local sessions work behind the proxy password gate (#1113; frontend of #1098).** With
+  `AUTH_MODE=local` and the shipped nginx `auth_basic`, login succeeded but every following
+  request answered 401: the browser's `Authorization: Basic` made the app ignore the session
+  cookie. nginx now forwards `Authorization` only when it is a Bearer token, and the app only
+  reads a Bearer header; the session cookie decides otherwise. API tokens still work and a
+  forged `X-Forwarded-For` still grants nothing (docs/deployment.md). Coverage also reads the
+  ATT&CK index of the release the report declares, and object URLs are revoked in
+  `try/finally` at every download site (#1098).
 - **Accessible triage table on the review page (#718, ADR-0127).** A **Table** tab of
   `/review/:jobId` lists the report's entities and relationships as a filterable, sortable table
   (state, provenance, citation per row) with an explicit checkbox selection — the header checkbox
