@@ -2,18 +2,22 @@
 from __future__ import annotations
 
 import errno
+import json
 import logging
 import multiprocessing
 import os
 import socket
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
 from threading import Barrier
 from urllib.parse import urlsplit
 
+import psycopg
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from api.db_backend import PgConnection
@@ -457,3 +461,78 @@ def test_refused_baseline_insert_logs_no_report_content(client, temp_db, caplog)
     assert "SQLSTATE 23514" in caplog.text
     assert "bundle--" not in caplog.text
     assert _rows(temp_db) == [] and _files() == set()
+
+
+def test_a_failed_store_does_not_chain_the_refused_row(temp_db, tmp_path):
+    # PostgreSQL's error quotes the row it refused, report content included. The 503 must not carry that error: no
+    # __cause__, and no chained context in the formatted traceback (`from None`).
+    from api.routes import _common
+
+    temp_db.get_conn().execute("ALTER TABLE job_baselines ADD CONSTRAINT refuse_all CHECK (size_bytes < 0)")
+    raw = BASELINE.read_bytes()
+    marker = next(obj["id"] for obj in json.loads(raw)["objects"] if obj.get("type") == "report")
+    dest = tmp_path / "report.txt"
+    dest.write_bytes(TEXT_BYTES)
+    with pytest.raises(HTTPException) as info:
+        _common.start_job("chained-job", dest, "report.txt", None, None, baseline=_common.read_baseline(raw, None),
+                          source_sha256="a" * 64, check_duplicate=True)
+    assert info.value.status_code == 503
+    assert info.value.__cause__ is None and info.value.__suppress_context__
+    assert marker not in str(info.value.detail)
+    assert marker not in "".join(traceback.format_exception(info.value))
+
+
+def _lose_the_commit_answer(monkeypatch, db, outcome):
+    """Lose the answer to the next COMMIT, and nothing else. "stored": the commit is applied, then the connection dies
+    with the answer. "absent": the connection dies before COMMIT is sent. "unknown": the commit is applied, the
+    connection dies, and the database cannot be reached for the lookup that follows."""
+    real_commit = PgConnection.commit
+    armed = [True]
+
+    def commit(self):
+        if not armed[0]:
+            return real_commit(self)
+        armed[0] = False
+        if outcome == "absent":
+            self._conn.close()
+        else:
+            real_commit(self)
+            with psycopg.connect(db.DATABASE_URL, autocommit=True) as killer:
+                killer.execute("SELECT pg_terminate_backend(%s)", (self._conn.info.backend_pid,))
+        if outcome == "unknown":
+            with socket.socket() as endpoint:
+                endpoint.bind(("127.0.0.1", 0))
+                url = urlsplit(db.DATABASE_URL)
+                refused = url._replace(netloc=f"{url.netloc.rsplit(':', 1)[0]}:{endpoint.getsockname()[1]}")
+                monkeypatch.setattr(db, "DATABASE_URL", refused.geturl())
+        raise psycopg.OperationalError(f"connection lost at COMMIT ({outcome})")
+
+    monkeypatch.setattr(PgConnection, "commit", commit)
+
+
+@pytest.mark.parametrize("outcome", ["stored", "absent", "unknown"])
+@pytest.mark.parametrize("policy", ["ask", "create"])
+@pytest.mark.parametrize("route", ["upload", "text", "url"])
+def test_a_lost_commit_answer_is_settled_by_the_stored_row(route, policy, outcome, client, temp_db, capture,
+                                                           monkeypatch):
+    # The job's row decides. Stored: the import goes on as after a normal commit. Absent: 503 and no file. Unreadable:
+    # 503 and the files stay, since the job may exist. A capture keeps its PDF, its text and its metadata.
+    files_per_job = 3 if route == "url" else 1
+    with monkeypatch.context() as patched:
+        _lose_the_commit_answer(patched, temp_db, outcome)
+        if route == "upload":
+            response = _upload(client, policy=policy)
+        elif route == "text":
+            response = client.post("/api/ingest/text", json={"text": TEXT, "on_duplicate": policy})
+        else:
+            response = client.post("/api/ingest/url", json={"url": CAPTURE_URL, "on_duplicate": policy})
+    if outcome == "stored":
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "queued"
+        assert len(_rows(temp_db)) == 1 and len(_files()) == files_per_job
+    elif outcome == "absent":
+        assert response.status_code == 503, response.text
+        assert not _rows(temp_db) and not _files()
+    else:
+        assert response.status_code == 503, response.text
+        assert len(_rows(temp_db)) == 1 and len(_files()) == files_per_job

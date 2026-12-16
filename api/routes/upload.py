@@ -18,6 +18,7 @@ from api.rate_limit import limiter
 from api.response_models.upload import OnDuplicate, UploadResult
 from api.routes._common import (
     IMPORT_RESPONSES,
+    ImportOutcomeUnknown,
     baseline_markings,
     check_baseline_request,
     enrichment_enabled,
@@ -280,6 +281,7 @@ def upload_file(
         return start_job(job_id, dest, file.filename or "unknown", tlp_level, pap_level, baseline=baseline,
                          imported_by=imported_by, extraction_scope=extraction_scope,
                          source_sha256=fingerprint.hexdigest(), check_duplicate=on_duplicate == "ask")
-    except BaseException:
-        dest.unlink(missing_ok=True)
+    except BaseException as exc:
+        if not isinstance(exc, ImportOutcomeUnknown):  # its job may exist: the report stays with it
+            dest.unlink(missing_ok=True)
         raise

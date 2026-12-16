@@ -30,6 +30,7 @@ from api.response_models.ingest import IngestJob, IngestUrlJob
 from api.response_models.upload import OnDuplicate
 from api.routes._common import (
     IMPORT_RESPONSES,
+    ImportOutcomeUnknown,
     StoredBaseline,
     baseline_markings,
     baseline_text_bytes,
@@ -283,8 +284,9 @@ async def ingest_text(request: Request, body: TextIngestRequest):
             return start_job(job_id, dest, filename, tlp, pap, baseline=baseline, imported_by=imported_by,
                              extraction_scope=extraction_scope, source_sha256=sha256(raw).hexdigest(),
                              check_duplicate=body.on_duplicate == "ask")
-        except BaseException:
-            dest.unlink(missing_ok=True)
+        except BaseException as exc:
+            if not isinstance(exc, ImportOutcomeUnknown):  # its job may exist: the text stays with it
+                dest.unlink(missing_ok=True)
             raise
 
     return await asyncio.to_thread(store_and_start)
@@ -434,9 +436,10 @@ async def ingest_url(request: Request, body: UrlIngestRequest):
             return start_job(job_id, text_dest, filename, tlp, pap, baseline=baseline, imported_by=imported_by,
                              extraction_scope=extraction_scope, source_sha256=sha256(raw).hexdigest(),
                              check_duplicate=body.on_duplicate == "ask")
-        except BaseException:
-            for path in (staging, dest, text_dest, meta_dest):
-                path.unlink(missing_ok=True)
+        except BaseException as exc:
+            if not isinstance(exc, ImportOutcomeUnknown):  # its job may exist: the capture's files stay with it
+                for path in (staging, dest, text_dest, meta_dest):
+                    path.unlink(missing_ok=True)
             raise
 
     # Once staged, the thread owns the files through admission, even if the request is cancelled.

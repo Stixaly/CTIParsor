@@ -13,7 +13,16 @@ from fastapi import HTTPException
 from psycopg import Error as PostgresError
 
 from api.baseline_store import intake_json, log_exclusions, scrubbed
-from api.db import EVENT_DONE, EVENT_QUEUED, _insert_progress_event, _lock, get_conn, now_iso, transaction
+from api.db import (
+    EVENT_DONE,
+    EVENT_QUEUED,
+    _insert_progress_event,
+    _lock,
+    get_conn,
+    now_iso,
+    reset_connections,
+    transaction,
+)
 from api.db_backend import DBConnection
 from api.logging_config import get_logger
 from api.response_models.upload import DuplicateDetail, DuplicateImportResponse, DuplicateReport, ImportSettings
@@ -398,6 +407,30 @@ def _fail_unqueued_job(job_id: str) -> str | None:
         return None
 
 
+_IMPORT_NOT_STORED = "The report import could not be checked or stored — try again later."
+
+
+class ImportOutcomeUnknown(HTTPException):
+    """A 503 whose job may exist: its COMMIT may have been applied, and its answer and the store were lost. The
+    routes keep the request's source files, so the job's file is not removed (its id is in the log)."""
+
+    def __init__(self) -> None:
+        super().__init__(503, _IMPORT_NOT_STORED)
+
+
+def _stored_after_lost_answer(job_id: str) -> bool | None:
+    """Whether the job's row is in the store, after its COMMIT's answer was lost: True, False, or None when the store
+    cannot be read. The connection that lost the answer may be dead, and get_conn() keeps it until a query fails, so
+    the thread's connection is closed and reopened first."""
+    try:
+        reset_connections()
+        return get_conn().execute("SELECT 1 FROM jobs WHERE id=?", (job_id,)).fetchone() is not None
+    except Exception as exc:  # noqa: BLE001 — answered as unknown
+        logger.error("Could not look up import %s after its answer was lost: %s (SQLSTATE %s)",
+                     job_id, type(exc).__name__, getattr(exc, "sqlstate", None))
+        return None
+
+
 def start_job(
     job_id: str, dest: Path, filename: str, tlp: str | None, pap: str | None,
     *, baseline: StoredBaseline | None = None, imported_by: str | None = None,
@@ -425,6 +458,7 @@ def start_job(
 
     mode = "enrich" if baseline else "full"
     ts = now_iso()
+    body_done = False
     try:
         with get_conn() as conn:
             with transaction(conn):
@@ -453,6 +487,7 @@ def start_job(
                 if check_duplicate:
                     position = _checked_queue_position(conn, job_id)
                     _insert_progress_event(conn, job_id, EVENT_QUEUED, {"status": "queued", "position": position})
+                body_done = True  # the last statement of the transaction: a failure after it is at COMMIT
     except HTTPException:
         raise
     except Exception as exc:
@@ -461,7 +496,16 @@ def start_job(
         # Never str(exc): PostgreSQL's DETAIL quotes the row it refused, report content included.
         logger.error("Could not check or store report import %s: %s (SQLSTATE %s)",
                      job_id, type(exc).__name__, getattr(exc, "sqlstate", None))
-        raise HTTPException(503, "The report import could not be checked or stored — try again later.") from exc
+        if not body_done:
+            # The body failed, so the transaction rolled back: nothing is stored, and the caller removes the source.
+            raise HTTPException(503, _IMPORT_NOT_STORED) from None
+        # The body was complete and COMMIT failed: it may have been applied, its answer lost. The row decides.
+        stored = _stored_after_lost_answer(job_id)
+        if stored is None:
+            raise ImportOutcomeUnknown() from None
+        if not stored:
+            raise HTTPException(503, _IMPORT_NOT_STORED) from None
+        logger.warning("Import %s is stored although the answer to its COMMIT was lost: it goes on", job_id)
     if baseline is not None:
         log_exclusions(job_id, baseline.intake.excluded)
 

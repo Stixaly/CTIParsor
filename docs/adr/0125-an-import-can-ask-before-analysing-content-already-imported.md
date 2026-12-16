@@ -54,8 +54,12 @@ and every role that may import may already read every report (ADR-0097).
 - Reports imported before migration 31 have no fingerprint and never match.
 - The comparison is on exact bytes. A file with CRLF line ends does not match its
   own text pasted, and a URL matches only if its rendered text has not changed.
-- For enrichment, the mode is compared, not the STIX bundle supplied.
+- Matching depends on the content alone. The settings (TLP, PAP, scope, mode) are
+  shown, not compared, and neither is the STIX bundle supplied with an enrichment.
 - A `create` import is `uploaded` from its insert until it is queued: an `ask` in
   that instant does not see it.
+- When the answer to the COMMIT is lost, the job's row decides: stored, the import
+  goes on; absent, 503 and no file; unreadable, 503 and the source is kept, since the
+  job may exist.
 - Analysing a URL anyway captures the page again.
 - The bundle does not change.

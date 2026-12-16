@@ -14,7 +14,9 @@ theme.
   answers 409 when a report with the same content exists, with the five newest matches and their TLP, PAP,
   extraction scope and mode, and creates no job. The New report dialog asks, then offers to open a report,
   analyse anyway or cancel. Migration 31 adds `jobs.source_sha256`; reports imported before it never match, and
-  no review decision is reused.
+  no review decision is reused. With `create`, a database failure while storing the job now answers 503 instead
+  of an unhandled 500. When the answer to the COMMIT is lost, the stored job decides the answer; the source is
+  kept if the store cannot be read.
 - **ATT&CK Navigator layers (#703).** Download a UTF-8 Enterprise, Mobile, or ICS layer from Review or
   `GET /api/jobs/{id}/navigator`, with tactics and parent expansion from the export's ATT&CK track and
   the strongest review colour and evidence for each technique and tactic. The API warns when a stored
