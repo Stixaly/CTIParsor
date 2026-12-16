@@ -353,15 +353,23 @@ def collect_object_aliases(
             return "alias_limit"
         return None
 
+    def row_spelling(oid: str, identity: set[str], row_keys: set[str], key: str, values: list[str]) -> str:
+        """The spelling a row key stands for: the first in sorted order that passes the guards
+        which do not depend on the object's aliases, else the first. Independent of row order."""
+        ordered = sorted(values)
+        return next((v for v in ordered if refusal(oid, identity, row_keys, 0, v, key) is None), ordered[0])
+
     result: dict[str, list[str]] = {}
     for oid, obj in targets.items():
         identity, forms = known[oid]
-        rows = {_key(probe): value for probe, value in shipped_of[oid].items() if attack_ids_for_surface(probe)}
+        spellings: dict[str, list[str]] = defaultdict(list)
+        for probe, value in shipped_of[oid].items():
+            if attack_ids_for_surface(probe):
+                spellings[_key(probe)].append(value)
         row_keys = {_key(probe) for probe in shipped_of[oid]}
         existing = {_key(value) for value in _names(obj)}     # the name is one of them
         aliases = list(field(obj, "aliases") or ())
-        # Per key: (source, value, sentence, refusal already decided). Forms come in
-        # sorted order, so the aliases come out sorted (a generated object has none yet).
+        # Per key: (source, value, sentence, refusal already decided).
         proposals: dict[str, tuple[str, str, str, str | None]] = {}
         for form in sorted(forms):
             key = _key(form)
@@ -369,8 +377,8 @@ def collect_object_aliases(
             valid = next((o for o in occurrences if _reason_of(o, oid) is None), None)
             if valid is not None:
                 proposals[key] = ("attack_text", valid.value, _extract(valid), None)
-            elif key in rows:
-                proposals[key] = ("attack_row", rows[key], "", None)
+            elif key in spellings:
+                proposals[key] = ("attack_row", row_spelling(oid, identity, row_keys, key, spellings[key]), "", None)
             elif occurrences:
                 first = occurrences[0]
                 proposals[key] = ("attack_text", first.value, _extract(first), _reason_of(first, oid))
@@ -382,5 +390,5 @@ def collect_object_aliases(
             if reason is None:
                 aliases.append(value)
                 existing.add(key)
-                result[oid] = aliases
+                result[oid] = sorted(aliases, key=lambda v: (_key(v), v))
     return result

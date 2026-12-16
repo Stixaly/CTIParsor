@@ -1,7 +1,10 @@
 """Object aliases through Stage 4 and validation through Stage 5 (#975, lot 1).
 
-Each guard of pipeline/object_aliases.py has one test, driven by report text
-through build_stix_bundle. The source "aka" construction is not read at all.
+Each guard of pipeline/object_aliases.py has one test. Most drive report text
+through build_stix_bundle; the others call collect_object_aliases directly: the
+growth and blocker-scan probes, a row with inner spaces, a spelling covered by two
+objects, case variants of one row, and an object that already has aliases. The
+source "aka" construction is not read at all.
 """
 from __future__ import annotations
 
@@ -653,3 +656,39 @@ def test_finalize_publishes_no_rejected_or_held_spelling_and_is_stable(temp_db, 
     assert actors_after_two_rebuilds() == [("APT29", ["Cozy Bear"])]
     assert all("Midnight Blizzard" not in a and "Mandiant" not in a
                for _, aliases in actors_after_two_rebuilds() for a in aliases)
+
+
+# ── Verification of e1d6ea2e: case variants of one row, and the order of preset aliases ──
+
+@pytest.mark.parametrize("rows", [["BRIAR", "briar"], ["briar", "BRIAR"]])
+def test_case_variant_rows_keep_the_capitalised_spelling(rows):
+    # "briar" is a CASE form: refused unless capitalised. Whatever the order of the rows, the
+    # capitalised spelling is the one proposed.
+    mal = stix2.Malware(name="Mandrake", is_family=True, id=MALWARE_ID)
+    result = object_aliases.collect_object_aliases(
+        [mal], {MALWARE_ID: rows}, "Mandrake was active.", MappingLedger(),
+        skip_ids=(), withheld_entities={})
+    assert result == {MALWARE_ID: ["BRIAR"]}
+
+
+@pytest.mark.parametrize("rows", [["BRIAR", "briar"], ["briar", "BRIAR"]])
+def test_case_variant_rows_keep_the_capitalised_spelling_through_stage_4(rows):
+    bundle = build_stix_bundle(
+        [], LLMEnrichmentResult(malware_families=rows), "Case variants",
+        report_text="Mandrake was active.", ledger=MappingLedger(), graph_completion=False,
+        withheld_entity_names={})
+    (mandrake,) = [o for o in bundle.objects if o.get("type") == "malware" and o.get("name") == "Mandrake"]
+    assert mandrake.get("aliases") == ["BRIAR"]
+
+
+def test_preset_aliases_are_listed_in_sorted_order():
+    # An object that already carries aliases gets its new ones in the same sorted list.
+    actor = stix2.ThreatActor(name="APT29", id=ID, aliases=["Zebra"])
+    result = object_aliases.collect_object_aliases(
+        [actor], {ID: {"APT29"}}, "Cozy Bear and NOBELIUM were named.", MappingLedger(),
+        skip_ids=(), withheld_entities={})
+    assert result == {ID: ["Cozy Bear", "NOBELIUM", "Zebra"]}
+
+
+MALWARE_ID = "malware--00000000-0000-4000-8000-0000000000bb"
+ID = "threat-actor--00000000-0000-4000-8000-0000000000aa"
