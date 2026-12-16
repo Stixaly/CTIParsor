@@ -9,6 +9,12 @@ theme.
 
 ## [Unreleased]
 
+- **Aliases of actors, malware and tools (#975, ADR-0132).** A report that says "Cozy Bear" ships `APT29` with
+  the alias `Cozy Bear`; the object's `name` and `id` do not change. Only ATT&CK spellings of the same object that
+  the report writes count: "APT29 (aka X)" adds nothing when ATT&CK does not know X. Ambiguous names, names of
+  another object in the bundle, and names rejected, held for review or on the deny list are refused, each with its
+  reason in the mapping ledger (`object_aliases`). Importing an alias can rename an object that OpenCTI holds
+  under that name. Existing bundles get their aliases at the next finalize.
 - **Local sessions work behind the proxy password gate (#1113; frontend of #1098).** With
   `AUTH_MODE=local` and the shipped nginx `auth_basic`, login succeeded but every following
   request answered 401: the browser's `Authorization: Basic` made the app ignore the session

@@ -137,6 +137,11 @@ refuses the same spelling as an actor's alias, which only refuses. Only callers
 outside those two paths pass no names: then a spelling that no shipping row
 carries is refused as `not_checked`.
 
+To keep a name out of the aliases, reject its row or add a deny row. A deleted
+row, or a row merged into another, leaves no decision against its name: if the
+report writes it, it can ship as an alias. The deny list is read once per
+process: rows activated by a script while the API runs are used after a restart.
+
 The mapping ledger records each spelling considered in `object_aliases`:
 `attack_text` (written in the report) or `attack_row` (carried by a row), its
 sentence when there is one, and the outcome or refusal reason. The reasons are

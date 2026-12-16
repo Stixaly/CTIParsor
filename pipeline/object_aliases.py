@@ -310,12 +310,12 @@ def collect_object_aliases(
     to the names of the rows merged into it. Only those ids can change: a baseline
     object keeps its aliases as received, and so does any id in `skip_ids`.
 
-    `withheld_entities` is the complete snapshot of the names of entity rows that
-    do not ship, each with its reason (`rejected_by_analyst` or `held_for_review`).
+    `withheld_entities` is the complete snapshot of the names that do not ship, each
+    with its reason (WITHHELD_ORDER): the entity rows kept out and the deny rows.
     None means the snapshot is unknown: then only a spelling carried by a shipping
     row may become an alias, and another spelling is refused as `not_checked`.
     The pipeline run and the finalize pass a mapping; None is left to callers outside them.
-    An empty mapping states that there is no such row.
+    An empty mapping states that there is no such name.
 
     `held_names` (rows Stage 4 keeps out, held for review), `rejected_objects` (the
     baseline objects the analyst rejected) and `other_objects` (the shipping
