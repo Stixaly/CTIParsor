@@ -893,6 +893,7 @@ read [CONTRIBUTING.md](CONTRIBUTING.md); the test strategy is in
 | Every pipeline stage, the quality layers, ATT&CK data, offline support | [docs/pipeline.md](docs/pipeline.md) |
 | The full `.env` reference | [docs/configuration.md](docs/configuration.md) |
 | The web UI, page by page | [docs/web-ui.md](docs/web-ui.md) |
+| How related reports are proposed | [docs/related-reports.md](docs/related-reports.md) |
 | What each extracted value becomes in STIX | [docs/stix-output.md](docs/stix-output.md) |
 | Detection coverage, walkthrough | [docs/detection-coverage.md](docs/detection-coverage.md) |
 | REST API reference | [docs/api.md](docs/api.md) |

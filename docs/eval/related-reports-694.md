@@ -17,11 +17,8 @@ normalization and ranking, and exclude HTTP transport and authentication.
 | 5,000 | Ordinary | 5.17 | 6.14 | 6.61 |
 | 5,000 | Hostile | 9.68 | 10.98 | 11.35 |
 
-The machine ran faster in this run than in the earlier ones: the baseline
-without a shared value dropped from 11.4 to 7.8 ms in the worst-case table, so
-the absolute figures move between runs. The 10-report hostile maximum has been
-between 123 and 158 ms across runs; the other maxima varied by a few
-milliseconds.
+Absolute figures depend on the machine and its load. Across repeated
+measurements the 10-report hostile maximum was between 123 and 158 ms.
 
 Each comparison issues seven `execute` calls (BEGIN, two `set_config` calls
 for the 750 ms statement timeout and `plan_cache_mode`, the source read, the
@@ -59,7 +56,8 @@ different type with the same literal).
 - **Spellings per comparison:** see the next section.
 - **750 ms per SQL statement:** a work bound for the statements, not a service
   level objective for transport or connection establishment. The worst case
-  measured below stays under 150 ms in this run.
+  measured below had a median of 144 to 226 ms and a maximum of 396 ms over
+  several measurements.
 - **10 default / 20 maximum reports, five evidence previews:** contract bounds
   on the page and evidence. The preview holds the five most discriminating
   values; the counts cover every shared value. Filenames are limited to 240
@@ -81,8 +79,10 @@ reports, so a spelling held by the source itself has N + 1 rows.
 | 255 rows per spelling (256 rows, not capped), no budget | 357.2 | 375.6 | 378.4 | 24 | 0 | 232 |
 
 Without the budget, the worst case reached 378 ms, which is too close to the
-750 ms statement timeout. The 256-spelling budget keeps it below 150 ms in this
-run. Values whose spellings do not fit the remaining budget are counted in
+750 ms statement timeout. With the 256-spelling budget the same case took at
+most 149 ms here; an independent measurement of the same case on the same
+machine, under another load, gave a median of 210 ms and a maximum of 381 ms.
+Values whose spellings do not fit the remaining budget are counted in
 `probe_limited`. At 255 rows per spelling, 232 values were removed as common
 after their lookups had run (no budget), so the lookups are spent before the
 frequency rule applies.
@@ -97,8 +97,7 @@ model-assisted extraction and verification stages.
 
 For each source the production comparison requested up to 20 suggestions.
 Pairs were deduplicated without regard to direction and grouped by their
-strongest shared evidence. After the URL, non-ASCII and document-frequency rules
-were tightened, the counts were the same as before.
+strongest shared evidence.
 
 | Pair category | Strong | Medium | Weak alone |
 |---|---:|---:|---:|

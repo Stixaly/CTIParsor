@@ -46,7 +46,7 @@ Values are compared as stored, with these rules:
 
 - **Most values** (domains, email addresses, registry keys, literal names,
   tools, techniques and the like): ASCII letters are compared without case.
-  Other letters are compared exactly, so `İ.invalid` and `i.invalid` are
+  The evidence shows them in lower case. Other letters are compared exactly, so `İ.invalid` and `i.invalid` are
   different values, and so are a KELVIN SIGN and a `k`.
 - **URLs:** the scheme and host are compared without ASCII case, when the host
   is plainly a host: letters, digits, dots, hyphens, underscores, an optional
@@ -93,7 +93,9 @@ several identical imports of it, count once.
 separate suggestions. They count as one document only when they carry a
 fingerprint. Imports stored before fingerprints were introduced (schema version
 31) have none, and neither do the runs of such a report, so each of those counts
-on its own. A value shared only by such runs can therefore make a report common.
+on its own. A value shared only by such runs can therefore become common. Seen
+from that report its runs are one family, and seen from another report they are
+several documents: near the threshold, the link can show in one direction only.
 
 **Reruns and identical imports** are not related reports. A candidate in the
 source's rerun family (`parent_job_id`, in either direction, recursively) is

@@ -755,4 +755,3 @@ def test_slow_comparison_is_cut_by_the_statement_timeout(temp_db, temp_db_client
     response = temp_db_client.get(f"/api/jobs/{_id(1)}/related")
     assert response.status_code == 503
     assert time.monotonic() - started < 4.0
-
