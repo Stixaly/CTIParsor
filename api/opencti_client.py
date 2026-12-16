@@ -110,6 +110,7 @@ _SCO_TYPES = {
     "mac-addr": ("Mac-Addr", "MacAddr", "value"),
     "autonomous-system": ("Autonomous-System", "AutonomousSystem", "number"),
     "mutex": ("Mutex", "Mutex", "name"),
+    "process": ("Process", "Process", "command_line"),
     "windows-registry-key": ("Windows-Registry-Key", "WindowsRegistryKey", "key"),
     "user-agent": ("User-Agent", "UserAgent", "value"),
     "software": ("Software", "Software", "name"),

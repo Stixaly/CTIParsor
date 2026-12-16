@@ -567,12 +567,61 @@ inflate past 512 MiB is refused before it is parsed, as is one with more than 50
 members (checked on the file size first), one nesting an archive (zip depth bounded at
 one) or one carrying a VBA macro; a lying zip header is read in blocks of at most 1 MiB
 (`ZipExtFile.MAX_N` bounded at import), and any input file over 50 MB is refused
-(`_check_ooxml_size`, `_MAX_INPUT_BYTES`, `pipeline/stage1_ingestion.py`, ADR-0113). OCR
-reads each page in the languages of `OCR_LANG`: by default `auto`, where Tesseract's
+(`_check_ooxml_size`, `_MAX_INPUT_BYTES`, `pipeline/stage1_ingestion.py`, ADR-0113).
+
+- **Word:** the body includes content controls (block, run and table-cell level),
+  tracked insertions, moved-to text, field results (`fldSimple`), smart tags and
+  custom XML blocks, read in place; deleted and moved-from text is never read.
+  Text boxes are read once, from the `mc:Choice` copy. Headers, footers, footnotes
+  and endnotes follow the body under part markers. A text repeated within one kind
+  of part (headers, footers, footnotes, endnotes) is read once; the same text under
+  another kind is read again. Rows marked deleted with tracked changes are not read;
+  rows marked inserted are. A malformed optional attribute (`w:gridBefore`,
+  `w:gridSpan`) is read as its default (0, 1), bounded at 1,000 columns: it never
+  refuses the document. Each package member is parsed once for the whole document,
+  however many relationships name it. A `.rels` part keeps at most 10,000
+  relationships; the rest are not read and that is noted (a 300,000-entry part took
+  2.7 s and 188 MB, the bound 0.09 s and 5 MB, measured on generated files). An
+  unreadable optional part is noted and the body is kept; a walk cut at 32 levels is
+  noted. A part that holds a DOCTYPE is not read: in the main document or a package part the file is
+  refused, in a header or a note the body is kept and the part noted. A strict OOXML file (`purl.oclc.org` namespaces) is refused with a
+  `ValueError` that names it.
+- **HTML:** the BOM comes first (UTF-8 or UTF-16; a UTF-32 BOM is refused). Without
+  one, a declaration in the first 1,024 bytes is read as the WHATWG Encoding
+  Standard reads it: `ascii` and `iso-8859-1` as Windows-1252, `gb2312` and `gbk`
+  as GB18030, `shift_jis` as CP932, `euc-kr` as CP949, `big5` as Big5-HKSCS. The
+  other allow-listed codecs are Windows-125x, ISO-8859-2 to -16, KOI8-R/U, EUC-JP
+  and GB18030; UTF-7, ISO-2022, HZ and UTF-32 are refused. Bytes that are valid
+  UTF-8 with 8-bit characters are UTF-8 whatever the declaration says. A declared
+  encoding that fails is read with its invalid bytes replaced. With no usable
+  declaration, or a declared UTF-8 the bytes are not, damaged UTF-8 (at least one
+  valid multi-byte sequence) is read as UTF-8 with the invalid bytes replaced, and
+  anything else as Windows-1252. Every replacement, refusal and fallback is noted
+  (`ingestion_notes()`); publication metadata uses the same decoder.
+  Data rows become one line, cells joined by ` | `: a `rowspan` cell repeats on
+  each row it covers, at its column; a `colspan` cell is written once; `<br>` is a
+  space; comments are ignored, CDATA is text. A span is read as HTML reads it: ASCII
+  digits after optional white space, anything after them ignored; a value with a sign,
+  another script's digits or no digits counts as 1; an explicit `rowspan="0"` runs to
+  the end of the table. Empty blocks in a cell are ignored and do not count toward the
+  64-block limit. Layout tables keep their original text boundaries: a nested table, a
+  cell with several non-empty blocks or with text beside a block, a row with text
+  outside its cells. A cell with more than 64 non-empty blocks is left as text and
+  noted once per document. A table whose span grid would hold more than four values
+  per cell, plus one per row and 1,024, is left as text and noted.
+- **Degradation:** a partial read of the document's text (an unreadable part, a page
+  or table cut, a fallback encoding) is noted and makes Stage 1 `degraded`. The
+  publication-date metadata read of an HTML page is not covered: its note is not
+  carried into the stage report yet (#1117).
+- **PDF:** text pages in a mixed PDF use the same rich-text preference as
+  text-only PDFs. Recovered wrapped rows stay with their source page. Scanned
+  pages use OCR in place.
+
+OCR reads each page in the languages of `OCR_LANG`: by default `auto`, where Tesseract's
 script detection on the page picks the languages of its script, and otherwise the
 values written there (see [configuration.md](configuration.md#ocr)). It runs in
-batches of ten pages: a
-Tesseract failure on one page is logged and costs only that page, and a batch that cannot be rendered is logged and skipped whole
+batches of ten for wholly scanned documents. A Tesseract failure costs only the
+affected page; a batch that cannot be rendered is logged and skipped whole
 (`pipeline/stage1_ingestion.py`).
 
 ### 3. Hallucination filter (Stage 3b)

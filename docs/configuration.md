@@ -688,6 +688,25 @@ default.
 # IOC_ROLE_FILTER=true
 ```
 
+### Host artifact extraction (#974)
+
+Set `EXTRACT_HOST_ARTIFACTS=true` to extract cited mutex names and literal
+commands for a small allowlist (PowerShell/pwsh, cmd, rundll32, reg, schtasks,
+certutil, wmic, bash and curl). The setting defaults to `false` and the run
+configuration records its effective value. When enabled, `mutex` and
+`process` are selectable in a custom extraction scope and included in
+Everything. Commands are handled as text. Only explicit, unambiguous layout
+continuations are joined; ordinary file and network IoCs are still extracted.
+
+Off, nothing is extracted. A command line or mutex typed by hand, and rows stored
+while the setting was on, still ship at a rebuild. The API refuses a command line
+with a control, bidi, zero-width, format or surrogate character (400, tab allowed),
+as the extractor does; other types are unchanged.
+
+Stage 2 records `host_artifacts` in its report when the pass is enabled,
+including refusal counts. The pass limits values to 2,048 characters and
+keeps at most 256 mentions per report. Exceeding either cap degrades Stage 2.
+
 ## Analyst feedback
 
 Besides `THRESHOLD_CALIBRATION_ENABLED` and `ENTITY_OVERRIDES_ENABLED` above:

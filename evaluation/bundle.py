@@ -15,13 +15,13 @@ from stix2patterns.v21.pattern import Pattern
 
 # The SCO types that become a gold IoC type, and the property holding the value.
 _SCO_TYPE = {"ipv4-addr": "ipv4", "ipv6-addr": "ipv6", "domain-name": "domain", "url": "url",
-             "email-addr": "email", "mac-addr": "mac_addr", "mutex": "mutex",
+             "email-addr": "email", "mac-addr": "mac_addr", "mutex": "mutex", "process": "command_line",
              "windows-registry-key": "registry_key", "autonomous-system": "asn", "file": "file"}
 _SCO_FIELD = {"ipv4-addr": "value", "ipv6-addr": "value", "domain-name": "value", "url": "value",
-              "email-addr": "value", "mac-addr": "value", "mutex": "name",
+              "email-addr": "value", "mac-addr": "value", "mutex": "name", "process": "command_line",
               "windows-registry-key": "key", "autonomous-system": "number", "file": "name"}
 # The value property of any SCO an Indicator is based on (as `evaluation.__main__._SCO_VALUE`).
-_VALUE_FIELD = {"file": "name", "windows-registry-key": "key", "user-account": "user_id", "mutex": "name"}
+_VALUE_FIELD = {**_SCO_FIELD, "user-account": "user_id"}
 _HASH_TYPE = {"MD5": "md5", "SHA1": "sha1", "SHA256": "sha256", "SHA512": "sha512"}
 _ENTITY_TYPE = {"malware": "malware", "tool": "tool", "campaign": "campaign",
                 "threat-actor": "threat_actor", "intrusion-set": "threat_actor"}

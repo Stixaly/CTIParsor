@@ -8,24 +8,35 @@ HTML captures, and splits the text into overlapping chunks for Stage 3
 (chunk_text()).
 """
 
+import codecs
 import csv
 import errno
 import io
 import logging
 import os
+import posixpath
+import re
 import zipfile
+import zlib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date, datetime, time, timezone
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from xml.etree.ElementTree import Element
+from zipfile import ZipFile
 
 import defusedxml.ElementTree as ET
-import docx
 import openpyxl
 import pdfplumber
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, CData, NavigableString, Tag
+from defusedxml import DTDForbidden
+from pdfminer.converter import TextConverter
+from pdfminer.layout import LAParams
+from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
+from pdfplumber.page import Page
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
@@ -152,8 +163,7 @@ def ingest(file_path: str) -> str:
 
     suffix = path.suffix.lower()
 
-    # HTML and text readers do not raise on corrupt input (#609): only the
-    # binary formats whose parsers raise their own exception types are wrapped.
+    # Wrap formats whose parsers can raise their own exception types.
     if suffix == ".pdf":
         raw = _read_corrupt_as_value_error(path, _read_pdf, "pdf")
     elif suffix == ".docx":
@@ -165,7 +175,7 @@ def ingest(file_path: str) -> str:
     elif suffix == ".csv":
         raw = _read_corrupt_as_value_error(path, _read_csv, "csv")
     elif suffix in (".html", ".htm"):
-        raw = _read_html(path)
+        raw = _read_corrupt_as_value_error(path, _read_html, "HTML")
     elif suffix in (".txt", ".md"):
         raw = path.read_text(encoding="utf-8", errors="replace")
     else:
@@ -450,10 +460,10 @@ def extract_anchor(file_path: str | None, text: str):
             logger.debug(f"[anchor] capture metadata unreadable for {file_path}: {exc}")
         if path.suffix.lower() in (".html", ".htm"):
             try:
-                candidates.extend(html_publication_candidates(
-                    path.read_text(encoding="utf-8", errors="replace")))
+                candidates.extend(html_publication_candidates(_read_html_source(path)))
             except Exception as exc:
                 logger.debug(f"[anchor] HTML metadata unreadable for {file_path}: {exc}")
+                _note_incomplete(f"HTML publication metadata unreadable: {type(exc).__name__}")
     candidates.extend(header_candidates(text or ""))
     if path is not None:
         created = extract_reference_date(str(path))
@@ -775,7 +785,7 @@ def ingestion_record() -> Iterator[None]:
     """Collects, for the document read inside the block, the reads that came out
     incomplete (ingestion_notes()) and why the reference date is missing
     (reference_date_error()).  Nothing is collected outside the block."""
-    token = _ingestion_record.set({"notes": [], "reference_date_error": None})
+    token = _ingestion_record.set({"notes": {}, "reference_date_error": None})
     try:
         yield
     finally:
@@ -783,17 +793,29 @@ def ingestion_record() -> Iterator[None]:
 
 
 def _note_incomplete(note: str) -> None:
-    """Adds one read that came out incomplete to the document's record, when one is collecting."""
+    """Adds one read that came out incomplete to the document's record, when one is collecting.
+    A message already there is counted, not repeated (see ingestion_notes())."""
     record = _ingestion_record.get()
     if record is not None:
-        record["notes"].append(note)
+        record["notes"][note] = record["notes"].get(note, 0) + 1
+
+
+def _note_once(note: str) -> None:
+    """Adds a note to the document's record once, however often it is raised."""
+    record = _ingestion_record.get()
+    if record is not None:
+        record["notes"].setdefault(note, 1)
 
 
 def ingestion_notes() -> list[str]:
-    """The reads of the document inside ingestion_record() that came out
-    incomplete, one note each: [] for an ordinary document."""
+    """The reads of the document inside ingestion_record() that came out incomplete:
+    one note per distinct message, with the count when it was raised more than once;
+    [] for an ordinary document."""
     record = _ingestion_record.get()
-    return list(record["notes"]) if record is not None else []
+    if record is None:
+        return []
+    return [note if count == 1 else f"{note} (repeated {count} times)"
+            for note, count in record["notes"].items()]
 
 
 def reference_date_error() -> str | None:
@@ -920,7 +942,11 @@ def _rejoined_table_rows(path: Path, skip_pages: frozenset[int] = frozenset()) -
     """The rows of the PDF's tables in which a wrapped cell was glued back, one
     per line with its cells joined by " | " (as Word tables are read), under a
     marker per page; "" when there is none.  `skip_pages` (0-based): scans."""
-    out: list[str] = []
+    return "\n\n".join(_pdf_table_rows_by_page(path, skip_pages).values())
+
+
+def _pdf_table_rows_by_page(path: Path, skip_pages: frozenset[int]) -> dict[int, str]:
+    out: dict[int, str] = {}
     tables = cells = 0
     try:
         with pdfplumber.open(path) as pdf:
@@ -938,7 +964,7 @@ def _rejoined_table_rows(path: Path, skip_pages: frozenset[int] = frozenset()) -
                     if tables >= _MAX_TABLES or cells >= _MAX_CELLS:
                         break
                 if rows:
-                    out.append(_TABLE_MARK.format(page=index + 1) + "\n" + "\n".join(rows))
+                    out[index] = _TABLE_MARK.format(page=index + 1) + "\n" + "\n".join(rows)
                 if tables >= _MAX_TABLES or cells >= _MAX_CELLS:
                     logger.warning(f"[Stage 1] {path.name}: table pass stopped at {tables} tables, "
                                    f"{cells} cells")
@@ -949,11 +975,11 @@ def _rejoined_table_rows(path: Path, skip_pages: frozenset[int] = frozenset()) -
                        f"lost: {type(exc).__name__}: {exc}")
         _note_incomplete(f"tables not read, IoCs wrapped in table cells may be lost: "
                          f"{type(exc).__name__}: {exc}")
-        return ""
+        return {}
     if out:
-        logger.info(f"[Stage 1] {path.name}: {sum(b.count(chr(10)) for b in out)} table rows "
+        logger.info(f"[Stage 1] {path.name}: {sum(b.count(chr(10)) for b in out.values())} table rows "
                     "with wrapped IoC cells rejoined")
-    return "\n\n".join(out)
+    return out
 
 
 def _with_table_rows(text: str, path: Path, skip_pages: frozenset[int] = frozenset()) -> str:
@@ -972,13 +998,16 @@ def _read_pdf(path: Path) -> str:
     try:
         with pdfplumber.open(path) as pdf:
             n_pages = len(pdf.pages)
-            scanned = [i for i, page in enumerate(pdf.pages) if _page_is_scanned(page)]
-            # Page-by-page text is only needed for a mixed document.
-            page_texts = ([page.extract_text() or "" for page in pdf.pages]
-                          if 0 < len(scanned) < n_pages else [])
+            scanned = frozenset(i for i, page in enumerate(pdf.pages) if _page_is_scanned(page))
+            page_texts = (
+                [((page.extract_text() or "") if i in scanned else _read_pdf_text(path, page))
+                 for i, page in enumerate(pdf.pages)]
+                if 0 < len(scanned) < n_pages else []
+            )
     except Exception as exc:
         logger.warning(f"Could not read {path.name} page by page ({exc}); using the "
                        "whole-document heuristic")
+        _note_incomplete(f"PDF page routing failed; used document heuristic: {type(exc).__name__}")
         if _is_scanned_pdf(path):
             logger.info("Scanned PDF detected — using OCR")
             return _read_pdf_ocr(path)
@@ -992,28 +1021,38 @@ def _read_pdf(path: Path) -> str:
         logger.info(f"{len(scanned)} of {n_pages} pages are scans — OCR on those pages "
                     f"(lang={ocr_lang()})")
         _note_pages_total(n_pages)
-        for i in scanned:
-            page_texts[i] = _ocr_page(path, i + 1) or page_texts[i]
-        return _with_table_rows("\n".join(t for t in page_texts if t.strip()), path,
-                                frozenset(scanned))
+        tables = _pdf_table_rows_by_page(path, scanned)
+        for i, text in enumerate(page_texts):
+            if i in scanned:
+                page_texts[i] = _ocr_page(path, i + 1) or text
+            elif i in tables:
+                page_texts[i] = f"{text}\n\n{tables[i]}"
+        return "\n".join(text for text in page_texts if text.strip())
     return _read_pdf_text(path)
 
 
-def _read_pdf_text(path: Path) -> str:
-    """A PDF with a text layer on every page."""
-    # Text-based PDF: markitdown preserves headers, tables, and lists
+def _read_pdf_text(path: Path, page: Page | None = None) -> str:
+    """Prefer rich text, falling back to pdfplumber, for a file or one page.
+
+    Wrapped rows are collected separately for mixed PDFs so their markers
+    retain the original page numbers and the existing per-document limits.
+    """
     if _MARKITDOWN_AVAILABLE:
         try:
-            md = MarkItDown()
-            result = md.convert(str(path))
-            if result.text_content and len(result.text_content.strip()) > 100:
-                return _with_table_rows(result.text_content, path)
+            text = (MarkItDown().convert(str(path)).text_content if page is None
+                    else _markitdown_pdf_page(page))
+            if text and len(text.strip()) > 100:
+                return _with_table_rows(text, path) if page is None else text
         except Exception as exc:
             # The fallback below loses the tables' structure: say so.
             logger.warning(f"[Stage 1] markitdown could not convert {path.name} ({exc}); "
                            "falling back to pdfplumber plain text")
+            if page is not None:
+                # No page number: a note per page would let a long file fill the stage report.
+                _note_incomplete(f"rich PDF text failed on a page: {type(exc).__name__}")
 
-    # Fallback: pdfplumber plain-text extraction
+    if page is not None:
+        return page.extract_text() or ""
     text_parts = []
     with pdfplumber.open(path) as pdf:
         for page in pdf.pages:
@@ -1023,48 +1062,320 @@ def _read_pdf_text(path: Path) -> str:
     return _with_table_rows("\n".join(text_parts), path)
 
 
+def _markitdown_pdf_page(page: Page) -> str:
+    # The locked MarkItDown's public converter accepts whole streams. Reuse
+    # its form renderer and prose settings without copying or reopening PDFs.
+    from markitdown.converters._pdf_converter import (
+        _extract_form_content_from_words,
+        _merge_partial_numbering_lines,
+    )
+
+    text = _extract_form_content_from_words(page)
+    if text is not None:
+        return _merge_partial_numbering_lines(text.strip())
+    resources = PDFResourceManager()
+    with io.StringIO() as output:
+        device = TextConverter(resources, output, laparams=LAParams())
+        PDFPageInterpreter(resources, device).process_page(page.page_obj)
+        return _merge_partial_numbering_lines(output.getvalue())
+
+
+_WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_W = f"{{{_WORD_NS}}}"
+_WORD = {"w": _WORD_NS}
+_MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_PKG_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+_STRICT_DOCUMENT = "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument"
+_DOCX_WRAPPERS = {_W + name for name in ("sdt", "sdtContent", "ins", "moveTo", "fldSimple", "smartTag",
+                                         "customXml")}
+_DOCX_HIDDEN = {_W + "del", _W + "moveFrom"}
+# Bounds the rendering walk, independently of archive size or paragraph count.
+_MAX_DOCX_DEPTH = 32
+
+
+class DocxDoctype(ValueError):
+    """A Word XML part holds a DOCTYPE: it is not read.  In the main document that refuses the
+    file; in an optional part (a header, a note) the part is noted and the body is kept."""
+
+
+# Relationships read from one .rels part.  A typical Word report has a few hundred (one per
+# image, hyperlink or part); a 10,000-entry part is about 60 KB and reads in ~0.1 s and ~6 MB
+# of peak memory, where 300,000 cost 2.7 s and 188 MB (measured on generated files).  The
+# relationships past the bound are not read, and that is noted.
+_MAX_DOCX_RELATIONSHIPS = 10_000
+
+
+def _docx_xml(archive: ZipFile, member: str) -> Element:
+    with archive.open(member) as stream:
+        try:
+            return ET.parse(stream, forbid_dtd=True).getroot()
+        except DTDForbidden as exc:
+            raise DocxDoctype(f"{member} holds a DOCTYPE") from exc
+
+
+def _docx_relationships(archive: ZipFile, member: str = "") -> dict[str, dict[str, str]]:
+    """The relationships of a part, by Id, each as its attributes.  Streamed: at most
+    _MAX_DOCX_RELATIONSHIPS are kept, and an entry is dropped as soon as it is read."""
+    folder, name = posixpath.split(member)
+    rels = posixpath.join(folder, "_rels", f"{name}.rels")
+    try:
+        stream = archive.open(rels)
+    except KeyError:
+        if member:
+            return {}
+        raise
+    out: dict[str, dict[str, str]] = {}
+    root: Element | None = None
+    depth = seen = 0
+    try:
+        with stream:
+            for event, element in ET.iterparse(stream, events=("start", "end"), forbid_dtd=True):
+                if event == "start":
+                    depth += 1
+                    if root is None:
+                        root = element
+                        if root.tag != _PKG_REL + "Relationships":
+                            raise ValueError(f"{rels}: invalid DOCX relationships")
+                    continue
+                depth -= 1
+                if depth != 1 or root is None:      # only the root's own children are relationships
+                    continue
+                seen += 1
+                if seen > _MAX_DOCX_RELATIONSHIPS:
+                    _note_incomplete(f"DOCX relationships beyond {_MAX_DOCX_RELATIONSHIPS} not read")
+                    break
+                if element.tag == _PKG_REL + "Relationship" and "Id" in element.attrib:
+                    out[element.attrib["Id"]] = dict(element.attrib)
+                root.remove(element)
+    except DTDForbidden as exc:
+        raise DocxDoctype(f"{rels} holds a DOCTYPE") from exc
+    return out
+
+
+def _docx_target(rel: dict[str, str], source: str) -> str:
+    if rel.get("TargetMode", "Internal") != "Internal":
+        raise ValueError("external relationship ignored")
+    target = rel["Target"]
+    if not target or "\\" in target or any(ch in target for ch in ":?#"):
+        raise ValueError("invalid relationship target")
+    # Resolve OPC paths inside the ZIP. No filesystem or URL is opened.
+    return posixpath.normpath(posixpath.join("/", posixpath.dirname(source), target)).lstrip("/")
+
+
 def _read_docx(path: Path) -> str:
-    """Body text of a Word document — paragraphs AND tables, in reading order.
-
-    `doc.paragraphs` alone skips every table, and CTI reports keep their IoCs in
-    tables: a hash in a cell never reached Stage 2.  A table row becomes one
-    line, its cells joined by " | "; a table nested in a cell is flattened into
-    that cell's text.
-    """
+    """Render the main story and the related Word text parts independently."""
     _check_ooxml_size(path)
-    doc = docx.Document(str(path))
-    lines: list[str] = []
-    _docx_blocks(doc.element.body, doc, lines)
-    return "\n".join(line for line in lines if line.strip())
+    with ZipFile(path) as archive:
+        types = _docx_xml(archive, "[Content_Types].xml")
+        if types.tag != "{http://schemas.openxmlformats.org/package/2006/content-types}Types":
+            raise ValueError("DOCX has invalid package content types")
+        main_rel = next((rel for rel in _docx_relationships(archive).values()
+                         if rel.get("Type") == f"{_REL}/officeDocument"), None)
+        if main_rel is None:
+            # python-docx and this reader know the transitional format only; a strict
+            # file (purl.oclc.org namespaces) is refused by name, not as a corrupt file.
+            if any(rel.get("Type") == _STRICT_DOCUMENT for rel in _docx_relationships(archive).values()):
+                raise ValueError("DOCX in strict OOXML (purl.oclc.org namespaces) is not supported")
+            raise ValueError("DOCX has no main document relationship")
+        member = _docx_target(main_rel, "")
+        document = _docx_xml(archive, member)
+        body = document.find("w:body", _WORD)
+        if document.tag != _W + "document" or body is None:
+            raise ValueError("DOCX has no document body")
+        story = _DocxStory("body")
+        lines = [line for line in story.blocks(body, 0) if line.strip()]
+        lines.extend(_docx_additional_parts(archive, member, story.sections, document))
+    return "\n".join(lines)
 
 
-def _docx_blocks(parent_el, parent, lines: list[str]) -> None:
-    """Append the text of every paragraph and table under `parent_el`, in order."""
-    from docx.oxml.ns import qn
-    from docx.table import Table
-    from docx.text.paragraph import Paragraph
-
-    for child in parent_el.iterchildren():
-        if child.tag == qn("w:p"):
-            lines.append(Paragraph(child, parent).text)
-        elif child.tag == qn("w:tbl"):
-            _docx_table(Table(child, parent), lines)
+_DOCX_PART_ERRORS = (ValueError, SyntaxError, KeyError, zipfile.BadZipFile, RuntimeError,
+                     OSError, EOFError, zlib.error)
 
 
-def _docx_table(table, lines: list[str]) -> None:
-    for row in table.rows:
-        cells: list[str] = []
-        seen: list = []
-        for cell in row.cells:
-            # A cell spanning several grid columns is returned once per column.
-            if any(cell._tc is tc for tc in seen):
+def _docx_additional_parts(archive: ZipFile, member: str, sections: list[Element],
+                           document: Element) -> Iterator[str]:
+    # Each member is parsed once for the whole document, however many relationships and
+    # kinds name it; a member that fails is remembered as failing, not parsed again.
+    parsed: dict[str, Element | BaseException] = {member: document}
+
+    def part(target: str) -> Element:
+        if target not in parsed:
+            try:
+                parsed[target] = _docx_xml(archive, target)
+            except _DOCX_PART_ERRORS as exc:
+                parsed[target] = exc
+        cached = parsed[target]
+        if isinstance(cached, BaseException):
+            raise cached
+        return cached
+
+    try:
+        relationships = _docx_relationships(archive, member)
+    except _DOCX_PART_ERRORS as exc:
+        _note_incomplete(f"DOCX header/footer/notes relationships unreadable: {type(exc).__name__}")
+        return
+    section_refs: dict[str, list[str]] = {"header": [], "footer": []}
+    for section in sections:
+        for kind, refs in section_refs.items():
+            refs.extend(ref.get(f"{{{_REL}}}id", "") for ref in section.findall(f"w:{kind}Reference", _WORD))
+    for kind, root_name, note_name in (
+        ("header", "hdr", ""),
+        ("footer", "ftr", ""),
+        ("footnotes", "footnotes", "footnote"),
+        ("endnotes", "endnotes", "endnote"),
+    ):
+        ids = section_refs.get(kind, [])
+        if note_name:
+            ids = [rid for rid, rel in relationships.items() if rel.get("Type") == f"{_REL}/{kind}"]
+        seen_members: set[str] = set()
+        seen_text: set[str] = set()
+        for rid in dict.fromkeys(ids):
+            try:
+                rel = relationships[rid]
+                if rel.get("Type") != f"{_REL}/{kind}":
+                    raise ValueError("unexpected relationship type")
+                target = _docx_target(rel, member)
+                if target in seen_members:
+                    continue
+                seen_members.add(target)
+                root = part(target)
+                if root.tag != _W + root_name:
+                    raise ValueError("unexpected part root")
+                story = _DocxStory(kind)
+                blocks = root if note_name else (root,)
+                text = "\n".join(
+                    line
+                    for block in blocks
+                    if not note_name or (block.tag == _W + note_name
+                                         and block.get(_W + "type", "normal") == "normal")
+                    for line in story.blocks(block, 0)
+                    if line.strip()
+                )
+            except _DOCX_PART_ERRORS as exc:
+                _note_incomplete(f"DOCX {kind} part unreadable: {type(exc).__name__}")
                 continue
-            seen.append(cell._tc)
-            inner: list[str] = []
-            _docx_blocks(cell._tc, cell, inner)
-            cells.append(" ".join(t.strip() for t in inner if t.strip()))
-        if any(cells):
-            lines.append(" | ".join(cells))
+            if text and text not in seen_text:
+                seen_text.add(text)
+                yield f"[[DOCX {kind}]]"
+                yield text
+
+
+# A grid count (w:gridBefore, w:gridSpan) above this is read as this: a column count of a
+# real table is far below it, and the value only moves a grid position.
+_MAX_GRID_COLUMNS = 1000
+
+
+def _grid_value(element: Element | None, default: int, minimum: int) -> int:
+    """The w:val of a grid element as a column count.  A missing, empty, signed or non-numeric
+    value is `default`; ASCII digits only; a value above _MAX_GRID_COLUMNS is that cap.  A
+    malformed optional attribute never refuses the document (#983, second review)."""
+    raw = element.get(_W + "val") if element is not None else None
+    digits = raw.strip() if raw is not None else ""
+    if not re.fullmatch(r"[0-9]+", digits):
+        return default
+    value = digits.lstrip("0") or "0"
+    number = _MAX_GRID_COLUMNS if len(value) > len(str(_MAX_GRID_COLUMNS)) else int(value)
+    return min(max(number, minimum), _MAX_GRID_COLUMNS)
+
+
+class _DocxStory:
+    def __init__(self, part: str):
+        self.part = part
+        self.truncated = False
+        self.sections: list[Element] = []
+
+    def children(self, element: Element, depth: int) -> Iterator[tuple[Element, int]]:
+        if depth >= _MAX_DOCX_DEPTH:
+            if len(element) and not self.truncated:
+                self.truncated = True
+                _note_incomplete(f"DOCX {self.part} nesting limit reached ({_MAX_DOCX_DEPTH})")
+            return
+        for child in element:
+            if child.tag in _DOCX_HIDDEN:
+                continue
+            if child.tag in _DOCX_WRAPPERS:
+                yield from self.children(child, depth + 1)
+            elif child.tag == _MC + "AlternateContent":
+                branch = child.find(_MC + "Choice")
+                if branch is None:
+                    branch = child.find(_MC + "Fallback")
+                if branch is not None:
+                    yield from self.children(branch, depth + 1)
+            else:
+                yield child, depth + 1
+
+    def blocks(self, element: Element, depth: int) -> Iterator[str]:
+        for child, level in self.children(element, depth):
+            if child.tag == _W + "p":
+                text: list[str] = []
+                boxes: list[str] = []
+                self.paragraph(child, level, text, boxes)
+                yield "".join(text)
+                yield from boxes
+                section = child.find("w:pPr/w:sectPr", _WORD)
+                if section is not None:
+                    self.sections.append(section)
+            elif child.tag == _W + "tbl":
+                yield from self.table(child, level)
+            elif child.tag == _W + "sectPr":
+                self.sections.append(child)
+
+    def paragraph(self, paragraph: Element, depth: int, text: list[str], boxes: list[str]) -> None:
+        for child, level in self.children(paragraph, depth):
+            if child.tag == _W + "hyperlink":
+                self.paragraph(child, level, text, boxes)
+            elif child.tag == _W + "r":
+                for item, run_level in self.children(child, level):
+                    if item.tag == _W + "t":
+                        text.append(item.text or "")
+                    elif item.tag in (_W + "tab", _W + "ptab"):
+                        text.append("\t")
+                    elif item.tag == _W + "noBreakHyphen":
+                        text.append("-")
+                    elif item.tag == _W + "cr" or (item.tag == _W + "br"
+                                                   and item.get(_W + "type", "textWrapping") == "textWrapping"):
+                        text.append("\n")
+                    elif item.tag in (_W + "drawing", _W + "pict", _W + "object"):
+                        boxes.extend(self.textboxes(item, run_level))
+
+    def textboxes(self, element: Element, depth: int) -> Iterator[str]:
+        for child, level in self.children(element, depth):
+            if child.tag == _W + "txbxContent":
+                yield from self.blocks(child, level)
+            else:
+                yield from self.textboxes(child, level)
+
+    def table(self, table: Element, depth: int) -> Iterator[str]:
+        # Track the preceding row by grid position, without expanding gridSpan
+        # or recursively following a chain of vertical merge continuations.
+        above: dict[int, str] = {}
+        for row, row_level in self.children(table, depth):
+            if row.tag != _W + "tr":
+                continue
+            # A row deleted with tracked changes is not read: a merge that crosses it goes on in
+            # the row below, and one that starts in it carries no text there.
+            deleted = row.find("w:trPr/w:del", _WORD) is not None
+            cells: list[str] = []
+            merged: dict[int, str] = {}
+            position = _grid_value(row.find("w:trPr/w:gridBefore", _WORD), default=0, minimum=0)
+            for cell, level in self.children(row, row_level):
+                if cell.tag != _W + "tc":
+                    continue
+                merge = cell.find("w:tcPr/w:vMerge", _WORD)
+                if merge is not None and merge.get(_W + "val", "continue") == "continue":
+                    text = above.get(position, "")
+                elif deleted:
+                    text = ""
+                else:
+                    text = " ".join(line.strip() for line in self.blocks(cell, level) if line.strip())
+                cells.append(text)
+                if merge is not None:
+                    merged[position] = text
+                position += _grid_value(cell.find("w:tcPr/w:gridSpan", _WORD), default=1, minimum=1)
+            if any(cells) and not deleted:
+                yield " | ".join(cells)
+            above = merged
 
 
 # ── PPTX / XLSX / CSV — the office formats (#1025, ADR-0113) ─────────────────
@@ -1225,6 +1536,175 @@ _HTML_BLOCKS = frozenset({
 })
 
 
+# A line break inside a table cell is a space, so it is not a block there.
+_HTML_CELL_BLOCKS = _HTML_BLOCKS - {"br"}
+# A cell with more non-empty block elements than this is layout, and noted.  Empty blocks do
+# not count.
+_MAX_CELL_BLOCKS = 64
+# A row-spanning cell repeats its text on each row it covers, so the grid of a table can
+# hold more values than the table has cells.  The grid is rendered row by row only while
+# it holds at most _HTML_GRID_FACTOR values per cell, plus one per row and _HTML_GRID_SLACK.
+_HTML_GRID_FACTOR = 4
+_HTML_GRID_SLACK = 1024
+
+
+# HTML's white space is these five ASCII characters.
+_HTML_SPACE = " \t\n\f\r"
+# A span is read as HTML reads it: optional ASCII white space, then ASCII digits; anything after
+# the digits is ignored, and a value without digits (a sign, another script's digits) is 1.
+_MAX_HTML_ROWSPAN = 65534
+_MAX_HTML_COLSPAN = 1000
+
+
+def _html_span(cell: Tag, name: str) -> int:
+    """rowspan or colspan of a cell.  An explicit rowspan of 0 runs to the end of the table
+    and is returned as 0; any other value is at least 1, and the HTML caps apply."""
+    raw = cell.get(name)
+    text = raw.lstrip(_HTML_SPACE) if isinstance(raw, str) else ""
+    end = next((i for i, char in enumerate(text) if char not in "0123456789"), len(text))
+    if end == 0:
+        return 1
+    digits = text[:end].lstrip("0") or "0"
+    value = 10 ** 7 if len(digits) > 7 else int(digits)
+    if name == "rowspan":
+        return min(value, _MAX_HTML_ROWSPAN)
+    return min(max(value, 1), _MAX_HTML_COLSPAN)
+
+
+def _html_cell(cell: Tag) -> tuple[str, int, int] | None:
+    """(text, rowspan, colspan) of a cell with one block at most; None for a cell with several
+    non-empty blocks, or text beside a block, which is layout.
+
+    One pass over the cell in document order, with a frame per open element: a block's
+    non-space characters are known as it closes, so an empty block costs nothing toward the
+    limit and no text is scanned twice.  A block is innermost when it holds no non-empty
+    block; a cell with two innermost blocks, or text outside the one, is layout.  More than
+    _MAX_CELL_BLOCKS non-empty blocks is layout too, and noted once per document.  A comment
+    is not text; CDATA is."""
+    pieces: list[str] = []
+    # One frame per open element: [element, its children, non-space characters so far,
+    # holds a non-empty block, is a block].
+    root: list[Any] = [cell, iter(cell.children), 0, False, False]
+    frames: list[list[Any]] = [root]
+    filled = innermost = innermost_chars = 0
+    while frames:
+        frame = frames[-1]
+        child = next(frame[1], None)
+        if child is None:
+            frames.pop()
+            if not frames:
+                break
+            chars, holds = frame[2], frame[3]
+            if frame[4] and chars:
+                filled += 1
+                if filled > _MAX_CELL_BLOCKS:
+                    _note_once(f"HTML cell with more than {_MAX_CELL_BLOCKS} blocks left as text")
+                    return None
+                if not holds:
+                    innermost += 1
+                    innermost_chars = chars
+                holds = True
+            parent = frames[-1]
+            parent[2] += chars
+            parent[3] = parent[3] or holds
+            continue
+        if type(child) in (NavigableString, CData):
+            text = str(child)
+            pieces.append(text)
+            frame[2] += len("".join(text.split()))
+        elif isinstance(child, Tag):
+            if child.name == "br":
+                pieces.append(" ")
+            else:
+                frames.append([child, iter(child.children), 0, False, child.name in _HTML_CELL_BLOCKS])
+    if innermost > 1 or (innermost == 1 and innermost_chars != root[2]):
+        return None
+    return " ".join("".join(pieces).split()), _html_span(cell, "rowspan"), _html_span(cell, "colspan")
+
+
+def _html_grid_row(cells: list[tuple[str, int, int]], carried: dict[int, tuple[str, int, int]],
+                   total_rows: int) -> tuple[list[str], dict[int, tuple[str, int, int]]]:
+    """The texts of one row of a table grid, in column order, and the row-spanning cells
+    that continue below it.  `carried` maps a start column to (text, rows still covered
+    from the next row on, colspan) for the cells of the rows above."""
+    values: list[str] = []
+    below: dict[int, tuple[str, int, int]] = {}
+    starts = sorted(carried)
+    k = 0
+    position = 0
+    queue = iter(cells)
+    while True:
+        if k < len(starts) and starts[k] <= position:
+            start = starts[k]
+            k += 1
+            text, left, width = carried[start]
+            values.append(text)
+            if left > 1:
+                below[start] = (text, left - 1, width)
+            position = max(position, start + width)
+            continue
+        cell = next(queue, None)
+        if cell is None:
+            if k == len(starts):
+                break
+            position = starts[k]
+            continue
+        text, rowspan, colspan = cell
+        values.append(text)
+        if rowspan != 1:
+            below[position] = (text, rowspan - 1 if rowspan else total_rows, colspan)
+        position += colspan
+    return values, below
+
+
+def _html_table_rows(table: Tag) -> list[tuple[Tag, str]] | None:
+    """Each row of a data table with its text, one line per row, its cells joined by " | ";
+    None for a layout table, which is left alone."""
+    parsed: list[tuple[Tag, list[tuple[str, int, int]]]] = []
+    for row in table.find_all("tr"):
+        cells: list[tuple[str, int, int]] = []
+        for child in row.children:
+            if isinstance(child, Tag):
+                if child.name not in ("td", "th"):
+                    return None
+                cell = _html_cell(child)
+                if cell is None:
+                    return None
+                cells.append(cell)
+            elif type(child) in (NavigableString, CData) and str(child).strip():
+                # Text (CDATA included) outside the cells: a malformed row, left alone.
+                return None
+        parsed.append((row, cells))
+    grid_limit = (_HTML_GRID_FACTOR * sum(len(cells) for _, cells in parsed)
+                  + len(parsed) + _HTML_GRID_SLACK)
+    rows: list[tuple[Tag, str]] = []
+    carried: dict[int, tuple[str, int, int]] = {}
+    values_total = 0
+    for row, cells in parsed:
+        values, carried = _html_grid_row(cells, carried, len(parsed))
+        values_total += len(values)
+        if values_total > grid_limit:
+            _note_incomplete("HTML table too large to render row by row, left as text")
+            return None
+        rows.append((row, " | ".join(values) if any(values) else ""))
+    return rows
+
+
+def _html_data_rows(soup: BeautifulSoup) -> None:
+    """Render simple data rows; leave an entire layout table alone."""
+    nested: set[int] = set()
+    for table in soup.find_all("table"):
+        if id(table) in nested:
+            continue
+        inner = table.find_all("table")
+        if inner:
+            nested.update(id(child) for child in inner)
+            continue
+        for row, text in _html_table_rows(table) or []:
+            row.clear()
+            row.append(text)
+
+
 def html_to_text(html: str) -> str:
     """
     Strip markup from an HTML document and return its visible text.
@@ -1237,6 +1717,7 @@ def html_to_text(html: str) -> str:
     soup = BeautifulSoup(html, "html.parser")
     for tag in soup(["script", "style", "noscript", "template"]):
         tag.decompose()
+    _html_data_rows(soup)
     # A line break between blocks only, as a browser renders it: a separator
     # between EVERY text node split "down<span>load</span>" into "down\nload",
     # and the URL it was part of was extracted cut (#295).
@@ -1249,8 +1730,172 @@ def html_to_text(html: str) -> str:
     return soup.get_text()
 
 
+# HTML's encoding prescan examines only the first 1024 bytes. Use an HTML
+# parser so a comment or a quoted attribute containing "<meta" is not a tag.
+_HTML_PRESCAN_BYTES = 1024
+# The codecs a page may declare, by codecs.lookup() name.  A label is read as the WHATWG
+# Encoding Standard reads it, with a superset where the standard names one: ascii and
+# iso-8859-1 are windows-1252, gb2312 and gbk are gb18030, shift_jis is cp932, euc-kr is
+# cp949 and big5 is big5hkscs.  utf-7, iso-2022-*, hz and utf-32 are refused.
+_HTML_DECODERS = {
+    "ascii": "cp1252", "iso8859-1": "cp1252", "gb2312": "gb18030", "gbk": "gb18030",
+    "shift_jis": "cp932", "euc_kr": "cp949", "big5": "big5hkscs",
+}
+_HTML_TEXT_ENCODINGS = frozenset({
+    "utf-8", "utf-16", "utf-16-le", "utf-16-be", "cp1252", "koi8-r", "koi8-u", "cp932", "euc_jp",
+    "gb18030", "big5hkscs", "cp949",
+    *(f"cp{number}" for number in range(1250, 1259)),
+    *(f"iso8859-{number}" for number in range(2, 17) if number != 12),
+})
+_HTML_BOMS = (
+    (codecs.BOM_UTF32_LE, "utf-32-le"),
+    (codecs.BOM_UTF32_BE, "utf-32-be"),
+    (codecs.BOM_UTF8, "utf-8"),
+    (codecs.BOM_UTF16_LE, "utf-16-le"),
+    (codecs.BOM_UTF16_BE, "utf-16-be"),
+)
+
+
+class _HtmlCharset(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.labels: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag != "meta":
+            return
+        attributes = dict(attrs)
+        if "charset" in attributes:
+            self.labels.append(attributes["charset"] or "")
+        elif (attributes.get("http-equiv") or "").strip().lower() == "content-type":
+            for part in (attributes.get("content") or "").split(";"):
+                name, _, value = part.partition("=")
+                value = value.lstrip(_HTML_SPACE)
+                value = value[1:] if value[:1] in ("'", '"') else value
+                end = next((i for i, char in enumerate(value) if char in _HTML_SPACE + "'\""), len(value))
+                if end and name.strip(_HTML_SPACE).lower() == "charset":
+                    self.labels.append(value[:end])
+                    break
+
+
+def _html_charset_labels(prefix: str) -> list[str]:
+    detector = _HtmlCharset()
+    detector.feed(prefix)
+    return detector.labels
+
+
+def _html_note(reason: str) -> None:
+    _note_once(f"HTML encoding: {reason}")
+
+
+def _html_declared_encoding(labels: list[str]) -> str | None:
+    encodings: set[str] = set()
+    for label in labels:
+        try:
+            name = codecs.lookup(label.strip()).name
+        except (LookupError, ValueError):
+            name = ""
+        name = _HTML_DECODERS.get(name, name)
+        if name in _HTML_TEXT_ENCODINGS:
+            encodings.add(name)
+        else:
+            _html_note("unsupported declared encoding")
+    if len(encodings) > 1:
+        _html_note("conflicting declared encodings")
+        return None
+    return next(iter(encodings), None)
+
+
+def _strict(raw: bytes, encoding: str) -> str | None:
+    try:
+        return raw.decode(encoding)
+    except UnicodeDecodeError:
+        return None
+
+
+def _has_utf8_sequence(raw: bytes) -> bool:
+    """True when the bytes hold at least one valid multi-byte UTF-8 sequence."""
+    return any(ord(char) > 0x7F for char in raw.decode("utf-8", errors="ignore"))
+
+
+def _windows_1252(raw: bytes) -> str:
+    text = _strict(raw, "cp1252")
+    if text is None:
+        _html_note("fell back to Windows-1252; undefined bytes replaced")
+        return raw.decode("cp1252", errors="replace")
+    _html_note("fell back to Windows-1252")
+    return text
+
+
+def _damaged_utf8_or_windows_1252(raw: bytes) -> str:
+    """For bytes that are not valid UTF-8 and have no usable declaration.  Any valid
+    multi-byte sequence makes them damaged UTF-8: only the invalid bytes are replaced,
+    so a page of accents with one bad byte loses one character.  With none, the page
+    is Windows-1252 (a single accidental pair in such a page costs its accents, as
+    it did before, but never its IoCs)."""
+    if _has_utf8_sequence(raw):
+        _html_note("UTF-8 bytes damaged: invalid bytes replaced")
+        return raw.decode("utf-8", errors="replace")
+    return _windows_1252(raw)
+
+
+def _decode_html(raw: bytes, declared: str | None) -> str:
+    """The text of an HTML file without a byte order mark (#983, decision A)."""
+    utf8 = _strict(raw, "utf-8")
+    if utf8 is not None and not raw.isascii():
+        # Valid UTF-8 with 8-bit bytes is UTF-8, whatever an 8-bit declaration says.
+        if declared not in (None, "utf-8"):
+            _html_note("declaration does not match the bytes, read as UTF-8")
+        return utf8
+    if declared not in (None, "utf-8"):
+        text = _strict(raw, declared)
+        if text is not None:
+            return text
+        _html_note(f"bytes do not match declared encoding {declared}: invalid bytes replaced")
+        return raw.decode(declared, errors="replace")
+    if utf8 is not None:
+        return utf8
+    if declared == "utf-8":
+        _html_note("bytes do not match declared encoding UTF-8")
+    return _damaged_utf8_or_windows_1252(raw)
+
+
+def _read_html_source(path: Path) -> str:
+    with path.open("rb") as stream:
+        raw = stream.read(_MAX_INPUT_BYTES + 1)
+    if len(raw) > _MAX_INPUT_BYTES:
+        raise ValueError(f"{path.name}: HTML exceeds the {_MAX_INPUT_BYTES}-byte input limit")
+    for bom, encoding in _HTML_BOMS:
+        if raw.startswith(bom):
+            if encoding not in _HTML_TEXT_ENCODINGS:
+                raise ValueError(f"{path.name}: unsupported HTML byte order mark")
+            body = raw[len(bom):]
+            text = _strict(body, encoding)
+            if text is None:
+                if encoding == "utf-8":
+                    _html_note("UTF-8 byte order mark over bytes that are not UTF-8")
+                    text = _damaged_utf8_or_windows_1252(body)
+                else:
+                    _html_note("UTF-16 bytes damaged: invalid units replaced")
+                    text = body.decode(encoding, errors="replace")
+            code_unit_bytes = 2 if encoding.startswith("utf-16") else 1
+            prefix = text[:_HTML_PRESCAN_BYTES // code_unit_bytes]
+            declared = _html_declared_encoding(_html_charset_labels(prefix))
+            if declared and declared != encoding and not (encoding.startswith("utf-16") and declared == "utf-16"):
+                _html_note("declaration does not match byte order mark")
+            break
+    else:
+        declared = _html_declared_encoding(_html_charset_labels(raw[:_HTML_PRESCAN_BYTES].decode("latin-1")))
+        if declared and declared.startswith("utf-16"):
+            _html_note("UTF-16 declaration requires a byte order mark")
+            declared = None
+        text = _decode_html(raw, declared)
+    # Match the previous read_text() universal newline handling.
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _read_html(path: Path) -> str:
-    return html_to_text(path.read_text(encoding="utf-8", errors="replace"))
+    return html_to_text(_read_html_source(path))
 
 
 def chunk_text(text: str, max_chars: int = 3000, overlap: int = 400) -> list[str]:

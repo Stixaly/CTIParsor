@@ -172,7 +172,7 @@ def _predictions(result) -> dict:
 
 # The property that holds an observable's value, by SCO type.
 _SCO_VALUE = {"file": "name", "windows-registry-key": "key", "user-account": "user_id",
-              "mutex": "name", "autonomous-system": "number"}
+              "mutex": "name", "autonomous-system": "number", "process": "command_line"}
 
 
 def _bundle_indicated(bundle) -> list[dict] | None:

@@ -647,7 +647,7 @@ def refang_with_offsets(text: str) -> tuple[str, list[int]]:
     return _sub_with_offsets(_HALF_BRACKET_DOT, _half_bracket_repl, once, offsets)
 
 
-def extract_entities(text: str) -> list[RawEntity]:
+def extract_entities(text: str, *, host_artifacts: bool | None = None) -> list[RawEntity]:
     """
     Extrait toutes les entités IoC du texte.
 
@@ -658,7 +658,8 @@ def extract_entities(text: str) -> list[RawEntity]:
     - CVE / TTP          → regex
     - NER                → spaCy pour malwares et acteurs
     """
-    _discards.set({})                  # this call's refusals only (#973)
+    refused_by_reason: dict[str, dict[str, Any]] = {}
+    _discards.set(refused_by_reason)   # this call's refusals only (#973)
     _ner_read.set(None)                # this call's partial read only (#940)
     refanged, offsets = refang_with_offsets(text)
     source = (text, offsets)
@@ -679,6 +680,15 @@ def extract_entities(text: str) -> list[RawEntity]:
 
     entities = _deduplicate(entities)
     _attach_mention_context(refanged, entities)
+    from pipeline.host_artifacts import enabled, extract_host_artifacts
+
+    if host_artifacts is None:
+        host_artifacts = enabled()
+    if host_artifacts:
+        host_entities, refused = extract_host_artifacts(text)
+        entities.extend(host_entities)
+        for reason, count in refused.items():
+            refused_by_reason[reason] = {"count": count, "examples": []}
     return entities
 
 

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test'
-import { fixture, settledStatus } from './journey'
+import { reportFixture, settledStatus } from './journey'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -56,7 +56,7 @@ export async function uploadReport(context: BrowserContext, name: string): Promi
   const res = await context.request.post('/api/upload', {
     headers: { 'X-CSRF-Token': csrf_token ?? '' },
     multipart: {
-      file: { name, mimeType: 'text/plain', buffer: fixture('sample_report.txt') },
+      file: { name, mimeType: 'text/plain', buffer: reportFixture(name, 'sample_report.txt') },
       tlp_level: 'CLEAR',
       pap_level: 'WHITE',
     },

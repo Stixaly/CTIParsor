@@ -74,8 +74,8 @@ def test_docx_past_the_uncompressed_limit_is_refused(tmp_path, monkeypatch):
 # ── PDF ──────────────────────────────────────────────────────────────────────
 
 def _make_pdf(path, pages):
-    """pages: ("text", str), ("image", (width, height, 8-bit gray bytes)), or
-    ("outlines", n): n glyph-sized filled curves and no text."""
+    """Pages are text, raw Helvetica operators, an 8-bit grayscale image, or
+    glyph-sized filled curves with no text."""
     objs: list[bytes] = []
 
     def add(body: bytes) -> int:
@@ -93,6 +93,9 @@ def _make_pdf(path, pages):
                 ops.append(f"({esc}) Tj T*")
             ops.append("ET")
             stream = "\n".join(ops).encode("latin-1")
+            resources = f"<< /Font << /F1 {font} 0 R >> >>"
+        elif kind == "operators":
+            stream = payload.encode("ascii")
             resources = f"<< /Font << /F1 {font} 0 R >> >>"
         elif kind == "outlines":
             ops = []

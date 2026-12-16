@@ -14,6 +14,7 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from hashlib import sha256
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
@@ -26,8 +27,10 @@ from api.logging_config import get_logger
 from api.paths import uploads_dir
 from api.rate_limit import limiter
 from api.response_models.ingest import IngestJob, IngestUrlJob
+from api.response_models.upload import OnDuplicate
 from api.routes._common import (
-    BASELINE_REFUSED,
+    IMPORT_RESPONSES,
+    ImportOutcomeUnknown,
     StoredBaseline,
     baseline_markings,
     baseline_text_bytes,
@@ -92,6 +95,7 @@ class TextIngestRequest(BaseModel):
     # ADR-0117: the STIX types to extract: a preset, or the types themselves (custom).
     extraction_preset: str | None = None
     extraction_types: list[str] | None = None
+    on_duplicate: OnDuplicate = "create"
 
 
 class UrlIngestRequest(BaseModel):
@@ -103,6 +107,7 @@ class UrlIngestRequest(BaseModel):
     baseline_report_id: str | None = None
     extraction_preset: str | None = None
     extraction_types: list[str] | None = None
+    on_duplicate: OnDuplicate = "create"
 
 
 # What the two bodies may weigh on the wire (api/body_limit.py), read before
@@ -201,11 +206,12 @@ def _timestamp_slug() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
 
 
-@router.post("/text", response_model=IngestJob, response_model_exclude_unset=True, responses=BASELINE_REFUSED)
+@router.post("/text", response_model=IngestJob, response_model_exclude_unset=True, responses=IMPORT_RESPONSES)
 @limiter.limit("20/minute")
 async def ingest_text(request: Request, body: TextIngestRequest):
     """Start a job from pasted text. Answer 400 when the text is too short, holds a NUL character or is not UTF-8, or
     the extraction scope is refused (ADR-0117), and 413 when it is too large."""
+    imported_by = importing_user_id(request)
     tlp = _clean_marking(body.tlp_level, "tlp_level")
     pap = _clean_marking(body.pap_level, "pap_level")
     extraction_scope = await asyncio.to_thread(resolve_extraction_scope, body.extraction_preset,
@@ -228,7 +234,7 @@ async def ingest_text(request: Request, body: TextIngestRequest):
     if "\x00" in text:
         raise HTTPException(400, "Pasted text contains a NUL character")
     try:
-        text.encode("utf-8")
+        raw = text.encode("utf-8")
     except UnicodeEncodeError as exc:
         raise HTTPException(400, "Pasted text is not valid UTF-8") from exc
 
@@ -263,34 +269,36 @@ async def ingest_text(request: Request, body: TextIngestRequest):
     refuse_if_disk_is_short()
     job_id = str(uuid4())
     uploads = uploads_dir()
-    uploads.mkdir(parents=True, exist_ok=True)
     dest = uploads / f"{job_id}{suffix}"
 
-    try:
-        dest.write_text(text, encoding="utf-8")
-    except OSError as exc:
-        raise HTTPException(500, "Could not store pasted text") from exc
+    def store_and_start() -> dict[str, object]:
+        """Store the pasted text and start its job; on any failure remove the file."""
+        try:
+            uploads.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(raw)
+        except OSError as exc:
+            dest.unlink(missing_ok=True)
+            raise HTTPException(500, "Could not store pasted text") from exc
+        try:
+            logger.info("Ingested pasted text job_id=%s suffix=%s chars=%d", job_id, suffix, len(text))
+            return start_job(job_id, dest, filename, tlp, pap, baseline=baseline, imported_by=imported_by,
+                             extraction_scope=extraction_scope, source_sha256=sha256(raw).hexdigest(),
+                             check_duplicate=body.on_duplicate == "ask")
+        except BaseException as exc:
+            if not isinstance(exc, ImportOutcomeUnknown):  # its job may exist: the text stays with it
+                dest.unlink(missing_ok=True)
+            raise
 
-    logger.info(
-        "Ingested pasted text job_id=%s suffix=%s chars=%d",
-        job_id, suffix, len(text),
-    )
-
-    try:
-        return await asyncio.to_thread(start_job, job_id, dest, filename, tlp, pap, baseline=baseline,
-                                       imported_by=importing_user_id(request), extraction_scope=extraction_scope)
-    except Exception:
-        # Whatever stopped the job from starting, nothing else will ever delete the text (issue #439).
-        dest.unlink(missing_ok=True)
-        raise
+    return await asyncio.to_thread(store_and_start)
 
 
-@router.post("/url", response_model=IngestUrlJob, response_model_exclude_unset=True, responses=BASELINE_REFUSED)
+@router.post("/url", response_model=IngestUrlJob, response_model_exclude_unset=True, responses=IMPORT_RESPONSES)
 @limiter.limit("5/minute")
 async def ingest_url(request: Request, body: UrlIngestRequest):
     """Start a job from a web page: render the URL, keep its visible text, and start a job on it. Answer 400 for a URL
     that is refused or an extraction scope that is refused (ADR-0117), and 503 when web capture is not installed or has
     no egress proxy configured."""
+    imported_by = importing_user_id(request)
     tlp = _clean_marking(body.tlp_level, "tlp_level")
     pap = _clean_marking(body.pap_level, "pap_level")
     extraction_scope = await asyncio.to_thread(resolve_extraction_scope, body.extraction_preset,
@@ -323,7 +331,10 @@ async def ingest_url(request: Request, body: UrlIngestRequest):
     refuse_if_disk_is_short()
     job_id = str(uuid4())
     uploads = uploads_dir()
-    uploads.mkdir(parents=True, exist_ok=True)
+    try:
+        uploads.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise HTTPException(500, "Could not store the captured page") from exc
     dest = uploads / f"{job_id}.pdf"
     # Render to a staging name and promote it only on success.  asyncio cannot
     # cancel a thread: when the deadline below fires, the capture is still
@@ -372,12 +383,10 @@ async def ingest_url(request: Request, body: UrlIngestRequest):
     except web_capture.CaptureError as exc:
         staging.unlink(missing_ok=True)
         raise HTTPException(502, str(exc)) from exc
-
-    try:
-        staging.replace(dest)
-    except OSError as exc:
+    except BaseException:
+        abandoned.set()
         staging.unlink(missing_ok=True)
-        raise HTTPException(500, "Could not store the captured page") from exc
+        raise
 
     # A capture produces TWO artefacts, and they have different jobs.
     #
@@ -392,48 +401,49 @@ async def ingest_url(request: Request, body: UrlIngestRequest):
     # it.  On the COLDRIVER report that is 9 of 12 SHA-256 hashes gone.  The DOM
     # has no columns to wrap in, so it keeps all 12 (ADR-0029).
     text_dest = dest.with_suffix(".txt")
-    try:
-        text_dest.write_text(result.dom_text, encoding="utf-8")
-    except OSError as exc:
-        dest.unlink(missing_ok=True)
-        raise HTTPException(500, "Could not store the captured text") from exc
+    meta_dest = capture_meta_path(text_dest)
 
-    # The page's publication date, from its own metadata (ADR-0063 §4): the
-    # DOM text the pipeline reads has none of it, and the PDF's timestamp is
-    # the capture time.  Stage 1 reads it back through extract_anchor.  Losing
-    # it costs the anchor, never the capture.
-    if result.publication:
-        meta_dest = capture_meta_path(text_dest)
+    def store_and_start() -> dict[str, object]:
+        """Store the page, its text and its metadata, then start the job; on any failure remove them all."""
         try:
-            meta_dest.parent.mkdir(parents=True, exist_ok=True)
-            meta_dest.write_text(json.dumps({"url": result.final_url,
-                                             "candidates": result.publication}),
-                                 encoding="utf-8")
-        except OSError as exc:
-            logger.warning("Could not store the captured page's publication metadata: %s", exc)
+            try:
+                staging.replace(dest)
+            except OSError as exc:
+                raise HTTPException(500, "Could not store the captured page") from exc
+            try:
+                raw = result.dom_text.encode("utf-8")
+                text_dest.write_bytes(raw)
+            except (OSError, UnicodeError) as exc:
+                raise HTTPException(500, "Could not store the captured text") from exc
 
-    # `original_filename` stays .pdf: it is what the source viewer keys its
-    # renderer off, and the PDF is what the analyst should be looking at.
-    filename = web_capture.suggest_filename(result)
+            # Publication metadata helps Stage 1 choose an anchor (ADR-0063 §4).
+            if result.publication:
+                try:
+                    meta_dest.parent.mkdir(parents=True, exist_ok=True)
+                    meta_dest.write_text(json.dumps({"url": result.final_url, "candidates": result.publication}),
+                                         encoding="utf-8")
+                except OSError as exc:
+                    meta_dest.unlink(missing_ok=True)
+                    logger.warning("Could not store the captured page's publication metadata: %s", exc)
 
-    logger.info(
-        "Captured URL job_id=%s final_url=%s pdf=%dB text=%d chars blocked=%d js=%s",
-        job_id, result.final_url, result.bytes_written, result.rendered_chars,
-        result.blocked_requests, result.js_enabled,
-    )
+            # Keep .pdf in the original filename for the source viewer.
+            filename = web_capture.suggest_filename(result)
+            logger.info(
+                "Captured URL job_id=%s final_url=%s pdf=%dB text=%d chars blocked=%d js=%s",
+                job_id, result.final_url, result.bytes_written, result.rendered_chars,
+                result.blocked_requests, result.js_enabled,
+            )
+            return start_job(job_id, text_dest, filename, tlp, pap, baseline=baseline, imported_by=imported_by,
+                             extraction_scope=extraction_scope, source_sha256=sha256(raw).hexdigest(),
+                             check_duplicate=body.on_duplicate == "ask")
+        except BaseException as exc:
+            if not isinstance(exc, ImportOutcomeUnknown):  # its job may exist: the capture's files stay with it
+                for path in (staging, dest, text_dest, meta_dest):
+                    path.unlink(missing_ok=True)
+            raise
 
-    try:
-        response = await asyncio.to_thread(start_job, job_id, text_dest, filename, tlp, pap, baseline=baseline,
-                                           imported_by=importing_user_id(request),
-                                           extraction_scope=extraction_scope)
-    except Exception:
-        # The job did not start, whatever the reason (the 503 queue refusal, or an error
-        # in start_job): the archive, its text and its metadata go too (issue #439).
-        # Exception, not BaseException: a cancelled await leaves the thread running start_job.
-        dest.unlink(missing_ok=True)
-        text_dest.unlink(missing_ok=True)
-        capture_meta_path(text_dest).unlink(missing_ok=True)
-        raise
+    # Once staged, the thread owns the files through admission, even if the request is cancelled.
+    response = await asyncio.shield(asyncio.to_thread(store_and_start))
     response["source_url"] = result.final_url
     response["blocked_requests"] = result.blocked_requests
     response["rendered_chars"] = result.rendered_chars
