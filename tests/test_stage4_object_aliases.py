@@ -15,11 +15,12 @@ import pytest
 import stix2
 
 from pipeline import baseline_stix, object_aliases, stix_ids
-from pipeline.aliases import attack_ids_for_surface, mitre_id_for
+from pipeline.aliases import alias_surface_forms, attack_ids_for_surface, mitre_id_for
 from pipeline.bundle_ledger import MappingLedger
 from pipeline.gazetteer_policy import decisions
 from pipeline.stage3_llm import EntityTypeReview, LLMEnrichmentResult, RelationshipExtracted
 from pipeline.stage4_stix_mapping import build_stix_bundle
+from pipeline.stage4b_graph_completion import complete_graph
 from pipeline.stage5_validation import VALIDATED, validate_bundle
 
 GAZETTEER = Path(__file__).resolve().parents[1] / "pipeline/data/gazetteer.json"
@@ -394,3 +395,261 @@ def test_hostile_text_has_bounded_growth():
             assert len(ledger.object_aliases) == 2
         times.append(median(samples))
     assert times[1] < 30 * times[0] and times[2] < 30 * times[1], times
+
+
+# ── Review round 2 (#975): regressions, then one test for each guard without one ──
+
+def _blocker_run(n: int) -> float:
+    """One sentence with n names of another object ("Turla Ransomware") and 4n bare "Turla"."""
+    turla = stix2.ThreatActor(name="Turla", id="threat-actor--00000000-0000-4000-8000-000000000010")
+    ransomware = stix2.Malware(name="Turla Ransomware", is_family=True,
+                               id="malware--00000000-0000-4000-8000-000000000011")
+    text = "Turla Ransomware " * n + "Turla " * (4 * n)
+    started = perf_counter()
+    object_aliases.collect_object_aliases([turla, ransomware], {turla.id: {"Turla"}}, text, MappingLedger(),
+                                          skip_ids=(), withheld_entities={})
+    return perf_counter() - started
+
+
+def test_blocker_scan_is_linear_in_the_occurrences():
+    small = min(_blocker_run(500) for _ in range(2))
+    large = min(_blocker_run(2000) for _ in range(2))
+    # 4x the text: linear is about 4x; the quadratic scan measured about 13x at HEAD.
+    assert large < 8 * small, (small, large)
+
+
+def test_ledger_sentence_is_a_window_around_the_spelling():
+    text = "word " * 20_000 + "Cozy Bear was named " + "word " * 20_000 + "end"
+    _, _, ledger = _build(text, actors=["APT29"], withheld={})
+    (entry,) = _rows(ledger)
+    assert entry["value"] == "Cozy Bear" and entry["outcome"] == "emitted"
+    assert entry["sentence"].startswith("...") and entry["sentence"].endswith("...")
+    assert "Cozy Bear was named" in entry["sentence"]
+    assert len(entry["sentence"]) <= 2 * object_aliases.SENTENCE_CAP + len("Cozy Bear") + 6
+
+
+def test_every_ledger_sentence_stays_within_the_window():
+    # Many spellings in one sentence: a size bound per entry, not a bound on the whole ledger
+    # (a short report with 27 entries cannot be 5 times smaller than its entries' windows).
+    names = ["APT29", "APT28", "APT1", "APT3", "APT32", "APT33", "APT34", "APT37", "APT38", "APT41",
+             "Lazarus Group", "Turla", "Sandworm Team", "OceanLotus", "Kimsuky", "MuddyWater",
+             "Gamaredon Group", "FIN7", "FIN8", "Carbanak", "Winnti Group", "Equation Group",
+             "Dragonfly", "Machete", "Ke3chang", "Naikon", "Tick", "BlackTech", "Transparent Tribe",
+             "Patchwork"]
+    spellings = []
+    for name in names:
+        for form in sorted(alias_surface_forms(name, "threat-actor")):
+            if form != name.lower() and form.isascii() and len(form) > 4 and attack_ids_for_surface(form):
+                spellings.append(form)
+                break
+    text = " ".join(f"{s} was seen with infrastructure {i}," for i, s in enumerate(spellings)) + " end"
+    _, _, ledger = _build(text, actors=names, withheld={})
+    entries = [e for e in _rows(ledger) if e["source"] == "attack_text"]
+    assert len(entries) >= 10, entries[:2]
+    for entry in entries:
+        assert entry["value"] in entry["sentence"], entry
+        assert len(entry["sentence"]) <= 2 * object_aliases.SENTENCE_CAP + len(entry["value"]) + 6, entry
+
+
+def test_row_name_is_published_as_it_ships():
+    _, objects, ledger = _build("APT29 was active.", actors=["APT29", " Cozy Bear "], withheld={})
+    assert _aliases(objects, "threat-actor", "APT29") == ["Cozy Bear"]
+    assert [(e["value"], e["source"]) for e in _rows(ledger)] == [("Cozy Bear", "attack_row")]
+
+
+def test_row_name_equal_to_the_object_name_is_not_an_alias():
+    _, objects, ledger = _build("APT29 was active.", actors=["APT29", " APT29 "], withheld={})
+    assert "aliases" not in objects["threat-actor", "APT29"]
+    assert _rows(ledger) == []
+
+
+def test_row_inner_runs_of_spaces_are_collapsed_in_the_published_name():
+    # Stage 4 cannot attach " Cozy   Bear " to APT29 (its lookup strips and lowercases only), so
+    # this is reached by a caller that passes the row names itself.
+    actor = stix2.ThreatActor(name="APT29", id="threat-actor--00000000-0000-4000-8000-000000000020")
+    result = object_aliases.collect_object_aliases(
+        [actor], {actor.id: {" Cozy   Bear "}}, "APT29 was active.", MappingLedger(),
+        skip_ids=(), withheld_entities={})
+    assert result == {actor.id: ["Cozy Bear"]}
+
+
+def test_other_object_name_up_to_punctuation_refuses_the_alias():
+    # "Cozy-Bear" is another actor of the bundle. "Cozy Bear" is the same string once punctuation,
+    # hyphens and spaces are dropped, the key Stage 4b merges names on.
+    _, objects, ledger = _build("APT29 and Cozy Bear were seen; Cozy-Bear too.",
+                                actors=["APT29", "Cozy-Bear"], withheld={})
+    assert "aliases" not in objects["threat-actor", "APT29"]
+    assert [(e["value"], e["reason"]) for e in _rows(ledger)] == [("Cozy Bear", "other_object_name")]
+
+
+def test_wider_key_is_case_and_compatibility_insensitive_and_empty_names_do_not_match():
+    assert object_aliases._wide("Ｃｏｚｙ-Ｂｅａｒ") == object_aliases._wide("Cozy Bear")
+    assert object_aliases._wide("—") == object_aliases._wide("—")
+    assert object_aliases._wide("—") != object_aliases._wide("…")
+
+
+def test_new_alias_does_not_merge_two_objects_in_stage_4b():
+    # Stage 4b alias completion is off by default; with it on, the new aliases must not merge objects.
+    bundle, _, _ = _build("APT29 and Cozy-Bear were seen.", actors=["APT29", "Cozy Bear", "Cozy-Bear"],
+                          withheld={})
+    objects = [o for o in bundle.objects if o.type != "marking-definition"]
+    complete_graph(objects, policy={"completion": {"alias": True}},
+                   report_text="APT29 and Cozy-Bear were seen.")
+    actors = [o for o in objects if o.get("type") == "threat-actor"]
+    assert len(actors) == 2, [(a.get("name"), a.get("aliases")) for a in actors]
+
+
+def test_legitimate_aliases_of_apt29_still_ship_and_survive_stage_4b():
+    bundle, objects, _ = _build("Midnight Blizzard, Cozy Bear and NOBELIUM were seen.", actors=["APT29"],
+                                withheld={})
+    assert _aliases(objects, "threat-actor", "APT29") == ["Cozy Bear", "Midnight Blizzard", "NOBELIUM"]
+    shipped = [o for o in bundle.objects if o.type != "marking-definition"]
+    complete_graph(shipped, policy={"completion": {"alias": True}},
+                   report_text="Midnight Blizzard, Cozy Bear and NOBELIUM were seen.")
+    actors = [o for o in shipped if o.get("type") == "threat-actor"]
+    assert len(actors) == 1 and actors[0].name == "APT29"
+
+
+def test_aliases_are_listed_alphabetically():
+    # Generated objects start without aliases, and the forms are visited in sorted order.
+    _, objects, _ = _build("Midnight Blizzard, Cozy Bear and NOBELIUM were seen.", actors=["APT29"],
+                           withheld={})
+    assert _aliases(objects, "threat-actor", "APT29") == sorted(_aliases(objects, "threat-actor", "APT29"))
+
+
+# One test per guard of pipeline/object_aliases.py that had none. Each is removed in a copy
+# by the mutation run (scratchpad) and must then fail.
+
+def test_row_name_with_a_look_alike_letter_is_refused_as_not_nfkc():
+    canon, name = _lookalike_case()
+    i = name.lower().index("k")
+    row = name[:i] + "K" + name[i + 1:]     # KELVIN SIGN in the row
+    _, objects, ledger = _build("The actor was active.", actors=[row], withheld={})
+    assert "aliases" not in objects["threat-actor", canon]
+    assert [(e["value"], e["reason"]) for e in _rows(ledger)] == [(row, "not_nfkc")]
+
+
+def test_spelling_covered_by_the_object_and_another_name_is_part_of_that_name():
+    # "Cozy Bear Loader" is a longer name of APT29 itself and of a malware: the spelling in it is
+    # part of another object's name, whichever of the two holds it.
+    actor = stix2.ThreatActor(name="APT29", aliases=["Cozy Bear Loader"],
+                              id="threat-actor--00000000-0000-4000-8000-000000000030")
+    loader = stix2.Malware(name="Cozy Bear Loader", is_family=True,
+                           id="malware--00000000-0000-4000-8000-000000000031")
+    ledger = MappingLedger()
+    result = object_aliases.collect_object_aliases(
+        [actor, loader], {actor.id: {"APT29"}}, "Cozy Bear Loader was used.", ledger,
+        skip_ids=(), withheld_entities={})
+    assert result == {}
+    assert [e["reason"] for e in ledger.object_aliases] == ["part_of_other_name"]
+
+
+def test_name_next_to_a_zero_width_space_is_not_a_whole_word():
+    _, objects, ledger = _build("Cozy Bear​ was named.", actors=["APT29"], withheld={})
+    assert "aliases" not in objects["threat-actor", "APT29"]
+    assert _rows(ledger) == []
+
+
+def test_name_joined_by_a_hyphen_is_not_a_whole_word():
+    _, objects, ledger = _build("Cozy Bear-Loader was used.", actors=["APT29"], withheld={})
+    assert "aliases" not in objects["threat-actor", "APT29"]
+    assert _rows(ledger) == []
+
+
+def test_name_followed_by_a_file_extension_dot_is_not_a_whole_word():
+    _, objects, ledger = _build("The dropper Cozy Bear.exe ran.", actors=["APT29"], withheld={})
+    assert "aliases" not in objects["threat-actor", "APT29"]
+    assert _rows(ledger) == []
+    _, objects, _ = _build("The actor was Cozy Bear. It ran.", actors=["APT29"], withheld={})
+    assert _aliases(objects, "threat-actor", "APT29") == ["Cozy Bear"]
+
+
+def test_control_separator_u001c_does_not_join_two_words():
+    _, objects, ledger = _build("Cozy\x1cBear was named.", actors=["APT29"], withheld={})
+    assert "aliases" not in objects["threat-actor", "APT29"]
+    assert _rows(ledger) == []
+
+
+def test_rejected_baseline_names_are_withheld_without_a_snapshot():
+    other = stix2.Malware(name="Midnight Blizzard", is_family=True)
+    original = json.loads(stix2.Bundle(other).serialize())
+    index, _, _ = baseline_stix.intake(json.dumps(original).encode(), validate=False)
+    build = baseline_stix.BaselineBuild(index=index, objects={other.id: original["objects"][0]},
+                                        excluded=frozenset({other.id}))
+    _, objects, ledger = _build("APT29 was seen with Midnight Blizzard.", actors=["APT29"],
+                                baseline=build, withheld={})
+    assert "aliases" not in objects["threat-actor", "APT29"]
+    assert [(e["value"], e["reason"]) for e in _rows(ledger)] == [("Midnight Blizzard", "rejected_by_analyst")]
+
+
+def test_longer_name_span_begins_and_ends_on_word_boundaries():
+    # "Cozy Bear Loaders" does not contain the whole name "Cozy Bear Loader": the Cozy Bear is free.
+    _, objects, ledger = _build("Cozy Bear Loaders was used.", actors=["APT29"],
+                                malware=["Cozy Bear Loader"], withheld={})
+    assert _aliases(objects, "threat-actor", "APT29") == ["Cozy Bear"]
+    assert _rows(ledger)[0]["sentence"] == "Cozy Bear Loaders was used."
+
+
+def test_spelling_inside_a_longer_word_is_not_a_whole_word():
+    _, objects, ledger = _build("XCozy Bear was seen.", actors=["APT29"], withheld={})
+    assert "aliases" not in objects["threat-actor", "APT29"]
+    assert _rows(ledger) == []
+
+
+# ── Finalize path: re_run_final_stages after rejections, holds and decisions (api/worker.py) ──
+
+def test_finalize_publishes_no_rejected_or_held_spelling_and_is_stable(temp_db, monkeypatch):
+    import api.worker as worker
+    from api.paths import uploads_dir
+
+    uploads_dir().mkdir(parents=True, exist_ok=True)
+    ts = temp_db.now_iso()
+    text = "APT29 (aka Mandiant) used Cozy Bear, Midnight Blizzard and NOBELIUM. Cozy Bear was seen again."
+    with temp_db.get_conn() as conn:
+        conn.execute("INSERT INTO jobs (id, original_filename, status, pipeline_mode, report_text, created_at, "
+                     "updated_at) VALUES (?,?,?,?,?,?,?)", ("j1", "r.txt", "reviewing", "full", text, ts, ts))
+        # e2: an edit with surrounding spaces (Stage 4 attaches only such a row to APT29; inner runs
+        # make a separate object, a pre-existing behaviour of its name lookup, see the report).
+        rows = [("e1", "APT29", 1, None), ("e2", "  Cozy Bear  ", 1, None),
+                ("e3", "Midnight Blizzard", 0, None), ("e4", "NOBELIUM", None, "held for review")]
+        for rid, value, accepted, held in rows:
+            conn.execute("INSERT INTO entities (id, job_id, value, entity_type, accepted, held_reason, source) "
+                         "VALUES (?,?,?,?,?,?,?)", (rid, "j1", value, "threat_actor", accepted, held, "llm"))
+        conn.commit()
+
+    built = []
+    real = worker.build_bundle
+
+    def spy(*args, **kwargs):
+        bundle = real(*args, **kwargs)
+        built.append(bundle)
+        return bundle
+
+    monkeypatch.setattr(worker, "build_bundle", spy)
+
+    def actors_after_two_rebuilds():
+        start = len(built)
+        worker.re_run_final_stages("j1", quick=True)
+        worker.re_run_final_stages("j1", quick=True)
+        assert len(built) == start + 2, "the finalize path did not build a bundle"
+        first, second = (
+            [(o["name"], list(o.get("aliases", []))) for o in b.objects if o["type"] == "threat-actor"]
+            for b in built[start:])
+        assert first == second                               # the same from one rebuild to the next
+        return first
+
+    # Rejected (Midnight Blizzard) and held (NOBELIUM): neither is an alias, though the report writes both.
+    assert actors_after_two_rebuilds() == [("APT29", ["Cozy Bear"])]
+    # The analyst accepts the held row: it ships, and its spelling is an alias.
+    with temp_db.get_conn() as conn:
+        conn.execute("UPDATE entities SET accepted=1, held_reason=NULL WHERE id='e4'")
+        conn.commit()
+    assert actors_after_two_rebuilds() == [("APT29", ["Cozy Bear", "NOBELIUM"])]
+    # The analyst merges NOBELIUM into APT29: the absorbed row is deleted. Its spelling is no
+    # longer carried by a shipping row, and the snapshot is unknown here (not wired yet): refused.
+    with temp_db.get_conn() as conn:
+        conn.execute("DELETE FROM entities WHERE id='e4'")
+        conn.commit()
+    assert actors_after_two_rebuilds() == [("APT29", ["Cozy Bear"])]
+    assert all("Midnight Blizzard" not in a and "Mandiant" not in a
+               for _, aliases in actors_after_two_rebuilds() for a in aliases)

@@ -3,9 +3,10 @@
 An object that Stage 4 builds from a row takes as aliases the other ATT&CK
 spellings of its own identifier that the report writes as whole words, or that
 one of its shipping rows carries. A spelling counts only when it names this
-object and no other: it has one ATT&CK identifier across every type, it is the
-name of no other object of the bundle, and no longer name of another object
-writes it.
+object and no other: it has one ATT&CK identifier across every type, it is not
+the name of another object of the bundle (compared with Stage 4b's merge key, so
+"Cozy-Bear" refuses "Cozy Bear"), and the report does not write it as part of
+the name of another object.
 
 The report cannot add an alias with a sentence of its own ("X (aka Y)"): that
 pattern would let a hostile report merge two objects in OpenCTI (decision of
@@ -27,10 +28,14 @@ from pipeline.aliases import alias_surface_forms, attack_ids_for_surface, mitre_
 from pipeline.bundle_ledger import MappingLedger
 from pipeline.evidence_span import sentence_bounds
 from pipeline.stage3_llm import _GENERIC_ACTOR_TERMS, _GENERIC_MALWARE_TERMS
+from pipeline.stage4b_graph_completion import _norm_name  # the key Stage 4b merges names on
 from pipeline.stix_access import field
 
 # The largest group of the shipped gazetteer has 16 spellings, its name included.
 MAX_OBJECT_ALIASES = 16
+# Characters kept on each side of a spelling in the ledger: the window the review
+# uses for a mention (ioc_role.mention_span, cap=300).
+SENTENCE_CAP = 300
 _GENERIC = _GENERIC_ACTOR_TERMS | _GENERIC_MALWARE_TERMS | {
     "actor", "threat actor", "group", "the group", "tool", "the tool", "apt", "bear",
 }
@@ -41,19 +46,30 @@ _TOKEN = re.compile(r"\S+")
 
 @dataclass(frozen=True)
 class _Occurrence:
-    """One whole-word spelling of a form in the report.
+    """One whole-word spelling of a form in the report, in its sentence `folded`.
 
-    `refusal` is why it cannot count for any object; `covered` holds the owners
-    of the longer names that contain it (it is "part of" their name)."""
+    `refusal` is why it cannot count for any object; `covered` holds up to two
+    distinct owners of the longer names that contain it (it is "part of" their name):
+    enough to know whether one owner other than a given object covers it."""
     value: str
-    sentence: str
+    folded: str
+    left: int
+    right: int
     refusal: str | None
-    covered: frozenset[str]
+    covered: tuple[str, ...]
 
 
 def _key(value: str) -> str:
     """Compare case, compatibility forms and whitespace."""
     return " ".join(normalize("NFKC", value).casefold().split())
+
+
+def _wide(value: str) -> str:
+    """The key that REFUSES a spelling: Stage 4b's merge key (case, compatibility
+    forms, punctuation and spaces dropped). A name that normalises to nothing keeps
+    its exact key, so two such names match only when they are equal. It never makes
+    two spellings count as one ATT&CK form."""
+    return _norm_name(normalize("NFKC", value).casefold()) or _key(value)
 
 
 def _invisible(char: str) -> bool:
@@ -81,7 +97,7 @@ def _fold(text: str) -> tuple[str, str]:
     """`text` with its whitespace folded, and its lowercase form of the same length,
     so that offsets carry over. Controls that Python's split counts as whitespace
     (U+001C) are kept apart, so they cannot join two words."""
-    folded = " ".join("".join("​" if c.isspace() and _invisible(c) else c for c in text).split())
+    folded = " ".join("".join("\N{ZERO WIDTH SPACE}" if c.isspace() and _invisible(c) else c for c in text).split())
     return folded, "".join(c.lower() if len(c.lower()) == 1 else c for c in folded)
 
 
@@ -95,7 +111,8 @@ def _names(obj: Any) -> Iterator[str]:
 
 
 def _spans(haystack: str, needle: str) -> Iterator[tuple[int, int]]:
-    """Places where `needle` is written in `haystack` as whole words (both lowercase)."""
+    """Places where `needle` is written in `haystack` as whole words (both lowercase),
+    in order of start."""
     at = haystack.find(needle)
     while at >= 0:
         end = at + len(needle)
@@ -140,6 +157,36 @@ def _in_url(tokens: list[tuple[int, int]], starts: list[int], left: int, right: 
     return False
 
 
+def _keep_two(top: tuple[tuple[int, str], ...], end: int, owner: str) -> tuple[tuple[int, str], ...]:
+    """The two largest ends (with their owners), one entry per owner."""
+    ends = {o: e for e, o in top}
+    ends[owner] = max(end, ends.get(owner, end))
+    return tuple(sorted(((e, o) for o, e in ends.items()), reverse=True)[:2])
+
+
+class _Cover:
+    """Which owners have a longer name covering a span of the sentence.
+
+    For each start, the two largest ends of distinct owners among the intervals
+    starting at or before it: a covering owner is found with one bisect, so the
+    cost is linear in the occurrences, whatever the number of names."""
+
+    def __init__(self, intervals: list[tuple[int, int, str]]) -> None:
+        self.starts: list[int] = []
+        self.best: list[tuple[tuple[int, str], ...]] = []
+        top: tuple[tuple[int, str], ...] = ()
+        for start, end, owner in sorted(intervals):
+            top = _keep_two(top, end, owner)
+            self.starts.append(start)
+            self.best.append(top)
+
+    def covering(self, left: int, right: int) -> tuple[str, ...]:
+        i = bisect_right(self.starts, left) - 1
+        if i < 0:
+            return ()
+        return tuple(owner for end, owner in self.best[i] if end >= right)
+
+
 def _occurrences(text: str, forms: Collection[str], blockers: Mapping[str, list[tuple[str, str]]],
                  policy: Mapping[str, str]) -> dict[str, list[_Occurrence]]:
     """Every whole-word spelling of `forms` in the report, by form, in text order.
@@ -152,24 +199,29 @@ def _occurrences(text: str, forms: Collection[str], blockers: Mapping[str, list[
         for char in form:
             branch = branch.setdefault(char, {})
         branch[""] = form
-    names = {name for pairs in blockers.values() for _, name in pairs}
     found: dict[str, list[_Occurrence]] = defaultdict(list)
     for start, end in sentence_bounds(text):
         folded, lowered = _fold(text[start:end])
         matches = list(_matches(folded, lowered, trie))
         if not matches:
             continue
-        spans = {name: list(_spans(lowered, name)) for name in names}
         tokens = [m.span() for m in _TOKEN.finditer(folded) if "://" in m.group()]
         starts = [s for s, _ in tokens]
+        spans: dict[str, list[tuple[int, int]]] = {}
+        covers: dict[str, _Cover] = {}
         for form, left, right in matches:
-            raw = folded[left:right]
-            refusal = _spelling_refusal(raw, form, policy)
+            if form not in covers:
+                intervals: list[tuple[int, int, str]] = []
+                for owner, name in blockers.get(form, ()):
+                    if name not in spans:
+                        spans[name] = list(_spans(lowered, name))
+                    intervals.extend((s, e, owner) for s, e in spans[name])
+                covers[form] = _Cover(intervals)
+            refusal = _spelling_refusal(folded[left:right], form, policy)
             if refusal is None and _in_url(tokens, starts, left, right):
                 refusal = "in_url"
-            covered = frozenset(owner for owner, name in blockers.get(form, ())
-                                if any(s <= left and right <= e for s, e in spans[name]))
-            found[form].append(_Occurrence(raw, folded, refusal, covered))
+            found[form].append(_Occurrence(folded[left:right], folded, left, right, refusal,
+                                           covers[form].covering(left, right)))
     return found
 
 
@@ -183,10 +235,33 @@ def _blockers(forms: Collection[str], named: Iterable[tuple[str, str]]) -> dict[
     return out
 
 
+def _shipped_names(rows: Iterable[str]) -> dict[str, str]:
+    """{probe: value} for the names a row carries. `value` is the name as it ships
+    (`_fold`: no surrounding or inner runs of spaces, controls kept); `probe` is the
+    same name without its invisible characters, which is what ATT&CK is asked about,
+    so "Cozy Bear\\x85" still reaches its refusal (invisible) instead of vanishing."""
+    values = {_fold(row)[0] for row in rows}
+    shipped: dict[str, str] = {}
+    # A clean spelling is kept over one with an invisible character, which is refused on its own.
+    for value in sorted(values, key=lambda v: (any(map(_invisible, v)), v)):
+        probe = value.replace("\N{ZERO WIDTH SPACE}", "")
+        if probe:
+            shipped.setdefault(probe, value)
+    return shipped
+
+
 def _reason_of(occurrence: _Occurrence, oid: str) -> str | None:
     if occurrence.refusal is not None:
         return occurrence.refusal
-    return "part_of_other_name" if occurrence.covered - {oid} else None
+    return "part_of_other_name" if any(owner != oid for owner in occurrence.covered) else None
+
+
+def _extract(occurrence: _Occurrence) -> str:
+    """The sentence of the spelling, cut to SENTENCE_CAP characters on each side of it
+    (always containing it), with "..." where it was cut."""
+    lo = max(0, occurrence.left - SENTENCE_CAP)
+    hi = min(len(occurrence.folded), occurrence.right + SENTENCE_CAP)
+    return ("..." if lo else "") + occurrence.folded[lo:hi] + ("..." if hi < len(occurrence.folded) else "")
 
 
 def collect_object_aliases(
@@ -218,35 +293,36 @@ def collect_object_aliases(
     baseline objects, whose names are names of other objects) are known to Stage 4
     and do not depend on the snapshot.
 
-    Returns only the ids that gain aliases. The ledger gets one entry per spelling
-    considered, emitted or refused.
+    Returns only the ids that gain aliases, each list in alphabetical order. The
+    ledger gets one entry per spelling considered, emitted or refused.
     """
     targets = {oid: obj for obj in objects if isinstance(oid := field(obj, "id"), str)
                and oid in registered_rows and oid not in skip_ids}
     if not targets:
         return {}
+    shipped_of = {oid: _shipped_names(registered_rows[oid]) for oid in targets}
     withheld: dict[str, str] = {}
     for value, why in (withheld_entities or {}).items():
-        withheld.setdefault(_key(value), why)
+        withheld.setdefault(_wide(value), why)
     for obj in rejected_objects:
         for value in _names(obj):
-            withheld.setdefault(_key(value), "rejected_by_analyst")
+            withheld.setdefault(_wide(value), "rejected_by_analyst")
     for value in held_names:
-        withheld.setdefault(_key(value), "held_for_review")
+        withheld.setdefault(_wide(value), "held_for_review")
 
     owners: dict[str, set[str]] = defaultdict(set)
     named: list[tuple[str, str]] = []
     for obj in [*objects, *other_objects]:
         if isinstance(oid := field(obj, "id"), str):
             for value in _names(obj):
-                owners[_key(value)].add(oid)
+                owners[_wide(value)].add(oid)
                 named.append((oid, _fold(value)[1]))
 
     known: dict[str, tuple[set[str], set[str]]] = {}
     for oid, obj in targets.items():
-        rows, kind = registered_rows[oid], obj["type"]
-        identity = {mid for row in rows if (mid := mitre_id_for(row, kind))}
-        surfaces = set().union(*(alias_surface_forms(row, kind) for row in rows))
+        probes, kind = shipped_of[oid], obj["type"]
+        identity = {mid for probe in probes if (mid := mitre_id_for(probe, kind))}
+        surfaces = set().union(*(alias_surface_forms(probe, kind) for probe in probes))
         known[oid] = (identity, {f for f in surfaces if attack_ids_for_surface(f) or _ATTACK_ID.fullmatch(f)})
     scan = set().union(*(forms for _, forms in known.values()))
     policy = gazetteer_policy.decisions()
@@ -264,9 +340,10 @@ def collect_object_aliases(
         ids = attack_ids_for_surface(key)
         if len(ids) > 1 or len(identity) > 1:
             return "ambiguous_attack_name"
-        if key in withheld:
-            return withheld[key]
-        if ids != identity or owners.get(key, set()) - {oid}:
+        wide = _wide(value)
+        if wide in withheld:
+            return withheld[wide]
+        if ids != identity or owners.get(wide, set()) - {oid}:
             return "other_object_name"
         if policy.get(key) == "CASE" and not value[:1].isupper():
             return "generic_or_short"
@@ -279,31 +356,31 @@ def collect_object_aliases(
     result: dict[str, list[str]] = {}
     for oid, obj in targets.items():
         identity, forms = known[oid]
-        rows = {_key(row): row for row in registered_rows[oid] if attack_ids_for_surface(row)}
-        row_keys = {_key(row) for row in registered_rows[oid]}
-        name = _key(obj["name"])
-        existing = {_key(value) for value in _names(obj)}
+        rows = {_key(probe): value for probe, value in shipped_of[oid].items() if attack_ids_for_surface(probe)}
+        row_keys = {_key(probe) for probe in shipped_of[oid]}
+        existing = {_key(value) for value in _names(obj)}     # the name is one of them
         aliases = list(field(obj, "aliases") or ())
-        # Per key: (source, value, sentence, refusal already decided).
+        # Per key: (source, value, sentence, refusal already decided). Forms come in
+        # sorted order, so the aliases come out sorted (a generated object has none yet).
         proposals: dict[str, tuple[str, str, str, str | None]] = {}
         for form in sorted(forms):
             key = _key(form)
             occurrences = found.get(form, [])
             valid = next((o for o in occurrences if _reason_of(o, oid) is None), None)
             if valid is not None:
-                proposals[key] = ("attack_text", valid.value, valid.sentence, None)
+                proposals[key] = ("attack_text", valid.value, _extract(valid), None)
             elif key in rows:
                 proposals[key] = ("attack_row", rows[key], "", None)
             elif occurrences:
                 first = occurrences[0]
-                proposals[key] = ("attack_text", first.value, first.sentence, _reason_of(first, oid))
+                proposals[key] = ("attack_text", first.value, _extract(first), _reason_of(first, oid))
         for key, (source, value, sentence, decided) in proposals.items():
-            if key == name or key in existing:
+            if key in existing:
                 continue
             reason = decided or refusal(oid, identity, row_keys, len(aliases), value, key)
             ledger.object_alias(oid, value, source, sentence, reason)
             if reason is None:
                 aliases.append(value)
                 existing.add(key)
-                result[oid] = sorted(aliases, key=_key)
+                result[oid] = aliases
     return result

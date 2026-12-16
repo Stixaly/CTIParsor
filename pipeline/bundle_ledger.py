@@ -52,10 +52,12 @@ Shape of `to_dict()` (version 1):
                      object that replaced it, as it does for `refused`.
     object_aliases [{stix_id, value, source, outcome, sentence?, reason?}]
                       Only when nonempty: ATT&CK spellings considered as aliases
-                      of a generated named object. `source` is "attack_text"
-                      (written in the report; `sentence` is that sentence) or
-                      "attack_row" (a shipping row; no sentence). `reason` is set
-                      when outcome is "refused".
+                      of a generated named object. `source` is "attack_text": the
+                      report writes the spelling, and `sentence` is the sentence
+                      around its first valid occurrence (or its first refused one),
+                      cut to 300 characters on each side and marked "..." where cut.
+                      "attack_row": only a shipping row carries it; no sentence.
+                      `reason` is set when outcome is "refused".
 
 Outcomes: "emitted" (this input produced the object), "merged" (it resolved to
 an object or edge that already existed — `stix_id` / `merged_with` names it),

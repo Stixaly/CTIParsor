@@ -73,8 +73,11 @@ STIX bundle and are not fields of the typed GraphQL mutation.
 Stage 4 keeps the canonical name and STIX ID of a generated `threat-actor`,
 `malware` or `tool`. It adds as `aliases` the other ATT&CK spellings of its
 identifier that the report writes as whole words, or that one of its rows
-carries (`pipeline/object_aliases.py`). The aliases keep the report's casing,
-are deduplicated and sorted; an object with none has no `aliases` property.
+carries (`pipeline/object_aliases.py`). The aliases are deduplicated and sorted;
+an object with none has no `aliases` property. A spelling keeps the casing the
+report writes; a name that only a row carries keeps the row's casing, without
+surrounding spaces and with inner runs of spaces collapsed. A name carrying an
+invisible character is refused, not cleaned.
 The `name` and the `id` do not change, and the pass does not change any
 relationship, descriptions or the bundle's other objects.
 
@@ -83,7 +86,11 @@ A spelling is published only when all of these hold:
 - it has one ATT&CK identifier across every type: `Snake` (an actor and a
   software) is refused;
 - it is not the name or an alias of another object of the bundle, baseline
-  objects included;
+  objects included. The comparison uses Stage 4b's merge key: case,
+  compatibility forms (NFKC), punctuation, hyphens and spaces are ignored, so
+  `Cozy-Bear` in the bundle refuses `Cozy Bear`. It only refuses: it never makes
+  two spellings one ATT&CK form. A name that normalises to nothing matches only
+  an equal name;
 - the gazetteer policy allows it: a CONTEXT form is never an alias, a CASE
   form only with an initial capital;
 - the report writes it as a whole word, outside any token containing `://`,
@@ -94,14 +101,23 @@ A spelling is published only when all of these hold:
 
 Only ATT&CK spellings of the object's own identifier are candidates. A
 sentence such as `X (aka Y)` publishes nothing: the report cannot impose an
-alias. The baseline objects keep their aliases as received. A bundle re-used
-as a baseline brings its aliases as matching names: an object generated with
-one of them merges into that baseline object, as with its name. An object
+alias. OpenCTI matches objects on import by name and alias: a wrong alias can
+rename an existing object into the bundle's name, and its old name becomes an
+alias (measured on a throwaway instance, `docs/eval/object-aliases-975.md`).
+When both objects already exist, OpenCTI keeps them apart and adds nothing. That is
+why only ATT&CK spellings of the object's own identifier are accepted. The
+baseline objects keep their aliases as received. A bundle re-used
+as a baseline refuses the same spelling on a generated object
+(`other_object_name`): the report cannot alias a generated object onto a
+baseline name. An object
 holds at most 16 aliases.
 
-A spelling carried by a shipping row has no sentence in the ledger; a spelling
-the report writes has the sentence it appears in. The names of rows that do
-not ship (rejected or held by the analyst) come from `withheld_entity_names`.
+A spelling the report writes has a sentence in the ledger, even when a shipping
+row also carries it; a spelling that only a shipping row carries has none. The
+sentence is the window of at most 300 characters on each side of the spelling,
+marked `...` where it is cut. The names of rows that do not ship come from
+`withheld_entity_names` (rejected or held by the analyst), and from Stage 4's own
+review (a held row whose type is not verified, `held_for_review`).
 When that snapshot is unknown (`None`, the current production default), a
 spelling the report writes that no shipping row carries is refused as
 `not_checked`.
