@@ -14,6 +14,9 @@ import { entityRows, signIn, uploadReport, whoAmI } from './auth'
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
 
 test('the triage table: axe-clean, keyboard bulk over the filtered rows, refused PATCH signalled', async ({ page, request }) => {
+  // This journey signs in as nobody: it runs in the no-auth run (--network-guard),
+  // not in the --auth local one.
+  test.skip(!!process.env.E2E_AUTH, 'runs in the no-auth run (check_browser_e2e.sh --network-guard)')
   const alerts = recordDialogs(page)
   const name = uniqueName('triage', '.txt')
 
@@ -86,7 +89,8 @@ test('the triage table: axe-clean, keyboard bulk over the filtered rows, refused
   await expect(page.locator('.tt-wrap tbody tr[data-row-id]')).toHaveCount(1)
   await page.getByRole('checkbox', { name: 'Select all shown rows' }).check()
   await page.getByRole('button', { name: 'Reject selected' }).click()
-  const banner = page.getByRole('alert')
+  // The page can hold more than one role="alert"; the write-failure banner is the one naming the save failure.
+  const banner = page.getByRole('alert').filter({ hasText: /not saved/ })
   await expect(banner).toBeVisible()
   await expect(banner).toContainText(/not saved/)
   // the row was accepted above; the refused reject leaves it accepted server-side
