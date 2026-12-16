@@ -255,8 +255,9 @@ With `ask`, an import waits at most 2 seconds for a lock another import holds: o
 same content, or the queue check of another `ask` import. Then it answers 503; a retry of
 the same content gets the 409. A failed duplicate check, a full queue or a failed store
 also answers 503, and no job or baseline is created; the request's source files are
-removed, and a 409 removes them too. The exception: when the store fails after the COMMIT
-was sent and cannot be read again, the job may exist, so the 503 keeps the source files.
+removed, and a 409 removes them too. When only the answer to the COMMIT is lost, the store
+is read again: a job found there goes on and the import answers as usual. If the store
+cannot be read either, the job may exist, so the 503 keeps the source files.
 Check the list for the file name before retrying: a stored `ask` job answers 409 with its
 id, and a stored `create` job is `uploaded` and does not match.
 
