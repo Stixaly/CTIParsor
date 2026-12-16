@@ -40,7 +40,7 @@ Shape of `to_dict()` (version 1):
                      `objects` ("ioc_association", "targeted_location",
                      "policy_pin", "completion_*"); `rule` the x_policy_rule or
                      x_inference_rule it would have carried
-     withheld       [{source_ref, relationship_type, target_ref, origin, rule,
+    withheld       [{source_ref, relationship_type, target_ref, origin, rule,
                      reason}]   only when not
                      empty: a Stage 4b reference-grounding edge the pass found
                      and did not ship because the export policy keeps ATT&CK's
@@ -49,10 +49,13 @@ Shape of `to_dict()` (version 1):
                      refusal: no analyst ruled the triple out.  Never built, so
                      it has no stix id; `reason` is "reference_policy_off".
                      An alias or baseline merge follows each endpoint onto the
-                      object that replaced it, as it does for `refused`.
-     object_aliases [{stix_id, value, source, outcome, sentence?, reason?}]
-                      Only when nonempty: report-grounded aliases considered
-                      for generated named objects, after all graph merges.
+                     object that replaced it, as it does for `refused`.
+    object_aliases [{stix_id, value, source, outcome, sentence?, reason?}]
+                      Only when nonempty: ATT&CK spellings considered as aliases
+                      of a generated named object. `source` is "attack_text"
+                      (written in the report; `sentence` is that sentence) or
+                      "attack_row" (a shipping row; no sentence). `reason` is set
+                      when outcome is "refused".
 
 Outcomes: "emitted" (this input produced the object), "merged" (it resolved to
 an object or edge that already existed — `stix_id` / `merged_with` names it),

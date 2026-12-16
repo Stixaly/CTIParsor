@@ -916,9 +916,15 @@ def build_stix_bundle(
       rule, nor Stage 4b (ADR-0013, amendment 2026-10-26); the ledger's
       `refused` lists what was not built.
 
-    withheld_entity_names - complete snapshot of nonshipping entity names and
-      their refusal reasons. None means unavailable: only aliases backed by
-      shipping rows are eligible. An empty mapping certifies no such rows.
+    withheld_entity_names - {name: reason} for every entity row of the job that
+      does not ship: rejected (`rejected_by_analyst`) or held (`held_for_review`)
+      by the analyst. Used only for the object aliases (#975, object_aliases.py).
+      None means the snapshot is unknown: an alias is then published only if a
+      shipping row carries its spelling, and any other is refused `not_checked`.
+      An empty mapping states that the job has no such row. Not wired yet: the
+      worker (api/worker.py) and the orchestrator (pipeline/orchestrator.py) will
+      pass the job's review decisions here once the pending merges land, so the
+      default None applies until then.
 
     Relationship dates (ADR-0063 §7): each SRO carries every assertion in
     `x_temporal_assertions`; `start_time` / `stop_time` are set only where the
@@ -2637,12 +2643,16 @@ def build_stix_bundle(
         # would show ids, so none is written.
         logger.warning(f"[Stage 4] no context written: {type(exc).__name__}: {exc}")
 
+    # Names of the rows that do not ship come from withheld_entity_names (None = unknown)
+    # and from Stage 4's own held rows; the baseline's rejected objects are always known.
     object_aliases = collect_object_aliases(
         [author, *stix_objects], registered_names, report_text, led, skip_ids=skip_ids,
         withheld_entities=withheld_entity_names,
         held_names=[row.name for row in llm_result.entity_review if row.verified_type is None],
-        excluded_objects=[baseline.objects[oid] for oid in baseline.excluded
-                          if oid in baseline.objects] if merge is not None else (),
+        rejected_objects=[] if baseline is None else
+        [baseline.objects[oid] for oid in sorted(baseline.excluded) if oid in baseline.objects],
+        other_objects=[] if baseline is None else
+        [baseline.objects[oid] for oid in sorted(baseline.index.imported_ids) if oid in baseline.objects],
     )
     stamped = _stamp_objects(stix_objects, author.id, marking_refs, skip_ids=skip_ids,
                              describe=describe, ledger=led, object_aliases=object_aliases)

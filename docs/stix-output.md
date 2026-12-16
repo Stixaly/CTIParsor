@@ -70,19 +70,48 @@ STIX bundle and are not fields of the typed GraphQL mutation.
 
 ## Names and aliases of actors, malware, and tools (#975)
 
-Stage 4 keeps the canonical name and STIX ID for a generated `threat-actor`,
-`malware`, or `tool`. It can publish an unambiguous ATT&CK spelling carried
-by a row mapped to that object. With a complete snapshot of the withheld
-entity names, it can also publish ATT&CK spellings attested in the report
-or a unique name from an explicit `aka` / `also known as` construction.
-The aliases retain the report's casing and are deduplicated and sorted.
-An empty list is omitted. An imported object keeps its aliases as received.
+Stage 4 keeps the canonical name and STIX ID of a generated `threat-actor`,
+`malware` or `tool`. It adds as `aliases` the other ATT&CK spellings of its
+identifier that the report writes as whole words, or that one of its rows
+carries (`pipeline/object_aliases.py`). The aliases keep the report's casing,
+are deduplicated and sorted; an object with none has no `aliases` property.
+The `name` and the `id` do not change, and the pass does not change any
+relationship, descriptions or the bundle's other objects.
 
-The mapping ledger records each considered spelling in `object_aliases`,
-with the source, the supporting sentence when available, and the outcome or
-refusal reason. With no withheld-entity snapshot, the ledger marks text-only
-aliases `entity_review_unavailable`. The pass does not contribute names to
-relationship lookup, graph completion, baseline matching, or descriptions.
+A spelling is published only when all of these hold:
+
+- it has one ATT&CK identifier across every type: `Snake` (an actor and a
+  software) is refused;
+- it is not the name or an alias of another object of the bundle, baseline
+  objects included;
+- the gazetteer policy allows it: a CONTEXT form is never an alias, a CASE
+  form only with an initial capital;
+- the report writes it as a whole word, outside any token containing `://`,
+  and not as part of a longer name of another object (`Cozy Bear Loader`);
+  a later valid occurrence counts;
+- it is in NFKC form (a look-alike such as the Kelvin sign is refused) and
+  not an ATT&CK identifier (`G0016`) or a rejected or held entity name.
+
+Only ATT&CK spellings of the object's own identifier are candidates. A
+sentence such as `X (aka Y)` publishes nothing: the report cannot impose an
+alias. The baseline objects keep their aliases as received. A bundle re-used
+as a baseline brings its aliases as matching names: an object generated with
+one of them merges into that baseline object, as with its name. An object
+holds at most 16 aliases.
+
+A spelling carried by a shipping row has no sentence in the ledger; a spelling
+the report writes has the sentence it appears in. The names of rows that do
+not ship (rejected or held by the analyst) come from `withheld_entity_names`.
+When that snapshot is unknown (`None`, the current production default), a
+spelling the report writes that no shipping row carries is refused as
+`not_checked`.
+
+The mapping ledger records each spelling considered in `object_aliases`:
+`attack_text` (written in the report) or `attack_row` (carried by a row), its
+sentence when there is one, and the outcome or refusal reason. The reasons are
+`ambiguous_attack_name`, `other_object_name`, `part_of_other_name`, `in_url`,
+`not_nfkc`, `invisible_characters`, `generic_or_short`, `attack_identifier`,
+`rejected_by_analyst`, `held_for_review`, `not_checked` and `alias_limit`.
 
 ## Context in descriptions (ADR-0093)
 

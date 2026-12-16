@@ -1,60 +1,69 @@
-"""Ground STIX aliases after the Stage 4 graph and its descriptions are settled."""
+"""Aliases of generated threat actors, malware and tools, from ATT&CK (#975, lot 1).
+
+An object that Stage 4 builds from a row takes as aliases the other ATT&CK
+spellings of its own identifier that the report writes as whole words, or that
+one of its shipping rows carries. A spelling counts only when it names this
+object and no other: it has one ATT&CK identifier across every type, it is the
+name of no other object of the bundle, and no longer name of another object
+writes it.
+
+The report cannot add an alias with a sentence of its own ("X (aka Y)"): that
+pattern would let a hostile report merge two objects in OpenCTI (decision of
+2026-12-16, #975). Every spelling considered goes to the MappingLedger with its
+source and, when the report gives one, its sentence; a refusal gives its reason.
+"""
 from __future__ import annotations
 
+import re
+from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 from unicodedata import category, normalize
 
 from pipeline import gazetteer_policy
-from pipeline.aliases import (
-    alias_surface_forms,
-    attack_alias_index_available,
-    attack_ids_for_surface,
-    mitre_id_for,
-    technique_id_for,
-)
+from pipeline.aliases import alias_surface_forms, attack_ids_for_surface, mitre_id_for
 from pipeline.bundle_ledger import MappingLedger
 from pipeline.evidence_span import sentence_bounds
-from pipeline.stage2g_alias_list import iter_alias_lists, split_alias_parts
 from pipeline.stage3_llm import _GENERIC_ACTOR_TERMS, _GENERIC_MALWARE_TERMS
 from pipeline.stix_access import field
 
-# The largest group in the shipped gazetteer has 16 spellings including its name.
+# The largest group of the shipped gazetteer has 16 spellings, its name included.
 MAX_OBJECT_ALIASES = 16
-# The longest shipped ATT&CK spelling is 31 characters. The explicit-list
-# grammar can otherwise capture an arbitrarily long single word.
-_MAX_ALIAS_LENGTH = 64
-_QUOTE_LIMIT = 400
 _GENERIC = _GENERIC_ACTOR_TERMS | _GENERIC_MALWARE_TERMS | {
     "actor", "threat actor", "group", "the group", "tool", "the tool", "apt", "bear",
-    "also", "and", "aka", "known", "tracked", "formerly",
 }
-_INTRODUCTIONS = {"", "the threat actor", "the group", "the malware", "the tool"}
+# An ATT&CK identifier written as a spelling: G0016, S0002, TA0001, T1059, T1059.001, DS0022.
+_ATTACK_ID = re.compile(r"[a-z]{1,2}[0-9]{4}(?:\.[0-9]{3})?")
+_TOKEN = re.compile(r"\S+")
 
 
 @dataclass(frozen=True)
-class Candidate:
+class _Occurrence:
+    """One whole-word spelling of a form in the report.
+
+    `refusal` is why it cannot count for any object; `covered` holds the owners
+    of the longer names that contain it (it is "part of" their name)."""
     value: str
-    source: str
-    sentence: str = ""
-    reason: str | None = None
+    sentence: str
+    refusal: str | None
+    covered: frozenset[str]
 
 
 def _key(value: str) -> str:
-    """Compare case, compatibility forms and whitespace for collision checks."""
+    """Compare case, compatibility forms and whitespace."""
     return " ".join(normalize("NFKC", value).casefold().split())
 
 
 def _invisible(char: str) -> bool:
     return ((category(char).startswith("C") and char not in "\t\r\n")
             or 0xFE00 <= ord(char) <= 0xFE0F or 0xE0100 <= ord(char) <= 0xE01EF
-            or char in "\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0")
+            or char in "͏ᅟᅠ឴឵ㅤﾠ")
 
 
 def _name_char(char: str) -> bool:
-    """Do not match inside a word, hyphenated name, or invisible splice."""
+    """Do not match inside a word, a hyphenated name, or an invisible splice."""
     kind = category(char)
     return char.isalnum() or char == "_" or kind == "Pd" or kind.startswith("M") or _invisible(char)
 
@@ -68,6 +77,14 @@ def _at_boundary(text: str, offset: int, step: int) -> bool:
     return not (text[offset] == "." and 0 <= farther < len(text) and _name_char(text[farther]))
 
 
+def _fold(text: str) -> tuple[str, str]:
+    """`text` with its whitespace folded, and its lowercase form of the same length,
+    so that offsets carry over. Controls that Python's split counts as whitespace
+    (U+001C) are kept apart, so they cannot join two words."""
+    folded = " ".join("".join("​" if c.isspace() and _invisible(c) else c for c in text).split())
+    return folded, "".join(c.lower() if len(c.lower()) == 1 else c for c in folded)
+
+
 def _names(obj: Any) -> Iterator[str]:
     for prop in ("name", "aliases", "x_mitre_aliases"):
         value = field(obj, prop)
@@ -77,133 +94,99 @@ def _names(obj: Any) -> Iterator[str]:
             yield from (name for name in value if isinstance(name, str))
 
 
-def _ids_and_surfaces(rows: Collection[str], kind: str) -> tuple[set[str], set[str]]:
-    ids, surfaces = set(), set()
-    for row in rows:
-        identity = mitre_id_for(row, kind)
-        if identity:
-            ids.add(identity)
-        surfaces.update(alias_surface_forms(row, kind))
-    return ids, surfaces
+def _spans(haystack: str, needle: str) -> Iterator[tuple[int, int]]:
+    """Places where `needle` is written in `haystack` as whole words (both lowercase)."""
+    at = haystack.find(needle)
+    while at >= 0:
+        end = at + len(needle)
+        if _at_boundary(haystack, at - 1, -1) and _at_boundary(haystack, end, 1):
+            yield at, end
+        at = haystack.find(needle, at + 1)
 
 
-def _attested_forms(text: str, bounds: list[tuple[int, int]],
-                    surfaces: Collection[str]) -> dict[str, Candidate]:
-    """Index the report once with a trie of ATT&CK spellings for shipped rows."""
+def _matches(folded: str, lowered: str, trie: dict) -> Iterator[tuple[str, int, int]]:
+    """(form, left, right) for each whole-word spelling of a trie form in a sentence."""
+    for left, char in enumerate(lowered):
+        if char not in trie or not _at_boundary(folded, left - 1, -1):
+            continue
+        branch = trie[char]
+        right = left + 1
+        while branch:
+            form = branch.get("")
+            if form is not None and _at_boundary(folded, right, 1):
+                yield form, left, right
+            if right == len(folded):
+                break
+            branch = branch.get(lowered[right], {})
+            right += 1
+
+
+def _spelling_refusal(raw: str, form: str, policy: Mapping[str, str]) -> str | None:
+    """Why this spelling of an ATT&CK form cannot count, whatever object it is read for."""
+    # A look-alike (the Kelvin sign) folds to the ASCII letter in lowercase: not published.
+    if normalize("NFKC", raw) != raw:
+        return "not_nfkc"
+    if policy.get(form) == "CASE" and not raw[:1].isupper():
+        return "generic_or_short"
+    return None
+
+
+def _in_url(tokens: list[tuple[int, int]], starts: list[int], left: int, right: int) -> bool:
+    """Is one end of the spelling inside a token that contains '://'?"""
+    for pos in (left, right - 1):
+        i = bisect_right(starts, pos) - 1
+        if i >= 0 and tokens[i][0] <= pos < tokens[i][1]:
+            return True
+    return False
+
+
+def _occurrences(text: str, forms: Collection[str], blockers: Mapping[str, list[tuple[str, str]]],
+                 policy: Mapping[str, str]) -> dict[str, list[_Occurrence]]:
+    """Every whole-word spelling of `forms` in the report, by form, in text order.
+
+    `blockers` maps a form to (owner, longer name) pairs: the names of objects in
+    which the form is written as whole words."""
     trie: dict = {}
-    for form in surfaces:
+    for form in forms:
         branch = trie
         for char in form:
             branch = branch.setdefault(char, {})
         branch[""] = form
-    found: dict[str, Candidate] = {}
-    if not trie:
-        return found
-    policy = gazetteer_policy.decisions()
-    for start, end in bounds:
-        raw_sentence = text[start:end]
-        # Python's split considers controls such as U+001C whitespace.
-        # Leave those out of the whitespace fold so they cannot join a name.
-        sentence = " ".join("".join(
-            "\u200b" if c.isspace() and _invisible(c) else c for c in raw_sentence
-        ).split())
-        # Preserve offsets when Python's lowercase mapping expands one code point.
-        lowered = "".join(c if len(c.lower()) != 1 else c.lower() for c in sentence)
-        for left, char in enumerate(lowered):
-            if char not in trie or not _at_boundary(sentence, left - 1, -1):
-                continue
-            branch = trie[char]
-            right = left + 1
-            while branch:
-                form = branch.get("")
-                if (form is not None and _at_boundary(sentence, right, 1)
-                        and (form not in found or (policy.get(form) == "CASE" and sentence[left].isupper()
-                                                  and not found[form].value[0].isupper()))):
-                    quote_start = max(0, left - _QUOTE_LIMIT // 2) if right > _QUOTE_LIMIT else 0
-                    found[form] = Candidate(
-                        sentence[left:right], "attack_text", sentence[quote_start:quote_start + _QUOTE_LIMIT],
-                    )
-                if right == len(sentence):
-                    break
-                branch = branch.get(lowered[right], {})
-                right += 1
+    names = {name for pairs in blockers.values() for _, name in pairs}
+    found: dict[str, list[_Occurrence]] = defaultdict(list)
+    for start, end in sentence_bounds(text):
+        folded, lowered = _fold(text[start:end])
+        matches = list(_matches(folded, lowered, trie))
+        if not matches:
+            continue
+        spans = {name: list(_spans(lowered, name)) for name in names}
+        tokens = [m.span() for m in _TOKEN.finditer(folded) if "://" in m.group()]
+        starts = [s for s, _ in tokens]
+        for form, left, right in matches:
+            raw = folded[left:right]
+            refusal = _spelling_refusal(raw, form, policy)
+            if refusal is None and _in_url(tokens, starts, left, right):
+                refusal = "in_url"
+            covered = frozenset(owner for owner, name in blockers.get(form, ())
+                                if any(s <= left and right <= e for s, e in spans[name]))
+            found[form].append(_Occurrence(raw, folded, refusal, covered))
     return found
 
 
-def _explicit_candidates(
-    text: str, bounds: list[tuple[int, int]], owners: Mapping[str, set[str]],
-) -> Iterator[tuple[str, Candidate]]:
-    """Check Stage 2g matches for a standalone assertion and an exact anchor."""
-    sentence = 0
-    alias_sentence = 0
-    for match in iter_alias_lists(text, linear_only=True):
-        while sentence + 1 < len(bounds) and bounds[sentence][1] <= match.start:
-            sentence += 1
-        anchor_sentence = sentence
-        while anchor_sentence + 1 < len(bounds) and bounds[anchor_sentence][1] < match.anchor_end:
-            anchor_sentence += 1
-        start, end = bounds[anchor_sentence]
-        anchor_start = max(start, match.start)
-        # Restrict the prefix to neutral introductions. In particular "unlike X"
-        # cannot transfer the name of the subject of the sentence to X.
-        if anchor_start - start > 20 or _key(text[start:anchor_start]) not in _INTRODUCTIONS:
-            continue
-        raw_anchor = text[anchor_start:match.anchor_end]
-        anchor = raw_anchor.rstrip(".")
-        key = _key(anchor)
-        if (any(map(_invisible, raw_anchor))
-                or len(attack_ids_for_surface(anchor) | attack_ids_for_surface(key)) > 1):
-            continue
-        anchor_ids = owners.get(key)
-        if not anchor_ids or len(anchor_ids) != 1:
-            continue
-        oid = next(iter(anchor_ids))
-        aliases_end = match.aliases_end
-        inline = aliases_end == match.end
-        if inline:
-            while alias_sentence + 1 < len(bounds) and bounds[alias_sentence][1] <= match.aliases_start:
-                alias_sentence += 1
-            # Stage 2g may consume the next sentence's capitalized words: its
-            # tokens allow dots. Only the sentence making the claim is evidence.
-            claim_end = bounds[alias_sentence][1]
-            aliases_end = min(aliases_end, claim_end)
-        else:
-            claim_end = max(end, match.end)
-        quote = text[start:min(claim_end, start + _QUOTE_LIMIT)]
-        raw = text[match.aliases_start:aliases_end]
-        for part in split_alias_parts(raw, match.masked_aliases[:len(raw)]):
-            value = " ".join(part.split()).strip(".,;:'\"")
-            if value:
-                reason = "invisible_characters" if any(map(_invisible, part)) else None
-                if len(value) > _MAX_ALIAS_LENGTH:
-                    yield oid, Candidate(value[:_MAX_ALIAS_LENGTH] + "…", "explicit_text", quote,
-                                         reason or "alias_too_long")
-                    continue
-                if inline and aliases_end < len(text) and _name_char(text[aliases_end]):
-                    reason = reason or "not_a_name"
-                yield oid, Candidate(value, "explicit_text", quote, reason)
+def _blockers(forms: Collection[str], named: Iterable[tuple[str, str]]) -> dict[str, list[tuple[str, str]]]:
+    """For each form, the longer names (owner, lowercase name) that contain it as whole words."""
+    out: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for owner, name in named:
+        for form in forms:
+            if len(name) > len(form) and form in name and next(_spans(name, form), None) is not None:
+                out[form].append((owner, name))
+    return out
 
 
-def _basic_refusal(candidate: Candidate, key: str) -> str | None:
-    value = candidate.value
-    if candidate.reason:
-        return candidate.reason
-    if any(map(_invisible, value)):
-        return "invisible_characters"
-    if len(key) < 3 or key in _GENERIC or gazetteer_policy.decisions().get(key) == "CONTEXT":
-        return "generic_or_short"
-    prefix = key.removeprefix("ta") if key.startswith("ta") else key[1:]
-    core, dot, sub = prefix.partition(".")
-    if (key[0] in "gst" and len(core) == 4 and core.isascii() and core.isdigit()
-            and (not dot or (len(sub) == 3 and sub.isascii() and sub.isdigit()))):
-        return "attack_identifier"
-    if candidate.source == "explicit_text" and (
-        not value[0].isupper() or len(value.split()) > 4
-        or any(not word[0].isupper() and not word[0].isdecimal() for word in value.split())
-        or any(not (c.isalnum() or category(c).startswith("M") or c in " _-.&'’") for c in value)
-    ):
-        return "not_a_name"
-    return None
+def _reason_of(occurrence: _Occurrence, oid: str) -> str | None:
+    if occurrence.refusal is not None:
+        return occurrence.refusal
+    return "part_of_other_name" if occurrence.covered - {oid} else None
 
 
 def collect_object_aliases(
@@ -215,92 +198,112 @@ def collect_object_aliases(
     skip_ids: Collection[str],
     withheld_entities: Mapping[str, str] | None,
     held_names: Collection[str] = (),
-    excluded_objects: Collection[Any] = (),
+    rejected_objects: Iterable[Any] = (),
+    other_objects: Iterable[Any] = (),
 ) -> dict[str, list[str]]:
-    """Return alias updates for shipped, generated objects (never for a baseline object).
+    """Alias lists, by STIX id, for the generated objects built from rows.
 
-    With no review snapshot, a text-only candidate may be a missing rejected or
-    held row. Only names from a shipping row can be exported in that case.
+    `objects` is the bundle's objects and `registered_rows` maps each generated id
+    to the names of the rows merged into it. Only those ids can change: a baseline
+    object keeps its aliases as received, and so does any id in `skip_ids`.
+
+    `withheld_entities` is the complete snapshot of the names of entity rows that
+    do not ship, each with its reason (`rejected_by_analyst` or `held_for_review`).
+    None means the snapshot is unknown: then only a spelling carried by a shipping
+    row may become an alias, and another spelling is refused as `not_checked`.
+    An empty mapping states that there is no such row.
+
+    `held_names` (rows Stage 4 keeps out, held for review), `rejected_objects` (the
+    baseline objects the analyst rejected) and `other_objects` (the shipping
+    baseline objects, whose names are names of other objects) are known to Stage 4
+    and do not depend on the snapshot.
+
+    Returns only the ids that gain aliases. The ledger gets one entry per spelling
+    considered, emitted or refused.
     """
     targets = {oid: obj for obj in objects if isinstance(oid := field(obj, "id"), str)
                and oid in registered_rows and oid not in skip_ids}
     if not targets:
         return {}
-    withheld = {_key(value): reason for value, reason in (withheld_entities or {}).items()}
-    for obj in excluded_objects:
+    withheld: dict[str, str] = {}
+    for value, why in (withheld_entities or {}).items():
+        withheld.setdefault(_key(value), why)
+    for obj in rejected_objects:
         for value in _names(obj):
             withheld.setdefault(_key(value), "rejected_by_analyst")
     for value in held_names:
         withheld.setdefault(_key(value), "held_for_review")
 
     owners: dict[str, set[str]] = defaultdict(set)
-    for obj in objects:
+    named: list[tuple[str, str]] = []
+    for obj in [*objects, *other_objects]:
         if isinstance(oid := field(obj, "id"), str):
-            for name in _names(obj):
-                owners[_key(name)].add(oid)
-    known = {oid: _ids_and_surfaces(registered_rows[oid], obj["type"])
-             for oid, obj in targets.items()}
-    for oid, (_, forms) in known.items():
-        for form in forms:
-            if len(attack_ids_for_surface(form)) == 1:
-                owners[_key(form)].add(oid)
+            for value in _names(obj):
+                owners[_key(value)].add(oid)
+                named.append((oid, _fold(value)[1]))
 
-    bounds = sentence_bounds(report_text)
-    forms_in_text = _attested_forms(report_text, bounds, {
-        form for _, forms in known.values() for form in forms if attack_ids_for_surface(form)
-        or (len(form) == 5 and form[0] in "gs" and form[1:].isdigit())
-    })
-    explicit: dict[str, dict[str, Candidate]] = defaultdict(dict)
-    for oid, candidate in _explicit_candidates(report_text, bounds, owners):
-        if oid in targets:
-            explicit[oid].setdefault(_key(candidate.value), candidate)
-    for oid, candidates in explicit.items():
-        for key, candidate in candidates.items():
-            if candidate.reason is None:
-                owners[key].add(oid)
+    known: dict[str, tuple[set[str], set[str]]] = {}
+    for oid, obj in targets.items():
+        rows, kind = registered_rows[oid], obj["type"]
+        identity = {mid for row in rows if (mid := mitre_id_for(row, kind))}
+        surfaces = set().union(*(alias_surface_forms(row, kind) for row in rows))
+        known[oid] = (identity, {f for f in surfaces if attack_ids_for_surface(f) or _ATTACK_ID.fullmatch(f)})
+    scan = set().union(*(forms for _, forms in known.values()))
+    policy = gazetteer_policy.decisions()
+    found = _occurrences(report_text, scan, _blockers(scan, named), policy) if scan else {}
+
+    def refusal(oid: str, identity: set[str], row_keys: set[str], count: int, value: str, key: str) -> str | None:
+        if normalize("NFKC", value) != value:
+            return "not_nfkc"
+        if any(map(_invisible, value)):
+            return "invisible_characters"
+        if len(key) < 3 or key in _GENERIC or policy.get(key) == "CONTEXT":
+            return "generic_or_short"
+        if _ATTACK_ID.fullmatch(key):
+            return "attack_identifier"
+        ids = attack_ids_for_surface(key)
+        if len(ids) > 1 or len(identity) > 1:
+            return "ambiguous_attack_name"
+        if key in withheld:
+            return withheld[key]
+        if ids != identity or owners.get(key, set()) - {oid}:
+            return "other_object_name"
+        if policy.get(key) == "CASE" and not value[:1].isupper():
+            return "generic_or_short"
+        if withheld_entities is None and key not in row_keys:
+            return "not_checked"
+        if count >= MAX_OBJECT_ALIASES:
+            return "alias_limit"
+        return None
 
     result: dict[str, list[str]] = {}
     for oid, obj in targets.items():
         identity, forms = known[oid]
-        name = _key(obj["name"])
+        rows = {_key(row): row for row in registered_rows[oid] if attack_ids_for_surface(row)}
         row_keys = {_key(row) for row in registered_rows[oid]}
+        name = _key(obj["name"])
         existing = {_key(value) for value in _names(obj)}
         aliases = list(field(obj, "aliases") or ())
-        proposed = [forms_in_text[form] for form in sorted(forms & forms_in_text.keys())]
-        proposed.extend(Candidate(row, "attack_row") for row in registered_rows[oid] if
-                        row.lower().strip() not in forms_in_text and attack_ids_for_surface(row))
-        proposed.extend(explicit[oid].values())
-        seen: set[tuple[str, str]] = set()
-        for candidate in proposed:
-            key = _key(candidate.value)
-            if key == name or key in existing or (key, candidate.source) in seen:
+        # Per key: (source, value, sentence, refusal already decided).
+        proposals: dict[str, tuple[str, str, str, str | None]] = {}
+        for form in sorted(forms):
+            key = _key(form)
+            occurrences = found.get(form, [])
+            valid = next((o for o in occurrences if _reason_of(o, oid) is None), None)
+            if valid is not None:
+                proposals[key] = ("attack_text", valid.value, valid.sentence, None)
+            elif key in rows:
+                proposals[key] = ("attack_row", rows[key], "", None)
+            elif occurrences:
+                first = occurrences[0]
+                proposals[key] = ("attack_text", first.value, first.sentence, _reason_of(first, oid))
+        for key, (source, value, sentence, decided) in proposals.items():
+            if key == name or key in existing:
                 continue
-            seen.add((key, candidate.source))
-            ids = attack_ids_for_surface(candidate.value) | attack_ids_for_surface(key)
-            reason = _basic_refusal(candidate, key)
-            if len(ids) > 1 and reason in {None, "generic_or_short", "not_a_name"}:
-                reason = "ambiguous_attack_name"
+            reason = decided or refusal(oid, identity, row_keys, len(aliases), value, key)
+            ledger.object_alias(oid, value, source, sentence, reason)
             if reason is None:
-                if key in withheld:
-                    reason = withheld[key]
-                elif len(identity) > 1:
-                    reason = "ambiguous_attack_name"
-                elif owners.get(key, {oid}) != {oid} or (ids and ids != identity):
-                    reason = "other_object_name"
-                elif (candidate.source == "attack_text" and gazetteer_policy.decisions().get(key) == "CASE"
-                      and not candidate.value[0].isupper()):
-                    reason = "generic_or_short"
-                elif candidate.source == "explicit_text" and (
-                    not attack_alias_index_available() or (not ids and technique_id_for(key))
-                ):
-                    reason = "unchecked_attack_name" if not attack_alias_index_available() else "other_object_name"
-                elif withheld_entities is None and key not in row_keys:
-                    reason = "entity_review_unavailable"
-                elif len(aliases) >= MAX_OBJECT_ALIASES:
-                    reason = "alias_limit"
-            ledger.object_alias(oid, candidate.value, candidate.source, candidate.sentence, reason)
-            if reason is None:
-                aliases.append(candidate.value)
+                aliases.append(value)
                 existing.add(key)
                 result[oid] = sorted(aliases, key=_key)
     return result

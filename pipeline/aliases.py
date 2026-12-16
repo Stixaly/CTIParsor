@@ -165,11 +165,6 @@ def attack_ids_for_surface(name: str) -> frozenset[str]:
     return frozenset(_load()[0].get(name.lower().strip(), ()))
 
 
-def attack_alias_index_available() -> bool:
-    """Whether a surface can be checked against a populated ATT&CK index."""
-    return bool(_load()[0])
-
-
 def canonical_name(name: str, stix_type: str | None = None) -> str:
     """Canonical display name for a name/alias; returns *name* unchanged if unknown."""
     if not name:
