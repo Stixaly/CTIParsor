@@ -9,6 +9,12 @@ theme.
 
 ## [Unreleased]
 
+- **Mutexes and command lines can be extracted, off by default (#974, ADR-0124).** With
+  `EXTRACT_HOST_ARTIFACTS=true`, Stage 2 extracts the mutexes a report names and the command lines of a fixed list
+  of programs, each with its sentence; a command whose end is uncertain is left out and counted. They ship as
+  `mutex` and `process` objects with their Indicators, can be chosen among the types to extract, and the direct
+  OpenCTI export sends them. A `process` carries OpenCTI's own id: Stage 5 reports a warning for it, and a strict
+  external STIX validator can refuse it. Their precision is not measured yet.
 - **ATT&CK Navigator layers (#703).** Download a UTF-8 Enterprise, Mobile, or ICS layer from Review or
   `GET /api/jobs/{id}/navigator`, with tactics and parent expansion from the export's ATT&CK track and
   the strongest review colour and evidence for each technique and tactic. The API warns when a stored
