@@ -17,6 +17,19 @@ def _lines(tmp_path, html: bytes | str, name="report.html") -> list[str]:
     return [line.strip() for line in s1.ingest(str(_write(tmp_path, raw, name))).splitlines() if line.strip()]
 
 
+def _html(tmp_path, html: str, name="report.html"):
+    return _write(tmp_path, html.encode("utf-8"), name)
+
+
+def _tbl(cells_per_row: list[str]) -> str:
+    """A table whose rows are given as their cell markup."""
+    return "<table>" + "".join(f"<tr>{row}</tr>" for row in cells_per_row) + "</table>"
+
+
+def _td(inner: str, attrs: str = "") -> str:
+    return f"<td{attrs}>{inner}</td>"
+
+
 def test_html_supported_encodings_and_publication_anchor(tmp_path):
     samples = [
         ("windows-1252", '<meta charset="windows-1252">', "Publié — 10 €"),
@@ -280,3 +293,58 @@ def test_text_beside_a_block_in_a_cell_is_layout(tmp_path):
 def test_a_single_block_wrapper_is_a_data_cell(tmp_path):
     html = f'<table><tr><td><div><p>{HASH}</p></div></td><td>dropper.exe</td></tr></table>'
     assert _lines(tmp_path, html) == [f"{HASH} | dropper.exe"]
+
+# ── Second review (#983, round 2): CDATA, spans, empty blocks, the block limit ──
+
+def test_cdata_in_a_cell_is_read_as_it_is_outside_a_table(tmp_path):
+    html = f'<table><tr><td>A<![CDATA[SECRET_CDATA]]></td><td>{HASH}</td></tr></table>'
+    assert _lines(tmp_path, html) == [f"ASECRET_CDATA | {HASH}"]
+    assert "ASECRET_CDATA" in s1.html_to_text("<p>A<![CDATA[SECRET_CDATA]]></p>")
+
+
+def test_cdata_outside_the_cells_is_text_and_leaves_the_table_alone(tmp_path):
+    html = f'<table><tr><![CDATA[SECRET_CDATA]]><td>{HASH}</td></tr></table>'
+    assert "SECRET_CDATA" in s1.html_to_text(html) and HASH in s1.html_to_text(html)
+    assert _lines(tmp_path, html) == ["SECRET_CDATA", HASH]
+
+
+@pytest.mark.parametrize("attribute", ['rowspan="-1"', 'rowspan="+2"', 'rowspan="1_0"', 'rowspan="\u0662"',
+                                       'colspan="+2"', 'colspan="1e2"'],
+                         ids=["negative", "plus_sign", "underscore", "arabic_digit", "colspan_plus", "exponent"])
+def test_an_invalid_span_counts_as_one(tmp_path, attribute):
+    html = f'<table><tr><td {attribute}>A1</td><td>B1</td></tr><tr><td>B2</td><td>B3</td></tr></table>'
+    assert _lines(tmp_path, html) == ["A1 | B1", "B2 | B3"]
+
+
+def test_leading_spaces_are_allowed_in_a_span_and_an_explicit_zero_runs_to_the_end(tmp_path):
+    html = '<table><tr><td rowspan=" 2">A1</td><td>B1</td></tr><tr><td>B2</td></tr></table>'
+    assert _lines(tmp_path, html) == ["A1 | B1", "A1 | B2"]
+    html = '<table><tr><td rowspan="0">A1</td><td>B1</td></tr><tr><td>B2</td></tr><tr><td>B3</td></tr></table>'
+    assert _lines(tmp_path, html) == ["A1 | B1", "A1 | B2", "A1 | B3"]
+
+
+def test_empty_blocks_do_not_keep_a_row_split(tmp_path):
+    """The 64-block count used to include empty blocks: 70 empty <p> and one file name made
+    the cell layout, and its row stayed split."""
+    html = _tbl([_td("<p></p>" * 70 + "<p>FILE.exe</p>") + _td("HASH_X")])
+    assert s1.html_to_text(html).count("FILE.exe | HASH_X") == 1
+
+
+def test_empty_blocks_do_not_count_toward_the_block_limit_in_bulk(tmp_path):
+    html = _tbl([_td("<div></div>" * 500 + "<p>FILE.exe</p>") + _td("HASH_X")])
+    assert _lines(tmp_path, html) == ["FILE.exe | HASH_X"]
+
+
+def test_a_cell_over_the_block_cap_is_noted_once_per_document(tmp_path):
+    big = _td("".join(f"<p>line{i}</p>" for i in range(65)))
+    path = _html(tmp_path, _tbl([big + _td("HASH_X"), big]))
+    with s1.ingestion_record():
+        text = s1.ingest(str(path))
+        notes = s1.ingestion_notes()
+    assert all(f"line{i}" in text for i in range(65)) and "HASH_X" in text
+    assert len(notes) == 1 and "64 blocks" in notes[0], notes
+
+
+def test_huge_span_values_are_read_as_their_digits_do_not_crash(tmp_path):
+    text = s1.html_to_text(_tbl([_td("A1", f' rowspan="{"9" * 5000}"') + _td("B1"), _td("B2")]))
+    assert "A1" in text and "B2" in text

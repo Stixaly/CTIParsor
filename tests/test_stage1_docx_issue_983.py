@@ -117,7 +117,7 @@ def test_docx_textbox_is_read_once_from_alternate_content(tmp_path):
     assert s1.ingest(str(_save(doc, tmp_path))) == f"Body\n{IOC}"
 
 
-@pytest.mark.parametrize("kind", ["broken", "entity", "external"])
+@pytest.mark.parametrize("kind", ["broken", "external"])
 def test_docx_bad_header_is_visible_and_body_survives(tmp_path, kind):
     doc = docx.Document()
     doc.add_paragraph("Keep the body")
@@ -130,14 +130,198 @@ def test_docx_bad_header_is_visible_and_body_survives(tmp_path, kind):
     path = _save(doc, tmp_path)
     if kind == "broken":
         _rewrite(path, "word/header1.xml", b"<w:hdr")
-    elif kind == "entity":
-        _rewrite(path, "word/header1.xml", (
-            f'<!DOCTYPE w:hdr [<!ENTITY x "{IOC}">]>'
-            f'<w:hdr xmlns:w="{WORD}"><w:p><w:r><w:t>&x;</w:t></w:r></w:p></w:hdr>'
-        ).encode())
     with s1.ingestion_record():
         assert s1.ingest(str(path)) == "Keep the body"
         assert any("header part unreadable" in note for note in s1.ingestion_notes())
+
+
+# ── Second review (#983, round 2): optional attributes, parts, relationships, rows ──
+
+_RAW_CT = ('<?xml version="1.0" encoding="UTF-8"?>'
+           '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+           '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+           '<Default Extension="xml" ContentType="application/xml"/>'
+           '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.'
+           'wordprocessingml.document.main+xml"/></Types>')
+_RAW_ROOT_RELS = ('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/'
+                  'relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/'
+                  '2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
+def _raw_docx(path, document_xml: str, rels: str | None = None, extra: dict | None = None):
+    """A DOCX written member by member, so a test controls every XML part."""
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", _RAW_CT)
+        archive.writestr("_rels/.rels", _RAW_ROOT_RELS)
+        archive.writestr("word/document.xml", document_xml)
+        if rels is not None:
+            archive.writestr("word/_rels/document.xml.rels",
+                             '<?xml version="1.0" encoding="UTF-8"?>'
+                             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                             + rels + "</Relationships>")
+        for name, data in (extra or {}).items():
+            archive.writestr(name, data)
+    return path
+
+
+def _raw_body(body: str, sect: str = "") -> str:
+    return (f'<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="{WORD}" '
+            f'xmlns:r="{_REL_TYPE}"><w:body>{body}{sect}</w:body></w:document>')
+
+
+def _raw_para(text: str) -> str:
+    return f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"
+
+
+def _raw_row(cells: list[str], props: str = "") -> str:
+    return "<w:tr>" + (f"<w:trPr>{props}</w:trPr>" if props else "") + "".join(
+        f"<w:tc><w:tcPr/>{_raw_para(text)}</w:tc>" for text in cells) + "</w:tr>"
+
+
+def _raw_table(rows: list[str]) -> str:
+    return "<w:tbl><w:tblPr/>" + "".join(rows) + "</w:tbl>"
+
+
+@pytest.mark.parametrize("grid", ['<w:gridBefore/>', '<w:gridBefore w:val="x"/>', '<w:gridBefore w:val="-1"/>',
+                                  '<w:gridBefore w:val="1000000000000"/>'],
+                         ids=["without_val", "non_numeric", "negative", "absurd"])
+def test_bad_grid_before_does_not_lose_the_document(tmp_path, grid):
+    """A malformed optional attribute refuses the whole DOCX on HEAD (KeyError, int())."""
+    row = _raw_row(["IOC_A", "IOC_B"], props=grid)
+    path = _raw_docx(tmp_path / "gb.docx", _raw_body(_raw_table([row])))
+    text = s1.ingest(str(path))
+    assert "IOC_A" in text and "IOC_B" in text
+
+
+@pytest.mark.parametrize("span", ['<w:gridSpan/>', '<w:gridSpan w:val="x"/>', '<w:gridSpan w:val="-2"/>',
+                                  '<w:gridSpan w:val="1000000000000"/>'],
+                         ids=["without_val", "non_numeric", "negative", "absurd"])
+def test_bad_grid_span_does_not_lose_the_document(tmp_path, span):
+    row = (f'<w:tr><w:tc><w:tcPr>{span}</w:tcPr>{_raw_para("IOC_A")}</w:tc>'
+           f'<w:tc><w:tcPr/>{_raw_para("IOC_B")}</w:tc></w:tr>')
+    path = _raw_docx(tmp_path / "gs.docx", _raw_body(_raw_table([row])))
+    text = s1.ingest(str(path))
+    assert "IOC_A" in text and "IOC_B" in text
+
+
+def test_a_part_referenced_by_three_kinds_is_parsed_once(tmp_path, monkeypatch):
+    big = (f'<?xml version="1.0"?><w:hdr xmlns:w="{WORD}">'
+           + _raw_para("SHARED " + "x" * (2 * 2**20)) + "</w:hdr>")
+    sect = ('<w:sectPr><w:headerReference w:type="default" r:id="rH"/>'
+            '<w:footerReference w:type="default" r:id="rF"/></w:sectPr>')
+    rels = ('<Relationship Id="rH" Type="%s/header" Target="big.xml"/>'
+            '<Relationship Id="rF" Type="%s/footer" Target="big.xml"/>'
+            '<Relationship Id="rN" Type="%s/footnotes" Target="big.xml"/>') % (_REL_TYPE, _REL_TYPE, _REL_TYPE)
+    path = _raw_docx(tmp_path / "shared.docx", _raw_body(_raw_para("BODY"), sect), rels=rels,
+                     extra={"word/big.xml": big})
+    calls: list[str] = []
+    original = s1._docx_xml
+
+    def counting(archive, member):
+        calls.append(member)
+        return original(archive, member)
+
+    monkeypatch.setattr(s1, "_docx_xml", counting)
+    s1.ingest(str(path))
+    assert calls.count("word/big.xml") <= 1, calls
+
+
+def test_unresolvable_parts_are_noted_once_with_a_count(tmp_path):
+    """2,000 dangling references gave 2,000 identical notes: one note per distinct message."""
+    sects = "".join(f'<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="r{i}"/>'
+                    f'</w:sectPr></w:pPr></w:p>' for i in range(2000))
+    rels = "".join(f'<Relationship Id="r{i}" Type="{_REL_TYPE}/header" Target="missing{i}.xml"/>'
+                   for i in range(2000))
+    path = _raw_docx(tmp_path / "dangling.docx", _raw_body(sects + _raw_para("BODY")), rels=rels)
+    with s1.ingestion_record():
+        text = s1.ingest(str(path))
+        notes = s1.ingestion_notes()
+    assert "BODY" in text
+    assert len(notes) == len(set(notes)) and len(notes) == 1, notes
+    assert "2000" in notes[0], notes
+
+
+def test_relationships_beyond_the_bound_are_not_read_and_are_noted(tmp_path, monkeypatch):
+    monkeypatch.setattr(s1, "_MAX_DOCX_RELATIONSHIPS", 5)
+    rels = "".join(f'<Relationship Id="x{i}" Type="{_REL_TYPE}/hyperlink" Target="https://e.example/{i}" '
+                   f'TargetMode="External"/>' for i in range(20))
+    rels += f'<Relationship Id="rH" Type="{_REL_TYPE}/header" Target="header_late.xml"/>'
+    sect = '<w:sectPr><w:headerReference w:type="default" r:id="rH"/></w:sectPr>'
+    path = _raw_docx(tmp_path / "bound.docx", _raw_body(_raw_para("BODY"), sect), rels=rels,
+                     extra={"word/header_late.xml": f'<w:hdr xmlns:w="{WORD}">{_raw_para("LATE_HEADER")}</w:hdr>'})
+    with s1.ingestion_record():
+        text = s1.ingest(str(path))
+        notes = s1.ingestion_notes()
+    assert "BODY" in text and "LATE_HEADER" not in text
+    assert any("relationships beyond 5" in note for note in notes), notes
+
+
+def test_a_few_relationships_are_all_read_under_the_bound(tmp_path, monkeypatch):
+    monkeypatch.setattr(s1, "_MAX_DOCX_RELATIONSHIPS", 5)
+    rels = f'<Relationship Id="rH" Type="{_REL_TYPE}/header" Target="header1.xml"/>'
+    sect = '<w:sectPr><w:headerReference w:type="default" r:id="rH"/></w:sectPr>'
+    path = _raw_docx(tmp_path / "few.docx", _raw_body(_raw_para("BODY"), sect), rels=rels,
+                     extra={"word/header1.xml": f'<w:hdr xmlns:w="{WORD}">{_raw_para("HEADER")}</w:hdr>'})
+    with s1.ingestion_record():
+        assert s1.ingest(str(path)) == "BODY\n[[DOCX header]]\nHEADER"
+        assert s1.ingestion_notes() == []
+
+
+def test_a_300000_relationship_part_stays_cheap(tmp_path):
+    """Measured on HEAD: 300,000 relationships = 2.7 s and 188 MB peak; the bound reads 10,000."""
+    import time
+    import tracemalloc
+    rels = "".join(f'<Relationship Id="h{i}" Type="{_REL_TYPE}/hyperlink" Target="https://ioc{i}.example/" '
+                   f'TargetMode="External"/>' for i in range(300_000))
+    path = _raw_docx(tmp_path / "many.docx", _raw_body(_raw_para("BODY")), rels=rels)
+    tracemalloc.start()
+    started = time.perf_counter()
+    try:
+        text = s1.ingest(str(path))
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert "BODY" in text
+    assert time.perf_counter() - started < 10
+    assert peak < 32 * 2**20, f"peak {peak / 2**20:.0f} MB"
+
+
+@pytest.mark.parametrize("kind", ["main", "header"])
+def test_a_doctype_refuses_the_main_document_and_skips_an_optional_part(tmp_path, kind):
+    dtd = '<!DOCTYPE w:document [<!ENTITY e "IOC">]>'
+    if kind == "main":
+        xml = (f'<?xml version="1.0"?>{dtd}<w:document xmlns:w="{WORD}"><w:body>'
+               f'{_raw_para("BODY &e;")}</w:body></w:document>')
+        path = _raw_docx(tmp_path / "dtd.docx", xml)
+    else:
+        sect = '<w:sectPr><w:headerReference w:type="default" r:id="rH"/></w:sectPr>'
+        rels = f'<Relationship Id="rH" Type="{_REL_TYPE}/header" Target="header1.xml"/>'
+        header = (f'<?xml version="1.0"?>{dtd}<w:hdr xmlns:w="{WORD}">'
+                  f'{_raw_para("&e;")}</w:hdr>')
+        path = _raw_docx(tmp_path / "dtd.docx", _raw_body(_raw_para("BODY"), sect), rels=rels,
+                         extra={"word/header1.xml": header})
+    if kind == "main":
+        with pytest.raises(ValueError):
+            s1.ingest(str(path))
+        return
+    with s1.ingestion_record():
+        assert s1.ingest(str(path)) == "BODY"
+        assert s1.ingestion_notes() == ["DOCX header part unreadable: DocxDoctype"]
+
+
+def test_a_row_marked_deleted_is_not_read(tmp_path):
+    deleted = '<w:del w:id="1" w:author="a" w:date="2026-01-01T00:00:00Z"/>'
+    body = _raw_table([_raw_row(["DELETED_ROW"], props=deleted), _raw_row(["KEPT_ROW"])])
+    text = s1.ingest(str(_raw_docx(tmp_path / "delrow.docx", _raw_body(body))))
+    assert "KEPT_ROW" in text and "DELETED_ROW" not in text
+
+
+def test_a_row_marked_inserted_is_read(tmp_path):
+    inserted = '<w:ins w:id="2" w:author="a" w:date="2026-01-01T00:00:00Z"/>'
+    body = _raw_table([_raw_row(["INSERTED_ROW"], props=inserted)])
+    text = s1.ingest(str(_raw_docx(tmp_path / "insrow.docx", _raw_body(body))))
+    assert "INSERTED_ROW" in text
 
 
 @pytest.mark.parametrize("volume", [1, 10_000])

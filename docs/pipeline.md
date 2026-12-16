@@ -573,10 +573,19 @@ one) or one carrying a VBA macro; a lying zip header is read in blocks of at mos
   tracked insertions, moved-to text, field results (`fldSimple`), smart tags and
   custom XML blocks, read in place; deleted and moved-from text is never read.
   Text boxes are read once, from the `mc:Choice` copy. Headers, footers, footnotes
-  and endnotes follow the body under part markers, and a text repeated between
-  sections is read once. An unreadable optional part is noted and the body is kept;
-  a walk cut at 32 levels is noted. A strict OOXML file (`purl.oclc.org`
-  namespaces) is refused with a `ValueError` that names it.
+  and endnotes follow the body under part markers. A text repeated within one kind
+  of part (headers, footers, footnotes, endnotes) is read once; the same text under
+  another kind is read again. Rows marked deleted with tracked changes are not read;
+  rows marked inserted are. A malformed optional attribute (`w:gridBefore`,
+  `w:gridSpan`) is read as its default (0, 1), bounded at 1,000 columns: it never
+  refuses the document. Each package member is parsed once for the whole document,
+  however many relationships name it. A `.rels` part keeps at most 10,000
+  relationships; the rest are not read and that is noted (a 300,000-entry part took
+  2.7 s and 188 MB, the bound 0.09 s and 5 MB, measured on generated files). An
+  unreadable optional part is noted and the body is kept; a walk cut at 32 levels is
+  noted. A part that holds a DOCTYPE is not read: in the main document the file is
+  refused, in a header or a note the body is kept and the part noted. A strict OOXML file (`purl.oclc.org` namespaces) is refused with a
+  `ValueError` that names it.
 - **HTML:** the BOM comes first (UTF-8 or UTF-16; a UTF-32 BOM is refused). Without
   one, a declaration in the first 1,024 bytes is read as the WHATWG Encoding
   Standard reads it: `ascii` and `iso-8859-1` as Windows-1252, `gb2312` and `gbk`
@@ -591,11 +600,19 @@ one) or one carrying a VBA macro; a lying zip header is read in blocks of at mos
   (`ingestion_notes()`); publication metadata uses the same decoder.
   Data rows become one line, cells joined by ` | `: a `rowspan` cell repeats on
   each row it covers, at its column; a `colspan` cell is written once; `<br>` is a
-  space; comments and empty blocks are ignored. Layout tables keep their original
-  text boundaries: a nested table, a cell with several non-empty blocks or with
-  text beside a block, a row with text outside its cells, a cell with more than 64
-  blocks. A table whose span grid would hold more than four values per cell, plus
-  one per row and 1,024, is left as text and noted.
+  space; comments are ignored, CDATA is text. A span is read as HTML reads it: ASCII
+  digits after optional white space, anything after them ignored; a value with a sign,
+  another script's digits or no digits counts as 1; an explicit `rowspan="0"` runs to
+  the end of the table. Empty blocks in a cell are ignored and do not count toward the
+  64-block limit. Layout tables keep their original text boundaries: a nested table, a
+  cell with several non-empty blocks or with text beside a block, a row with text
+  outside its cells. A cell with more than 64 non-empty blocks is left as text and
+  noted once per document. A table whose span grid would hold more than four values
+  per cell, plus one per row and 1,024, is left as text and noted.
+- **Degradation:** a partial read of the document's text (an unreadable part, a page
+  or table cut, a fallback encoding) is noted and makes Stage 1 `degraded`. The
+  publication-date metadata read of an HTML page is not covered: its note is not
+  carried into the stage report yet (#1117).
 - **PDF:** text pages in a mixed PDF use the same rich-text preference as
   text-only PDFs. Recovered wrapped rows stay with their source page. Scanned
   pages use OCR in place.

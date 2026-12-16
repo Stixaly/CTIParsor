@@ -31,7 +31,8 @@ from zipfile import ZipFile
 import defusedxml.ElementTree as ET
 import openpyxl
 import pdfplumber
-from bs4 import BeautifulSoup, NavigableString, Tag
+from bs4 import BeautifulSoup, CData, NavigableString, Tag
+from defusedxml import DTDForbidden
 from pdfminer.converter import TextConverter
 from pdfminer.layout import LAParams
 from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
@@ -784,7 +785,7 @@ def ingestion_record() -> Iterator[None]:
     """Collects, for the document read inside the block, the reads that came out
     incomplete (ingestion_notes()) and why the reference date is missing
     (reference_date_error()).  Nothing is collected outside the block."""
-    token = _ingestion_record.set({"notes": [], "reference_date_error": None})
+    token = _ingestion_record.set({"notes": {}, "reference_date_error": None})
     try:
         yield
     finally:
@@ -792,17 +793,29 @@ def ingestion_record() -> Iterator[None]:
 
 
 def _note_incomplete(note: str) -> None:
-    """Adds one read that came out incomplete to the document's record, when one is collecting."""
+    """Adds one read that came out incomplete to the document's record, when one is collecting.
+    A message already there is counted, not repeated (see ingestion_notes())."""
     record = _ingestion_record.get()
     if record is not None:
-        record["notes"].append(note)
+        record["notes"][note] = record["notes"].get(note, 0) + 1
+
+
+def _note_once(note: str) -> None:
+    """Adds a note to the document's record once, however often it is raised."""
+    record = _ingestion_record.get()
+    if record is not None:
+        record["notes"].setdefault(note, 1)
 
 
 def ingestion_notes() -> list[str]:
-    """The reads of the document inside ingestion_record() that came out
-    incomplete, one note each: [] for an ordinary document."""
+    """The reads of the document inside ingestion_record() that came out incomplete:
+    one note per distinct message, with the count when it was raised more than once;
+    [] for an ordinary document."""
     record = _ingestion_record.get()
-    return list(record["notes"]) if record is not None else []
+    if record is None:
+        return []
+    return [note if count == 1 else f"{note} (repeated {count} times)"
+            for note, count in record["notes"].items()]
 
 
 def reference_date_error() -> str | None:
@@ -1079,29 +1092,64 @@ _DOCX_HIDDEN = {_W + "del", _W + "moveFrom"}
 _MAX_DOCX_DEPTH = 32
 
 
+class DocxDoctype(ValueError):
+    """A Word XML part holds a DOCTYPE: it is not read.  In the main document that refuses the
+    file; in an optional part (a header, a note) the part is noted and the body is kept."""
+
+
+# Relationships read from one .rels part.  A typical Word report has a few hundred (one per
+# image, hyperlink or part); a 10,000-entry part is about 60 KB and reads in ~0.1 s and ~6 MB
+# of peak memory, where 300,000 cost 2.7 s and 188 MB (measured on generated files).  The
+# relationships past the bound are not read, and that is noted.
+_MAX_DOCX_RELATIONSHIPS = 10_000
+
+
 def _docx_xml(archive: ZipFile, member: str) -> Element:
     with archive.open(member) as stream:
-        return ET.parse(stream, forbid_dtd=True).getroot()
+        try:
+            return ET.parse(stream, forbid_dtd=True).getroot()
+        except DTDForbidden as exc:
+            raise DocxDoctype(f"{member} holds a DOCTYPE") from exc
 
 
-def _docx_relationships(archive: ZipFile, member: str = "") -> dict[str, Element]:
+def _docx_relationships(archive: ZipFile, member: str = "") -> dict[str, dict[str, str]]:
+    """The relationships of a part, by Id, each as its attributes.  Streamed: at most
+    _MAX_DOCX_RELATIONSHIPS are kept, and an entry is dropped as soon as it is read."""
     folder, name = posixpath.split(member)
     rels = posixpath.join(folder, "_rels", f"{name}.rels")
     try:
-        root = _docx_xml(archive, rels)
+        stream = archive.open(rels)
     except KeyError:
         if member:
             return {}
         raise
-    if root.tag != _PKG_REL + "Relationships":
-        raise ValueError(f"{rels}: invalid DOCX relationships")
-    return {entry.attrib["Id"]: entry for entry in root.findall(_PKG_REL + "Relationship")}
+    out: dict[str, dict[str, str]] = {}
+    root: Element | None = None
+    seen = 0
+    try:
+        with stream:
+            for event, element in ET.iterparse(stream, events=("start", "end"), forbid_dtd=True):
+                if event == "start" and root is None:
+                    root = element
+                    if root.tag != _PKG_REL + "Relationships":
+                        raise ValueError(f"{rels}: invalid DOCX relationships")
+                elif event == "end" and element.tag == _PKG_REL + "Relationship" and root is not None:
+                    seen += 1
+                    if seen > _MAX_DOCX_RELATIONSHIPS:
+                        _note_incomplete(f"DOCX relationships beyond {_MAX_DOCX_RELATIONSHIPS} not read")
+                        break
+                    if "Id" in element.attrib:
+                        out[element.attrib["Id"]] = dict(element.attrib)
+                    root.remove(element)
+    except DTDForbidden as exc:
+        raise DocxDoctype(f"{rels} holds a DOCTYPE") from exc
+    return out
 
 
-def _docx_target(rel: Element, source: str) -> str:
+def _docx_target(rel: dict[str, str], source: str) -> str:
     if rel.get("TargetMode", "Internal") != "Internal":
         raise ValueError("external relationship ignored")
-    target = rel.attrib["Target"]
+    target = rel["Target"]
     if not target or "\\" in target or any(ch in target for ch in ":?#"):
         raise ValueError("invalid relationship target")
     # Resolve OPC paths inside the ZIP. No filesystem or URL is opened.
@@ -1130,7 +1178,7 @@ def _read_docx(path: Path) -> str:
             raise ValueError("DOCX has no document body")
         story = _DocxStory("body")
         lines = [line for line in story.blocks(body, 0) if line.strip()]
-        lines.extend(_docx_additional_parts(archive, member, story.sections))
+        lines.extend(_docx_additional_parts(archive, member, story.sections, document))
     return "\n".join(lines)
 
 
@@ -1138,7 +1186,23 @@ _DOCX_PART_ERRORS = (ValueError, SyntaxError, KeyError, zipfile.BadZipFile, Runt
                      OSError, EOFError, zlib.error)
 
 
-def _docx_additional_parts(archive: ZipFile, member: str, sections: list[Element]) -> Iterator[str]:
+def _docx_additional_parts(archive: ZipFile, member: str, sections: list[Element],
+                           document: Element) -> Iterator[str]:
+    # Each member is parsed once for the whole document, however many relationships and
+    # kinds name it; a member that fails is remembered as failing, not parsed again.
+    parsed: dict[str, Element | BaseException] = {member: document}
+
+    def part(target: str) -> Element:
+        if target not in parsed:
+            try:
+                parsed[target] = _docx_xml(archive, target)
+            except _DOCX_PART_ERRORS as exc:
+                parsed[target] = exc
+        cached = parsed[target]
+        if isinstance(cached, BaseException):
+            raise cached
+        return cached
+
     try:
         relationships = _docx_relationships(archive, member)
     except _DOCX_PART_ERRORS as exc:
@@ -1168,7 +1232,7 @@ def _docx_additional_parts(archive: ZipFile, member: str, sections: list[Element
                 if target in seen_members:
                     continue
                 seen_members.add(target)
-                root = _docx_xml(archive, target)
+                root = part(target)
                 if root.tag != _W + root_name:
                     raise ValueError("unexpected part root")
                 story = _DocxStory(kind)
@@ -1188,6 +1252,24 @@ def _docx_additional_parts(archive: ZipFile, member: str, sections: list[Element
                 seen_text.add(text)
                 yield f"[[DOCX {kind}]]"
                 yield text
+
+
+# A grid count (w:gridBefore, w:gridSpan) above this is read as this: a column count of a
+# real table is far below it, and the value only moves a grid position.
+_MAX_GRID_COLUMNS = 1000
+
+
+def _grid_value(element: Element | None, default: int, minimum: int) -> int:
+    """The w:val of a grid element as a column count.  A missing, empty, signed or non-numeric
+    value is `default`; ASCII digits only; a value above _MAX_GRID_COLUMNS is that cap.  A
+    malformed optional attribute never refuses the document (#983, second review)."""
+    raw = element.get(_W + "val") if element is not None else None
+    digits = raw.strip() if raw is not None else ""
+    if not re.fullmatch(r"[0-9]+", digits):
+        return default
+    value = digits.lstrip("0") or "0"
+    number = _MAX_GRID_COLUMNS if len(value) > len(str(_MAX_GRID_COLUMNS)) else int(value)
+    return min(max(number, minimum), _MAX_GRID_COLUMNS)
 
 
 class _DocxStory:
@@ -1264,10 +1346,14 @@ class _DocxStory:
         for row, row_level in self.children(table, depth):
             if row.tag != _W + "tr":
                 continue
+            if row.find("w:trPr/w:del", _WORD) is not None:
+                # A row deleted with tracked changes is not read, and a merge that starts in it
+                # carries no text into the row below.
+                above = {}
+                continue
             cells: list[str] = []
             merged: dict[int, str] = {}
-            before = row.find("w:trPr/w:gridBefore", _WORD)
-            position = int(before.attrib[_W + "val"]) if before is not None else 0
+            position = _grid_value(row.find("w:trPr/w:gridBefore", _WORD), default=0, minimum=0)
             for cell, level in self.children(row, row_level):
                 if cell.tag != _W + "tc":
                     continue
@@ -1279,8 +1365,7 @@ class _DocxStory:
                 cells.append(text)
                 if merge is not None:
                     merged[position] = text
-                span = cell.find("w:tcPr/w:gridSpan", _WORD)
-                position += int(span.attrib[_W + "val"]) if span is not None else 1
+                position += _grid_value(cell.find("w:tcPr/w:gridSpan", _WORD), default=1, minimum=1)
             if any(cells):
                 yield " | ".join(cells)
             above = merged
@@ -1446,7 +1531,8 @@ _HTML_BLOCKS = frozenset({
 
 # A line break inside a table cell is a space, so it is not a block there.
 _HTML_CELL_BLOCKS = _HTML_BLOCKS - {"br"}
-# A cell with more block elements than this is layout, whatever their text.
+# A cell with more non-empty block elements than this is layout, and noted.  Empty blocks do
+# not count.
 _MAX_CELL_BLOCKS = 64
 # A row-spanning cell repeats its text on each row it covers, so the grid of a table can
 # hold more values than the table has cells.  The grid is rendered row by row only while
@@ -1455,49 +1541,76 @@ _HTML_GRID_FACTOR = 4
 _HTML_GRID_SLACK = 1024
 
 
-def _html_text(node: Tag) -> str:
-    """The text of an element on one line: a <br> is a space and comments are not text."""
-    parts: list[str] = []
-    for item in node.descendants:
-        if type(item) is NavigableString:
-            parts.append(str(item))
-        elif isinstance(item, Tag) and item.name == "br":
-            parts.append(" ")
-    return " ".join("".join(parts).split())
+# A span is read as HTML reads it: optional ASCII white space, then ASCII digits; anything after
+# the digits is ignored, and a value without digits (a sign, another script's digits) is 1.
+_HTML_SPAN = re.compile(r"[ \t\n\f\r]*([0-9]+)")
+_MAX_HTML_ROWSPAN = 65534
+_MAX_HTML_COLSPAN = 1000
 
 
 def _html_span(cell: Tag, name: str) -> int:
-    """rowspan or colspan as the HTML table model reads it: an unreadable value is 1,
-    a rowspan of 0 runs to the end of the table (returned as 0), and the HTML caps apply."""
-    raw = cell.get(name, "1")
-    try:
-        value = int(raw) if isinstance(raw, str) else 1
-    except ValueError:
+    """rowspan or colspan of a cell.  An explicit rowspan of 0 runs to the end of the table
+    and is returned as 0; any other value is at least 1, and the HTML caps apply."""
+    raw = cell.get(name)
+    match = _HTML_SPAN.match(raw) if isinstance(raw, str) else None
+    if match is None:
         return 1
+    digits = match.group(1).lstrip("0") or "0"
+    value = 10 ** 7 if len(digits) > 7 else int(digits)
     if name == "rowspan":
-        return min(max(value, 0), 65534)
-    return min(max(value, 1), 1000)
+        return min(value, _MAX_HTML_ROWSPAN)
+    return min(max(value, 1), _MAX_HTML_COLSPAN)
 
 
 def _html_cell(cell: Tag) -> tuple[str, int, int] | None:
-    """(text, rowspan, colspan) of a cell with one block at most; None for a cell with
-    several non-empty blocks, which is layout.  Empty blocks do not count."""
-    blocks = cell.find_all(_HTML_CELL_BLOCKS, limit=_MAX_CELL_BLOCKS + 1)
-    if len(blocks) > _MAX_CELL_BLOCKS:
+    """(text, rowspan, colspan) of a cell with one block at most; None for a cell with several
+    non-empty blocks, or text beside a block, which is layout.
+
+    One pass over the cell in document order, with a frame per open element: a block's
+    non-space characters are known as it closes, so an empty block costs nothing toward the
+    limit and no text is scanned twice.  A block is innermost when it holds no non-empty
+    block; a cell with two innermost blocks, or text outside the one, is layout.  More than
+    _MAX_CELL_BLOCKS non-empty blocks is layout too, and noted once per document.  A comment
+    is not text; CDATA is."""
+    pieces: list[str] = []
+    # One frame per open element: [element, its children, non-space characters so far,
+    # holds a non-empty block, is a block].
+    root: list[Any] = [cell, iter(cell.children), 0, False, False]
+    frames: list[list[Any]] = [root]
+    filled = innermost = innermost_chars = 0
+    while frames:
+        frame = frames[-1]
+        child = next(frame[1], None)
+        if child is None:
+            frames.pop()
+            if not frames:
+                break
+            chars, holds = frame[2], frame[3]
+            if frame[4] and chars:
+                filled += 1
+                if filled > _MAX_CELL_BLOCKS:
+                    _note_once(f"HTML cell with more than {_MAX_CELL_BLOCKS} blocks left as text")
+                    return None
+                if not holds:
+                    innermost += 1
+                    innermost_chars = chars
+                holds = True
+            parent = frames[-1]
+            parent[2] += chars
+            parent[3] = parent[3] or holds
+            continue
+        if type(child) in (NavigableString, CData):
+            text = str(child)
+            pieces.append(text)
+            frame[2] += len("".join(text.split()))
+        elif isinstance(child, Tag):
+            if child.name == "br":
+                pieces.append(" ")
+            else:
+                frames.append([child, iter(child.children), 0, False, child.name in _HTML_CELL_BLOCKS])
+    if innermost > 1 or (innermost == 1 and innermost_chars != root[2]):
         return None
-    filled = [block for block in blocks if _html_text(block)]
-    # Blocks come in document order, and the filled blocks inside a block follow it at once:
-    # a block is innermost when the next filled block is not inside it.
-    innermost = [
-        block for i, block in enumerate(filled)
-        if i + 1 == len(filled) or not any(parent is block for parent in filled[i + 1].parents)
-    ]
-    if len(innermost) > 1:
-        return None
-    text = _html_text(cell)
-    if innermost and _html_text(innermost[0]) != text:
-        return None
-    return text, _html_span(cell, "rowspan"), _html_span(cell, "colspan")
+    return " ".join("".join(pieces).split()), _html_span(cell, "rowspan"), _html_span(cell, "colspan")
 
 
 def _html_grid_row(cells: list[tuple[str, int, int]], carried: dict[int, tuple[str, int, int]],
@@ -1549,8 +1662,8 @@ def _html_table_rows(table: Tag) -> list[tuple[Tag, str]] | None:
                 if cell is None:
                     return None
                 cells.append(cell)
-            elif type(child) is NavigableString and child.strip():
-                # Text or markup outside the cells: a malformed row, left alone.
+            elif type(child) in (NavigableString, CData) and str(child).strip():
+                # Text (CDATA included) outside the cells: a malformed row, left alone.
                 return None
         parsed.append((row, cells))
     grid_limit = (_HTML_GRID_FACTOR * sum(len(cells) for _, cells in parsed)
@@ -1659,9 +1772,7 @@ def _html_charset_labels(prefix: str) -> list[str]:
 
 
 def _html_note(reason: str) -> None:
-    note = f"HTML encoding: {reason}"
-    if note not in ingestion_notes():
-        _note_incomplete(note)
+    _note_once(f"HTML encoding: {reason}")
 
 
 def _html_declared_encoding(labels: list[str]) -> str | None:

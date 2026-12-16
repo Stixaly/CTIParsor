@@ -23,19 +23,29 @@ document never reached it, without a word:
 
 1. **Word is read from its XML parts.** The body is walked in order, through content
    controls, insertions, moved-to text, simple fields, smart tags and custom XML.
-   Deleted and moved-from text is never read. Headers, footers and notes follow the
-   body, each under a marker, a repeated text once. An optional part that cannot be
-   read is noted and the body is kept. No external relationship is followed.
+   Deleted and moved-from text is never read, and neither is a row marked deleted.
+   Headers, footers and notes follow the body, each under a marker; a text repeated
+   within one kind of part is read once, and the same text under another kind is read
+   again. An optional part that cannot be read is noted and the body is kept; a malformed
+   optional attribute reads as its default and never refuses the document. A part is
+   parsed once per document, and a `.rels` part is read up to 10,000 relationships
+   (measured: a larger one costs time and memory in proportion; the bound keeps a
+   300,000-entry part at 0.09 s and 5 MB). A part that holds a DOCTYPE is not read: the
+   file is refused only when that part is the main document.
+   No external relationship is followed.
 2. **HTML is decoded as its bytes say.** In order: the byte order mark; valid UTF-8
    with non-ASCII bytes, whatever the page declares; an allow-listed declaration, read
    as the WHATWG standard reads it; damaged UTF-8; Windows-1252. Invalid bytes are
    replaced rather than refusing the page, and each doubtful reading is noted.
 3. **A row of a data table is one line**, its cells joined by ` | ` as for Word. A
-   cell spanning rows is repeated on each. A layout table (a nested table, several
-   blocks in a cell) is left as it was.
+   cell spanning rows is repeated on each. A span that is not ASCII digits after
+   optional white space counts as 1. Empty blocks in a cell do not count. A layout table
+   (a nested table, several non-empty blocks in a cell) is left as it was.
 4. **A text page of a mixed PDF is read like a page of a text PDF.** Only scanned
    pages go to OCR, and the page order is kept.
-5. **A partial read degrades Stage 1**, with its reason in the stage report.
+5. **A partial read degrades Stage 1**, with its reason in the stage report. Not
+   covered: the publication-date metadata read of an HTML page, whose note does not
+   reach the stage report yet (#1117).
 
 ## Options rejected
 
@@ -58,5 +68,9 @@ document never reached it, without a word:
 - A Windows-1252 page that happens to hold a valid UTF-8 pair loses its accents, as
   before this decision. The reading is noted.
 - Strict OOXML files are still refused, now with an error that names the format.
+- A DOCX whose main document holds a DOCTYPE is refused, even one without entities,
+  which was read before: a DTD in a report is not read, however small.
+- Notes are counted: one line per distinct message, "(repeated N times)" when raised
+  more than once. A report's stage report can name a cause without listing it N times.
 - Not covered: menus and footers of HTML pages, consent walls, vector figures, images
   in Word files, and the time `html_to_text` takes on very large pages.
