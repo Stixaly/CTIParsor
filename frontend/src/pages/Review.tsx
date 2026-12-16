@@ -8,7 +8,7 @@ import { usePref } from '../hooks/usePref'
 import { createPortal } from 'react-dom'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader2, FileText, AlignLeft, BookOpen, ShieldCheck, Filter, PanelRight } from 'lucide-react'
+import { Loader2, FileText, AlignLeft, BookOpen, ShieldCheck, Filter, PanelRight, Table } from 'lucide-react'
 import MarkdownPreview from '../components/MarkdownPreview'
 import SourceViewer from '../components/SourceViewer'
 
@@ -45,6 +45,7 @@ import RelationshipRail, { type BulkAction, type DatePatch } from '../components
 import RelationshipCreator from '../components/review/RelationshipCreator'
 import DragRubberBand from '../components/review/DragRubberBand'
 import KeyboardHelp from '../components/review/KeyboardHelp'
+import TriageTable, { type TriageAction } from '../components/TriageTable'
 import { heldPending, typeLabel } from '../components/review/tokens'
 import EntityPopover from '../components/EntityPopover'
 import { usePromotedRules } from '../hooks/usePromotedRules'
@@ -303,7 +304,7 @@ export default function Review() {
   }, [serverRels])
 
   // ── ui state ────────────────────────────────────────────────────────────
-  const [viewMode, setViewMode]   = useState<'text' | 'preview' | 'source' | 'detections'>('text')
+  const [viewMode, setViewMode]   = useState<'text' | 'preview' | 'source' | 'detections' | 'table'>('text')
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const [hoverEntity, setHoverEntity] = useState<HoverTarget | null>(null)
   const [activeTypes, setActiveTypes] = useState<string[]>([])
@@ -494,6 +495,22 @@ export default function Review() {
   const accept = useCallback((id: string, bulk?: boolean) => setAcceptedRef.current(id, true, bulk), [])
   const reject = useCallback((id: string, bulk?: boolean) => setAcceptedRef.current(id, false, bulk), [])
   const reset  = useCallback((id: string) => setAcceptedRef.current(id, null), [])
+
+  // ── triage table bulk (#718) ─────────────────────────────────────────────
+  // The table's selection bulk runs the SAME per-row writes as the margin's
+  // selection bulk (Marginalia.tsx): accept skips held rows (ADR-0082), and
+  // every row goes through setAccepted, so a failure reverts the row and lands
+  // in the same failure banner.  There is no second mutation path to diverge.
+  const bulkEntities = (ids: string[], action: TriageAction) => {
+    if (readOnly || ids.length === 0) return
+    const held = new Set(localEntitiesRef.current.filter(heldPending).map(e => e.id))
+    for (const id of ids) {
+      if (action === 'accept' && held.has(id)) continue
+      if (action === 'accept') accept(id, true)
+      else if (action === 'reject') reject(id, true)
+      else setAcceptedRef.current(id, null, true)
+    }
+  }
 
   // A row from the analyst's STIX bundle keeps its fields (ADR-0090): the server
   // answers 409.  The hint takes the same slot and timer as the "not in text" one.
@@ -1262,11 +1279,12 @@ export default function Review() {
               // Preview is shown for all file types — for .md it renders markdown,
               // for PDF/DOCX/HTML/TXT it renders the extracted text with light
               // markdown-like formatting (headers, bold, code fences, etc.).
-              const tabs: { id: 'text' | 'preview' | 'source' | 'detections'; icon: React.ReactNode; label: string }[] = [
+              const tabs: { id: 'text' | 'preview' | 'source' | 'detections' | 'table'; icon: React.ReactNode; label: string }[] = [
                 { id: 'text',       icon: <AlignLeft   size={12} />, label: 'Text'    },
                 { id: 'preview',    icon: <BookOpen    size={12} />, label: 'Preview' },
                 { id: 'source',     icon: <FileText    size={12} />, label: 'Source'  },
                 { id: 'detections', icon: <ShieldCheck size={12} />, label: 'Detections' },
+                { id: 'table',      icon: <Table       size={12} />, label: 'Table'   },
               ]
               return (
                 <div className="doc-toolbar">
@@ -1375,6 +1393,26 @@ export default function Review() {
             {/* Detections — Sigma rules linkable to this report's techniques */}
             {viewMode === 'detections' && jobId && (
               <DetectionsPanel jobId={jobId} />
+            )}
+
+            {/* Triage table (#718) — the same rows and the same mutations as the
+                margin and the rail; focusing a row feeds the page's j/k/a/r/u keys. */}
+            {viewMode === 'table' && (
+              <TriageTable
+                entities={localEntities}
+                rels={localRels}
+                focusedId={focusedId}
+                onFocusEntity={setFocusedId}
+                onAccept={id => accept(id)}
+                onReject={id => reject(id)}
+                onReset={id => reset(id)}
+                onBulkEntities={bulkEntities}
+                onBulkRels={(ids, action) => setRelsBulk(ids, action)}
+                entityTypeOf={value => {
+                  const v = value.toLowerCase()
+                  return localEntities.find(e => e.value.toLowerCase() === v)?.entity_type
+                }}
+              />
             )}
 
           </div>
