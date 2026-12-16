@@ -1086,6 +1086,7 @@ _WORD = {"w": _WORD_NS}
 _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _PKG_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+_STRICT_DOCUMENT = "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument"
 _DOCX_WRAPPERS = {_W + name for name in ("sdt", "sdtContent", "ins", "moveTo", "fldSimple", "smartTag",
                                          "customXml")}
 _DOCX_HIDDEN = {_W + "del", _W + "moveFrom"}
@@ -1174,7 +1175,7 @@ def _read_docx(path: Path) -> str:
         if main_rel is None:
             # python-docx and this reader know the transitional format only; a strict
             # file (purl.oclc.org namespaces) is refused by name, not as a corrupt file.
-            if any("purl.oclc.org" in rel.get("Type", "") for rel in _docx_relationships(archive).values()):
+            if any(rel.get("Type") == _STRICT_DOCUMENT for rel in _docx_relationships(archive).values()):
                 raise ValueError("DOCX in strict OOXML (purl.oclc.org namespaces) is not supported")
             raise ValueError("DOCX has no main document relationship")
         member = _docx_target(main_rel, "")
