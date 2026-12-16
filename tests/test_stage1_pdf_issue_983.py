@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -70,3 +71,22 @@ def test_mixed_pdf_retains_standalone_table_and_ocr_order(tmp_path, monkeypatch,
         assert "OCR read the scan" not in text and summary["pages_failed"] == 1
     else:
         assert text.splitlines()[-2] == "OCR read the scan" and not summary.get("pages_failed")
+
+
+def test_distinct_notes_do_not_grow_with_the_pages_of_a_pdf(monkeypatch):
+    class Page:
+        def __init__(self, number):
+            self.page_number = number
+
+        def extract_text(self):
+            return ""
+
+    def boom(page):
+        raise RuntimeError("markitdown failed")
+
+    monkeypatch.setattr(s1, "_MARKITDOWN_AVAILABLE", True)
+    monkeypatch.setattr(s1, "_markitdown_pdf_page", boom)
+    with s1.ingestion_record():
+        for number in range(1, 101):
+            s1._read_pdf_text(Path("report.pdf"), Page(number))
+        assert s1.ingestion_notes() == ["rich PDF text failed on a page: RuntimeError (repeated 100 times)"]

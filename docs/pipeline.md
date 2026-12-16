@@ -583,7 +583,7 @@ one) or one carrying a VBA macro; a lying zip header is read in blocks of at mos
   relationships; the rest are not read and that is noted (a 300,000-entry part took
   2.7 s and 188 MB, the bound 0.09 s and 5 MB, measured on generated files). An
   unreadable optional part is noted and the body is kept; a walk cut at 32 levels is
-  noted. A part that holds a DOCTYPE is not read: in the main document the file is
+  noted. A part that holds a DOCTYPE is not read: in the main document or a package part the file is
   refused, in a header or a note the body is kept and the part noted. A strict OOXML file (`purl.oclc.org` namespaces) is refused with a
   `ValueError` that names it.
 - **HTML:** the BOM comes first (UTF-8 or UTF-16; a UTF-32 BOM is refused). Without

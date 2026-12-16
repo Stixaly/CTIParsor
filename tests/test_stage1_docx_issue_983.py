@@ -1,5 +1,6 @@
 import zipfile
 
+import defusedxml.ElementTree as ET
 import docx
 import pytest
 from docx.enum.section import WD_SECTION_START
@@ -375,3 +376,27 @@ def test_docx_in_strict_ooxml_is_refused_with_a_clear_error(tmp_path):
     _rewrite(path, "word/document.xml", document)
     with pytest.raises(ValueError, match="strict OOXML"):
         s1.ingest(str(path))
+
+
+def test_a_relationship_nested_in_another_element_is_ignored_not_fatal(tmp_path):
+    nested = '<wrap><Relationship Id="rX" Type="x" Target="y"/></wrap>'
+    path = _raw_docx(tmp_path / "nested.docx", _raw_body(_raw_para("BODY")), rels=nested)
+    with s1.ingestion_record():
+        assert s1.ingest(str(path)) == "BODY"
+        assert s1.ingestion_notes() == []
+
+
+@pytest.mark.parametrize("starts_in_deleted_row", [False, True])
+def test_a_merge_crosses_a_deleted_row_but_does_not_start_in_it(starts_in_deleted_row):
+    def cell(text, merge):
+        return (f'<w:tc><w:tcPr><w:vMerge w:val="{merge}"/></w:tcPr>'
+                f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>")
+
+    def row(first, second, deleted=False):
+        mark = '<w:trPr><w:del w:id="1" w:author="a"/></w:trPr>' if deleted else ""
+        return f"<w:tr>{mark}{first}<w:tc><w:p><w:r><w:t>{second}</w:t></w:r></w:p></w:tc></w:tr>"
+
+    middle = cell("GONE", "restart" if starts_in_deleted_row else "continue")
+    table = ET.fromstring(f'<w:tbl xmlns:w="{WORD}">' + row(cell("A", "restart"), "B") + row(middle, "C", deleted=True)
+                          + row(cell("", "continue"), "D") + "</w:tbl>")
+    assert list(s1._DocxStory("body").table(table, 0)) == ["A | B", " | D" if starts_in_deleted_row else "A | D"]

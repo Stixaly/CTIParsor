@@ -1048,7 +1048,8 @@ def _read_pdf_text(path: Path, page: Page | None = None) -> str:
             logger.warning(f"[Stage 1] markitdown could not convert {path.name} ({exc}); "
                            "falling back to pdfplumber plain text")
             if page is not None:
-                _note_incomplete(f"rich PDF text failed on page {page.page_number}: {type(exc).__name__}")
+                # No page number: a note per page would let a long file fill the stage report.
+                _note_incomplete(f"rich PDF text failed on a page: {type(exc).__name__}")
 
     if page is not None:
         return page.extract_text() or ""
@@ -1125,22 +1126,27 @@ def _docx_relationships(archive: ZipFile, member: str = "") -> dict[str, dict[st
         raise
     out: dict[str, dict[str, str]] = {}
     root: Element | None = None
-    seen = 0
+    depth = seen = 0
     try:
         with stream:
             for event, element in ET.iterparse(stream, events=("start", "end"), forbid_dtd=True):
-                if event == "start" and root is None:
-                    root = element
-                    if root.tag != _PKG_REL + "Relationships":
-                        raise ValueError(f"{rels}: invalid DOCX relationships")
-                elif event == "end" and element.tag == _PKG_REL + "Relationship" and root is not None:
-                    seen += 1
-                    if seen > _MAX_DOCX_RELATIONSHIPS:
-                        _note_incomplete(f"DOCX relationships beyond {_MAX_DOCX_RELATIONSHIPS} not read")
-                        break
-                    if "Id" in element.attrib:
-                        out[element.attrib["Id"]] = dict(element.attrib)
-                    root.remove(element)
+                if event == "start":
+                    depth += 1
+                    if root is None:
+                        root = element
+                        if root.tag != _PKG_REL + "Relationships":
+                            raise ValueError(f"{rels}: invalid DOCX relationships")
+                    continue
+                depth -= 1
+                if depth != 1 or root is None:      # only the root's own children are relationships
+                    continue
+                seen += 1
+                if seen > _MAX_DOCX_RELATIONSHIPS:
+                    _note_incomplete(f"DOCX relationships beyond {_MAX_DOCX_RELATIONSHIPS} not read")
+                    break
+                if element.tag == _PKG_REL + "Relationship" and "Id" in element.attrib:
+                    out[element.attrib["Id"]] = dict(element.attrib)
+                root.remove(element)
     except DTDForbidden as exc:
         raise DocxDoctype(f"{rels} holds a DOCTYPE") from exc
     return out
@@ -1346,11 +1352,9 @@ class _DocxStory:
         for row, row_level in self.children(table, depth):
             if row.tag != _W + "tr":
                 continue
-            if row.find("w:trPr/w:del", _WORD) is not None:
-                # A row deleted with tracked changes is not read, and a merge that starts in it
-                # carries no text into the row below.
-                above = {}
-                continue
+            # A row deleted with tracked changes is not read: a merge that crosses it goes on in
+            # the row below, and one that starts in it carries no text there.
+            deleted = row.find("w:trPr/w:del", _WORD) is not None
             cells: list[str] = []
             merged: dict[int, str] = {}
             position = _grid_value(row.find("w:trPr/w:gridBefore", _WORD), default=0, minimum=0)
@@ -1360,13 +1364,15 @@ class _DocxStory:
                 merge = cell.find("w:tcPr/w:vMerge", _WORD)
                 if merge is not None and merge.get(_W + "val", "continue") == "continue":
                     text = above.get(position, "")
+                elif deleted:
+                    text = ""
                 else:
                     text = " ".join(line.strip() for line in self.blocks(cell, level) if line.strip())
                 cells.append(text)
                 if merge is not None:
                     merged[position] = text
                 position += _grid_value(cell.find("w:tcPr/w:gridSpan", _WORD), default=1, minimum=1)
-            if any(cells):
+            if any(cells) and not deleted:
                 yield " | ".join(cells)
             above = merged
 
