@@ -40,7 +40,7 @@ Shape of `to_dict()` (version 1):
                      `objects` ("ioc_association", "targeted_location",
                      "policy_pin", "completion_*"); `rule` the x_policy_rule or
                      x_inference_rule it would have carried
-    withheld       [{source_ref, relationship_type, target_ref, origin, rule,
+     withheld       [{source_ref, relationship_type, target_ref, origin, rule,
                      reason}]   only when not
                      empty: a Stage 4b reference-grounding edge the pass found
                      and did not ship because the export policy keeps ATT&CK's
@@ -49,7 +49,10 @@ Shape of `to_dict()` (version 1):
                      refusal: no analyst ruled the triple out.  Never built, so
                      it has no stix id; `reason` is "reference_policy_off".
                      An alias or baseline merge follows each endpoint onto the
-                     object that replaced it, as it does for `refused`.
+                      object that replaced it, as it does for `refused`.
+     object_aliases [{stix_id, value, source, outcome, sentence?, reason?}]
+                      Only when nonempty: report-grounded aliases considered
+                      for generated named objects, after all graph merges.
 
 Outcomes: "emitted" (this input produced the object), "merged" (it resolved to
 an object or edge that already existed — `stix_id` / `merged_with` names it),
@@ -102,6 +105,15 @@ class MappingLedger:
         self.removed: list[dict] = []
         self.refused: list[dict] = []
         self.withheld: list[dict] = []
+        self.object_aliases: list[dict] = []
+
+    def object_alias(self, stix_id: str, value: str, source: str, sentence: str,
+                     reason: str | None) -> None:
+        """Record an alias emitted or refused, with its source and available evidence."""
+        self.object_aliases.append(_clean({
+            "stix_id": stix_id, "value": value, "source": source, "sentence": sentence or None,
+            "outcome": "refused" if reason else "emitted", "reason": reason,
+        }))
 
     # ── objects ──────────────────────────────────────────────────────────────
     def object(self, obj: Any, origin: str, **info: Any) -> None:
@@ -406,6 +418,8 @@ class MappingLedger:
         # them all (or found none) keeps the ledger it always had.
         if self.withheld:
             out["withheld"] = self.withheld
+        if self.object_aliases:
+            out["object_aliases"] = self.object_aliases
         return out
 
 

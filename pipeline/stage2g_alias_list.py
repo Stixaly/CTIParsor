@@ -39,6 +39,11 @@ time exactly like GLiNER's or CyNER's thresholds.
 """
 from __future__ import annotations
 
+import re
+from collections.abc import Iterator
+from heapq import merge
+from typing import NamedTuple
+
 from models.schemas import EntityType, RawEntity
 from pipeline.overrides import drop_denied
 from pipeline.regex_safety import PY_NON_ASCII_WORD, PY_WHITESPACE, compile_pattern
@@ -133,17 +138,50 @@ def _clean_alias(raw: str) -> str | None:
     return value
 
 
+def split_alias_parts(raw: str, masked: str) -> Iterator[str]:
+    """Yield the original alias fragments, including ones Stage 2g filters out."""
+    start = 0
+    for match in _ALIAS_SPLIT_RE.finditer(masked):
+        yield raw[start:match.start()]
+        start = match.end()
+    yield raw[start:]
+
+
 def _split_aliases(raw: str, masked: str) -> list[str]:
     """`raw` split where _ALIAS_SPLIT_RE splits `masked`, its _masked() form."""
-    out: list[str] = []
-    start = 0
-    for end, after in [*((m.start(), m.end()) for m in _ALIAS_SPLIT_RE.finditer(masked)),
-                       (len(raw), len(raw))]:
-        cleaned = _clean_alias(raw[start:end])
-        if cleaned is not None:
-            out.append(cleaned)
-        start = after
-    return out
+    return [cleaned for part in split_alias_parts(raw, masked)
+            if (cleaned := _clean_alias(part)) is not None]
+
+
+class AliasListMatch(NamedTuple):
+    start: int
+    anchor_end: int
+    aliases_start: int
+    aliases_end: int
+    end: int
+    masked_aliases: str
+
+
+def _matches(pattern, masked: str) -> Iterator[AliasListMatch]:
+    # google-re2's span() takes a group's number, not its name.
+    anchor_group, aliases_group = pattern.groupindex["anchor"], pattern.groupindex["aliases"]
+    for match in pattern.finditer(masked):
+        a, b = match.span(aliases_group)
+        yield AliasListMatch(match.start(), match.span(anchor_group)[1], a, b, match.end(), masked[a:b])
+
+
+def iter_alias_lists(text: str, *, linear_only: bool = False) -> Iterator[AliasListMatch]:
+    """Read the Stage 2g grammar; optionally require RE2 and document order."""
+    patterns = (_PAREN_PATTERN, _INLINE_PATTERN)
+    if linear_only and any(isinstance(pattern, re.Pattern) for pattern in patterns):
+        return
+    masked = _masked(text)
+    matches = tuple(_matches(pattern, masked) for pattern in patterns)
+    if linear_only:
+        yield from merge(*matches, key=lambda match: match.start)
+    else:
+        for stream in matches:
+            yield from stream
 
 
 def policy_cut_reason() -> str | None:
@@ -171,35 +209,29 @@ def extract_alias_list_entities(text: str) -> list[RawEntity]:
 
     seen: set[str] = set()
     results: list[RawEntity] = []
-    masked = _masked(text)
+    for match in iter_alias_lists(text):
+        anchor = _clean_alias(text[match.start:match.anchor_end])
+        a, b = match.aliases_start, match.aliases_end
+        aliases = _split_aliases(text[a:b], match.masked_aliases)
+        if anchor is None or not aliases:
+            continue
 
-    for pattern in (_PAREN_PATTERN, _INLINE_PATTERN):
-        # google-re2's span() takes a group's number, not its name
-        anchor_group, aliases_group = pattern.groupindex["anchor"], pattern.groupindex["aliases"]
-        for m in pattern.finditer(masked):
-            a, b = m.span(anchor_group)
-            anchor = _clean_alias(text[a:b])
-            a, b = m.span(aliases_group)
-            aliases = _split_aliases(text[a:b], masked[a:b])
-            if anchor is None or not aliases:
+        ctx_start = max(0, match.start - 30)
+        ctx_end = min(len(text), match.end + 30)
+        context = text[ctx_start:ctx_end].strip()
+
+        for name in [anchor] + aliases:
+            key = name.lower()
+            if key in seen:
                 continue
-
-            ctx_start = max(0, m.start() - 30)
-            ctx_end = min(len(text), m.end() + 30)
-            context = text[ctx_start:ctx_end].strip()
-
-            for name in [anchor] + aliases:
-                key = name.lower()
-                if key in seen:
-                    continue
-                seen.add(key)
-                results.append(RawEntity(
-                    value=name,
-                    entity_type=EntityType.THREAT_ACTOR,
-                    context=context[:200],
-                    confidence=_DEFAULT_CONFIDENCE,
-                    source="alias_list",
-                ))
+            seen.add(key)
+            results.append(RawEntity(
+                value=name,
+                entity_type=EntityType.THREAT_ACTOR,
+                context=context[:200],
+                confidence=_DEFAULT_CONFIDENCE,
+                source="alias_list",
+            ))
 
     return drop_denied(results)
 

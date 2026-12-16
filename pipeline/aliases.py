@@ -160,6 +160,16 @@ def mitre_id_for(name: str, stix_type: str | None = None) -> str | None:
     return _resolve(name, stix_type)
 
 
+def attack_ids_for_surface(name: str) -> frozenset[str]:
+    """All ATT&CK identities a surface form can denote, without type narrowing."""
+    return frozenset(_load()[0].get(name.lower().strip(), ()))
+
+
+def attack_alias_index_available() -> bool:
+    """Whether a surface can be checked against a populated ATT&CK index."""
+    return bool(_load()[0])
+
+
 def canonical_name(name: str, stix_type: str | None = None) -> str:
     """Canonical display name for a name/alias; returns *name* unchanged if unknown."""
     if not name:

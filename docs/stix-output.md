@@ -68,6 +68,22 @@ Direct OpenCTI export sends extracted processes with their STIX ID and literal
 `command_line`. The review mention spans (`x_ctiparsor_mentions`) stay in the
 STIX bundle and are not fields of the typed GraphQL mutation.
 
+## Names and aliases of actors, malware, and tools (#975)
+
+Stage 4 keeps the canonical name and STIX ID for a generated `threat-actor`,
+`malware`, or `tool`. It can publish an unambiguous ATT&CK spelling carried
+by a row mapped to that object. With a complete snapshot of the withheld
+entity names, it can also publish ATT&CK spellings attested in the report
+or a unique name from an explicit `aka` / `also known as` construction.
+The aliases retain the report's casing and are deduplicated and sorted.
+An empty list is omitted. An imported object keeps its aliases as received.
+
+The mapping ledger records each considered spelling in `object_aliases`,
+with the source, the supporting sentence when available, and the outcome or
+refusal reason. With no withheld-entity snapshot, the ledger marks text-only
+aliases `entity_review_unavailable`. The pass does not contribute names to
+relationship lookup, graph completion, baseline matching, or descriptions.
+
 ## Context in descriptions (ADR-0093)
 
 OpenCTI shows a STIX `description` as GitHub-flavoured Markdown, so the
