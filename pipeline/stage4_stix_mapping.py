@@ -965,8 +965,25 @@ def build_stix_bundle(
         else:
             name_to_stix.add(_entity.value.lower(), _sco)
 
+    # A literal artifact named in another case (a relationship or an association
+    # that wrote "CMD /C WHOAMI") is reached only when its spelling is the sole one
+    # of that case-folded name: two spellings that differ by case stay unresolved.
+    literal_folds: dict[str, set[str]] = {}
+    for spelling in literal_scos:
+        literal_folds.setdefault(spelling.lower(), set()).add(spelling)
+    literal_entity_by_id = {str(_field(sco, "id")): entity
+                            for entity, sco in entity_scos if has_literal_value(entity)}
+
+    def literal_candidates(value: str) -> dict[str, Any]:
+        """type -> literal object for `value`: its exact spelling first, else the one
+        spelling its case-folded name has; {} when there is none or several."""
+        if value in literal_scos:
+            return literal_scos[value]
+        spellings = literal_folds.get(value.lower(), set())
+        return literal_scos[next(iter(spellings))] if len(spellings) == 1 else {}
+
     def candidates(value: str) -> dict[str, Any]:
-        return {**name_to_stix.candidates(value.lower()), **literal_scos.get(value, {})}
+        return {**name_to_stix.candidates(value.lower()), **literal_candidates(value)}
 
     # --- #958 part 1: each observable's role in the sentence that cites it ---
     # Decided from the report's own words (pipeline/ioc_role.py), before any
@@ -1721,9 +1738,16 @@ def build_stix_bundle(
             continue
         ioc_key = assoc.ioc_value.lower()
         sco = value_to_sco.get(ioc_key)
-        if _field(sco, "id") in literal_ids:
-            # A free-text association cannot pick a literal host artifact by
-            # its case-folded spelling or use its Indicator for a different one.
+        literal = literal_candidates(assoc.ioc_value)
+        literal_value = None
+        if literal:
+            # The literal artifact the name denotes, by the rule relationships use.
+            # Its Indicator is keyed by its own id, so two spellings never share one.
+            sco = next(iter(literal.values())) if len(literal) == 1 else None
+            if sco is not None:
+                ioc_key = f"literal:{_field(sco, 'id')}"
+                literal_value = _object_name(sco)
+        elif _field(sco, "id") in literal_ids:
             sco = None
         if not sco and not candidates(assoc.ioc_value):
             led.entity(assoc.ioc_value, "indicator", "dropped", reason="ioc_not_in_bundle",
@@ -1783,13 +1807,13 @@ def build_stix_bundle(
 
         # #958: the lists had their say; now the report's own words — a value
         # cited as the victim's, sinkholed, or a reference link gets no Indicator.
-        role_decision = _role_of(sco, ioc_key)
+        role_decision = _role_of(sco, ioc_key, literal_entity_by_id.get(str(_field(sco, "id"))))
         if role_decision is not None and role_decision.role != ROLE_MALICIOUS:
             _hold_by_role(sco, role_decision, assoc.ioc_value,
                           input="ioc_association", malware_name=assoc.malware_name)
             continue
 
-        pattern = _build_stix_pattern(ioc_value_by_key.get(ioc_key, assoc.ioc_value), sco)
+        pattern = _build_stix_pattern(literal_value or ioc_value_by_key.get(ioc_key, assoc.ioc_value), sco)
         if not pattern:
             led.entity(assoc.ioc_value, "indicator", "dropped", reason="no_pattern",
                        input="ioc_association", malware_name=assoc.malware_name)
@@ -1830,7 +1854,7 @@ def build_stix_bundle(
                 indicator_types=["malicious-activity"],
                 id=indicator_id,
                 **_schemeless_url_indicator_props(
-                    ioc_value_by_key.get(ioc_key, assoc.ioc_value), report_text),
+                    literal_value or ioc_value_by_key.get(ioc_key, assoc.ioc_value), report_text),
             )
             stix_objects.append(indicator)
             indicators_by_id[indicator_id] = indicator

@@ -58,6 +58,12 @@ detection rule quoted in the report itself is represented.
 † **Mappable, but never auto-extracted.** Stage 4 maps user accounts and network
 traffic so an analyst who adds one by hand in Review gets a SCO.
 
+Mutex and command-line values (opt-in, `EXTRACT_HOST_ARTIFACTS`) are copied from
+the report text as the pipeline holds it, that is refanged: the whole report is
+refanged before Stage 2, so a defanged `hxxp://evil[.]test` in the original reads
+`http://evil.test` in `command_line`, and its detection pattern uses that value.
+Offsets in `x_ctiparsor_mentions` point into that same text.
+
 Direct OpenCTI export sends extracted processes with their STIX ID and literal
 `command_line`. The review mention spans (`x_ctiparsor_mentions`) stay in the
 STIX bundle and are not fields of the typed GraphQL mutation.
