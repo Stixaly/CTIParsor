@@ -13,6 +13,12 @@ export function fixture(...parts: string[]): Buffer {
   return readFileSync(path.join(REPO, 'tests', 'fixtures', ...parts))
 }
 
+/** Give each journey its own content even when they exercise the same report. */
+export function reportFixture(name: string, ...parts: string[]): Buffer {
+  const label = name.replace(/[^a-z0-9]+/gi, ' ')
+  return Buffer.concat([fixture(...parts), Buffer.from(`\n\nTest copy: ${label}\n`)])
+}
+
 /** A report name no other journey uses: each one finds its own report on the shared dashboard. */
 export function uniqueName(stem: string, ext: string): string {
   return `${stem}-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}${ext}`

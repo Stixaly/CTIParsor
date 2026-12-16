@@ -307,3 +307,62 @@ class TestInstallSchemas:
         assert stage5_validation.install_schemas(dest) is False
         assert not dest.exists()
         assert not [p for p in tmp_path.iterdir() if p.name.startswith(".schemas-")]
+
+
+# ── #974 round 2: the UUIDv4 downgrade is for the OpenCTI id of that object, not for its text ──
+
+def _process_bundle(objects: list[dict]) -> str:
+    return json.dumps({"type": "bundle", "id": "bundle--00000000-0000-4000-8000-000000000001",
+                       "objects": objects})
+
+
+def _process(obj_id: str, command: str, **extra) -> dict:
+    return {"type": "process", "spec_version": "2.1", "id": obj_id, "command_line": command, **extra}
+
+
+def test_a_second_process_on_the_opencti_id_with_another_command_keeps_the_uuid_error():
+    from pipeline.stix_ids import process_id
+
+    shared = process_id("cmd /c whoami")
+    bundle = _process_bundle([_process(shared, "cmd /c whoami"), _process(shared, "cmd /c calc")])
+    assert validate_bundle(bundle, quiet=True).status == INVALID
+
+
+def test_a_process_with_a_pid_on_the_opencti_id_keeps_the_uuid_error():
+    from pipeline.stix_ids import process_id
+
+    shared = process_id("cmd /c whoami")
+    bundle = _process_bundle([_process(shared, "cmd /c whoami"), _process(shared, "cmd /c whoami", pid=1)])
+    assert validate_bundle(bundle, quiet=True).status == INVALID
+
+
+def test_identical_processes_on_the_opencti_id_are_still_downgraded():
+    from pipeline.stix_ids import process_id
+
+    shared = process_id("cmd /c whoami")
+    result = validate_bundle(_process_bundle([_process(shared, "cmd /c whoami"),
+                                              _process(shared, "cmd /c whoami")]), quiet=True)
+    assert result.status == VALIDATED
+    assert any("OpenCTI standard ID" in w for w in result.warnings)
+
+
+def test_a_lone_process_on_the_opencti_id_is_downgraded_and_a_wrong_id_is_refused():
+    from pipeline.stix_ids import process_id
+
+    shared = process_id("cmd /c whoami")
+    lone = validate_bundle(_process_bundle([_process(shared, "cmd /c whoami")]), quiet=True)
+    assert lone.status == VALIDATED and any("OpenCTI standard ID" in w for w in lone.warnings)
+    wrong = validate_bundle(_process_bundle([_process(shared, "cmd /c calc")]), quiet=True)
+    assert wrong.status == INVALID
+
+
+def test_a_process_command_with_a_lone_surrogate_is_refused_not_raised():
+    import json
+
+    from pipeline.stage5_validation import INVALID, validate_bundle
+    from pipeline.stix_ids import process_id
+
+    bundle = json.dumps({"type": "bundle", "id": "bundle--5f2f7c1e-8a0f-4b0e-9c55-0d8a3f2b6c11", "objects": [
+        {"type": "process", "spec_version": "2.1", "id": process_id("cmd /c whoami"), "command_line": "cmd \ud800"},
+    ]})
+    assert validate_bundle(bundle, quiet=True).status == INVALID

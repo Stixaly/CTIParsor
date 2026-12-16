@@ -905,6 +905,8 @@ class _Run:
     def extract(self) -> None:
         from pipeline import ner_precision
         from pipeline.base import BaseExtractionStage, resolve_type_conflicts
+        from pipeline.host_artifacts import enabled as host_artifacts_enabled
+        from pipeline.host_artifacts import extract_host_artifacts
         from pipeline.stage2_extraction import (
             discarded_counts,
             discarded_iocs,
@@ -929,6 +931,7 @@ class _Run:
             value = _url_key(e.value) if e.entity_type == EntityType.URL else e.value.lower()
             return (value, e.entity_type)
         self.r.entities_per_chunk = [[] for _ in self.r.chunks]
+        host_entities: list[RawEntity] = []
         if self.gate("2"):
             t0 = time.monotonic()
             # #973: what each chunk's call refused, summed over the chunks for the report.
@@ -940,8 +943,10 @@ class _Run:
             partials: list[PartialRead] = []
             discarded_examples: dict[str, list[str]] = {}
             entities_per_chunk = []
+            host_enabled = host_artifacts_enabled()
             for c in self.r.chunks:
-                entities_per_chunk.append(extract_entities(c))
+                entities_per_chunk.append(extract_entities(c, host_artifacts=False) if host_enabled
+                                          else extract_entities(c))
                 merge_into(partials, ner_partial_read())
                 for reason, count in discarded_counts().items():
                     discarded[reason] = discarded.get(reason, 0) + count
@@ -966,13 +971,32 @@ class _Run:
                 missing.append("spaCy model not installed: named-entity recognition is off")
             if not st["iocextract"]:
                 missing.append("iocextract not installed: IPv6 addresses are not extracted")
+            host_details: dict[str, Any] = {}
+            if host_enabled:
+                try:
+                    host_entities, host_refusals = extract_host_artifacts(text)
+                except Exception:
+                    logger.exception("[Stage 2] Host artifact extraction failed")
+                    missing.append("host artifact extraction failed")
+                    host_details = {"host_artifacts": {"status": FAILED}}
+                else:
+                    for reason, count in host_refusals.items():
+                        discarded[reason] = count
+                    capped = any(reason.endswith("_cap") for reason in host_refusals)
+                    if capped:
+                        missing.append("host artifact extraction capped")
+                    host_details = {"host_artifacts": {
+                        "status": DEGRADED if capped else RAN,
+                        "entities": len(host_entities), "discarded": host_refusals,
+                    }}
             self.record("2", DEGRADED if missing else RAN, "; ".join(filter(None, [ner_note, *missing])),
                         time.monotonic() - t0, details={"spacy_model": st["spacy_model"],
                                                         "iocextract": st["iocextract"],
                                                         "discarded_iocs": discarded,
-                                                        "discarded_ioc_examples": discarded_examples},
+                                                        "discarded_ioc_examples": discarded_examples,
+                                                        **host_details},
                         partial_reads=[p.as_dict() for p in partials] or None,
-                        entities=len(best))
+                        entities=len(best) + len(host_entities))
 
         # Stage 2b — gazetteer; regex wins a tie (more precise for exact values).
         from pipeline import gazetteer_policy
@@ -1143,6 +1167,9 @@ class _Run:
         # silent.  Gazetteer/CyNER/GLiNER entities already carry their spans.
         from pipeline.object_mentions import locate_mentions
         mentions_truncated = locate_mentions(text, entities)
+        # These already carry exact document spans and keep their literal case;
+        # the name extractors' case-insensitive mergers do not apply to them.
+        entities.extend(host_entities)
 
         # Same value, different type from two stages (gazetteer `tool` vs
         # CyNER `malware`): merge_into's (value, type) key kept both.
@@ -1782,7 +1809,9 @@ class _Run:
         t0 = time.monotonic()
         from pipeline import stage3b_validate
         trace_from = stage3b_validate.trace_mark()     # #967: only this pass's removals below
-        known = list(self.r.entities)
+        from pipeline.host_artifacts import has_literal_value
+
+        known = [e for e in self.r.entities if not has_literal_value(e)]
         keys = {(e.value.lower(), e.entity_type) for e in known}
         # #966: the verbatim citation the LLM was asked for each named entity
         # (entity_quotes), so the RawEntity carries its evidence and its

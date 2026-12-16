@@ -33,6 +33,7 @@ class EntityType(str, Enum):
     FILE = "file"                  # file SCO (path / filename)
     REGISTRY_KEY = "registry_key"  # windows-registry-key SCO
     MUTEX = "mutex"                # mutex SCO
+    COMMAND_LINE = "command_line"  # process SCO
     NETWORK_TRAFFIC = "network_traffic"  # network-traffic SCO
     USER_ACCOUNT = "user_account"  # user-account SCO
     # ── CVE / Vulnerability ───────────────────────────────────────────────────

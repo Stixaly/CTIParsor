@@ -331,6 +331,33 @@ def test_the_iocs_preset_holds_only_iocs_before_and_after_finalize(client, temp_
     assert client.get(f"/api/jobs/{job_id}").json()["run_config"]["extraction_scope"] == rc["extraction_scope"]
 
 
+def test_host_artifact_scope_and_literal_process_survive_review_and_rebuild(client, temp_db, monkeypatch):
+    monkeypatch.setenv("EXTRACT_HOST_ARTIFACTS", "true")
+    monkeypatch.setenv("CVE_ENRICHMENT", "false")
+    monkeypatch.setenv("REVIEW_CONTROL_SAMPLE_RATE", "0")
+    command = 'cmd /c echo "Report ready"'
+    text = f'The sample ran `{command}` and created mutex "ReportLock".'
+    response = client.post("/api/ingest/text", json={
+        "text": text, "extraction_types": ["process", "indicator"],
+    })
+    assert response.status_code == 200, response.text
+    job = response.json()["job_id"]
+    _run(job)
+    [original] = [o for o in _bundle_of(temp_db, job) if o["type"] == "process"]
+    assert original["command_line"] == command
+    with temp_db.get_conn() as conn:
+        stored = conn.execute("SELECT value, mentions_json FROM entities WHERE entity_type=? AND job_id=?",
+                              ("command_line", job)).fetchone()
+    assert stored["value"] == command
+    [m] = json.loads(stored["mentions_json"])
+    assert text[m["start"]:m["end"]] == command
+    monkeypatch.setenv("EXTRACT_HOST_ARTIFACTS", "false")
+    worker.re_run_final_stages(job, quick=True)
+    [rebuilt] = [o for o in _bundle_of(temp_db, job) if o["type"] == "process"]
+    assert {k: v for k, v in rebuilt.items() if k != "x_ctiparsor_review_status"} == original
+    assert rebuilt["x_ctiparsor_review_status"] == "automatic"
+
+
 def test_a_scope_without_indicator_builds_none_before_or_after_finalize(client, temp_db, mock_llm, monkeypatch):
     types = sorted(PRESETS["technical"] - {"indicator"})
     job_id = _full_run(client, temp_db, monkeypatch, extraction_types=types)

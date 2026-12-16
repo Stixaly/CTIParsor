@@ -77,7 +77,8 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
                                               "imported_by", "activity_at", "extraction_scope_json",
                                               # version 29 (#690): a rerun is a child job
                                               "parent_job_id", "run_label", "run_config_overrides_json",
-                                              "inherit_decisions"]
+                                              "inherit_decisions",
+                                              "source_sha256"]                             # version 31 (#682)
         assert result.new_columns["entities"] == ["enrichment_status", "baseline_stix_id", "mentions_json"]
         assert "assertion_json" in result.new_columns["relationships"]        # version 28 (#954)
         assert result.new_columns["rule_techniques"] == ["propagated"]
@@ -89,7 +90,8 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
             {"jobs": ["resolved_types_json", "attempts", "imported_by", "activity_at",
                       "extraction_scope_json",
                       # version 29 (#690)
-                      "parent_job_id", "run_label", "run_config_overrides_json", "inherit_decisions"],
+                      "parent_job_id", "run_label", "run_config_overrides_json", "inherit_decisions",
+                      "source_sha256"],                                        # version 31 (#682)
              "entities": ["mentions_json"],
              "relationships": ["assertion_json"],                              # version 28 (#954)
              "rule_techniques": ["propagated"]},

@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import {
-  attach, findJob, fixture, kanbanCard, markings, openNewReport, progressDialog, settledStatus, uniqueName,
+  attach, findJob, kanbanCard, markings, openNewReport, progressDialog, reportFixture, settledStatus, uniqueName,
 } from './journey'
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
@@ -47,7 +47,7 @@ test('the pages of the journey pass axe (WCAG 2.1 A/AA, serious and critical)', 
   const dialog = await openNewReport(page)
   await audit('new-report dialog')
   await attach(page, dialog.getByRole('button', { name: 'Browse files…' }),
-    { name, mimeType: 'text/plain', buffer: fixture('sample_report.txt') })
+    { name, mimeType: 'text/plain', buffer: reportFixture(name, 'sample_report.txt') })
   await markings(dialog).tlp('CLEAR').click()
   await markings(dialog).pap('WHITE').click()
   await audit('new-report dialog, filled')

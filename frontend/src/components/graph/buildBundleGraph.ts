@@ -111,6 +111,7 @@ export function stixLabel(o: StixObject): string {
     case 'autonomous-system':
       return typeof o.number === 'number' && Number.isFinite(o.number) ? `AS${o.number}` : str(o.name) ?? 'AS'
     case 'windows-registry-key': return str(o.key) ?? 'registry key'
+    case 'process':              return str(o.command_line) ?? 'process'
     case 'user-account':         return str(o.user_id) ?? str(o.account_login) ?? 'account'
     case 'indicator':            return str(o.name) ?? str(o.pattern) ?? 'indicator'
     case 'location':             return str(o.name) ?? str(o.country) ?? 'location'

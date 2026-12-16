@@ -205,6 +205,25 @@ def test_direct_export_sends_the_report_publication_fields(dev_allowlist, make_s
     assert "ReportAddInput!" in request["query"] and "reportAdd(" in request["query"]
 
 
+def test_direct_export_sends_process_as_literal_graphql_variables(dev_allowlist, make_server):
+    server = make_server({"/graphql": _graphql_ok(b'{"data":{"stixCyberObservableAdd":{"id":"ok-1"}}}')})
+    client = OpenCTIClient(server.url, token="test-token")
+    command = r"""powershell.exe -Command "Write-Output 'C:\Équipe\Notes'" """
+    process = {"type": "process", "id": _sid("process", "host"), "command_line": command}
+    bundle = json.dumps({**BUNDLE, "objects": [process]}).encode()
+
+    for _ in range(2):
+        result = client.push_bundle(bundle)
+        assert result["imported"] == [process["id"]] and not result["refused"]
+    first, second = [json.loads(hit["body"]) for hit in server.hits]
+    assert first == second
+    assert "$Process: ProcessAddInput" in first["query"]
+    assert "Process: $Process" in first["query"] and command not in first["query"]
+    assert first["variables"]["type"] == "Process"
+    assert first["variables"]["Process"] == {"command_line": command}
+    assert first["variables"]["stix_id"] == process["id"] and first["variables"]["update"] is True
+
+
 def test_destinations_need_admin(auth_client, make_user, sign_in, monkeypatch):
     # a name resolving to one public address stands in for a real public host (no DNS here)
     real_gai = socket.getaddrinfo

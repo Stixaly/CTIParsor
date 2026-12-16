@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { BaselineIntake, BaselineReport, BaselineStatus, EgressPreview, EgressVerdict } from '../types'
@@ -113,6 +113,87 @@ function renderModal(props: { initialFile?: File | null; initialBundle?: File | 
   )
   return qc
 }
+
+describe('an identical import', () => {
+  const report = {
+    id: 'existing', filename: '<b data-untrusted>Report.txt', created_at: '2026-01-01', status: 'failed',
+    tlp_level: 'RED', pap_level: 'RED', extraction_scope: { preset: 'iocs', types: ['file'] },
+    pipeline_mode: 'enrich',
+  } as const
+  const detail = {
+    reason: 'duplicate', total: 1,
+    reports: [{ ...report, extraction_scope: { ...report.extraction_scope, types: ['file'] } }],
+    requested: { tlp_level: 'GREEN', pap_level: 'WHITE', extraction_scope: null, pipeline_mode: 'full' },
+  }
+  let duplicate: unknown
+
+  beforeEach(async () => {
+    // jsdom does not implement modal dialogs' top-layer behavior. The browser
+    // journey checks the real dialog and Escape behavior.
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true } },
+      close: { configurable: true, value(this: HTMLDialogElement) { this.open = false } },
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ detail }), { status: 409 })))
+    const client = await vi.importActual<typeof import('../api/client')>('../api/client')
+    duplicate = await client.uploadFile(new File([TEXT], 'new.txt')).catch((error: unknown) => error)
+  })
+
+  afterEach(() => {
+    cleanup()
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+    vi.unstubAllGlobals()
+  })
+
+  it('shows settings differences and a text-only report name, then cancels without sending create', async () => {
+    api.uploadFile.mockRejectedValueOnce(duplicate)
+    const file = new File([TEXT], 'new.txt')
+    renderModal({ initialFile: file })
+    const user = userEvent.setup()
+    await setMarks(user, 'GREEN', 'WHITE')
+    await user.click(screen.getByRole('button', { name: 'Create job' }))
+
+    const dialog = within(await screen.findByRole('dialog', { name: 'Identical report found' }))
+    expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    expect(dialog.getByText(report.filename)).toBeVisible()
+    expect(dialog.getByText(report.filename)).not.toHaveAttribute('data-untrusted')
+    expect(dialog.getByText('RED → GREEN (requested)')).toBeVisible()
+    expect(dialog.getByText('RED → WHITE (requested)')).toBeVisible()
+    expect(dialog.getByText('iocs (file) → Everything (requested)')).toBeVisible()
+    expect(dialog.getByText('enrich → full (requested)')).toBeVisible()
+    expect(dialog.getByRole('link', { name: /Open existing report/ })).toHaveAttribute('href', '/review/existing')
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog', { name: 'Identical report found' })).not.toBeInTheDocument()
+    expect(api.uploadFile).toHaveBeenCalledExactlyOnceWith(file, { tlpLevel: 'GREEN', papLevel: 'WHITE', onDuplicate: 'ask' })
+  })
+
+  it('replays a URL with create once, displays pending and failure, and allows a retry', async () => {
+    let reject!: (error: Error) => void
+    api.ingestUrl.mockRejectedValueOnce(duplicate).mockImplementationOnce(() => new Promise((_resolve, rejectPromise) => {
+      reject = rejectPromise
+    })).mockResolvedValueOnce({ job_id: 'new', filename: 'page.pdf' })
+    renderModal()
+    const user = userEvent.setup()
+    await user.type(screen.getByRole('textbox'), 'https://example.com/report')
+    await setMarks(user, 'GREEN', 'WHITE')
+    await user.click(screen.getByRole('button', { name: 'Create job' }))
+
+    const dialog = within(await screen.findByRole('dialog', { name: 'Identical report found' }))
+    expect(dialog.getByText(/captured again/)).toBeVisible()
+    const force = dialog.getByRole('button', { name: 'Analyze anyway' })
+    await user.dblClick(force)
+    expect(await dialog.findByRole('status')).toHaveTextContent('Creating a new report')
+    expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    expect(api.ingestUrl).toHaveBeenCalledTimes(2)
+    expect(api.ingestUrl).toHaveBeenNthCalledWith(2, { ...api.ingestUrl.mock.calls[0][0], on_duplicate: 'create' })
+    await act(async () => reject(new Error('503: {"detail":"The processing queue is full"}')))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('The processing queue is full')
+    await user.click(force)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Identical report found' })).not.toBeInTheDocument())
+    expect(api.ingestUrl).toHaveBeenCalledTimes(3)
+  })
+})
 
 // The modal as the Dashboard mounts it, so a test can close and reopen it.
 function modal(qc: QueryClient, open: boolean, initialBundle: File | null = null) {
@@ -248,7 +329,7 @@ describe('New report — enrich mode (ADR-0090)', () => {
 
     await waitFor(() => expect(api.uploadFile).toHaveBeenCalledTimes(1))
     expect(api.uploadFile).toHaveBeenCalledWith(reportFile, {
-      tlpLevel: 'GREEN', papLevel: 'RED', baselineStix: bundle, baselineReportId: 'report--b',
+      tlpLevel: 'GREEN', papLevel: 'RED', baselineStix: bundle, baselineReportId: 'report--b', onDuplicate: 'ask',
     })
   })
 
@@ -270,7 +351,7 @@ describe('New report — enrich mode (ADR-0090)', () => {
     await user.click(screen.getByRole('button', { name: 'Create job' }))
 
     await waitFor(() => expect(api.uploadFile).toHaveBeenCalledTimes(1))
-    expect(api.uploadFile).toHaveBeenCalledWith(reportFile, { tlpLevel: 'GREEN', papLevel: 'WHITE' })
+    expect(api.uploadFile).toHaveBeenCalledWith(reportFile, { tlpLevel: 'GREEN', papLevel: 'WHITE', onDuplicate: 'ask' })
     expect(api.uploadFile.mock.calls[0][1]).not.toHaveProperty('baselineStix')
     expect(api.uploadFile.mock.calls[0][1]).not.toHaveProperty('baselineReportId')
   })
