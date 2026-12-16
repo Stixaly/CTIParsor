@@ -44,9 +44,13 @@ export async function downloadBundle(
   const a      = document.createElement('a')
   a.href     = url
   a.download = bundleFilename(originalFilename, mode)
-  document.body.appendChild(a); a.click()
-  document.body.removeChild(a)
-  // Defer revocation — revoking synchronously after click() breaks Firefox.
-  setTimeout(() => URL.revokeObjectURL(url), 100)
+  try {
+    document.body.appendChild(a); a.click()
+  } finally {
+    // Revoked whatever the click did (#1098.3); deferred — revoking synchronously
+    // after click() breaks Firefox.
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 100)
+  }
   return validation
 }

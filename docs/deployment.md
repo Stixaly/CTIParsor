@@ -346,6 +346,21 @@ The nginx config, with the SSE-buffering settings it needs (`proxy_buffering off
 (`CTI_BIND=127.0.0.1` above). Behind another load balancer, trust that balancer's
 address instead of `*` (not tested).
 
+**How the two gates coexist when `AUTH_MODE` is on (#1113).** nginx's password gate
+and the application's own authentication are two separate layers, and the
+`Authorization` header belongs to the first one. A browser that signed in to
+`auth_basic` sends `Authorization: Basic …` on every request, so the delivered
+`docker/nginx/default.conf` never forwards that header to the app: a `map` on
+`$http_authorization` yields the header unchanged when it is a `Bearer` — an API
+token, which the app reads — and the empty string otherwise, which makes nginx
+drop the header. Only `location = /metrics` needs the Bearer (the scraper's
+`METRICS_TOKEN`), and it gets the same treatment. The app is safe on its own too:
+`api/auth/deps.py` reads an `Authorization` header only when its scheme is
+`Bearer`, and otherwise lets the session cookie decide, so a `Basic` header that
+reaches it anyway (another proxy in front, the published port) no longer fails the
+request with 401. Sign in to the app with its own accounts on top of the proxy's
+gate; the two passwords are independent.
+
 The proxy accepts a request body of up to 72 MB (`client_max_body_size`). That covers
 the largest upload with enrichment on: a 50 MB report, a 20 MB STIX baseline and the
 64 KB form. A proxy in front of the API must accept at least 70 MB plus 64 KB too
