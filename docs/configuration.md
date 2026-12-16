@@ -698,6 +698,11 @@ configuration records its effective value. When enabled, `mutex` and
 Everything. Commands are handled as text. Only explicit, unambiguous layout
 continuations are joined; ordinary file and network IoCs are still extracted.
 
+Off, nothing is extracted. A command line or mutex typed by hand, and rows stored
+while the setting was on, still ship at a rebuild. The API refuses a command line
+with a control, bidi, zero-width, format or surrogate character (400, tab allowed),
+as the extractor does; other types are unchanged.
+
 Stage 2 records `host_artifacts` in its report when the pass is enabled,
 including refusal counts. The pass limits values to 2,048 characters and
 keeps at most 256 mentions per report. Exceeding either cap degrades Stage 2.

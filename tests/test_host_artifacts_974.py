@@ -477,3 +477,22 @@ def test_full_stop_after_a_blank_is_an_argument_and_stays_ambiguous():
     text = "The malware ran cmd /c dir .\nThe next paragraph follows.\nThe malware ran cmd /c whoami.\n"
     assert [e.value for e in _host(text)] == ["cmd /c whoami"]
     assert discarded_counts()["host_artifact_ambiguous"] == 1
+
+
+def test_observable_identity_trims_as_opencti_does():
+    from models.schemas import RawEntity
+    from pipeline.stage4_stix_mapping import _observable_key
+
+    plain = RawEntity(entity_type=EntityType.COMMAND_LINE, value="cmd /c whoami", context="")
+    bom = RawEntity(entity_type=EntityType.COMMAND_LINE, value="cmd /c whoami﻿", context="")
+    assert _observable_key(bom) == _observable_key(plain)
+
+
+def test_setting_off_still_ships_a_stored_command_line(monkeypatch):
+    # ADR-0124 decision 1: a row stored while the setting was on, or typed by hand, still ships at a rebuild.
+    from models.schemas import RawEntity
+
+    monkeypatch.setenv("EXTRACT_HOST_ARTIFACTS", "false")
+    raw = [RawEntity(entity_type=EntityType.COMMAND_LINE, value="cmd /c whoami", context="")]
+    bundle = build_stix_bundle(raw, LLMEnrichmentResult(), "Host evidence", graph_completion=False)
+    assert [o.command_line for o in bundle.objects if o.type == "process"] == ["cmd /c whoami"]

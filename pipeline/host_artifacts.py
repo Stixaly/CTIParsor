@@ -73,7 +73,13 @@ def _word(char: str) -> bool:
     return bool(char) and (char == "_" or char.isalnum() or unicodedata.category(char) in _WORD_MARKS)
 
 
-def _unsafe(value: str) -> bool:
+def unsafe_value(value: str) -> bool:
+    """True when a literal value holds a character no host artifact may carry: a control,
+    a format character (bidi overrides, zero-width, byte order mark), a surrogate, a
+    variation selector, a tag, or a blank other than the space. Tab alone is allowed.
+
+    Public so that the API refuses a hand-typed command line for the same reasons as
+    the extractor (ADR-0124, #974 round 2)."""
     return any(char != "\t" and (
         char.isspace() and char != " " or unicodedata.category(char) in {"Cc", "Cf", "Cs"}
         or "\ufe00" <= char <= "\ufe0f" or "\U000e0100" <= char <= "\U000e01ef"
@@ -436,7 +442,7 @@ def extract_host_artifacts(text: str) -> tuple[list[RawEntity], dict[str, int]]:
         nonlocal kept
         if len(value) > MAX_VALUE_CHARS:
             counts["host_artifact_value_cap"] += 1
-        elif not value or not value.strip() or _unsafe(value):
+        elif not value or not value.strip() or unsafe_value(value):
             counts["host_artifact_invalid_value"] += 1
         elif kept >= MAX_MENTIONS:
             counts["host_artifact_report_cap"] += 1

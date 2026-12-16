@@ -19,13 +19,15 @@ sentence is not marked. Guessing gives wrong detections.
 
 ## Decision
 
-1. **`EXTRACT_HOST_ARTIFACTS`, off by default.** Off, no stage does anything new. The
-   run configuration records the value.
+1. **`EXTRACT_HOST_ARTIFACTS`, off by default.** Off, nothing is extracted. A command line
+   or a mutex typed by hand, and a row stored while the setting was on, still ships at a
+   rebuild: the setting stops extraction only. The run configuration records the value.
 2. **A mutex needs its word.** The name follows `mutex`, `mutexes` or `mutant` as a
    whole word, in quotes, as a `Global\` or `Local\` name, as a GUID, or after a label;
    in a table, in the cell after that word.
 3. **A command needs a known program and an argument.** The programs are a fixed list
-   (PowerShell, cmd, rundll32, reg, schtasks, certutil, wmic, bash, curl), with their
+   (PowerShell as `powershell` or `pwsh`, cmd, rundll32, reg, schtasks, certutil, wmic,
+   bash, curl), with their
    path if the report gives it. The value is the one of the report text after
    refanging, as for every other observable. It is never run, decoded or completed.
 4. **An uncertain end is not guessed.** A command followed by prose, or cut by the
@@ -34,9 +36,16 @@ sentence is not marked. Guessing gives wrong detections.
    256 mentions; either limit, or a failure of the pass, degrades Stage 2.
 6. **A command line is a STIX `process`** with `command_line`, and its Indicator is
    `[process:command_line = '...']`. Its id is the one OpenCTI computes for a process
-   without a PID, so that a second import does not create a duplicate. STIX asks for a
-   UUIDv4 there: Stage 5 turns that one error into a warning, only when the id is
-   exactly OpenCTI's. Any other error still refuses the bundle.
+   without a PID, the command trimmed as JavaScript's `trim()` does (U+FEFF is trimmed,
+   U+001C to U+001F are not), so that a second import does not create a duplicate. STIX
+   asks for a UUIDv4 there: Stage 5 turns that one error into a warning, only when every
+   object of the bundle with that id is such a PID-less process. A second object on the
+   id (another command, or a PID) keeps the error. Any other error still refuses the
+   bundle.
+7. **The API refuses a hand-typed command line for what extraction refuses:** a control,
+   bidi, zero-width, format or surrogate character, or a blank other than the space. Tab is
+   allowed. The answer is a 400 on create and on edit, before anything is written. Other
+   types are unchanged.
 
 ## Measure
 
@@ -44,7 +53,7 @@ On 24 reports (eight in-house, 16 of AnnoCTR dev), with the setting on: six comm
 lines, no mutex, 33 candidates left out as ambiguous and six refused for a character
 they may not hold. The gold annotates neither
 type, so recall is not measured and no precision is published. That is why the setting
-is off by default.
+is off by default. The method and the counts: [docs/eval/host-artifacts-974.md](../eval/host-artifacts-974.md).
 
 ## Options rejected
 

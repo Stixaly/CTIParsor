@@ -2874,7 +2874,8 @@ def _observable_key(entity: RawEntity) -> tuple[str, str]:
     registry keys, URLs and ASNs each have their own rules). The value
     alone merged a file and a mutex both named svchost.exe into one SCO (#289)."""
     if entity.entity_type == EntityType.COMMAND_LINE:
-        return (entity.entity_type.value, entity.value.strip())
+        # The trim OpenCTI's process id uses (stix_ids.process_id): one id, one observable.
+        return (entity.entity_type.value, stix_ids.js_trim(entity.value))
     if has_literal_value(entity):
         return (entity.entity_type.value, entity.value)
     if entity.entity_type == EntityType.URL:

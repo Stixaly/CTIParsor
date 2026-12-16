@@ -14,7 +14,10 @@ theme.
   of programs, each with its sentence; a command whose end is uncertain is left out and counted. They ship as
   `mutex` and `process` objects with their Indicators, can be chosen among the types to extract, and the direct
   OpenCTI export sends them. A `process` carries OpenCTI's own id: Stage 5 reports a warning for it, and a strict
-  external STIX validator can refuse it. Their precision is not measured yet.
+  external STIX validator can refuse it. Their precision is not measured yet
+  (`docs/eval/host-artifacts-974.md`). A hand-typed command line with a control, bidi, zero-width or
+  surrogate character is a 400, as the extractor refuses it. The process id trims as OpenCTI's
+  JavaScript `trim()` does, and the UUIDv4 warning needs every object on that id to be such a process.
 - **ATT&CK Navigator layers (#703).** Download a UTF-8 Enterprise, Mobile, or ICS layer from Review or
   `GET /api/jobs/{id}/navigator`, with tactics and parent expansion from the export's ATT&CK track and
   the strongest review colour and evidence for each technique and tactic. The API warns when a stored

@@ -56,20 +56,28 @@ _PROCESS_UUID_ERROR = ": A process object must use UUIDv4 for its id"
 
 
 def _opencti_process_uuid_errors(bundle_json: str) -> set[str]:
-    """ADR-0066: identify just the UUID check for an OpenCTI command-only Process."""
+    """ADR-0066: identify just the UUID check for an OpenCTI command-only Process.
+
+    An id is downgraded only when EVERY object of the bundle bearing it is such a
+    process: a second object on the same id (another command, or a PID) keeps the
+    error, since the id then names more than OpenCTI's object (#974 round 2).
+    """
     data = json.loads(bundle_json)
     if not isinstance(data, dict):
         return set()
     objects = data.get("objects", [data])
-    return {
-        obj["id"] + _PROCESS_UUID_ERROR
-        for obj in objects
-        if isinstance(obj, dict)
-        and obj.get("type") == "process"
-        and "pid" not in obj
-        and isinstance(obj.get("command_line"), str)
-        and obj.get("id") == process_id(obj["command_line"])
-    }
+
+    def opencti_process(obj: dict) -> bool:
+        return (obj.get("type") == "process"
+                and "pid" not in obj
+                and isinstance(obj.get("command_line"), str)
+                and obj.get("id") == process_id(obj["command_line"]))
+
+    all_opencti: dict[str, bool] = {}
+    for obj in objects:
+        if isinstance(obj, dict) and isinstance(obj.get("id"), str):
+            all_opencti[obj["id"]] = all_opencti.get(obj["id"], True) and opencti_process(obj)
+    return {obj_id + _PROCESS_UUID_ERROR for obj_id, every in all_opencti.items() if every}
 
 
 @dataclass

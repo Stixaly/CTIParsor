@@ -21,7 +21,7 @@ detection rule quoted in the report itself is represented.
 | File path (Windows/Unix) + bare filename | `file` SCO, the value as written in `name`, path included: no `directory` / `parent_directory_ref`, because OpenCTI identifies a hashless file by its name alone and would merge two directories' `svchost.exe` (ADR-0083) |
 | Registry key | `windows-registry-key` SCO |
 | Mutex (opt-in extraction) | `mutex` SCO with the original `name`; detection pattern `[mutex:name = '…']` |
-| Command line (opt-in extraction; internal type `command_line`) | `process` SCO with the original `command_line`; detection pattern `[process:command_line = '…']`. The OpenCTI standard ID uses the command line alone, with case preserved and no invented PID. Stage 5 reports the UUIDv4 check as a warning only when the PID-less object bears the exact OpenCTI standard ID. A strict external STIX validator can still refuse that ID. |
+| Command line (opt-in extraction; internal type `command_line`) | `process` SCO with the original `command_line`; detection pattern `[process:command_line = '…']`. The OpenCTI standard ID uses the command line alone, trimmed as JavaScript's `trim()` does, with case preserved and no invented PID. Stage 5 reports the UUIDv4 check as a warning only when every object of the bundle with that id is such a PID-less process; a second object on the id keeps the error. A strict external STIX validator can still refuse that ID. |
 | User account † | `user-account` SCO |
 | Network traffic † | `network-traffic` SCO |
 | CVE | `vulnerability` SDO |

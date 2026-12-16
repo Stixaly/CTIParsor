@@ -30,6 +30,7 @@ also yielded UUIDv5.  It only matched nothing outside CTIParsor.
 """
 from __future__ import annotations
 
+import unicodedata
 import uuid
 
 from stix2.canonicalization.Canonicalize import canonicalize
@@ -102,9 +103,21 @@ def indicator_id(pattern: str) -> str:
     return _gen("indicator", {"pattern": pattern.strip()})
 
 
+# JavaScript's String.prototype.trim: WhiteSpace and LineTerminator, i.e. tab, VT, FF, LF, CR,
+# U+2028, U+2029, U+FEFF and every Unicode Zs. Python's str.strip() takes other characters
+# (U+001C to U+001F, U+0085) and not U+FEFF, so it is not used where OpenCTI trims.
+_JS_TRIM = "\t\n\x0b\x0c\r  ﻿" + "".join(
+    chr(code) for code in range(0x10000) if unicodedata.category(chr(code)) == "Zs")
+
+
+def js_trim(value: str) -> str:
+    """`value.trim()` as OpenCTI's identifier.js does it (JavaScript's trim set)."""
+    return value.strip(_JS_TRIM)
+
+
 def process_id(command_line: str) -> str:
     """OpenCTI identifier.js: without a PID, the trimmed command alone contributes."""
-    return _gen("process", {"command_line": command_line.strip()})
+    return _gen("process", {"command_line": js_trim(command_line)})
 
 
 def marking_id(definition_type: str, definition: str) -> str:
