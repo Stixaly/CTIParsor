@@ -614,7 +614,8 @@ def _imported_touching(conn, job_id: str, value: str) -> tuple[list[str], list[s
     would still ship (accepted is not 0) and the already-rejected ones."""
     rows = conn.execute(
         f"SELECT id, COALESCE(accepted, 1) AS acc FROM relationships "
-        f"WHERE job_id=? AND (lower(btrim(source_value))=lower(btrim(?)) OR lower(btrim(target_value))=lower(btrim(?))) "
+        f"WHERE job_id=? AND (lower(btrim(source_value))=lower(btrim(?)) "
+        f"OR lower(btrim(target_value))=lower(btrim(?))) "
         f"AND enrichment_status IN ({_imported_placeholders()})",
         (job_id, value, value, *baseline_stix.IMPORTED),
     ).fetchall()
@@ -693,9 +694,23 @@ def merge_entities(job_id: str, body: GraphMergeIn):
                         f"{len(shipping)} relationship(s) of your STIX bundle reference "
                         f"'{absorb['value']}' and cannot be rewired ({shown}); reject them first",
                     )
-                # Rewire in and out, by value (lowercased, as Stage 4 resolves values);
-                # baseline rows are never touched — the shipping ones 409'd above, the
-                # rejected ones stay as they are and are reported.
+                # Edges that the merge would turn into self-loops (absorb→absorb,
+                # absorb→keep, keep→absorb, compared trimmed+lower-cased) say nothing —
+                # Stage 4 drops self-loops at export — so they are deleted first and
+                # reported.  Set-based, no id list: one statement whatever the count.
+                av, kv = str(absorb["value"]), str(keep["value"])
+                cur = conn.execute(
+                    f"DELETE FROM relationships WHERE job_id=? AND {_not_imported_sql()} AND ("
+                    "(lower(btrim(source_value))=lower(btrim(?)) AND lower(btrim(target_value))=lower(btrim(?)))"
+                    " OR (lower(btrim(source_value))=lower(btrim(?)) AND lower(btrim(target_value))=lower(btrim(?)))"
+                    " OR (lower(btrim(source_value))=lower(btrim(?)) AND lower(btrim(target_value))=lower(btrim(?)))"
+                    ") RETURNING id",
+                    (job_id, *baseline_stix.IMPORTED, av, av, av, kv, kv, av),
+                )
+                dropped = sorted(r["id"] for r in cur.fetchall())
+                # Rewire in and out, by value (trimmed+lower-cased, as Stage 4 resolves
+                # values); baseline rows are never touched — the shipping ones 409'd
+                # above, the rejected ones stay as they are and are reported.
                 rewired: set[str] = set()
                 for col in ("source_value", "target_value"):
                     cur = conn.execute(
@@ -704,17 +719,6 @@ def merge_entities(job_id: str, body: GraphMergeIn):
                         (keep["value"], job_id, absorb["value"], *baseline_stix.IMPORTED),
                     )
                     rewired.update(r["id"] for r in cur.fetchall())
-                # A rewired edge whose two ends are now the kept value says nothing
-                # (Stage 4 drops self-loops at export): delete it and report it.
-                dropped: list[str] = []
-                if rewired:
-                    cur = conn.execute(
-                        "DELETE FROM relationships WHERE job_id=? AND id IN "
-                        f"({','.join('?' * len(rewired))}) AND source_value=target_value RETURNING id",
-                        (job_id, *sorted(rewired)),
-                    )
-                    dropped = sorted(r["id"] for r in cur.fetchall())
-                    rewired -= set(dropped)
                 gone = conn.execute(
                     "DELETE FROM entities WHERE id=? AND job_id=?", (body.absorb_id, job_id)
                 )
