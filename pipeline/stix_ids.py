@@ -106,7 +106,7 @@ def indicator_id(pattern: str) -> str:
 # JavaScript's String.prototype.trim: WhiteSpace and LineTerminator, i.e. tab, VT, FF, LF, CR,
 # U+2028, U+2029, U+FEFF and every Unicode Zs. Python's str.strip() takes other characters
 # (U+001C to U+001F, U+0085) and not U+FEFF, so it is not used where OpenCTI trims.
-_JS_TRIM = "\t\n\x0b\x0c\r  ﻿" + "".join(
+_JS_TRIM = "\t\n\x0b\x0c\r\u2028\u2029\ufeff" + "".join(
     chr(code) for code in range(0x10000) if unicodedata.category(chr(code)) == "Zs")
 
 
