@@ -61,6 +61,7 @@ from api.routes import (
     policy,
     progress,
     queue,
+    related,
     relationships,
     rerun,
     search,
@@ -356,7 +357,7 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=_ALLOWED_HOSTS, www_redi
 # each operation is in api/auth/permissions.py, and a router added without it
 # would be open.  `GET /api/health`, below, is the one open route.
 _ROUTERS = (jobs, llm, upload, ingest, entities, relationships, progress, policy, coverage, settings, queue,
-            thresholds, overrides, attack, baselines, auth, admin, audit, search, export,
+            thresholds, overrides, attack, baselines, auth, admin, audit, search, related, export,
             extraction_scope, rerun)
 for _module in _ROUTERS:
     app.include_router(_module.router, dependencies=[Depends(current_user)])

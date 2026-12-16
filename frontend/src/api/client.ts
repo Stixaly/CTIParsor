@@ -155,6 +155,43 @@ export async function searchReports(q: string, limit = 20, cursor?: string): Pro
   return { hits: await res.json() as SearchPage['hits'], nextCursor: res.headers.get('X-Next-Cursor') }
 }
 export const fetchJob = (id: string) => req<Job>(`/jobs/${encodeURIComponent(id)}`)
+
+type RelatedStrength = 'strong' | 'medium' | 'weak'
+
+export interface RelatedReports {
+  state: 'matches' | 'no_matches' | 'nothing_to_compare'
+  reports: {
+    job_id: string
+    filename: string
+    counts: Record<RelatedStrength, number>
+    evidence: { entity_type: string; value: string; strength: RelatedStrength }[]
+  }[]
+  truncated: boolean
+  source_limited: boolean
+  compared_values: number
+  excluded: {
+    benign: number
+    common: number
+    oversized: number
+    blank: number
+    probe_limited: number
+    reruns: number
+    identical_imports: number
+  }
+}
+
+/** The report id is unknown: a state to show, not a failure to retry (#694). */
+export class ReportNotFoundError extends Error {}
+
+/** Related evidence for an analysed report; null means the analysis is not ready. */
+export async function fetchRelatedReports(id: string, signal?: AbortSignal): Promise<RelatedReports | null> {
+  const res = await apiFetch(`${BASE}/jobs/${encodeURIComponent(id)}/related`, { signal })
+  if (res.status === 409) return null
+  if (res.status === 404) throw new ReportNotFoundError('Report not found')
+  if (!res.ok) await throwAnswerError(res)
+  return res.json()
+}
+
 export const updateJobStatus = (id: string, status: string) =>
   req<{ status: string }>(`/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status }) })
 /** Full finalize — Stages 4-5, then the job is completed.  Used by the manual Finalize

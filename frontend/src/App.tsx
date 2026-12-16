@@ -11,6 +11,7 @@ import Dashboard from './pages/Dashboard'
 import Search from './pages/Search'
 import InstallStatus from './pages/InstallStatus'
 import Review from './pages/Review'
+import Related from './pages/Related'
 import Graph from './pages/Graph'
 import Coverage from './pages/Coverage'
 import Policy from './pages/Policy'
@@ -64,6 +65,7 @@ export default function App() {
 
             {/* ── Full-screen — Review + Graph (no sidebar) ── */}
             <Route path="/review/:jobId" element={<ReviewForJob />} />
+            <Route path="/related/:jobId" element={<Related />} />
             <Route path="/graph/:jobId"  element={<Graph />} />
             <Route path="/coverage/:jobId" element={<CoverageForJob />} />
           </Route>

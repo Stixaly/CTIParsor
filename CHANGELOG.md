@@ -46,6 +46,12 @@ theme.
   focused row and a focused field wins over them; axe e2e on the table. No new API route and no
   virtualization (measured: 20 000 rows filter+sort ≈ 2 ms, 1 500-row render ≈ 0.6 s —
   docs/review-triage.md). A reader gets the read-only table; a direct write stays 403.
+- **Related reports (#694, ADR-0131).** The review page links to a new page that lists the reports sharing
+  values with this one, with the shared values shown (`GET /api/jobs/{job_id}/related`, role `reader`). Only
+  rows that ship in both bundles count. ATT&CK aliases link (`APT34` and `OilRig`); benign and widespread values
+  are left out; reruns and identical imports are not proposed for their own report; tools and techniques alone
+  never propose a report. The page counts what was left out, and a failed comparison is an error, never an
+  empty list. Sharing values does not establish attribution. No migration.
 - **Merge and split of entities from the graph (#704, ADR-0126).** On the Graph page's review view, a node's panel
   offers Merge into… and Split…, and dragging a node onto another opens the merge; both show a preview (links
   rewired, self-loops deleted, duplicate groups, conflicts) before calling the new analyst-only

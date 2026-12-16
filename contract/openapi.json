@@ -4321,6 +4321,201 @@
         "any"
       ]
     },
+    "GET /api/jobs/{}/related": {
+      "deprecated": false
+    },
+    "GET /api/jobs/{}/related param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/related param:query:limit": {
+      "default": 10,
+      "maximum": 20,
+      "minimum": 1,
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.compared_values": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.excluded": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.excluded.benign": {
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.excluded.blank": {
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.excluded.common": {
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.excluded.identical_imports": {
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.excluded.oversized": {
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.excluded.probe_limited": {
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.excluded.reruns": {
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.reports": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.reports[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.reports[].counts": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.reports[].counts.medium": {
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.reports[].counts.strong": {
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.reports[].counts.weak": {
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.reports[].evidence": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.reports[].evidence[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.reports[].evidence[].entity_type": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.reports[].evidence[].strength": {
+      "enum": [
+        "medium",
+        "strong",
+        "weak"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.reports[].evidence[].value": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.reports[].filename": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.reports[].job_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.source_limited": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.state": {
+      "enum": [
+        "matches",
+        "no_matches",
+        "nothing_to_compare"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/related response:200.truncated": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/jobs/{}/related response:404": {
+      "media": []
+    },
+    "GET /api/jobs/{}/related response:409": {
+      "media": []
+    },
+    "GET /api/jobs/{}/related response:503": {
+      "media": []
+    },
     "GET /api/jobs/{}/relationships": {
       "deprecated": false
     },
