@@ -1,4 +1,5 @@
 """Related reports through the public API and a real PostgreSQL job store."""
+import time
 from uuid import UUID
 
 import pytest
@@ -206,3 +207,344 @@ def test_database_lock_times_out_as_unavailable(temp_db, temp_db_client):
         response = temp_db_client.get(f"/api/jobs/{_id(1)}/related")
         assert response.status_code == 503
     assert _read(temp_db_client)["state"] == "nothing_to_compare"
+
+
+# ---- #694 review regressions -------------------------------------------------
+
+def test_rerun_family_does_not_inflate_frequency(temp_db, temp_db_client):
+    """Spec 6: reruns are excluded and counted apart. Nine reruns of the source carry the value with it;
+    the source and its family are one document, so the value is in two documents and is not common."""
+    with transaction(temp_db.get_conn()):
+        _job(temp_db, 1)
+        for job in range(2, 11):
+            _job(temp_db, job, parent=1)
+        _job(temp_db, 11)
+        for job in range(12, 22):
+            _job(temp_db, job)
+        _entities(temp_db, *((job, "domain", "shared-c2.invalid", 1, None) for job in range(1, 12)))
+    page = _read(temp_db_client)
+    assert [hit["job_id"] for hit in page["reports"]] == [_id(11)]
+    assert page["excluded"]["common"] == 0
+    assert page["excluded"]["reruns"] == 9
+
+
+def test_identical_imports_count_once_with_their_source(temp_db, temp_db_client):
+    """Spec 6: identical imports (source_sha256) are one source with the source, not nine reports."""
+    fingerprint = "b" * 64
+    with transaction(temp_db.get_conn()):
+        _job(temp_db, 1, fingerprint=fingerprint)
+        for job in range(2, 11):
+            _job(temp_db, job, fingerprint=fingerprint)
+        _job(temp_db, 11)
+        for job in range(12, 22):
+            _job(temp_db, job)
+        _entities(temp_db, *((job, "domain", "shared-c2.invalid", 1, None) for job in range(1, 12)))
+    page = _read(temp_db_client)
+    assert [hit["job_id"] for hit in page["reports"]] == [_id(11)]
+    assert page["excluded"]["common"] == 0
+    assert page["excluded"]["identical_imports"] == 9
+
+
+def test_runs_of_one_other_report_count_as_one_document(temp_db, temp_db_client):
+    """Runs of candidate B (B plus four reruns, as rerun.py creates them: each copies the parent's
+    fingerprint) hold the medium value with the source: two documents, not six. B is proposed; every run
+    may still be listed separately. Analysed reports: 20, so the medium floor (5) is in force."""
+    fingerprint = "d" * 64
+    with transaction(temp_db.get_conn()):
+        _job(temp_db, 1)
+        _job(temp_db, 2, fingerprint=fingerprint)
+        for job in range(3, 7):
+            _job(temp_db, job, parent=2, fingerprint=fingerprint)
+        for job in range(7, 21):
+            _job(temp_db, job)
+        _entities(temp_db, *((job, "malware", "Fakeware", 1, None) for job in range(1, 7)))
+    page = _read(temp_db_client)
+    assert _id(2) in [hit["job_id"] for hit in page["reports"]]
+    assert page["excluded"]["common"] == 0
+
+
+def test_identical_imports_of_one_other_report_count_as_one_document(temp_db, temp_db_client):
+    """Five identical imports of candidate B (same fingerprint, no parent link) hold the medium value with
+    the source: two documents, so B is proposed."""
+    fingerprint = "e" * 64
+    with transaction(temp_db.get_conn()):
+        _job(temp_db, 1)
+        for job in range(2, 7):
+            _job(temp_db, job, fingerprint=fingerprint)
+        for job in range(7, 21):
+            _job(temp_db, job)
+        _entities(temp_db, *((job, "malware", "Fakeware", 1, None) for job in range(1, 7)))
+    page = _read(temp_db_client)
+    assert _id(2) in [hit["job_id"] for hit in page["reports"]]
+    assert page["excluded"]["common"] == 0
+
+
+@pytest.mark.parametrize("fingerprints", [
+    [f"{n:064x}" for n in range(1, 6)],   # five different reports
+    [None] * 5,                           # five reports without a fingerprint: never one document
+])
+def test_five_different_reports_still_make_a_medium_value_common(temp_db, temp_db_client, fingerprints):
+    """The source and five distinct candidates (six documents) hold the medium value: it is common."""
+    with transaction(temp_db.get_conn()):
+        _job(temp_db, 1)
+        for job, fingerprint in enumerate(fingerprints, start=2):
+            _job(temp_db, job, fingerprint=fingerprint)
+        for job in range(7, 21):
+            _job(temp_db, job)
+        _entities(temp_db, *((job, "malware", "Fakeware", 1, None) for job in range(1, 7)))
+    page = _read(temp_db_client)
+    assert page["excluded"]["common"] == 1
+    assert page["reports"] == []
+
+
+def test_excluded_runs_do_not_make_a_medium_value_common(temp_db, temp_db_client):
+    """Medium floor is 5 at 20 analysed reports. The source, four reruns and three identical imports carry
+    the value: eight raw rows, but three documents with reports 9 and 10. It is not common, and both
+    reports are proposed."""
+    fingerprint = "c" * 64
+    with transaction(temp_db.get_conn()):
+        _job(temp_db, 1, fingerprint=fingerprint)
+        for job in range(2, 6):
+            _job(temp_db, job, parent=1)
+        for job in range(6, 9):
+            _job(temp_db, job, fingerprint=fingerprint)
+        for job in range(9, 21):
+            _job(temp_db, job)
+        _entities(temp_db, *((job, "malware", "Fakeware", 1, None) for job in range(1, 11)))
+    page = _read(temp_db_client)
+    assert sorted(hit["job_id"] for hit in page["reports"]) == [_id(9), _id(10)]
+    assert page["excluded"]["common"] == 0
+
+
+# Each case: analysed reports in the store, evidence strength, documents holding the value, and whether
+# the value is then common. Common from max(5, 10 %) for medium and weak, max(10, 10 %) for strong, with
+# the 10 % taken on min(analysed, 1000) and rounded up; disabled under 20 analysed reports.
+THRESHOLD_VALUES = {
+    "strong": ("domain", "shared-c2.invalid"),
+    "medium": ("malware", "Fakeware"),
+    "weak": ("tool", "Fake-tool"),
+}
+THRESHOLD_CASES = [
+    (19, "strong", 19, False),
+    (20, "medium", 4, False), (20, "medium", 5, True),
+    (20, "weak", 4, False), (20, "weak", 5, True),
+    (20, "strong", 9, False), (20, "strong", 10, True),
+    (500, "medium", 49, False), (500, "medium", 50, True),
+    (500, "strong", 49, False), (500, "strong", 50, True),
+    (1200, "medium", 99, False), (1200, "medium", 100, True),
+    (1200, "strong", 99, False), (1200, "strong", 100, True),
+]
+
+
+@pytest.mark.parametrize("cohort, strength, frequency, common", THRESHOLD_CASES)
+def test_common_threshold_by_strength_and_cohort(temp_db, temp_db_client, cohort, strength, frequency, common):
+    kind, value = THRESHOLD_VALUES[strength]
+    with transaction(temp_db.get_conn()):
+        for job in range(1, cohort + 1):
+            _job(temp_db, job)
+        _entities(temp_db, *((job, kind, value, 1, None) for job in range(1, frequency + 1)))
+    page = _read(temp_db_client)
+    assert page["excluded"]["common"] == (1 if common else 0)
+    if strength != "weak":
+        assert bool(page["reports"]) == (not common)
+
+
+@pytest.mark.parametrize("first, second, linked", [
+    ("http://Evil.com/a", "http://evil.com/a", True),
+    ("HTTP://evil.com/a", "http://evil.com/a", True),
+    ("http://evil.com:8080/a", "http://EVIL.com:8080/a", True),
+    ("https://Évil.com/a", "https://évil.com/a", True),
+    ("https://evil.com/A", "https://evil.com/a", False),
+    ("https://evil.com/a?Q=1", "https://evil.com/a?q=1", False),
+    ("https://evil.com/a#Frag", "https://evil.com/a#frag", False),
+    ("https://evil.com/a%2F", "https://evil.com/a%2f", False),
+    ("https://evil.com/ä", "https://evil.com/Ä", False),
+    ("https://evil.com:8080/a", "https://evil.com:80/a", False),
+    ("https://User@Evil.com/a", "https://User@evil.com/a", True),
+    ("https://User@evil.com/a", "https://user@evil.com/a", False),
+    ("https://a@b@Evil.com/x", "https://a@b@evil.com/x", True),
+    ("https://A@b@evil.com/x", "https://a@b@evil.com/x", False),
+    ("https://[2001:DB8::1]:8443/x", "https://[2001:db8::1]:8443/x", True),
+    ("https://[2001:db8::1]/X", "https://[2001:db8::1]/x", False),
+    ("https:///A", "https:///a", False),
+    ("https://evil.com/a", "https://evil.com/a ", False),
+    ("://Evil.com/a", "://evil.com/a", False),
+])
+def test_url_scheme_and_host_fold_but_the_rest_is_exact(temp_db, temp_db_client, first, second, linked):
+    _job(temp_db, 1)
+    _job(temp_db, 2)
+    _entities(temp_db, (1, "url", first, 1, None), (2, "url", second, 1, None))
+    page = _read(temp_db_client)
+    assert [hit["job_id"] for hit in page["reports"]] == ([_id(2)] if linked else [])
+
+
+def test_url_variants_of_one_source_count_once(temp_db, temp_db_client):
+    _job(temp_db, 1)
+    _job(temp_db, 2)
+    _entities(temp_db, (1, "url", "http://Evil.com/a", 1, None), (1, "url", "http://evil.com/a", 1, None),
+              (2, "url", "http://evil.com/a", 1, None))
+    hit, = _read(temp_db_client)["reports"]
+    assert hit["counts"] == {"strong": 1, "medium": 0, "weak": 0}
+    assert hit["evidence"] == [{"entity_type": "url", "value": "http://evil.com/a", "strength": "strong"}]
+
+
+@pytest.mark.parametrize("kind, first, second, linked", [
+    ("mutex", "Global\\Mutex-A", "global\\mutex-a", False),
+    ("mutex", "Global\\Mutex-A", "Global\\Mutex-A", True),
+    ("command_line", "cmd /c Run", "CMD /c run", False),
+    ("command_line", "cmd /c Run", "cmd /c Run", True),
+])
+def test_mutex_and_command_line_stay_case_sensitive(temp_db, temp_db_client, kind, first, second, linked):
+    _job(temp_db, 1)
+    _job(temp_db, 2)
+    _entities(temp_db, (1, kind, first, 1, None), (2, kind, second, 1, None))
+    page = _read(temp_db_client)
+    assert [hit["job_id"] for hit in page["reports"]] == ([_id(2)] if linked else [])
+
+
+def test_report_deleted_between_reads_does_not_hide_more_reports(temp_db, temp_db_client, monkeypatch):
+    """Spec 5: a report deleted after the ranking must not make truncated false while others exist.
+    Candidates 2, 3, 4 share one domain; limit 1 reads two ranked candidates; 2 is deleted before the
+    filename read. Shown: 3 only (never more than limit). truncated: true, computed from the ranking."""
+    from api.routes import related
+
+    for job in range(1, 5):
+        _job(temp_db, job)
+    _entities(temp_db, *((job, "domain", "shared-x.invalid", 1, None) for job in range(1, 5)))
+    real = related.get_conn()
+
+    class DeleteBeforeFilenames:
+        def __init__(self):
+            self.done = False
+
+        def execute(self, sql, params=None):
+            if not self.done and "CASE WHEN length(filename)" in sql:
+                self.done = True
+                real.execute("DELETE FROM jobs WHERE id = ?", (_id(2),))
+            return real.execute(sql, params)
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+    proxy = DeleteBeforeFilenames()
+    monkeypatch.setattr(related, "get_conn", lambda: proxy)
+    page = _read(temp_db_client, limit=1)
+    assert proxy.done
+    assert [hit["job_id"] for hit in page["reports"]] == [_id(3)]
+    assert page["truncated"] is True
+
+
+def test_deep_rerun_chain_answers_within_budget(temp_db, temp_db_client):
+    """Spec D6: a deep rerun chain must not block. 5,000 reruns in one line; the source is the leaf,
+    the candidate is an unrelated report sharing one domain with it."""
+    depth = 5000
+    with transaction(temp_db.get_conn()):
+        _job(temp_db, 1)
+        conn = temp_db.get_conn()
+        conn.executemany(
+            """INSERT INTO jobs (id, original_filename, status, parent_job_id, created_at, updated_at)
+               VALUES (?, 'Chain.pdf', 'for_review', ?, '2026-12-16', '2026-12-16')""",
+            ((_id(job), _id(job - 1)) for job in range(2, depth + 1)),
+        )
+        _job(temp_db, depth + 1)
+        _entities(temp_db, (depth, "domain", "leaf-c2.invalid", 1, None),
+                  (depth + 1, "domain", "leaf-c2.invalid", 1, None))
+    started = time.monotonic()
+    page = _read(temp_db_client, depth)
+    elapsed = time.monotonic() - started
+    assert [hit["job_id"] for hit in page["reports"]] == [_id(depth + 1)]
+    assert elapsed < 2.0, f"deep family took {elapsed:.2f}s"
+
+
+def test_large_source_starves_shared_actor_but_says_so(temp_db, temp_db_client):
+    """A source with 300 strong rows reads only 257 entity rows, strong first. A medium actor shared with
+    another report is then never compared, and the answer must say so (source_limited)."""
+    _job(temp_db, 1)
+    _job(temp_db, 2)
+    _entities(temp_db, *((1, "domain", f"d{n}.invalid", 1, None) for n in range(300)),
+              (1, "threat_actor", "APT28", 1, None), (2, "threat_actor", "APT28", 1, None))
+    page = _read(temp_db_client)
+    assert page["source_limited"] is True
+    assert page["reports"] == []
+
+
+def test_statement_timeout_is_transaction_local(temp_db):
+    """The 750 ms budget and the custom-plan setting must not outlive the comparison on the same connection
+    (set_config(..., true))."""
+    from api.db import get_conn
+    from api.routes import related
+
+    _job(temp_db, 1)
+    before = get_conn().execute("SHOW statement_timeout").fetchone()[0]
+    plan_before = get_conn().execute("SHOW plan_cache_mode").fetchone()[0]
+    related._suggest(_id(1), 10)
+    after = get_conn().execute("SHOW statement_timeout").fetchone()[0]
+    plan_after = get_conn().execute("SHOW plan_cache_mode").fetchone()[0]
+    assert after == before
+    assert plan_after == plan_before
+
+
+def test_spelling_lookups_are_bounded_and_the_cut_is_counted(temp_db, temp_db_client, monkeypatch):
+    """Spec point 6: a source whose actors carry many ATT&CK spellings looks up at most PROBE_SPELLINGS of
+    them. Strongest values are looked up first; a value that would pass the bound is skipped and counted
+    in probe_limited. Here the domain is looked up, the two actors (16 and 10 spellings) are cut."""
+    from api.routes import related
+
+    monkeypatch.setattr(related, "PROBE_SPELLINGS", 3)
+    _job(temp_db, 1)
+    _job(temp_db, 2)
+    _entities(temp_db, (1, "threat_actor", "APT28", 1, None), (1, "threat_actor", "Turla", 1, None),
+              (1, "domain", "x.invalid", 1, None), (2, "domain", "x.invalid", 1, None),
+              (2, "threat_actor", "APT28", 1, None))
+    page = _read(temp_db_client)
+    assert page["excluded"]["probe_limited"] == 2
+    assert page["compared_values"] == 1
+    assert [(hit["job_id"], hit["counts"]) for hit in page["reports"]] == [
+        (_id(2), {"strong": 1, "medium": 0, "weak": 0})]
+
+
+def test_unreachable_database_answers_503_not_empty(temp_db, temp_db_client, monkeypatch):
+    """Spec cas d'échec: a database that is down answers 503, never an empty list."""
+    import api.db as db_module
+
+    _job(temp_db, 1)
+    monkeypatch.setattr(db_module, "DATABASE_URL", "postgresql://ctiparsor:x@127.0.0.1:1/ctiparsor_none")
+    response = temp_db_client.get(f"/api/jobs/{_id(1)}/related")
+    assert response.status_code == 503, response.text
+
+
+def test_measured_latency_5000_reports(temp_db, temp_db_client):
+    """Spec D9: median and p95 of 20 comparisons on 5,000 reports, 24 entities each, values drawn from
+    2,000 domains. Printed; asserted only against the 750 ms statement budget, and the plans are printed."""
+    from api.routes import related
+
+    conn = temp_db.get_conn()
+    conn.execute(
+        """INSERT INTO jobs (id, original_filename, status, source_sha256, created_at, updated_at)
+           SELECT '00000000-0000-0000-0000-' || lpad(to_hex(j), 12, '0'), 'R' || j || '.pdf', 'for_review',
+                  NULL, '2026-12-16', '2026-12-16'
+           FROM generate_series(1, 5000) j"""
+    )
+    conn.execute(
+        """INSERT INTO entities (id, job_id, entity_type, value, accepted, held_reason)
+           SELECT 'e' || j || '-' || k, '00000000-0000-0000-0000-' || lpad(to_hex(j), 12, '0'), 'domain',
+                  'd' || ((j * 7 + k * 13) % 2000) || '.invalid', 1, NULL
+           FROM generate_series(1, 5000) j, generate_series(1, 24) k"""
+    )
+    samples = []
+    for _ in range(20):
+        started = time.monotonic()
+        response = temp_db_client.get(f"/api/jobs/{_id(1)}/related")
+        samples.append((time.monotonic() - started) * 1000)
+        assert response.status_code == 200, response.text
+    samples.sort()
+    print(f"\nLATENCY 5000 reports: median={samples[10]:.1f} ms p95={samples[18]:.1f} ms max={samples[-1]:.1f} ms")
+    assert samples[18] < 750
+    plan = conn.execute("EXPLAIN " + related._SOURCE_SQL, (
+        _id(1), ["md5"], ["domain"], ["for_review"], ["md5"], 257, ["for_review"], 1000, 1024, 1024)).fetchall()
+    print("PLAN SOURCE:", *(row[0] for row in plan))
+    probe = ([0], ["domain"], ["d1.invalid"], [None], [None], [None], [None])
+    plan = conn.execute("EXPLAIN " + related._MATCH_SQL, (*probe, 257, 256, 256)).fetchall()
+    print("PLAN MATCH:", *(row[0] for row in plan))
+    assert any("idx_entities_value_lower" in row[0] for row in plan)
+

@@ -1,6 +1,8 @@
 """Suggest related reports using whole values that ship on both sides (#694)."""
+import re
 from collections import defaultdict
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -28,11 +30,17 @@ logger = get_logger(__name__)
 SOURCE_ROWS = 256
 VALUE_BYTES = 1024
 PROBE_ROWS = 256
+# Spellings looked up per comparison. A probe returns at most PROBE_ROWS rows, so the work is bounded by
+# spellings x rows. Measured on 5,000 reports with 255 rows per spelling: 159 ms median at 256 spellings,
+# 394 ms with the whole 673-spelling set of 256 actor values (measure_694.py, spellings).
+PROBE_SPELLINGS = 256
 FILENAME_CHARS = 240
 EVIDENCE_LIMIT = 5
 FREQUENCY_SAMPLE = 1000
 FREQUENCY_MIN_STORE = 20
-FREQUENCY_MIN_DOCUMENTS = 10
+# A value is common at max(floor, 10 % of the analysed cohort) documents: floor 10 for strong evidence,
+# 5 for medium and weak. Disabled under FREQUENCY_MIN_STORE analysed reports.
+FREQUENCY_FLOOR = {"strong": 10, "medium": 5, "weak": 5}
 FREQUENCY_DIVISOR = 10
 STATEMENT_TIMEOUT = "750ms"
 
@@ -50,8 +58,10 @@ _NAMED = {
     EntityType.THREAT_ACTOR: "threat-actor", EntityType.INTRUSION_SET: "intrusion-set",
     EntityType.MALWARE: "malware",
 }
-# The index finds case variants, but these types can be case-sensitive.
-_CASE_SENSITIVE = (EntityType.URL, EntityType.MUTEX, EntityType.COMMAND_LINE)
+# The index finds case variants. Mutexes and command lines are compared exactly. A URL folds its scheme
+# and host only: user info, path, query and fragment are exact.
+_EXACT = (EntityType.MUTEX, EntityType.COMMAND_LINE)
+_URL_START = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://")
 _STRENGTHS: tuple[Strength, ...] = ("strong", "medium", "weak")
 _RANK = {strength: index for index, strength in enumerate(_STRENGTHS)}
 _FORCE = {kind: strength for strength, kinds in zip(_STRENGTHS, (_STRONG, _MEDIUM, _WEAK), strict=True)
@@ -82,10 +92,34 @@ _SOURCE_SQL = f"""
     ORDER BY chosen.priority, chosen.id
 """
 
-# UNION (distinct) visits every family member once, even in a cycle. A deleted
-# parent can still connect siblings via its id. Limit before type/review
-# filtering so rejected or mis-typed rows cannot force an unbounded scan.
+# One probe per spelling: the index finds the rows, the LIMIT caps them before the
+# type and review filters, so rejected or mis-typed rows cannot force an unbounded scan.
 _MATCH_SQL = f"""
+    SELECT probe.key, hit.capped, hit.job_id
+    FROM unnest(?::int[], ?::text[], ?::text[], ?::int[], ?::text[], ?::int[], ?::text[])
+        probe(key, kind, spelling, at1, text1, at2, text2)
+    CROSS JOIN LATERAL (
+        WITH raw AS MATERIALIZED (
+            SELECT job_id, entity_type, accepted, held_reason,
+                   CASE WHEN probe.at1 IS NOT NULL THEN value END AS exact_value
+            FROM entities
+            WHERE lower(value) = lower(probe.spelling)
+            LIMIT ?
+        ), probe_size AS (SELECT count(*) AS size FROM raw)
+        SELECT false AS capped, job_id FROM raw, probe_size
+        WHERE probe_size.size <= ? AND entity_type = probe.kind AND {SHIPS}
+          AND (probe.at1 IS NULL OR substr(exact_value, probe.at1, length(probe.text1)) = probe.text1)
+          AND (probe.at2 IS NULL OR substr(exact_value, probe.at2) = probe.text2)
+        GROUP BY job_id
+        UNION ALL
+        SELECT true, NULL FROM probe_size WHERE probe_size.size > ?
+    ) hit
+"""
+
+# One read per distinct candidate, not per matched row: its status, whether it is in the source's rerun
+# family (recursive; UNION visits each member once, even in a cycle, and a deleted parent still connects
+# its siblings through its id) and whether it is an identical import.
+_CANDIDATE_SQL = """
     WITH RECURSIVE source AS MATERIALIZED (
         SELECT id, source_sha256 FROM jobs WHERE id = ?
     ), family(id) AS (
@@ -97,29 +131,11 @@ _MATCH_SQL = f"""
             SELECT id FROM jobs WHERE parent_job_id = f.id
         ) relative
     )
-    SELECT probe.key, hit.capped, hit.job_id,
-           CASE WHEN f.id IS NOT NULL THEN 'rerun'
-                WHEN j.source_sha256 = source.source_sha256 THEN 'identical' END AS exclusion
-    FROM source
-    CROSS JOIN unnest(?::int[], ?::text[], ?::text[], ?::text[]) probe(key, kind, spelling, exact)
-    CROSS JOIN LATERAL (
-        WITH raw AS MATERIALIZED (
-            SELECT job_id, entity_type, accepted, held_reason,
-                   CASE WHEN probe.exact IS NOT NULL THEN value END AS exact_value
-            FROM entities
-            WHERE lower(value) = lower(probe.spelling)
-            LIMIT ?
-        ), probe_size AS (SELECT count(*) AS size FROM raw)
-        SELECT false AS capped, job_id FROM raw, probe_size
-        WHERE probe_size.size <= ? AND entity_type = probe.kind AND {SHIPS}
-          AND (probe.exact IS NULL OR exact_value = probe.exact)
-        GROUP BY job_id
-        UNION ALL
-        SELECT true, NULL FROM probe_size WHERE probe_size.size > ?
-    ) hit
-    LEFT JOIN jobs j ON j.id = hit.job_id
-    LEFT JOIN family f ON f.id = j.id
-    WHERE hit.capped OR j.status = ANY(?)
+    SELECT j.id, j.status, j.source_sha256 AS fingerprint,
+           EXISTS (SELECT 1 FROM family f WHERE f.id = j.id) AS in_family,
+           j.source_sha256 = source.source_sha256 AS identical
+    FROM jobs j CROSS JOIN source
+    WHERE j.id = ANY(?::text[])
 """
 
 
@@ -129,14 +145,35 @@ class _Key:
     value: str
     strength: Strength
     spellings: tuple[str, ...]
-    exact: str | None = None
+    # Exact spans (1-based start, text) a candidate's value must carry verbatim; the index covers the rest.
+    spans: tuple[tuple[int, str], ...] = ()
+
+
+def _url_key(value: str, folded: str) -> _Key:
+    """Scheme and host fold; the user info, the path, the query and the fragment are exact.
+
+    The user info sits between the scheme and the host, so it is one exact span and the rest after the
+    host is another. A value without a scheme is exact as a whole."""
+    start = _URL_START.match(value)
+    if start is None:
+        return _Key(EntityType.URL, value, _FORCE[EntityType.URL], (folded,), ((1, value),))
+    end = start.end()
+    stop = next((i for i in range(end, len(value)) if value[i] in "/?#"), len(value))
+    authority = value[end:stop]
+    at = authority.rfind("@")
+    userinfo, host = authority[:at + 1], authority[at + 1:]
+    display = value[:end].lower() + userinfo + host.lower() + value[stop:]
+    return _Key(EntityType.URL, display, _FORCE[EntityType.URL], (folded,),
+                ((end + 1, userinfo), (stop + 1, value[stop:])))
 
 
 def _key(kind: EntityType, value: str, folded: str) -> _Key:
     """Expand only aliases that resolve back to the same typed ATT&CK identity."""
     strength = _FORCE[kind]
-    if kind in _CASE_SENSITIVE:
-        return _Key(kind, value, strength, (value,), value)
+    if kind is EntityType.URL:
+        return _url_key(value, folded)
+    if kind in _EXACT:
+        return _Key(kind, value, strength, (value,), ((1, value),))
     stix_type = _NAMED.get(kind)
     mid = mitre_id_for(value, stix_type) if stix_type and value == value.strip() else None
     if mid:
@@ -148,11 +185,41 @@ def _key(kind: EntityType, value: str, folded: str) -> _Key:
     return _Key(kind, folded, strength, (folded,))
 
 
+def _slots(key: _Key) -> tuple[int | None, str | None, int | None, str | None]:
+    """The two exact spans of a key as SQL probe columns; NULL where the key has no such span."""
+    first, second = [*key.spans, None, None][:2]
+    return (*(first or (None, None)), *(second or (None, None)))
+
+
+def _document(candidate: str, row: Any) -> tuple[str, str]:
+    """The document a candidate is: its fingerprint when it has one. A rerun copies its parent's fingerprint
+    (api/routes/rerun.py), so the runs and identical imports of one report are one document. Without a
+    fingerprint (imports from before fingerprints, and runs of those) a candidate is its own document."""
+    return ("fingerprint", row["fingerprint"]) if row["fingerprint"] else ("job", candidate)
+
+
+def _documents(hits: dict[str, str | None], job_id: str, info: dict[str, Any]) -> int:
+    """Distinct documents holding a value: the source, its rerun family and its identical imports are the
+    source's one document; each other candidate holding the value counts once per document it is."""
+    family = any(candidate == job_id or exclusion for candidate, exclusion in hits.items())
+    others = {_document(candidate, info[candidate]) for candidate, exclusion in hits.items()
+              if candidate != job_id and not exclusion}
+    return int(family) + len(others)
+
+
+def _common_at(strength: Strength, cohort: int) -> int:
+    """Documents at which a value of this strength is common, for a cohort already capped at 1,000."""
+    return max(FREQUENCY_FLOOR[strength], -(-cohort // FREQUENCY_DIVISOR))
+
+
 def _suggest(job_id: str, limit: int) -> RelatedReports:
     """Read the bounded source and probe sets, then resolve live filenames for the ranked page."""
     excluded = RelatedExclusions()
     with transaction(get_conn()) as conn:
         conn.execute("SELECT set_config('statement_timeout', ?, true)", (STATEMENT_TIMEOUT,))
+        # The probe takes its spelling as a value. Once the driver prepares the statement (after five runs),
+        # PostgreSQL may pick a generic plan that ignores the value; the custom plan is measured far faster.
+        conn.execute("SELECT set_config('plan_cache_mode', 'force_custom_plan', true)")
         source = conn.execute(_SOURCE_SQL, (
             job_id, list(_STRONG), list(_MEDIUM), list(_ANALYSED), list(_FORCE),
             SOURCE_ROWS + 1, list(_ANALYSED), FREQUENCY_SAMPLE, VALUE_BYTES, VALUE_BYTES,
@@ -175,29 +242,42 @@ def _suggest(job_id: str, limit: int) -> RelatedReports:
                 keys.add(_key(EntityType(row["entity_type"]), value, row["folded"]))
 
         eligible = []
-        for key in sorted(keys, key=lambda item: (item.kind, item.value, item.spellings)):
+        for key in sorted(keys, key=lambda item: (_RANK[item.strength], item.kind, item.value, item.spellings)):
             if benign_reason(key.kind, key.value):
                 excluded.benign += 1
             else:
                 eligible.append(key)
 
-        probes = [(i, key.kind, spelling, key.exact)
-                  for i, key in enumerate(eligible) for spelling in key.spellings]
-        indices, kinds, spellings, exacts = zip(*probes, strict=True) if probes else ((), (), (), ())
+        # Strongest values first. A value whose spellings do not fit the remaining budget is skipped and counted
+        # in probe_limited; smaller values after it can still be looked up.
+        probes: list[tuple[int, EntityType, str, int | None, str | None, int | None, str | None]] = []
+        skipped: set[int] = set()
+        looked_up = 0
+        for i, key in enumerate(eligible):
+            if looked_up + len(key.spellings) > PROBE_SPELLINGS:
+                skipped.add(i)
+                continue
+            looked_up += len(key.spellings)
+            probes.extend((i, key.kind, spelling, *_slots(key)) for spelling in key.spellings)
+        indices, kinds, spellings, at1, text1, at2, text2 = (
+            zip(*probes, strict=True) if probes else ((), (), (), (), (), (), ()))
         matches = conn.execute(_MATCH_SQL, (
-            job_id, list(indices), list(kinds), list(spellings), list(exacts),
-            PROBE_ROWS + 1, PROBE_ROWS, PROBE_ROWS, list(_ANALYSED),
+            list(indices), list(kinds), list(spellings), list(at1), list(text1), list(at2), list(text2),
+            PROBE_ROWS + 1, PROBE_ROWS, PROBE_ROWS,
         )).fetchall()
+        found = sorted({candidate for _, cap_hit, candidate in matches if not cap_hit})
+        info = {row["id"]: row for row in conn.execute(_CANDIDATE_SQL, (job_id, found)).fetchall()}
         reports: dict[int, dict[str, str | None]] = defaultdict(dict)
-        capped = set()
-        for index, cap_hit, candidate, exclusion in matches:
+        capped = set(skipped)
+        for index, cap_hit, candidate in matches:
             if cap_hit:
                 capped.add(index)
-            else:
-                reports[index][candidate] = exclusion
+            elif candidate in info and info[candidate]["status"] in _ANALYSED:
+                row = info[candidate]
+                reports[index][candidate] = ("rerun" if row["in_family"]
+                                             else "identical" if row["identical"] else None)
 
         cohort = source[0]["size"]
-        common_at = max(FREQUENCY_MIN_DOCUMENTS, (cohort + FREQUENCY_DIVISOR - 1) // FREQUENCY_DIVISOR)
         evidence: dict[str, list[tuple[_Key, int]]] = defaultdict(list)
         exclusions: dict[str, str] = {}
         excluded.probe_limited = len(capped)
@@ -205,7 +285,8 @@ def _suggest(job_id: str, limit: int) -> RelatedReports:
             if index in capped:
                 continue
             hits = reports[index]
-            if cohort >= FREQUENCY_MIN_STORE and len(hits) >= common_at:
+            documents = _documents(hits, job_id, info)
+            if cohort >= FREQUENCY_MIN_STORE and documents >= _common_at(key.strength, cohort):
                 excluded.common += 1
                 continue
             for candidate, exclusion in hits.items():
@@ -215,7 +296,7 @@ def _suggest(job_id: str, limit: int) -> RelatedReports:
                     if key.strength != "weak":
                         exclusions[candidate] = exclusion
                 else:
-                    evidence[candidate].append((key, len(hits)))
+                    evidence[candidate].append((key, documents))
         excluded.reruns = sum(reason == "rerun" for reason in exclusions.values())
         excluded.identical_imports = len(exclusions) - excluded.reruns
         compared = len(eligible) - excluded.common - excluded.probe_limited
@@ -227,6 +308,8 @@ def _suggest(job_id: str, limit: int) -> RelatedReports:
             if strong or medium:
                 ranks.append((-strong, -medium, -weak, sum(freq for _, freq in keys_and_counts), candidate))
         page = sorted(ranks)[:limit + 1]
+        # Decided before the filename read: a report deleted meanwhile cannot hide the others.
+        truncated = len(page) > limit
         filenames = dict(conn.execute(
             """SELECT id, CASE WHEN length(filename) > ? THEN left(filename, ? - 1) || '…'
                                ELSE filename END
@@ -252,7 +335,7 @@ def _suggest(job_id: str, limit: int) -> RelatedReports:
         ))
     return RelatedReports(
         state="matches" if results else "no_matches" if compared else "nothing_to_compare",
-        reports=results[:limit], truncated=len(results) > limit, source_limited=source_limited,
+        reports=results[:limit], truncated=truncated, source_limited=source_limited,
         compared_values=compared, excluded=excluded,
     )
 

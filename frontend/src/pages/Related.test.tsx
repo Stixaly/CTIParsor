@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -14,8 +14,12 @@ const empty: RelatedReports = {
   excluded: { benign: 0, common: 0, oversized: 0, blank: 0, probe_limited: 0, reruns: 0, identical_imports: 0 },
 }
 
-function renderPage() {
-  const client = new QueryClient()
+// The client the app builds in src/main.tsx: one retry, 5 s stale time.
+function appClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 5_000 } } })
+}
+
+function renderPage(client: QueryClient = new QueryClient()) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/related/source']}>
@@ -76,5 +80,28 @@ describe('Related reports', () => {
     expect(screen.getByText(/source comparison limit/)).toBeVisible()
     expect(screen.getByText(/lookup limit was reached/)).toBeVisible()
     expect(screen.getByText(/More related reports/)).toBeVisible()
+  })
+
+  it('asks the server again when the page is reopened after a decision (spec D5)', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json(empty))
+      .mockResolvedValueOnce(Response.json({ ...empty, state: 'matches' }))
+    vi.stubGlobal('fetch', fetch)
+    const client = appClient()
+    const first = renderPage(client)
+    expect(await screen.findByText('No related reports found.')).toBeVisible()
+    first.unmount()
+    // An analyst accepts or rejects a value in the review page here, then comes back.
+    renderPage(client)
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+  })
+
+  it('says the report does not exist, without a retry, when the server answers 404', async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: 'Job not found' }), { status: 404 }))
+    vi.stubGlobal('fetch', fetch)
+    renderPage(appClient())
+    expect(await screen.findByRole('alert')).toHaveTextContent('This report does not exist.')
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 })

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
-import { fetchRelatedReports, type RelatedReports } from '../api/client'
+import { fetchRelatedReports, ReportNotFoundError, type RelatedReports } from '../api/client'
 
 const exclusions: [keyof RelatedReports['excluded'], string][] = [
   ['benign', 'Benign values'],
@@ -63,6 +63,8 @@ export default function Related() {
   const result = useQuery({
     queryKey: ['related', jobId],
     queryFn: ({ signal }) => fetchRelatedReports(jobId, signal),
+    // Each opening asks the server again: a decision made in the review page changes the answer.
+    staleTime: 0,
     retry: false,
   })
 
@@ -74,7 +76,9 @@ export default function Related() {
       <Link to={`/review/${encodeURIComponent(jobId)}`}>Back to report review</Link>
       <p>This view shows which reports share values. Shared values do not establish attribution.</p>
       <p role="status">{result.isError ? '' : comparisonStatus(result.data)}</p>
-      {result.isError ? (
+      {result.error instanceof ReportNotFoundError ? (
+        <p role="alert">This report does not exist.</p>
+      ) : result.isError ? (
         <>
           <p role="alert">Could not compute related reports.</p>
           <button type="button" onClick={() => { void result.refetch() }} disabled={result.isFetching}>Retry</button>

@@ -180,10 +180,14 @@ export interface RelatedReports {
   }
 }
 
+/** The report id is unknown: a state to show, not a failure to retry (#694). */
+export class ReportNotFoundError extends Error {}
+
 /** Related evidence for an analysed report; null means the analysis is not ready. */
 export async function fetchRelatedReports(id: string, signal?: AbortSignal): Promise<RelatedReports | null> {
   const res = await apiFetch(`${BASE}/jobs/${encodeURIComponent(id)}/related`, { signal })
   if (res.status === 409) return null
+  if (res.status === 404) throw new ReportNotFoundError('Report not found')
   if (!res.ok) await throwAnswerError(res)
   return res.json()
 }
