@@ -1547,9 +1547,10 @@ _HTML_GRID_FACTOR = 4
 _HTML_GRID_SLACK = 1024
 
 
+# HTML's white space is these five ASCII characters.
+_HTML_SPACE = " \t\n\f\r"
 # A span is read as HTML reads it: optional ASCII white space, then ASCII digits; anything after
 # the digits is ignored, and a value without digits (a sign, another script's digits) is 1.
-_HTML_SPAN = compile_pattern(r"[ \t\n\f\r]*([0-9]+)")
 _MAX_HTML_ROWSPAN = 65534
 _MAX_HTML_COLSPAN = 1000
 
@@ -1558,10 +1559,11 @@ def _html_span(cell: Tag, name: str) -> int:
     """rowspan or colspan of a cell.  An explicit rowspan of 0 runs to the end of the table
     and is returned as 0; any other value is at least 1, and the HTML caps apply."""
     raw = cell.get(name)
-    match = _HTML_SPAN.match(raw) if isinstance(raw, str) else None
-    if match is None:
+    text = raw.lstrip(_HTML_SPACE) if isinstance(raw, str) else ""
+    end = next((i for i, char in enumerate(text) if char not in "0123456789"), len(text))
+    if end == 0:
         return 1
-    digits = match.group(1).lstrip("0") or "0"
+    digits = text[:end].lstrip("0") or "0"
     value = 10 ** 7 if len(digits) > 7 else int(digits)
     if name == "rowspan":
         return min(value, _MAX_HTML_ROWSPAN)
@@ -1730,9 +1732,6 @@ def html_to_text(html: str) -> str:
 # HTML's encoding prescan examines only the first 1024 bytes. Use an HTML
 # parser so a comment or a quoted attribute containing "<meta" is not a tag.
 _HTML_PRESCAN_BYTES = 1024
-# HTML's white space is these five ASCII characters, whatever the regex engine.
-_HTML_CHARSET = compile_pattern(
-    r"(?:^|;)[ \t\n\f\r]*charset[ \t\n\f\r]*=[ \t\n\f\r]*['\"]?([^ \t\n\f\r;'\"]+)", re.IGNORECASE)
 # The codecs a page may declare, by codecs.lookup() name.  A label is read as the WHATWG
 # Encoding Standard reads it, with a superset where the standard names one: ascii and
 # iso-8859-1 are windows-1252, gb2312 and gbk are gb18030, shift_jis is cp932, euc-kr is
@@ -1768,9 +1767,14 @@ class _HtmlCharset(HTMLParser):
         if "charset" in attributes:
             self.labels.append(attributes["charset"] or "")
         elif (attributes.get("http-equiv") or "").strip().lower() == "content-type":
-            match = _HTML_CHARSET.search(attributes.get("content") or "")
-            if match:
-                self.labels.append(match.group(1))
+            for part in (attributes.get("content") or "").split(";"):
+                name, _, value = part.partition("=")
+                value = value.lstrip(_HTML_SPACE)
+                value = value[1:] if value[:1] in ("'", '"') else value
+                end = next((i for i, char in enumerate(value) if char in _HTML_SPACE + "'\""), len(value))
+                if end and name.strip(_HTML_SPACE).lower() == "charset":
+                    self.labels.append(value[:end])
+                    break
 
 
 def _html_charset_labels(prefix: str) -> list[str]:
