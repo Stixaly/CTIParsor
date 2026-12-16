@@ -951,6 +951,7 @@ export const STIX_COLORS: Record<string, string> = {
   asn:             '#0284c7',   // → autonomous-system
   mac_addr:        '#0369a1',   // → mac-addr
   registry_key:    '#6d28d9',   // → windows-registry-key
+  command_line:    '#0e7490',   // → process
   user_account:    '#9d174d',   // → user-account
   network_traffic: '#0891b2',   // → network-traffic
 }
@@ -974,6 +975,7 @@ export const ENTITY_HIGHLIGHT: Record<string, string> = {
   // System SCOs
   registry_key:     'bg-violet-100 text-violet-900 border-b-2 border-violet-500',
   mutex:            'bg-purple-100 text-purple-900 border-b-2 border-purple-500',
+  command_line:     'bg-cyan-100 text-cyan-900 border-b-2 border-cyan-600',
   user_account:     'bg-rose-100 text-rose-900 border-b-2 border-rose-400',
   // Vulnerability
   cve:              'bg-red-100 text-red-900 border-b-2 border-red-400',
@@ -1002,7 +1004,7 @@ export const ENTITY_TYPE_LABELS: Record<string, string> = {
   // File / hash SCOs
   md5: 'MD5', sha1: 'SHA-1', sha256: 'SHA-256', sha512: 'SHA-512', file: 'File',
   // System SCOs
-  registry_key: 'Registry Key', mutex: 'Mutex', user_account: 'User Account',
+  registry_key: 'Registry Key', mutex: 'Mutex', command_line: 'Command line', user_account: 'User Account',
   // Vulnerability
   cve: 'CVE', vulnerability: 'Vulnerability',
   // ATT&CK

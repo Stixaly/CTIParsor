@@ -28,6 +28,7 @@ from stix2validator.errors import ValidationError
 
 # Initialize logging
 from api.logging_config import get_logger
+from pipeline.stix_ids import process_id
 
 logger = get_logger(__name__)
 
@@ -50,6 +51,36 @@ _missing_reported = False
 VALIDATED = "validated"
 INVALID = "invalid"
 UNVERIFIED = "unverified"
+
+_PROCESS_UUID_ERROR = ": A process object must use UUIDv4 for its id"
+
+
+def _opencti_process_uuid_errors(bundle_json: str) -> set[str]:
+    """ADR-0066: identify just the UUID check for an OpenCTI command-only Process.
+
+    An id is downgraded only when EVERY object of the bundle bearing it is such a
+    process: a second object on the same id (another command, or a PID) keeps the
+    error, since the id then names more than OpenCTI's object (#974 round 2).
+    """
+    data = json.loads(bundle_json)
+    if not isinstance(data, dict):
+        return set()
+    objects = data.get("objects", [data])
+
+    def opencti_process(obj: dict) -> bool:
+        command = obj.get("command_line")
+        if obj.get("type") != "process" or "pid" in obj or not isinstance(command, str):
+            return False
+        try:
+            return obj.get("id") == process_id(command)
+        except UnicodeEncodeError:      # a lone surrogate has no id: the error stays
+            return False
+
+    all_opencti: dict[str, bool] = {}
+    for obj in objects:
+        if isinstance(obj, dict) and isinstance(obj.get("id"), str):
+            all_opencti[obj["id"]] = all_opencti.get(obj["id"], True) and opencti_process(obj)
+    return {obj_id + _PROCESS_UUID_ERROR for obj_id, every in all_opencti.items() if every}
 
 
 @dataclass
@@ -206,10 +237,15 @@ def validate_bundle(bundle_json: str, *, quiet: bool = False) -> ValidationResul
     found = getattr(results, "object_results", None) or [results]
     errors = [str(e) for r in found for e in (r.errors or [])]
     warnings = [str(w) for r in found for w in (r.warnings or [])]
+    compatible_errors = set()
+    if any(error.endswith(_PROCESS_UUID_ERROR) for error in errors):
+        compatible_errors = _opencti_process_uuid_errors(bundle_json).intersection(errors)
+        errors = [error for error in errors if error not in compatible_errors]
+        warnings.extend(f"{error} (OpenCTI standard ID, ADR-0066)" for error in sorted(compatible_errors))
     if warnings and not quiet:
         logger.info(f"[Stage 5] {len(warnings)} best-practice warning(s), e.g. {warnings[0]}")
 
-    if not results.is_valid:
+    if not results.is_valid and (errors or not compatible_errors):
         if not quiet:
             logger.error("STIX 2.1 validation errors detected:")
             print_results(results)

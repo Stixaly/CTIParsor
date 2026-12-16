@@ -34,7 +34,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from evaluation import metrics
-from evaluation.inhouse import ENTITY_LAYER_TYPES, IOC_TYPES, _ioc_norm, stated_relations
+from evaluation.inhouse import ENTITY_LAYER_TYPES, HOST_ARTIFACT_IOC_TYPES, IOC_TYPES, _ioc_norm, stated_relations
 from pipeline.funnel import aggregate_volumes, audit_removals, stage_of_source, stage_volumes
 
 LAYERS = ("entities", "iocs", "techniques", "relations")
@@ -59,7 +59,7 @@ _LEDGER_CAUSE = {"ambiguous_name": CAUSE_REMOVED_ADR0091}
 # STIX SCO type -> gold IoC type (evaluation.bundle._SCO_TYPE), so the values of
 # bundle_indicated compare with the predicted IoCs' keys.
 _STIX_TO_GOLD = {"ipv4-addr": "ipv4", "ipv6-addr": "ipv6", "domain-name": "domain", "url": "url",
-                 "email-addr": "email", "mac-addr": "mac_addr", "mutex": "mutex",
+                 "email-addr": "email", "mac-addr": "mac_addr", "mutex": "mutex", "process": "command_line",
                  "windows-registry-key": "registry_key", "autonomous-system": "asn", "file": "file"}
 
 
@@ -152,10 +152,11 @@ def _pred_entities(pred: dict, types: set[str]) -> list[dict]:
     return out
 
 
-def _pred_iocs(pred: dict) -> list[dict]:
+def _pred_iocs(pred: dict, gold_iocs: list[dict]) -> list[dict]:
+    scored_types = (IOC_TYPES - HOST_ARTIFACT_IOC_TYPES) | {g["key"][0] for g in gold_iocs}
     out = []
     for e in pred.get("entities") or []:
-        if e.get("type") in IOC_TYPES:
+        if e.get("type") in scored_types:
             t, v = _ioc_norm(e["type"], e.get("value", ""))
             out.append({"key": (t, v), "element": f"{t} {v}", "value": v,
                         "source": e.get("source"), "stage": stage_of_source(e.get("source"))})
@@ -491,7 +492,7 @@ def document_funnel(doc_id: str, pred: dict, gold: dict, canonical: Callable[[st
         p, b = _pertes_entities(doc_id, gold["entities"], preds, pred, ledger_ent)
         layers["entities"] = {"pertes": p, "bruit": b, "gold": len(gold["entities"]), "pred": len(preds)}
     if "iocs" in gold:
-        preds = _pred_iocs(pred)
+        preds = _pred_iocs(pred, gold["iocs"])
         p, b = _pertes_iocs(doc_id, gold["iocs"], preds, pred)
         layers["iocs"] = {"pertes": p, "bruit": b, "gold": len(gold["iocs"]), "pred": len(preds)}
     if "techniques" in gold:

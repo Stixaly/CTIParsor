@@ -77,7 +77,7 @@ OBSERVABLE_IOC_TYPES: frozenset[EntityType] = frozenset({
     EntityType.EMAIL, EntityType.MD5, EntityType.SHA1, EntityType.SHA256, EntityType.SHA512,
     EntityType.MAC_ADDR, EntityType.ASN, EntityType.FILE,
     EntityType.REGISTRY_KEY, EntityType.MUTEX, EntityType.NETWORK_TRAFFIC,
-    EntityType.USER_ACCOUNT,
+    EntityType.USER_ACCOUNT, EntityType.COMMAND_LINE,
 })
 
 # A hash names content: it is never a reference or a victim by section alone.
@@ -580,7 +580,13 @@ def role_for_entity(entity: RawEntity, ctx: ReportContext) -> RoleDecision | Non
     if not enabled():
         return None
     decisions: list[RoleDecision] = []
-    positions = ctx.mention_positions(entity.value)
+    from pipeline.host_artifacts import has_literal_value
+
+    if entity.mentions and has_literal_value(entity):
+        positions = [m.start for m in entity.mentions if m.mapped and m.start is not None
+                     and 0 <= m.start < len(ctx.text)]
+    else:
+        positions = ctx.mention_positions(entity.value)
     quote = (entity.evidence_text or "").strip()
     if quote:
         try:

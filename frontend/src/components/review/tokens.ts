@@ -33,6 +33,7 @@ export const TYPE_STYLE: Record<string, TypeStyle> = {
   // ── System SCOs ──────────────────────────────────────────────────────────
   registry_key:       { hue: 285, label: 'Registry key' },
   mutex:              { hue: 278, label: 'Mutex' },
+  command_line:       { hue: 192, label: 'Command line' },
   user_account:       { hue: 340, label: 'User account' },
   // ── Vulnerability ────────────────────────────────────────────────────────
   cve:                { hue:   8, label: 'CVE' },
@@ -89,7 +90,7 @@ export const TYPE_STYLE: Record<string, TypeStyle> = {
 export const TYPE_GROUPS: Array<{ label: string; types: string[] }> = [
   { label: 'Network IoC',   types: ['ipv4', 'ipv6', 'domain', 'url', 'email', 'mac_addr', 'asn', 'network_traffic'] },
   { label: 'File / Hash',   types: ['sha512', 'sha256', 'md5', 'sha1', 'file'] },
-  { label: 'Host artifact', types: ['registry_key', 'mutex', 'user_account'] },
+  { label: 'Host artifact', types: ['registry_key', 'mutex', 'command_line', 'user_account'] },
   { label: 'Vulnerability', types: ['cve', 'vulnerability'] },
   // Single ATT&CK category — all map to the STIX attack-pattern SDO. The legacy
   // technique/tactic/procedure names are intentionally omitted from the picker so
@@ -380,7 +381,7 @@ export function verbsForPair(srcType: string, tgtType: string): {
     sha512: 'file', sha256: 'file', sha1: 'file', md5: 'file',
     asn: 'autonomous-system', domain: 'domain-name',
     email: 'email-addr', ipv4: 'ipv4-addr', ipv6: 'ipv6-addr',
-    mac_addr: 'mac-addr', registry_key: 'windows-registry-key',
+    mac_addr: 'mac-addr', registry_key: 'windows-registry-key', command_line: 'process',
     user_account: 'user-account', network_traffic: 'network-traffic',
     intrusion_set: 'intrusion-set', threat_actor: 'threat-actor',
     attack_pattern: 'attack-pattern', course_of_action: 'course-of-action',

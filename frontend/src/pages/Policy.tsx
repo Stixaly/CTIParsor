@@ -53,7 +53,7 @@ const STIX_HUE: Record<string, number> = {
   'course-of-action': 172, 'domain-name': 290, 'ipv4-addr': 250,
   'ipv6-addr': 255, 'url': 255, 'email-addr': 350, 'email-message': 345,
   'file': 200, 'windows-registry-key': 300, 'user-account': 345,
-  'mutex': 295, 'autonomous-system': 230, 'network-traffic': 196,
+  'mutex': 295, 'process': 192, 'autonomous-system': 230, 'network-traffic': 196,
   'mac-addr': 235,
 }
 
@@ -66,7 +66,7 @@ const STIX_LABEL: Record<string, string> = {
   'domain-name': 'Domain', 'ipv4-addr': 'IPv4', 'ipv6-addr': 'IPv6',
   'url': 'URL', 'email-addr': 'Email', 'email-message': 'Email Message',
   'file': 'File', 'windows-registry-key': 'Registry Key',
-  'user-account': 'User Account', 'mutex': 'Mutex',
+  'user-account': 'User Account', 'mutex': 'Mutex', 'process': 'Process',
   'autonomous-system': 'ASN', 'network-traffic': 'Net Traffic',
   'mac-addr': 'MAC',
 }
@@ -75,7 +75,7 @@ const TYPE_GROUPS = [
   { group: 'Strategic / actor',        types: ['threat-actor', 'intrusion-set', 'campaign', 'identity', 'location'] },
   { group: 'Capability',               types: ['malware', 'tool', 'attack-pattern', 'vulnerability'] },
   { group: 'Infrastructure & detection', types: ['infrastructure', 'indicator', 'course-of-action'] },
-  { group: 'Observables (SCO)',         types: ['domain-name', 'ipv4-addr', 'ipv6-addr', 'url', 'email-addr', 'email-message', 'file', 'autonomous-system', 'windows-registry-key', 'user-account', 'mutex', 'mac-addr', 'network-traffic'] },
+  { group: 'Observables (SCO)',         types: ['domain-name', 'ipv4-addr', 'ipv6-addr', 'url', 'email-addr', 'email-message', 'file', 'autonomous-system', 'windows-registry-key', 'user-account', 'mutex', 'process', 'mac-addr', 'network-traffic'] },
 ]
 
 // ── Verb vocabulary (mirrors VALID_REL_TYPES in stage4_stix_mapping.py) ───────

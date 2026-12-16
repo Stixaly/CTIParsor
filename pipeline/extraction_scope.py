@@ -34,6 +34,8 @@ SDO_TYPES_OFFERED: tuple[str, ...] = (
 )
 #: Offered only where GLiNER is asked for it and can run: no other stage finds it.
 OPTIONAL_TYPE = "infrastructure"
+HOST_ARTIFACT_SCO_TYPES = ("mutex", "process")
+SELECTABLE_SCO_TYPES = frozenset((*SCO_TYPES_OFFERED, *HOST_ARTIFACT_SCO_TYPES))
 
 _IOCS = frozenset(SCO_TYPES_OFFERED) | {"indicator"}
 
@@ -47,7 +49,7 @@ PRESETS: dict[str, frozenset[str] | None] = {
 }
 
 # Types a scope may hold without any stage after Stage 2 having work to do.
-_STAGE_2_ONLY = frozenset(SCO_TYPES_OFFERED) | {"indicator", "vulnerability"}
+_STAGE_2_ONLY = SELECTABLE_SCO_TYPES | {"indicator", "vulnerability"}
 _SKIPPED_WITHOUT_NAMES = frozenset({"2b", "2c", "2d", "2e", "2g", "3", "3d", "3e", "3f", "3doc", "4c"})
 
 
@@ -55,23 +57,26 @@ def offered_types() -> tuple[str, ...]:
     """The types a report may choose: the 19 every installation extracts, plus
     `infrastructure` when GLINER_ENTITY_TYPES asks GLiNER for it and GLiNER can run."""
     from models.schemas import EntityType
+    from pipeline.host_artifacts import enabled
     from pipeline.stage2e_gliner import _GLINER_LABELS, _LABEL_MAP, gliner_available
 
     base = (*SDO_TYPES_OFFERED, *SCO_TYPES_OFFERED)
+    if enabled():
+        base = (*base, *HOST_ARTIFACT_SCO_TYPES)
     asked = any(_LABEL_MAP[label] == EntityType.INFRASTRUCTURE for label in _GLINER_LABELS)
     return (*base, OPTIONAL_TYPE) if asked and gliner_available() else base
 
 
 def parse_types(types: Collection[str] | None) -> frozenset[str] | None:
     """`types` as a frozenset, None staying None.  ValueError for an empty
-    collection and for a type that is not one of the 20 selectable ones, naming
-    them (that `infrastructure` is offered here is the API's check)."""
+    collection and for an unknown type. Current availability is the API's check;
+    stored scopes can outlive a change of environment."""
     if types is None:
         return None
     chosen = frozenset(types)
     if not chosen:
         raise ValueError("an extraction scope needs at least one type")
-    unknown = sorted(chosen - {*SDO_TYPES_OFFERED, *SCO_TYPES_OFFERED, OPTIONAL_TYPE})
+    unknown = sorted(chosen - {*SDO_TYPES_OFFERED, *SELECTABLE_SCO_TYPES, OPTIONAL_TYPE})
     if unknown:
         raise ValueError(f"not an extraction type: {', '.join(unknown)}")
     return chosen

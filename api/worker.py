@@ -1499,7 +1499,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         EntityType.SHA1.value, EntityType.SHA256.value, EntityType.SHA512.value,
         EntityType.MAC_ADDR.value,
         EntityType.ASN.value, EntityType.FILE.value, EntityType.REGISTRY_KEY.value,
-        EntityType.MUTEX.value, EntityType.NETWORK_TRAFFIC.value,
+        EntityType.MUTEX.value, EntityType.NETWORK_TRAFFIC.value, EntityType.COMMAND_LINE.value,
         EntityType.USER_ACCOUNT.value,
         # SDOs — stage4 handles these via _entity_to_sdo or explicit loops
         EntityType.CVE.value,

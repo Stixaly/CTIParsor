@@ -42,7 +42,7 @@ _CAPTURED_ENV = (
     # Stage 4: the marking and the author of the bundle.
     "STIX_TLP", "STIX_AUTHOR_NAME",
     # Stage 2 filters and switches.
-    "GAZETTEER_POLICY", "BENIGN_IOC_FILTER", "GLINER_ENABLED", "GLINER_ENTITY_TYPES",
+    "GAZETTEER_POLICY", "BENIGN_IOC_FILTER", "GLINER_ENABLED", "GLINER_ENTITY_TYPES", "EXTRACT_HOST_ARTIFACTS",
     "GLINER_CHUNK_CHARS", "CYNER_CHUNK_CHARS", "NER_PRECISION_FILTERS", "SPACY_MAX_TEXT_CHARS",
     # Stage 3: prompt and response bounds, and the verification gates.
     "LLM_MAX_PROMPT_LENGTH", "LLM_DOC_MAX_PROMPT_LENGTH", "LLM_MAX_RESPONSE_LENGTH",
@@ -222,6 +222,7 @@ def captured_env() -> dict[str, str]:
             env[var_name] = "true"
     if not env.get("CYNER_ENABLED", "").strip():
         env["CYNER_ENABLED"] = "false"
+    env["EXTRACT_HOST_ARTIFACTS"] = "true" if env_bool("EXTRACT_HOST_ARTIFACTS") else "false"
     # The OCR languages Stage 1 reads with: the setting after the fallback to
     # the installed Tesseract data, or the default when it is unset.  With
     # OCR_LANG=auto the record says "auto"; the languages each page was read
