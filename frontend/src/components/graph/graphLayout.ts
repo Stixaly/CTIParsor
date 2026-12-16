@@ -80,6 +80,7 @@ export const ENTITY_TIER: Record<string, number> = {
   registry_key: 3, 'windows-registry-key': 3,
   user_account: 3, 'user-account': 3,
   mutex: 3,
+  command_line: 3, process: 3,
   asn: 3, 'autonomous-system': 3,
   network_traffic: 3, 'network-traffic': 3,
 

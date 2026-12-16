@@ -44,6 +44,53 @@ export class BundleRefusedError extends Error {
   }
 }
 
+export type OnDuplicate = 'ask' | 'create'
+
+export interface ImportSettings {
+  tlp_level: string | null
+  pap_level: string | null
+  extraction_scope: { preset: string; types: string[] } | null
+  pipeline_mode: 'full' | 'enrich'
+}
+
+export interface DuplicateImportDetail {
+  reason: 'duplicate'
+  total: number
+  requested: ImportSettings
+  reports: (ImportSettings & { id: string; filename: string; created_at: string; status: string })[]
+}
+
+export class DuplicateImportError extends Error {
+  constructor(readonly detail: DuplicateImportDetail) {
+    super('Identical report content already exists.')
+    this.name = 'DuplicateImportError'
+  }
+}
+
+function duplicateDetail(body: string): DuplicateImportDetail | null {
+  const validSettings = (value: ImportSettings | undefined) => {
+    if (!value || !['full', 'enrich'].includes(value.pipeline_mode)) return false
+    const scope = value.extraction_scope
+    return (value.tlp_level === null || typeof value.tlp_level === 'string') &&
+      (value.pap_level === null || typeof value.pap_level === 'string') &&
+      (scope === null || (scope && typeof scope.preset === 'string' &&
+        Array.isArray(scope.types) && scope.types.every(type => typeof type === 'string')))
+  }
+  try {
+    const detail = (JSON.parse(body) as { detail?: DuplicateImportDetail } | null)?.detail
+    if (detail?.reason === 'duplicate' && validSettings(detail.requested) &&
+      Array.isArray(detail.reports) && detail.reports.length > 0 && detail.reports.length <= 5 &&
+      Number.isSafeInteger(detail.total) && detail.total >= detail.reports.length &&
+      detail.reports.every(report => validSettings(report) &&
+        [report.id, report.filename, report.created_at, report.status].every(field => typeof field === 'string'))) {
+      return detail
+    }
+  } catch {
+    // Not JSON — an ordinary error.
+  }
+  return null
+}
+
 function refusalText(errors: string[]): string {
   return `the STIX 2.1 schemas refused this bundle${errors.length > 0 ? ` — ${errors[0]}` : ''}`
 }
@@ -67,6 +114,8 @@ function refusedErrors(body: string): string[] | null {
  *  and the bundle revalidation (fetchBundle, #1064) share it. */
 async function throwAnswerError(res: Response): Promise<never> {
   const msg = await res.text().catch(() => res.statusText)
+  const duplicate = res.status === 409 ? duplicateDetail(msg) : null
+  if (duplicate) throw new DuplicateImportError(duplicate)
   const refused = refusedErrors(msg)
   if (refused) throw new BundleRefusedError(res.status, refused)
   throw new Error(`${res.status}: ${msg}`)
@@ -318,6 +367,7 @@ export async function downloadNavigatorLayer(
 export interface UploadOptions {
   tlpLevel?: string
   papLevel?: string
+  onDuplicate?: OnDuplicate
   /** Enrich mode (ADR-0090): the analyst's STIX 2.1 bundle, and the report to scope it to. */
   baselineStix?: File
   baselineReportId?: string
@@ -330,8 +380,9 @@ export async function uploadFile(file: File, options?: UploadOptions): Promise<{
   if (options?.papLevel) form.append('pap_level', options.papLevel)
   if (options?.baselineStix) form.append('baseline_stix', options.baselineStix)
   if (options?.baselineReportId) form.append('baseline_report_id', options.baselineReportId)
+  if (options?.onDuplicate) form.append('on_duplicate', options.onDuplicate)
   const res = await apiFetch(`${BASE}/upload`, { method: 'POST', body: form })
-  if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`)
+  if (!res.ok) await throwAnswerError(res)
   return res.json()
 }
 
@@ -542,6 +593,7 @@ export const ingestText = (body: {
   title?: string | null
   tlp_level?: string | null
   pap_level?: string | null
+  on_duplicate?: OnDuplicate
   /** Enrich mode (ADR-0090): the text of the analyst's STIX 2.1 bundle. */
   baseline_bundle?: string | null
   baseline_report_id?: string | null
@@ -552,6 +604,7 @@ export const ingestUrl = (body: {
   enable_js?: boolean
   tlp_level?: string | null
   pap_level?: string | null
+  on_duplicate?: OnDuplicate
   baseline_bundle?: string | null
   baseline_report_id?: string | null
 }) => req<UrlIngestResponse>('/ingest/url', { method: 'POST', body: JSON.stringify(body) })

@@ -75,6 +75,9 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/jobs/{job_id}/relationships/valid-types"): "reader",
     ("POST", "/api/jobs/{job_id}/relationships"): "analyst",
     ("POST", "/api/jobs/{job_id}/relationships/bulk"): "analyst",
+    # #704: merge/split of entities from the graph (ADR-0126) — analyst writes.
+    ("POST", "/api/jobs/{job_id}/relationships/merge"): "analyst",
+    ("POST", "/api/jobs/{job_id}/relationships/split"): "analyst",
     ("PATCH", "/api/jobs/{job_id}/relationships/{rel_id}"): "analyst",
     ("DELETE", "/api/jobs/{job_id}/relationships/{rel_id}"): "analyst",
     # progress.py

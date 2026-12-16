@@ -292,6 +292,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "entity without a valid citation is held for review with its reason instead of shipping "
      "(#949)",
      "extraction"),
+    ("a59c481e", "2026-12-16",
+     "Stage 1 reads the Word headers, notes, text boxes and tracked insertions, the HTML encodings and "
+     "table rows, and the text pages of mixed PDFs it lost (ADR-0123; #983)",
+     "extraction"),
 )
 
 

@@ -596,7 +596,7 @@ def test_version_30_upgrades_a_database_already_holding_a_long_relationship_end(
     conn.execute("INSERT INTO relationships (id, job_id, source_value, relationship_type, target_value, "
                  "decision_origin) VALUES ('r1','j1',?,'uses','B','human')", (source_value,))
     report = migrate.upgrade(conn)
-    assert report.applied == [30]
+    assert report.applied == list(range(30, history.latest_version() + 1))
     row = conn.execute("SELECT source_value FROM relationships WHERE id='r1'").fetchone()
     assert row["source_value"] == source_value
 
@@ -650,11 +650,35 @@ def test_version_30_applies_on_a_versioned_database_at_29(schema):
 
     report = migrate.upgrade(conn)
 
-    assert report.applied == [30], report
+    assert report.applied == list(range(30, history.latest_version() + 1)), report
     assert report.recognised == [], report
     assert history.index_exists(conn, "idx_relationships_source_lower")
     assert history.index_exists(conn, "idx_relationships_target_lower")
     assert migrate.upgrade(conn).applied == []          # re-run: nothing to do
+
+
+@pytest.mark.parametrize("populated", [False, True], ids=["empty", "existing"])
+def test_version_31_indexes_fingerprints_and_does_not_backfill(schema, populated):
+    conn = schema()
+    if populated:
+        _versioned_at(conn, 30)
+        conn.execute("INSERT INTO jobs (id, original_filename, created_at, updated_at) VALUES ('old','r.txt','t','t')")
+
+    report = migrate.upgrade(conn)
+    assert 31 in report.applied
+    before = conn.execute("SELECT id, source_sha256 FROM jobs").fetchall()
+    assert before == ([("old", None)] if populated else [])
+    for job_id in ("new", "another"):
+        conn.execute(
+            "INSERT INTO jobs (id, original_filename, created_at, updated_at, source_sha256) "
+            "VALUES (?,'r.txt','t','t',?)",
+            (job_id, "a" * 64),
+        )
+    index = conn.execute(
+        "SELECT indexdef FROM pg_indexes WHERE schemaname=current_schema() AND indexname='idx_jobs_source_sha256'"
+    ).fetchone()
+    assert index and "(source_sha256," in index[0] and "UNIQUE" not in index[0]
+    assert migrate.upgrade(conn).applied == []
 
 
 def test_version_17_adds_the_attempts_counter_at_zero_and_is_idempotent(schema):

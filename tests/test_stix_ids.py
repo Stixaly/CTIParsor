@@ -78,3 +78,18 @@ def test_ids_are_uuidv5_and_carry_their_type():
 def test_unknown_name_rule_is_refused():
     with pytest.raises(ValueError):
         stix_ids.named_object_id("report", "x")
+
+
+def test_process_id_trims_as_opencti_does_not_as_python_does():
+    # identifier.js trims with JavaScript's trim(): U+FEFF yes; U+001C to U+001F and U+0085 no.
+    base = stix_ids.process_id("cmd /c whoami")
+    assert stix_ids.process_id("cmd /c whoami﻿") == base
+    assert stix_ids.process_id("﻿cmd /c whoami") == base
+    assert stix_ids.process_id("cmd /c whoami\x1c") != base
+    assert stix_ids.process_id("cmd /c whoami\x85") != base
+
+
+def test_js_trim_is_the_javascript_set():
+    assert stix_ids.js_trim(" \t\x0b\x0c\n\r       　﻿cmd﻿ ") == "cmd"
+    assert stix_ids.js_trim("​cmd​") == "​cmd​"   # zero-width space: not trimmed
+    assert stix_ids.js_trim("\x1ccmd\x85") == "\x1ccmd\x85"

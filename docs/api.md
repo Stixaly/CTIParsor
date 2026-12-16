@@ -66,9 +66,9 @@ own rule whatever the mode: loopback clients, or the `METRICS_TOKEN` bearer (see
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/api/upload` | Upload a file (multipart `file=`) and queue it. Returns `{ job_id, filename, status }`, `status` being `queued` or `processing`; 503 when the queue is full (the uploaded file and the job's baseline, if any, are removed, and the job row stays, `failed`); any other error while the job starts also removes the uploaded file. Refused before the file is written: 400 for an unsupported extension (or a file whose type cannot be read, or a `.txt`/`.md` that is not UTF-8), 415 for content whose type does not match the extension, 507 when the free space under the uploads directory is below `UPLOAD_MIN_FREE_MB` (1024 MB by default; `api/disk_space.py`). Optional `baseline_stix` (a file) and `baseline_report_id` (a form field): a STIX 2.1 bundle to enrich (below). Optional `extraction_preset` and `extraction_types` (form fields; `extraction_types` repeated): the STIX types to extract (ADR-0117, [below](#the-stix-types-a-report-extracts-adr-0117)); 400, before anything is written, for an unknown preset, an empty or unknown type, a type not offered on this installation, or a preset and types that disagree |
-| `POST` | `/api/ingest/text` | Ingest pasted text (JSON `text`, optional `title`). Stored `.html`, `.md` or `.txt` by content — pasted markup is stripped, not ingested raw. 20 chars min, 2 MB max; 400 for a text that holds a NUL character or one with no UTF-8 form (a lone surrogate), before anything is written. 503 when the queue is full, as the upload answers: the written text is removed (and so for any other error while the job starts). Optional `baseline_bundle` (the TEXT of the STIX file) and `baseline_report_id`. Optional `extraction_preset` and `extraction_types` (JSON; `extraction_types` a list): the STIX types to extract (ADR-0117, [below](#the-stix-types-a-report-extracts-adr-0117)); 400, before anything is written, for an unknown preset, an empty or unknown type, a type not offered on this installation, or a preset and types that disagree |
-| `POST` | `/api/ingest/url` | Render a URL with headless Chromium (JSON `url`, optional `enable_js`). Writes `{job_id}.pdf` (archive, shown in Review) and `{job_id}.txt` (rendered DOM text, ingested). 400 policy refusal · 502 unreachable or blank render · 503 Playwright absent, or the queue full (then the `.pdf`, the `.txt` and the metadata file are removed; so for any other error while the job starts) · 504 timeout. Optional `baseline_bundle` and `baseline_report_id`, checked before the capture. Optional `extraction_preset` and `extraction_types` (JSON; `extraction_types` a list): the STIX types to extract (ADR-0117, [below](#the-stix-types-a-report-extracts-adr-0117)); 400, before anything is written, for an unknown preset, an empty or unknown type, a type not offered on this installation, or a preset and types that disagree, also before the capture |
+| `POST` | `/api/upload` | Upload a file (multipart `file=`) and queue it. Returns `{ job_id, filename, status }`, `status` being `queued` or `processing`; 503 when the queue is full (the uploaded file and the job's baseline, if any, are removed, and the job row stays, `failed`); any other error while the job starts also removes the uploaded file, unless the job may exist ([Identical imports](#identical-imports-682)). Refused before the file is written: 400 for an unsupported extension (or a file whose type cannot be read, or a `.txt`/`.md` that is not UTF-8), 415 for content whose type does not match the extension, 507 when the free space under the uploads directory is below `UPLOAD_MIN_FREE_MB` (1024 MB by default; `api/disk_space.py`). Optional `baseline_stix` (a file) and `baseline_report_id` (a form field): a STIX 2.1 bundle to enrich (below). Optional `extraction_preset` and `extraction_types` (form fields; `extraction_types` repeated): the STIX types to extract (ADR-0117, [below](#the-stix-types-a-report-extracts-adr-0117)); 400, before anything is written, for an unknown preset, an empty or unknown type, a type not offered on this installation, or a preset and types that disagree |
+| `POST` | `/api/ingest/text` | Ingest pasted text (JSON `text`, optional `title`). Stored `.html`, `.md` or `.txt` by content — pasted markup is stripped, not ingested raw. 20 chars min, 2 MB max; 400 for a text that holds a NUL character or one with no UTF-8 form (a lone surrogate), before anything is written. 503 when the queue is full, as the upload answers: the written text is removed (and so for any other error while the job starts, unless the job may exist: [Identical imports](#identical-imports-682)). Optional `baseline_bundle` (the TEXT of the STIX file) and `baseline_report_id`. Optional `extraction_preset` and `extraction_types` (JSON; `extraction_types` a list): the STIX types to extract (ADR-0117, [below](#the-stix-types-a-report-extracts-adr-0117)); 400, before anything is written, for an unknown preset, an empty or unknown type, a type not offered on this installation, or a preset and types that disagree |
+| `POST` | `/api/ingest/url` | Render a URL with headless Chromium (JSON `url`, optional `enable_js`). Writes `{job_id}.pdf` (archive, shown in Review) and `{job_id}.txt` (rendered DOM text, ingested). 400 policy refusal · 502 unreachable or blank render · 503 Playwright absent, or the queue full (then the `.pdf`, the `.txt` and the metadata file are removed; so for any other error while the job starts, unless the job may exist: [Identical imports](#identical-imports-682)) · 504 timeout. Optional `baseline_bundle` and `baseline_report_id`, checked before the capture. Optional `extraction_preset` and `extraction_types` (JSON; `extraction_types` a list): the STIX types to extract (ADR-0117, [below](#the-stix-types-a-report-extracts-adr-0117)); 400, before anything is written, for an unknown preset, an empty or unknown type, a type not offered on this installation, or a preset and types that disagree, also before the capture |
 | `GET` | `/api/jobs` | List all jobs (with `pipeline_mode` and `extraction_scope`, `null` for every type). Optional `limit` (1 to 500) returns one page, newest first; when more jobs follow, the `X-Next-Cursor` header holds the `cursor` of the next page. `cursor` without `limit` is 400. Without `limit`, the whole list |
 | `GET` | `/api/jobs/{id}` | Get a single job (includes entity/relationship counts, `pipeline_mode`, `extraction_scope` (`null` for every type) and for an `enrich` job an `enrichment` block, below). `stages` lists what each stage did, from the stage report the worker stored (`stage`, `label`, `status`: `ran`, `skipped` or `failed`, `reason`, and `egress` for a stage that sends the report out, ADR-0097); absent for a job with no stored report. `run_config` is the same stored record without the stage report — the allow-listed `env`, the `manifest` (models, prompt fingerprint, data and package hashes) and the `stages` availability the run recorded (ADR-0094 item 13, readable from the interface per ADR-0112); it holds no secret (an allow-list, never a scan of the environment), and any `env` key matching `API_KEY|TOKEN|SECRET|BASE_URL|PROXY` is dropped server-side whatever wrote the row; `run_config` is absent for a job with no stored run config; for a job with an extraction scope it also holds `extraction_scope`, the scope the run applied |
 | `GET` | `/api/jobs/{id}/baseline` | The STIX bundle the job was created from, as received, as a JSON download. 404 for a job with none |
@@ -220,6 +220,46 @@ The status codes and the shape of the response do not change. Each stored
 bundle names the build that made it in `jobs.bundle_build_json` (kind `run`,
 `finalize` or `quick`, time, `git_rev`, policy, the captured environment
 variables, manifest).
+
+### Identical imports (#682)
+
+`POST /api/upload` accepts the optional multipart field `on_duplicate`; `POST /api/ingest/text`
+and `POST /api/ingest/url` accept the same field in JSON. Omit it or use `create` to
+create a new report even if the source is already known. Use `ask` to receive
+HTTP 409 for an identical source before a new job is created. All three routes
+require `analyst` or `admin`, including to receive a 409.
+
+The server stores an indexed SHA-256 of the uploaded file bytes, the stored UTF-8
+paste, or the UTF-8 text rendered from the URL. It does not use a client-supplied
+hash. The comparison is on exact bytes: one changed byte is a different source.
+Pasted text is stored with LF line ends (CR LF and CR become LF), so a CRLF file
+does not match its own pasted text, and the reverse holds too. The archive PDF of
+a URL is not hashed for matching. A forced URL import captures the page again, so
+its text may have changed. Reports imported before migration 31 have no fingerprint
+and cannot match.
+
+A report still `uploaded` does not match: its start failed, so no worker will run
+it. A `create` import is `uploaded` from its insert until it is queued, so an `ask`
+in that instant does not see it. Reruns are never blocked, and they count in `total`.
+
+The 409 `detail` has `reason: "duplicate"`, `total`, `reports` (up to five, newest
+first) and `requested` (the import's settings). Each report gives `id`, `filename`,
+`created_at` and `status`, plus `tlp_level`, `pap_level`, `extraction_scope`, and
+`pipeline_mode`; these four settings are also in `requested`. Null scope means all
+types. Matching depends on the content alone: the settings are shown, never compared,
+and the STIX baseline bundle of an enrichment is not compared either. Failed reports can
+match; deleted reports cannot. To proceed, resubmit with `create`. Existing reports and
+their review decisions are never copied.
+
+With `ask`, an import waits at most 2 seconds for a lock another import holds: one of the
+same content, or the queue check of another `ask` import. Then it answers 503; a retry of
+the same content gets the 409. A failed duplicate check, a full queue or a failed store
+also answers 503, and no job or baseline is created; the request's source files are
+removed, and a 409 removes them too. When only the answer to the COMMIT is lost, the store
+is read again: a job found there goes on and the import answers as usual. If the store
+cannot be read either, the job may exist, so the 503 keeps the source files.
+Check the list for the file name before retrying: a stored `ask` job answers 409 with its
+id, and a stored `create` job is `uploaded` and does not match.
 
 ### The STIX types a report extracts (ADR-0117)
 

@@ -18,6 +18,7 @@ from api.response_models.entities import (
 from api.routes._common import renew_retention, require_job, storable_text
 from models.schemas import EntityType
 from pipeline import baseline_stix, decisions
+from pipeline.host_artifacts import unsafe_value
 
 router = APIRouter(prefix="/api/jobs/{job_id}/entities", tags=["entities"])
 
@@ -93,6 +94,15 @@ def _row_to_dict(row) -> dict:
     }
 
 
+def _refuse_unsafe_command_line(entity_type: str | None, value: str | None) -> None:
+    """A command line holds what extraction can hold (ADR-0124, #974 round 2): a control, format,
+    surrogate or other blank character is a 400, before anything is written. Other types are unchanged."""
+    if entity_type == "command_line" and value is not None and unsafe_value(value):
+        raise HTTPException(
+            400, "a command_line must not hold a control, bidi, zero-width or surrogate character (tab is allowed)",
+        )
+
+
 def _check_origin(origin: str) -> None:
     if origin not in decisions.CLIENT_ORIGINS:
         raise HTTPException(
@@ -120,6 +130,7 @@ def create_entity(job_id: str, body: EntityCreate):
     # Same refusal as the PATCH below: a blank name is not an entity (issue #438, #525).
     if not body.value.strip():
         raise HTTPException(400, "value must not be empty")
+    _refuse_unsafe_command_line(body.entity_type, body.value)
 
     eid = str(uuid4())
     with _lock:
@@ -166,6 +177,9 @@ def update_entity(job_id: str, entity_id: str, patch: EntityPatch):
             or (patch.value is not None and patch.value != row["value"])
             or ("mitre_id" in patch.model_fields_set and patch.mitre_id != row["mitre_id"])):
         raise HTTPException(409, "row from the analyst's STIX bundle: accept or reject it")
+    if patch.entity_type is not None or patch.value is not None:
+        _refuse_unsafe_command_line(patch.entity_type or row["entity_type"],
+                                    patch.value if patch.value is not None else row["value"])
 
     updates: list[str] = []
     # SQL parameter values are heterogeneous (strings, None for NULL-clearing).

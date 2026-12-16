@@ -57,6 +57,7 @@ OBSERVABLE_VALUES = {
     "email": "a@evil.test", "mac_addr": "00:11:22:33:44:55", "asn": "AS64500",
     "md5": MD5, "sha1": SHA1, "sha256": SHA256, "sha512": SHA512, "file": "svchost.exe",
     "registry_key": r"HKLM\Software\Run", "mutex": "Global\\FrostMtx", "user_account": "svc_frost",
+    "command_line": 'cmd /c echo "Report ready"',
 }
 
 
@@ -2528,3 +2529,13 @@ def test_an_indicator_based_on_two_files_of_its_name_joins_neither():
                         validate=False)
     assert {e.entry_id for e in index.entries} == {one["id"], two["id"], ind["id"]}
     assert index.lookup_weak({("file_name", "cmd.exe")}) is None
+
+
+def test_a_command_line_is_keyed_as_stage_4_keys_it():
+    from models.schemas import EntityType, RawEntity
+    from pipeline.baseline_stix import normalize_value
+    from pipeline.stage4_stix_mapping import _observable_key
+
+    for value in ("cmd /c whoami\ufeff", "cmd /c whoami\x1c", " cmd /c Whoami "):
+        entity = RawEntity(entity_type=EntityType.COMMAND_LINE, value=value, context="")
+        assert normalize_value("command_line", value) == _observable_key(entity)[1]

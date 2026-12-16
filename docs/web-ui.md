@@ -238,6 +238,7 @@ Custom **d3-force SVG graph** (not the OASIS stix-visualization iframe):
 | **Type legend** | Click to toggle visibility · Double-click to solo a type |
 | **Node search** | Search by name or type, jump-animate to result |
 | **Relationship editor** | Accept / Reject / Reset / Delete relationships in the side panel; Add new relationships with evidence text. A relationship from your STIX bundle cannot be deleted (Delete is disabled, with the reason) |
+| **Merge / split entities** (review view, analyst, #704 / ADR-0126) | A node's panel offers **Merge into…** and **Split…**, and dragging a node onto another opens the merge. Both open a panel that previews the effect before sending it: how many links are rewired, which become self-loops (deleted and listed), duplicate link groups after the operation, and any conflict (types differ, or a row of your STIX bundle would be touched). Confirming calls `POST …/relationships/merge` or `…/split` with the revision the page loaded (`expected_revision`): if another session edited the rows in between, the server answers 409 and the panel shows it — nothing is overwritten silently. After the operation the graph redraws and the bundle rebuild is scheduled like any review edit |
 | **Origin legend** (enrich jobs, bundle view) | Counts the objects from your STIX bundle (thin outer ring) and those added by CTIParsor |
 | **Against your bundle** (enrich jobs, bundle view) | Panel: added by CTIParsor, matched to your objects, left out of your bundle, your report re-issued (see Enrich mode) |
 | **Labels** | Toggle all labels; strategic nodes (tier 0–1) always show labels |
@@ -247,7 +248,7 @@ Custom **d3-force SVG graph** (not the OASIS stix-visualization iframe):
 | **Review view** | The stored rows the analyst edits, each marked with its fate in the bundle; a link's panel jumps to it in the bundle view |
 | **Auto-rebuild** | Every link edit schedules a quick finalize (4 s debounce), as on the Review page |
 
-**Reader (read-only, #807):** a reader opens the graph in both views, with its filters, the **Differences** and **Against your bundle** panels and **Download STIX**. The **Edit links** button and the relationship editor are not shown, and no **Rebuild** or **Build it now** button is shown either: linking and rebuilding the bundle are analyst writes, and the server refuses them with 403. A notice that the bundle is out of date, or was never built, stays, without its button.
+**Reader (read-only, #807):** a reader opens the graph in both views, with its filters, the **Differences** and **Against your bundle** panels and **Download STIX**. The **Edit links** button and the relationship editor are not shown, and no **Rebuild** or **Build it now** button is shown either: linking and rebuilding the bundle are analyst writes, and the server refuses them with 403. The **Merge into…** / **Split…** operations and the drop-a-node-on-another gesture are not offered either; the merge/split endpoints answer 403 to a reader as well. A notice that the bundle is out of date, or was never built, stays, without its button.
 
 ## Policy page
 

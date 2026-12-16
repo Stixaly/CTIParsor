@@ -137,6 +137,7 @@ def test_a_text_pdf_is_read_from_its_text_layer(monkeypatch, tmp_path):
 
 def test_a_mixed_pdf_ocrs_only_its_scanned_pages_in_place(monkeypatch, tmp_path, ocr):
     monkeypatch.setenv("OCR_LANG", "eng+fra")
+    monkeypatch.setattr(s1, "_MARKITDOWN_AVAILABLE", False)
     _pdfplumber(monkeypatch, [_Page(_PROSE), _Page("", image_share=1.0), _Page("The end." * 10)])
 
     text = s1._read_pdf(tmp_path / "r.pdf")
@@ -147,6 +148,7 @@ def test_a_mixed_pdf_ocrs_only_its_scanned_pages_in_place(monkeypatch, tmp_path,
 
 def test_a_scanned_page_that_ocr_cannot_read_keeps_its_text_layer(monkeypatch, tmp_path):
     monkeypatch.setattr(s1, "_OCR_AVAILABLE", False)
+    monkeypatch.setattr(s1, "_MARKITDOWN_AVAILABLE", False)
     _pdfplumber(monkeypatch, [_Page(_PROSE), _Page("Fig. 2", image_share=1.0)])
     assert s1._read_pdf(tmp_path / "r.pdf") == f"{_PROSE}\nFig. 2"
 

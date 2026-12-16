@@ -4,7 +4,7 @@
 // bundle.  Offline, the rows matched are those regex and the gazetteer find.
 import { expect, test } from '@playwright/test'
 import {
-  attach, closeProgress, expectStixBundle, findJob, fixture, kanbanCard, markings, openNewReport,
+  attach, closeProgress, expectStixBundle, findJob, fixture, kanbanCard, markings, openNewReport, reportFixture,
   recordDialogs, settledStatus, uniqueName, JOB_TIMEOUT, type Bundle,
 } from './journey'
 
@@ -27,7 +27,7 @@ test('enrich a STIX bundle, then read the differences and the match against it',
     { name: 'opencti_report.json', mimeType: 'application/json', buffer: fixture('baselines', 'opencti_report.json') })
   await expect(dialog.getByText(/^\d+ objects kept from the bundle$/)).toBeVisible()
   await attach(page, dialog.getByRole('button', { name: 'Browse files…' }),
-    { name, mimeType: 'text/plain', buffer: fixture('baselines', 'opencti_report.txt') })
+    { name, mimeType: 'text/plain', buffer: reportFixture(name, 'baselines', 'opencti_report.txt') })
   // The bundle carries TLP:AMBER: the TLP is raised to it, the PAP is the analyst's.
   await expect(dialog.getByText('at least TLP:AMBER, from the bundle')).toBeVisible()
   await expect(markings(dialog).tlp('AMBER')).toHaveAttribute('aria-checked', 'true')

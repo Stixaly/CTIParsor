@@ -7774,6 +7774,17 @@
         "string"
       ]
     },
+    "POST /api/ingest/text body.on_duplicate": {
+      "default": "create",
+      "enum": [
+        "ask",
+        "create"
+      ],
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
     "POST /api/ingest/text body.pap_level": {
       "required": false,
       "types": [
@@ -7834,6 +7845,175 @@
     "POST /api/ingest/text response:400": {
       "media": []
     },
+    "POST /api/ingest/text response:409": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.reason": {
+      "enum": [
+        "duplicate"
+      ],
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.reports": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.reports[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.reports[].created_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.reports[].extraction_scope": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.reports[].extraction_scope.preset": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.reports[].extraction_scope.types": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.reports[].extraction_scope.types[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.reports[].filename": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.reports[].id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.reports[].pap_level": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.reports[].pipeline_mode": {
+      "enum": [
+        "enrich",
+        "full"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.reports[].status": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.reports[].tlp_level": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.requested": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.requested.extraction_scope": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.requested.extraction_scope.preset": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.requested.extraction_scope.types": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.requested.extraction_scope.types[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.requested.pap_level": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.requested.pipeline_mode": {
+      "enum": [
+        "enrich",
+        "full"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.requested.tlp_level": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/ingest/text response:409.detail.total": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
     "POST /api/ingest/text response:413": {
       "media": []
     },
@@ -7889,6 +8069,17 @@
     },
     "POST /api/ingest/url body.extraction_types[]": {
       "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/url body.on_duplicate": {
+      "default": "create",
+      "enum": [
+        "ask",
+        "create"
+      ],
+      "required": false,
       "types": [
         "string"
       ]
@@ -7963,6 +8154,175 @@
     },
     "POST /api/ingest/url response:400": {
       "media": []
+    },
+    "POST /api/ingest/url response:409": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.reason": {
+      "enum": [
+        "duplicate"
+      ],
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.reports": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.reports[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.reports[].created_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.reports[].extraction_scope": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.reports[].extraction_scope.preset": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.reports[].extraction_scope.types": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.reports[].extraction_scope.types[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.reports[].filename": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.reports[].id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.reports[].pap_level": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.reports[].pipeline_mode": {
+      "enum": [
+        "enrich",
+        "full"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.reports[].status": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.reports[].tlp_level": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.requested": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.requested.extraction_scope": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.requested.extraction_scope.preset": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.requested.extraction_scope.types": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.requested.extraction_scope.types[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.requested.pap_level": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.requested.pipeline_mode": {
+      "enum": [
+        "enrich",
+        "full"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.requested.tlp_level": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/ingest/url response:409.detail.total": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
     },
     "POST /api/ingest/url response:413": {
       "media": []
@@ -8938,6 +9298,252 @@
       "types": [
         "integer"
       ]
+    },
+    "POST /api/jobs/{}/relationships/merge": {
+      "deprecated": false
+    },
+    "POST /api/jobs/{}/relationships/merge body": {
+      "media": [
+        "application/json"
+      ],
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge body.absorb_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge body.expected_revision": {
+      "required": false,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge body.keep_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.absorb_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.absorbed_value": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.dropped_self_loops": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.dropped_self_loops[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.duplicates": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.duplicates[]": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.duplicates[][]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.keep_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.revision": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.rewired": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.rewired[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.skipped_imported": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:200.skipped_imported[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/merge response:409": {
+      "media": []
+    },
+    "POST /api/jobs/{}/relationships/split": {
+      "deprecated": false
+    },
+    "POST /api/jobs/{}/relationships/split body": {
+      "media": [
+        "application/json"
+      ],
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split body.entity_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split body.expected_revision": {
+      "required": false,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split body.move_relationship_ids": {
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split body.move_relationship_ids[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split body.new_entity_type": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split body.new_value": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.created": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.duplicates": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.duplicates[]": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.duplicates[][]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.entity_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.moved": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.moved[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.revision": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:200.target_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/relationships/split response:409": {
+      "media": []
     },
     "POST /api/jobs/{}/rerun": {
       "deprecated": false
@@ -10292,6 +10898,17 @@
         "string"
       ]
     },
+    "POST /api/upload body.on_duplicate": {
+      "default": "create",
+      "enum": [
+        "ask",
+        "create"
+      ],
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
     "POST /api/upload body.pap_level": {
       "required": false,
       "types": [
@@ -10338,6 +10955,175 @@
     },
     "POST /api/upload response:400": {
       "media": []
+    },
+    "POST /api/upload response:409": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/upload response:409.detail": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/upload response:409.detail.reason": {
+      "enum": [
+        "duplicate"
+      ],
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.reports": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/upload response:409.detail.reports[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/upload response:409.detail.reports[].created_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.reports[].extraction_scope": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "POST /api/upload response:409.detail.reports[].extraction_scope.preset": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.reports[].extraction_scope.types": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/upload response:409.detail.reports[].extraction_scope.types[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.reports[].filename": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.reports[].id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.reports[].pap_level": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.reports[].pipeline_mode": {
+      "enum": [
+        "enrich",
+        "full"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.reports[].status": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.reports[].tlp_level": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.requested": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/upload response:409.detail.requested.extraction_scope": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "POST /api/upload response:409.detail.requested.extraction_scope.preset": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.requested.extraction_scope.types": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/upload response:409.detail.requested.extraction_scope.types[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.requested.pap_level": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.requested.pipeline_mode": {
+      "enum": [
+        "enrich",
+        "full"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.requested.tlp_level": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/upload response:409.detail.total": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
     },
     "POST /api/upload response:413": {
       "media": []

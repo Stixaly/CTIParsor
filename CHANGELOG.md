@@ -21,6 +21,37 @@ theme.
   focused row and a focused field wins over them; axe e2e on the table. No new API route and no
   virtualization (measured: 20 000 rows filter+sort ≈ 2 ms, 1 500-row render ≈ 0.6 s —
   docs/review-triage.md). A reader gets the read-only table; a direct write stays 403.
+- **Merge and split of entities from the graph (#704, ADR-0126).** On the Graph page's review view, a node's panel
+  offers Merge into… and Split…, and dragging a node onto another opens the merge; both show a preview (links
+  rewired, self-loops deleted, duplicate groups, conflicts) before calling the new analyst-only
+  `POST /api/jobs/{id}/relationships/merge` and `…/split`, which rewire relationships by value in one transaction
+  and report everything that happened. Conflicts — another session's edit (409 on a stale `expected_revision`),
+  an alias collision between types, or a row of your STIX bundle (ADR-0090) — change nothing and say so; a reader
+  gets 403. The bundle rebuild after the operation stays coherent with the decisions.
+- **Stage 1 reads document parts it lost (#983, ADR-0123).** Word headers, footers, footnotes, endnotes, text
+  boxes, content controls, simple fields and tracked insertions are read; deleted text is not. An HTML page is
+  decoded from its byte order mark, its bytes or its declared encoding (Windows-125x, ISO-8859, KOI8, Chinese,
+  Japanese and Korean encodings included) instead of always as UTF-8, and invalid bytes are replaced with a note.
+  A row of an HTML data table is one line, so a file name stays beside its hash. One scanned page no longer
+  changes how the other pages of a PDF are read. A partial read degrades Stage 1 with its reason. Reports already
+  processed need a new run.
+- **An import can ask before analysing content already imported (#682, ADR-0125).** `POST /api/upload`,
+  `/api/ingest/text` and `/api/ingest/url` take `on_duplicate`: `create`, the default, behaves as before; `ask`
+  answers 409 when a report with the same content exists, with the five newest matches and their TLP, PAP,
+  extraction scope and mode, and creates no job. The New report dialog asks, then offers to open a report,
+  analyse anyway or cancel. Migration 31 adds `jobs.source_sha256`; reports imported before it never match, and
+  no review decision is reused. With `create`, a database failure while storing the job now answers 503 instead
+  of an unhandled 500. When the answer to the COMMIT is lost, the stored job decides the answer; the source is
+  kept if the store cannot be read.
+- **Mutexes and command lines can be extracted, off by default (#974, ADR-0124).** With
+  `EXTRACT_HOST_ARTIFACTS=true`, Stage 2 extracts the mutexes a report names and the command lines of a fixed list
+  of programs, each with its sentence; a command whose end is uncertain is left out and counted. They ship as
+  `mutex` and `process` objects with their Indicators, can be chosen among the types to extract, and the direct
+  OpenCTI export sends them. A `process` carries OpenCTI's own id: Stage 5 reports a warning for it, and a strict
+  external STIX validator can refuse it. Their precision is not measured yet
+  (`docs/eval/host-artifacts-974.md`). A hand-typed command line with a control, bidi, zero-width or
+  surrogate character is a 400, as the extractor refuses it. The process id trims as OpenCTI's
+  JavaScript `trim()` does, and the UUIDv4 warning needs every object on that id to be such a process.
 - **ATT&CK Navigator layers (#703).** Download a UTF-8 Enterprise, Mobile, or ICS layer from Review or
   `GET /api/jobs/{id}/navigator`, with tactics and parent expansion from the export's ATT&CK track and
   the strongest review colour and evidence for each technique and tactic. The API warns when a stored

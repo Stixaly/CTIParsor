@@ -117,3 +117,48 @@ def test_an_entity_can_be_deleted_once(temp_db_client, job):
     assert temp_db_client.delete(_url(job, f"/{eid}")).json() == {"deleted": eid}
     assert temp_db_client.delete(_url(job, f"/{eid}")).status_code == 404
     assert temp_db_client.get(_url(job)).json() == []
+
+
+# ── #974 round 2: a command line is refused for what extraction refuses (tab allowed) ──
+
+@pytest.mark.parametrize("value", [
+    "cmd /c echo a‮b",      # bidi override
+    "cmd /c echo a​b",      # zero-width space
+    "cmd /c echo a﻿b",      # byte order mark
+    "cmd /c echo a️b",      # variation selector
+    "cmd /c echo a\x07b",        # control
+    "cmd /c echo a\nb",          # line break
+])
+def test_a_command_line_extraction_refuses_is_a_400_on_create_and_writes_nothing(temp_db_client, job, value):
+    resp = temp_db_client.post(_url(job), json={"value": value, "entity_type": "command_line"})
+    assert resp.status_code == 400, resp.text
+    assert temp_db_client.get(_url(job)).json() == []
+
+
+def test_an_edit_to_a_refused_command_line_is_a_400_and_changes_nothing(temp_db_client, job):
+    eid = _create(temp_db_client, job, "cmd /c whoami", entity_type="command_line")["id"]
+    resp = temp_db_client.patch(_url(job, f"/{eid}"), json={"value": "cmd /c echo a‮b"})
+    assert resp.status_code == 400, resp.text
+    assert [e["value"] for e in temp_db_client.get(_url(job)).json()] == ["cmd /c whoami"]
+
+
+def test_retyping_a_row_to_a_command_line_with_a_refused_value_is_a_400(temp_db_client, job):
+    eid = _create(temp_db_client, job, "cmd /c echo a‮b")["id"]     # a malware may hold it
+    resp = temp_db_client.patch(_url(job, f"/{eid}"), json={"entity_type": "command_line"})
+    assert resp.status_code == 400, resp.text
+
+
+def test_a_command_line_with_a_tab_or_ordinary_text_is_accepted(temp_db_client, job):
+    made = _create(temp_db_client, job, "cmd /c echo\ta, b é", entity_type="command_line")
+    assert made["value"] == "cmd /c echo\ta, b é"
+
+
+def test_other_types_keep_accepting_such_characters(temp_db_client, job):
+    _create(temp_db_client, job, "Lock‮Name", entity_type="mutex")
+    _create(temp_db_client, job, "Lock​Name")
+
+
+def test_setting_off_still_accepts_a_hand_typed_command_line(temp_db_client, job, monkeypatch):
+    # ADR-0124 decision 1: off, extraction does nothing; an analyst can still type one, as a mutex.
+    monkeypatch.setenv("EXTRACT_HOST_ARTIFACTS", "false")
+    assert _create(temp_db_client, job, "cmd /c whoami", entity_type="command_line")["entity_type"] == "command_line"
