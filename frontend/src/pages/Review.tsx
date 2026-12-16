@@ -990,9 +990,14 @@ export default function Review() {
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url; a.download = filename
-      document.body.appendChild(a); a.click()
-      document.body.removeChild(a)
-      setTimeout(() => URL.revokeObjectURL(url), 100)
+      try {
+        document.body.appendChild(a); a.click()
+      } finally {
+        // Revoked whatever the click did (#1098.3); deferred — revoking
+        // synchronously after click() breaks Firefox.
+        a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 100)
+      }
     } catch {
       alert('Could not build the Sigma rule archive — check server logs.')
     } finally {

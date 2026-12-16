@@ -9,7 +9,10 @@ With AUTH_MODE=off every request passes and there is no user (`None`), as before
 authentication existed.  Otherwise a request carries either a session cookie
 (`ctiparsor_session`; a state-changing one also sends `X-CSRF-Token`) or an
 `Authorization: Bearer ctp_...` token, which needs no CSRF token: a browser does
-not attach it by itself.
+not attach it by itself.  An `Authorization` header of another scheme — the
+`Basic` a browser sends to the proxy's password gate behind it, for example —
+is not an application credential: the session cookie decides, and only a Bearer
+is read as a token (#1113).
 """
 from __future__ import annotations
 
@@ -52,16 +55,19 @@ def set_session_cookie(response: Response, session_id: str, secure: bool) -> Non
 def authenticate(request: Request, fresh: bool = False) -> tuple[store.User | None, store.Session | None]:
     """(user, session) for the credentials on the request: the session is None for a
     bearer token.  (None, None) without credentials, or with ones that do not hold.
-    A bearer header that is refused is not retried as a cookie.  The answer the
-    middleware already found is reused, unless `fresh` (a stream that checks again)."""
+    A bearer header that is refused is not retried as a cookie.  A header of
+    another scheme (`Basic`, from a proxy's password gate, say) is no application
+    credential: it is ignored and the session cookie decides (#1113).  The answer
+    the middleware already found is reused, unless `fresh` (a stream that checks again)."""
     if not fresh and AUTH_SCOPE_KEY in request.scope:
         return request.scope[AUTH_SCOPE_KEY]
     header = request.headers.get("authorization", "")
     if header:
         scheme, _, token = header.partition(" ")
-        if scheme.lower() != "bearer":
-            return None, None
-        return store.find_token_user(token.strip()), None
+        if scheme.lower() == "bearer":
+            return store.find_token_user(token.strip()), None
+        # Not Bearer: the header belongs to an outer gate, not to the app —
+        # fall through to the session cookie instead of failing the request.
     cookie = request.cookies.get(SESSION_COOKIE)
     if cookie:
         session = store.find_session(cookie)

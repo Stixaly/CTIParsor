@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 
 import {
+  fetchBundle,
   fetchCoverageReportRules,
   fetchDetectionProposals,
   fetchJob,
@@ -54,17 +55,59 @@ export default function Coverage() {
   })
   const { data: coverage, isLoading, isError } = useCoverage(jobId)
 
+  // #1098.2 — the report declares the ATT&CK release it was built with in its run
+  // manifest (run_config.manifest.attack.release, the same manifest.attack.release
+  // the Navigator layer records, #703).  Its coverage is joined to that release's
+  // data, not to whatever track the API runs now: a technique or parent that
+  // exists only in the report's track would otherwise be misplaced or dropped.
+  // The API serves the index of the release it runs, so when the report declares
+  // another release, the names and tactics are read off the report's own STIX bundle
+  // — its attack-patterns were written from that release.
+  const reportRelease = useMemo(() => {
+    const manifest = job?.run_config?.manifest as { attack?: { release?: unknown } } | undefined
+    const release = manifest?.attack?.release
+    return typeof release === 'string' && /^[0-9]+(?:\.[0-9]+)*$/.test(release) ? release : null
+  }, [job])
   // The ATT&CK index of the release the API runs (ADR-0087) → technique →
   // name + domain + tactics.  Until it arrives, or if it fails, names degrade
-  // to ids and every technique sits under Other.
-  const { data: attack } = useAttackIndex()
+  // to ids and every technique sits under Other — unless the report declares
+  // another release: then its own bundle is the source, even when the running
+  // index cannot be loaded to compare against.
+  const { data: attack, isError: attackFailed } = useAttackIndex()
+  const indexIsReportRelease = !reportRelease
+    || (!attackFailed && (!attack?.release || attack.release === reportRelease))
+  const { data: bundle, isError: bundleFailed } = useQuery({
+    queryKey: ['bundle', jobId],
+    queryFn: () => fetchBundle(jobId!),
+    enabled: !!jobId && !indexIsReportRelease,
+    retry: false,
+  })
   const meta = useMemo(() => {
     const m: Record<string, TechMeta> = {}
+    // The report's own attack-patterns first (its release); the running index fills
+    // the gaps, and is the only source when it is the report's release.
+    if (bundle) {
+      for (const o of bundle.objects) {
+        if (o.type !== 'attack-pattern') continue
+        const id = typeof o.x_mitre_id === 'string' ? o.x_mitre_id.toUpperCase() : null
+        if (!id) continue
+        const phases = Array.isArray(o.kill_chain_phases) ? o.kill_chain_phases as unknown[] : []
+        const domains = Array.isArray(o.x_mitre_domains) ? o.x_mitre_domains as unknown[] : []
+        const tactics = phases
+          .map(p => (typeof p === 'object' && p !== null ? (p as Record<string, unknown>).phase_name : null))
+          .filter((t): t is string => typeof t === 'string' && t.length > 0)
+        m[id] ??= {
+          name: typeof o.name === 'string' && o.name ? o.name : id,
+          domain: typeof domains[0] === 'string' ? domains[0] : '',
+          tactics,
+        }
+      }
+    }
     for (const t of attack?.techniques ?? []) {
-      if (t.id) m[t.id.toUpperCase()] = { name: t.name ?? t.id, domain: t.domain, tactics: t.tactics ?? [] }
+      if (t.id) m[t.id.toUpperCase()] ??= { name: t.name ?? t.id, domain: t.domain, tactics: t.tactics ?? [] }
     }
     return m
-  }, [attack])
+  }, [attack, bundle])
 
   // A failed load says so, with a Retry, and draws no figure (#877).
   const {
@@ -248,14 +291,24 @@ export default function Coverage() {
         <Link to={`/graph/${jobId}`} className="link">Graph</Link>
         <h1 style={{ fontSize: 18, margin: 0 }}>Detection Coverage</h1>
         {job && <span style={{ color: 'var(--ink-3)', fontSize: 13 }}>{job.original_filename}</span>}
-        {attack?.release && (
-          <span
-            style={{ color: 'var(--ink-3)', fontSize: 12 }}
-            title="Technique names and tactics come from this ATT&CK release: the one the API runs (ATTACK_RELEASE)"
-          >
-            ATT&CK {attack.release}
-          </span>
-        )}
+        {(() => {
+          // The release the coverage was actually joined against: the one the
+          // report declares when its own bundle supplied the data (#1098.2),
+          // else the API's running one — a bundle that failed to load leaves the
+          // running index as the real source, and the label says so.
+          const joinedRelease = reportRelease && !bundleFailed ? reportRelease : attack?.release ?? null
+          const mismatch = !!(reportRelease && !bundleFailed && attack?.release && reportRelease !== attack.release)
+          return joinedRelease && (
+            <span
+              style={{ color: 'var(--ink-3)', fontSize: 12 }}
+              title={mismatch
+                ? `The report was built with ATT&CK ${reportRelease}; its technique names and tactics come from its own bundle. The API now runs ${attack?.release}.`
+                : 'Technique names and tactics come from this ATT&CK release: the one the API runs (ATTACK_RELEASE)'}
+            >
+              ATT&CK {joinedRelease}
+            </span>
+          )
+        })()}
       </div>
 
       <div style={{
