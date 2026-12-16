@@ -9,6 +9,18 @@ theme.
 
 ## [Unreleased]
 
+- **Accessible triage table on the review page (#718, ADR-0127).** A **Table** tab of
+  `/review/:jobId` lists the report's entities and relationships as a filterable, sortable table
+  (state, provenance, citation per row) with an explicit checkbox selection — the header checkbox
+  selects the shown (filtered) rows only — and bulk accept/reject/reset over that selection, through
+  the same per-row `PATCH /entities/{id}` as the margin's selection bulk (held rows excluded from a
+  bulk accept, ADR-0082). IoC values are defanged for display and copy only (`evil[.]com`,
+  `hxxp://…`), never stored, labelled or exported; a clipboard failure shows the value instead of
+  staying silent. Accessible by construction: semantic `<table>` with `aria-sort`, native controls,
+  visible focus ring, state as text, live region; the page's existing `j/k/a/r/u` keys act on the
+  focused row and a focused field wins over them; axe e2e on the table. No new API route and no
+  virtualization (measured: 20 000 rows filter+sort ≈ 2 ms, 1 500-row render ≈ 0.6 s —
+  docs/review-triage.md). A reader gets the read-only table; a direct write stays 403.
 - **ATT&CK Navigator layers (#703).** Download a UTF-8 Enterprise, Mobile, or ICS layer from Review or
   `GET /api/jobs/{id}/navigator`, with tactics and parent expansion from the export's ATT&CK track and
   the strongest review colour and evidence for each technique and tactic. The API warns when a stored
