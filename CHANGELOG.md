@@ -9,6 +9,15 @@ theme.
 
 ## [Unreleased]
 
+- **Export, queue and rerun bugs fixed (#1092, #1114, #1115; backend of #1098).** A GraphQL
+  mutation result of `null` is refused with its reason, never counted as imported, and each
+  STIX type uses its typed mutation (`indicatorAdd` keeps `valid_from`, `groupingAdd` sends
+  `context`, threat-actor by class, artifact with `hashes` or `url`) (#1092). The queue count
+  and the transition to `queued` share one advisory lock, so simultaneous imports can no longer
+  exceed `API_QUEUE_MAX_DEPTH` (#1114). A rerun whose start fails discards the child row and
+  its files and answers 503, leaving no orphan «uploaded» job (#1115). `X-Attack-Release` is only
+  sent for a numeric release, and a non-hashable report id in a stored bundle no longer 500s
+  `GET /bundle` (#1098).
 - **Accessible triage table on the review page (#718, ADR-0127).** A **Table** tab of
   `/review/:jobId` lists the report's entities and relationships as a filterable, sortable table
   (state, provenance, citation per row) with an explicit checkbox selection — the header checkbox
