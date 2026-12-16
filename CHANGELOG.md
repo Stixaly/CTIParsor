@@ -9,6 +9,13 @@ theme.
 
 ## [Unreleased]
 
+- **Stage 1 reads document parts it lost (#983, ADR-0123).** Word headers, footers, footnotes, endnotes, text
+  boxes, content controls, simple fields and tracked insertions are read; deleted text is not. An HTML page is
+  decoded from its byte order mark, its bytes or its declared encoding (Windows-125x, ISO-8859, KOI8, Chinese,
+  Japanese and Korean encodings included) instead of always as UTF-8, and invalid bytes are replaced with a note.
+  A row of an HTML data table is one line, so a file name stays beside its hash. One scanned page no longer
+  changes how the other pages of a PDF are read. A partial read degrades Stage 1 with its reason. Reports already
+  processed need a new run.
 - **An import can ask before analysing content already imported (#682, ADR-0125).** `POST /api/upload`,
   `/api/ingest/text` and `/api/ingest/url` take `on_duplicate`: `create`, the default, behaves as before; `ask`
   answers 409 when a report with the same content exists, with the five newest matches and their TLP, PAP,
