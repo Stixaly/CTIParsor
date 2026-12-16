@@ -1201,24 +1201,36 @@ def run_pipeline_async(job_id: str, file_path: str, original_filename: str) -> s
     """
     from api import queue_loop
 
-    if _QUEUE_MAX_DEPTH > 0 and queue_loop.count_queued() >= _QUEUE_MAX_DEPTH:
-        set_job_status(job_id, "failed", done={
-            "status": "failed",
-            "error": f"Queue is full ({_QUEUE_MAX_DEPTH} jobs waiting) — try again later"
-        })
-        # A job that never runs keeps no baseline (up to 20 MB) in the store.
-        with _lock:
-            with get_conn() as conn:
+    # The count and the passage to `queued` happen in ONE transaction under the
+    # same PostgreSQL advisory lock the checked imports take (#682 —
+    # _checked_queue_position takes (682, 1)): without it, two imports starting
+    # together could both count the same free slots and both queue past
+    # API_QUEUE_MAX_DEPTH (#1114).  The lock is transaction-scoped, so it also
+    # serialises this process's API and worker against each other.
+    rejected = False
+    with get_conn() as conn:
+        with transaction(conn):
+            conn.execute("SELECT pg_advisory_xact_lock(682, 1)")
+            queued = int(conn.execute("SELECT COUNT(*) FROM jobs WHERE status='queued'").fetchone()[0])
+            if _QUEUE_MAX_DEPTH > 0 and queued >= _QUEUE_MAX_DEPTH:
+                conn.execute("UPDATE jobs SET status='failed', updated_at=? WHERE id=?", (now_iso(), job_id))
+                _insert_progress_event(conn, job_id, EVENT_DONE, {
+                    "status": "failed",
+                    "error": f"Queue is full ({_QUEUE_MAX_DEPTH} jobs waiting) — try again later"
+                })
+                # A job that never runs keeps no baseline (up to 20 MB) in the store.
                 conn.execute("DELETE FROM job_baselines WHERE job_id=?", (job_id,))
-                conn.commit()
+                rejected = True
+            else:
+                conn.execute("UPDATE jobs SET status='queued', updated_at=? WHERE id=?", (now_iso(), job_id))
+                position = int(conn.execute("SELECT COUNT(*) FROM jobs WHERE status='queued'").fetchone()[0])
+                _insert_progress_event(conn, job_id, EVENT_QUEUED, {
+                    "status": "queued",
+                    "position": position
+                })
+    if rejected:
         logger.warning(f"[Worker] Job {job_id} rejected — queue full")
         return "rejected"
-
-    set_job_status(job_id, "queued")
-    emit_progress(job_id, EVENT_QUEUED, {
-        "status": "queued",
-        "position": queue_loop.count_queued()
-    })
 
     if queue_loop.role() != "all":
         logger.info(f"[Worker] Job {job_id} queued for a worker process")

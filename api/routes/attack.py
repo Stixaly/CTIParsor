@@ -11,8 +11,11 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 
+from api.logging_config import get_logger
 from api.routes._common import if_none_match_matches
 from pipeline import attack_data
+
+logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api/attack", tags=["attack"])
 
@@ -42,14 +45,25 @@ def attack_index(request: Request):
     asks again on each load and gets a 304 while the file is unchanged.  Left
     to heuristic caching (Last-Modified), it would keep the index of the last
     track after a restart on another ATTACK_RELEASE.  A track without the file
-    answers 404, never with the default track's.
+    answers 404, never with the default track's.  `X-Attack-Release` carries the
+    release only when it is numeric (the rule of #703): a manifest naming
+    another thing is warned about in the logs and the header is not sent (#1098).
     """
     rel = attack_data.current()
     path = attack_data.resolve(_INDEX)
     digest = attack_data.sha256(path)
     if digest is None:
         raise HTTPException(404, f"ATT&CK {rel.version} has no mitre_index.json")
-    headers = {"X-Attack-Release": rel.version, "ETag": f'"{digest}"', "Cache-Control": "no-cache"}
+    # The release label goes into the header only when it IS a numeric ATT&CK
+    # release (the rule of #703: validate, warn otherwise) — the default
+    # manifest's `release` is read as a string, not checked (#1098).
+    release = rel.version if attack_data.is_version(rel.version) else None
+    if release is None:
+        logger.warning("the ATT&CK manifest names release %r, which is not a numeric release; "
+                       "X-Attack-Release is not sent", rel.version)
+    headers = {"ETag": f'"{digest}"', "Cache-Control": "no-cache"}
+    if release is not None:
+        headers["X-Attack-Release"] = release
     if if_none_match_matches(request.headers.get("if-none-match"), headers["ETag"]):
         return Response(status_code=304, headers=headers)
     return FileResponse(path, media_type="application/json", headers=headers)

@@ -32,7 +32,7 @@ import defusedxml.ElementTree as ET
 import openpyxl
 import pdfplumber
 from bs4 import BeautifulSoup, CData, NavigableString, Tag
-from defusedxml import DTDForbidden
+from defusedxml import DefusedXmlException
 from pdfminer.converter import TextConverter
 from pdfminer.layout import LAParams
 from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
@@ -290,7 +290,10 @@ def _count_central_directory_entries(path: Path, size: int) -> int:
             cd_size = int.from_bytes(rec[40:48], "little")
             cd_offset = int.from_bytes(rec[48:56], "little")
         f.seek(cd_offset)
-        cd = f.read(cd_size)
+        # The central directory lives inside the file: never read more than the
+        # file's own size, whatever the (attacker-controlled) EOCD claims — a lying
+        # cd_size of up to 4 GiB would otherwise be allocated before reading.
+        cd = f.read(min(cd_size, size))
     return cd.count(_CDIR_ENTRY_SIG)
 
 
@@ -316,11 +319,12 @@ def _check_ooxml_size(path: Path) -> None:
             total += info.file_size
             name = info.filename.lower()
             if name.endswith(_OOXML_ARCHIVE_SUFFIXES):
-                raise ValueError(f"Membre d'archive imbriquée refusé : {info.filename} "
-                                 f"(la profondeur de zip est bornée à 1)")
+                # No member name in the message: it is read from the document and
+                # would end up in the job's error field and the Stage 1 report (#1118).
+                raise ValueError("Membre d'archive imbriquée refusé "
+                                 "(la profondeur de zip est bornée à 1)")
             if name in _VBA_MEMBERS:
-                raise ValueError(f"Macro VBA refusée : {info.filename} "
-                                 f"(aucune macro n'est exécutée)")
+                raise ValueError("Macro VBA refusée (aucune macro n'est exécutée)")
         if total > _MAX_DOCX_UNCOMPRESSED_BYTES:
             raise ValueError(f"Document trop volumineux : {total} octets décompressés "
                              f"(maximum {_MAX_DOCX_UNCOMPRESSED_BYTES})")
@@ -348,13 +352,26 @@ def _ooxml_created_date(path: Path) -> datetime | None:
             return None
     if len(data) > _MAX_CORE_XML_BYTES:
         raise ValueError(f"docProps/core.xml fait plus de {_MAX_CORE_XML_BYTES} octets, refusé")
-    el = ET.fromstring(data).find("dcterms:created", _DOCX_CORE_NS)
+    try:
+        el = ET.fromstring(data).find("dcterms:created", _DOCX_CORE_NS)
+    except Exception:
+        # #1118: the XML parser's messages quote what the document declares (an
+        # entity's name, a DTD's id), and reference_date_error() copies the
+        # exception's message into the Stage 1 report — name the part, never its
+        # content.
+        raise ValueError("docProps/core.xml is not readable XML") from None
     if el is None or not el.text:
         return None
     text = el.text.strip()
     if text.endswith("Z"):
         text = text[:-1] + "+00:00"
-    dt = datetime.fromisoformat(text)
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        # #1118: fromisoformat's message quotes the value read from the
+        # document, and reference_date_error() puts the exception's message
+        # in the Stage 1 report — name the field, never the value.
+        raise ValueError("dcterms:created is not a readable date") from None
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt
@@ -1107,11 +1124,18 @@ _MAX_DOCX_RELATIONSHIPS = 10_000
 
 
 def _docx_xml(archive: ZipFile, member: str) -> Element:
-    with archive.open(member) as stream:
-        try:
+    try:
+        with archive.open(member) as stream:
             return ET.parse(stream, forbid_dtd=True).getroot()
-        except DTDForbidden as exc:
-            raise DocxDoctype(f"{member} holds a DOCTYPE") from exc
+    except DefusedXmlException as exc:
+        # defusedxml's message quotes the DOCTYPE / entity declaration read from
+        # the document — name the rule, never it.
+        raise DocxDoctype("a Word XML part holds a DOCTYPE") from exc
+    except (KeyError, zipfile.BadZipFile, RuntimeError, zlib.error, EOFError):
+        # #1118-class: the member's name can come from the document (a
+        # relationship target) and the error text travels to the job's error —
+        # name the rule, never the member.
+        raise ValueError("a Word XML part is missing or unreadable") from None
 
 
 def _docx_relationships(archive: ZipFile, member: str = "") -> dict[str, dict[str, str]]:
@@ -1136,7 +1160,7 @@ def _docx_relationships(archive: ZipFile, member: str = "") -> dict[str, dict[st
                     if root is None:
                         root = element
                         if root.tag != _PKG_REL + "Relationships":
-                            raise ValueError(f"{rels}: invalid DOCX relationships")
+                            raise ValueError("invalid DOCX relationships")
                     continue
                 depth -= 1
                 if depth != 1 or root is None:      # only the root's own children are relationships
@@ -1148,8 +1172,8 @@ def _docx_relationships(archive: ZipFile, member: str = "") -> dict[str, dict[st
                 if element.tag == _PKG_REL + "Relationship" and "Id" in element.attrib:
                     out[element.attrib["Id"]] = dict(element.attrib)
                 root.remove(element)
-    except DTDForbidden as exc:
-        raise DocxDoctype(f"{rels} holds a DOCTYPE") from exc
+    except DefusedXmlException as exc:
+        raise DocxDoctype("a DOCX relationships part holds a DOCTYPE") from exc
     return out
 
 
@@ -1721,13 +1745,34 @@ def html_to_text(html: str) -> str:
     # A line break between blocks only, as a browser renders it: a separator
     # between EVERY text node split "down<span>load</span>" into "down\nload",
     # and the URL it was part of was extracted cut (#295).
-    for tag in soup.find_all(_HTML_BLOCKS):
-        if tag.name == "br":
-            tag.replace_with("\n")
+    # The separators are emitted while walking the tree once, in document
+    # order, exactly where insert_before/insert_after used to put them: each
+    # of those insertions is O(number of siblings), so a page of N blocks
+    # cost O(N^2) (#1116); this walk is O(N) and yields the same bytes.  The
+    # stack is explicit, so a deeply nested page cannot exhaust the recursion
+    # limit.  Strings count as get_text() counts them: NavigableString and
+    # CData exactly, never a comment, doctype or processing instruction.
+    pieces: list[str] = []
+    stack: list[tuple[Iterator, Tag | None]] = [(iter(soup.children), None)]
+    while stack:
+        children, block = stack[-1]
+        child = next(children, None)
+        if child is None:
+            stack.pop()
+            if block is not None:
+                pieces.append("\n")
             continue
-        tag.insert_before("\n")
-        tag.insert_after("\n")
-    return soup.get_text()
+        if isinstance(child, Tag):
+            if child.name == "br":
+                pieces.append("\n")
+            elif child.name in _HTML_BLOCKS:
+                pieces.append("\n")
+                stack.append((iter(child.children), child))
+            else:
+                stack.append((iter(child.children), None))
+        elif type(child) in Tag.MAIN_CONTENT_STRING_TYPES:
+            pieces.append(child)
+    return "".join(pieces)
 
 
 # HTML's encoding prescan examines only the first 1024 bytes. Use an HTML

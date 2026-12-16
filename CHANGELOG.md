@@ -17,6 +17,23 @@ theme.
   forged `X-Forwarded-For` still grants nothing (docs/deployment.md). Coverage also reads the
   ATT&CK index of the release the report declares, and object URLs are revoked in
   `try/finally` at every download site (#1098).
+- **Export, queue and rerun bugs fixed (#1092, #1114, #1115; backend of #1098).** A GraphQL
+  mutation result of `null` is refused with its reason, never counted as imported, and each
+  STIX type uses its typed mutation (`indicatorAdd` keeps `valid_from`, `groupingAdd` sends
+  `context`, threat-actor by class, artifact with `hashes` or `url`) (#1092). The queue count
+  and the transition to `queued` share one advisory lock, so simultaneous imports can no longer
+  exceed `API_QUEUE_MAX_DEPTH` (#1114). A rerun whose start fails discards the child row and
+  its files and answers 503, leaving no orphan «uploaded» job (#1115). `X-Attack-Release` is only
+  sent for a numeric release, and a non-hashable report id in a stored bundle no longer 500s
+  `GET /bundle` (#1098).
+- **Four open Stage 1 bugs fixed (#1086, #1116, #1117, #1118).** `entity_overrides` terms are
+  capped at 2 048 bytes at both entry points, under the 2 704-byte B-tree index row limit of
+  `UNIQUE(term, entity_type, action)` (#1086). `html_to_text` is linear again with byte-identical
+  output: 20 000 paragraphs in ~0.2 s instead of 33 s (#1116). A failure to read the HTML
+  publication date now degrades Stage 1 with its reason instead of staying silent (#1117,
+  ADR-0104). Error messages no longer copy values read from the document (date value, archive
+  member name, XML entity name, relationship target) into the step report or the job's error
+  field (#1118).
 - **Accessible triage table on the review page (#718, ADR-0127).** A **Table** tab of
   `/review/:jobId` lists the report's entities and relationships as a filterable, sortable table
   (state, provenance, citation per row) with an explicit checkbox selection — the header checkbox

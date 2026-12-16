@@ -133,7 +133,8 @@ def _discard_child(conn, child_id: str, files: list[Path]) -> None:
                  404: {"description": "No such job, an id that is not a UUID, or its source file is gone."},
                  409: {"description": "The job is uploaded, queued or processing — its run is active; wait for "
                                       "it to finish before rerunning it."},
-                 503: {"description": "The processing queue is full; the child job was not created."},
+                 503: {"description": "The processing queue is full, or the child job could not be started: "
+                                      "the child job and its files were discarded, the parent is untouched (#1115)."},
              })
 @limiter.limit("10/minute")
 def rerun_job(request: Request, job_id: str, body: RerunRequest):
@@ -224,7 +225,30 @@ def rerun_job(request: Request, job_id: str, body: RerunRequest):
 
     from api.worker import _upload_path_for
     file_path = _upload_path_for(child_id)
-    outcome = run_pipeline_async(child_id, file_path or str(files[0]), parent["original_filename"])
+    try:
+        outcome = run_pipeline_async(child_id, file_path or str(files[0]), parent["original_filename"])
+    except Exception as exc:
+        # The same contract as start_job (api/routes/_common.py): a child the queue
+        # already holds will run, so it is answered normally; one that never reached
+        # the queue is discarded with its files and the answer is 503 — never a 500
+        # leaving the child "uploaded" forever with orphan files on disk (#1115).
+        # Never str(exc): a PostgreSQL DETAIL quotes the row it refused — report
+        # content included — and a multi-line message would forge log lines.
+        logger.error("[rerun] could not start child job %s of %s: %s (SQLSTATE %s)",
+                     one_line(child_id), one_line(parent_id), type(exc).__name__,
+                     getattr(exc, "sqlstate", None))
+        with get_conn() as conn:
+            row = conn.execute("SELECT status FROM jobs WHERE id=?", (child_id,)).fetchone()
+        if row is not None and row["status"] in ("queued", "processing"):
+            logger.error("[rerun] job %s is %s although its start raised: %s (SQLSTATE %s)",
+                         one_line(child_id), row["status"], type(exc).__name__,
+                         getattr(exc, "sqlstate", None))
+            outcome = "queued" if row["status"] == "queued" else "started"
+        else:
+            with _lock:
+                with get_conn() as conn:
+                    _discard_child(conn, child_id, files)
+            raise HTTPException(503, "The rerun could not be started — try again in a few minutes.") from exc
     if outcome == "rejected":
         # The queue is full: the child never runs, so its row and files go (#439).
         with _lock:

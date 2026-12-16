@@ -86,12 +86,23 @@ _BLOCKED_LITERAL_HOSTS = frozenset({
 #   stixCyberObservableAdd(type, stix_id, ..., <Type>: ...)   — SCOs (value per type)
 #   stixCoreRelationshipAdd(input: StixCoreRelationshipAddInput!) — relationships
 #   markingDefinitionAdd / labelAdd / externalReferenceAdd    — meta objects
+# The types the generic SDO add cannot carry correctly have their own mutation
+# (#1092): indicatorAdd (IndicatorAddInput keeps valid_from/valid_until,
+# indicator_types), groupingAdd (GroupingAddInput carries the required
+# `context`), threatActorGroupAdd / threatActorIndividualAdd (the generic add
+# refuses Threat-Actor), and artifacts go through stixCyberObservableAdd with
+# hashes or url, the two elements OpenCTI requires of an Artifact.
 # TLP marking-definitions are not sent: the platform ships them under the same
 # well-known STIX ids, and object_marking_refs resolve against them.
 
 _SDO_ADD = "mutation($input: StixDomainObjectAddInput!){ stixDomainObjectAdd(input:$input){ id } }"
 _REPORT_ADD = "mutation($input: ReportAddInput!){ reportAdd(input:$input){ id } }"
 _IDENTITY_ADD = "mutation($input: IdentityAddInput!){ identityAdd(input:$input){ id } }"
+_INDICATOR_ADD = "mutation($input: IndicatorAddInput!){ indicatorAdd(input:$input){ id } }"
+_GROUPING_ADD = "mutation($input: GroupingAddInput!){ groupingAdd(input:$input){ id } }"
+_THREAT_ACTOR_GROUP_ADD = "mutation($input: ThreatActorGroupAddInput!){ threatActorGroupAdd(input:$input){ id } }"
+_THREAT_ACTOR_INDIVIDUAL_ADD = \
+    "mutation($input: ThreatActorIndividualAddInput!){ threatActorIndividualAdd(input:$input){ id } }"
 _IDENTITY_CLASS = {"organization": "Organization", "individual": "Individual",
                    "system": "System", "sector": "Sector", "group": "Organization"}
 _SRO_ADD = "mutation($input: StixCoreRelationshipAddInput!){ stixCoreRelationshipAdd(input:$input){ id } }"
@@ -484,6 +495,14 @@ def _common_input(obj: dict) -> dict:
     return inp
 
 
+def _str_list(value: Any) -> list[str]:
+    """A STIX list field as a list of strings: a bare string (a malformed bundle)
+    is the single element, never iterated into characters."""
+    if isinstance(value, str):
+        return [value]
+    return [str(x) for x in value]
+
+
 def _mutation_for(obj: dict) -> tuple[str, dict] | None:
     """(query, variables) importing one STIX object, or None when the type is not
     one this MVP imports (the caller records it as refused — a partial result,
@@ -522,8 +541,20 @@ def _mutation_for(obj: dict) -> tuple[str, dict] | None:
             if obj.get("hashes"):
                 # StixFileAddInput.hashes is [HashInput{algorithm, hash}] — STIX gives a map
                 sub["hashes"] = [{"algorithm": k, "hash": v} for k, v in obj["hashes"].items()]
-        if t == "artifact" and obj.get("payload_bin"):
-            sub["payload_bin"] = obj["payload_bin"]
+        if t == "artifact":
+            # ArtifactAddInput requires hashes or url (#1092): an artifact with
+            # neither is refused by the platform, so it is refused here, without
+            # a call.
+            if obj.get("url"):
+                sub["url"] = obj["url"]
+            if obj.get("hashes"):
+                sub["hashes"] = [{"algorithm": k, "hash": v} for k, v in obj["hashes"].items()]
+            if obj.get("mime_type"):
+                sub["mime_type"] = obj["mime_type"]
+            if obj.get("payload_bin"):
+                sub["payload_bin"] = obj["payload_bin"]
+            if not (sub.get("hashes") or sub.get("url")):
+                return None
         if not sub:
             return None
         common = _common_input(obj)
@@ -552,6 +583,62 @@ def _mutation_for(obj: dict) -> tuple[str, dict] | None:
     if isinstance(t, str) and t not in ("bundle", "sighting", "observed-data"):
         inp = _common_input(obj)
         name = obj.get("name")
+        if t == "indicator":
+            # IndicatorAddInput, not the generic SDO add: the generic input drops
+            # valid_from/valid_until and indicator_types (#1092).
+            pattern = obj.get("pattern")
+            if not pattern:
+                return None                        # indicatorAdd requires a pattern
+            inp["pattern"] = pattern
+            inp["pattern_type"] = obj.get("pattern_type") or "stix"
+            inp["name"] = name or pattern
+            if obj.get("description"):
+                inp["description"] = obj["description"]
+            if obj.get("valid_from"):
+                inp["valid_from"] = obj["valid_from"]
+            if obj.get("valid_until"):
+                inp["valid_until"] = obj["valid_until"]
+            if obj.get("indicator_types"):
+                inp["indicator_types"] = _str_list(obj["indicator_types"])
+            if obj.get("kill_chain_phases"):
+                inp["killChainPhases"] = [p.get("phase_name", "") for p in obj["kill_chain_phases"]
+                                          if isinstance(p, dict)]
+            return _INDICATOR_ADD, {"input": inp}
+        if t == "grouping":
+            # GroupingAddInput carries the `context` the generic add lacks (#1092).
+            if not name or not obj.get("context"):
+                return None                        # groupingAdd requires name and context
+            inp["name"] = name
+            inp["context"] = obj["context"]
+            if obj.get("description"):
+                inp["description"] = obj["description"]
+            if obj.get("content"):
+                inp["content"] = obj["content"]
+            if obj.get("object_refs"):
+                inp["objects"] = _str_list(obj["object_refs"])
+            return _GROUPING_ADD, {"input": inp}
+        if t == "threat-actor":
+            # The generic add refuses Threat-Actor ("not available resolution"):
+            # the STIX class picks the mutation, group or individual (#1092).
+            if not name:
+                return None
+            inp["name"] = name
+            if obj.get("description"):
+                inp["description"] = obj["description"]
+            if obj.get("aliases"):
+                inp["aliases"] = _str_list(obj["aliases"])
+            actor_types = obj.get("threat_actor_type") or []
+            if isinstance(actor_types, str):
+                actor_types = [actor_types]
+            if actor_types:
+                inp["threat_actor_types"] = [str(x) for x in actor_types]
+            for key in ("roles", "goals", "sophistication", "resource_level", "primary_motivation",
+                        "secondary_motivations", "personal_motivations", "first_seen", "last_seen"):
+                if obj.get(key):
+                    inp[key] = obj[key]
+            individual = any(str(x).lower() == "individual" for x in actor_types)
+            mutation = _THREAT_ACTOR_INDIVIDUAL_ADD if individual else _THREAT_ACTOR_GROUP_ADD
+            return mutation, {"input": inp}
         if not name:
             return None                            # stixDomainObjectAdd requires a name
         inp["name"] = name
@@ -662,9 +749,11 @@ class OpenCTIClient:
         """Import every object of the bundle, one typed mutation each, meta objects
         and containers before relationships.  Returns the partial result:
         {"objects": N, "imported": [ids], "skipped": [{id,type,reason}],
-         "refused": [{id,type,error}]}.  Raises ResponseError only on a transport
-        failure — the caller then retries the whole push, which is idempotent
-        (every object upserts by STIX id, so a re-push adds no duplicate)."""
+         "refused": [{id,type,error}]} — a mutation answered null (or without an
+        id) is a refusal, counted in `refused` with its reason, never an import
+        (#1092).  Raises ResponseError only on a transport failure — the caller
+        then retries the whole push, which is idempotent (every object upserts
+        by STIX id, so a re-push adds no duplicate)."""
         parsed = parse_json_bounded(bundle)
         if (not isinstance(parsed, dict) or parsed.get("type") != "bundle"
                 or not isinstance(parsed.get("objects"), list)):
@@ -698,11 +787,26 @@ class OpenCTIClient:
                 continue
             query, variables = built
             answer = self.graphql(query, variables)     # transport failure raises and retries the push
-            if isinstance(answer, dict) and answer.get("errors"):
+            if not isinstance(answer, dict):
+                result["refused"].append({"id": obj.get("id"), "type": obj.get("type"),
+                                          "error": "the answer is not a GraphQL object"})
+            elif answer.get("errors"):
                 first = answer["errors"][0]
                 msg = first.get("message") if isinstance(first, dict) else str(first)
                 result["refused"].append({"id": obj.get("id"), "type": obj.get("type"),
                                           "error": str(msg)[:300]})
             else:
-                result["imported"].append(obj.get("id"))
+                # A 200 whose mutation field is null (or carries no id) is a refusal
+                # of the destination, not an import (#1092): it is counted apart, in
+                # `refused`, with its reason — never in `imported`.
+                data = answer.get("data")
+                value = next(iter(data.values())) if isinstance(data, dict) and len(data) == 1 else None
+                if isinstance(value, dict) and value.get("id"):
+                    result["imported"].append(obj.get("id"))
+                else:
+                    reason = ("the mutation returned null — the destination refused the object"
+                              if value is None else
+                              "the mutation returned no id — the destination refused the object")
+                    result["refused"].append({"id": obj.get("id"), "type": obj.get("type"),
+                                              "error": reason})
         return result
