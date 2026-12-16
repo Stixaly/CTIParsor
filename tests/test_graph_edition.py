@@ -138,6 +138,19 @@ def test_merge_of_two_rows_with_the_same_value_is_a_plain_dedup(temp_db, temp_db
     assert _rels(temp_db, job)["r1"]["source_value"] == "APT29"
 
 
+def test_merge_rewires_case_and_whitespace_variants_of_the_absorbed_value(temp_db, temp_db_client):
+    """Values are matched trimmed and lower-cased, as the graph and Stage 4 resolve them."""
+    job = _make_job(temp_db)
+    _entity(temp_db, job, "e-a", "APT29", "threat_actor")
+    _entity(temp_db, job, "e-b", "APT29 Group ", "threat_actor")       # trailing space
+    _entity(temp_db, job, "e-x", "WellMess", "malware")
+    _rel(temp_db, job, "r1", "apt29 GROUP", "uses", "WellMess")       # different case
+    resp = _merge(temp_db_client, job, "e-a", "e-b")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["rewired"] == ["r1"]
+    assert _rels(temp_db, job)["r1"]["source_value"] == "APT29"
+
+
 def test_merge_refuses_a_type_mismatch_as_an_alias_collision(temp_db, temp_db_client):
     job = _make_job(temp_db)
     _entity(temp_db, job, "e-a", "APT29", "threat_actor")

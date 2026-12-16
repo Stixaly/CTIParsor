@@ -614,7 +614,7 @@ def _imported_touching(conn, job_id: str, value: str) -> tuple[list[str], list[s
     would still ship (accepted is not 0) and the already-rejected ones."""
     rows = conn.execute(
         f"SELECT id, COALESCE(accepted, 1) AS acc FROM relationships "
-        f"WHERE job_id=? AND (lower(source_value)=lower(?) OR lower(target_value)=lower(?)) "
+        f"WHERE job_id=? AND (lower(btrim(source_value))=lower(btrim(?)) OR lower(btrim(target_value))=lower(btrim(?))) "
         f"AND enrichment_status IN ({_imported_placeholders()})",
         (job_id, value, value, *baseline_stix.IMPORTED),
     ).fetchall()
@@ -629,7 +629,7 @@ def _duplicate_groups(conn, job_id: str) -> list[list[str]]:
     rows = conn.execute(
         "SELECT array_agg(id ORDER BY id) AS ids FROM relationships "
         "WHERE job_id=? AND COALESCE(accepted, 1)<>0 "
-        "GROUP BY lower(source_value), relationship_type, lower(target_value) "
+        "GROUP BY lower(btrim(source_value)), lower(relationship_type), lower(btrim(target_value)) "
         "HAVING count(*)>1",
         (job_id,),
     ).fetchall()
@@ -699,7 +699,7 @@ def merge_entities(job_id: str, body: GraphMergeIn):
                 rewired: set[str] = set()
                 for col in ("source_value", "target_value"):
                     cur = conn.execute(
-                        f"UPDATE relationships SET {col}=? WHERE job_id=? AND lower({col})=lower(?) "
+                        f"UPDATE relationships SET {col}=? WHERE job_id=? AND lower(btrim({col}))=lower(btrim(?)) "
                         f"AND {_not_imported_sql()} RETURNING id",
                         (keep["value"], job_id, absorb["value"], *baseline_stix.IMPORTED),
                     )
@@ -762,7 +762,7 @@ def split_entity(job_id: str, body: GraphSplitIn):
                 ).fetchone()
                 if not row:
                     raise HTTPException(404, "Entity not found")
-                if new_value.lower() == str(row["value"]).lower():
+                if new_value.lower() == str(row["value"]).strip().lower():
                     raise HTTPException(400, "new_value must differ from the entity's own value")
                 _require_revision(conn, job_id, body.expected_revision)
                 if row["enrichment_status"] in baseline_stix.IMPORTED:
@@ -781,11 +781,11 @@ def split_entity(job_id: str, body: GraphSplitIn):
                     missing = [i for i in ids if i not in found_ids]
                     if missing:
                         raise HTTPException(400, f"unknown relationship ids: {', '.join(missing[:10])}")
-                    v = str(row["value"])
+                    v = str(row["value"]).strip().lower()
                     not_touching = [
                         r["id"] for r in found
-                        if str(r["source_value"]).lower() != v.lower()
-                        and str(r["target_value"]).lower() != v.lower()
+                        if str(r["source_value"]).strip().lower() != v
+                        and str(r["target_value"]).strip().lower() != v
                     ]
                     if not_touching:
                         raise HTTPException(
@@ -807,7 +807,7 @@ def split_entity(job_id: str, body: GraphSplitIn):
                 # value and type, else a new manual row.  A value owned by another
                 # type is an alias collision and is refused, not silently resolved.
                 existing = conn.execute(
-                    "SELECT * FROM entities WHERE job_id=? AND lower(value)=lower(?) AND id<>?",
+                    "SELECT * FROM entities WHERE job_id=? AND lower(btrim(value))=lower(btrim(?)) AND id<>?",
                     (job_id, new_value, body.entity_id),
                 ).fetchall()
                 same_type = [e for e in existing if e["entity_type"] == body.new_entity_type]
@@ -835,7 +835,7 @@ def split_entity(job_id: str, body: GraphSplitIn):
                     for col in ("source_value", "target_value"):
                         cur = conn.execute(
                             f"UPDATE relationships SET {col}=? WHERE job_id=? AND id IN "
-                            f"({','.join('?' * len(ids))}) AND lower({col})=lower(?) "
+                            f"({','.join('?' * len(ids))}) AND lower(btrim({col}))=lower(btrim(?)) "
                             f"AND {_not_imported_sql()} RETURNING id",
                             (new_value, job_id, *ids, row["value"], *baseline_stix.IMPORTED),
                         )
