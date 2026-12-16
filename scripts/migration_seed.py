@@ -300,6 +300,7 @@ _RULE_RAW = ("title: Rclone Exfiltration To Cloud Storage\nid: 5f1c3c3e-8f9e-4b4
              "detection:\n  selection:\n    Image|endswith: '\rclone.exe'\n    CommandLine|contains: 'copy'\n"
              "  condition: selection\nlevel: high\ntags:\n  - attack.exfiltration\n  - attack.t1567.002\n")
 _FIGURE_SHA = hashlib.sha256(b"figure 0 of nightbell_notes").hexdigest()
+_SOURCE_SHA = hashlib.sha256(b"the source of nightbell_notes").hexdigest()
 
 
 # ── The spec ─────────────────────────────────────────────────────────────────
@@ -382,6 +383,7 @@ def _jobs(stage4: Path) -> list[dict[str, Any]]:
          "review_revision": 9, "bundle_review_revision": 9,
          "bundle_build_json": json.dumps(_build_record("finalize", "2026-10-21T16:02:44Z")),
          "pipeline_mode": "full", "imported_by": USER_ADMIN,
+         "source_sha256": _SOURCE_SHA,
          "resolved_types_json": json.dumps([{"value": "Rclone", "entity_type": "malware", "source": "cyner"}])},
         {"id": JOB_B, "original_filename": "coldriver-advisory.pdf", "status": "for_review",
          "report_text": stage4_report_text("minimal", stage4), "bundle_json": bundle_b,
@@ -402,6 +404,7 @@ def _jobs(stage4: Path) -> list[dict[str, Any]]:
          # A rerun of JOB_A (#690, version 29): the child names its parent, carries a
          # label, the validated overrides of its run, and took the decisions over.
          "parent_job_id": JOB_A, "run_label": "rerun-1",
+         "source_sha256": _SOURCE_SHA,        # a rerun keeps its parent's fingerprint (#682, version 31)
          "run_config_overrides_json": json.dumps({"GLINER_THRESHOLD": "0.50"}, sort_keys=True),
          "inherit_decisions": 1},
         {"id": JOB_C, "original_filename": "wellmess-followup.txt", "status": "for_review",
