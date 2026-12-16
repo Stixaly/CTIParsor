@@ -208,6 +208,44 @@ def _update_record(conn, record_id: int, **fields) -> None:
     conn.execute(f"UPDATE export_jobs SET {cols} WHERE id=?", (*fields.values(), record_id))
 
 
+def _bounded_result_json(payload: dict, cap: int) -> str:
+    """The push result as JSON that always parses, at most `cap` chars.
+
+    `json.dumps(payload)[:cap]` cut mid-string: the stored `result_json` then did
+    not parse, and every read of the ledger row — the export answer itself, even
+    for a `delivered` row on the next call, and the listing — raised and answered
+    500.  Over the cap, the per-object lists are dropped from the end (each drop
+    counted in a `<key>_omitted` field), so the counts survive and the text stays
+    valid JSON."""
+    text = json.dumps(payload, default=str)
+    if len(text) <= cap:
+        return text
+    keys = ("imported", "skipped", "refused")
+    out: dict[str, Any] = {k: v for k, v in payload.items() if k not in keys}
+    base_len = len(json.dumps(out, default=str))
+    share = max(1, cap - base_len) // len(keys)      # each list gets a third of what remains
+    for key in keys:
+        entries = list(payload.get(key) or [])
+        lo, hi = 0, len(entries)
+        while lo < hi:                       # binary search: how many entries fit in `share`
+            mid = (lo + hi + 1) // 2
+            if len(json.dumps(entries[:mid], default=str)) <= share:
+                lo = mid
+            else:
+                hi = mid - 1
+        out[key] = entries[:lo]
+        if lo < len(entries):
+            out[f"{key}_omitted"] = len(entries) - lo
+    text = json.dumps(out, default=str)
+    if len(text) > cap:                      # key names and counts alone: empty the lists, keep them
+        counts = {k: v for k, v in out.items() if not isinstance(v, list)}
+        for key in keys:
+            counts[key] = []
+            counts[f"{key}_omitted"] = counts.get(f"{key}_omitted", 0) + len(out.get(key) or [])
+        text = json.dumps(counts, default=str)
+    return text
+
+
 def _result_response(row) -> ExportResult:
     d = _record_dict(row)
     return ExportResult(job_id=d["job_id"], destination=d["destination"], status=d["status"],
@@ -291,8 +329,11 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
     try:
         token = read_token()
     except TokenError as exc:
-        # The message says what is wrong with the FILE, never the token itself.
-        raise HTTPException(503, f"the OpenCTI token is not usable: {exc}") from None
+        # Static client-facing message: the exception may cite the secret file's
+        # path or permissions. The detail stays in the server log only.
+        logger.warning("OpenCTI token not usable: %s", one_line(str(exc)))
+        raise HTTPException(503, "the OpenCTI token is not usable "
+                                  "(OPENCTI_TOKEN_FILE missing, unreadable, or too permissive)") from None
 
     max_attempts = env_int("OPENCTI_MAX_ATTEMPTS", default=DEFAULT_MAX_ATTEMPTS)
     backoff = env_float("OPENCTI_RETRY_BACKOFF_S", default=2.0)
@@ -347,7 +388,7 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
             if attempts < max_attempts and backoff > 0:
                 time.sleep(backoff * attempts)
             continue
-        result_json = json.dumps(payload, default=str)[: env_int("OPENCTI_MAX_RESULT_CHARS", default=65536)]
+        result_json = _bounded_result_json(payload, env_int("OPENCTI_MAX_RESULT_CHARS", default=65536))
         with _lock:
             with get_conn() as conn:
                 with transaction(conn):

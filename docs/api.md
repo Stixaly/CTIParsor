@@ -613,7 +613,7 @@ amendment of 2026-10-19).
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/attack/index` | The `mitre_index.json` of the ATT&CK track the API runs (`ATTACK_RELEASE`), byte for byte: `{"techniques": [...], "tactics": [...]}`. `X-Attack-Release` names the release (`19.2`, `20.0`). The ETag is the file's sha256 and `Cache-Control` is `no-cache`, so a matching `If-None-Match` gets a 304. A track without the file answers 404; the default track's file is never served in its place |
+| `GET` | `/api/attack/index` | The `mitre_index.json` of the ATT&CK track the API runs (`ATTACK_RELEASE`), byte for byte: `{"techniques": [...], "tactics": [...]}`. `X-Attack-Release` names the release (`19.2`, `20.0`) — sent only when the manifest's release is numeric, as the rule of #703 requires; a non-numeric label is warned about in the logs and the header is absent (#1098). The ETag is the file's sha256 and `Cache-Control` is `no-cache`, so a matching `If-None-Match` gets a 304. A track without the file answers 404; the default track's file is never served in its place |
 
 ## LLM egress (ADR-0097)
 
