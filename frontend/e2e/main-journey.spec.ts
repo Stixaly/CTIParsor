@@ -5,7 +5,7 @@
 // server holds.
 import { expect, test } from '@playwright/test'
 import {
-  attach, entities, entity, entityCard, expectStixBundle, findJob, fixture, getJob, kanbanCard,
+  attach, entities, entity, entityCard, expectStixBundle, findJob, getJob, kanbanCard, reportFixture,
   markings, openNewReport, progressDialog, recordDialogs, reveal, settledStatus, downloadedJson, JOB_TIMEOUT, STAGE_1_EVENT,
   uniqueName,
 } from './journey'
@@ -19,7 +19,7 @@ test('import, follow, review, complete and download a report', async ({ page, re
   await expect(page.getByRole('heading', { name: 'Threat reports' })).toBeVisible()
   const dialog = await openNewReport(page)
   await attach(page, dialog.getByRole('button', { name: 'Browse files…' }),
-    { name, mimeType: 'text/plain', buffer: fixture('sample_report.txt') })
+    { name, mimeType: 'text/plain', buffer: reportFixture(name, 'sample_report.txt') })
   await expect(dialog.getByText(name, { exact: true })).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Set TLP & PAP to continue' })).toBeDisabled()
   await markings(dialog).tlp('CLEAR').click()

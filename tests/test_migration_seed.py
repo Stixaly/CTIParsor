@@ -99,7 +99,7 @@ def test_an_older_release_s_schema_gets_the_columns_it_has(schema):
     assert seeded.skipped_columns == {
         "jobs": ["activity_at", "bundle_build_json", "bundle_review_revision", "extraction_scope_json",
                  "imported_by", "inherit_decisions", "parent_job_id", "pipeline_mode", "resolved_types_json",
-                 "review_revision", "run_config_overrides_json", "run_label"],
+                 "review_revision", "run_config_overrides_json", "run_label", "source_sha256"],
         "entities": ["baseline_stix_id", "enrichment_status", "mentions_json"],   # v0013, v0027 (#966)
         "relationships": ["assertion_json", "baseline_stix_id", "enrichment_status"],
         "rule_techniques": ["propagated"],

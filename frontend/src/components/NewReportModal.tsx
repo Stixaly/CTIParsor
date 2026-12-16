@@ -6,9 +6,11 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { X, Loader2, AlertTriangle } from 'lucide-react'
-import { uploadFile, ingestText, ingestUrl, inspectBaseline, fetchBaselineStatus, fetchEgress, errorDetail } from '../api/client'
+import { uploadFile, ingestText, ingestUrl, inspectBaseline, fetchBaselineStatus, fetchEgress, errorDetail, DuplicateImportError } from '../api/client'
+import type { DuplicateImportDetail, OnDuplicate } from '../api/client'
 import { TLP_LEVELS, PAP_LEVELS, BASELINE_REASON_LABEL } from '../types'
 import type { MarkingLevel, TlpLevel, PapLevel, PipelineMode, BaselineIntake } from '../types'
+import DuplicateImportDialog from './DuplicateImportDialog'
 import { splitDrop } from './dropFiles'
 import type { IgnoredFile } from './dropFiles'
 
@@ -94,6 +96,11 @@ interface Props {
   onJobCreated: (jobId: string, filename: string) => void
 }
 
+interface ImportAttempt {
+  send: (onDuplicate: OnDuplicate) => Promise<{ job_id: string; filename: string }>
+  isUrl: boolean
+}
+
 export default function NewReportModal({ open, initialFile, initialBundle, initialIgnored, onClose, onJobCreated }: Props) {
   const [value, setValue]       = useState('')
   const [title, setTitle]       = useState('')
@@ -122,6 +129,9 @@ export default function NewReportModal({ open, initialFile, initialBundle, initi
   // for an older ticket is dropped, so a bundle still being read when the modal
   // closed cannot set the markings of the next job.
   const inspectTicket = useRef(0)
+  const submitting = useRef(false)
+  const launcher = useRef<HTMLElement | null>(null)
+  const [duplicate, setDuplicate] = useState<{ detail: DuplicateImportDetail; attempt: ImportAttempt } | null>(null)
   const qc = useQueryClient()
 
   // Without the flag, or if its status cannot be read, only full mode is offered.
@@ -272,6 +282,7 @@ export default function NewReportModal({ open, initialFile, initialBundle, initi
     setPickedTlp(null)
     setPickedPap(null)
     setError(null)
+    setDuplicate(null)
     setPipelineMode('full')
     clearBundle()
     setNotUsed(initialIgnored ?? [])
@@ -280,6 +291,10 @@ export default function NewReportModal({ open, initialFile, initialBundle, initi
       setValue('')
     }
   }, [open, initialFile, initialIgnored, clearBundle])
+
+  useEffect(() => {
+    if (open && document.activeElement instanceof HTMLElement) launcher.current = document.activeElement
+  }, [open])
 
   // 2. Autofocus
   useEffect(() => {
@@ -291,12 +306,12 @@ export default function NewReportModal({ open, initialFile, initialBundle, initi
 
   const onDone = (d: { job_id: string; filename: string }) => {
     setError(null)
+    setDuplicate(null)
     qc.invalidateQueries({ queryKey: ['jobs'] })
     resetAll()
     onClose()
     onJobCreated(d.job_id, d.filename)
   }
-  const onFail = (e: unknown) => setError(errorDetail(e))
 
   // Enrich mode only: the bundle travels with the job request, because the
   // inspect call keeps nothing (ADR-0090).  Full mode sends none of these keys.
@@ -305,40 +320,54 @@ export default function NewReportModal({ open, initialFile, initialBundle, initi
     ? { baseline_bundle: await stixFile.text(), baseline_report_id: reportId }
     : {})
 
-  const fileMut = useMutation({
-    mutationFn: (f: File) => uploadFile(f, { tlpLevel: tlp ?? undefined, papLevel: pap ?? undefined, ...bundleOptions }),
+  const importMut = useMutation({
+    mutationFn: ({ attempt, policy }: { attempt: ImportAttempt; policy: OnDuplicate }) => attempt.send(policy),
     onSuccess: onDone,
-    onError: onFail,
-  })
-  const textMut = useMutation({
-    mutationFn: async () => ingestText({ text: value, title: title.trim() || null, tlp_level: tlp, pap_level: pap, ...(await bundleBody()) }),
-    onSuccess: onDone,
-    onError: onFail,
-  })
-  const urlMut = useMutation({
-    mutationFn: async () => ingestUrl({ url: trimmed, enable_js: enableJs, tlp_level: tlp, pap_level: pap, ...(await bundleBody()) }),
-    onSuccess: onDone,
-    onError: onFail,
+    onError: (e, { attempt, policy }) => {
+      if (e instanceof DuplicateImportError && policy === 'ask') setDuplicate({ detail: e.detail, attempt })
+      else setError(errorDetail(e))
+    },
+    onSettled: () => { submitting.current = false },
   })
 
-  const busy = fileMut.isPending || textMut.isPending || urlMut.isPending
+  const busy = importMut.isPending
+  const submit = (attempt: ImportAttempt, policy: OnDuplicate) => {
+    if (submitting.current) return
+    submitting.current = true
+    setError(null)
+    importMut.mutate({ attempt, policy })
+  }
 
   // 3. Escape.  Not while a request is in flight: its answer would reset a form the
   // analyst may have reopened (#826), as Cancel already refuses to.
   useEffect(() => {
-    if (!open) return
+    if (!open || duplicate) return
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !busy) onClose()
     }
     document.addEventListener('keydown', handler)
     return () => document.removeEventListener('keydown', handler)
-  }, [open, onClose, busy])
+  }, [open, onClose, busy, duplicate])
 
   const handleSubmit = () => {
     if (!canSubmit) return
-    if (mode === 'file') { if (file) fileMut.mutate(file) }
-    else if (mode === 'url') urlMut.mutate()
-    else if (mode === 'text') textMut.mutate()
+    if (mode === 'file' && file) {
+      submit({
+        isUrl: false,
+        send: onDuplicate => uploadFile(file, { tlpLevel: tlp ?? undefined, papLevel: pap ?? undefined,
+                                               ...bundleOptions, onDuplicate }),
+      }, 'ask')
+    } else if (mode === 'url' || mode === 'text') {
+      submit({
+        isUrl: mode === 'url',
+        send: async on_duplicate => {
+          const options = { tlp_level: tlp, pap_level: pap, on_duplicate, ...(await bundleBody()) }
+          return mode === 'url'
+            ? ingestUrl({ url: trimmed, enable_js: enableJs, ...options })
+            : ingestText({ text: value, title: title.trim() || null, ...options })
+        },
+      }, 'ask')
+    }
   }
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -458,6 +487,23 @@ export default function NewReportModal({ open, initialFile, initialBundle, initi
   )
 
   if (!open) return null
+  if (duplicate) {
+    return (
+      <DuplicateImportDialog
+        detail={duplicate.detail}
+        recapturesUrl={duplicate.attempt.isUrl}
+        pending={busy}
+        error={error}
+        restoreFocus={launcher.current}
+        onCreate={() => submit(duplicate.attempt, 'create')}
+        onCancel={() => {
+          if (submitting.current) return
+          setDuplicate(null)
+          onClose()
+        }}
+      />
+    )
+  }
 
   const ext = file ? (file.name.split('.').pop()?.toUpperCase() ?? '') : ''
   const meta = MODE_META[mode]

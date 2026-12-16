@@ -9,6 +9,14 @@ theme.
 
 ## [Unreleased]
 
+- **An import can ask before analysing content already imported (#682, ADR-0125).** `POST /api/upload`,
+  `/api/ingest/text` and `/api/ingest/url` take `on_duplicate`: `create`, the default, behaves as before; `ask`
+  answers 409 when a report with the same content exists, with the five newest matches and their TLP, PAP,
+  extraction scope and mode, and creates no job. The New report dialog asks, then offers to open a report,
+  analyse anyway or cancel. Migration 31 adds `jobs.source_sha256`; reports imported before it never match, and
+  no review decision is reused. With `create`, a database failure while storing the job now answers 503 instead
+  of an unhandled 500. When the answer to the COMMIT is lost, the stored job decides the answer; the source is
+  kept if the store cannot be read.
 - **Mutexes and command lines can be extracted, off by default (#974, ADR-0124).** With
   `EXTRACT_HOST_ARTIFACTS=true`, Stage 2 extracts the mutexes a report names and the command lines of a fixed list
   of programs, each with its sentence; a command whose end is uncertain is left out and counted. They ship as

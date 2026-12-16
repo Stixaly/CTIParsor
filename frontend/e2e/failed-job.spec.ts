@@ -5,7 +5,8 @@
 // progress event (the page does not show it): the test reads it there.
 import { expect, test } from '@playwright/test'
 import {
-  attach, closeProgress, findJob, fixture, getJob, markings, openNewReport, progressEvents, settledStatus, uniqueName,
+  attach, closeProgress, findJob, fixture, getJob, markings, openNewReport, progressEvents, reportFixture,
+  settledStatus, uniqueName,
   type Bundle,
 } from './journey'
 
@@ -22,7 +23,7 @@ test('a report the worker cannot use shows as failed on the dashboard', async ({
     { name: 'bad_lang.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bundle)) })
   await expect(dialog.getByText(/^\d+ objects kept from the bundle$/)).toBeVisible()
   await attach(page, dialog.getByRole('button', { name: 'Browse files…' }),
-    { name, mimeType: 'text/plain', buffer: fixture('baselines', 'opencti_report.txt') })
+    { name, mimeType: 'text/plain', buffer: reportFixture(name, 'baselines', 'opencti_report.txt') })
   await markings(dialog).pap('WHITE').click()
   await dialog.getByRole('button', { name: 'Create job' }).click()
   await expect(dialog).toBeHidden()

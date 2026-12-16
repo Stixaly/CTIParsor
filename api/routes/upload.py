@@ -2,6 +2,7 @@
 becomes a job."""
 import codecs
 import re
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -14,9 +15,10 @@ from api.body_limit import ENVELOPE_BYTES
 from api.disk_space import refuse_if_disk_is_short
 from api.paths import uploads_dir
 from api.rate_limit import limiter
-from api.response_models.upload import UploadResult
+from api.response_models.upload import OnDuplicate, UploadResult
 from api.routes._common import (
-    BASELINE_REFUSED,
+    IMPORT_RESPONSES,
+    ImportOutcomeUnknown,
     baseline_markings,
     check_baseline_request,
     enrichment_enabled,
@@ -114,7 +116,7 @@ def _looks_like_html(chunk: bytes) -> bool:
 
 
 @router.post("/upload", response_model=UploadResult, response_model_exclude_unset=True,
-             responses=BASELINE_REFUSED)
+             responses=IMPORT_RESPONSES)
 @limiter.limit("10/minute")
 def upload_file(
     request: Request,
@@ -125,6 +127,7 @@ def upload_file(
     baseline_report_id: str | None = Form(None),
     extraction_preset: str | None = Form(None),
     extraction_types: list[str] | None = Form(None),
+    on_duplicate: OnDuplicate = Form("create"),
 ):
     """
     Upload a CTI report file for processing.
@@ -148,11 +151,12 @@ def upload_file(
     type, or a disagreement; without either, every type.
 
     Declared as a plain `def`, not `async def`: the body does blocking disk I/O
-    (`dest.open("wb")`, `f.write`) and a synchronous SQLite insert (`start_job`).
+    (`dest.open("wb")`, `f.write`) and a synchronous PostgreSQL insert (`start_job`).
     FastAPI runs a sync path operation in a worker thread automatically, so
     those calls never block the event loop the way they would inside an
     `async def` that never awaits them.
     """
+    imported_by = importing_user_id(request)
     tlp_level = clean_tlp(tlp_level)
     pap_level = clean_pap(pap_level)
     extraction_scope = resolve_extraction_scope(extraction_preset, extraction_types)
@@ -233,22 +237,24 @@ def upload_file(
     job_id = str(uuid4())
     uploads = uploads_dir()
     dest = uploads / f"{job_id}{suffix}"
-    uploads.mkdir(parents=True, exist_ok=True)
-
     # Stream remaining content to disk
     written = len(first_chunk)
+    fingerprint = sha256(first_chunk)
     try:
+        uploads.mkdir(parents=True, exist_ok=True)
         with dest.open("wb") as f:
             f.write(first_chunk)
             while chunk := file.file.read(1024 * 64):  # 64 KB chunks
                 written += len(chunk)
                 if written > _MAX_BYTES:
-                    dest.unlink(missing_ok=True)
                     raise HTTPException(
                         413,
                         f"File too large. Maximum allowed size is {_MAX_BYTES // (1024*1024)} MB."
                     )
                 f.write(chunk)
+                fingerprint.update(chunk)
+        if dest.stat().st_size == 0:
+            raise HTTPException(500, "File upload failed — empty file")
     except HTTPException:
         dest.unlink(missing_ok=True)
         raise  # re-raise 413 as-is
@@ -259,10 +265,9 @@ def upload_file(
             "File upload failed — disk write error"
         ) from exc
 
-    # Verify file was written correctly
-    if not dest.exists() or dest.stat().st_size == 0:
+    except BaseException:
         dest.unlink(missing_ok=True)
-        raise HTTPException(500, "File upload failed — empty file")
+        raise
 
     # The baseline is read last, once the cheap checks on the report have passed
     # and it is on disk.  The file becomes the job's only once `start_job` has
@@ -274,7 +279,9 @@ def upload_file(
             read_baseline_file(baseline_stix.file) if baseline_stix is not None else None, baseline_report_id)
         tlp_level, pap_level = baseline_markings(baseline, tlp_level, pap_level)
         return start_job(job_id, dest, file.filename or "unknown", tlp_level, pap_level, baseline=baseline,
-                         imported_by=importing_user_id(request), extraction_scope=extraction_scope)
-    except BaseException:
-        dest.unlink(missing_ok=True)
+                         imported_by=imported_by, extraction_scope=extraction_scope,
+                         source_sha256=fingerprint.hexdigest(), check_duplicate=on_duplicate == "ask")
+    except BaseException as exc:
+        if not isinstance(exc, ImportOutcomeUnknown):  # its job may exist: the report stays with it
+            dest.unlink(missing_ok=True)
         raise
