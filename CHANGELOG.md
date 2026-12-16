@@ -9,6 +9,13 @@ theme.
 
 ## [Unreleased]
 
+- **Stage 1 reads document parts it lost (#983, ADR-0123).** Word headers, footers, footnotes, endnotes, text
+  boxes, content controls, simple fields and tracked insertions are read; deleted text is not. An HTML page is
+  decoded from its byte order mark, its bytes or its declared encoding (Windows-125x, ISO-8859, KOI8, Chinese,
+  Japanese and Korean encodings included) instead of always as UTF-8, and invalid bytes are replaced with a note.
+  A row of an HTML data table is one line, so a file name stays beside its hash. One scanned page no longer
+  changes how the other pages of a PDF are read. A partial read degrades Stage 1 with its reason. Reports already
+  processed need a new run.
 - **ATT&CK Navigator layers (#703).** Download a UTF-8 Enterprise, Mobile, or ICS layer from Review or
   `GET /api/jobs/{id}/navigator`, with tactics and parent expansion from the export's ATT&CK track and
   the strongest review colour and evidence for each technique and tactic. The API warns when a stored
