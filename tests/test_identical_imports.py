@@ -373,7 +373,8 @@ def test_failed_create_that_cannot_be_marked_leaves_no_matchable_fingerprint(cli
 
 def test_rerun_child_whose_start_fails_is_not_a_matchable_duplicate(client, temp_db, monkeypatch):
     # A rerun writes its child "uploaded", with the copied fingerprint, before starting it. When the start raises,
-    # nothing marks the child: it never runs, so an `ask` import of the same source must not be refused for it.
+    # the child is discarded with its files and the route answers 503 (#1115): no orphan row, no orphan file, the
+    # parent stays. The discarded child never runs, so an `ask` import of the same source must not be refused for it.
     from api.routes import rerun
 
     created = _upload(client, policy="create")
@@ -386,13 +387,14 @@ def test_rerun_child_whose_start_fails_is_not_a_matchable_duplicate(client, temp
 
     with monkeypatch.context() as broken:
         broken.setattr(rerun, "run_pipeline_async", boom)
-        with pytest.raises(RuntimeError):
-            client.post(f"/api/jobs/{parent}/rerun", json={})
+        response = client.post(f"/api/jobs/{parent}/rerun", json={})
+    assert response.status_code == 503, response.text
+    assert [row["status"] for row in _rows(temp_db)] == ["failed"]
+    assert len(_files()) == 1
     assert client.delete(f"/api/jobs/{parent}").status_code == 200
-    assert [row["status"] for row in _rows(temp_db)] == ["uploaded"]
     second = _upload(client, policy="ask")
     assert second.status_code == 200, second.text
-    assert sorted(row["status"] for row in _rows(temp_db)) == ["queued", "uploaded"]
+    assert [row["status"] for row in _rows(temp_db)] == ["queued"]
 
 
 def test_slow_job_insert_is_not_cut_by_the_lookup_timeout(client, temp_db):

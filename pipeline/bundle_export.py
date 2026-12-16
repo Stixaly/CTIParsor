@@ -150,6 +150,12 @@ def stamp_export_props(doc: dict, *, mode: str, verdict: str | None = None,
         if not isinstance(obj, dict):
             continue
         oid = obj.get("id")
+        if not isinstance(oid, str):
+            # A malformed id (list, dict, …) is unhashable: testing it against the
+            # id sets would raise TypeError and turn the serving into a 500.  The
+            # object is simply not stampable (#1098) — as GET /navigator already
+            # ignores malformed report ids.
+            continue
         if status_map and oid in status_map and oid not in baseline_ids:
             obj[PROP_REVIEW_STATUS] = status_map[oid]
         if obj.get("type") == "report" and oid not in baseline_ids:
@@ -213,7 +219,10 @@ def drop_dangling_refs(doc: dict, ledger: dict) -> dict:
     baseline_ids = {oid for oid, rec in (ledger or {}).get("objects", {}).items()
                     if isinstance(rec, dict) and rec.get("origin") == "baseline"}
     while True:
-        ids = {o.get("id") for o in doc.get("objects", []) if isinstance(o, dict) and o.get("id")}
+        # Only string ids join the set: a malformed id (list, dict, …) is unhashable
+        # and would raise TypeError here, turning the export into a 500 (#1098).
+        ids = {o["id"] for o in doc.get("objects", [])
+               if isinstance(o, dict) and isinstance(o.get("id"), str) and o["id"]}
         kept: list = []
         changed = False
         for obj in doc.get("objects", []):
@@ -221,7 +230,7 @@ def drop_dangling_refs(doc: dict, ledger: dict) -> dict:
                 kept.append(obj)
                 continue
             oid = obj.get("id")
-            if oid in baseline_ids:
+            if isinstance(oid, str) and oid in baseline_ids:
                 kept.append(obj)      # ADR-0090 I2: ship as received
                 continue
             if obj.get("type") == "relationship":
