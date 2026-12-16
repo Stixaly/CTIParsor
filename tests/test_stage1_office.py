@@ -244,8 +244,11 @@ def test_a_nested_archive_member_is_refused(tmp_path):
     _zip_with(inner, {"x": b"y"})
     path = _zip_with(tmp_path / "nested.xlsx",
                      {"[Content_Types].xml": b"<Types/>", "evil.zip": inner.read_bytes()})
-    with pytest.raises(ValueError, match=r"archive imbriquée refus. : evil\.zip"):
+    with pytest.raises(ValueError, match=r"archive imbriquée refus.") as excinfo:
         ingest(str(path))
+    # The member's name is read from the document: it must not leak into the
+    # job's error field or the Stage 1 report (#1118).
+    assert "evil.zip" not in str(excinfo.value)
 
 
 def test_a_vba_macro_member_is_refused(tmp_path):
