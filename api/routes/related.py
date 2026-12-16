@@ -1,0 +1,276 @@
+"""Suggest related reports using whole values that ship on both sides (#694)."""
+from collections import defaultdict
+from dataclasses import dataclass
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+
+from api.db import DB_ERRORS, get_conn, transaction
+from api.logging_config import get_logger
+from api.rate_limit import limiter
+from api.response_models.related import (
+    EvidenceCounts,
+    RelatedEvidence,
+    RelatedExclusions,
+    RelatedReport,
+    RelatedReports,
+    Strength,
+)
+from api.routes.search import SEARCH_RATE_LIMIT
+from models.schemas import EntityType
+from pipeline.aliases import alias_surface_forms, canonical_name, mitre_id_for
+from pipeline.benign import benign_reason
+from pipeline.decisions import SHIPS
+
+router = APIRouter(prefix="/api/jobs", tags=["related"])
+logger = get_logger(__name__)
+
+SOURCE_ROWS = 256
+VALUE_BYTES = 1024
+PROBE_ROWS = 256
+FILENAME_CHARS = 240
+EVIDENCE_LIMIT = 5
+FREQUENCY_SAMPLE = 1000
+FREQUENCY_MIN_STORE = 20
+FREQUENCY_MIN_DOCUMENTS = 10
+FREQUENCY_DIVISOR = 10
+STATEMENT_TIMEOUT = "750ms"
+
+_ANALYSED = ("for_review", "reviewing", "completed")
+_STRONG = (
+    EntityType.MD5, EntityType.SHA1, EntityType.SHA256, EntityType.SHA512,
+    EntityType.DOMAIN, EntityType.IPV4, EntityType.IPV6, EntityType.URL, EntityType.EMAIL,
+    EntityType.REGISTRY_KEY, EntityType.MUTEX, EntityType.COMMAND_LINE,
+)
+_MEDIUM = (EntityType.THREAT_ACTOR, EntityType.INTRUSION_SET, EntityType.MALWARE, EntityType.CAMPAIGN, EntityType.CVE)
+_WEAK = (EntityType.TOOL, EntityType.TTP, EntityType.TECHNIQUE)
+# The shipped gazetteer distinguishes actors and software; it has no campaign
+# entries. An actor alias used as a campaign name must stay a literal.
+_NAMED = {
+    EntityType.THREAT_ACTOR: "threat-actor", EntityType.INTRUSION_SET: "intrusion-set",
+    EntityType.MALWARE: "malware",
+}
+# The index finds case variants, but these types can be case-sensitive.
+_CASE_SENSITIVE = (EntityType.URL, EntityType.MUTEX, EntityType.COMMAND_LINE)
+_STRENGTHS: tuple[Strength, ...] = ("strong", "medium", "weak")
+_RANK = {strength: index for index, strength in enumerate(_STRENGTHS)}
+_FORCE = {kind: strength for strength, kinds in zip(_STRENGTHS, (_STRONG, _MEDIUM, _WEAK), strict=True)
+          for kind in kinds}
+
+# Bound the source before reading its value texts. The job_id index serves the
+# source scan; ordering IDs makes the capped sample reproducible.
+_SOURCE_SQL = f"""
+    WITH source AS MATERIALIZED (
+        SELECT id, status FROM jobs WHERE id = ?
+    ), entities_to_read AS MATERIALIZED (
+        SELECT id, entity_type, CASE WHEN entity_type = ANY(?) THEN 0
+                                    WHEN entity_type = ANY(?) THEN 1 ELSE 2 END AS priority
+        FROM entities
+        WHERE job_id = (SELECT id FROM source WHERE status = ANY(?))
+          AND entity_type = ANY(?) AND {SHIPS}
+        ORDER BY priority, id
+        LIMIT ?
+    ), cohort AS (
+        SELECT count(*) AS size FROM (SELECT 1 FROM jobs WHERE status = ANY(?) LIMIT ?) analysed
+    )
+    SELECT source.status, cohort.size, chosen.entity_type,
+           CASE WHEN octet_length(e.value) <= ? THEN e.value END AS value,
+           CASE WHEN octet_length(e.value) <= ? THEN lower(e.value) END AS folded
+    FROM source CROSS JOIN cohort
+    LEFT JOIN entities_to_read chosen ON true
+    LEFT JOIN entities e ON e.id = chosen.id
+    ORDER BY chosen.priority, chosen.id
+"""
+
+# UNION (distinct) visits every family member once, even in a cycle. A deleted
+# parent can still connect siblings via its id. Limit before type/review
+# filtering so rejected or mis-typed rows cannot force an unbounded scan.
+_MATCH_SQL = f"""
+    WITH RECURSIVE source AS MATERIALIZED (
+        SELECT id, source_sha256 FROM jobs WHERE id = ?
+    ), family(id) AS (
+        SELECT id FROM source
+        UNION
+        SELECT relative.id FROM family f CROSS JOIN LATERAL (
+            SELECT parent_job_id AS id FROM jobs WHERE id = f.id AND parent_job_id IS NOT NULL
+            UNION ALL
+            SELECT id FROM jobs WHERE parent_job_id = f.id
+        ) relative
+    )
+    SELECT probe.key, hit.capped, hit.job_id,
+           CASE WHEN f.id IS NOT NULL THEN 'rerun'
+                WHEN j.source_sha256 = source.source_sha256 THEN 'identical' END AS exclusion
+    FROM source
+    CROSS JOIN unnest(?::int[], ?::text[], ?::text[], ?::text[]) probe(key, kind, spelling, exact)
+    CROSS JOIN LATERAL (
+        WITH raw AS MATERIALIZED (
+            SELECT job_id, entity_type, accepted, held_reason,
+                   CASE WHEN probe.exact IS NOT NULL THEN value END AS exact_value
+            FROM entities
+            WHERE lower(value) = lower(probe.spelling)
+            LIMIT ?
+        ), probe_size AS (SELECT count(*) AS size FROM raw)
+        SELECT false AS capped, job_id FROM raw, probe_size
+        WHERE probe_size.size <= ? AND entity_type = probe.kind AND {SHIPS}
+          AND (probe.exact IS NULL OR exact_value = probe.exact)
+        GROUP BY job_id
+        UNION ALL
+        SELECT true, NULL FROM probe_size WHERE probe_size.size > ?
+    ) hit
+    LEFT JOIN jobs j ON j.id = hit.job_id
+    LEFT JOIN family f ON f.id = j.id
+    WHERE hit.capped OR j.status = ANY(?)
+"""
+
+
+@dataclass(frozen=True)
+class _Key:
+    kind: EntityType
+    value: str
+    strength: Strength
+    spellings: tuple[str, ...]
+    exact: str | None = None
+
+
+def _key(kind: EntityType, value: str, folded: str) -> _Key:
+    """Expand only aliases that resolve back to the same typed ATT&CK identity."""
+    strength = _FORCE[kind]
+    if kind in _CASE_SENSITIVE:
+        return _Key(kind, value, strength, (value,), value)
+    stix_type = _NAMED.get(kind)
+    mid = mitre_id_for(value, stix_type) if stix_type and value == value.strip() else None
+    if mid:
+        spellings = tuple(sorted(form for form in alias_surface_forms(value, stix_type)
+                                 if mitre_id_for(form, stix_type) == mid))
+        name = canonical_name(value, stix_type)
+        display = name if mitre_id_for(name, stix_type) == mid else mid
+        return _Key(kind, display, strength, spellings)
+    return _Key(kind, folded, strength, (folded,))
+
+
+def _suggest(job_id: str, limit: int) -> RelatedReports:
+    """Read the bounded source and probe sets, then resolve live filenames for the ranked page."""
+    excluded = RelatedExclusions()
+    with transaction(get_conn()) as conn:
+        conn.execute("SELECT set_config('statement_timeout', ?, true)", (STATEMENT_TIMEOUT,))
+        source = conn.execute(_SOURCE_SQL, (
+            job_id, list(_STRONG), list(_MEDIUM), list(_ANALYSED), list(_FORCE),
+            SOURCE_ROWS + 1, list(_ANALYSED), FREQUENCY_SAMPLE, VALUE_BYTES, VALUE_BYTES,
+        )).fetchall()
+        if not source:
+            raise HTTPException(404, "Job not found")
+        if source[0]["status"] not in _ANALYSED:
+            raise HTTPException(409, "Report has not been analysed")
+
+        keys: set[_Key] = set()
+        rows = [row for row in source if row["entity_type"] is not None]
+        source_limited = len(rows) > SOURCE_ROWS
+        for row in rows[:SOURCE_ROWS]:
+            value = row["value"]
+            if value is None:
+                excluded.oversized += 1
+            elif not value.strip():
+                excluded.blank += 1
+            else:
+                keys.add(_key(EntityType(row["entity_type"]), value, row["folded"]))
+
+        eligible = []
+        for key in sorted(keys, key=lambda item: (item.kind, item.value, item.spellings)):
+            if benign_reason(key.kind, key.value):
+                excluded.benign += 1
+            else:
+                eligible.append(key)
+
+        probes = [(i, key.kind, spelling, key.exact)
+                  for i, key in enumerate(eligible) for spelling in key.spellings]
+        indices, kinds, spellings, exacts = zip(*probes, strict=True) if probes else ((), (), (), ())
+        matches = conn.execute(_MATCH_SQL, (
+            job_id, list(indices), list(kinds), list(spellings), list(exacts),
+            PROBE_ROWS + 1, PROBE_ROWS, PROBE_ROWS, list(_ANALYSED),
+        )).fetchall()
+        reports: dict[int, dict[str, str | None]] = defaultdict(dict)
+        capped = set()
+        for index, cap_hit, candidate, exclusion in matches:
+            if cap_hit:
+                capped.add(index)
+            else:
+                reports[index][candidate] = exclusion
+
+        cohort = source[0]["size"]
+        common_at = max(FREQUENCY_MIN_DOCUMENTS, (cohort + FREQUENCY_DIVISOR - 1) // FREQUENCY_DIVISOR)
+        evidence: dict[str, list[tuple[_Key, int]]] = defaultdict(list)
+        exclusions: dict[str, str] = {}
+        excluded.probe_limited = len(capped)
+        for index, key in enumerate(eligible):
+            if index in capped:
+                continue
+            hits = reports[index]
+            if cohort >= FREQUENCY_MIN_STORE and len(hits) >= common_at:
+                excluded.common += 1
+                continue
+            for candidate, exclusion in hits.items():
+                if candidate == job_id:
+                    continue
+                if exclusion:
+                    if key.strength != "weak":
+                        exclusions[candidate] = exclusion
+                else:
+                    evidence[candidate].append((key, len(hits)))
+        excluded.reruns = sum(reason == "rerun" for reason in exclusions.values())
+        excluded.identical_imports = len(exclusions) - excluded.reruns
+        compared = len(eligible) - excluded.common - excluded.probe_limited
+
+        ranks: list[tuple[int, int, int, int, str]] = []
+        for candidate, keys_and_counts in evidence.items():
+            strengths = [key.strength for key, _ in keys_and_counts]
+            strong, medium, weak = (strengths.count(force) for force in _STRENGTHS)
+            if strong or medium:
+                ranks.append((-strong, -medium, -weak, sum(freq for _, freq in keys_and_counts), candidate))
+        page = sorted(ranks)[:limit + 1]
+        filenames = dict(conn.execute(
+            """SELECT id, CASE WHEN length(filename) > ? THEN left(filename, ? - 1) || '…'
+                               ELSE filename END
+               FROM (SELECT id, left(original_filename, ?) AS filename FROM jobs
+                     WHERE id = ? OR (id = ANY(?) AND status = ANY(?))) visible""",
+            (FILENAME_CHARS, FILENAME_CHARS, FILENAME_CHARS + 1, job_id,
+             [rank[-1] for rank in page], list(_ANALYSED)),
+        ).fetchall())
+        if job_id not in filenames:
+            raise HTTPException(404, "Job not found")
+
+    results = []
+    for strong, medium, weak, _, candidate in page:
+        if candidate not in filenames:
+            continue
+        preview = sorted(evidence[candidate],
+                         key=lambda item: (_RANK[item[0].strength], item[1], item[0].kind, item[0].value))
+        results.append(RelatedReport(
+            job_id=candidate, filename=filenames[candidate],
+            counts=EvidenceCounts(strong=-strong, medium=-medium, weak=-weak),
+            evidence=[RelatedEvidence(entity_type=key.kind, value=key.value, strength=key.strength)
+                      for key, _ in preview[:EVIDENCE_LIMIT]],
+        ))
+    return RelatedReports(
+        state="matches" if results else "no_matches" if compared else "nothing_to_compare",
+        reports=results[:limit], truncated=len(results) > limit, source_limited=source_limited,
+        compared_values=compared, excluded=excluded,
+    )
+
+
+@router.get(
+    "/{job_id}/related", response_model=RelatedReports,
+    responses={404: {"description": "Job not found"}, 409: {"description": "Report has not been analysed"},
+               503: {"description": "Could not compute related reports"}},
+)
+@limiter.limit(SEARCH_RATE_LIMIT)
+def related_reports(request: Request, response: Response, job_id: str, limit: int = Query(10, ge=1, le=20)):
+    """Suggest reports that share typed bundle evidence, ranked strongest first."""
+    try:
+        job_id = str(UUID(job_id))
+    except ValueError:
+        raise HTTPException(404, "Job not found") from None
+    try:
+        return _suggest(job_id, limit)
+    except DB_ERRORS as exc:
+        logger.warning("Related report comparison failed: %s", type(exc).__name__)
+        raise HTTPException(503, "Could not compute related reports") from None

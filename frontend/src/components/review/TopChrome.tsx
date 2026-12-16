@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, GitGraph, ShieldCheck, Download, FileCode, FileText, Loader2, Printer, BadgeCheck, BadgeAlert, RotateCcw, GitCompareArrows } from 'lucide-react'
 import { NAVIGATOR_DOMAINS, type NavigatorDomain } from '../../api/client'
 import { useAppTheme, themeLabel, THEME_LABELS } from '../../context/ThemeContext'
@@ -70,6 +71,7 @@ export default function TopChrome({
   const { theme, accentKey, isDark, lightTheme, toggleDark } = useAppTheme()
   // A reader gets no Finalize (a write) and no rule export (an analyst's read, docs/api-permissions.md).
   const readOnly = useReadOnly()
+  const { jobId } = useParams()
   const [navigatorOpen, setNavigatorOpen] = useState(false)
   const navigatorToggle = useRef<HTMLButtonElement>(null)
 
@@ -122,6 +124,7 @@ export default function TopChrome({
           <ShieldCheck size={14} />
           Coverage
         </button>
+        {jobId && <Link className="btn-ghost" to={`/related/${encodeURIComponent(jobId)}`}>Related reports</Link>}
 
         {/* #690/#687: rerun this report as a child job, or diff its bundle
             against another report's.  onRerun is only passed for an analyst. */}
