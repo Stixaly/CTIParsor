@@ -52,6 +52,7 @@ from pipeline.stage4_stix_mapping import (
     normalise_tlp,
 )
 from pipeline.stix_access import field
+from pipeline.stix_ids import js_trim
 
 # ── Constants and types ─────────────────────────────────────────────────────
 
@@ -192,7 +193,7 @@ def normalize_value(entity_type: str, value: str) -> str:
         # and re2, which refang runs on where it is installed (CI), cannot read it.
         return ""
     if et == "command_line":
-        return v
+        return js_trim(value)          # as its OpenCTI id and Stage 4 trim it (ADR-0124)
     if et in OBSERVABLE_ENTITY_TYPES:
         v = refang(v).strip()              # a defanged SCO value, or a defanged report one
     if et in ("ipv4", "ipv6"):

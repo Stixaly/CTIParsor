@@ -354,3 +354,15 @@ def test_a_lone_process_on_the_opencti_id_is_downgraded_and_a_wrong_id_is_refuse
     assert lone.status == VALIDATED and any("OpenCTI standard ID" in w for w in lone.warnings)
     wrong = validate_bundle(_process_bundle([_process(shared, "cmd /c calc")]), quiet=True)
     assert wrong.status == INVALID
+
+
+def test_a_process_command_with_a_lone_surrogate_is_refused_not_raised():
+    import json
+
+    from pipeline.stage5_validation import INVALID, validate_bundle
+    from pipeline.stix_ids import process_id
+
+    bundle = json.dumps({"type": "bundle", "id": "bundle--5f2f7c1e-8a0f-4b0e-9c55-0d8a3f2b6c11", "objects": [
+        {"type": "process", "spec_version": "2.1", "id": process_id("cmd /c whoami"), "command_line": "cmd \ud800"},
+    ]})
+    assert validate_bundle(bundle, quiet=True).status == INVALID

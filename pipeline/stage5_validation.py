@@ -68,10 +68,13 @@ def _opencti_process_uuid_errors(bundle_json: str) -> set[str]:
     objects = data.get("objects", [data])
 
     def opencti_process(obj: dict) -> bool:
-        return (obj.get("type") == "process"
-                and "pid" not in obj
-                and isinstance(obj.get("command_line"), str)
-                and obj.get("id") == process_id(obj["command_line"]))
+        command = obj.get("command_line")
+        if obj.get("type") != "process" or "pid" in obj or not isinstance(command, str):
+            return False
+        try:
+            return obj.get("id") == process_id(command)
+        except UnicodeEncodeError:      # a lone surrogate has no id: the error stays
+            return False
 
     all_opencti: dict[str, bool] = {}
     for obj in objects:
