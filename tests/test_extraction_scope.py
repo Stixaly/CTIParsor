@@ -108,8 +108,8 @@ def test_parse_types_names_what_it_refuses():
     assert parse_types(["infrastructure"]) == frozenset({"infrastructure"})   # whether it is offered is the API's check
     with pytest.raises(ValueError, match="at least one"):
         parse_types([])
-    with pytest.raises(ValueError, match="mutex, nonsense"):
-        parse_types(["malware", "nonsense", "mutex"])
+    with pytest.raises(ValueError, match="nonsense, x509-certificate"):
+        parse_types(["malware", "nonsense", "x509-certificate"])
 
 
 def test_a_document_with_a_bad_scope_stops_the_run_before_any_stage(sample_cti_text):

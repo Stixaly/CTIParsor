@@ -519,6 +519,12 @@
         "all"
       ]
     },
+    "env EXTRACT_HOST_ARTIFACTS": {
+      "set": false,
+      "values": [
+        "false"
+      ]
+    },
     "env FIGURES_MAX_READ": {
       "set": false,
       "values": [

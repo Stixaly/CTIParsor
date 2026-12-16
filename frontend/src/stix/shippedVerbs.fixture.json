@@ -44,10 +44,6 @@
    "based-on",
    "related-to"
   ],
-  "artifact>process": [
-   "based-on",
-   "related-to"
-  ],
   "artifact>threat-actor": [
    "indicates",
    "related-to"
@@ -108,6 +104,9 @@
   "attack-pattern>network-traffic": [
    "indicates"
   ],
+  "attack-pattern>process": [
+   "indicates"
+  ],
   "attack-pattern>software": [
    "indicates"
   ],
@@ -166,10 +165,6 @@
    "related-to"
   ],
   "autonomous-system>observed-data": [
-   "based-on",
-   "related-to"
-  ],
-  "autonomous-system>process": [
    "based-on",
    "related-to"
   ],
@@ -297,6 +292,11 @@
    "mitigates",
    "related-to"
   ],
+  "course-of-action>process": [
+   "investigates",
+   "mitigates",
+   "related-to"
+  ],
   "course-of-action>software": [
    "investigates",
    "mitigates",
@@ -381,10 +381,6 @@
    "based-on",
    "related-to"
   ],
-  "domain-name>process": [
-   "based-on",
-   "related-to"
-  ],
   "domain-name>threat-actor": [
    "indicates",
    "related-to"
@@ -435,10 +431,6 @@
    "related-to"
   ],
   "email-addr>observed-data": [
-   "based-on",
-   "related-to"
-  ],
-  "email-addr>process": [
    "based-on",
    "related-to"
   ],
@@ -497,10 +489,6 @@
    "related-to"
   ],
   "file>observed-data": [
-   "based-on",
-   "related-to"
-  ],
-  "file>process": [
    "based-on",
    "related-to"
   ],
@@ -629,6 +617,8 @@
   ],
   "indicator>process": [
    "based-on",
+   "derived-from",
+   "duplicate-of",
    "related-to"
   ],
   "indicator>software": [
@@ -864,10 +854,6 @@
    "based-on",
    "related-to"
   ],
-  "ipv4-addr>process": [
-   "based-on",
-   "related-to"
-  ],
   "ipv4-addr>threat-actor": [
    "indicates",
    "related-to"
@@ -929,10 +915,6 @@
    "based-on",
    "related-to"
   ],
-  "ipv6-addr>process": [
-   "based-on",
-   "related-to"
-  ],
   "ipv6-addr>threat-actor": [
    "indicates",
    "related-to"
@@ -988,10 +970,6 @@
    "related-to"
   ],
   "mac-addr>observed-data": [
-   "based-on",
-   "related-to"
-  ],
-  "mac-addr>process": [
    "based-on",
    "related-to"
   ],
@@ -1130,10 +1108,6 @@
    "based-on",
    "related-to"
   ],
-  "mutex>process": [
-   "based-on",
-   "related-to"
-  ],
   "mutex>threat-actor": [
    "indicates",
    "related-to"
@@ -1187,10 +1161,6 @@
    "based-on",
    "related-to"
   ],
-  "network-traffic>process": [
-   "based-on",
-   "related-to"
-  ],
   "network-traffic>threat-actor": [
    "indicates",
    "related-to"
@@ -1208,9 +1178,57 @@
    "duplicate-of",
    "related-to"
   ],
+  "process>attack-pattern": [
+   "indicates"
+  ],
+  "process>campaign": [
+   "indicates",
+   "related-to"
+  ],
+  "process>directory": [
+   "based-on",
+   "related-to"
+  ],
+  "process>email-message": [
+   "based-on",
+   "related-to"
+  ],
+  "process>indicator": [
+   "derived-from",
+   "duplicate-of",
+   "related-to"
+  ],
+  "process>infrastructure": [
+   "indicates",
+   "related-to"
+  ],
+  "process>intrusion-set": [
+   "indicates",
+   "related-to"
+  ],
+  "process>malware": [
+   "indicates",
+   "related-to"
+  ],
+  "process>observed-data": [
+   "based-on",
+   "related-to"
+  ],
   "process>process": [
    "derived-from",
    "duplicate-of",
+   "related-to"
+  ],
+  "process>threat-actor": [
+   "indicates",
+   "related-to"
+  ],
+  "process>tool": [
+   "indicates",
+   "related-to"
+  ],
+  "process>x509-certificate": [
+   "based-on",
    "related-to"
   ],
   "software>attack-pattern": [
@@ -1246,10 +1264,6 @@
    "related-to"
   ],
   "software>observed-data": [
-   "based-on",
-   "related-to"
-  ],
-  "software>process": [
    "based-on",
    "related-to"
   ],
@@ -1373,10 +1387,6 @@
    "based-on",
    "related-to"
   ],
-  "url>process": [
-   "based-on",
-   "related-to"
-  ],
   "url>threat-actor": [
    "indicates",
    "related-to"
@@ -1427,10 +1437,6 @@
    "related-to"
   ],
   "user-account>observed-data": [
-   "based-on",
-   "related-to"
-  ],
-  "user-account>process": [
    "based-on",
    "related-to"
   ],
@@ -1489,10 +1495,6 @@
    "related-to"
   ],
   "windows-registry-key>observed-data": [
-   "based-on",
-   "related-to"
-  ],
-  "windows-registry-key>process": [
    "based-on",
    "related-to"
   ],
