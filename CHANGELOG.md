@@ -9,6 +9,14 @@ theme.
 
 ## [Unreleased]
 
+- **Four open Stage 1 bugs fixed (#1086, #1116, #1117, #1118).** `entity_overrides` terms are
+  capped at 2 048 bytes at both entry points, under the 2 704-byte B-tree index row limit of
+  `UNIQUE(term, entity_type, action)` (#1086). `html_to_text` is linear again with byte-identical
+  output: 20 000 paragraphs in ~0.2 s instead of 33 s (#1116). A failure to read the HTML
+  publication date now degrades Stage 1 with its reason instead of staying silent (#1117,
+  ADR-0104). Error messages no longer copy values read from the document (date value, archive
+  member name, XML entity name, relationship target) into the step report or the job's error
+  field (#1118).
 - **Accessible triage table on the review page (#718, ADR-0127).** A **Table** tab of
   `/review/:jobId` lists the report's entities and relationships as a filterable, sortable table
   (state, provenance, citation per row) with an explicit checkbox selection — the header checkbox
