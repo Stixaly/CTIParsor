@@ -4,6 +4,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
+from psycopg.errors import ForeignKeyViolation
 from pydantic import BaseModel, Field, field_validator
 
 from api.db import _lock, get_conn, now_iso, transaction
@@ -12,7 +13,7 @@ from api.response_models.relationships import (
     RelationshipDeleted,
     RelationshipOut,
 )
-from api.routes._common import renew_retention, require_job, storable_text
+from api.routes._common import renew_retention, require_job, retry_on_deadlock, storable_text
 from models.schemas import STIX_RELATIONSHIP_TYPES, EntityType, assertion_from_json, assertion_to_json, coerce_assertion
 from pipeline import baseline_stix, decisions
 from pipeline.temporal import (
@@ -235,6 +236,7 @@ def get_valid_types(job_id: str):
 
 
 @router.post("", response_model=RelationshipOut, response_model_exclude_unset=True)
+@retry_on_deadlock
 def create_relationship(job_id: str, body: RelCreate):
     """Add a relationship to a job. Answer 400 for an unknown type, a blank end, or a stop_time that is not later than
     start_time."""
@@ -262,16 +264,20 @@ def create_relationship(job_id: str, body: RelCreate):
         with get_conn() as conn:
             with transaction(conn):
                 # An analyst drew this edge: accepted, and their decision.
-                conn.execute(
-                    "INSERT INTO relationships "
-                    "(id,job_id,source_value,relationship_type,target_value,"
-                    "confidence,accepted,evidence_text,evidence_label,times_json,assertion_json,"
-                    "decision_origin,decided_at) "
-                    "VALUES (?,?,?,?,?,?,1,?,?,?,?,?,?)",
-                    (rid, job_id, body.source_value.strip(), body.relationship_type,
-                     body.target_value.strip(), body.confidence, body.evidence_text, _label,
-                     times_to_json(_times), assertion_to_json(_assertion), decisions.HUMAN, now),
-                )
+                try:
+                    conn.execute(
+                        "INSERT INTO relationships "
+                        "(id,job_id,source_value,relationship_type,target_value,"
+                        "confidence,accepted,evidence_text,evidence_label,times_json,assertion_json,"
+                        "decision_origin,decided_at) "
+                        "VALUES (?,?,?,?,?,?,1,?,?,?,?,?,?)",
+                        (rid, job_id, body.source_value.strip(), body.relationship_type,
+                         body.target_value.strip(), body.confidence, body.evidence_text, _label,
+                         times_to_json(_times), assertion_to_json(_assertion), decisions.HUMAN, now),
+                    )
+                except ForeignKeyViolation as exc:
+                    # The job was deleted after the check above: the same answer as an unknown job (#1040).
+                    raise HTTPException(404, "Job not found") from exc
                 conn.execute(
                     "INSERT INTO review_decisions "
                     "(job_id, target_kind, target_id, previous, accepted, origin, created_at) "
@@ -291,6 +297,7 @@ def create_relationship(job_id: str, body: RelCreate):
 
 
 @router.post("/bulk", response_model=RelationshipBulkResult, response_model_exclude_unset=True)
+@retry_on_deadlock
 def bulk_update_relationships(job_id: str, body: RelBulk):
     """Accept, reject or reset the given relationships in one statement.
 
@@ -324,6 +331,8 @@ def bulk_update_relationships(job_id: str, body: RelBulk):
                 )
                 if updated:
                     renew_retention(conn, job_id)
+                else:
+                    require_job(conn, job_id)   # deleted after the check above: 404, not "0 updated" (#1040)
     return {"updated": updated, "action": body.action}
 
 

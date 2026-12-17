@@ -252,6 +252,9 @@ def accept_all_pending(job_id: str):
                 )
                 if accepted:
                     renew_retention(conn, job_id)
+                else:
+                    # No row: none was pending, or the job was deleted after the check above (#1040).
+                    require_job(conn, job_id)
     return {"accepted": accepted}
 
 
@@ -311,6 +314,8 @@ def bulk_update_entities(job_id: str, body: BulkPatch):
                 )
                 if updated:
                     renew_retention(conn, job_id)
+                else:
+                    require_job(conn, job_id)   # deleted after the check above: 404, not "0 updated" (#1040)
 
     return {
         "updated":     updated,
