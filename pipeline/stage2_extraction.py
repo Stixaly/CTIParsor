@@ -679,7 +679,6 @@ def extract_entities(text: str, *, host_artifacts: bool | None = None) -> list[R
         entities.extend(_extract_ner_entities(refanged))
 
     entities = _deduplicate(entities)
-    _attach_mention_context(refanged, entities)
     from pipeline.host_artifacts import enabled, extract_host_artifacts
 
     if host_artifacts is None:
@@ -689,6 +688,9 @@ def extract_entities(text: str, *, host_artifacts: bool | None = None) -> list[R
         entities.extend(host_entities)
         for reason, count in refused.items():
             refused_by_reason[reason] = {"count": count, "examples": []}
+    # After the host-artifact pass, so a command line or mutex the vision model
+    # transcribed in a figure gets the figure source too (#958 item 4).
+    _attach_mention_context(refanged, entities)
     return entities
 
 
@@ -702,14 +704,14 @@ def _attach_mention_context(text: str, entities: list[RawEntity]) -> None:
     The values are indexed in ONE pass over the chunk (`index_values`), then
     each mention is a dict lookup — this stays linear on an appendix of
     thousands of IoCs (tests/test_stage2_performance.py)."""
-    targets = [e for e in entities
-               if not e.context and e.entity_type in ioc_role.OBSERVABLE_IOC_TYPES]
-    if not targets:
+    observables = [e for e in entities if e.entity_type in ioc_role.OBSERVABLE_IOC_TYPES]
+    if not observables:
         return
+    targets = {id(e) for e in observables if not e.context}
     ctx = ioc_role.ReportContext(text)
-    ctx.index_values([e.value for e in targets])
+    ctx.index_values([e.value for e in observables])
     low = text.lower()
-    for e in targets:
+    for e in observables:
         positions = ctx.mention_positions(e.value)
         pos = positions[0] if positions else -1
         if pos < 0:
@@ -725,6 +727,26 @@ def _attach_mention_context(text: str, entities: list[RawEntity]) -> None:
                 pos = low.find(part)
                 if pos >= 0:
                     break
+        # #958 item 4: every mention inside a figure block means the value was
+        # transcribed by the vision model (Stage 1f) — it gets a distinct,
+        # sub-auto-accept confidence and a visible source.  A mention in the
+        # report's own text wins: the text read is the stronger one.  A value
+        # the text does not hold as a substring (a wrapped hash) is located by
+        # its first fragment above: when that fragment is inside a figure
+        # block, the value was vision-read and is downgraded too.
+        if positions:
+            fig_ords = ctx.figure_ordinals(positions)
+            figure_ord = fig_ords[0] if fig_ords and len(fig_ords) == len(positions) else None
+        elif pos >= 0:
+            fig = ctx.figure_at(pos)
+            figure_ord = fig[0] if fig is not None else None
+        else:
+            figure_ord = None
+        if figure_ord is not None:
+            e.source = f"figure:{figure_ord}"
+            e.confidence = min(e.confidence, ioc_role.FIGURE_OBSERVABLE_CONFIDENCE)
+        if id(e) not in targets:
+            continue    # its extractor already set the citing sentence
         if pos >= 0:
             e.context = ctx.mention_window(pos)
 

@@ -15,6 +15,22 @@ theme.
   affirmed. The flag is captured in the run config, `.env.example` and `contract/config.json`. Reclassification
   of the 36 historical negative cases is published (`evaluation/negative_cases.py`, 17/36 violated, train/dev
   split per ADR-0060).
+- **Observables read only in figures get a distinct source and confidence (#958).** An IoC whose mentions all
+  come from a figure/table block now carries `source=figure:N` and confidence 0.85 (below the 0.90 auto-accept
+  threshold), recorded in the MappingLedger on every path; forged figure sentinels cannot steal a real block.
+  Published diagnostic (`docs/eval/ioc-fp-causes-958.md`): dominant false-positive cause is figure/OCR
+  reading; rule-based roles keep reference/victim/diverted-service values with 0 gold IoC lost.
+- **The entity-overrides exclusion list is re-read per bundle (#1128).** `_load_active()` no longer caches
+  across bundles: a `deny`/`promote` row activated by another process is seen at the next run and finalize
+  without a restart, and a failed read is never cached (warning when a store is configured). One snapshot per
+  bundle (RLock-guarded) keeps a single version of the list for the whole bundle; the gazetteer rebuilds from
+  the same snapshot; an unreadable list is flagged in the Stage 2b report; secrets are redacted from error
+  messages. Measured cost: ~5 ms per re-read for 5 000 active rows.
+- **Several analysts at once, qualified on a synthetic report (#1040).** Tests against PostgreSQL and a browser
+  journey with two analysts and a reader cover shared decisions, overlapping writes, a decision made during a
+  finalize, private tokens, sign-out, report deletion and the audit trail. On the same row, the last decision
+  wins and both are journaled. The recipe, its results and its limits, including a known defect when a report is
+  deleted during a review, are in docs/releases/multi-analyst-qualification.md.
 - **Aliases of actors, malware and tools (#975, ADR-0132).** A report that says "Cozy Bear" ships `APT29` with
   the alias `Cozy Bear`; the object's `name` and `id` do not change. Only ATT&CK spellings of the same object that
   the report writes count: "APT29 (aka X)" adds nothing when ATT&CK does not know X. Ambiguous names, names of
