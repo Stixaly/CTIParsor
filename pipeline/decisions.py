@@ -91,6 +91,34 @@ TYPE_HELD_REASONS: tuple[str, ...] = (
     "no type established for this name",
 )
 
+# ── held_reason vocabulary of Stage 3d, relationship verification (#670) ────────
+# Same rule as TYPE_HELD_REASONS above: one vocabulary shared by the producer
+# (pipeline/stage3d_verify.py, which refuses any reason outside it) and the
+# tests.  The first seven reasons are the historical ones; the last six come
+# with issue #670 — the verifier now says what the quoted sentence IS
+# (`context`), and a claim verified by a sentence that is not a factual
+# statement about the subject (a recommendation, a generic example, an
+# unattributed citation, a partial negation) is held for review instead of
+# shipping as affirmed.  A missing or unknown `context` is held too: with the
+# rule on, the verifier that does not say what the quote IS has not decided
+# (ADR-0082).  A denied claim is NOT held: it is kept and marked
+# polarity=denied (ADR-0119) — the negation is preserved, not dropped.
+REL_HELD_REASONS: tuple[str, ...] = (
+    "verification call failed",
+    "verification answer unparseable",
+    "verification answer silent on this claim",
+    "verification gave no true/false verdict",
+    "verified without a quote",
+    "quote not found in the text",
+    "modality word missing from the quote",
+    "quote is a recommendation, not a statement",
+    "quote is a generic example, not a statement",
+    "quote only cites a third party",
+    "quote partially negates the claim",
+    "verification gave an unknown context",
+    "verification gave no context",
+)
+
 # ── Export modes (ADR-0111, issue #929) ──────────────────────────────────────
 #
 # The mode `all` ships SHIPS, the mode `reviewed_only` ships only rows with a

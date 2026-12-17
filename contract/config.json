@@ -957,6 +957,12 @@
         "1"
       ]
     },
+    "env STIX_VERIFY_HOLD_NON_STATEMENT": {
+      "set": false,
+      "values": [
+        "false"
+      ]
+    },
     "env THRESHOLD_CALIBRATION_ENABLED": {
       "set": true,
       "values": [

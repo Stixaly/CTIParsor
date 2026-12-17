@@ -47,7 +47,7 @@ _CAPTURED_ENV = (
     # Stage 3: prompt and response bounds, and the verification gates.
     "LLM_MAX_PROMPT_LENGTH", "LLM_DOC_MAX_PROMPT_LENGTH", "LLM_MAX_RESPONSE_LENGTH",
     "LLM_MAX_OUTPUT_TOKENS", "LLM_TIMEOUT",
-    "STIX_VERIFY_MIN_RELS", "STIX_VERIFY_BATCH_SIZE", "TTP_VERIFY_MIN",
+    "STIX_VERIFY_MIN_RELS", "STIX_VERIFY_BATCH_SIZE", "STIX_VERIFY_HOLD_NON_STATEMENT", "TTP_VERIFY_MIN",
     # Vision provider (figures).
     "VISION_PROVIDER", "VISION_MODEL", "VISION_ASSUME_CAPABLE", "VISION_TIMEOUT_S",
     "FIGURES_MAX_READ",
@@ -223,6 +223,8 @@ def captured_env() -> dict[str, str]:
     if not env.get("CYNER_ENABLED", "").strip():
         env["CYNER_ENABLED"] = "false"
     env["EXTRACT_HOST_ARTIFACTS"] = "true" if env_bool("EXTRACT_HOST_ARTIFACTS") else "false"
+    # Off by default; when on, claims without a factual statement are held (#670).
+    env["STIX_VERIFY_HOLD_NON_STATEMENT"] = "true" if env_bool("STIX_VERIFY_HOLD_NON_STATEMENT") else "false"
     # The OCR languages Stage 1 reads with: the setting after the fallback to
     # the installed Tesseract data, or the default when it is unset.  With
     # OCR_LANG=auto the record says "auto"; the languages each page was read
