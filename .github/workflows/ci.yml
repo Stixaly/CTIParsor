@@ -425,14 +425,16 @@ jobs:
   # whole.  The classic store of ubuntu-24.04's Docker 28 cannot load the
   # archive at all.  The load step fails if the store is not containerd.
   container-image:
-    name: Container images (build + smoke, api and worker targets)
+    # Both images (#1067).  The name stays: main's ruleset requires it, and
+    # scripts/check_release_dossier.py reads the job by it.
+    name: Container image (build + smoke)
     runs-on: ubuntu-26.04
     permissions:
       contents: read
       security-events: write   # the image scan's results go to Code scanning
     outputs:
-      digest: ${{ steps.build.outputs.digest }}
-      worker_digest: ${{ steps.build-worker.outputs.digest }}
+      digest: ${{ steps.archive.outputs.digest }}
+      worker_digest: ${{ steps.archive.outputs.worker_digest }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -511,7 +513,8 @@ jobs:
               exit 1 ;;
           esac
           load_one() {
-            archive=$1 tag=$2 expected=$3
+            local archive=$1 tag=$2 expected=$3 label=$4
+            local index id
             index=$(tar -xOf "$archive" index.json | python3 -c '
           import json, sys
           images = json.load(sys.stdin)["manifests"]
@@ -524,15 +527,15 @@ jobs:
             fi
             docker load --input "$archive"
             id=$(docker image inspect "$tag" --format '{{.Id}}')
-            echo "The archive $archive's image index: $index"
+            echo "$label's image index: $index"
             echo "$tag, loaded: image ID $id"
             if [ "$id" != "$index" ]; then
               echo "::error::$tag is $id, not the archive's image ($index)"
               exit 1
             fi
           }
-          load_one "$RUNNER_TEMP/ctiparsor.oci.tar" ctiparsor:ci "$BUILT"
-          load_one "$RUNNER_TEMP/ctiparsor-worker.oci.tar" ctiparsor:ci-worker "$BUILT_WORKER"
+          load_one "$RUNNER_TEMP/ctiparsor.oci.tar" ctiparsor:ci "$BUILT" "The archive"
+          load_one "$RUNNER_TEMP/ctiparsor-worker.oci.tar" ctiparsor:ci-worker "$BUILT_WORKER" "The worker archive"
           echo "digest=$BUILT" >> "$GITHUB_OUTPUT"
           echo "worker_digest=$BUILT_WORKER" >> "$GITHUB_OUTPUT"
 
@@ -659,7 +662,7 @@ jobs:
   # the images this job pushed for the tagged commit the version as a second
   # name, by digest, so this job's attestations are the release's too.
   publish-image:
-    name: Publish images to GHCR
+    name: Publish image to GHCR
     needs: [fast-tests, frontend-tests, browser-e2e, container-image, dependency-audit]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04

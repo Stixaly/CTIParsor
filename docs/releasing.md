@@ -120,10 +120,15 @@ Both jobs run on `ubuntu-26.04`: its Docker keeps images in the containerd
 image store, which loads and pushes an image index whole. They fail if the
 store is another one (Docker 28's classic store cannot load the archive).
 
+Since #1067 ([ADR-0133](adr/0133-two-images-one-commit-api-worker-targets.md))
+a commit has two images, `ctiparsor` (the `api` target) and `ctiparsor-worker`
+(the `worker` target). Each has its own archive, digest, SBOM and attestations,
+and goes through every step below.
+
 1. Job `container-image` builds the image into an OCI archive: an image index
    holding the linux/amd64 image and BuildKit's SLSA provenance of it. The step
-   "Load the archive as ctiparsor:ci" runs `docker load`, logs the archive's
-   index digest and the loaded image's ID, and fails unless they are the same.
+   "Load the archives as ctiparsor:ci and ctiparsor:ci-worker" runs
+   `docker load`, logs the archive's index digest and the loaded image's ID, and fails unless they are the same.
    The Grype scan, the smoke test and the air-gap check then run that image. On
    a push to `main`, the archive leaves the job as a workflow artifact
    (`ctiparsor-image`, kept one day) once every step has passed.
@@ -155,9 +160,9 @@ job() {
     -q ".jobs[] | select(.name == \"$1\") | .databaseId"
 }
 gh run view -R Stixaly/CTIParsor --job "$(job 'Container image (build + smoke)')" --log \
-  | grep -oE "image index: sha256:[0-9a-f]{64}"
+  | grep -oE "The (worker )?archive's image index: sha256:[0-9a-f]{64}"
 gh run view -R Stixaly/CTIParsor --job "$(job 'Publish image to GHCR')" --log \
-  | grep -oE '(sha-[0-9a-f]{40}|latest) -> sha256:[0-9a-f]{64}'
+  | grep -oE 'ctiparsor(-worker)?:(sha-[0-9a-f]{40}|latest) -> sha256:[0-9a-f]{64}'
 docker buildx imagetools inspect "ghcr.io/stixaly/ctiparsor:sha-$sha" \
   --format '{{json .Manifest}}' | python3 -c 'import json, sys; print(json.load(sys.stdin)["digest"])'
 ```

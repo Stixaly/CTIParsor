@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 import yaml
 
+from scripts import check_release_dossier as dossier
 from scripts.release import (
     DEFAULT_MAX_CHARS,
     ReleaseError,
@@ -205,6 +206,7 @@ def test_the_script_runs_as_a_program(tree):
 
 CI_YML = ROOT / ".github" / "workflows" / "ci.yml"
 ARCHIVE = "${{ runner.temp }}/ctiparsor.oci.tar"
+WORKER_ARCHIVE = "${{ runner.temp }}/ctiparsor-worker.oci.tar"
 MAIN_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
 #: A build in a run: step: docker build, docker buildx build/bake, docker image build, podman/buildah.
 _BUILD_COMMAND = re.compile(r"\b(?:docker|podman|buildah)\s+(?:buildx\s+|image\s+)?(?:build|bake|bud)\b")
@@ -220,10 +222,11 @@ def _action(step: dict[str, Any]) -> str:
     return str(step.get("uses", "")).partition("@")[0]
 
 
-def _only(job: dict[str, Any], action: str) -> dict[str, Any]:
+def _pair(job: dict[str, Any], action: str) -> list[dict[str, Any]]:
+    """The two steps that use ``action``: the api image's, then the worker's (#1067)."""
     found = [step for step in job["steps"] if _action(step) == action]
-    assert len(found) == 1, f"{len(found)} steps use {action}"
-    return found[0]
+    assert len(found) == 2, f"{len(found)} steps use {action}"
+    return found
 
 
 def _by_id(job: dict[str, Any], step_id: str) -> dict[str, Any]:
@@ -291,10 +294,15 @@ def test_the_image_jobs_run_on_ubuntu_26_04_and_require_the_containerd_store(ci_
         assert _requires_containerd(code) < code.index('docker load --input "$archive"')
 
 
-def test_container_image_builds_an_oci_archive_with_stated_provenance(ci_jobs):
-    build = _by_id(ci_jobs["container-image"], "build")
+@pytest.mark.parametrize(("step_id", "target", "tag", "archive"), [
+    ("build", "api", "ctiparsor:ci", ARCHIVE),
+    ("build-worker", "worker", "ctiparsor:ci-worker", WORKER_ARCHIVE),
+])
+def test_container_image_builds_an_oci_archive_with_stated_provenance(ci_jobs, step_id, target, tag, archive):
+    build = _by_id(ci_jobs["container-image"], step_id)
     assert _action(build) == "docker/build-push-action"
-    assert build["with"]["outputs"] == f"type=oci,dest={ARCHIVE}"
+    assert build["with"]["target"] == target and build["with"]["tags"] == tag
+    assert build["with"]["outputs"] == f"type=oci,dest={archive}"
     assert not build["with"].get("push") and not build["with"].get("load")
     # BuildKit's SLSA v1 provenance, as GHCR holds it, written out rather than an action default.
     assert build["with"]["provenance"] == (
@@ -308,78 +316,121 @@ def test_container_image_builds_an_oci_archive_with_stated_provenance(ci_jobs):
                                             "type=raw,value=latest,enable={{is_default_branch}}"]
 
 
-def test_container_image_scans_and_smokes_the_image_loaded_from_its_archive(ci_jobs):
-    steps = ci_jobs["container-image"]["steps"]
+def test_container_image_scans_and_smokes_the_images_loaded_from_their_archives(ci_jobs):
+    job = ci_jobs["container-image"]
+    steps = job["steps"]
     ids = [step.get("id") for step in steps]
     load = ids.index("archive")
-    assert load == ids.index("build") + 1
-    assert steps[load]["env"]["BUILT"] == "${{ steps.build.outputs.digest }}"
-    code = _script(ci_jobs["container-image"], "archive")
-    assert code[1] == "archive=$RUNNER_TEMP/ctiparsor.oci.tar"
-    order = [_fails_unless(code, 'if [ "$index" != "$BUILT" ]; then'),
+    assert ids[load - 2:load] == ["build", "build-worker"]
+    assert steps[load]["env"] == {"BUILT": "${{ steps.build.outputs.digest }}",
+                                  "BUILT_WORKER": "${{ steps.build-worker.outputs.digest }}"}
+    code = _script(job, "archive")
+    order = [code.index("load_one() {"),
+             code.index("local archive=$1 tag=$2 expected=$3 label=$4"),
+             _fails_unless(code, 'if [ "$index" != "$expected" ]; then'),
              code.index('docker load --input "$archive"'),
-             code.index("id=$(docker image inspect ctiparsor:ci --format '{{.Id}}')"),
+             code.index("id=$(docker image inspect \"$tag\" --format '{{.Id}}')"),
              _fails_unless(code, 'if [ "$id" != "$index" ]; then'),   # the loaded image is the archive's
-             code.index('echo "digest=$index" >> "$GITHUB_OUTPUT"')]
+             code.index('load_one "$RUNNER_TEMP/ctiparsor.oci.tar" ctiparsor:ci "$BUILT" "The archive"'),
+             code.index('load_one "$RUNNER_TEMP/ctiparsor-worker.oci.tar" ctiparsor:ci-worker "$BUILT_WORKER" '
+                        '"The worker archive"'),
+             code.index('echo "digest=$BUILT" >> "$GITHUB_OUTPUT"'),
+             code.index('echo "worker_digest=$BUILT_WORKER" >> "$GITHUB_OUTPUT"')]
     assert order == sorted(order) and order[-1] == len(code) - 1
-    assert ci_jobs["container-image"]["outputs"]["digest"] == "${{ steps.archive.outputs.digest }}"
-    scan = steps.index(_only(ci_jobs["container-image"], "anchore/scan-action"))
-    assert scan > load and steps[scan]["with"]["image"] == "ctiparsor:ci"
-    runs_the_image = [i for i, step in enumerate(steps) if step.get("env", {}).get("CTI_IMAGE")]
-    assert len(runs_the_image) == 2 and min(runs_the_image) > load  # the smoke test, the air-gap check
-    assert all(steps[i]["env"]["CTI_IMAGE"] == "ctiparsor:ci" for i in runs_the_image)
+    assert job["outputs"] == {"digest": "${{ steps.archive.outputs.digest }}",
+                              "worker_digest": "${{ steps.archive.outputs.worker_digest }}"}
+    scans = _pair(job, "anchore/scan-action")
+    assert min(steps.index(scan) for scan in scans) > load
+    assert [scan["with"]["image"] for scan in scans] == ["ctiparsor:ci", "ctiparsor:ci-worker"]
+    runs_the_images = [i for i, step in enumerate(steps) if step.get("env", {}).get("CTI_IMAGE")]
+    assert len(runs_the_images) == 2 and min(runs_the_images) > load  # the smoke test, the air-gap check
+    for i in runs_the_images:
+        assert steps[i]["env"] == {"CTI_IMAGE": "ctiparsor:ci", "CTI_WORKER_IMAGE": "ctiparsor:ci-worker"}
 
 
-def test_publish_image_pushes_the_archive_container_image_tested(ci_jobs):
+def test_the_digests_the_jobs_log_are_the_ones_the_release_dossier_reads(ci_jobs):
+    # scripts/check_release_dossier.py finds each image's digest by these words.
+    load, push = _script(ci_jobs["container-image"], "archive"), _script(ci_jobs["publish-image"], "push")
+    assert 'echo "$label\'s image index: $index"' in load
+    assert 'echo "$remote:sha-$GITHUB_SHA -> $got"' in push
+    digest = "sha256:" + "a" * 64
+    assert dossier._INDEX_LOG.findall(f"The archive's image index: {digest}\nThe worker archive's image index: {digest}"
+                                      ) == [("", digest), ("worker ", digest)]
+    assert dossier._PUSHED_LOG.findall(f"ghcr.io/o/r:sha-{'b' * 40} -> {digest}\n"
+                                       f"ghcr.io/o/r-worker:sha-{'b' * 40} -> {digest}"
+                                       ) == [("", "b" * 40, digest), ("-worker", "b" * 40, digest)]
+
+
+def test_publish_image_pushes_the_archives_container_image_tested(ci_jobs):
     image, publish = ci_jobs["container-image"], ci_jobs["publish-image"]
-    upload = _only(image, "actions/upload-artifact")
-    assert image["steps"][-1] is upload  # after every step that tests the image
-    assert upload["if"] == MAIN_PUSH and upload["with"]["path"] == ARCHIVE
+    uploads = _pair(image, "actions/upload-artifact")
+    assert image["steps"][-2:] == uploads  # after every step that tests the images
+    assert [step["if"] for step in uploads] == [MAIN_PUSH, MAIN_PUSH]
+    assert [step["with"]["path"] for step in uploads] == [ARCHIVE, WORKER_ARCHIVE]
     assert "container-image" in publish["needs"] and publish["if"] == MAIN_PUSH
-    download = _only(publish, "actions/download-artifact")
-    assert download["with"] == {"name": upload["with"]["name"], "path": "${{ runner.temp }}"}
+    downloads = _pair(publish, "actions/download-artifact")
+    assert [step["with"] for step in downloads] == [
+        {"name": step["with"]["name"], "path": "${{ runner.temp }}"} for step in uploads]
     push = _by_id(publish, "push")
-    assert publish["steps"].index(download) < publish["steps"].index(push)
+    assert max(publish["steps"].index(step) for step in downloads) < publish["steps"].index(push)
     assert push["env"]["TESTED"] == "${{ needs.container-image.outputs.digest }}"
+    assert push["env"]["TESTED_WORKER"] == "${{ needs.container-image.outputs.worker_digest }}"
     code = _script(publish, "push")
-    assert code[1] == "archive=$RUNNER_TEMP/ctiparsor.oci.tar"
-    order = [code.index('docker load --input "$archive"'),
-             code.index("id=$(docker image inspect ctiparsor:ci --format '{{.Id}}')"),
-             _fails_unless(code, 'if [ "$id" != "$TESTED" ]; then'),   # the archive is the image tested
-             code.index('docker tag ctiparsor:ci "$IMAGE:sha-$GITHUB_SHA"'),
-             code.index('docker push "$IMAGE:sha-$GITHUB_SHA"')]
+    order = [code.index("push_one() {"),
+             code.index("local archive=$1 local_tag=$2 remote=$3 expected=$4"),
+             code.index('docker load --input "$archive"'),
+             code.index("id=$(docker image inspect \"$local_tag\" --format '{{.Id}}')"),
+             _fails_unless(code, 'if [ "$id" != "$expected" ]; then'),   # the archive is the image tested
+             code.index('docker tag "$local_tag" "$remote:sha-$GITHUB_SHA"'),
+             code.index('docker push "$remote:sha-$GITHUB_SHA"')]
     assert order == sorted(order)
 
 
-def test_publish_image_fails_unless_the_registry_holds_the_tested_digest(ci_jobs):
+def test_publish_image_fails_unless_the_registry_holds_the_tested_digests(ci_jobs):
     publish = ci_jobs["publish-image"]
     code = _script(publish, "push")
-    order = [code.index('docker push "$IMAGE:sha-$GITHUB_SHA"'),
-             _line(code, 'got=$(docker buildx imagetools inspect "$IMAGE:sha-$GITHUB_SHA"'),
-             _fails_unless(code, 'if [ "$got" != "$TESTED" ]; then'),  # what the registry holds, read back
-             code.index('echo "digest=$TESTED" >> "$GITHUB_OUTPUT"')]
+    order = [code.index('docker push "$remote:sha-$GITHUB_SHA"'),
+             _line(code, 'got=$(docker buildx imagetools inspect "$remote:sha-$GITHUB_SHA"'),
+             _fails_unless(code, 'if [ "$got" != "$expected" ]; then'),  # what the registry holds, read back
+             code.index('push_one "$RUNNER_TEMP/ctiparsor.oci.tar" ctiparsor:ci "$IMAGE" "$TESTED"'),
+             code.index('push_one "$RUNNER_TEMP/ctiparsor-worker.oci.tar" ctiparsor:ci-worker "$WORKER_IMAGE" '
+                        '"$TESTED_WORKER"'),
+             code.index('echo "digest=$TESTED" >> "$GITHUB_OUTPUT"'),
+             code.index('echo "worker_digest=$TESTED_WORKER" >> "$GITHUB_OUTPUT"')]
     assert order == sorted(order) and order[-1] == len(code) - 1
-    # The SBOM, both attestations and latest bind to that digest.
+    # The SBOMs, the four attestations and latest bind to those digests, each image to its own.
+    name, worker = "${{ steps.image.outputs.name }}", "${{ steps.image.outputs.worker_name }}"
+    digest, worker_digest = "${{ steps.push.outputs.digest }}", "${{ steps.push.outputs.worker_digest }}"
+    assert [step["with"]["image"] for step in _pair(publish, "anchore/sbom-action")] == [
+        f"{name}@{digest}", f"{worker}@{worker_digest}"]
+    attests = [step["with"] for step in publish["steps"] if _action(step) == "actions/attest"]
+    assert [(a["subject-name"], a["subject-digest"], a.get("sbom-path")) for a in attests] == [
+        (name, digest, None), (name, digest, "sbom.cdx.json"),
+        (worker, worker_digest, None), (worker, worker_digest, "sbom-worker.cdx.json")]
     after = publish["steps"][publish["steps"].index(_by_id(publish, "push")) + 1:]
-    digests = re.findall(r"\$\{\{\s*([\w.-]+\.digest)\s*\}\}", json.dumps(after))
-    assert len(digests) == 4 and set(digests) == {"steps.push.outputs.digest"}
+    digests = re.findall(r"\$\{\{\s*([\w.-]+digest)\s*\}\}", json.dumps(after))
+    assert len(digests) == 8 and set(digests) == {"steps.push.outputs.digest", "steps.push.outputs.worker_digest"}
 
 
-def test_latest_moves_only_to_the_attested_image_of_mains_head(ci_jobs):
+def test_latest_moves_only_to_the_attested_images_of_mains_head(ci_jobs):
     publish = ci_jobs["publish-image"]
     latest = _by_id(publish, "latest")
-    assert publish["steps"][-1] is latest  # after the SBOM and both attestations
+    assert publish["steps"][-1] is latest  # after the SBOMs and the attestations
     assert latest["env"]["TESTED"] == "${{ steps.push.outputs.digest }}"
+    assert latest["env"]["TESTED_WORKER"] == "${{ steps.push.outputs.worker_digest }}"
     assert latest["env"]["GH_TOKEN"] == "${{ github.token }}"
     code = _script(publish, "latest")
     head = code.index('head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)')
     guard = code.index('if [ "$head" != "$GITHUB_SHA" ]; then')
     assert code[guard + 1].startswith('echo "::notice::') and code[guard + 2] == "exit 0"
     order = [head, guard,
-             code.index('docker tag ctiparsor:ci "$IMAGE:latest"'),
-             code.index('docker push "$IMAGE:latest"'),
-             _line(code, 'got=$(docker buildx imagetools inspect "$IMAGE:latest"'),
-             _fails_unless(code, 'if [ "$got" != "$TESTED" ]; then')]
+             code.index("local local_tag=$1 remote=$2 expected=$3"),
+             code.index('docker tag "$local_tag" "$remote:latest"'),
+             code.index('docker push "$remote:latest"'),
+             _line(code, 'got=$(docker buildx imagetools inspect "$remote:latest"'),
+             _fails_unless(code, 'if [ "$got" != "$expected" ]; then'),
+             code.index('latest_one ctiparsor:ci "$IMAGE" "$TESTED"'),
+             code.index('latest_one ctiparsor:ci-worker "$WORKER_IMAGE" "$TESTED_WORKER"')]
     assert order == sorted(order)
     # No other step of the workflow names latest.
     for job in ci_jobs.values():
