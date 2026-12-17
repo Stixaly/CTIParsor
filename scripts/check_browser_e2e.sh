@@ -43,12 +43,12 @@
 #                     (the version of frontend/node_modules/@playwright/test),
 #                     with --network host: no browser to install on this host
 #   --network-guard   step 7
-#   --auth local      the API runs with AUTH_MODE=local, three local accounts are
+#   --auth local      the API runs with AUTH_MODE=local, four local accounts are
 #                     created with python -m api.admin (e2e-reader, e2e-analyst,
-#                     e2e-admin; their passwords are random, written under the
-#                     temporary directory and never printed), and by default the
-#                     run is frontend/e2e/auth-roles.spec.ts alone: the other
-#                     journeys do not sign in.  Not with --docker.
+#                     e2e-analyst-b, e2e-admin; passwords are random, written
+#                     under the temporary directory and never printed). The
+#                     default run includes auth-roles and auth-multi-analyst.
+#                     Not with --docker.
 #   --auth oidc       the API runs with AUTH_MODE=oidc against the identity
 #                     provider E2E_OIDC_ISSUER (see docs/deployment.md, OIDC), with
 #                     OIDC_ROLE_MAP=E2E_OIDC_ROLE_MAP; by default the run is
@@ -121,10 +121,10 @@ if [ "$AUTH" = oidc ]; then
     curl -fsS -o /dev/null "${E2E_OIDC_ISSUER%/}/.well-known/openid-configuration" 2>/dev/null \
         || unusable "no OpenID discovery document at ${E2E_OIDC_ISSUER%/}/.well-known/openid-configuration: start the identity provider first"
 fi
-# With --auth and no Playwright arguments, the run is the one journey of that mode.
+# With --auth and no Playwright arguments, run the journeys for that mode.
 if [ -n "$AUTH" ] && [ "${#PW_ARGS[@]}" -eq 0 ]; then
     case "$AUTH" in
-        local) PW_ARGS=(e2e/auth-roles.spec.ts) ;;
+        local) PW_ARGS=(e2e/auth-roles.spec.ts e2e/auth-multi-analyst.spec.ts) ;;
         oidc) PW_ARGS=(e2e/auth-oidc.spec.ts) ;;
     esac
 fi
@@ -283,24 +283,26 @@ elif [ "$AUTH" = oidc ]; then
 fi
 as_app() { "${APP_AS[@]}" env -i "${API_ENV[@]}" "$@"; }
 
-# --auth local: three accounts, through python -m api.admin, with random passwords
+# --auth local: four accounts, through python -m api.admin, with random passwords
 # written to files under the temporary directory (never printed).
 ACCOUNTS=""
 if [ "$AUTH" = local ]; then
     say "creating the test accounts (python -m api.admin)"
     ACCOUNTS="$TMP/accounts"
     mkdir -p "$ACCOUNTS" && chmod 700 "$ACCOUNTS" || unusable "cannot create $ACCOUNTS"
-    for role in reader analyst admin; do
-        (umask 077 && "$PYTHON" -c 'import secrets; print(secrets.token_urlsafe(18))' > "$ACCOUNTS/$role.pw") \
-            || unusable "cannot write the password file of $role"
+    for account in reader analyst analyst-b admin; do
+        (umask 077 && "$PYTHON" -c 'import secrets; print(secrets.token_urlsafe(18))' > "$ACCOUNTS/$account.pw") \
+            || unusable "cannot write the password file of $account"
     done
     # Under root the API reads the password files as the user it runs as.
     if [ "$(id -u)" = 0 ]; then chown -R "$APP_UID:$APP_GID" "$ACCOUNTS"; fi
     (cd "$ROOT" && as_app "$PYTHON" -m api.admin create-admin --username e2e-admin \
         --password-file "$ACCOUNTS/admin.pw") >/dev/null || unusable "cannot create the admin account"
-    for role in reader analyst; do
-        (cd "$ROOT" && as_app "$PYTHON" -m api.admin create-user --username "e2e-$role" --role "$role" \
-            --password-file "$ACCOUNTS/$role.pw") >/dev/null || unusable "cannot create the $role account"
+    for account in reader analyst analyst-b; do
+        role="$account"
+        if [ "$account" = analyst-b ]; then role=analyst; fi
+        (cd "$ROOT" && as_app "$PYTHON" -m api.admin create-user --username "e2e-$account" --role "$role" \
+            --password-file "$ACCOUNTS/$account.pw") >/dev/null || unusable "cannot create the $account account"
     done
 fi
 
