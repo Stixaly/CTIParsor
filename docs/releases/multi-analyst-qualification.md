@@ -81,12 +81,15 @@ This is a one-team, one-installation qualification with a synthetic report.
 It does not cover OIDC sign-in, MFA, separation between teams, load, several
 API processes, or the production providers disabled by the offline profile.
 
-**Known defect, deleting a report under review.** When the report is deleted
-between the existence check and the write of another request, *accept pending*
-and the two bulk routes answer 200 with a count of 0, and creating a
-relationship answers 500 instead of 404. This was observed with one eligible row
-on the deleted report; other reports were not checked. These routes are not
-changed by this qualification.
+**Deleting a report under review.** The qualification found that when the report
+is deleted between the existence check and the write of another request, *accept
+pending* and the two bulk routes answered 200 with a count of 0, and creating a
+relationship answered 500. They now answer 404, as for an unknown report. When the
+deletion is still in progress in another process, PostgreSQL can cancel the
+creation of a relationship or the bulk decision on relationships to end a
+deadlock: the request then runs again, three attempts in all, and answers 503 if
+the last one is cancelled too (`tests/test_delete_race_issue_1040.py`). The answer
+of the deletion route when PostgreSQL cancels the deletion instead was not tested.
 
 ## Local record, 2026-12-17
 

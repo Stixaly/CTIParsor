@@ -100,6 +100,11 @@ theme.
   showed from later runs on `main` (OpenCTI 7.261210.0 is the qualified version), publish the 1.0 scores in place
   of the 0.6.0 ones, and keep OCR accuracy, reports in other languages and the full air-gapped install as not
   measured or experimental. A test refuses a page that calls 1.0 unreleased.
+- **A report deleted while another analyst reviews it (#1040).** *Accept pending* and the bulk decisions answered
+  200 with a count of 0, and creating a relationship answered 500. They now answer 404. When PostgreSQL cancels
+  the creation of a relationship, or the bulk decision on relationships, to end a deadlock with a deletion in
+  progress, the request runs again, three attempts in all, then answers 503. Splitting an entity (#1138), the
+  OpenCTI export (#1139) and the finalize (#1140) still have the same kind of defect.
 - **Accessible triage table on the review page (#718, ADR-0127).** A **Table** tab of
   `/review/:jobId` lists the report's entities and relationships as a filterable, sortable table
   (state, provenance, citation per row) with an explicit checkbox selection — the header checkbox

@@ -1,6 +1,7 @@
 """Guards and small workflows shared by the job-scoped route modules."""
 from __future__ import annotations
 
+import functools
 import json
 import threading
 from collections.abc import Iterator
@@ -11,6 +12,7 @@ from typing import Any, BinaryIO
 
 from fastapi import HTTPException
 from psycopg import Error as PostgresError
+from psycopg.errors import DeadlockDetected
 
 from api.baseline_store import intake_json, log_exclusions, scrubbed
 from api.db import (
@@ -84,6 +86,29 @@ def require_job(conn: DBConnection, job_id: str) -> None:
     refuse_nul_id(job_id)
     if not conn.execute("SELECT id FROM jobs WHERE id=?", (job_id,)).fetchone():
         raise HTTPException(404, "Job not found")
+
+
+_DEADLOCK_ATTEMPTS = 3
+
+
+def retry_on_deadlock(handler):
+    """Run a write handler again when PostgreSQL cancels its transaction to end a deadlock (#1040).
+
+    A DELETE of the job by another process holds the job's row (migration 12's trigger) while a
+    write to the job's review holds rows the DELETE needs: PostgreSQL cancels one of the two.
+    The cancelled transaction wrote nothing, so the handler runs again from its first check: it
+    answers 404 once the job is gone, or does its work if the deletion was undone.  Use it only
+    on a handler whose writes are all in one transaction.  503 after the last attempt."""
+    @functools.wraps(handler)
+    def _run(*args, **kwargs):
+        for attempt in range(1, _DEADLOCK_ATTEMPTS + 1):
+            try:
+                return handler(*args, **kwargs)
+            except DeadlockDetected:
+                logger.warning(f"[review] {handler.__name__}: deadlock, attempt {attempt}/{_DEADLOCK_ATTEMPTS}")
+        raise HTTPException(503, "The report is being changed by another request. Retry.")
+
+    return _run
 
 
 def renew_retention(conn: DBConnection, job_id: str) -> None:
