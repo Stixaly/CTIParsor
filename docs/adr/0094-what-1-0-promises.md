@@ -436,3 +436,13 @@ says that is no longer true.
   isolation between teams and SAML (ADR-0097, *Not covered*), and the
   air-gapped install, which stays experimental. None of them is a condition of
   1.0, and none is promised.
+
+## Release status (2026-11-15)
+
+`v1.0.0` was released from `ee7847f`. The
+[qualification dossier](../releases/1.0-qualification.md) records the results
+for items 6 and 10 and for item 11 as amended by ADR-0100 (local vLLM with
+figures on), plus the separate `auto` figure check for item 12. It also
+records the install and operations runs. The shared-service run used one
+analyst; simultaneous multi-analyst use was not part of it
+([#1040](https://github.com/Stixaly/CTIParsor/issues/1040)).

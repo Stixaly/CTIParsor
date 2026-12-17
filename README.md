@@ -68,9 +68,10 @@ Two ways to use it:
 - **Hybrid extraction** — regex IoCs (IPs, domains, URLs, hashes, CVEs,
   registry keys, file paths…), an ATT&CK gazetteer, semantic TTP matching,
   then LLM enrichment; CyNER 2.0 and GLiNER zero-shot NER are optional and
-  off by default. The figures of a
-  PDF are read too, by the LLM provider chosen for the text when its model can
-  see.
+  off by default. Stage 1f can read figures from a PDF, including a URL
+  capture's PDF archive. By default it follows the text provider when that
+  provider has a figure reader, its model passes the image probe, TLP allows the
+  call and Stage 3 is enabled.
 - **Built against hallucination** — every LLM-returned name is checked against
   the source text, relationships and techniques must be backed by a verbatim
   quote, and each relationship is graded `observed` / `reported` / `assessed` /
@@ -85,10 +86,20 @@ Two ways to use it:
 - **Detection coverage** — rules are matched on the report's actual observables,
   not just its ATT&CK tags, ranked with the evidence behind each rank, and
   exported as a ZIP of exactly the rules you selected.
-- **Self-hosted and offline-capable** — one hardened Docker Compose stack
-  (API, workers, PostgreSQL), local LLMs (vLLM serving Qwen3.8-27B is the 1.0 qualified configuration, ADR-0100; Ollama and
-  LM Studio are wired and not measured), and an air-gapped install bundle
-  (experimental).
+- **Self-hosted and offline-capable** — one Docker Compose stack (API, workers,
+  PostgreSQL). Local extraction stages can run offline after bootstrap;
+  the full air-gapped install is experimental. Authentication is opt-in;
+  simultaneous use by several analysts was checked with test accounts only
+  ([what was checked](docs/releases/multi-analyst-qualification.md)).
+
+**Release scope.** The [1.0.0 qualification dossier](docs/releases/1.0-qualification.md)
+records the run on `ee7847f`: one analyst, the local vLLM configuration with
+figures on, and OpenCTI 7.260930.0. The shipped Anthropic default was not
+qualified. A French scanned report and a non-English text report went through
+the workflow; OCR and multilingual extraction accuracy were not measured.
+This README also describes work on `main`; see [Unreleased](CHANGELOG.md#unreleased)
+and the [support policy](docs/support-policy.md#capabilities-implemented-qualified-limits)
+for the distinction.
 
 ---
 
@@ -245,8 +256,8 @@ ran, were skipped (disabled, model missing, no LLM provider) or failed.
 
 | Stage | What it does | Runs |
 |---|---|---|
-| **1** Ingestion | PDF / DOCX / PPTX / XLSX / CSV / HTML / TXT / MD → normalised text; OCR for scanned PDFs; refangs `hxxps://`, `[.]`, `[at]`…; paragraph-aware chunks with overlap | always |
-| **1f** Figure reading | A vision model transcribes the figures of a PDF (diagrams, screenshots, tables) into the text | on by default, with the text's provider if its model can see — `VISION_PROVIDER` |
+| **1** Ingestion | PDF / DOCX / HTML / TXT / MD (plus PPTX / XLSX / CSV on `main` since #1025) → normalised text; experimental OCR for scanned PDFs; refangs `hxxps://`, `[.]`, `[at]`…; paragraph-aware chunks with overlap | always |
+| **1f** Figure reading | A vision model transcribes figures from a PDF upload or capture archive into the text | `VISION_PROVIDER=auto` follows the text provider (not `gemini` or `lmstudio`, which have no figure reader), subject to the image probe, TLP egress and Stage 3 being enabled |
 | **2** Regex IoCs | IPs, domains, URLs, emails, MACs, ASNs, paths, registry keys, hashes, CVEs, raw ATT&CK IDs | always |
 | **2b** Gazetteer NER | Aho-Corasick scan for the malware, tools and groups ATT&CK knows | always |
 | **2c** TTP candidates | Retrieves ranked ATT&CK candidates per passage (descriptions and procedure examples, BM25 and dense) for 3f to choose from; with `TTP_MODE=verify`, emits techniques by sentence-transformer similarity instead | always |
@@ -724,6 +735,9 @@ build — is now either baked into the image (`Dockerfile`) or done by
 
 ### Offline (air-gapped) installation
 
+This procedure is experimental. CI checks the bundle image round trip, not a
+full install on an isolated host ([support policy](docs/support-policy.md#capabilities-implemented-qualified-limits)).
+
 Docker itself is the only thing that has to already be on the air-gapped
 host (ADR-0054, supersedes ADR-0040's wheel/deb bundle). Build a bundle on a
 **connected machine with Docker, the same CPU architecture as the target**
@@ -902,7 +916,7 @@ read [CONTRIBUTING.md](CONTRIBUTING.md); the test strategy is in
 | Watching a running install, and what each signal does not say | [docs/operations.md](docs/operations.md) |
 | What 1.0 promises: stable surfaces, breaking changes, capability matrix, maintenance | [docs/support-policy.md](docs/support-policy.md) |
 | The recorded contracts: reading the `x_` STIX properties, changing a recorded surface, official image and fork | [docs/contracts.md](docs/contracts.md) |
-| What 1.0 still needs, what comes after it, what is not planned | [ROADMAP.md](ROADMAP.md) |
+| What 1.0 delivered, what comes after it, what is not planned | [ROADMAP.md](ROADMAP.md) |
 | Development guide: `make` targets, benchmarks, project structure, extending | [docs/development.md](docs/development.md) |
 | Dependencies and how to keep them current | [docs/dependencies.md](docs/dependencies.md) |
 | Evaluation protocol | [docs/eval/README.md](docs/eval/README.md) |
