@@ -29,6 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from api.db import get_conn, init_db, now_iso  # noqa: E402
+from pipeline import overrides as ov  # noqa: E402
 from pipeline.promotion import (  # noqa: E402
     DEFAULT_MIN_ACCEPTS,
     DEFAULT_MIN_JOBS,
@@ -86,6 +87,7 @@ def main() -> int:
 
     _logs_to_stderr()
     init_db()
+    ov.begin_bundle()   # #1128: this finalize re-reads the deny / promote lists at its start
     conn = get_conn()
     candidates = propose(conn, min_rejections=args.min_rejections, min_accepts=args.min_accepts,
                          min_jobs=args.min_jobs, share=args.share)
