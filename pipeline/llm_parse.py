@@ -1,9 +1,17 @@
-"""Helpers shared by the LLM stages: prompt sizing, spotlighting and response parsing."""
+"""Helpers shared by the LLM stages: prompt sizing, spotlighting, response
+parsing, and the per-call JSON schemas that constrain a provider's answer
+(issue #955)."""
 from __future__ import annotations
 
 import hashlib
 import json
 import math
+from contextvars import ContextVar
+from typing import Any
+
+from pydantic import BaseModel
+
+from pipeline.env_flags import env_bool
 
 
 def fit_text_kept(template: str, text: str, max_chars: int | None, **fields: str) -> tuple[str, int]:
@@ -214,6 +222,173 @@ def strip_reasoning(text: str) -> str:
     if not removed:
         return text
     return kept.strip() if stripped.startswith(_REASONING_OPEN) else kept
+
+
+# ---------------------------------------------------------------------------
+# JSON-schema constraint on the LLM answers (issue #955)
+# ---------------------------------------------------------------------------
+#
+# One schema per LLM call, built once from the pydantic models of the stage
+# that asks (see stage3_llm / stage3d_verify / stage3f_ttp_select), with the
+# closed lists inline (verbs, date roles, entity types, ATT&CK ids).  A
+# provider that supports structured output gets it through the parameter its
+# documentation names (provider_json_constraint below); the others keep the
+# parse-and-repair path.  A constrained answer cut at the output-token
+# ceiling is still invalid JSON (vLLM's own docs and issue reports), so the
+# repair and cut-detection guards in stage3_llm / stage3f_ttp_select stay.
+
+#: The schema of the LLM call running on this context.  The 3d/3f passes reach
+#: `_call_llm` through an `llm_fn(system, user)` closure whose two-argument
+#: signature predates the schema (tests inject such lambdas), so the per-call
+#: schema travels here instead of in a third parameter.
+response_schema_ctx: ContextVar[dict | None] = ContextVar("llm_response_schema", default=None)
+
+
+def inline_json_schema(schema: dict) -> dict:
+    """`schema` with every local `#/$defs/...` `$ref` replaced by the
+    definition it names, recursively, and the `$defs` key dropped.
+
+    Pydantic emits nested models as `$defs` + `$ref`; part of the servers
+    (Ollama's and Gemini's schema subsets among them) do not resolve `$ref`,
+    so the schema sent to a provider must be self-contained.  A non-local or
+    recursive `$ref` raises: it would silently drop the constraint.
+    """
+    defs = schema.get("$defs") or {}
+
+    def resolve(node: Any, seen: frozenset[str]) -> Any:
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str):
+                if not ref.startswith("#/$defs/"):
+                    raise ValueError(f"only local $ref are inlined, got {ref!r}")
+                name = ref[len("#/$defs/"):]
+                if name in seen:
+                    raise ValueError(f"recursive $ref {ref!r} cannot be inlined")
+                target = defs.get(name)
+                if not isinstance(target, dict):
+                    raise ValueError(f"unresolvable $ref {ref!r}")
+                merged = {k: resolve(v, seen) for k, v in node.items() if k != "$ref"}
+                out = resolve(target, seen | {name})
+                out.update(merged)
+                return out
+            return {k: resolve(v, seen) for k, v in node.items()}
+        if isinstance(node, list):
+            return [resolve(v, seen) for v in node]
+        return node
+
+    out = resolve(schema, frozenset())
+    if isinstance(out, dict):
+        out.pop("$defs", None)
+    return out
+
+
+def _forbid_extra_keys(node: Any) -> Any:
+    """`additionalProperties: false` on every object of the schema, so a
+    constrained answer carries no unknown key."""
+    if isinstance(node, dict):
+        if "properties" in node or node.get("type") == "object":
+            node.setdefault("additionalProperties", False)
+        for v in node.values():
+            _forbid_extra_keys(v)
+    elif isinstance(node, list):
+        for v in node:
+            _forbid_extra_keys(v)
+    return node
+
+
+def model_response_schema(model: type[BaseModel], *, name: str, root_array: bool = False) -> dict:
+    """The JSON schema of one LLM answer, built once from a pydantic model.
+
+    The schema is inlined (no `$ref` left) and every object forbids extra
+    keys.  `name` is the root title — also the name sent to the provider's
+    structured-output parameter.  With `root_array`, the answer is an array
+    of the model.
+    """
+    schema = _forbid_extra_keys(inline_json_schema(model.model_json_schema()))
+    if root_array:
+        return {"type": "array", "items": schema, "title": name}
+    schema["title"] = name
+    return schema
+
+
+#: Keywords outside the subset Gemini's structured-output schema accepts — its
+#: own documentation rejects `default` with a 400 INVALID_ARGUMENT, on the
+#: generateContent API and on the OpenAI-compat layer alike, and pydantic emits
+#: `default` on every field that has one.
+_GEMINI_UNSUPPORTED_KEYS = frozenset({"default", "$schema"})
+
+
+def _gemini_subset(node: Any) -> Any:
+    """`node` without the keywords Gemini's schema subset does not accept."""
+    if isinstance(node, dict):
+        return {k: _gemini_subset(v) for k, v in node.items() if k not in _GEMINI_UNSUPPORTED_KEYS}
+    if isinstance(node, list):
+        return [_gemini_subset(v) for v in node]
+    return node
+
+
+def provider_json_constraint(provider: str | None, name: str, schema: dict) -> tuple[dict, str]:
+    """The request fields that constrain `provider`'s answer to `schema`, and
+    the path those fields take — what the run config records (issue #955).
+
+    Each shape below was checked against the provider's own documentation
+    (2026-12), not assumed from memory:
+
+    - anthropic: the Messages API takes structured output in
+      `output_config.format` = {"type": "json_schema", "schema": ...}, GA, no
+      beta header (anthropic SDK 1.4.0 accepts it; pipeline/vlm.py already
+      sends it).
+    - vllm / ollama / lmstudio / mistral: the OpenAI-compatible endpoint takes
+      the standard `response_format` = {"type": "json_schema", "json_schema":
+      {"name", "schema", "strict"}} — documented for vLLM (the portable form;
+      the old `guided_json` extra_body key is deprecated), LM Studio and
+      Mistral, and measured on Ollama/vLLM/Mistral by pipeline/vlm.py.  Ollama's
+      docs also name a top-level `format` field on /v1; the recorded path lets
+      the measurement pick the default per provider.
+    - gemini: the OpenAI-compat layer of generativelanguage.googleapis.com
+      takes `response_format.json_schema` with the schema under its "schema"
+      key and accepts a narrower keyword subset, so no "strict" flag there
+      and the keywords outside that subset (`default`) are stripped — sent
+      as-is, every call would fail with a 400 INVALID_ARGUMENT.
+    - anything else: no constraint; the answer is parsed and repaired as
+      before.
+    """
+    prov = (provider or "").lower()
+    if prov == "anthropic":
+        return ({"output_config": {"format": {"type": "json_schema", "schema": schema}}},
+                "output_config.format")
+    if prov == "gemini":
+        return ({"response_format": {"type": "json_schema",
+                                     "json_schema": {"name": name, "schema": _gemini_subset(schema)}}},
+                "response_format.json_schema")
+    if prov in ("mistral", "ollama", "lmstudio", "vllm"):
+        return ({"response_format": {"type": "json_schema",
+                                     "json_schema": {"name": name, "schema": schema, "strict": True}}},
+                "response_format.json_schema")
+    return {}, "none"
+
+
+def json_constraint_path(provider: str | None) -> str:
+    """The path the JSON constraint takes for `provider` ("none" when that
+    provider has no structured-output parameter)."""
+    return provider_json_constraint(provider, "response", {})[1]
+
+
+def json_constraint_enabled() -> bool:
+    """LLM_JSON_SCHEMA (default true): send the per-call schema where the
+    provider supports it.  Off, every call keeps the pre-#955 path — the
+    switch the before/after measurement runs on."""
+    return env_bool("LLM_JSON_SCHEMA", default=True)
+
+
+def effective_response_schema() -> dict | None:
+    """The schema constraining the call running on this context, or None: the
+    context var's value, dropped when LLM_JSON_SCHEMA is false.  Read by the
+    provider call implementations, at the level that talks to the SDK."""
+    schema = response_schema_ctx.get()
+    if schema is not None and not json_constraint_enabled():
+        return None
+    return schema
 
 
 def parse_numbered_claims(raw: str, count: int) -> dict[int, dict] | None:

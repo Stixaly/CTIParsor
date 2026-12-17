@@ -16,11 +16,12 @@ import threading
 import time
 from contextvars import ContextVar
 from datetime import datetime
+from functools import lru_cache
 from typing import Any, cast
 
 import anthropic
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from tenacity import RetryError, retry, retry_if_exception, stop_after_attempt, stop_after_delay, wait_exponential
 from tenacity.wait import wait_base
 
@@ -29,9 +30,23 @@ from api.logging_config import get_logger
 from models.schemas import AssertionStatus, EvidenceLabel, RawEntity, coerce_assertion
 from pipeline import attack_data
 from pipeline.env_flags import env_int
-from pipeline.llm_parse import SPOTLIGHT_RULE, JsonScan, ScanExhausted, fit_report, fit_report_kept, strip_reasoning
+from pipeline.llm_parse import (
+    SPOTLIGHT_RULE,
+    JsonScan,
+    ScanExhausted,
+    effective_response_schema,
+    fit_report,
+    fit_report_kept,
+    json_constraint_enabled,
+    json_constraint_path,
+    model_response_schema,
+    provider_json_constraint,
+    response_schema_ctx,
+    strip_reasoning,
+)
 from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.stage3f_ttp_select import TtpReview
+from pipeline.stix_rel_spec import all_relationship_verbs
 from pipeline.temporal import (
     ROLES as _TIME_ROLES,
 )
@@ -589,6 +604,58 @@ class LLMEnrichmentResult(BaseModel):
     entity_review: list[EntityTypeReview] = []
 
 
+# --- Per-call JSON response schemas (issue #955) ------------------------------
+#
+# One schema per LLM call, built once from the pydantic models above plus the
+# closed lists (verbs from pipeline.stix_rel_spec, date roles/precisions from
+# pipeline.temporal).  Sent to the provider through the parameter its
+# documentation names (llm_parse.provider_json_constraint); a provider without
+# one keeps the parse-and-repair path.  A constrained answer cut at the
+# output-token ceiling is still invalid JSON (vLLM's docs and issue reports),
+# so the repair and cut-detection guards further down stay in place.
+
+def _apply_relationship_closed_lists(rel_items: dict) -> None:
+    """The closed lists on one `relationships` item of an answer schema."""
+    rel_items["properties"]["relationship_type"] = {
+        "type": "string", "enum": sorted(all_relationship_verbs())}
+    # A date assertion carries only what the model may write: the prompt's
+    # role / time_text / value plus the first/last precision.  The computed
+    # fields of TemporalAssertion (status, precision, doc_offset, ...) stay
+    # out of the schema — the code computes them.
+    rel_items["properties"]["times"]["items"] = {
+        "type": "object",
+        "properties": {
+            "role": {"type": "string", "enum": list(_TIME_ROLES)},
+            "time_text": {"type": "string"},
+            "value": {"type": "string"},
+            "first": {"type": "boolean"},
+            "first_last": {"type": "string", "enum": ["first", "last"]},
+        },
+        "required": ["role", "time_text"],
+        "additionalProperties": False,
+    }
+
+
+@lru_cache(maxsize=1)
+def extraction_response_schema() -> dict:
+    """The chunk-extraction answer: LLMEnrichmentResult, with the closed lists."""
+    schema = model_response_schema(LLMEnrichmentResult, name="extraction")
+    _apply_relationship_closed_lists(schema["properties"]["relationships"]["items"])
+    return schema
+
+
+@lru_cache(maxsize=1)
+def doc_relations_response_schema() -> dict:
+    """The document-level pass answer: relationships only — the pass strips
+    every other field anyway (see enrich_document_relations)."""
+    schema = model_response_schema(LLMEnrichmentResult, name="doc_relations")
+    rel = schema["properties"]["relationships"]
+    _apply_relationship_closed_lists(rel["items"])
+    schema["properties"] = {"relationships": rel}
+    schema["required"] = ["relationships"]
+    return schema
+
+
 # --- Prompts ---
 
 # ADR-0063 — the model NAMES and PLACES a date; the code reads, resolves and
@@ -955,7 +1022,12 @@ def _provider_answer(text: str, at_ceiling: bool, label: str, max_tokens: int) -
 )
 def _call_anthropic_impl(system: str, user: str, max_tokens: int | None = None) -> str:
     """Internal implementation of Anthropic call with retry.  `max_tokens`
-    lowers LLM_MAX_OUTPUT_TOKENS for this call."""
+    lowers LLM_MAX_OUTPUT_TOKENS for this call.
+
+    The JSON-schema constraint of the current call (issue #955) is read from
+    llm_parse.response_schema_ctx and sent in `output_config.format` — the
+    Messages API's structured-output parameter, GA (see
+    llm_parse.provider_json_constraint)."""
     client = _get_anthropic_client()
     if not client:
         raise _ProviderNotConfigured("Anthropic")
@@ -963,6 +1035,15 @@ def _call_anthropic_impl(system: str, user: str, max_tokens: int | None = None) 
     t0 = time.monotonic()
     try:
         _ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", _DEFAULT_ANTHROPIC_MODEL)
+        _schema = effective_response_schema()
+        _constraint, _path = (provider_json_constraint("anthropic", str(_schema.get("title", "response")), _schema)
+                              if _schema is not None else ({}, "none"))
+        # Passed only when there is one: the SDK serializes an explicit None
+        # (`"output_config": null` on the wire), and a call without a schema
+        # must stay byte-identical to the pre-#955 request.
+        _req: dict = {}
+        if _constraint.get("output_config") is not None:
+            _req["output_config"] = _constraint["output_config"]
         # The system prompt is a module constant, identical on every chunk, so it
         # is the one part of the request worth caching.  No beta header: prompt
         # caching is GA — `anthropic-beta: prompt-caching-2024-07-31` is a 2024
@@ -981,6 +1062,7 @@ def _call_anthropic_impl(system: str, user: str, max_tokens: int | None = None) 
             ],
             messages=[{"role": "user", "content": user}],
             timeout=_LLM_TIMEOUT,
+            **_req,
             **sampling_options(seed_ok=False),
         )
         elapsed = time.monotonic() - t0
@@ -1062,12 +1144,26 @@ def _call_openai_compatible_impl(client_param, model: str, system: str, user: st
     `extra_body` carries server-specific fields the OpenAI SDK has no parameter
     for — vLLM's `chat_template_kwargs` (see pipeline.vllm_options).
     `max_tokens` lowers LLM_MAX_OUTPUT_TOKENS for this call.
+
+    The JSON-schema constraint of the current call (issue #955) is read from
+    llm_parse.response_schema_ctx and sent as `response_format` — the standard
+    `json_schema` form, see llm_parse.provider_json_constraint.
     """
     if not client_param:
         raise _ProviderNotConfigured(label)
     max_tokens = max_tokens or _MAX_OUTPUT_TOKENS
     t0 = time.monotonic()
     try:
+        _schema = effective_response_schema()
+        _prov = _LABEL_PROVIDER.get(label.lower(), label.lower())
+        _constraint, _path = (provider_json_constraint(_prov, str(_schema.get("title", "response")), _schema)
+                              if _schema is not None else ({}, "none"))
+        # Passed only when there is one: the SDK serializes an explicit None
+        # (`"response_format": null` on the wire), and a call without a schema
+        # must stay byte-identical to the pre-#955 request.
+        _req: dict = {}
+        if _constraint.get("response_format") is not None:
+            _req["response_format"] = _constraint["response_format"]
         response = client_param.chat.completions.create(
             model=model,
             max_tokens=max_tokens,
@@ -1077,6 +1173,7 @@ def _call_openai_compatible_impl(client_param, model: str, system: str, user: st
             ],
             timeout=_LLM_TIMEOUT,
             extra_body=extra_body,
+            **_req,
             **(sampling or {}),
         )
         elapsed = time.monotonic() - t0
@@ -1144,7 +1241,8 @@ def _call_openai_compatible(client_param, model: str, system: str, user: str, la
 # build_bundle.  A new caller must be gated the same way and added to the list in
 # tests/test_egress.py::test_every_reference_to_call_llm_is_a_known_gated_path.
 def _call_llm(system: str, user: str, provider: str | None = None,
-              max_prompt_length: int | None = None, max_output_tokens: int | None = None) -> str:
+              max_prompt_length: int | None = None, max_output_tokens: int | None = None,
+              response_schema: dict | None = None) -> str:
     """Dispatches to an LLM provider with retry logic.
 
     `provider` overrides the global LLM_PROVIDER for this call only — used by the
@@ -1153,6 +1251,14 @@ def _call_llm(system: str, user: str, provider: str | None = None,
     the document-level pass reads a whole report, not a chunk.
     `max_output_tokens` overrides the LLM_MAX_OUTPUT_TOKENS ceiling for this
     call — the Stage 3f selection call stops at its own, lower one.
+    `response_schema` is the JSON schema of this call's answer (issue #955).
+    It is published in llm_parse.response_schema_ctx for the duration of the
+    dispatch — the call sites (and the 3d/3f `llm_fn` closures) use that
+    channel, so the provider wrappers' signatures stay unchanged — and the
+    implementations send it through the provider's structured-output parameter
+    where it has one (llm_parse.provider_json_constraint).  None takes the
+    schema already in the context var.  LLM_JSON_SCHEMA=false drops it:
+    every call keeps the pre-#955 path.
     """
     # Sanitize ONLY the user message — it embeds untrusted report text, so it is
     # the prompt-injection vector.  The system prompt is developer-controlled;
@@ -1170,6 +1276,18 @@ def _call_llm(system: str, user: str, provider: str | None = None,
     # The seed is a standard parameter on these servers only; Mistral names it
     # differently and Gemini's compatibility layer does not document it.
     sampling = sampling_options(seed_ok=prov in ("vllm", "ollama", "lmstudio"))
+    if response_schema is not None:
+        token = response_schema_ctx.set(response_schema if json_constraint_enabled() else None)
+        try:
+            return _dispatch_llm(prov, system, sanitized_user, sampling, max_output_tokens)
+        finally:
+            response_schema_ctx.reset(token)
+    return _dispatch_llm(prov, system, sanitized_user, sampling, max_output_tokens)
+
+
+def _dispatch_llm(prov: str, system: str, sanitized_user: str, sampling: dict,
+                  max_output_tokens: int | None) -> str:
+    """The provider dispatch of _call_llm, with the signatures it always had."""
     if prov == "anthropic":
         return _call_anthropic(system, sanitized_user, max_tokens=max_output_tokens)
     elif prov == "gemini":
@@ -1234,6 +1352,10 @@ _PROVIDER_LABEL = {
     "anthropic": "Anthropic", "gemini": "Gemini", "mistral": "Mistral",
     "ollama": "Ollama", "lmstudio": "LMStudio", "vllm": "vLLM",
 }
+
+#: ... and back, so a call implementation labelled "vLLM" can name its
+#: provider for llm_parse.provider_json_constraint (issue #955).
+_LABEL_PROVIDER = {label.lower(): prov for prov, label in _PROVIDER_LABEL.items()}
 
 
 def provider_model(provider: str | None = None) -> str:
@@ -1326,6 +1448,16 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
         "prompts": all_prompts_fingerprint(),
         "sampling": sampling_options(),
         "vllm": vllm_extra_body() if _PROVIDER == "vllm" else {},
+        # Issue #955: whether the per-call JSON schemas are sent, and through
+        # which request field each provider takes them — the path the run
+        # actually used, recorded here so a checkpoint never resumes across
+        # a change of it.
+        "json_schema": {
+            "enabled": json_constraint_enabled(),
+            "path": json_constraint_path(_PROVIDER),
+            "consensus_path": json_constraint_path(second) if second else "",
+            "calls": ["extraction", "doc_relations", "verify_3d", "select_3f", "type_3t"],
+        },
         "verify_relationships": verify_rels,
         "verify_ttps": verify_ttps,
         # #949: Stage 3t changes the named lists, so its switch belongs to the
@@ -2081,7 +2213,13 @@ def enrich_chunk(
     logger.debug(f"Calling {provider_label()} ({len(prompt)} prompt chars)")
 
     llm_stats.reset_last_call()
-    raw_text = _call_llm(f"{_SYSTEM_PROMPT}\n\n{spotlight}", prompt, provider=provider)
+    # Issue #955: the extraction schema travels in the context var, so the
+    # _call_llm / llm_fn call signature is unchanged (tests inject fakes).
+    token = response_schema_ctx.set(extraction_response_schema())
+    try:
+        raw_text = _call_llm(f"{_SYSTEM_PROMPT}\n\n{spotlight}", prompt, provider=provider)
+    finally:
+        response_schema_ctx.reset(token)
     if not raw_text:
         # Three different things return "": a failed request, an answer with no
         # content, a blocked prompt.  Counted apart (ADR-0060), still skipped.
@@ -2288,11 +2426,36 @@ keys, never the name in place of the number):
 ]"""
 
 
+class _TypeVerifyItem(BaseModel):
+    """One item of a 3t answer, as _parse_type_answers reads it — the shape the
+    provider is constrained to (issue #955): the number, the closed type, the
+    quote."""
+    model_config = ConfigDict(extra="forbid")
+    n: int
+    type: str
+    quote: str | None = None
+
+
+@lru_cache(maxsize=1)
+def type_verify_response_schema() -> dict:
+    """The 3t answer: an array of numbered items whose `type` is the closed
+    list (ENTITY_TYPE_CHOICES plus TYPE_NONE)."""
+    schema = model_response_schema(_TypeVerifyItem, name="entity_type_verification",
+                                   root_array=True)
+    schema["items"]["properties"]["type"] = {
+        "type": "string", "enum": [*ENTITY_TYPE_CHOICES, TYPE_NONE]}
+    return schema
+
+
 def _entity_type_call(system: str, user: str) -> str:
     """Stage 3t's LLM call (issue #949).  This is a new path to _call_llm: it is
     registered in tests/test_egress.py::_GATED_CALL_LLM and runs only inside
     Stage 3, after the orchestrator's TLP egress decision (ADR-0097)."""
-    return _call_llm(system, user)
+    token = response_schema_ctx.set(type_verify_response_schema())
+    try:
+        return _call_llm(system, user)
+    finally:
+        response_schema_ctx.reset(token)
 
 
 def enrich_document_relations(
@@ -2354,8 +2517,12 @@ def enrich_document_relations(
     logger.info(f"[Stage 3 doc-relations] Calling LLM ({len(prompt)} prompt chars, "
                 f"{len(known_entities)} known entities)")
 
-    raw_text = _call_llm(f"{_DOC_RELATIONS_SYSTEM_PROMPT}\n\n{spotlight}", prompt, provider=provider,
-                         max_prompt_length=_DOC_MAX_PROMPT_LENGTH)
+    token = response_schema_ctx.set(doc_relations_response_schema())
+    try:
+        raw_text = _call_llm(f"{_DOC_RELATIONS_SYSTEM_PROMPT}\n\n{spotlight}", prompt,
+                             provider=provider, max_prompt_length=_DOC_MAX_PROMPT_LENGTH)
+    finally:
+        response_schema_ctx.reset(token)
     if not raw_text:
         logger.warning("[Stage 3 doc-relations] LLM returned empty response")
         return LLMEnrichmentResult()
