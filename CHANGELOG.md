@@ -53,6 +53,10 @@ theme.
   forged `X-Forwarded-For` still grants nothing (docs/deployment.md). Coverage also reads the
   ATT&CK index of the release the report declares, and object URLs are revoked in
   `try/finally` at every download site (#1098).
+- **OpenCTI export of a report deleted at the same moment (#1139).** The export answered 500. It now answers 404,
+  and nothing is sent if the report was deleted before the push. If it is deleted during the push, the answer
+  says that objects may already be in OpenCTI, no other attempt is made, and the log records what happened.
+  The push in progress is not interrupted, and deleting a report removes nothing from OpenCTI.
 - **Export, queue and rerun bugs fixed (#1092, #1114, #1115; backend of #1098).** A GraphQL
   mutation result of `null` is refused with its reason, never counted as imported, and each
   STIX type uses its typed mutation (`indicatorAdd` keeps `valid_from`, `groupingAdd` sends
