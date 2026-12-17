@@ -406,3 +406,67 @@ def clear_override(conn, source: str, entity_type: str) -> bool:
     )
     conn.commit()
     return cur.rowcount > 0
+
+
+# ── Score policy: confidence by production mode (issue #934, ADR-0134) ───────
+#
+# A confidence is a claim about the future: the review UI auto-accepts at
+# AUTO_ACCEPT_LEVEL and OpenCTI uses it to decide whether an import rewrites an
+# existing object, so a score at or above 0.90 says "this is near-certain".
+# Only a link the report states in one quoted sentence may carry that: every
+# edge the pipeline infers (graph completion, policy pin, co-mention
+# cross-product, detection-rule title, indicator association) is capped just
+# below the auto-accept tier.  The cap is a policy constant chosen a priori —
+# it is learned from no measurement set, so measuring it on any jeu is fair.
+
+#: ceiling of the confidence (0-1) per production mode that is not a stated link
+MODE_CONFIDENCE_CAP: dict[str, float] = {
+    "attack-reference": 0.89,
+    "transitive": 0.89,
+    "long-distance": 0.89,
+    "policy_pin": 0.89,
+    "co_mention_targets": 0.89,
+    "indicator_association": 0.89,
+    "rule_title": 0.89,
+    "product": 0.89,
+}
+
+#: ceiling applied to a production mode with no entry above: the cap fails
+#: closed, so a rule label added without a cap entry can never ship a score
+#: at the auto-accept tier (secrev-934)
+DEFAULT_CONFIDENCE_CAP = 0.89
+
+#: modes whose score is never capped (the report states the link, or the edge
+#: is STIX plumbing rather than a claim)
+UNCAPPED_MODES: frozenset[str] = frozenset({"stated", "extracted", "based-on"})
+
+
+def cap_confidence(score: float, mode: str | None) -> float:
+    """`score` (0-1) through the cap of its production `mode`.
+
+    A mode with a ceiling never returns a score at or above AUTO_ACCEPT_LEVEL,
+    whatever the producer said; a mode of UNCAPPED_MODES (the report states the
+    link in a quoted sentence, or the edge is STIX plumbing) returns the
+    score clamped to [0, 1].  Any other mode — including None — fails closed
+    at DEFAULT_CONFIDENCE_CAP.  A non-finite score is clamped to 0.0: it has
+    no place on the axis.
+    """
+    if not math.isfinite(score):
+        return 0.0
+    score = min(1.0, max(0.0, score))
+    if mode in UNCAPPED_MODES:
+        return score
+    if mode is not None and mode in MODE_CONFIDENCE_CAP:
+        return min(score, MODE_CONFIDENCE_CAP[mode])
+    return min(score, DEFAULT_CONFIDENCE_CAP)
+
+
+def apply_score_table(blocks: list[Block], score: float) -> float:
+    """The calibrated score of `score` (0-1) through an isotonic fit `blocks`.
+
+    The fit's rate at that score — the observed P(correct | score) of its
+    block.  An empty fit is the identity: with nothing learned, the score
+    stands as it is.
+    """
+    rate = calibrated_rate(blocks, score)
+    return rate if rate is not None else score

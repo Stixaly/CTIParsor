@@ -17,6 +17,11 @@ theme.
   are fixed in 3.15 or 3.16 only, and none is reachable or exploitable from CTIParsor: the reasons are in
   SECURITY.md, each with its rule in `.grype.yaml`. Grype no longer reports CVE-2026-12345, CVE-2026-124249
   and CVE-2026-119170 for this version: their rules and reasons are removed.
+- **Confidence is now a capped producer score, measured and documented (#934, ADR-0134).** Reliability curves and
+  ECE are published per layer/source/band (`docs/eval/confidence-calibration-2026-12-17.md`) and reproducible with
+  `python -m evaluation calibration` from an existing run. Any non-`stated` production mode — including unknown
+  ones — fails closed at 0.89, and an LLM relationship without a cited sentence never reaches the 0.90
+  auto-accept tier; the 90–100 band measured 0.347 precision before, 0.351 after the cap on the same run.
 - **LLM outputs are constrained to a per-call JSON schema where the provider supports it (#955).** One schema
   per call (extraction, document pass, 3d verification, 3f selection, 3t typing), built from the pydantic models
   with closed enums (relation verbs, roles, ATT&CK ids limited to the call's candidates); the provider-specific

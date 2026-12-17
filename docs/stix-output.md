@@ -41,7 +41,7 @@ detection rule quoted in the report itself is represented.
 | Detection rule quoted verbatim in the report (YARA, Suricata, Snort, or Sigma) | `indicator` SDO with `pattern_type` set to the format and `pattern` holding the rule text as-is; auto-linked with `indicates` to a malware/tool whose name appears in the rule's own title (ADR-0042) |
 | Source document (PDF, DOCX, …) | `artifact` SCO — `payload_bin` (base64) + SHA-256 hash + MIME type, so the bundle carries the original file, not just a pointer to it (ADR-0043). The same file is also on the Report as `x_opencti_files`, which OpenCTI attaches to the Report on import (ADR-0093); the bundle holds the file twice |
 | Threat actor → country / sector | `targets` SRO, built when the report names one threat actor (two spellings that Stage 4b merges are one); with several, only the `targets` rows the report states (the other pairs are in the ledger `refused`) |
-| Semantic relationship | `relationship` SRO (confidence score). Its `description` is Markdown that says why the link exists, with the sentence the report quotes above it when there is one (ADR-0093) |
+| Semantic relationship | `relationship` SRO (confidence score). Its `description` is Markdown that says why the link exists, with the sentence the report quotes above it when there is one (ADR-0093). The confidence is the producer's score, not a calibrated probability, and an inferred edge the report does not state in a quoted sentence never reaches the review UI's auto-accept tier of 0.90 (ADR-0134; the `based-on` plumbing edge is not a claim and keeps its fixed score) |
 | Relationship evidence grade | `x_evidence_label` custom property on each `relationship` (`observed` / `reported` / `assessed` / `inferred` / `gap`), also written in the `description` (ADR-0093). The quoted sentence of an extracted relationship is in `x_evidence_text` (ADR-0093) |
 | Relationship assertion status (ADR-0119, #954) | four custom properties on each extracted `relationship`: `x_assertion_polarity` (`affirmed` / `denied` — a relation the text denies stays in the bundle, marked, never silently dropped), `x_assertion_modality` (`certain` / `probable` / `hypothetical`), `x_assertion_epoch` (`current` / `past`), `x_assertion_source` (`report` / `named_third_party`). The founding word and the named party stay in `x_evidence_text` and in the row's `assertion_json`, capped at 200 characters |
 | Entity mentions (#966) | `x_ctiparsor_mentions` custom property (array) on every object whose entity recorded spans: each entry is `{start, end, sentence, mapped}` — the character offsets of one occurrence of the entity in the report's **original** text, the sentence it sits in, and whether the span could be mapped into the document (`mapped: false` with null offsets when the chunk→document mapping failed; a position is never invented). The same spans are on the entity's `entities` row (`mentions_json`), served by the entities API as `mentions` |
@@ -406,6 +406,27 @@ already built), are drawn at random and change between two builds of one job. Op
 existing objects as aliases, with no duplicate. Every other attack-pattern id is
 computed: the ATT&CK id when there is one (a CAPEC id does not count), else the
 name.
+
+### What a relationship's `confidence` means (ADR-0134, #934)
+
+The `confidence` of a `relationship` is the **score of whatever produced the edge**, not a calibrated
+probability that the link is true. Measured curves, with denominators and ECE, are published in
+[docs/eval/confidence-calibration-2026-12-17.md](eval/confidence-calibration-2026-12-17.md) and reproducible
+from an existing run with `python -m evaluation calibration`. On the in-house jeu the 90-100 tranche of
+relations measures a precision of 0.347 (268 found, 93 correct); the auto-accept tier at 0.90 measures
+0.65-0.68 there, 0.57 on AnnoCTR dev — never 0.90. No precision threshold is promised for any score
+(ADR-0094).
+
+What the score does decide:
+
+- a relation the report **states in a quoted sentence** (`x_evidence_text` present, `stated`) keeps the
+  LLM's own score, which may reach 1.0 — measured over-confident (0.32 in the 90-100 tranche);
+- every **inferred** edge — Stage 4b (`attack-reference`, `transitive`, `long-distance`) or a
+  detection-rule title — is capped at 0.89, just below the review UI's auto-accept tier
+  (`AUTO_ACCEPT_LEVEL`, `pipeline/decisions.py`); a policy pin or a co-mention `targets` product
+  ships no confidence at all and an indicator association ships 0.8, so none of them reaches the
+  tier either. Neither the auto-accept nor an OpenCTI rewrite decision therefore treats an inferred
+  edge as near-certain (`MODE_CONFIDENCE_CAP` in `pipeline/calibration.py`, ADR-0134).
 
 ### A rejection in OpenCTI
 
