@@ -51,6 +51,7 @@ own rule whatever the mode: loopback clients, or the `METRICS_TOKEN` bearer (see
 - Before any route runs, a request for `/api/...` or the docs (`/docs`, `/redoc`, `/openapi.json`) without a
   valid session or token gets 401 (not for `GET /api/health`, `POST /api/auth/login`, `GET /api/auth/methods` and the two OIDC routes); the body is not read.
   `POST /api/auth/login` is also limited per client address (`LOGIN_RATE_LIMIT`, 429 with `Retry-After`).
+  Rate limits count per signed-in user, or per client address when no user is resolved; sign-in always counts per address.
   A request that slides the session sends the cookie again with the new `Max-Age`; the progress stream checks
   the session or token every 60 seconds and ends with a `done` event (`error: session ended`) when it no longer holds.
 - **Scripts.** `Authorization: Bearer ctp_...`, a token made with `python -m api.admin create-token`

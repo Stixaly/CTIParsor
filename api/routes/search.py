@@ -44,7 +44,7 @@ DEFAULT_LIMIT = 20
 LIMIT_MAX = 100
 MATCHES_PER_HIT = 5          # excerpts per report; no total is ever returned
 SNIPPET_CHARS = 240          # excerpt length cap
-SEARCH_RATE_LIMIT = "120/minute"   # per client address: a search scans stored text
+SEARCH_RATE_LIMIT = "120/minute"   # per user, or per address without one: a search scans stored text
 
 _CURSOR_MALFORMED = "malformed cursor"
 _Q_BLANK = "q must not be blank"
