@@ -5,7 +5,7 @@
 
 .PHONY: setup package-offline setup-offline \
         test test-fast lint typecheck coverage frontend-check ci \
-        run run-dir check check-docs contract \
+        run run-dir perf check check-docs contract \
         corpora detection-index backfill-rules \
         audit lock update-deps npm-outdated npm-update clean \
         docker-build docker-up docker-bootstrap docker-smoke docker-logs docker-down db-upgrade \
@@ -96,6 +96,12 @@ run: .secrets/db_password
 ## Run pipeline on all files in input/
 run-dir: .secrets/db_password
 	$(DEV_RUN) cli --input-dir input/ --output-dir output/
+
+## Run the synthetic performance microbench offline, using the existing dev image
+perf:
+	docker run --rm --pull=never --network none --user "$$(id -u):$$(id -g)" \
+	    -v "$$(pwd):/app" -v /etc/machine-id:/etc/machine-id:ro \
+	    --entrypoint python ctiparsor:dev -B scripts/perf_bench.py run --out perf.json
 
 # ── Diagnostics ──────────────────────────────────────────────────────────────
 

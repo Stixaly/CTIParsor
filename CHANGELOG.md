@@ -62,6 +62,11 @@ theme.
   another object in the bundle, and names rejected, held for review or on the deny list are refused, each with its
   reason in the mapping ledger (`object_aliases`). Importing an alias can rename an object that OpenCTI holds
   under that name. Existing bundles get their aliases at the next finalize.
+- **Performance regressions can be measured (#686).** `scripts/perf_bench.py` times eight pipeline functions on
+  synthetic data, without a model, a database or the network, and compares two runs made on the same machine.
+  A test fails when the CPU time of one of them grows much faster than the size of its input. A separate command
+  runs the pipeline on a report with the local models and records its duration and peak memory. These figures
+  are not production performance (docs/performance.md).
 - **Local sessions work behind the proxy password gate (#1113; frontend of #1098).** With
   `AUTH_MODE=local` and the shipped nginx `auth_basic`, login succeeded but every following
   request answered 401: the browser's `Authorization: Basic` made the app ignore the session

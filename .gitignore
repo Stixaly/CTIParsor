@@ -84,3 +84,5 @@ docker/nginx/htpasswd
 coverage.xml
 htmlcov/
 
+# Local measurements written by make perf (docs/performance.md)
+/perf.json
