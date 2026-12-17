@@ -78,10 +78,11 @@ def _upload(client, filename: str, content: bytes, **form):
 # ── With libmagic ─────────────────────────────────────────────────────────────
 
 def test_a_real_pptx_is_accepted_and_stored_with_its_suffix(client, uploads):
-    resp = _upload(client, "report.pptx", _pptx_bytes())
+    content = _pptx_bytes()
+    resp = _upload(client, "report.pptx", content)
     assert resp.status_code == 200, resp.json()
     dest = uploads / f"{resp.json()['job_id']}.pptx"
-    assert dest.read_bytes() == _pptx_bytes()
+    assert dest.read_bytes() == content
     client.spawn.assert_called_once()
 
 
