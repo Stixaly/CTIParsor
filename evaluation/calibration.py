@@ -569,6 +569,9 @@ def markdown(report: dict) -> str:
 def cmd_calibration_for_paths(run_dir: Path, set_name: str, *, inhouse: bool,
                               json_path: str | None, markdown_path: str | None) -> dict:
     """Measure one run folder and write its report; returns the report."""
+    docs_dir = run_dir / "docs"
+    if not docs_dir.is_dir() or not any(docs_dir.iterdir()):
+        sys.exit(f"no document recorded under {docs_dir} — nothing to measure")
     if inhouse:
         items, notes = inhouse_items(run_dir, set_name)
         set_kind = "inhouse"
