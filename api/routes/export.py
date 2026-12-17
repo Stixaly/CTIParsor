@@ -61,6 +61,11 @@ _NAME_RE = compile_pattern(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 DEFAULT_MAX_ATTEMPTS = 3
 DEFAULT_MAX_BUNDLE_BYTES = 32 * 1024 * 1024      # 32 MiB, sent as one multipart body
 
+# The 404 detail when the report was deleted during the export (#1139): the push may
+# already have reached the destination, so the answer says so.
+_DELETED_DURING_EXPORT = ("The report was deleted during the export. "
+                          "Some or all of its objects may already be in the destination.")
+
 
 class DestinationIn(BaseModel):
     """Body of POST /api/export/destinations."""
@@ -202,10 +207,12 @@ def _sweep_interrupted() -> None:
                 )
 
 
-def _update_record(conn, record_id: int, **fields) -> None:
+def _update_record(conn, record_id: int, **fields) -> bool:
+    """Update the ledger row; False means the report, and its row with it, were deleted."""
     fields["updated_at"] = now_iso()
     cols = ", ".join(f"{k}=?" for k in fields)
-    conn.execute(f"UPDATE export_jobs SET {cols} WHERE id=?", (*fields.values(), record_id))
+    cur = conn.execute(f"UPDATE export_jobs SET {cols} WHERE id=?", (*fields.values(), record_id))
+    return cur.rowcount == 1
 
 
 def _bounded_result_json(payload: dict, cap: int) -> str:
@@ -272,7 +279,8 @@ def list_exports(job_id: str):
 @router.post("/jobs/{job_id}/export/opencti", response_model=ExportResult, response_model_exclude_unset=True,
              responses={
                  400: {"description": "The destination is not an administered name, or does not exist."},
-                 404: {"description": "Job not found."},
+                 404: {"description": "Job not found, or deleted during the export (`detail` then says that "
+                                      "objects may already have been sent)."},
                  409: {"description": "No STIX bundle yet, Stage 5 refused it (ADR-0084), the job's TLP is above "
                                       "the destination's max (fail-closed), the bundle is too large, or an "
                                       "export of this bundle is already in progress / already failed after its "
@@ -300,6 +308,9 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
             "SELECT bundle_json, bundle_validation, bundle_validation_errors, tlp_level FROM jobs WHERE id=?",
             (job_id,),
         ).fetchone()
+        if job is None:
+            # The report was deleted between require_job and this read: the same answer as an unknown job (#1139).
+            raise HTTPException(404, "Job not found")
         dest = _destination_row(conn, body.destination)
     if dest is None:
         raise HTTPException(400, f"unknown destination {body.destination!r}: administer it first "
@@ -357,21 +368,34 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
                                                  f"{row['attempts']} attempts — see GET /api/jobs/{job_id}/export")
                     record_id, attempts = row["id"], row["attempts"]
                 else:
-                    record_id = conn.execute(
-                        "INSERT INTO export_jobs (job_id, destination, status, attempts, idempotency_key, "
-                        "created_at, updated_at) VALUES (?,?, 'pending', 0, ?,?,?) RETURNING id",
-                        (job_id, dest["name"], idempotency_key, now_iso(), now_iso()),
-                    ).fetchone()["id"]
+                    try:
+                        record_id = conn.execute(
+                            "INSERT INTO export_jobs (job_id, destination, status, attempts, idempotency_key, "
+                            "created_at, updated_at) VALUES (?,?, 'pending', 0, ?,?,?) RETURNING id",
+                            (job_id, dest["name"], idempotency_key, now_iso(), now_iso()),
+                        ).fetchone()["id"]
+                    except psycopg.errors.ForeignKeyViolation as exc:
+                        # The report was deleted after the read: the same answer as an unknown job (#1139).
+                        raise HTTPException(404, "Job not found") from exc
                     attempts = 0
 
     client = OpenCTIClient(dest["url"], token=token)
     error: str | None = None
+    pushed = False
     while attempts < max_attempts:
         attempts += 1
         with _lock:
             with get_conn() as conn:
                 with transaction(conn):
-                    _update_record(conn, record_id, status="sending", attempts=attempts, error=None)
+                    if not _update_record(conn, record_id, status="sending", attempts=attempts, error=None):
+                        # The report was deleted before this attempt: the ledger row is gone.
+                        if not pushed:
+                            raise HTTPException(404, "Job not found")
+                        logger.warning("[export] job %s -> %s: the report was deleted during the export; "
+                                       "attempt %d failed, no other attempt is made",
+                                       one_line(job_id), dest["name"], attempts - 1)
+                        raise HTTPException(404, _DELETED_DURING_EXPORT)
+        pushed = True
         try:
             payload = client.push_bundle(bundle)
         except (DestinationError, TokenError, ResponseError, OSError, httpx.HTTPError) as exc:
@@ -400,6 +424,14 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
                         "created_at, updated_at FROM export_jobs WHERE id=?",
                         (record_id,),
                     ).fetchone()
+        if row is None:
+            # The report was deleted during the push: the ledger row went by cascade.
+            # This line is the only record of the delivery.
+            logger.warning("[export] job %s -> %s: the report was deleted during the export; attempt %d was "
+                           "delivered (key %s, %d imported, %d refused)",
+                           one_line(job_id), dest["name"], attempts, idempotency_key[:12],
+                           len(payload.get("imported", [])), len(payload.get("refused", [])))
+            raise HTTPException(404, _DELETED_DURING_EXPORT)
         logger.info("[export] job %s -> %s delivered (attempt %d/%d, key %s, %d imported, %d refused)",
                     one_line(job_id), dest["name"], attempts, max_attempts, idempotency_key[:12],
                     len(payload.get("imported", [])), len(payload.get("refused", [])))
@@ -415,5 +447,10 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
                     "created_at, updated_at FROM export_jobs WHERE id=?",
                     (record_id,),
                 ).fetchone()
+    if row is None:
+        # The report was deleted during the last push: the ledger row went by cascade.
+        logger.warning("[export] job %s -> %s: the report was deleted during the export; attempt %d, the last, failed",
+                       one_line(job_id), dest["name"], attempts)
+        raise HTTPException(404, _DELETED_DURING_EXPORT)
     # Never silent: the refusal is the answer AND the ledger row.
     raise HTTPException(502, detail=_record_dict(row))

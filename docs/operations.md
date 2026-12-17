@@ -645,6 +645,11 @@ POST /api/jobs/{job_id}/export/opencti   {"destination": "prod"}
   route answers 502 with the `failed` row — never silently. A push a dead process
   left mid-flight is marked `failed` ("interrupted") by the next export call.
 - `GET /api/jobs/{job_id}/export` (reader) lists the ledger of a job.
+- 404 when the report was deleted at the same moment. If that happened during a push,
+  `detail` says that objects may already be in the destination: the push in progress is
+  not interrupted, no other attempt is made, and the ledger row goes with the report. The
+  audit trail keeps the request as refused (404); an `[export]` warning in the log says
+  whether the push was delivered. Deleting a report removes nothing from OpenCTI.
 
 The bundle is sent exactly as stored, hostile content included: OpenCTI is the one
 that must escape what it renders. The route is a `POST /api/...`, so it appears in
