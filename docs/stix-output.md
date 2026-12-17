@@ -68,6 +68,88 @@ Direct OpenCTI export sends extracted processes with their STIX ID and literal
 `command_line`. The review mention spans (`x_ctiparsor_mentions`) stay in the
 STIX bundle and are not fields of the typed GraphQL mutation.
 
+## Names and aliases of actors, malware, and tools (#975)
+
+Stage 4 keeps the canonical name and STIX ID of a generated `threat-actor`,
+`malware` or `tool`. It adds as `aliases` the other ATT&CK spellings of its
+identifier that the report writes as whole words, or that one of its rows
+carries (`pipeline/object_aliases.py`). The aliases are deduplicated and sorted;
+an object with none has no `aliases` property. The `name` and the `id` do not
+change, and the pass does not change any relationship, description or other
+object.
+
+A spelling keeps the casing the report writes. A name that only a row carries is
+published without surrounding spaces and with inner runs of spaces collapsed; a
+name carrying an invisible character is refused, not cleaned. When several rows
+share a spelling up to case, the one that passes the guards is kept, whatever the
+order of the rows.
+
+A spelling is published only when all of these hold:
+
+- it has one ATT&CK identifier across every type: `Snake` (an actor and a
+  software) is refused;
+- it is not the name or an alias of another object of the bundle, baseline
+  objects included. The comparison uses Stage 4b's merge key: case,
+  compatibility forms (NFKC), punctuation, hyphens and spaces are ignored, so
+  `Cozy-Bear` in the bundle refuses `Cozy Bear`. It only refuses: it never makes
+  two spellings one ATT&CK form. A name that normalises to nothing matches only
+  an equal name. Two ATT&CK groups whose names differ only by spaces or
+  punctuation block each other's alias when both are in the bundle, which is
+  deliberate: a missing alias is safer than a wrong one. Here `Luminous Moth` (an
+  alias of G0129, Mustang Panda) is refused while an object `LuminousMoth`
+  (G1014) is in the bundle; the gazetteer gives G0129 no `LuminousMoth`, so the
+  collision runs one way;
+- the gazetteer policy allows it: a CONTEXT form is never an alias, a CASE
+  form only with an initial capital;
+- the report writes it as a whole word, outside any token containing `://`,
+  and not as part of a longer name of another object (`Cozy Bear Loader`);
+  a later valid occurrence counts;
+- it is in NFKC form (a look-alike such as the Kelvin sign is refused) and
+  not an ATT&CK identifier (`G0016`) or a rejected or held entity name.
+
+Only ATT&CK spellings of the object's own identifier are candidates. A
+sentence such as `X (aka Y)` publishes nothing: the report cannot impose an
+alias. OpenCTI matches objects on import by name and alias, so a wrong alias
+could rename an existing object, which is why only ATT&CK spellings are accepted
+(measured on a throwaway instance, see `docs/eval/object-aliases-975.md`).
+
+A spelling that a baseline object carries as its name or an alias is refused as
+an alias of a generated object (`other_object_name`). Conversely, an object
+generated under a name which a baseline object carries as name or alias merges
+into that baseline object. The baseline objects keep their aliases as received.
+An object holds at most 16 aliases.
+
+A spelling the report writes has a sentence in the ledger, even when a shipping
+row also carries it; a spelling that only a shipping row carries has none. The
+sentence is the window of at most 300 characters on each side of the spelling,
+marked `...` where it is cut.
+
+The pipeline run and the finalize name the spellings that do not ship, and such a
+name keeps no alias: a row the mode leaves out is refused with its reason
+(`rejected_by_analyst` when the analyst rejected it, `held_for_review` when it is
+held, `not_reviewed` when it is pending in `reviewed_only`); a name held by the
+type verification of a run is `held_for_review`; an active deny row is `denied`,
+whether the LLM returned the name or only the text holds it. A name carried by
+several rows keeps the first reason in that order. A name that a shipping row
+carries as well is refused too: the shipping row still ships. Deny rows match the
+name whatever their type, since an alias is a name: a deny row for a malware also
+refuses the same spelling as an actor's alias, which only refuses. Only callers
+outside those two paths pass no names: then a spelling that no shipping row
+carries is refused as `not_checked`.
+
+To keep a name out of the aliases, reject its row or add a deny row. A deleted
+row, or a row merged into another, leaves no decision against its name: if the
+report writes it, it can ship as an alias. The deny list is read once per
+process: rows activated by a script while the API runs are used after a restart.
+
+The mapping ledger records each spelling considered in `object_aliases`:
+`attack_text` (written in the report) or `attack_row` (carried by a row), its
+sentence when there is one, and the outcome or refusal reason. The reasons are
+`ambiguous_attack_name`, `other_object_name`, `part_of_other_name`, `in_url`,
+`not_nfkc`, `invisible_characters`, `generic_or_short`, `attack_identifier`,
+`rejected_by_analyst`, `denied`, `held_for_review`, `not_reviewed`, `not_checked`
+and `alias_limit`.
+
 ## Context in descriptions (ADR-0093)
 
 OpenCTI shows a STIX `description` as GitHub-flavoured Markdown, so the

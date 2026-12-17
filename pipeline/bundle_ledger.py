@@ -50,6 +50,14 @@ Shape of `to_dict()` (version 1):
                      it has no stix id; `reason` is "reference_policy_off".
                      An alias or baseline merge follows each endpoint onto the
                      object that replaced it, as it does for `refused`.
+    object_aliases [{stix_id, value, source, outcome, sentence?, reason?}]
+                      Only when nonempty: ATT&CK spellings considered as aliases
+                      of a generated named object. `source` is "attack_text": the
+                      report writes the spelling, and `sentence` is the sentence
+                      around its first valid occurrence (or its first refused one),
+                      cut to 300 characters on each side and marked "..." where cut.
+                      "attack_row": only a shipping row carries it; no sentence.
+                      `reason` is set when outcome is "refused".
 
 Outcomes: "emitted" (this input produced the object), "merged" (it resolved to
 an object or edge that already existed — `stix_id` / `merged_with` names it),
@@ -102,6 +110,15 @@ class MappingLedger:
         self.removed: list[dict] = []
         self.refused: list[dict] = []
         self.withheld: list[dict] = []
+        self.object_aliases: list[dict] = []
+
+    def object_alias(self, stix_id: str, value: str, source: str, sentence: str,
+                     reason: str | None) -> None:
+        """Record an alias emitted or refused, with its source and available evidence."""
+        self.object_aliases.append(_clean({
+            "stix_id": stix_id, "value": value, "source": source, "sentence": sentence or None,
+            "outcome": "refused" if reason else "emitted", "reason": reason,
+        }))
 
     # ── objects ──────────────────────────────────────────────────────────────
     def object(self, obj: Any, origin: str, **info: Any) -> None:
@@ -406,6 +423,8 @@ class MappingLedger:
         # them all (or found none) keeps the ledger it always had.
         if self.withheld:
             out["withheld"] = self.withheld
+        if self.object_aliases:
+            out["object_aliases"] = self.object_aliases
         return out
 
 

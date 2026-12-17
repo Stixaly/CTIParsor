@@ -42,6 +42,7 @@ from pipeline.ioc_role import MALICIOUS as ROLE_MALICIOUS
 from pipeline.ioc_role import OBSERVABLE_IOC_TYPES as _OBSERVABLE_IOC_TYPES
 from pipeline.mitre_db import technique_stix_fields
 from pipeline.network_traffic import parse_network_traffic
+from pipeline.object_aliases import collect_object_aliases
 from pipeline.object_mentions import (
     MENTION_TYPES,
     entity_mentions,
@@ -342,7 +343,8 @@ def _authoring_identity() -> stix2.Identity:
 def _stamp_objects(stix_objects: list, author_id: str, marking_refs: list[str],
                    skip_ids: frozenset[str] = frozenset(),
                    describe: Callable[[dict], None] | None = None,
-                   ledger: MappingLedger | None = None) -> list:
+                   ledger: MappingLedger | None = None,
+                   object_aliases: Mapping[str, list[str]] | None = None) -> list:
     """Return a copy of `stix_objects` with provenance stamped on each object:
     `object_marking_refs` (all objects) and `created_by_ref` (SDO/SRO only —
     SCOs have neither a `created` timestamp nor a created_by_ref property).
@@ -369,6 +371,8 @@ def _stamp_objects(stix_objects: list, author_id: str, marking_refs: list[str],
                 logger.warning(f"[Stage 4] no context written on {d.get('id')}: {type(exc).__name__}: {exc}")
                 if ledger is not None:
                     ledger.annotate(d.get("id"), stamp_failed=f"{type(exc).__name__}: {exc}"[:200])
+        if object_aliases and d["id"] in object_aliases:
+            d["aliases"] = object_aliases[d["id"]]
         if marking_refs:
             existing = list(d.get("object_marking_refs", []))
             for ref in marking_refs:
@@ -827,6 +831,7 @@ def build_stix_bundle(
     baseline=None,
     refused_relationships: list[RefusedRelationship] | None = None,
     indicators: bool = True,
+    withheld_entity_names: Mapping[str, str] | None = None,
 ) -> stix2.Bundle:
     """
     Converts all extracted entities to STIX 2.1 objects and returns a Bundle.
@@ -910,6 +915,16 @@ def build_stix_bundle(
       back — not by the actor × targeted country/sector product, a pinned
       rule, nor Stage 4b (ADR-0013, amendment 2026-10-26); the ledger's
       `refused` lists what was not built.
+
+    withheld_entity_names - {name: reason} for the names that do not ship: the
+      rows the mode leaves out (`rejected_by_analyst`, `held_for_review`,
+      `not_reviewed`) and the active deny rows (`denied`). Used only for the
+      object aliases (#975, object_aliases.py), so a name in it keeps no alias.
+      The pipeline run and the finalize pass it, complete (an empty mapping when
+      nothing is withheld). None means the caller does not know the names: an
+      alias is then published only if a shipping row carries its spelling, and
+      any other is refused `not_checked`. Only callers outside those two paths
+      (scripts, the replay) pass None.
 
     Relationship dates (ADR-0063 §7): each SRO carries every assertion in
     `x_temporal_assertions`; `start_time` / `stop_time` are set only where the
@@ -1079,6 +1094,7 @@ def build_stix_bundle(
     # alias still resolves to this node (fixes the dangling edges the grounding
     # benchmark surfaced — ADR-0012).
     _named_seen_ids: dict[str, object] = {}
+    registered_names: dict[str, dict[str, None]] = {}
 
     def _register_named(name: str, stix_type: str, factory, entity_type: str):
         # The STIX type is passed to both lookups (ADR-0021): 23 gazetteer
@@ -1088,6 +1104,7 @@ def build_stix_bundle(
         # entire alias set here, mis-wiring every later relationship endpoint.
         canon = canonical_name(name, stix_type)
         det_id = stix_ids.named_object_id(stix_type, canon)
+        registered_names.setdefault(det_id, {})[name] = None
         obj = _named_seen_ids.get(det_id)
         if obj is None:
             obj = factory(canon, det_id)
@@ -2626,8 +2643,19 @@ def build_stix_bundle(
         # would show ids, so none is written.
         logger.warning(f"[Stage 4] no context written: {type(exc).__name__}: {exc}")
 
+    # Names of the rows that do not ship come from withheld_entity_names (None = unknown)
+    # and from Stage 4's own held rows; the baseline's rejected objects are always known.
+    object_aliases = collect_object_aliases(
+        [author, *stix_objects], registered_names, report_text, led, skip_ids=skip_ids,
+        withheld_entities=withheld_entity_names,
+        held_names=[row.name for row in llm_result.entity_review if row.verified_type is None],
+        rejected_objects=[] if baseline is None else
+        [baseline.objects[oid] for oid in sorted(baseline.excluded) if oid in baseline.objects],
+        other_objects=[] if baseline is None else
+        [baseline.objects[oid] for oid in sorted(baseline.index.imported_ids) if oid in baseline.objects],
+    )
     stamped = _stamp_objects(stix_objects, author.id, marking_refs, skip_ids=skip_ids,
-                             describe=describe, ledger=led)
+                             describe=describe, ledger=led, object_aliases=object_aliases)
     led.object(author, "author_identity")
     for _m in marking_defs:
         led.object(_m, "marking")

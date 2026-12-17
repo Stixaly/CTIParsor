@@ -242,6 +242,15 @@
     "value": "http://frostmail-cdn.test/stage/payload.bin"
    }
   ],
+  "object_aliases": [
+   {
+    "outcome": "emitted",
+    "sentence": "Cozy Bear sent spearphishing emails with a malicious attachment from alerts@mail-notice-ministry.test to staff of foreign ministries in Germany and Poland.",
+    "source": "attack_text",
+    "stix_id": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "value": "Cozy Bear"
+   }
+  ],
   "objects": {
    "artifact--180a8609-538b-582f-85b8-eb48ee03a382": {
     "origin": "source_artifact"
@@ -2190,6 +2199,9 @@
    }
   },
   {
+   "aliases": [
+    "Cozy Bear"
+   ],
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "Mentioned in *Operation Midnight Frost*:\n\n> Cozy Bear sent spearphishing emails with a malicious attachment from alerts\\[@\\]mail-notice-ministry.test to staff of foreign ministries in Germany and Poland.\n\n> Cozy Bear dumped credentials from LSASS memory with Mimikatz.",
