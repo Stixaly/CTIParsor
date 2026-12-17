@@ -300,6 +300,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Threat actors, malware and tools carry as aliases the other ATT&CK spellings the report writes "
      "(ADR-0132; #975)",
      "mapping"),
+    ("b52a8bd2", "2026-12-17",
+     "Confidence is capped per production mode: a non-stated mode (including LLM edges without a cited "
+     "sentence and rule-title edges) never reaches the 0.90 auto-accept tier (ADR-0134; #934)",
+     "mapping"),
 )
 
 
