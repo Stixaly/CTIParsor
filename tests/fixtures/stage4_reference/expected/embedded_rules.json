@@ -94,33 +94,33 @@
     "origin": "ioc_association"
    },
    "relationship--R2": {
-    "origin": "ioc_based_on"
-   },
-   "relationship--R3": {
-    "origin": "ioc_based_on"
-   },
-   "relationship--R4": {
-    "origin": "ioc_based_on"
-   },
-   "relationship--R5": {
     "name": "MidnightFrost",
     "origin": "embedded_rule_title",
     "title": "MidnightFrost Run Key Persistence"
    },
-   "relationship--R6": {
+   "relationship--R3": {
     "name": "MidnightFrost",
     "origin": "embedded_rule_title",
     "title": "MidnightFrost reverse shell"
    },
-   "relationship--R7": {
+   "relationship--R4": {
     "name": "MidnightFrost",
     "origin": "embedded_rule_title",
     "title": "MidnightFrost beacon"
    },
-   "relationship--R8": {
+   "relationship--R5": {
     "name": "MidnightFrost",
     "origin": "embedded_rule_title",
     "title": "MidnightFrost_Loader"
+   },
+   "relationship--R6": {
+    "origin": "ioc_based_on"
+   },
+   "relationship--R7": {
+    "origin": "ioc_based_on"
+   },
+   "relationship--R8": {
+    "origin": "ioc_based_on"
    },
    "report--R1": {
     "origin": "report",
@@ -401,11 +401,79 @@
    "x_evidence_label": "reported"
   },
   {
+   "confidence": 89,
+   "created": "<build-time>",
+   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
+   "description": "**Sigma rule: MidnightFrost Run Key Persistence** `indicates` **MidnightFrost**\n\n**Why:** The detection rule **MidnightFrost Run Key Persistence**, quoted in the report, names **MidnightFrost** in its title.\n\n**Evidence:** observed · **Confidence:** 89/100",
+   "id": "relationship--R2",
+   "modified": "<build-time>",
+   "object_marking_refs": [
+    "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
+   ],
+   "relationship_type": "indicates",
+   "source_ref": "indicator--335f1245-a2ae-55a2-b196-5bd0e8a1591e",
+   "spec_version": "2.1",
+   "target_ref": "malware--2d2ddfed-bb36-50d4-a670-2cb6b16e3981",
+   "type": "relationship",
+   "x_evidence_label": "observed"
+  },
+  {
+   "confidence": 89,
+   "created": "<build-time>",
+   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
+   "description": "**Snort rule: MidnightFrost reverse shell** `indicates` **MidnightFrost**\n\n**Why:** The detection rule **MidnightFrost reverse shell**, quoted in the report, names **MidnightFrost** in its title.\n\n**Evidence:** observed · **Confidence:** 89/100",
+   "id": "relationship--R3",
+   "modified": "<build-time>",
+   "object_marking_refs": [
+    "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
+   ],
+   "relationship_type": "indicates",
+   "source_ref": "indicator--7a78a943-66f7-5109-a861-dacc91c9a961",
+   "spec_version": "2.1",
+   "target_ref": "malware--2d2ddfed-bb36-50d4-a670-2cb6b16e3981",
+   "type": "relationship",
+   "x_evidence_label": "observed"
+  },
+  {
+   "confidence": 89,
+   "created": "<build-time>",
+   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
+   "description": "**Suricata rule: MidnightFrost beacon** `indicates` **MidnightFrost**\n\n**Why:** The detection rule **MidnightFrost beacon**, quoted in the report, names **MidnightFrost** in its title.\n\n**Evidence:** observed · **Confidence:** 89/100",
+   "id": "relationship--R4",
+   "modified": "<build-time>",
+   "object_marking_refs": [
+    "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
+   ],
+   "relationship_type": "indicates",
+   "source_ref": "indicator--b055c9e7-3851-5609-b419-947271a6f9aa",
+   "spec_version": "2.1",
+   "target_ref": "malware--2d2ddfed-bb36-50d4-a670-2cb6b16e3981",
+   "type": "relationship",
+   "x_evidence_label": "observed"
+  },
+  {
+   "confidence": 89,
+   "created": "<build-time>",
+   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
+   "description": "**Yara rule: MidnightFrost\\_Loader** `indicates` **MidnightFrost**\n\n**Why:** The detection rule **MidnightFrost\\_Loader**, quoted in the report, names **MidnightFrost** in its title.\n\n**Evidence:** observed · **Confidence:** 89/100",
+   "id": "relationship--R5",
+   "modified": "<build-time>",
+   "object_marking_refs": [
+    "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
+   ],
+   "relationship_type": "indicates",
+   "source_ref": "indicator--c01b6690-fc1b-5607-b6c2-45468815bb67",
+   "spec_version": "2.1",
+   "target_ref": "malware--2d2ddfed-bb36-50d4-a670-2cb6b16e3981",
+   "type": "relationship",
+   "x_evidence_label": "observed"
+  },
+  {
    "confidence": 90,
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Indicator: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855** `based-on` **e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855**\n\n**Why:** The indicator's pattern is built from this observable, which the report lists.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R2",
+   "id": "relationship--R6",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
@@ -422,7 +490,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Indicator: frostmail-cdn.test** `based-on` **frostmail-cdn.test**\n\n**Why:** The indicator's pattern is built from this observable, which the report lists.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R3",
+   "id": "relationship--R7",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
@@ -439,7 +507,7 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "**Malicious IoC: 91.215.85.17** `based-on` **91.215.85.17**\n\n**Why:** The indicator's pattern is built from this observable, which the report lists.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R4",
+   "id": "relationship--R8",
    "modified": "<build-time>",
    "object_marking_refs": [
     "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
@@ -448,74 +516,6 @@
    "source_ref": "indicator--fcde9c8c-df4f-52e8-9a02-8941dca6470e",
    "spec_version": "2.1",
    "target_ref": "ipv4-addr--ab2d6146-cc21-57a2-941a-aaa29f36f27d",
-   "type": "relationship",
-   "x_evidence_label": "observed"
-  },
-  {
-   "confidence": 90,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**Sigma rule: MidnightFrost Run Key Persistence** `indicates` **MidnightFrost**\n\n**Why:** The detection rule **MidnightFrost Run Key Persistence**, quoted in the report, names **MidnightFrost** in its title.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R5",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
-   ],
-   "relationship_type": "indicates",
-   "source_ref": "indicator--335f1245-a2ae-55a2-b196-5bd0e8a1591e",
-   "spec_version": "2.1",
-   "target_ref": "malware--2d2ddfed-bb36-50d4-a670-2cb6b16e3981",
-   "type": "relationship",
-   "x_evidence_label": "observed"
-  },
-  {
-   "confidence": 90,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**Snort rule: MidnightFrost reverse shell** `indicates` **MidnightFrost**\n\n**Why:** The detection rule **MidnightFrost reverse shell**, quoted in the report, names **MidnightFrost** in its title.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R6",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
-   ],
-   "relationship_type": "indicates",
-   "source_ref": "indicator--7a78a943-66f7-5109-a861-dacc91c9a961",
-   "spec_version": "2.1",
-   "target_ref": "malware--2d2ddfed-bb36-50d4-a670-2cb6b16e3981",
-   "type": "relationship",
-   "x_evidence_label": "observed"
-  },
-  {
-   "confidence": 90,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**Suricata rule: MidnightFrost beacon** `indicates` **MidnightFrost**\n\n**Why:** The detection rule **MidnightFrost beacon**, quoted in the report, names **MidnightFrost** in its title.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R7",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
-   ],
-   "relationship_type": "indicates",
-   "source_ref": "indicator--b055c9e7-3851-5609-b419-947271a6f9aa",
-   "spec_version": "2.1",
-   "target_ref": "malware--2d2ddfed-bb36-50d4-a670-2cb6b16e3981",
-   "type": "relationship",
-   "x_evidence_label": "observed"
-  },
-  {
-   "confidence": 90,
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "**Yara rule: MidnightFrost\\_Loader** `indicates` **MidnightFrost**\n\n**Why:** The detection rule **MidnightFrost\\_Loader**, quoted in the report, names **MidnightFrost** in its title.\n\n**Evidence:** observed · **Confidence:** 90/100",
-   "id": "relationship--R8",
-   "modified": "<build-time>",
-   "object_marking_refs": [
-    "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
-   ],
-   "relationship_type": "indicates",
-   "source_ref": "indicator--c01b6690-fc1b-5607-b6c2-45468815bb67",
-   "spec_version": "2.1",
-   "target_ref": "malware--2d2ddfed-bb36-50d4-a670-2cb6b16e3981",
    "type": "relationship",
    "x_evidence_label": "observed"
   },
@@ -542,19 +542,19 @@
     "malware--2d2ddfed-bb36-50d4-a670-2cb6b16e3981",
     "indicator--fcde9c8c-df4f-52e8-9a02-8941dca6470e",
     "relationship--R1",
-    "relationship--R4",
-    "indicator--012743a8-0532-5c22-ae59-b0d1348b1880",
-    "relationship--R3",
-    "indicator--8d30e978-c6dd-5439-9ed0-bd61238915c3",
-    "relationship--R2",
-    "indicator--c01b6690-fc1b-5607-b6c2-45468815bb67",
     "relationship--R8",
-    "indicator--b055c9e7-3851-5609-b419-947271a6f9aa",
+    "indicator--012743a8-0532-5c22-ae59-b0d1348b1880",
     "relationship--R7",
-    "indicator--7a78a943-66f7-5109-a861-dacc91c9a961",
+    "indicator--8d30e978-c6dd-5439-9ed0-bd61238915c3",
     "relationship--R6",
+    "indicator--c01b6690-fc1b-5607-b6c2-45468815bb67",
+    "relationship--R5",
+    "indicator--b055c9e7-3851-5609-b419-947271a6f9aa",
+    "relationship--R4",
+    "indicator--7a78a943-66f7-5109-a861-dacc91c9a961",
+    "relationship--R3",
     "indicator--335f1245-a2ae-55a2-b196-5bd0e8a1591e",
-    "relationship--R5"
+    "relationship--R2"
    ],
    "published": "<build-time>",
    "report_types": [
