@@ -62,6 +62,11 @@ theme.
   ADR-0104). Error messages no longer copy values read from the document (date value, archive
   member name, XML entity name, relationship target) into the step report or the job's error
   field (#1118).
+- **The documented 1.0 scope matches the release (#713).** The roadmap, README, support policy, configuration
+  and contract pages describe 1.0.0 as released and cite its qualification. They separate what the 1.0.0 image
+  showed from later runs on `main` (OpenCTI 7.261210.0 is the qualified version), publish the 1.0 scores in place
+  of the 0.6.0 ones, and keep OCR accuracy, reports in other languages and the full air-gapped install as not
+  measured or experimental. A test refuses a page that calls 1.0 unreleased.
 - **Accessible triage table on the review page (#718, ADR-0127).** A **Table** tab of
   `/review/:jobId` lists the report's entities and relationships as a filterable, sortable table
   (state, provenance, citation per row) with an explicit checkbox selection — the header checkbox

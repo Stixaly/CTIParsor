@@ -1,6 +1,6 @@
 # Roadmap
 
-What CTIParsor 1.0 promises, what comes after it, and what is not planned. One
+What CTIParsor 1.0 delivered, what comes after it, and what is not planned. One
 person maintains the project, so this page gives no dates and promises nothing
 the documents it links to do not already say. Where this page and those
 documents differ, they win.
@@ -9,12 +9,10 @@ documents differ, they win.
   [Releases page](https://github.com/Stixaly/CTIParsor/releases).
   [CHANGELOG.md](CHANGELOG.md) lists what each one shipped, and under
   `[Unreleased]` what is merged on `main` and not yet in a release.
-- **1.0 is not released.** What it promises is written in the
-  [support policy](docs/support-policy.md); the decision, and the options
-  rejected, are in [ADR-0094](docs/adr/0094-what-1-0-promises.md), accepted
-  on 2026-11-01. Until 1.0, a minor release may change any surface, and
-  the CHANGELOG says what an operator must do
-  ([releasing.md](docs/releasing.md#versioning)).
+- **1.0.0 was released on 2026-11-15** from `ee7847f`. The
+  [support policy](docs/support-policy.md) states the promises; the
+  [qualification dossier](docs/releases/1.0-qualification.md) records the
+  evidence for that release.
 
 - [1.0](#10)
 - [After 1.0](#after-10)
@@ -23,7 +21,7 @@ documents differ, they win.
 
 ## 1.0
 
-### What it promises
+### What 1.0 delivered
 
 Three things, and only these
 ([support policy](docs/support-policy.md#what-10-promises)):
@@ -35,56 +33,36 @@ Three things, and only these
 3. **Measured, published limits:** each release publishes the extraction
    measured on the bundle it exports, with its denominators and limits.
 
-It is for one team sharing one self-hosted Docker Compose install, behind
-authentication, with roles, whose analysts review the extractions before
-exporting them
-([who 1.0 is for](docs/support-policy.md#who-10-is-for);
-[ADR-0097](docs/adr/0097-1-0-is-a-shared-service-for-one-team.md), accepted on
-2026-11-08). That is the target, not a qualified state: the authentication is
-opt-in (`AUTH_MODE=off` by default, one analyst), and the qualification of
-several users is open (#707). Isolation between teams, SAML, an import into MISP
-and GPU are not provided. It certifies no level
-of precision ([what it does not promise](docs/support-policy.md#what-10-does-not-promise)).
-The [capability matrix](docs/support-policy.md#capability-matrix) marks each
-capability supported, experimental or not supported, with its limits and its
-evidence.
+The [readiness record](docs/releases/1.0-readiness.md#the-record) marks every
+blocking gate passed on `ee7847f`. It covers the contract, the browser journey,
+the Compose install and upgrade from 0.8.0, restore, and the import into
+OpenCTI 7.260930.0 ([install, upgrade, restore and OpenCTI](docs/releases/1.0-qualification.md#install-upgrade-restore-and-opencti)).
+Later OpenCTI checks against `main` are recorded separately in the
+[compatibility table](docs/support-policy.md#opencti-compatibility).
 
-### What gates the tag
+The [qualified LLM configuration](docs/releases/1.0-qualification.md#the-qualified-configuration-measured)
+used local vLLM serving `Inferact/Qwen3.8-27B-NVFP4`. The in-house run scored
+IoCs and relationships on the exported bundles with figures on. The
+[separate figure check](docs/releases/1.0-qualification.md#figure-reading-with-the-default-provider)
+showed `VISION_PROVIDER=auto` following the selected text provider (vLLM)
+on one report. The shipped `anthropic` provider is supported but was not
+qualified for 1.0; the shipped TLP default blocks external provider calls for
+unmarked reports.
 
-1.0 is tagged when no [release blocker](docs/support-policy.md#release-blockers)
-is open (data loss, a lost review decision, an invalid export presented as
-validated, an unusable essential journey) and the thirteen work items of
-ADR-0094 are done: a contract snapshot, the migration from the last release,
-backup and restore, the browser journey, the in-house gold set, the
-measurement of the exported bundle, the worker status, the OpenCTI import of
-the candidate, the clean install from the published image, a freeze with real
-use, a recorded run of the qualified LLM configuration (a local vLLM,
-[ADR-0100](docs/adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md)), figure reading on by
-default, and a run's record of the models it actually loaded (item 13, added
-2026-11-08). The state of each, what it
-proves and what it does not cover are in the ADR's
-[action plan](docs/adr/0094-what-1-0-promises.md#action-plan).
-
-[ADR-0097](docs/adr/0097-1-0-is-a-shared-service-for-one-team.md) also adds
-work items 14 to 24, and the tag waits for them: authentication and roles,
-sessions and tokens, the egress policy by TLP, the audit, metrics and alert
-rules, scheduled backups, bounds on the job list and on requeues, the false
-backup log, response models, a load and failure recipe, and an end-to-end
-journey with the real models. Their code is on `main`. Their qualification is
-not finished: the [capabilities section](docs/support-policy.md#capabilities-implemented-qualified-limits)
-says, for each, what has been shown and what is still open.
-
-The [readiness checklist](docs/releases/1.0-readiness.md) records each gate on the
-release candidate.
-
-Supported, with evidence still missing, as the capability matrix says:
-
-- IoC extraction and relationships, against a gold set: items 5 and 6.
-- The qualified LLM configuration (a local vLLM, [ADR-0100](docs/adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md)),
-  a recorded run with figure reading on: gate `default_provider_measured`.
-  The `anthropic` provider stays supported and is not qualified for 1.0.
-- Figure reading (Stage 1f), on by default with the provider chosen for the
-  text: not yet measured with the qualified configuration, figures on (ADR-0100).
+The intended audience is one team on one self-hosted Compose install
+([ADR-0097](docs/adr/0097-1-0-is-a-shared-service-for-one-team.md)).
+Authentication and roles are implemented and opt-in (`AUTH_MODE=off` by
+default). The [real-use run](docs/releases/1.0-qualification.md#real-use-on-five-reports)
+covered one analyst. After the release, two analysts and a reader were checked at
+once, with test accounts and a synthetic report
+([multi-analyst qualification](docs/releases/multi-analyst-qualification.md));
+real use by several people is not recorded.
+The real-use run exercised a French scanned PDF and a non-English text PDF, without
+measuring OCR or multilingual extraction accuracy. OCR of scanned
+PDFs, reports in languages other than English and a full air-gapped install
+remain experimental. The
+[support policy](docs/support-policy.md#capabilities-implemented-qualified-limits)
+lists the scope and evidence for each capability.
 
 ## After 1.0
 
@@ -95,9 +73,11 @@ experimental row of the
 [capability matrix](docs/support-policy.md#capability-matrix) gives its limits.
 
 - **LLM providers `gemini`, `mistral`, `lmstudio`, `ollama`, and vLLM with
-  another model.** Wired, with no recorded run in the repository. A provider
-  is supported only with a recorded run
-  ([ADR-0094](docs/adr/0094-what-1-0-promises.md), decision 13).
+  another model.** Wired, with no recorded run in the repository. Each needs a
+  recorded run to become supported
+  ([ADR-0094](docs/adr/0094-what-1-0-promises.md), decision 13). `anthropic` is
+  the exception: supported, not qualified
+  ([ADR-0100](docs/adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md)).
 - **Beyond one team on one host.** Named in
   [ADR-0097](docs/adr/0097-1-0-is-a-shared-service-for-one-team.md) as not
   covered: isolation between teams (an owner per report, filtered queries),
@@ -145,8 +125,8 @@ experimental row of the
   gold is never used to choose; it measures the release. The names of the
   newer models (a "SecureBERT 2.0" bi-encoder, "GLiNER 2.5") must be checked
   before the work starts.
-- **The air-gapped install.** No commitment in 1.0; CI checks only that the
-  bundle's images come back from `docker save` and `docker load`.
+- **The air-gapped install.** Experimental; CI checks the bundle image
+  round trip with `docker save` and `docker load`, not a full isolated install.
 - **Reports in French.** The named-entity models are English, and no gold
   report is in French.
 - **OCR of fully scanned PDFs.** No fully scanned report is in the in-house
@@ -159,9 +139,9 @@ experimental row of the
 - **The LLM API-keys settings panel.** Deliberately deferred until it ships
   with a loopback-origin guard and write-only key storage
   ([SECURITY.md](SECURITY.md#2-local-web-api-cors--auth)).
-- **Evidence the contract snapshot does not have yet.** It does not record the
-  response fields of most operations, and it does not check
-  `x_ctiparsor_enrichment`
+- **Evidence the contract snapshot does not have yet.** It records only the
+  declared response fields and checks `x_ctiparsor_enrichment` as an object,
+  without recording its keys
   ([support policy](docs/support-policy.md#stable-surfaces), *Evidence today*).
 
 ## Not planned

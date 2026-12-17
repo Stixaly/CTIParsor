@@ -4,9 +4,8 @@ What the files under `contract/` record, how to read the custom STIX properties
 of a CTIParsor bundle, how to change a recorded surface without breaking the
 contract tests, and what a fork does not get. The promises themselves are in
 [support-policy.md](support-policy.md#stable-surfaces); this page does not add
-one. 1.0 is not released ([support-policy.md](support-policy.md)): until it is,
-a minor release may change any surface, and the CHANGELOG says what an operator
-must do.
+one. Since 1.0.0, an incompatible change to a stable surface needs a new major
+version ([breaking changes](support-policy.md#breaking-changes-and-deprecation)).
 
 This page was checked against the repository at commit 8d528d4 on 2026-11-15.
 The counts below are those of that commit.

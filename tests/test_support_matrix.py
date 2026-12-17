@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 from scripts.check_doc_links import check_text, tracked_files
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,3 +114,55 @@ def test_every_repository_path_in_the_table_exists():
                 if not (ROOT / token).exists():
                     missing.append(token)
     assert not missing, f"path named in the table does not exist: {sorted(set(missing))}"
+
+
+#: A present-tense claim that 1.0 is not out. A sentence in quotation marks is a quotation.
+UNRELEASED = re.compile(
+    r'(?<![\w."\u201c])1\.0(?:\.0)?\s+'
+    r"(?:(?:(?:is|has)\s+not|(?:is|has)n['\u2019]t)(?:\s+yet)?(?:\s+been)?\s+(?:released|out)"
+    r"|(?:is|remains)(?:\s+still)?\s+unreleased)\b",
+    re.IGNORECASE,
+)
+
+
+@pytest.mark.parametrize("page", ["ROADMAP.md", "README.md", "docs/support-policy.md",
+                                  "docs/configuration.md", "docs/contracts.md"])
+def test_current_support_pages_do_not_describe_1_0_as_unreleased(page):
+    text = (ROOT / page).read_text(encoding="utf-8")
+    # These pages state the present. The ADRs and the readiness record keep dated
+    # quotations of the old sentence, so they are not read here.
+    stale = UNRELEASED.findall(text)
+    assert not stale, f"{page} describes 1.0 as unreleased: {stale}"
+
+
+@pytest.mark.parametrize(("sentence", "is_stale"), [
+    ("- **1.0 is not released.** What it promises", True),
+    ("one. 1.0 is not\nreleased ([support-policy.md]", True),
+    ("Version 1.0 remains unreleased.", True),
+    ("1.0.0 has not yet been released", True),
+    ("1.0 hasn't been released yet", True),
+    ("1.0 is not out yet", True),
+    ('On 2026-11-14 the note read: "1.0 is not released".', False),
+    ("1.0.0 was released on 2026-11-15", False),
+    ("11.0 is not released", False),
+])
+def test_the_unreleased_pattern(sentence, is_stale):
+    assert bool(UNRELEASED.search(sentence)) is is_stale
+
+
+def test_the_configuration_page_agrees_with_the_record_on_the_measured_gate():
+    record = (ROOT / "docs" / "releases" / "1.0-readiness.md").read_text(encoding="utf-8")
+    assert re.search(r"^\s*default_provider_measured: \{status: pass\b", record, re.MULTILINE)
+    page = (ROOT / "docs" / "configuration.md").read_text(encoding="utf-8")
+    _, heading, tail = page.partition("### Qualified for 1.0\n")
+    assert heading, "missing the qualified configuration section"
+    section = tail.split("\n### ", 1)[0]
+    assert "default_provider_measured" in section
+    assert not re.search(r"\bnot(?:\s+yet)?\s+(?:been\s+)?measured\b|\bis\s+pending\b", section)
+
+
+def test_policy_does_not_defer_to_the_work_items_of_1_0():
+    """The ADR-0094 items were the work before the tag. 1.0.0 is out, so a gap that remains
+    names its issue, not one of those items."""
+    deferred = re.findall(r"\bnot yet[:,]?\s+items?\s+\d+", POLICY.read_text(encoding="utf-8"), re.IGNORECASE)
+    assert not deferred, f"support policy defers to pre-1.0 work items: {deferred}"

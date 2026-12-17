@@ -128,9 +128,12 @@ hour: with the figures read by the same server, a 15-chunk PDF ran past the defa
 address, must also be listed in `LLM_LOCAL_HOSTS`, or its provider counts as
 external and an AMBER report is refused ([egress policy](#egress-policy-tlp)).
 
-What this qualifies is this server and model, with thinking off. The figures
-of this configuration are not yet measured: the gate `default_provider_measured`
-([1.0 readiness](releases/1.0-readiness.md)) is pending. Anthropic remains
+What this qualifies is this server and model, with thinking off. It was
+measured with figures on for the 1.0 candidate
+([qualification](releases/1.0-qualification.md#the-qualified-configuration-measured),
+gate `default_provider_measured`). That run also had `CVE_ENRICHMENT=1`,
+`LLM_PARALLELISM=1`, `VISION_CONCURRENCY=1` and `VISION_ASSUME_CAPABLE=1` (the
+image probe was skipped), which the block above does not set. Anthropic remains
 supported as an option; it is not qualified for 1.0.
 
 ### Anthropic (default)
@@ -351,7 +354,8 @@ until it says `auto`.
 # vllm       default model VLLM_MODEL, on VLLM_BASE_URL — must be a multimodal
 #            model; the probe checks the name is served, then sends one image
 #
-# The model is probed for image support before any figure is sent. A model that
+# The model is probed for image support before any figure is sent, unless
+# VISION_ASSUME_CAPABLE is set (below). A model that
 # cannot see disables Stage 1f (a warning for a named provider, INFO and not
 # WARNING under auto); it is never called anyway. A named provider overrides
 # LLM_PROVIDER.
