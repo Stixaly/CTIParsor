@@ -48,6 +48,10 @@ theme.
   its files and answers 503, leaving no orphan «uploaded» job (#1115). `X-Attack-Release` is only
   sent for a numeric release, and a non-hashable report id in a stored bundle no longer 500s
   `GET /bundle` (#1098).
+- **Maintenance continuity (#680).** docs/maintenance-continuity.md says who can release today (one maintainer,
+  no deputy), how to delegate a release, where each secret lives and how to renew it, and what a user can do
+  without any access. It records a read-only exercise on the 1.0.0 release; the recovery build from a fork was not
+  run. A test keeps the list of workflow secrets complete.
 - **Four open Stage 1 bugs fixed (#1086, #1116, #1117, #1118).** `entity_overrides` terms are
   capped at 2 048 bytes at both entry points, under the 2 704-byte B-tree index row limit of
   `UNIQUE(term, entity_type, action)` (#1086). `html_to_text` is linear again with byte-identical
