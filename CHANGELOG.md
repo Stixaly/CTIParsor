@@ -9,6 +9,12 @@ theme.
 
 ## [Unreleased]
 
+- **The entity-overrides exclusion list is re-read per bundle (#1128).** `_load_active()` no longer caches
+  across bundles: a `deny`/`promote` row activated by another process is seen at the next run and finalize
+  without a restart, and a failed read is never cached (warning when a store is configured). One snapshot per
+  bundle (RLock-guarded) keeps a single version of the list for the whole bundle; the gazetteer rebuilds from
+  the same snapshot; an unreadable list is flagged in the Stage 2b report; secrets are redacted from error
+  messages. Measured cost: ~5 ms per re-read for 5 000 active rows.
 - **Several analysts at once, qualified on a synthetic report (#1040).** Tests against PostgreSQL and a browser
   journey with two analysts and a reader cover shared decisions, overlapping writes, a decision made during a
   finalize, private tokens, sign-out, report deletion and the audit trail. On the same row, the last decision
