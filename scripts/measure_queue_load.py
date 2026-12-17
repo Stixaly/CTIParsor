@@ -10,7 +10,7 @@ or failed) or the timeout passes. It samples /api/queue/status, /api/jobs/<id> a
 poll, and evaluates the alert rules of docs/monitoring/ctiparsor.rules.yml on each scrape.
 
 Arrival: `burst` submits all the reports at once; `interval` submits one every `--interval-s` seconds.
-The upload route allows 10 uploads per minute per client address (api/routes/upload.py), so a burst
+The upload route allows 10 uploads per minute per user or address (api/routes/upload.py), so a burst
 is at most 10 reports, and an interval is at least 6 s. The profile is refused before it starts when a
 setting would be refused by that limit.
 
@@ -178,7 +178,7 @@ def check_profile(profile: Profile) -> str | None:
     if profile.arrival == "burst" and profile.reports > UPLOADS_PER_MINUTE:
         return (
             f"a burst of {profile.reports} uploads is refused by the upload limit of "
-            f"{UPLOADS_PER_MINUTE} per minute per address; use --arrival interval"
+            f"{UPLOADS_PER_MINUTE} per minute; use --arrival interval"
         )
     if profile.arrival == "interval" and profile.interval_s < 60.0 / UPLOADS_PER_MINUTE:
         return f"--interval-s must be at least {60.0 / UPLOADS_PER_MINUTE:g} (the upload limit)"
