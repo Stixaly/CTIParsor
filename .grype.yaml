@@ -9,85 +9,66 @@
 ignore:
   # poplib command injection: fixed in 3.15 only.  CTIParsor never imports poplib.
   - vulnerability: CVE-2025-15367
-    reason: "Unreachable: CTIParsor never imports poplib (SECURITY.md, reviewed 2026-10-31)"
+    reason: "Unreachable: CTIParsor never imports poplib (SECURITY.md, reviewed 2026-12-17)"
     package:
       name: python
-      version: 3.14.10
-      type: binary
-
-  # tempfile.TemporaryDirectory cleanup race: fixed in 3.15 only.  Needs a local
-  # attacker who changes the directory tree while it is cleaned up; the
-  # container's /tmp and model cache are written by the application's user only.
-  - vulnerability: CVE-2026-12345
-    reason: "Not exploitable: needs write access to the container's /tmp or model cache (SECURITY.md, reviewed 2026-10-31)"
-    package:
-      name: python
-      version: 3.14.10
+      version: 3.14.11
       type: binary
 
   # http.client misreads a chunk size that is negative or not hex: fixed in
   # 3.16 only.  Only the server that sends the response can trigger it, and it
   # could send any body it wants instead; urllib3 and h11 parse chunks themselves.
   - vulnerability: CVE-2026-103995
-    reason: "Not exploitable: only the responding server can trigger it, and it already chooses the body (SECURITY.md, reviewed 2026-10-31)"
+    reason: "Not exploitable: only the responding server can trigger it, and it already chooses the body (SECURITY.md, reviewed 2026-12-17)"
     package:
       name: python
-      version: 3.14.10
+      version: 3.14.11
       type: binary
 
   # socket.getaddrinfo truncates a host or port at a NUL byte: fixed in 3.16
-  # only.  The one place a host from outside reaches it is the web capture's
-  # SSRF check, which refuses a NUL before resolving (pipeline/web_capture.py).
+  # only.  A host from outside reaches it in the web capture's SSRF check
+  # (pipeline/web_capture.py) and the OpenCTI export's destination check
+  # (api/opencti_client.py); both refuse a NUL before resolving.
   - vulnerability: CVE-2026-116566
-    reason: "Unreachable: the only externally supplied host refuses NUL bytes before getaddrinfo (SECURITY.md, reviewed 2026-11-06)"
+    reason: "Unreachable: every externally supplied host is refused a NUL byte before getaddrinfo (SECURITY.md, reviewed 2026-12-17)"
     package:
       name: python
-      version: 3.14.10
+      version: 3.14.11
       type: binary
 
-  # Five more fixed in 3.16 only (NVD), none reachable from CTIParsor:
-  # http.cookiejar lets a response delete another domain's cookie from a shared
-  # jar (the only long-lived jars are the LLM SDKs' and the OIDC client's, each
-  # talking to one host, and no outbound call authenticates with a cookie);
-  # imaplib's STARTTLS keeps plaintext read-ahead (imaplib is never imported);
-  # the tarfile / zipfile command line can run a planted script (CTIParsor only
-  # calls the modules, never `python -m tarfile|zipfile`); http.cookies.Morsel
-  # keeps a semicolon in an attribute value (the API's cookie attributes are
-  # constants in the code); ssl.get_server_certificate skips the identity check
-  # with ca_certs (never called).
-  - vulnerability: CVE-2026-124249
-    reason: "Not exploitable: no shared cookie jar across hosts, and no outbound call authenticates with a cookie (SECURITY.md, reviewed 2026-11-22)"
-    package:
-      name: python
-      version: 3.14.10
-      type: binary
-
+  # Four more fixed in 3.16 only (NVD), none reachable from CTIParsor: imaplib's
+  # STARTTLS keeps plaintext read-ahead (imaplib is never imported); the tarfile
+  # / zipfile command line can run a planted script (CTIParsor only calls the
+  # modules, never `python -m tarfile|zipfile`); http.cookies.Morsel keeps a
+  # semicolon in an attribute value (the API's cookie attributes are constants
+  # in the code); ssl.get_server_certificate skips the identity check with
+  # ca_certs (never called).
   - vulnerability: CVE-2026-115559
-    reason: "Unreachable: CTIParsor never imports imaplib (SECURITY.md, reviewed 2026-11-22)"
+    reason: "Unreachable: CTIParsor never imports imaplib (SECURITY.md, reviewed 2026-12-17)"
     package:
       name: python
-      version: 3.14.10
+      version: 3.14.11
       type: binary
 
   - vulnerability: CVE-2026-115791
-    reason: "Unreachable: only the tarfile / zipfile command line is affected, which CTIParsor never runs (SECURITY.md, reviewed 2026-11-22)"
+    reason: "Unreachable: only the tarfile / zipfile command line is affected, which CTIParsor never runs (SECURITY.md, reviewed 2026-12-17)"
     package:
       name: python
-      version: 3.14.10
+      version: 3.14.11
       type: binary
 
   - vulnerability: CVE-2026-16052
-    reason: "Not exploitable: the API's cookie attributes are constants, never taken from input (SECURITY.md, reviewed 2026-11-22)"
+    reason: "Not exploitable: the API's cookie attributes are constants, never taken from input (SECURITY.md, reviewed 2026-12-17)"
     package:
       name: python
-      version: 3.14.10
+      version: 3.14.11
       type: binary
 
   - vulnerability: CVE-2026-19552
-    reason: "Unreachable: CTIParsor never calls ssl.get_server_certificate (SECURITY.md, reviewed 2026-11-22)"
+    reason: "Unreachable: CTIParsor never calls ssl.get_server_certificate (SECURITY.md, reviewed 2026-12-17)"
     package:
       name: python
-      version: 3.14.10
+      version: 3.14.11
       type: binary
 
   # tarfile's "tar" and "data" extraction filters let a member or link named
@@ -96,19 +77,8 @@ ignore:
   # ordinary relative name inside the destination.  The one extraction is
   # pipeline/detection/sync.py, which also checks each member itself.
   - vulnerability: CVE-2026-107784
-    reason: "Unreachable: Windows-only drive-relative paths; the image runs on Linux (SECURITY.md, reviewed 2026-12-05)"
+    reason: "Unreachable: Windows-only drive-relative paths; the image runs on Linux (SECURITY.md, reviewed 2026-12-17)"
     package:
       name: python
-      version: 3.14.10
-      type: binary
-
-  # hashlib's FIPS enforcement regressed in 3.14.10 only, fixed in 3.14.11.  It
-  # matters only with OpenSSL in FIPS mode; the image's OpenSSL 3.0.22 (Debian
-  # bookworm) runs with FIPS mode off and CTIParsor sets no OpenSSL configuration.
-  # Remove this rule when the base image carries 3.14.11.
-  - vulnerability: CVE-2026-119170
-    reason: "Not reachable: only OpenSSL in FIPS mode is affected, and the image runs with FIPS mode off (SECURITY.md, reviewed 2026-11-13)"
-    package:
-      name: python
-      version: 3.14.10
+      version: 3.14.11
       type: binary

@@ -9,6 +9,14 @@ theme.
 
 ## [Unreleased]
 
+- **The image's Playwright moves to 1.66.0, for 17 Grype alerts (Code scanning 133 to 149).** Its driver
+  embeds Node.js 26.15.0 in place of 26.13.1, the version Grype gives as fixed (4 high, 12 medium, 1 low).
+  Only that pin moves in `requirements.lock.txt`. The image's Chromium follows the package: 159.0.8154.6 →
+  160.0.8195.19.
+- **The accepted CPython alerts were reviewed again for 3.14.11 (Code scanning 119 to 126).** The eight left
+  are fixed in 3.15 or 3.16 only, and none is reachable or exploitable from CTIParsor: the reasons are in
+  SECURITY.md, each with its rule in `.grype.yaml`. Grype no longer reports CVE-2026-12345, CVE-2026-124249
+  and CVE-2026-119170 for this version: their rules and reasons are removed.
 - **Two Docker images from one commit: `api` and `worker` targets (#1067, ADR-0133).** One Dockerfile, two build
   targets sharing layers: `api` 2.07 GB (light venv, Chromium, UI) and `worker` 3.51 GB (full ML venv, no UI/Chromium)
   versus 4.31 GB for the single image before; hardening identical on both. Hash-locked `requirements-api.lock.txt`
