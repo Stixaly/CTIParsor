@@ -9,6 +9,12 @@ theme.
 
 ## [Unreleased]
 
+- **Context protocol for claim verification, off by default (#670).** The 3d verifier is now asked for the
+  context of each quoted claim (statement, denied, partial negation, recommendation, citation, example); with
+  `STIX_VERIFY_HOLD_NON_STATEMENT=true`, non-factual claims are held (ADR-0082) instead of shipped as
+  affirmed. The flag is captured in the run config, `.env.example` and `contract/config.json`. Reclassification
+  of the 36 historical negative cases is published (`evaluation/negative_cases.py`, 17/36 violated, train/dev
+  split per ADR-0060).
 - **Aliases of actors, malware and tools (#975, ADR-0132).** A report that says "Cozy Bear" ships `APT29` with
   the alias `Cozy Bear`; the object's `name` and `id` do not change. Only ATT&CK spellings of the same object that
   the report writes count: "APT29 (aka X)" adds nothing when ATT&CK does not know X. Ambiguous names, names of
