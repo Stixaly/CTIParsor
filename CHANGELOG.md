@@ -66,6 +66,10 @@ theme.
   no deputy), how to delegate a release, where each secret lives and how to renew it, and what a user can do
   without any access. It records a read-only exercise on the 1.0.0 release; the recovery build from a fork was not
   run. A test keeps the list of workflow secrets complete.
+- **Rate limits count per signed-in user (#697).** Behind a proxy or a NAT, a whole team shared one quota per
+  address. Each signed-in user now has their own, whatever the address, session or token. Without a user
+  (`AUTH_MODE=off`), the address still counts, and sign-in is always limited per address. The values do not
+  change, and the counters are still in the memory of each API process.
 - **Four open Stage 1 bugs fixed (#1086, #1116, #1117, #1118).** `entity_overrides` terms are
   capped at 2 048 bytes at both entry points, under the 2 704-byte B-tree index row limit of
   `UNIQUE(term, entity_type, action)` (#1086). `html_to_text` is linear again with byte-identical
