@@ -9,6 +9,12 @@ theme.
 
 ## [Unreleased]
 
+- **Two Docker images from one commit: `api` and `worker` targets (#1067, ADR-0133).** One Dockerfile, two build
+  targets sharing layers: `api` 2.07 GB (light venv, Chromium, UI) and `worker` 3.51 GB (full ML venv, no UI/Chromium)
+  versus 4.31 GB for the single image before; hardening identical on both. Hash-locked `requirements-api.lock.txt`
+  is a strict subset of the full lock. CI builds, scans, smoke-tests and publishes both images from the same commit
+  (`ghcr.io/<repo>` and `<repo>-worker`); compose pins both by digest (`CTI_IMAGE`/`CTI_WORKER_IMAGE`); the offline
+  bundle ships both. `make docker-build` builds `app worker`.
 - **Context protocol for claim verification, off by default (#670).** The 3d verifier is now asked for the
   context of each quoted claim (statement, denied, partial negation, recommendation, citation, example); with
   `STIX_VERIFY_HOLD_NON_STATEMENT=true`, non-factual claims are held (ADR-0082) instead of shipped as
