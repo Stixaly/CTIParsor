@@ -51,6 +51,10 @@ theme.
   bundle (RLock-guarded) keeps a single version of the list for the whole bundle; the gazetteer rebuilds from
   the same snapshot; an unreadable list is flagged in the Stage 2b report; secrets are redacted from error
   messages. Measured cost: ~5 ms per re-read for 5 000 active rows.
+- **Community files (#941).** A code of conduct (Contributor Covenant 2.1; reports go through a private security
+  advisory titled `Conduct:`, never published), `CITATION.cff`, `CODEOWNERS`, `SUPPORT.md`, `GOVERNANCE.md`,
+  `.editorconfig` and an optional `.pre-commit-config.yaml` whose hooks Dependabot keeps current. CI stays the
+  reference.
 - **Several analysts at once, qualified on a synthetic report (#1040).** Tests against PostgreSQL and a browser
   journey with two analysts and a reader cover shared decisions, overlapping writes, a decision made during a
   finalize, private tokens, sign-out, report deletion and the audit trail. On the same row, the last decision
