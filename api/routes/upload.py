@@ -132,7 +132,7 @@ def upload_file(
     """
     Upload a CTI report file for processing.
 
-    Rate limited to 10 uploads per minute per IP address.
+    Rate limited to 10 uploads per minute per signed-in user, or per IP address without one.
 
     tlp_level — optional TLP marking (CLEAR | GREEN | AMBER | AMBER+STRICT | RED,
     a `TLP:` prefix and WHITE accepted); pap_level — optional PAP marking

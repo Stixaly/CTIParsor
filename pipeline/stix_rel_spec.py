@@ -188,6 +188,21 @@ def rel_is_listed(src_type: str, verb: str, tgt_type: str) -> bool:
     return False
 
 
+def all_relationship_verbs() -> frozenset[str]:
+    """Every verb the tables above accept: the per-object suggested
+    relationships, the §3.7 common ones and the project extensions.
+
+    This is the closed list the LLM's JSON schema puts on
+    `relationship_type` (issue #955): the same knowledge the STIX mapper
+    uses, given to the decoder instead of repaired after the fact.
+    """
+    verbs = set(_UNIVERSAL_ANY) | set(_UNIVERSAL_SAME_TYPE)
+    for table in (_SUGGESTED, _PROJECT_EXTENSIONS):
+        for verbs_by_target in table.values():
+            verbs.update(verbs_by_target)
+    return frozenset(verbs)
+
+
 def rel_is_suggested(src_type: str, verb: str, tgt_type: str) -> bool:
     """
     Return True if (src_type) --verb--> (tgt_type) is a *suggested* STIX 2.1

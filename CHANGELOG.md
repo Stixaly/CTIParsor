@@ -22,6 +22,12 @@ theme.
   `python -m evaluation calibration` from an existing run. Any non-`stated` production mode — including unknown
   ones — fails closed at 0.89, and an LLM relationship without a cited sentence never reaches the 0.90
   auto-accept tier; the 90–100 band measured 0.347 precision before, 0.351 after the cap on the same run.
+- **LLM outputs are constrained to a per-call JSON schema where the provider supports it (#955).** One schema
+  per call (extraction, document pass, 3d verification, 3f selection, 3t typing), built from the pydantic models
+  with closed enums (relation verbs, roles, ATT&CK ids limited to the call's candidates); the provider-specific
+  parameter was verified in each provider's documentation and the path used is recorded in the run config.
+  Kill-switch `LLM_JSON_SCHEMA` (default on, captured in the run config). Repair/salvage guards are kept, and no
+  prompt text changed, so the exported bundle is unchanged.
 - **Context protocol for claim verification, off by default (#670).** The 3d verifier is now asked for the
   context of each quoted claim (statement, denied, partial negation, recommendation, citation, example); with
   `STIX_VERIFY_HOLD_NON_STATEMENT=true`, non-factual claims are held (ADR-0082) instead of shipped as
@@ -71,6 +77,10 @@ theme.
   no deputy), how to delegate a release, where each secret lives and how to renew it, and what a user can do
   without any access. It records a read-only exercise on the 1.0.0 release; the recovery build from a fork was not
   run. A test keeps the list of workflow secrets complete.
+- **Rate limits count per signed-in user (#697).** Behind a proxy or a NAT, a whole team shared one quota per
+  address. Each signed-in user now has their own, whatever the address, session or token. Without a user
+  (`AUTH_MODE=off`), the address still counts, and sign-in is always limited per address. The values do not
+  change, and the counters are still in the memory of each API process.
 - **Four open Stage 1 bugs fixed (#1086, #1116, #1117, #1118).** `entity_overrides` terms are
   capped at 2 048 bytes at both entry points, under the 2 704-byte B-tree index row limit of
   `UNIQUE(term, entity_type, action)` (#1086). `html_to_text` is linear again with byte-identical

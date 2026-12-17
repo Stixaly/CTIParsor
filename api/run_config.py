@@ -46,7 +46,7 @@ _CAPTURED_ENV = (
     "GLINER_CHUNK_CHARS", "CYNER_CHUNK_CHARS", "NER_PRECISION_FILTERS", "SPACY_MAX_TEXT_CHARS",
     # Stage 3: prompt and response bounds, and the verification gates.
     "LLM_MAX_PROMPT_LENGTH", "LLM_DOC_MAX_PROMPT_LENGTH", "LLM_MAX_RESPONSE_LENGTH",
-    "LLM_MAX_OUTPUT_TOKENS", "LLM_TIMEOUT",
+    "LLM_MAX_OUTPUT_TOKENS", "LLM_TIMEOUT", "LLM_JSON_SCHEMA",
     "STIX_VERIFY_MIN_RELS", "STIX_VERIFY_BATCH_SIZE", "STIX_VERIFY_HOLD_NON_STATEMENT", "TTP_VERIFY_MIN",
     # Vision provider (figures).
     "VISION_PROVIDER", "VISION_MODEL", "VISION_ASSUME_CAPABLE", "VISION_TIMEOUT_S",
@@ -223,6 +223,8 @@ def captured_env() -> dict[str, str]:
     if not env.get("CYNER_ENABLED", "").strip():
         env["CYNER_ENABLED"] = "false"
     env["EXTRACT_HOST_ARTIFACTS"] = "true" if env_bool("EXTRACT_HOST_ARTIFACTS") else "false"
+    # On by default (#955): constrain LLM answers to a JSON schema where the provider supports it.
+    env["LLM_JSON_SCHEMA"] = "true" if env_bool("LLM_JSON_SCHEMA", default=True) else "false"
     # Off by default; when on, claims without a factual statement are held (#670).
     env["STIX_VERIFY_HOLD_NON_STATEMENT"] = "true" if env_bool("STIX_VERIFY_HOLD_NON_STATEMENT") else "false"
     # The OCR languages Stage 1 reads with: the setting after the fallback to

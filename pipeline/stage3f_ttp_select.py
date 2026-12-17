@@ -41,13 +41,19 @@ import re
 import threading
 from collections.abc import Callable, Sequence
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from api.logging_config import get_logger
 from models.schemas import EvidenceLabel
 from pipeline import attack_data
 from pipeline.env_flags import env_int
-from pipeline.llm_parse import JsonScan, ScanExhausted, fit_report
+from pipeline.llm_parse import (
+    JsonScan,
+    ScanExhausted,
+    fit_report,
+    model_response_schema,
+    response_schema_ctx,
+)
 from pipeline.regex_safety import compile_pattern
 from pipeline.ttp_retrieval import TtpCandidate
 
@@ -77,6 +83,43 @@ class Selection(BaseModel):
     selected: list = Field(default_factory=list)  # TTPExtracted, validated
     review: list[TtpReview] = Field(default_factory=list)
     rejected: int = 0                             # model answers that failed validation
+
+
+class _SelectionItem(BaseModel):
+    """One choice of a 3f select answer — the shape the provider is
+    constrained to (issue #955)."""
+    model_config = ConfigDict(extra="forbid")
+    attack_id: str
+    evidence_quote: str
+    reason: str = ""
+
+
+class _SelectionAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    selected: list[_SelectionItem]
+
+
+#: A well-formed ATT&CK id.  Only such ids may enter the enum of the schema
+#: sent to the provider: a candidate id is model output upstream
+#: (llm_proposals_as_candidates validates it against the ATT&CK index), and
+#: any other string would travel to the external provider inside the request
+#: body — an injection / egress surface this function must not open itself.
+_ATTACK_ID_RE = re.compile(r"^T\d{4}(\.\d{3})?$", re.IGNORECASE)
+
+
+def selection_response_schema(candidate_ids) -> dict:
+    """The 3f selection answer (issue #955): {"selected": [...]}, with
+    `attack_id` limited to this call's candidates — the closed ATT&CK id
+    list.  Built per call, since the candidates are per chunk.  Ids that are
+    not well-formed ATT&CK ids are dropped from the enum (never sent); with
+    none left, `attack_id` stays an unconstrained string and the answer is
+    checked against the offered candidates after the call, as before."""
+    schema = model_response_schema(_SelectionAnswer, name="ttp_selection")
+    item = schema["properties"]["selected"]["items"]
+    ids = sorted({str(i).upper() for i in candidate_ids if _ATTACK_ID_RE.match(str(i))})
+    if ids:
+        item["properties"]["attack_id"] = {"type": "string", "enum": ids}
+    return schema
 
 
 _SELECT_SYSTEM = """\
@@ -426,7 +469,14 @@ def select_ttps(
     prompt, spotlight = fit_report(_SELECT_USER_TEMPLATE, text, max_prompt_chars,
                                    candidates=format_candidates(offered))
     llm_stats.reset_last_call()
-    raw = llm_fn(f"{_SELECT_SYSTEM}\n\n{spotlight}", prompt)
+    # Issue #955: this call's schema (attack_id limited to the offered
+    # candidates) travels to _call_llm through the context var — llm_fn's
+    # (system, user) signature predates the schema.
+    token = response_schema_ctx.set(selection_response_schema(c.attack_id for c in offered))
+    try:
+        raw = llm_fn(f"{_SELECT_SYSTEM}\n\n{spotlight}", prompt)
+    finally:
+        response_schema_ctx.reset(token)
     # The provider's word, which the salvage below cannot see: a looping
     # answer can also close its object first and restart (Kaseya, dev).
     at_ceiling = llm_stats.last_call_at_ceiling()

@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
+from slowapi.util import get_remote_address
 
 from api.auth import config, oidc, store
 from api.auth.deps import SESSION_COOKIE, authenticate, cookie_secure, current_user, set_session_cookie
@@ -55,7 +56,7 @@ def _me(user: store.User | None, csrf_token: str | None) -> dict:
     429: {"description": "Five failed attempts for this username in 15 minutes, or too many requests from "
                          "this address; try again after Retry-After seconds."},
 })
-@limiter.limit(login_rate_limit)
+@limiter.limit(login_rate_limit, key_func=get_remote_address)
 def login(body: LoginRequest, request: Request, response: Response):
     """Sign in with a username and a password. On success, set the session cookie and answer with the account. Answer
     401 for a wrong username or password, 403 when local sign-in is off, and 429 after too many failed attempts."""
@@ -191,7 +192,7 @@ def _refused(code: str, detail: str, request: Request | None = None) -> Redirect
     403: {"description": "OIDC sign-in is not enabled (AUTH_MODE is local)."},
     404: {"description": "Authentication is off (AUTH_MODE=off)."},
 }, response_class=RedirectResponse)
-@limiter.limit(login_rate_limit)
+@limiter.limit(login_rate_limit, key_func=get_remote_address)
 def oidc_login(request: Request, next_path: str = Query("/", alias="next")):
     """Start the OIDC sign-in: redirect to the identity provider and bind the login to this browser with a cookie.
     Answer 404 when authentication is off and 403 when OIDC is off."""
@@ -214,7 +215,7 @@ def oidc_login(request: Request, next_path: str = Query("/", alias="next")):
     403: {"description": "OIDC sign-in is not enabled (AUTH_MODE is local)."},
     404: {"description": "Authentication is off (AUTH_MODE=off)."},
 }, response_class=RedirectResponse)
-@limiter.limit(login_rate_limit)
+@limiter.limit(login_rate_limit, key_func=get_remote_address)
 def oidc_callback(request: Request, code: str | None = None, state: str | None = None,
                   error: str | None = None):
     """Finish the OIDC sign-in: check the answer of the identity provider, create the session, and redirect to the page
