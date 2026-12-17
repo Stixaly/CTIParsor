@@ -301,9 +301,11 @@ def reclassify(gold_root: Path | None = None, run_dir: Path | None = None,
         for e in entries:
             if violated_only and not e["violated"]:
                 continue
-            out.setdefault(e[field] or "inconnu", {"cases": 0, "violated": 0})
-            out[e[field] or "inconnu"]["cases"] += 1
-            out[e[field] or "inconnu"]["violated"] += int(e["violated"])
+            raw = e[field]
+            key = raw if isinstance(raw, str) and raw else "inconnu"
+            bucket = out.setdefault(key, {"cases": 0, "violated": 0})
+            bucket["cases"] += 1
+            bucket["violated"] += int(e["violated"])
         return out
 
     per_doc: dict[str, dict[str, int]] = {}

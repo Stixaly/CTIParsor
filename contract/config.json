@@ -951,16 +951,16 @@
         "40"
       ]
     },
-    "env STIX_VERIFY_MIN_RELS": {
-      "set": true,
-      "values": [
-        "1"
-      ]
-    },
     "env STIX_VERIFY_HOLD_NON_STATEMENT": {
       "set": false,
       "values": [
         "false"
+      ]
+    },
+    "env STIX_VERIFY_MIN_RELS": {
+      "set": true,
+      "values": [
+        "1"
       ]
     },
     "env THRESHOLD_CALIBRATION_ENABLED": {
