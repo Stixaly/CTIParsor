@@ -1028,6 +1028,19 @@ def build_stix_bundle(
             _role_by_sco[sco_id] = ioc_role.role_for_entity(ent, _role_ctx) if ent is not None else None
         return _role_by_sco[sco_id]
 
+    def _figure_origins(entity: RawEntity | None) -> list[str] | None:
+        """#958 item 4: the figures (`figure:N`) the report's text cites the
+        observable in, so a value the vision model transcribed is visible as
+        such on the review graph.  None when no mention is in a figure."""
+        if _role_ctx is None or entity is None:
+            return None
+        if entity.mentions and has_literal_value(entity):
+            positions = [m.start for m in entity.mentions if m.mapped and m.start is not None]
+        else:
+            positions = _role_ctx.mention_positions(entity.value)
+        ords = sorted(set(_role_ctx.figure_ordinals(positions)))
+        return [f"figure:{o}" for o in ords] or None
+
     def _hold_by_role(sco, decision: ioc_role.RoleDecision, value: str | None = None, **extra) -> None:
         """Record that `sco` ships without an Indicator because its role in the
         report is not malicious: on the SCO's ledger entry, and as a dropped
@@ -1037,7 +1050,8 @@ def build_stix_bundle(
         led.annotate(sco_id, no_indicator=f"role:{decision.role}", role=decision.role,
                      role_reason=decision.reason, role_matched=decision.matched,
                      role_section=decision.section or None,
-                     role_sentence=(decision.sentence or "")[:200] or None)
+                     role_sentence=(decision.sentence or "")[:200] or None,
+                     figures=extra.pop("figures", None))
         if value is not None:
             led.entity(value, "indicator", "dropped", reason=f"role:{decision.role}",
                        role=decision.role, role_reason=decision.reason, **extra)
@@ -1814,6 +1828,16 @@ def build_stix_bundle(
                                malware_name=assoc.malware_name)
             continue
 
+        # #958 item 4: the figure origin is visible on the SCO's ledger entry on
+        # every path — benign, held by role, or indicated here.  `literal_…`
+        # only holds command lines and mutexes, so fall back to the value's
+        # own entity, exactly as `_role_of` does.
+        fig_entity = (literal_entity_by_id.get(str(_field(sco, "id")))
+                      or _entity_by_value.get(ioc_key))
+        figs = _figure_origins(fig_entity)
+        if figs:
+            led.annotate(_field(sco, "id"), figures=figs)
+
         why = _benign(sco)
         if why:
             benign_sco_ids.add(str(_field(sco, "id")))
@@ -1824,10 +1848,11 @@ def build_stix_bundle(
 
         # #958: the lists had their say; now the report's own words — a value
         # cited as the victim's, sinkholed, or a reference link gets no Indicator.
-        role_decision = _role_of(sco, ioc_key, literal_entity_by_id.get(str(_field(sco, "id"))))
+        role_decision = _role_of(sco, ioc_key, fig_entity)
         if role_decision is not None and role_decision.role != ROLE_MALICIOUS:
             _hold_by_role(sco, role_decision, assoc.ioc_value,
-                          input="ioc_association", malware_name=assoc.malware_name)
+                          input="ioc_association", malware_name=assoc.malware_name,
+                          figures=figs)
             continue
 
         pattern = _build_stix_pattern(literal_value or ioc_value_by_key.get(ioc_key, assoc.ioc_value), sco)
@@ -1913,6 +1938,11 @@ def build_stix_bundle(
             continue  # benign, or its role (#958) holds the indicator back
         if sco_id in sco_id_to_indicator and not schemeless:
             continue  # this observable already has an indicator
+        # #958 item 4: annotate the figure origin before the benign check, so a
+        # value the vision model transcribed shows it however the SCO is held.
+        figs = _figure_origins(entity)
+        if figs:
+            led.annotate(_field(sco, "id"), figures=figs)
         why = _benign(sco)
         if why:
             benign_sco_ids.add(str(_field(sco, "id")))
@@ -1920,7 +1950,7 @@ def build_stix_bundle(
             continue
         role_decision = _role_of(sco, ioc_key, entity)
         if role_decision is not None and role_decision.role != ROLE_MALICIOUS:
-            _hold_by_role(sco, role_decision)
+            _hold_by_role(sco, role_decision, figures=figs)
             continue
         pattern = _build_stix_pattern(entity.value, sco)
         if not pattern:

@@ -326,6 +326,56 @@ _MAX_MENTIONS = 50
 # Above this pattern size the one-pass index falls back to per-value scans.
 _MAX_INDEX_PATTERN = 400_000
 
+# ── Figures (#958 item 4) ────────────────────────────────────────────────────
+# Stage 1f appends each figure it read as a block delimited by the sentinels of
+# `pipeline/stage1f_figures.py` (OPEN/CLOSE, "⟦figure N · kind⟧ … ⟦/figure N⟧").
+# An observable whose mentions all fall inside such a block was transcribed
+# by the vision model, not read in the report's own text: it gets a distinct
+# confidence (below the auto-accept level, so the review page shows it instead
+# of accepting it silently) and a visible source (`figure:N`).
+FIGURE_OBSERVABLE_CONFIDENCE = 0.85
+
+
+def figure_blocks(text: str) -> list[tuple[int, int, int, str]]:
+    """The figure blocks of `text` as (start, end, ordinal, kind) spans.
+
+    Parsed from the sentinel blocks Stage 1f injects (`stage1f_figures.OPEN` /
+    `CLOSE`); the import is lazy because stage1f pulls pdfplumber and this
+    module is imported by Stage 2.  Both sentinels must stand on their own
+    line, as Stage 1f always writes them — a pair forged inside a prose line
+    of the report's own text is not a block.  Opens and closes are paired IN
+    TEXT ORDER: a close pairs only with an open that STARTS BEFORE it, so a
+    close sentinel forged in the report's own text (which precedes every
+    appended block) cannot swallow a real block into an inverted span and
+    erase it.  An unterminated block runs to the end of the text; a close
+    without a preceding open is ignored.
+    """
+    from pipeline.stage1f_figures import CLOSE, OPEN  # lazy: pdfplumber is heavy
+    out: list[tuple[int, int, int, str]] = []
+    # Stage 1f always writes a block on its own lines (inject/inject_append
+    # separate it with a newline), so both sentinels are anchored to a whole
+    # line: a pair forged mid-line in the report's own text is prose, not a
+    # figure block, and must not mark the values around it as vision-read.
+    open_re = re.compile(r"^" + re.escape(OPEN) + r"figure\s+(\d+)\s*·\s*([^" + re.escape(CLOSE)
+                         + r"]*)" + re.escape(CLOSE) + r"[ \t]*$", re.MULTILINE)
+    close_re = re.compile(r"^" + re.escape(OPEN) + r"/figure\s+(\d+)\s*" + re.escape(CLOSE)
+                          + r"[ \t]*$", re.MULTILINE)
+    events = [(m.start(), True, m) for m in open_re.finditer(text)]
+    events += [(m.start(), False, m) for m in close_re.finditer(text)]
+    events.sort(key=lambda ev: ev[0])
+    open_at: dict[int, tuple[int, str]] = {}
+    for _pos, is_open, m in events:
+        ordinal = int(m.group(1))
+        if is_open:
+            open_at[ordinal] = (m.start(), m.group(2).strip())
+        elif ordinal in open_at:                    # close after its open, by construction
+            start, kind = open_at.pop(ordinal)
+            out.append((start, m.end(), ordinal, kind))
+    for ordinal, (start, kind) in open_at.items():   # unterminated block
+        out.append((start, len(text), ordinal, kind))
+    out.sort()
+    return out
+
 
 class ReportContext:
     """One report's text, indexed once for the role rules.
@@ -344,6 +394,7 @@ class ReportContext:
         self._bounds: list[tuple[int, int]] | None = None
         self._headings: list[tuple[int, str, int]] | None = None
         self._index: dict[str, list[int]] | None = None
+        self._figs: list[tuple[int, int, int, str]] | None = None
 
     # ── locating mentions ────────────────────────────────────────────────────
     def index_values(self, values) -> None:
@@ -482,6 +533,29 @@ class ReportContext:
             if p_level < h_level and _SECTION_ANY.search(p_title.lower()):
                 return p_title
         return h_title
+
+    def _figure_list(self) -> list[tuple[int, int, int, str]]:
+        if self._figs is None:
+            self._figs = figure_blocks(self.text)
+        return self._figs
+
+    def figure_at(self, pos: int) -> tuple[int, str] | None:
+        """The (ordinal, kind) of the figure block holding offset `pos`, or
+        None when `pos` is in the report's own text."""
+        for start, end, ordinal, kind in self._figure_list():
+            if start <= pos < end:
+                return ordinal, kind
+        return None
+
+    def figure_ordinals(self, positions) -> list[int]:
+        """The ordinals of the figure blocks each offset of `positions` falls
+        in (one ordinal per matching offset, duplicates kept)."""
+        out: list[int] = []
+        for p in positions:
+            fig = self.figure_at(p)
+            if fig is not None:
+                out.append(fig[0])
+        return out
 
     def context_for(self, entity: RawEntity) -> tuple[str, str, int | None]:
         """The (window around the first mention, section title, offset of the
