@@ -93,7 +93,7 @@ def _store_configured() -> bool:
     try:
         import api.db as db
         return bool(getattr(db, "DATABASE_URL", None))
-    except Exception:  # pragma: no cover - api.db always imports here
+    except Exception:  # noqa: BLE001 — api.db always imports here; an import failure just means no store configured
         return False
 
 
