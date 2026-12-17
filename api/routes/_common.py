@@ -100,7 +100,7 @@ def retry_on_deadlock(handler):
     answers 404 once the job is gone, or does its work if the deletion was undone.  Use it only
     on a handler whose writes are all in one transaction.  503 after the last attempt."""
     @functools.wraps(handler)
-    def run(*args, **kwargs):
+    def _run(*args, **kwargs):
         for attempt in range(1, _DEADLOCK_ATTEMPTS + 1):
             try:
                 return handler(*args, **kwargs)
@@ -108,7 +108,7 @@ def retry_on_deadlock(handler):
                 logger.warning(f"[review] {handler.__name__}: deadlock, attempt {attempt}/{_DEADLOCK_ATTEMPTS}")
         raise HTTPException(503, "The report is being changed by another request. Retry.")
 
-    return run
+    return _run
 
 
 def renew_retention(conn: DBConnection, job_id: str) -> None:
