@@ -321,6 +321,35 @@ def test_a_container_log_with_two_digests_is_missing() -> None:
     assert item(report, "job:container_image").status == MISSING
 
 
+def _with_worker(tested: str | None, pushed: str | None) -> dict[str, Any]:
+    """The logs of a commit with two images (#1067): the api lines, and the worker's digests as given."""
+    container, publish = _read("log_container_excerpt.txt"), _read("log_publish_excerpt.txt")
+    sha = re.search(r"sha-([0-9a-f]{40}) -> ", publish)[1]
+    if tested:
+        container += f"x The worker archive's image index: sha256:{tested * 64}\n"
+    if pushed:
+        publish += f"x ghcr.io/stixaly/ctiparsor-worker:sha-{sha} -> sha256:{pushed * 64}\n"
+    return green(container_log=container, publish_log=publish)
+
+
+def test_the_worker_images_digest_is_read_apart_from_the_api_images() -> None:
+    report = collect(FakeGh(_with_worker("b", "b")))
+
+    assert item(report, "job:container_image").status == PASS
+    assert item(report, "job:publish_image").status == PASS
+    digest = item(report, "digest")
+    assert digest.status == PASS
+    assert digest.evidence["logged"]["publish_worker_image"] == "sha256:" + "b" * 64
+
+
+@pytest.mark.parametrize(("tested", "pushed"), [("b", "c"), ("b", None), (None, "b")])
+def test_a_worker_image_pushed_but_not_the_one_tested_fails(tested: str | None, pushed: str | None) -> None:
+    digest = item(collect(FakeGh(_with_worker(tested, pushed))), "digest")
+
+    assert digest.status == FAILED
+    assert "worker image" in digest.detail
+
+
 def test_a_publish_log_without_its_push_line_is_missing() -> None:
     report = collect(FakeGh(green(publish_log="nothing here\n")))
 

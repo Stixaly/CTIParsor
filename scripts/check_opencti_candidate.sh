@@ -4,16 +4,21 @@
 # tied to its image digest and its commit.  Never in CI: it starts two stacks,
 # one after the other, and OpenCTI takes about 4 GB of RAM (TESTING.md).
 #
-#   scripts/check_opencti_candidate.sh --image REF [--out DIR]
+#   scripts/check_opencti_candidate.sh --image REF [--worker-image REF] [--out DIR]
 #   scripts/check_opencti_candidate.sh --bundles DIR [--out DIR]
 #   ... [--opencti-image opencti/platform:TAG | --opencti-latest]
 #
 # 1. resolves REF: `name@sha256:<digest>` is used as given (pulled when
 #    absent), a tag is pulled and named by its registry digest; reads the
-#    commit from the label org.opencontainers.image.revision;
+#    commit from the label org.opencontainers.image.revision.  The worker
+#    image is resolved the same way from --worker-image (default: the
+#    `<repo>-worker` package with REF's tag, e.g. ghcr.io/<repo>-worker:sha-<commit>)
+#    and its commit label must be the same as the api image's (#1067/ADR-0133);
 # 2. starts the candidate's app, worker and database from compose.yaml in a
 #    Compose project of its own, ctiparsor-opencti-candidate, with CTI_IMAGE
-#    set to that digest, the browser journey's offline profile (no model, LLM,
+#    and CTI_WORKER_IMAGE set to those digests, so `up --no-build --pull never
+#    app worker` runs both targets of that commit, the browser journey's offline
+#    profile (no model, LLM,
 #    vision, CVE or network stage) and a database password generated for the
 #    run: the checkout's .env and .secrets/ are not read;
 # 3. produces three bundles through its API (scripts/opencti_candidate_bundles.py),
@@ -91,8 +96,9 @@ PYCTI_VERSION=7.261210.0
 DISABLED_STAGES="1f,2c,2d,2e,3,3d,3f,3e,3doc,2f,4c"
 PROFILE="offline: PIPELINE_DISABLED_STAGES=$DISABLED_STAGES, SKIP_HEAVY_MODELS=1, CVE_ENRICHMENT=false, VISION_PROVIDER=none"
 # Compose interpolates the caller's environment before --env-file: an exported
-# CTI_IMAGE or CTI_ENV_FILE would replace the digest or the env file written
-# below.  Every compose call gets PATH, HOME and Docker's own variables only.
+# CTI_IMAGE, CTI_WORKER_IMAGE or CTI_ENV_FILE would replace the digests or the
+# env file written below.  Every compose call gets PATH, HOME and Docker's own
+# variables only.
 CLEAN_ENV=(env -i "PATH=$PATH" "HOME=${HOME:-/root}")
 for var in DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_CERT_PATH DOCKER_TLS_VERIFY; do
     [ -n "${!var:-}" ] && CLEAN_ENV+=("$var=${!var}")
@@ -100,6 +106,7 @@ done
 export PYTHONDONTWRITEBYTECODE=1
 
 IMAGE=""
+WORKER_IMAGE=""
 FROM=""
 OUT=""
 OPENCTI_IMAGE=""
@@ -107,6 +114,7 @@ OPENCTI_LATEST=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --image) IMAGE="${2:-}"; shift ;;
+        --worker-image) WORKER_IMAGE="${2:-}"; shift ;;
         --bundles) FROM="${2:-}"; shift ;;
         --out) OUT="${2:-}"; shift ;;
         --opencti-image) OPENCTI_IMAGE="${2:-}"; shift ;;
@@ -122,6 +130,15 @@ unusable() { echo "check_opencti_candidate: $*" >&2; exit 2; }
 
 { [ -n "$IMAGE" ] && [ -z "$FROM" ]; } || { [ -z "$IMAGE" ] && [ -n "$FROM" ]; } \
     || unusable "give --image REF, or --bundles DIR (see --help)"
+# #1067/ADR-0133: the candidate is two images of one commit.  Without
+# --worker-image, REF's tag is reused on the `<repo>-worker` package.
+if [ -n "$IMAGE" ] && [ -z "$WORKER_IMAGE" ]; then
+    case "$IMAGE" in
+        *@*) unusable "--image is a digest reference: also give --worker-image (the worker image of the same commit, name@sha256:<digest>)" ;;
+        *:*) WORKER_IMAGE="${IMAGE%:*}-worker:${IMAGE##*:}" ;;
+        *)   unusable "--image '$IMAGE' has no tag to derive the worker image from: give --worker-image" ;;
+    esac
+fi
 [ "$OPENCTI_LATEST" = 0 ] || [ -z "$OPENCTI_IMAGE" ] \
     || unusable "--opencti-latest and --opencti-image are exclusive (see --help)"
 command -v "$DOCKER_BIN" >/dev/null || unusable "$DOCKER_BIN is missing"
@@ -273,6 +290,30 @@ if [ -n "$IMAGE" ]; then
     [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || unusable "$DIGEST_REF has no commit in its label org.opencontainers.image.revision (found: '$COMMIT')"
     echo "candidate $DIGEST_REF, commit $COMMIT"
 
+    # The worker image of the SAME commit (#1067/ADR-0133): resolved to its
+    # registry digest exactly like the api image, and its commit label must
+    # match — `up --no-build --pull never app worker` needs both pinned.
+    say "resolving the worker image $WORKER_IMAGE"
+    wrepo="${WORKER_IMAGE%@*}"
+    case "${wrepo##*/}" in *:*) wrepo="${wrepo%:*}" ;; esac
+    if [[ "$WORKER_IMAGE" =~ ^[^@]+@sha256:[0-9a-f]{64}$ ]]; then
+        # A digest is the worker image as given, never another digest of it.
+        "$DOCKER_BIN" image inspect "$WORKER_IMAGE" >/dev/null 2>&1 \
+            || "$DOCKER_BIN" pull "$WORKER_IMAGE" >>"$OUT/logs/pull.log" 2>&1 || unusable "cannot pull $WORKER_IMAGE (logs/pull.log)"
+        WORKER_DIGEST_REF="$WORKER_IMAGE"
+    elif [[ "$WORKER_IMAGE" == *@* ]]; then
+        unusable "$WORKER_IMAGE: a digest reference is name@sha256:<64 hex digits>"
+    else
+        "$DOCKER_BIN" pull "$WORKER_IMAGE" >>"$OUT/logs/pull.log" 2>&1 || unusable "cannot pull $WORKER_IMAGE (logs/pull.log)"
+        WORKER_DIGEST_REF="$("$DOCKER_BIN" image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$WORKER_IMAGE" | grep -m1 "^$wrepo@sha256:")"
+        [ -n "$WORKER_DIGEST_REF" ] || unusable "$WORKER_IMAGE has no registry digest for $wrepo: a local build cannot be the candidate"
+    fi
+    WORKER_COMMIT="$("$DOCKER_BIN" image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$WORKER_DIGEST_REF")"
+    [[ "$WORKER_COMMIT" =~ ^[0-9a-f]{40}$ ]] || unusable "$WORKER_DIGEST_REF has no commit in its label org.opencontainers.image.revision (found: '$WORKER_COMMIT')"
+    [ "$WORKER_COMMIT" = "$COMMIT" ] \
+        || unusable "the worker image $WORKER_DIGEST_REF is commit $WORKER_COMMIT, the api image $DIGEST_REF is $COMMIT: both must be the same commit (#1067/ADR-0133)"
+    echo "worker $WORKER_DIGEST_REF, commit $WORKER_COMMIT (same commit as the api image)"
+
     say "starting the candidate ($CANDIDATE_PROJECT, 127.0.0.1:$CANDIDATE_PORT, offline)"
     t0=$SECONDS
     # The directory is 700 (other local accounts cannot traverse it); the daemon, root, binds the file, and the file stays 644 for the containers' uids.
@@ -290,6 +331,7 @@ STIX_ENRICHMENT_ENABLED=true
 EOF
     cat >"$TMP/compose.env" <<EOF
 CTI_IMAGE=$DIGEST_REF
+CTI_WORKER_IMAGE=$WORKER_DIGEST_REF
 CTI_BIND=127.0.0.1
 CTI_PORT=$CANDIDATE_PORT
 CTI_ENV_FILE=$TMP/candidate.env
@@ -334,8 +376,10 @@ SQL
     CANDIDATE_UP=0
     CANDIDATE_S=$((SECONDS - t0))
     IMAGE="$IMAGE" DIGEST_REF="$DIGEST_REF" COMMIT="$COMMIT" REVS="$REVS" PROFILE="$PROFILE" \
+    WORKER_IMAGE="$WORKER_IMAGE" WORKER_DIGEST_REF="$WORKER_DIGEST_REF" \
         "$PYTHON" -c 'import json, os, sys
 json.dump({"image": os.environ["IMAGE"], "digest_ref": os.environ["DIGEST_REF"], "commit": os.environ["COMMIT"],
+           "worker_image": os.environ["WORKER_IMAGE"], "worker_digest_ref": os.environ["WORKER_DIGEST_REF"],
            "job_git_revs": sorted({r.strip() for r in os.environ["REVS"].split() if r.strip()}),
            "profile": os.environ["PROFILE"]}, open(sys.argv[1], "w"), indent=2)' "$OUT/candidate.json"
 else

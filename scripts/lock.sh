@@ -1,9 +1,12 @@
 #!/bin/sh
-# `make lock`: resolve the requirement ranges into six hashed locks (ADR-0080),
+# `make lock`: resolve the requirement ranges into seven hashed locks (ADR-0080),
 # all in requirements/:
 #
-#   requirements.lock.txt        every package the image installs, from PyPI
+#   requirements.lock.txt        every package the worker image installs, from PyPI
 #   requirements-torch.lock.txt  torch's CPU build, from the PyTorch index
+#   requirements-api.lock.txt   the api image's light runtime (#1067), constrained
+#                                by requirements.lock.txt so both images pin the
+#                                same versions of every shared package (ADR-0133)
 #   requirements-ci.lock.txt     what CI's fast tests install, same versions
 #   requirements-audit.lock.txt  pip-audit, for the dependency-audit job
 #   requirements-uv.lock.txt     uv, which this script runs
@@ -59,14 +62,22 @@ TORCH="$(sed -n 's/^torch==\([^ ;]*+cpu\).*/\1/p' requirements.lock.txt)"
 printf "torch==%s ; sys_platform != 'darwin'\n" "$TORCH" > "$WORK/torch.in"
 common "$WORK/torch.in" --index-url "$TORCH_INDEX" --no-deps -o requirements-torch.lock.txt
 
+# The api image's light lock (#1067): the same uv pipeline as the full lock,
+# constrained by requirements.lock.txt (-c) so every package it shares with
+# the worker image keeps the version requirements.lock.txt pinned — the two
+# targets cannot drift (ADR-0133).  requirements-api.lock.txt is a strict subset
+# of requirements.lock.txt, so the dependency-audit job's audit of that lock
+# covers it too.
+common requirements-api.txt -c requirements.lock.txt $NOT_SHIPPED -o requirements-api.lock.txt
+
 # CI's fast tests: the light runtime and the dev tools, at the image's versions.
 common requirements.txt requirements-dev.txt -c requirements.lock.txt $NOT_SHIPPED -o requirements-ci.lock.txt
 common requirements-audit.txt -o requirements-audit.lock.txt
 common requirements-opencti.txt -o requirements-opencti.lock.txt
 printf "uv\n" > "$WORK/uv.in"
 common "$WORK/uv.in" -o requirements-uv.lock.txt
-$HASHES requirements-ci.lock.txt requirements-audit.lock.txt requirements-uv.lock.txt requirements-opencti.lock.txt
+$HASHES requirements-api.lock.txt requirements-ci.lock.txt requirements-audit.lock.txt requirements-uv.lock.txt requirements-opencti.lock.txt
 
-for f in requirements.lock.txt requirements-torch.lock.txt requirements-ci.lock.txt requirements-audit.lock.txt requirements-uv.lock.txt requirements-opencti.lock.txt; do
+for f in requirements.lock.txt requirements-torch.lock.txt requirements-api.lock.txt requirements-ci.lock.txt requirements-audit.lock.txt requirements-uv.lock.txt requirements-opencti.lock.txt; do
     echo "Locked $(grep -c '==' "$f") packages -> $f"
 done

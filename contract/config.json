@@ -411,6 +411,12 @@
         "4"
       ]
     },
+    "env CTI_WORKER_IMAGE": {
+      "set": false,
+      "values": [
+        "ctiparsor:worker"
+      ]
+    },
     "env CTI_WORKER_MEMORY": {
       "set": false,
       "values": [

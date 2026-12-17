@@ -1,0 +1,19 @@
+# The API image's Python environment (Dockerfile target `api`, #1067): the light
+# runtime (requirements.txt — the API, fastapi/uvicorn/psycopg/stix2/yara-python
+# included; yara stays app-side for the Stage 4 YARA gate and the corpus
+# rebuild) plus Playwright's driver, because the URL-capture tab runs in the API
+# container while ADR-0029 keeps it there.  No ML stack (no torch, transformers,
+# gliner, spacy): with CTIPARSOR_ROLE=api the app never loads a model, its
+# pipeline imports stay lazy.
+#
+# Resolved into requirements-api.lock.txt by the same uv pipeline `make lock`
+# runs (scripts/lock.sh), constrained by requirements.lock.txt so the api and
+# worker images pin the very same versions of every shared package (ADR-0044,
+# amended by ADR-0133 — both images are built from the same commit in CI).
+# Every package of this lock is a subset of requirements.lock.txt, so the
+# dependency-audit job's audit of the image lock covers this one too.
+-r requirements.txt
+
+# URL capture (ADR-0029, the "URL" tab) — the driver; the Chromium build itself
+# is installed into /ms-playwright by the Dockerfile's `api` target.
+playwright>=1.44

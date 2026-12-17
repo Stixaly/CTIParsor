@@ -683,7 +683,8 @@ FAKE_DOCKER = """#!/usr/bin/env bash
   echo "ARGS $*"
   if [ "$1" = compose ] && [ "$2" != version ]; then
     token="${OPENCTI_ADMIN_TOKEN-unset}"
-    echo "ENV CTI_IMAGE=${CTI_IMAGE-unset} CTI_ENV_FILE=${CTI_ENV_FILE-unset} OPENCTI_ADMIN_TOKEN=$token"
+    echo "ENV CTI_IMAGE=${CTI_IMAGE-unset} CTI_WORKER_IMAGE=${CTI_WORKER_IMAGE-unset}" \
+         "CTI_ENV_FILE=${CTI_ENV_FILE-unset} OPENCTI_ADMIN_TOKEN=$token"
     prev=""
     for a in "$@"; do
       if [ "$prev" = --env-file ]; then sed 's/^/ENVFILE /' "$a"; fi
@@ -722,19 +723,23 @@ def test_compose_runs_without_the_callers_environment_and_a_digest_is_used_as_gi
         path.chmod(0o755)
     (tmp_path / "tmp").mkdir()
     digest = "ghcr.io/example/ctiparsor@sha256:" + "a" * 64
+    worker_digest = "ghcr.io/example/ctiparsor-worker@sha256:" + "d" * 64
     env = {**os.environ, "DOCKER_BIN": str(docker), "PYCTI_VENV": str(tmp_path / "venv"),
            "CANDIDATE_PORT": str(_free_port()), "OPENCTI_PORT": str(_free_port()), "TMPDIR": str(tmp_path / "tmp"),
-           "CTI_IMAGE": "leaked:tag", "CTI_ENV_FILE": "/leaked/.env", "OPENCTI_ADMIN_TOKEN": "leaked"}
+           "CTI_IMAGE": "leaked:tag", "CTI_WORKER_IMAGE": "leaked:tag", "CTI_ENV_FILE": "/leaked/.env",
+           "OPENCTI_ADMIN_TOKEN": "leaked"}
 
-    run = subprocess.run(["bash", str(script), "--image", digest,
+    run = subprocess.run(["bash", str(script), "--image", digest, "--worker-image", worker_digest,
                           "--out", str(tmp_path / "out")], capture_output=True, text=True, env=env, check=False)
 
     calls = log.read_text(encoding="utf-8").splitlines()
     assert run.returncode == 2 and "the candidate did not start" in run.stderr, run.stderr
     seen = [line for line in calls if line.startswith("ENV ")]
-    assert seen and set(seen) == {"ENV CTI_IMAGE=unset CTI_ENV_FILE=unset OPENCTI_ADMIN_TOKEN=unset"}
+    expected_env = "ENV CTI_IMAGE=unset CTI_WORKER_IMAGE=unset CTI_ENV_FILE=unset OPENCTI_ADMIN_TOKEN=unset"
+    assert seen and set(seen) == {expected_env}
     assert f"ENVFILE CTI_IMAGE={digest}" in calls
-    assert not any("RepoDigests" in line for line in calls)            # the digest given, not looked up
+    assert f"ENVFILE CTI_WORKER_IMAGE={worker_digest}" in calls   # #1067: the worker image pinned too
+    assert not any("RepoDigests" in line for line in calls)        # both digests given, not looked up
     assert any(line.startswith("ARGS compose -p ctiparsor-opencti-candidate") and " down -v" in line
                for line in calls)
     assert not list((tmp_path / "tmp").iterdir())                      # the run's secrets are gone

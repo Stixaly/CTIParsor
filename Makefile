@@ -145,7 +145,8 @@ audit:
 ## Resolve the requirement ranges into the hashed locks the image, CI and the
 ## audit install with `pip install --require-hashes` (scripts/lock.sh, ADR-0080):
 ## requirements/: requirements.lock.txt (PyPI), requirements-torch.lock.txt (torch's CPU
-## build, PyTorch index), requirements-ci.lock.txt, requirements-audit.lock.txt,
+## build, PyTorch index), requirements-api.lock.txt (the api image's light runtime,
+## #1067), requirements-ci.lock.txt, requirements-audit.lock.txt,
 ## requirements-uv.lock.txt (the uv this script runs), requirements-opencti.lock.txt
 ## (pycti, for the OpenCTI check's venv).
 ## Keeps the current pins that still fit the ranges; LOCK_FLAGS=--upgrade
@@ -155,11 +156,11 @@ lock:
 	docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e LOCK_FLAGS="$(LOCK_FLAGS)" \
 	    -v "$$(pwd)":/w -w /w python:3.14-slim sh scripts/lock.sh
 
-## Re-resolve to the newest versions the ranges allow, rebuild the image from
+## Re-resolve to the newest versions the ranges allow, rebuild the images from
 ## the new lock, run the fast test suite.
 update-deps:
 	$(MAKE) lock LOCK_FLAGS=--upgrade
-	docker compose build app
+	docker compose build app worker
 	$(MAKE) test-fast
 	@echo ""
 	@echo "Done. Review 'git diff requirements/', then commit every lock if tests passed."
@@ -185,9 +186,11 @@ clean:
 
 # ── Containers (ADR-0044, ADR-0054) ───────────────────────────────────────────
 
-## Build the container image (CPU-only torch, Chromium included)
+## Build the container images (#1067/ADR-0133: `app` on the `api` target — the
+## light venv, the UI, Chromium; `worker` on the `worker` target — the full venv
+## with CPU-only torch and OCR)
 docker-build:
-	CTI_GIT_REV=$$(git rev-parse HEAD 2>/dev/null) docker compose build app
+	CTI_GIT_REV=$$(git rev-parse HEAD 2>/dev/null) docker compose build app worker
 
 # Materializes CTI_DB_PASSWORD (from .env) into a file compose.yaml
 # bind-mounts into every service at /run/secrets/db_password, so the value

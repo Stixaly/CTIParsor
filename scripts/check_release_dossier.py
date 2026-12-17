@@ -71,9 +71,11 @@ _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 _SHA = re.compile(r"[0-9a-f]{40}")
 _CVE = re.compile(r"CVE-[0-9]{4}-[0-9]+")
 #: The digest the container job logs: "The archive's image index: sha256:…".
-_INDEX_LOG = re.compile(r"image index: (sha256:[0-9a-f]{64})")
+#: The worker image's (#1067): "The worker archive's image index: sha256:…".
+_INDEX_LOG = re.compile(r"The (worker )?archive's image index: (sha256:[0-9a-f]{64})")
 #: The digest publish-image logs per name it pushed: "…:sha-<commit> -> sha256:…".
-_PUSHED_LOG = re.compile(r"sha-([0-9a-f]{40}) -> (sha256:[0-9a-f]{64})")
+#: The worker image has its own package, "…-worker:sha-<commit> -> sha256:…" (#1067).
+_PUSHED_LOG = re.compile(r"(-worker)?:sha-([0-9a-f]{40}) -> (sha256:[0-9a-f]{64})")
 #: pytest's final line: "=== 7135 passed, 12 skipped in 1034.56s (0:17:14) ===".  The line must end
 #: with the closing "=" run: a test whose id quotes a summary line ends with "PASSED [ 25%]" instead.
 _PYTEST_SUMMARY = re.compile(r"=+ [^\n]*\b[0-9]+ passed\b[^\n]* in [0-9]+(?:\.[0-9]+)?s\b[^\n]*=+\r?$", re.M)
@@ -479,19 +481,32 @@ def _check_log(ctx: Context, spec: JobSpec, log: str, status: str, detail: str,
         return (MISSING, f"no pytest summary line in the log ({lines} test result lines read)",
                 "the log may be partial: read the job in the Actions UI, or run the suite again")
     if spec.id == "container_image":
-        found = set(_INDEX_LOG.findall(log))
+        found = {digest for worker, digest in _INDEX_LOG.findall(log) if not worker}
+        worker_found = {digest for worker, digest in _INDEX_LOG.findall(log) if worker}
         if len(found) != 1:
             return MISSING, f"the log names {len(found)} image index digests, expected 1", "read the job's log"
+        if len(worker_found) > 1:
+            return (MISSING, f"the log names {len(worker_found)} worker image index digests, expected 1",
+                    "read the job's log")
         digests["container_image"] = found.pop()
-        return status, f"{detail}; logged {digests['container_image']}", ""
+        detail = f"{detail}; logged {digests['container_image']}"
+        if worker_found:
+            digests["container_worker_image"] = worker_found.pop()
+            detail += f", worker {digests['container_worker_image']}"
+        return status, detail, ""
     if spec.id == "publish_image":
-        pairs = [(s, d) for s, d in _PUSHED_LOG.findall(log) if s == ctx.sha]
-        if not pairs:
+        pushed = {d for worker, s, d in _PUSHED_LOG.findall(log) if s == ctx.sha and not worker}
+        worker_pushed = {d for worker, s, d in _PUSHED_LOG.findall(log) if s == ctx.sha and worker}
+        if not pushed:
             return MISSING, f"the log names no push of sha-{ctx.sha}", "read the job's log"
-        if len({d for _, d in pairs}) != 1:
+        if len(pushed) != 1 or len(worker_pushed) > 1:
             return FAILED, "the log names two digests for the same commit", "the registry names one digest per version"
-        digests["publish_image"] = pairs[0][1]
-        return status, f"{detail}; pushed {pairs[0][1]}", ""
+        digests["publish_image"] = pushed.pop()
+        detail = f"{detail}; pushed {digests['publish_image']}"
+        if worker_pushed:
+            digests["publish_worker_image"] = worker_pushed.pop()
+            detail += f", worker {digests['publish_worker_image']}"
+        return status, detail, ""
     return status, detail, ""
 
 
@@ -504,7 +519,15 @@ def check_digest(ctx: Context, digests: dict[str, str]) -> Item:
     if "container_image" not in digests or "publish_image" not in digests:
         return Item("digest", title, MISSING, "the container or publish job logged no digest",
                     action="read the job logs", evidence={"logged": logged})
-    values = set(digests.values()) | {ctx.digest}
+    # The worker image (#1067) has its own digest: tested and pushed must agree.  A commit
+    # from before the two images logs neither; one of the two alone is a disagreement.
+    worker = (digests.get("container_worker_image"), digests.get("publish_worker_image"))
+    if worker[0] != worker[1]:
+        return Item("digest", title, FAILED,
+                    f"worker image: tested {worker[0] or 'no digest'}, pushed {worker[1] or 'no digest'}",
+                    action="the worker image pushed is not the one tested: do not release this commit",
+                    evidence={"logged": logged, "given": ctx.digest})
+    values = {digests["container_image"], digests["publish_image"], ctx.digest}
     if len(values) != 1:
         return Item("digest", title, FAILED, f"different digests: {sorted(values)}",
                     action="the image pushed is not the image tested: do not release this commit",

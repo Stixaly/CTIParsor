@@ -17,6 +17,12 @@ theme.
   are fixed in 3.15 or 3.16 only, and none is reachable or exploitable from CTIParsor: the reasons are in
   SECURITY.md, each with its rule in `.grype.yaml`. Grype no longer reports CVE-2026-12345, CVE-2026-124249
   and CVE-2026-119170 for this version: their rules and reasons are removed.
+- **Two Docker images from one commit: `api` and `worker` targets (#1067, ADR-0133).** One Dockerfile, two build
+  targets sharing layers: `api` 2.07 GB (light venv, Chromium, UI) and `worker` 3.51 GB (full ML venv, no UI/Chromium)
+  versus 4.31 GB for the single image before; hardening identical on both. Hash-locked `requirements-api.lock.txt`
+  is a strict subset of the full lock. CI builds, scans, smoke-tests and publishes both images from the same commit
+  (`ghcr.io/<repo>` and `<repo>-worker`); compose pins both by digest (`CTI_IMAGE`/`CTI_WORKER_IMAGE`); the offline
+  bundle ships both. `make docker-build` builds `app worker`.
 - **Confidence is now a capped producer score, measured and documented (#934, ADR-0134).** Reliability curves and
   ECE are published per layer/source/band (`docs/eval/confidence-calibration-2026-12-17.md`) and reproducible with
   `python -m evaluation calibration` from an existing run. Any non-`stated` production mode — including unknown
