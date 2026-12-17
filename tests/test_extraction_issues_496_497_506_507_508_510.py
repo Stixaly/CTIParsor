@@ -168,11 +168,11 @@ def test_promoted_canonical_falls_back_to_the_stripped_term(monkeypatch):
     rows = [{"term": "  BadTool  ", "entity_type": "tool", "action": "promote", "display": None}]
     monkeypatch.setattr(db, "get_conn", lambda: _Conn(rows))
     monkeypatch.setattr(overrides, "overrides_enabled", lambda: True)
-    overrides._load_active.cache_clear()
+    overrides.begin_bundle()
     try:
         entries = overrides.promoted_entries()
     finally:
-        overrides._load_active.cache_clear()
+        overrides.begin_bundle()
     assert [e["canonical"] for e in entries] == ["BadTool"]
     assert [e["name"] for e in entries] == ["badtool"]
 

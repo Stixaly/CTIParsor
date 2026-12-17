@@ -35,7 +35,7 @@ from models.schemas import EntityType, RawEntity
 from pipeline import attack_data, gazetteer_policy
 from pipeline.env_flags import env_bool
 from pipeline.gazetteer_policy import Judgement
-from pipeline.overrides import drop_denied, promoted_entries
+from pipeline.overrides import begin_run, drop_denied, promoted_entries, read_failed
 
 _SKIP_HEAVY = env_bool("SKIP_HEAVY_MODELS")
 
@@ -233,7 +233,12 @@ def match_gazetteer_traced(text: str, policy_mode: str | None = None) -> tuple[l
     A name shared by two entities of one type (#914) is attributed to one of
     them by the context of each mention (_context_winner); the others are not
     matched on that span.
+
+    Called once per report: a traitement starts here, so the deny / promote
+    rows are re-read once for this bundle (#1128) — a row another process
+    activated while this one runs is used by this report, without a restart.
     """
+    begin_run()
     pmode = policy_mode or gazetteer_policy.mode()
     try:
         index = _policy_index() if pmode != "off" else None
@@ -252,6 +257,14 @@ def match_gazetteer_traced(text: str, policy_mode: str | None = None) -> tuple[l
         return gazetteer_policy.judge(occurrence, index)
 
     trace: list[dict] = []
+    if read_failed():
+        # #1128: the overrides list was unreadable for this bundle, so no deny/promote
+        # row acts — the stage report says so (the warning in the logs says it too),
+        # instead of a denied name shipping with no visible trace.
+        trace.append({"form": None, "surface": "", "start": -1, "end": -1, "canonical": None,
+                      "entity_type": None, "mitre_id": None, "decision": None,
+                      "outcome": "withheld", "reason": "overrides_unreadable",
+                      "rule": "entity_overrides"})
     use = judge if pmode != "off" else None
     if automaton is not None:
         found = _match_aho(text, automaton, use, pmode == "apply", trace, keep)
