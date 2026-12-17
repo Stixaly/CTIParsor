@@ -9,6 +9,11 @@ theme.
 
 ## [Unreleased]
 
+- **Observables read only in figures get a distinct source and confidence (#958).** An IoC whose mentions all
+  come from a figure/table block now carries `source=figure:N` and confidence 0.85 (below the 0.90 auto-accept
+  threshold), recorded in the MappingLedger on every path; forged figure sentinels cannot steal a real block.
+  Published diagnostic (`docs/eval/ioc-fp-causes-958.md`): dominant false-positive cause is figure/OCR
+  reading; rule-based roles keep reference/victim/diverted-service values with 0 gold IoC lost.
 - **The entity-overrides exclusion list is re-read per bundle (#1128).** `_load_active()` no longer caches
   across bundles: a `deny`/`promote` row activated by another process is seen at the next run and finalize
   without a restart, and a failed read is never cached (warning when a store is configured). One snapshot per
