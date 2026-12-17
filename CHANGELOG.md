@@ -9,6 +9,12 @@ theme.
 
 ## [Unreleased]
 
+- **Context protocol for claim verification, off by default (#670).** The 3d verifier is now asked for the
+  context of each quoted claim (statement, denied, partial negation, recommendation, citation, example); with
+  `STIX_VERIFY_HOLD_NON_STATEMENT=true`, non-factual claims are held (ADR-0082) instead of shipped as
+  affirmed. The flag is captured in the run config, `.env.example` and `contract/config.json`. Reclassification
+  of the 36 historical negative cases is published (`evaluation/negative_cases.py`, 17/36 violated, train/dev
+  split per ADR-0060).
 - **Observables read only in figures get a distinct source and confidence (#958).** An IoC whose mentions all
   come from a figure/table block now carries `source=figure:N` and confidence 0.85 (below the 0.90 auto-accept
   threshold), recorded in the MappingLedger on every path; forged figure sentinels cannot steal a real block.

@@ -38,6 +38,12 @@ Configuration (via .env):
   STIX_VERIFY_MIN_RELS=1          — only verify chunks with ≥N relationships
                                     (skip low-yield chunks, default: 1)
   STIX_VERIFY_BATCH_SIZE=40       — claims per verification call
+  STIX_VERIFY_HOLD_NON_STATEMENT=false — hold (ADR-0082) a claim whose quoted
+                                    sentence is not a factual statement
+                                    (recommendation, example, unattributed
+                                    citation, partial negation); issue #670.
+                                    Default false: no default change adopted
+                                    by the ticket alone.
 
 Design note — circular import avoidance:
   stage3_llm.py imports stage3d_verify.py (deferred, inside enrich_chunk).
@@ -51,7 +57,15 @@ from typing import Callable
 
 # Initialize logging
 from api.logging_config import get_logger
-from models.schemas import AssertionModality, AssertionPolarity, AssertionStatus, EvidenceLabel, coerce_assertion
+from models.schemas import (
+    AssertionModality,
+    AssertionPolarity,
+    AssertionSource,
+    AssertionStatus,
+    EvidenceLabel,
+    coerce_assertion,
+)
+from pipeline import decisions
 from pipeline.env_flags import env_bool, env_int
 from pipeline.evidence_span import stated_in, words
 from pipeline.llm_parse import fit_report, parse_numbered_claims
@@ -68,6 +82,29 @@ _VERIFY_MIN_RELS = env_int("STIX_VERIFY_MIN_RELS", default=1)
 # level pass with 100+ claims would outgrow the output-token ceiling in one
 # call — and a truncated answer keeps every claim unverified.
 _VERIFY_BATCH = env_int("STIX_VERIFY_BATCH_SIZE", default=40)
+# Issue #670 — cas négatifs.  Quand actif, une claim vérifiée par une sentence
+# qui n'est PAS un énoncé factuel du sujet (recommandation / CourseOfAction,
+# exemple générique, citation non portée par un tiers nommé, négation
+# partielle) est held pour revue (ADR-0082), pas embarquée comme affirmée.
+# Défaut false : aucun changement de default n'est adopté par le ticket seul —
+# toute évolution du default doit être mesurée et explicitée (fiche #670).
+_VERIFY_HOLD_NON_STATEMENT = env_bool("STIX_VERIFY_HOLD_NON_STATEMENT", default=False)
+
+# Ce que la sentence citée EST, rendu par le vérifieur dans `context` (#670).
+# La décision ne vient jamais d'une regex sur « not »/« should » dans le code :
+# elle vient du champ structuré rendu par le modèle, plus du contrôle
+# quote-dans-le-texte existant.
+VERIFY_CONTEXTS: tuple[str, ...] = (
+    "statement",                # la sentence affirme la claim comme un fait du sujet
+    "denied",                   # la sentence nie explicitement la claim
+    "partial_negation",         # elle affirme une partie, en nie une autre
+    "recommendation",           # conseil / CourseOfAction, n'affirme pas la claim
+    "recommendation_with_fact", # conseil qui affirme AUSSI la claim comme un fait
+    "citation",                 # elle rapporte ce qu'un tiers a dit / attribué
+    "example",                  # exemple générique, listing, illustration hypothétique
+)
+# Contextes qui soutiennent la claim telle quelle : retenue affirmée.
+_KEPT_CONTEXTS = frozenset({"statement", "recommendation_with_fact"})
 
 
 def verify_enabled() -> bool:
@@ -106,6 +143,19 @@ Rules:
     source        "report" | "named_third_party", with source_name when named
   Omit "assertion" when the text qualifies nothing; the pipeline then records
   the explicit default (affirmed/certain/current/report).
+- Also return what the quoted sentence IS in "context" (issue #670 — negative
+  cases): one of
+    "statement"                 the sentence states the claim as a fact about the subject
+    "denied"                    the sentence explicitly negates the claim
+    "partial_negation"          it affirms part of the claim and denies another part
+    "recommendation"            it is advice / a CourseOfAction and does NOT state the claim
+    "recommendation_with_fact"  advice that ALSO states the claim as a fact — quote it as support
+    "citation"                  it reports what a named third party said or attributed
+    "example"                   a generic example, a listing or a hypothetical illustration
+  Read the sentence, do not decide on the words "not"/"should" alone.  A
+  recommendation that also contains a fact still supports the factual claim
+  ("recommendation_with_fact"); a citation carried by a named third party is
+  kept with source="named_third_party".
 - Return ONLY valid JSON, no surrounding text or markdown fences.
 """
 
@@ -141,6 +191,12 @@ Rules:
     epoch         "current" | "past"
     source        "report" | "named_third_party", with source_name when named
   Omit "assertion" when the text qualifies nothing.
+- Also return what the quoted text IS in "context" (issue #670 — negative
+  cases): "statement" | "denied" | "partial_negation" | "recommendation" |
+  "recommendation_with_fact" | "citation" | "example".  For a two-sentence
+  quote, the context of the sentence that states the relationship.  Read the
+  sentence, do not decide on the words "not"/"should" alone; a chain through a
+  third entity stays unsupported whatever the context.
 - Return ONLY valid JSON, no surrounding text or markdown fences.
 """
 
@@ -158,9 +214,9 @@ Claims:
 
 Return a JSON array — one object per claim:
 [
-  {{"n": 1, "verified": true, "quote": "exact sentence from text",
+  {{"n": 1, "verified": true, "quote": "exact sentence from text", "context": "statement",
    "assertion": {{"polarity": "affirmed", "modality": "certain", "epoch": "current", "source": "report"}}}},
-  {{"n": 2, "verified": true, "quote": "the denying sentence",
+  {{"n": 2, "verified": true, "quote": "the denying sentence", "context": "denied",
    "assertion": {{"polarity": "denied", "modality": "certain", "epoch": "current", "source": "report"}}}},
   {{"n": 3, "verified": false, "quote": null}},
   ...
@@ -179,6 +235,7 @@ def verify_relationships(
     enabled: bool | None = None,
     max_prompt_chars: int | None = None,
     document: bool = False,
+    hold_non_statement: bool | None = None,
 ) -> object:
     """
     Run a self-verification pass on the relationships in *result*.
@@ -201,6 +258,19 @@ def verify_relationships(
                  is cut here, so the claims after it always reach the model.
         document: `text` is a whole report — accept the two-sentence support
                  that `_VERIFY_SYSTEM_DOCUMENT` describes.
+        hold_non_statement: issue #670 (negative cases).  When true, a claim
+                 verified by a sentence that is NOT a factual statement about
+                 the subject — the verifier's `context` says "recommendation",
+                 "example", "partial_negation", or "citation" without a named
+                 third party — is held for review (ADR-0082) instead of
+                 shipping as affirmed.  "denied" keeps the claim, marked
+                 polarity=denied (preserved, never dropped);
+                 "recommendation_with_fact" still supports the claim.  A verifier
+                 that returns no `context` (or an unknown one) has not decided what
+                 the quote IS: the claim is held ("verification gave no context"
+                 / "verification gave an unknown context"), per ADR-0082.  None
+                 falls back to STIX_VERIFY_HOLD_NON_STATEMENT (default false:
+                 no default change adopted by the ticket alone).
 
     Returns:
         A new LLMEnrichmentResult.  `relationships` keeps the claims the model
@@ -237,6 +307,7 @@ def verify_relationships(
     # The quote cap bounds the quote the model may return: longer for a whole-report pass.
     quote_cap = 1_000 if document else 500
     batch_size = max(1, _VERIFY_BATCH)
+    hold_ns = _VERIFY_HOLD_NON_STATEMENT if hold_non_statement is None else hold_non_statement
     # The words of the text are computed once and used to find each quote in the text.
     text_words = words(text)
     verified_rels: list = []
@@ -247,7 +318,7 @@ def verify_relationships(
     # of the claims refuted. The lists are joined in input order.
     for start in range(0, len(rels), batch_size):
         batch = _verify_batch(text, text_words, rels[start:start + batch_size], llm_fn,
-                              system, max_prompt_chars, quote_cap)
+                              system, max_prompt_chars, quote_cap, hold_ns)
         verified_rels.extend(batch.kept)
         held.extend(batch.held)
         removed += batch.removed
@@ -282,12 +353,18 @@ def _verdict(v: dict) -> bool | None:
 
 
 def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str, str], str],
-                  system: str, max_prompt_chars: int | None, quote_cap: int) -> _Batch:
+                  system: str, max_prompt_chars: int | None, quote_cap: int,
+                  hold_non_statement: bool = False) -> _Batch:
     """Verify one batch of claims."""
     from pipeline import llm_stats
     from pipeline.stage3_llm import RelationshipReview
 
     def hold(rel, reason: str):
+        # Same guard as Stage 3t (stage3b_validate): a reason outside the
+        # shared vocabulary (decisions.REL_HELD_REASONS) is a producer bug —
+        # refuse it here instead of writing it to `held_reason`.
+        if reason not in decisions.REL_HELD_REASONS:
+            raise ValueError(f"unknown held reason {reason!r}")
         return RelationshipReview(**rel.model_dump(), reason=reason)
 
     # Build numbered claims list  (compact — saves tokens)
@@ -339,6 +416,47 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
             # removed.  The founding word of a non-certain modality must be in the
             # quote (hence in evidence_text); without it the claim is held, not guessed.
             assertion = _claim_assertion(v, rel)
+            # Issue #670 — negative cases.  When hold_non_statement is on, the
+            # verifier's `context` says what the quoted sentence IS; a sentence
+            # that does not state the claim as a fact holds it for review
+            # instead of shipping it as affirmed.  No keyword filter: the
+            # decision is the model's structured field plus the quote-in-text
+            # check above.  A denied claim is kept, polarity forced denied —
+            # the negation is preserved, never dropped.
+            if hold_non_statement:
+                raw_ctx = v.get("context")
+                ctx = raw_ctx.strip().lower() if isinstance(raw_ctx, str) and raw_ctx.strip() else None
+                if ctx is None:
+                    # With the rule ON, a verifier that does not return `context`
+                    # has not said what the quoted sentence IS: it has not
+                    # decided, and ADR-0082 holds the claim for review instead
+                    # of shipping it as affirmed (a model that ignores the
+                    # field must not bypass the rule silently).  The omission is
+                    # counted, like rel_assertion_defaulted.
+                    llm_stats.bump("rel_context_defaulted")
+                    out.held.append(hold(rel.model_copy(update={"evidence_text": _cut_quote(quote, quote_cap)}),
+                                         "verification gave no context"))
+                    llm_stats.bump("rel_context_held")
+                    continue
+                if ctx == "denied":
+                    assertion = assertion.model_copy(update={"polarity": AssertionPolarity.DENIED})
+                elif ctx not in VERIFY_CONTEXTS:
+                    out.held.append(hold(rel.model_copy(update={"evidence_text": _cut_quote(quote, quote_cap)}),
+                                         "verification gave an unknown context"))
+                    llm_stats.bump("rel_context_held")
+                    continue
+                elif ctx not in _KEPT_CONTEXTS:
+                    if not (ctx == "citation" and assertion.source == AssertionSource.NAMED_THIRD_PARTY):
+                        reason = {
+                            "partial_negation": "quote partially negates the claim",
+                            "recommendation": "quote is a recommendation, not a statement",
+                            "example": "quote is a generic example, not a statement",
+                            "citation": "quote only cites a third party",
+                        }[ctx]
+                        out.held.append(hold(rel.model_copy(update={"evidence_text": _cut_quote(quote, quote_cap)}),
+                                             reason))
+                        llm_stats.bump("rel_context_held")
+                        continue
             if assertion.modality != AssertionModality.CERTAIN:
                 word = (assertion.modality_word or "").strip().lower()
                 if not word or word not in quote.lower():
