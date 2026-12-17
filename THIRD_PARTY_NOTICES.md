@@ -120,7 +120,7 @@ image holds operating-system packages, each under its own licence: in
 
 | Image | Where | Licence |
 |---|---|---|
-| `python:3.14-slim-bookworm` | the application image's base (Debian 12, Python 3.14.10) | Python Software Foundation License Version 2, and Zero-Clause BSD for documentation examples (`LICENSE.txt` in the image) |
+| `python:3.14-slim-bookworm` | the application image's base (Debian 12, Python 3.14.11) | Python Software Foundation License Version 2, and Zero-Clause BSD for documentation examples (`LICENSE.txt` in the image) |
 | `node:26-bookworm-slim` | the frontend build stage, of which only `dist/` reaches the image, and the `frontend-dev` service (profile `dev`) | Node.js: MIT, with the licences of its bundled dependencies appended (`/usr/local/LICENSE` of `node:24-bookworm-slim`; the 26 image is not present, so not verified for it) |
 | `postgres:18-alpine` | the `postgres` service | PostgreSQL License ([the project's statement](https://www.postgresql.org/about/licence/)). Alpine 3.24.2: `alpine-baselayout` and `busybox` GPL-2.0-only, `musl` MIT. The image's other contents are not verified |
 | `nginxinc/nginx-unprivileged:1.31-alpine` | the `proxy` service (profile `proxy`) | nginx: BSD-2-Clause (apk metadata "2-clause BSD-like license" for nginx 1.31.6 and its modules, as in [the project's LICENSE](https://github.com/nginx/nginx/blob/master/LICENSE)). Read from local nginx-unprivileged images (nginx 1.31.6) whose digests are not the pinned one, so not verified for the pinned digest |
@@ -150,14 +150,14 @@ listed one by one.
 
 `python -m playwright install --with-deps --only-shell chromium` runs in the
 `Dockerfile` unless it is built with `--build-arg INSTALL_CAPTURE=false`. The
-`playwright` Python package (1.65.2) is Apache-2.0 by its metadata, and its
-driver embeds the Node.js binary (26.13.1) under the Node.js licence. In the
+`playwright` Python package (1.66.0) is Apache-2.0 by its metadata, and its
+driver embeds the Node.js binary (26.15.0) under the Node.js licence. In the
 image, `/ms-playwright` holds two downloads (read on 2026-11-01 with
-Playwright 1.64.1; since 1.65.2 the shell is revision 1255, Chrome for Testing
-159.0.8154.6, by Playwright's `browsers.json`, its size not measured again):
+Playwright 1.64.1; the shell's revision, version and size read again on
+2026-12-17 with 1.66.0, installed in the base image):
 
-- `chromium_headless_shell-1255`, Chrome for Testing 159.0.8154.6 in
-  its headless shell form (revision 1248, 156.0.8078.4, 273 MB, under 1.64.1). This is the browser `pipeline/web_capture.py`
+- `chromium_headless_shell-1259`, Chrome for Testing 160.0.8195.19 in
+  its headless shell form (291 MB). This is the browser `pipeline/web_capture.py`
   starts: a headless launch ran this executable in the image. Its `ABOUT` file
   names Google Chrome, "Copyright 2026 Google LLC. All rights reserved", and
   refers to the Terms of Service at `chrome://terms`, which were not verified.
