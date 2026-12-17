@@ -225,6 +225,7 @@ bash scripts/docker_smoke.sh --no-build --job   # also process a sample report e
 - **Releases** are cut by the maintainer, following [`docs/releasing.md`](docs/releasing.md).
   A change adds its CHANGELOG entry under `## [Unreleased]` and leaves the
   version alone.
+- See [Maintenance continuity](docs/maintenance-continuity.md) for what a contributor can do when the maintainer is unavailable.
 
 ## Docs to keep current
 When a feature lands, update: the reference page in [`docs/`](docs/) it touches

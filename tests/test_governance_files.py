@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ TEMPLATES = GITHUB / "ISSUE_TEMPLATE"
 PR_TEMPLATE = GITHUB / "PULL_REQUEST_TEMPLATE.md"
 ROADMAP = ROOT / "ROADMAP.md"
 SECURITY = ROOT / "SECURITY.md"
+CONTINUITY = ROOT / "docs" / "maintenance-continuity.md"
 
 FORMS = ["bug_report.yml", "feature_request.yml"]
 ELEMENT_TYPES = {"markdown", "input", "textarea", "dropdown", "checkboxes"}
@@ -172,4 +174,81 @@ def test_every_relative_link_of_the_roadmap_resolves():
         path, _, anchor = target.partition("#")
         problems += _check_target(ROADMAP, ROADMAP.parent / path if path else ROADMAP, anchor)
     assert checked >= 10, f"only {checked} relative links found in the roadmap"
+    assert not problems, problems
+
+
+def _workflow_strings(node: object) -> Iterator[str]:
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from _workflow_strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _workflow_strings(value)
+
+
+def _secret_names(value: str) -> set[str]:
+    """The secrets the `${{ }}` expressions of a workflow string name, as `secrets.X` or
+    `secrets['X']`. A literal that merely contains the word is not a reference."""
+    names = set()
+    for expression in re.findall(r"\$\{\{(.*?)\}\}", value, re.DOTALL):
+        names.update(re.findall(r"(?<![\w.'-])secrets\s*\[\s*'([^']+)'\s*\]", expression))
+        code = re.sub(r"'(?:[^']|'')*'", "''", expression)
+        names.update(re.findall(r"(?<![\w.-])secrets\s*\.\s*([A-Za-z_][A-Za-z0-9_-]*)", code))
+        dynamic = re.search(r"(?<![\w.-])secrets\s*(?:\[(?!\s*'')|\.\s*\*|[,)]|$)", code)
+        assert not dynamic, f"a computed secret name cannot be inventoried: {expression.strip()}"
+    return names
+
+
+@pytest.mark.parametrize(("value", "names"), [
+    ("${{ secrets.A_KEY }}", {"A_KEY"}),
+    ("${{ secrets['A_KEY'] }}", {"A_KEY"}),
+    ("${{ secrets.A_KEY || secrets[ 'B_KEY' ] }}", {"A_KEY", "B_KEY"}),
+    ("${{ format('see secrets.NOT_ONE', github.ref) }}", set()),
+    ("secrets.NOT_AN_EXPRESSION", set()),
+    ("${{ needs.secrets.outputs.x }}", set()),
+])
+def test_the_secret_names_of_an_expression(value, names):
+    assert _secret_names(value) == names
+
+
+@pytest.mark.parametrize("value", ["${{ secrets[matrix.key] }}", "${{ toJSON(secrets) }}", "${{ secrets.* }}"])
+def test_a_computed_secret_name_is_refused(value):
+    with pytest.raises(AssertionError, match="cannot be inventoried"):
+        _secret_names(value)
+
+
+def test_maintenance_continuity_inventories_exactly_the_workflow_secrets():
+    workflows = sorted((GITHUB / "workflows").glob("*.yml"))
+    assert workflows, "no workflows found"
+    referenced = set()
+    for path in workflows:
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for value in _workflow_strings(workflow):
+            referenced |= _secret_names(value)
+
+    text = CONTINUITY.read_text(encoding="utf-8")
+    _, heading, tail = text.partition("## Workflow secrets\n")
+    assert heading, "missing the Workflow secrets inventory"
+    inventory = tail.split("\n## ", 1)[0]
+    names = re.findall(r"^\| `([A-Za-z_][A-Za-z0-9_]*)` \|", inventory, re.MULTILINE)
+    assert len(names) == len(set(names)), f"duplicate workflow secret names: {names}"
+    documented = set(names)
+    assert referenced == documented, (
+        f"missing workflow secrets: {sorted(referenced - documented)}; "
+        f"unused inventory entries: {sorted(documented - referenced)}"
+    )
+
+
+def test_every_relative_link_of_the_maintenance_continuity_page_resolves():
+    problems = []
+    checked = 0
+    for target in LINK.findall(CONTINUITY.read_text(encoding="utf-8")):
+        if re.match(r"[a-z][a-z0-9+.-]*:", target):
+            continue
+        checked += 1
+        path, _, anchor = target.partition("#")
+        problems += _check_target(CONTINUITY, CONTINUITY.parent / path if path else CONTINUITY, anchor)
+    assert checked, "no relative links found in the continuity runbook"
     assert not problems, problems

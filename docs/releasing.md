@@ -4,6 +4,8 @@ The maintainer's procedure for cutting a release, and what a user checks. The
 decision and the options rejected are in
 [ADR-0085](adr/0085-releases-promote-the-image-main-built.md).
 
+For an authorized handoff or recovery during a maintainer absence, see [Maintenance continuity](maintenance-continuity.md).
+
 - [What a release is](#what-a-release-is)
 - [The image main's CI publishes](#the-image-mains-ci-publishes)
 - [Versioning](#versioning)
