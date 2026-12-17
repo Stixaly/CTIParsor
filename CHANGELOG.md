@@ -9,6 +9,11 @@ theme.
 
 ## [Unreleased]
 
+- **Observables read only in figures get a distinct source and confidence (#958).** An IoC whose mentions all
+  come from a figure/table block now carries `source=figure:N` and confidence 0.85 (below the 0.90 auto-accept
+  threshold), recorded in the MappingLedger on every path; forged figure sentinels cannot steal a real block.
+  Published diagnostic (`docs/eval/ioc-fp-causes-958.md`): dominant false-positive cause is figure/OCR
+  reading; rule-based roles keep reference/victim/diverted-service values with 0 gold IoC lost.
 - **Aliases of actors, malware and tools (#975, ADR-0132).** A report that says "Cozy Bear" ships `APT29` with
   the alias `Cozy Bear`; the object's `name` and `id` do not change. Only ATT&CK spellings of the same object that
   the report writes count: "APT29 (aka X)" adds nothing when ATT&CK does not know X. Ambiguous names, names of
