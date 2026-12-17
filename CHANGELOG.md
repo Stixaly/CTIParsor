@@ -9,6 +9,12 @@ theme.
 
 ## [Unreleased]
 
+- **LLM outputs are constrained to a per-call JSON schema where the provider supports it (#955).** One schema
+  per call (extraction, document pass, 3d verification, 3f selection, 3t typing), built from the pydantic models
+  with closed enums (relation verbs, roles, ATT&CK ids limited to the call's candidates); the provider-specific
+  parameter was verified in each provider's documentation and the path used is recorded in the run config.
+  Kill-switch `LLM_JSON_SCHEMA` (default on, captured in the run config). Repair/salvage guards are kept, and no
+  prompt text changed, so the exported bundle is unchanged.
 - **Context protocol for claim verification, off by default (#670).** The 3d verifier is now asked for the
   context of each quoted claim (statement, denied, partial negation, recommendation, citation, example); with
   `STIX_VERIFY_HOLD_NON_STATEMENT=true`, non-factual claims are held (ADR-0082) instead of shipped as
