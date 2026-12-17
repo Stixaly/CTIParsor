@@ -1,6 +1,8 @@
 # Weekly qualification of the OpenCTI import (issue #937).  Each week (and on
-# demand), scripts/check_opencti_candidate.sh runs against the published image
-# of the commit this workflow runs on:
+# demand), scripts/check_opencti_candidate.sh runs against the published
+# images of the commit this workflow runs on: the api image and the worker
+# image of that same commit (#1067/ADR-0133, ghcr.io/<repo> and
+# ghcr.io/<repo>-worker, both tagged sha-<commit> by ci.yml):
 #
 #   * job `qualified` checks the OpenCTI version docker/opencti-test/compose.yaml
 #     pins by digest (the qualified version): a failure is a CTIParsor
@@ -71,16 +73,19 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: The published image of this commit
+      - name: The published images of this commit (api and worker, #1067)
         id: image
         run: |
           set -euo pipefail
           name="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
           image="$name:sha-${GITHUB_SHA}"
-          # Fails explicitly when this commit's image is not published (no digest to pin).
+          worker_image="$name-worker:sha-${GITHUB_SHA}"
+          # Fails explicitly when this commit's images are not published (no digest to pin).
           docker buildx imagetools inspect "$image" > /dev/null
-          echo "checking against $image"
+          docker buildx imagetools inspect "$worker_image" > /dev/null
+          echo "checking against $image and $worker_image"
           echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "worker_image=$worker_image" >> "$GITHUB_OUTPUT"
 
       - name: The pycti venv (pinned by requirements-opencti.lock.txt)
         run: |
@@ -94,7 +99,7 @@ jobs:
         id: check
         run: |
           set +e
-          PYTHON=python3 bash scripts/check_opencti_candidate.sh --image "${{ steps.image.outputs.image }}" --out "$OUT_DIR" $EXTRA_ARGS
+          PYTHON=python3 bash scripts/check_opencti_candidate.sh --image "${{ steps.image.outputs.image }}" --worker-image "${{ steps.image.outputs.worker_image }}" --out "$OUT_DIR" $EXTRA_ARGS
           code=$?
           set -e
           echo "code=$code" >> "$GITHUB_OUTPUT"
@@ -156,15 +161,18 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: The published image of this commit
+      - name: The published images of this commit (api and worker, #1067)
         id: image
         run: |
           set -euo pipefail
           name="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
           image="$name:sha-${GITHUB_SHA}"
+          worker_image="$name-worker:sha-${GITHUB_SHA}"
           docker buildx imagetools inspect "$image" > /dev/null
-          echo "checking against $image"
+          docker buildx imagetools inspect "$worker_image" > /dev/null
+          echo "checking against $image and $worker_image"
           echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "worker_image=$worker_image" >> "$GITHUB_OUTPUT"
 
       - name: The pycti venv (pinned by requirements-opencti.lock.txt)
         run: |
@@ -178,7 +186,7 @@ jobs:
         id: check
         run: |
           set +e
-          PYTHON=python3 bash scripts/check_opencti_candidate.sh --image "${{ steps.image.outputs.image }}" --out "$OUT_DIR" $EXTRA_ARGS
+          PYTHON=python3 bash scripts/check_opencti_candidate.sh --image "${{ steps.image.outputs.image }}" --worker-image "${{ steps.image.outputs.worker_image }}" --out "$OUT_DIR" $EXTRA_ARGS
           code=$?
           set -e
           echo "code=$code" >> "$GITHUB_OUTPUT"

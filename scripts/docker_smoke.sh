@@ -12,7 +12,9 @@
 #   - state and cache volumes are writable
 #   - symlinks resolve into the volumes
 #   - an idle worker container listed by GET /api/queue/status (ADR-0094 item 7)
-#   - Python imports (magic, playwright, sentence_transformers, transformers, gliner, stix2validator, fastapi)
+#   - Python imports: the API runtime in `app` (magic, playwright,
+#     stix2validator, fastapi, uvicorn, psycopg, ... — no ML stack, #1067) and
+#     the ML stack in `worker` (torch, sentence_transformers, transformers, gliner)
 #   - google-re2 availability (warn if missing; ADR-0049)
 #   - Chromium present
 #   - Chromium launches sandboxed (proves seccomp profile grants user namespaces)
@@ -23,7 +25,7 @@
 #     (--backup-restore, scripts/check_backup_restore_docker.sh)
 #
 # Usage: bash scripts/docker_smoke.sh [--no-build] [--job] [--backup-restore] [--keep] [--clean]
-#   --no-build  reuse the existing image instead of building it
+#   --no-build  reuse the existing images (CTI_IMAGE / CTI_WORKER_IMAGE) instead of building them
 #   --job       upload tests/fixtures/sample_report.txt, wait for the job to finish,
 #               then check that the stages in SMOKE_REQUIRED_STAGES ran (the LLM and
 #               the NLP models ran, not only "the job did not fail")
@@ -169,6 +171,10 @@ in_app() {
     $COMPOSE exec -T app "$@"
 }
 
+in_worker() {
+    $COMPOSE exec -T worker "$@"
+}
+
 wait_healthy() {
     local start=$(date +%s)
     local timeout=$SMOKE_HEALTH_TIMEOUT
@@ -201,19 +207,20 @@ else
     fail "compose file valid"
 fi
 
-# ── Step 2: image built ───────────────────────────────────────────────────────
+# ── Step 2: images built ───────────────────────────────────────────────────────
+# Both targets of #1067: `app` on the api image, `worker` on the worker image.
 if [ "$NO_BUILD" = false ]; then
-    info "Building image..."
-    if $COMPOSE build app; then
-        pass "image built"
+    info "Building the api and worker images..."
+    if $COMPOSE build app worker; then
+        pass "images built (app, worker)"
     else
-        fail "image built"
-        echo "Aborting: cannot test without a built image."
+        fail "images built (app, worker)"
+        echo "Aborting: cannot test without built images."
         exit 1
     fi
 else
     info "Skipping build (--no-build)"
-    pass "image built (skipped)"
+    pass "images built (skipped)"
 fi
 
 # ── Step 3: container healthy ─────────────────────────────────────────────────
@@ -345,11 +352,29 @@ else
 fi
 
 # ── Step 10: python imports ───────────────────────────────────────────────────
-info "Checking Python imports..."
-if in_app python -c "import magic, playwright, sentence_transformers, transformers, gliner, stix2validator, fastapi" 2>/dev/null; then
-    pass "python imports"
+# Since #1067 the two images carry two different venvs: `app` (the api target)
+# has the light runtime only — no ML stack, the API never loads a model — and
+# `worker` (the worker target) has the full one.  Each half is checked in the
+# container that must have it.
+info "Checking the API runtime imports in the app container..."
+if in_app python -c "import magic, filetype, playwright, stix2validator, fastapi, uvicorn, psycopg, pydantic, slowapi, joserfc, httpx, argon2, dotenv" 2>/dev/null; then
+    pass "python imports in app (api runtime, no ML stack)"
 else
-    fail "python imports"
+    fail "python imports in app (api runtime)"
+fi
+
+# ── Step 10a: the ML stack, in the worker container only (#1067) ────────────
+info "Checking the ML imports in the worker container..."
+if in_worker python -c "import torch, sentence_transformers, transformers, gliner" 2>/dev/null; then
+    pass "ML imports in worker (torch, sentence_transformers, transformers, gliner)"
+else
+    fail "ML imports in worker (torch, sentence_transformers, transformers, gliner)"
+fi
+# The api image must NOT carry the ML stack: that is what keeps it light.
+if in_app python -c "import torch" 2>/dev/null; then
+    fail "the api image carries torch (the light venv should not)"
+else
+    pass "the api image carries no torch"
 fi
 
 # ── Step 10b: the parsers OpenCTI checks Indicator patterns with ──────────────

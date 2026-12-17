@@ -11,18 +11,31 @@ decisions behind the containerization itself.
 
 ## What you get
 
-- **Image**: `ctiparsor:local` (4.61 GB). Contains the React UI, Python 3.14 venv (torch CPU), and Chromium (optional).
+- **Images**: two, built from the same commit by one Dockerfile (`--target`,
+  #1067 / ADR-0133), measured 2026-12-17 on this workstation (Docker 29.10,
+  `docker images` disk usage):
+  - `ctiparsor:local` — the **`api`** target, **2.07 GB** (was 4.31 GB for the
+    single image): the React UI (`frontend/dist`), the light Python 3.14 venv
+    (`requirements/requirements-api.lock.txt`: the API, fastapi/uvicorn/psycopg/
+    stix2/yara-python, Playwright's driver — no ML stack, the API never loads a
+    model), and Chromium (`/ms-playwright`) for the URL tab.
+  - `ctiparsor:worker` — the **`worker`** target, **3.51 GB**: the full venv
+    (`requirements.lock.txt` + torch CPU, transformers, gliner…), tesseract/poppler
+    for OCR. **No** `frontend/dist`, **no** `/ms-playwright`, no API port —
+    verified inside the container. It also serves `bootstrap`.
+  - `ctiparsor:dev` — the `dev` target, only with `--profile dev`: the worker
+    image plus the CI tools (ruff, mypy, pytest-cov), never shipped.
 - **Volumes** (Compose prefixes them with the project name, so `docker volume ls` shows `ctiparsor_cti-state` and so on):
   - `cti-state`: uploaded sources, exported bundles, `db-identity.json`, the private corpus overlay — back it up together with the database ([Data and backups](#data-and-backups)). No database file lives here any more (ADR-0053).
   - `pg-data-18`: the PostgreSQL 18 job store AND rule store (jobs, entities, relationships, progress, policy, figure and CVE caches, plus the detection-rule corpus since ADR-0053) — back it up together with `cti-state` ([Data and backups](#data-and-backups)).
   - `cti-cache`: HuggingFace models, Sigma/YARA/Suricata corpora — rebuildable with `bootstrap`.
   - `ollama-models`: (Only if using the `ollama` profile).
-- **Services**: `app`, `worker`, `postgres` and `capture-proxy` always run. `app` only accepts and queues reports (`CTIPARSOR_ROLE=api`) and never loads a model; `worker` claims queued reports from the job store and runs each in an isolated subprocess, heartbeating the rows it owns so several workers can share the queue (ADR-0046) — scale it with `docker compose up -d --scale worker=2`; `postgres` is both stores (ADR-0045, ADR-0053: PostgreSQL 18, on the internal network only, running as the image's `postgres` user with every capability dropped and a read-only root; `CTI_DB_PASSWORD` in `.env` is required). `capture-proxy` is a Squid egress filter the URL-capture tab's Chromium goes through, so it can reach public addresses only (see *Security model*). Four optional profiles:
+- **Services**: `app`, `worker`, `postgres` and `capture-proxy` always run. `app` runs the `api` image and only accepts and queues reports (`CTIPARSOR_ROLE=api`) and never loads a model; `worker` runs the `worker` image, claims queued reports from the job store and runs each in an isolated subprocess, heartbeating the rows it owns so several workers can share the queue (ADR-0046) — scale it with `docker compose up -d --scale worker=2`; `postgres` is both stores (ADR-0045, ADR-0053: PostgreSQL 18, on the internal network only, running as the image's `postgres` user with every capability dropped and a read-only root; `CTI_DB_PASSWORD` in `.env` is required). `capture-proxy` is a Squid egress filter the URL-capture tab's Chromium goes through, so it can reach public addresses only (see *Security model*). Four optional profiles:
   - `backup`: scheduled backups of the database and `cti-state` (see *Data and backups*). Its one-shot `backup-init` runs first and gives the status volume to uid 70.
-  - `bootstrap`: one-shot initialisation (models, corpora, rule store), same image and hardening as `app`.
+  - `bootstrap`: one-shot initialisation (models, corpora, rule store), the `worker` image and the same hardening.
   - `ollama`: a local LLM with no published port, reachable by `app` at `http://ollama:11434`.
   - `proxy`: TLS + password (`nginx-unprivileged`) in front of `app`; the only thing worth publishing on a network.
-- **Not in the image**: the models (2.6 GB) and corpora (0.2 GB) are downloaded once into `cti-cache` by `bootstrap`, so a code change rebuilds in minutes. `docs/` and `tests/` are left out too.
+- **Not in the images**: the models (2.6 GB) and corpora (0.2 GB) are downloaded once into `cti-cache` by `bootstrap`, so a code change rebuilds in minutes. `docs/`, `tests/`, `evaluation/`, `fuzz/` are left out too (`.dockerignore`, and the Dockerfile copies explicit paths, not `COPY . /app/`).
 
 Known limits: no GPU (torch is the CPU build); `git` has no repository inside the container, so bundle-staleness checks (ADR-0035) answer "undecidable" and the revision recorded in each bundle comes from the `GIT_REV` build argument (`make docker-build` sets it, a bare `docker compose build` records nothing). Docker Desktop on Windows and docker-ce inside WSL2 both work; the repository may live on the Windows drive, the named volumes live in the Linux VM.
 
@@ -46,7 +59,7 @@ The full map with data flow and the reasoning is in [docs/architecture.md](archi
 
 - Docker Engine 24+ with BuildKit (default).
 - Docker Compose v2.24+ (`docker compose version`).
-- Disk space: ~5 GB for the image (4.1 GB unpacked, 1.2 GB to download), ~5 GB for volumes after bootstrap (`cti-cache` 2.8 GB, the database with its rule store 1.6 GB; measured on 2026-11-08); an upgrade pulls the next image beside it.
+- Disk space: ~6 GB for the two images (api 2.07 GB + worker 3.51 GB unpacked, measured 2026-12-17; about 1.4 GB to download), ~5 GB for volumes after bootstrap (`cti-cache` 2.8 GB, the database with its rule store 1.6 GB; measured on 2026-11-08); an upgrade pulls the next images beside the old ones.
 - RAM and CPU: every container declares a limit and a reservation in `compose.yaml`; the defaults below are measured for one report at a time and add up to about 10 GB and 8 CPUs for the always-on services. Override any of them in `.env` (`CTI_<SERVICE>_CPUS`, `CTI_<SERVICE>_MEMORY`).
 
 | Service | CPUs | Memory limit | Reserved | Why |
@@ -63,12 +76,16 @@ When the worker hits its limit the kernel's OOM killer takes the largest process
 ## Pulling a pre-built image (ADR-0047)
 
 The quick start of the [README](../README.md#quick-start) installs a release:
-its archive, and its image pinned by digest in `.env`, which `docker compose
-pull` fetches and nothing builds.
+its archive, and its images pinned by digest in `.env`, which `docker compose
+pull` fetches and nothing builds. Since #1067/ADR-0133 there are two images,
+both built from the same commit by CI and published under two GHCR packages,
+`ghcr.io/stixaly/ctiparsor` (the `api` target) and
+`ghcr.io/stixaly/ctiparsor-worker` (the `worker` target):
 
 ```dotenv
 # .env
-CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:<digest from the Release notes>
+CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:<digest of the api image from the Release notes>
+CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@sha256:<digest of the worker image>
 ```
 
 `docker compose up` builds a service only when its image is not present
@@ -78,10 +95,11 @@ from the files beside it (measured on Compose 5.6). A tag such as `0.2.0` or
 `latest`, absent locally and not pulled, would be built from source under that
 name.
 
-Every push to `main` also publishes the image of that commit, as
-`sha-<full commit sha>` and `latest`: images to test, not releases. `latest`
-moves with `main`; the tags list at
-`github.com/Stixaly/CTIParsor/pkgs/container/ctiparsor`.
+Every push to `main` also publishes the images of that commit, as
+`sha-<full commit sha>` and `latest`, in both packages: images to test, not
+releases. `latest` moves with `main`; the tags list at
+`github.com/Stixaly/CTIParsor/pkgs/container/ctiparsor` and
+`.../pkgs/container/ctiparsor-worker`.
 
 Since the first release, 0.1.0 on 2026-10-17, `ghcr.io/stixaly/ctiparsor:X.Y.Z`
 names a released image: the same digest as the `sha-` tag of the release's
@@ -183,13 +201,14 @@ docker compose run --rm dev cli input/report.pdf        # CLI, same as make run-
 docker compose --profile dev up frontend-dev             # Vite HMR -> http://localhost:5173
 ```
 
-`dev` is the Dockerfile's `dev` stage — the `app`/`worker` image plus the
-lint, type-check and coverage tools CI uses (`requirements/requirements-dev.txt`) —
+`dev` is the Dockerfile's `dev` stage — the `worker` image (#1067: the full
+venv, all Python packages baked into /opt/venv) plus the lint, type-check and
+coverage tools CI uses (`requirements/requirements-dev.txt`) —
 `read_only: false`, with the repo bind-mounted live over `/app`: edits on the
 host need no rebuild, a dependency change does (`docker compose --profile dev
 build dev`).  The stage is never shipped: a build without `--target` stops at
-`runtime`.  An air-gapped install has the `app` image but not this one, so its
-first `make test` needs the network once to build it.
+`api`.  An air-gapped install has the `api` and `worker` images but not this
+one, so its first `make test` needs the network once to build it.
 `tests/` ships in this bind mount, not in the built image (`.dockerignore`
 excludes it from `app`/`worker` on purpose). Bind-mounting `.` over `/app`
 also replaces the image's `uploads`/`output`/`corpora` symlinks with this
@@ -210,7 +229,8 @@ Configuration is managed via the `.env` file (passed to the container via `env_f
 
 | Variable | Default | Role |
 |---|---|---|
-| `CTI_IMAGE` | `ctiparsor:local` | Image name:tag |
+| `CTI_IMAGE` | `ctiparsor:local` | api image name:tag (the `app` service, `--target api`) |
+| `CTI_WORKER_IMAGE` | `ctiparsor:worker` | worker image name:tag (the `worker` and `bootstrap` services, `--target worker`) |
 | `CTI_GIT_REV` | empty | Build-arg `GIT_REV` |
 | `CTI_INSTALL_CAPTURE` | `true` | Build-arg `INSTALL_CAPTURE` (Chromium) |
 | `CTI_ENV_FILE` | `.env` | File passed as `env_file` |
@@ -231,7 +251,8 @@ The Dockerfile creates the user that runs the app with uid and gid `1001` (`ARG 
 
 ```bash
 docker build --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g) \
-  --build-arg GIT_REV=$(git rev-parse HEAD) -t ctiparsor:local .
+  --build-arg GIT_REV=$(git rev-parse HEAD) -t ctiparsor:local .          # default target: api
+docker build --target worker -t ctiparsor:worker .                       # the worker image
 ```
 
 The tag matches the default `CTI_IMAGE`, so `docker compose up` runs this image; it rebuilds only with `--build`. The other build arguments are `INSTALL_CAPTURE` and `GIT_REV` (the table above).
@@ -516,7 +537,10 @@ Not supported in the image (torch CPU only).
 
 ## Verifying an image
 
-`scripts/docker_smoke.sh` builds the image, starts `app`, and checks: compose validity, health, the web UI is served, uid 1001, read-only root, writable volumes, the symlinks, the Python imports, `google-re2` availability (ADR-0049 — most Stage 2 regexes run in guaranteed linear time; 7 of 19 sub-patterns use lookaround RE2 can't parse and stay on stdlib `re`, verified not exploitable), Chromium present and **launching sandboxed** (the check that proves the seccomp profile is applied).
+`scripts/docker_smoke.sh` builds the images, starts `app` (the `api` target)
+and `worker` (the `worker` target), and checks: compose validity, health, the
+web UI is served, uid 1001, read-only root, writable volumes, the symlinks, the
+Python imports, `google-re2` availability (ADR-0049 — most Stage 2 regexes run in guaranteed linear time; 7 of 19 sub-patterns use lookaround RE2 can't parse and stay on stdlib `re`, verified not exploitable), Chromium present and **launching sandboxed** in the `app` container (the check that proves the seccomp profile is applied), the PostgreSQL job store, and that an idle `worker` is listed by the queue status. Since #1067 the import check is split per target: the API runtime (fastapi, uvicorn, psycopg, magic, playwright, stix2validator, …) is imported in `app`, and the ML stack (torch, sentence-transformers, transformers, gliner) in `worker` — with a check that the `api` image carries no torch at all.
 
 ```bash
 make docker-smoke                        # = bash scripts/docker_smoke.sh

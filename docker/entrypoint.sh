@@ -157,7 +157,14 @@ bootstrap() {
 cmd="${1:-serve}"
 if [ $# -gt 0 ]; then shift; fi
 case "$cmd" in
-    serve)     ensure_dirs; banner; warn_env; exec python run_api.py ;;
+    serve)
+        # The `worker` image (#1067) ships no run_api.py: only the `api` target
+        # serves.  Fail with the reason instead of a bare "can't open file".
+        if [ ! -f /app/run_api.py ]; then
+            echo "ERROR: this image (Dockerfile target 'worker') does not serve the API; run the 'app' service (target 'api')" >&2
+            exit 2
+        fi
+        ensure_dirs; banner; warn_env; exec python run_api.py ;;
     worker)    ensure_dirs; banner; export CTIPARSOR_ROLE=worker; exec python -m api.queue_loop "$@" ;;
     bootstrap) bootstrap "$@" ;;
     cli)       ensure_dirs; exec python main.py "$@" ;;

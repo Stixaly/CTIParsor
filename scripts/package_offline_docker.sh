@@ -14,6 +14,12 @@ set -euo pipefail
 # Produces dist/cti-parsor-offline-docker-<rev>-<arch>.tar (+ .sha256).
 # Install it on the target with the steps the script prints at the end: the
 # bundle plus the source tree at this commit, then bash setup.sh --offline=<dir>
+#
+# The bundle carries BOTH CTIParsor images of this commit (#1067/ADR-0133):
+# the api image (CTI_IMAGE, the `app` service) and the worker image
+# (CTI_WORKER_IMAGE, the `worker`/`bootstrap` services) — `docker save` takes
+# several references into the one images.tar.gz — beside postgres,
+# capture-proxy and alpine.
 # =============================================================================
 
 cd "$(dirname "$0")/.."
@@ -84,8 +90,8 @@ BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 rm -rf "$STAGE_DIR"
 mkdir -p "$STAGE_DIR" "$OUTPUT_DIR"
 
-echo "=== [1/8] Building the app image ==="
-CTI_GIT_REV="$(git rev-parse HEAD 2>/dev/null || echo unknown)" docker compose build app
+echo "=== [1/8] Building the app and worker images (#1067: both targets, one commit) ==="
+CTI_GIT_REV="$(git rev-parse HEAD 2>/dev/null || echo unknown)" docker compose build app worker
 
 echo "=== [2/8] Pulling supporting images ==="
 docker compose pull postgres capture-proxy

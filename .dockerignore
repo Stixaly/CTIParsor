@@ -39,8 +39,11 @@ __pycache__/
 .git/
 .github/
 .claude/
+.codex/
 docs/
 tests/
+evaluation/
+fuzz/
 *.zip
 *.tar
 *.md

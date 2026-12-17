@@ -1,26 +1,50 @@
 # syntax=docker/dockerfile:1.7
 
+# One Dockerfile, two runtime targets (#1067, amending ADR-0044 — see ADR-0133):
+#
+#   api     the API + web UI + URL-capture Chromium: the LIGHT venv
+#           (requirements-api.lock.txt), frontend/dist, /ms-playwright
+#   worker  the pipeline: the FULL venv (requirements.lock.txt +
+#           requirements-torch.lock.txt), tesseract/poppler, NO frontend/dist,
+#           NO /ms-playwright, no API port
+#
+# Both are built from the same commit (CI builds both, ADR-0133), share the
+# layers below (base image, build deps, runtime packages, application code) and
+# differ only in the venv, the OS packages and the few files their role needs.
+# Build one of them with `docker buildx build --target api|worker .` or through
+# compose.yaml (app -> api, worker/bootstrap -> worker, dev -> dev).
+#
 # Base images are pinned by digest, like compose.yaml's: a tag can be re-pushed,
 # a digest cannot. Dependabot (.github/dependabot.yml) proposes new digests.
 
+ARG NODE_IMAGE="node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f"
+ARG PY_IMAGE="python:3.14-slim-bookworm@sha256:b295aff0442bf828c71e01c8e6f4eab2076635fd84acc31099132efda6baffb7"
+ARG INSTALL_CAPTURE="true"
+ARG GIT_REV=""
+ARG APP_UID="1001"
+ARG APP_GID="1001"
+
 # ── Stage 1: build the React frontend ─────────────────────────────────────────
-FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS ui
+FROM ${NODE_IMAGE} AS ui
 WORKDIR /ui
 COPY frontend/package.json frontend/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-# ── Stage 2: build the Python virtualenv ──────────────────────────────────────
+# ── Stage 2: build-time OS dependencies, shared by the two virtualenvs ────────
 # Python 3.14 (ADR-0079).  libssl-dev: yara-python 4.5.4 publishes no wheel for
 # 3.14, so pip compiles it here, and without the OpenSSL headers that build
 # silently leaves out the `hash` module and PE signature parsing; the Stage 4
 # YARA gate would then refuse rules OpenCTI accepts.
-FROM python:3.14-slim-bookworm@sha256:b295aff0442bf828c71e01c8e6f4eab2076635fd84acc31099132efda6baffb7 AS builder
+FROM ${PY_IMAGE} AS builddeps
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential libxml2-dev libxslt1-dev libssl-dev pkg-config \
     && rm -rf /var/lib/apt/lists/*
+
+# ── Stage 3: the FULL virtualenv (the `worker` target) ────────────────────────
+FROM builddeps AS venv-full
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 WORKDIR /build
@@ -43,13 +67,26 @@ RUN --mount=type=cache,target=/root/.cache/pip \
         -r requirements-torch.lock.txt \
     && pip install --require-hashes --no-deps -r requirements.lock.txt
 
-# ── Stage 3: runtime image ────────────────────────────────────────────────────
-FROM python:3.14-slim-bookworm@sha256:b295aff0442bf828c71e01c8e6f4eab2076635fd84acc31099132efda6baffb7 AS runtime
+# ── Stage 4: the LIGHT virtualenv (the `api` target) ─────────────────────────
+# requirements-api.txt is the light runtime (the API: fastapi/uvicorn/psycopg/
+# stix2/yara-python…) plus Playwright's driver for the URL tab.  No ML stack:
+# with CTIPARSOR_ROLE=api the app never loads a model, its pipeline imports stay
+# lazy (pipeline/orchestrator.py).  The lock is resolved under
+# requirements.lock.txt, so both targets pin the same versions of every shared
+# package (ADR-0133), and it is installed by hash like the others (ADR-0080).
+FROM builddeps AS venv-api
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+WORKDIR /build
+COPY requirements/requirements-api.lock.txt ./
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --require-hashes --no-deps -r requirements-api.lock.txt
 
-ARG INSTALL_CAPTURE=true
-ARG GIT_REV=""
-ARG APP_UID=1001
-ARG APP_GID=1001
+# ── Stage 5: runtime base, shared by `api` and `worker` ───────────────────────
+FROM ${PY_IMAGE} AS runtime-base
+ARG GIT_REV
+ARG APP_UID
+ARG APP_GID
 
 LABEL org.opencontainers.image.title="CTIParsor" \
       org.opencontainers.image.description="CTI reports to STIX 2.1 - pipeline, web UI and API" \
@@ -82,29 +119,16 @@ ENV PYTHONUNBUFFERED=1 \
 # library — verified via ldd, it links only libstdc++/libgcc_s, both already
 # present in this base image (ADR-0049);
 # tini reaps the Chromium and pipeline subprocesses.
-# The Tesseract language packs.  tesseract-ocr itself holds English and the OSD
-# (script detection) data.  The others are read when OCR_LANG names them, or
-# when OCR_LANG=auto picks them from a page's script (pipeline/stage1_ingestion.py).
-# Packs, bookworm names: French, Ukrainian, Polish, Russian (the first set);
-# Chinese simplified and traditional, Hindi, Spanish, Arabic, Bengali,
-# Portuguese, Urdu, Indonesian, German, Japanese, Korean, Turkish, Vietnamese,
-# Italian, Persian, Hebrew, Thai.
+# (OCR — tesseract and its language packs — and poppler are pipeline-only, so
+# the `worker` target installs them itself, below; the API never OCRs: a
+# captured or uploaded document is processed by the worker.)
 # `apt-get upgrade` first (ADR-0078): the base image is pinned by digest, so
 # the Debian security updates published since it was built (libpcre2, Grype
 # 2026-10-04) reach this image only here, not when Dependabot next bumps it.
-# libatomic1: Playwright's driver embeds Node.js, whose 26.x binary (Playwright
-# 1.65) links libatomic.so.1, which the slim image lacks.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
-        ca-certificates git tini tesseract-ocr poppler-utils \
-        tesseract-ocr-fra tesseract-ocr-ukr tesseract-ocr-pol tesseract-ocr-rus \
-        tesseract-ocr-chi-sim tesseract-ocr-chi-tra tesseract-ocr-hin \
-        tesseract-ocr-spa tesseract-ocr-ara tesseract-ocr-ben tesseract-ocr-por \
-        tesseract-ocr-urd tesseract-ocr-ind tesseract-ocr-deu tesseract-ocr-jpn \
-        tesseract-ocr-kor tesseract-ocr-tur tesseract-ocr-vie tesseract-ocr-ita \
-        tesseract-ocr-fas tesseract-ocr-heb tesseract-ocr-tha \
+        ca-certificates git tini \
         libxml2 libxslt1.1 libmagic1 \
-        libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 # The base image's own pip (/usr/local) is never used: the application runs
@@ -117,33 +141,26 @@ RUN groupadd --gid "${APP_GID}" ctiparsor && \
     useradd --uid "${APP_UID}" --gid "${APP_GID}" --create-home \
             --home-dir /home/ctiparsor --shell /usr/sbin/nologin ctiparsor
 
-COPY --from=builder /opt/venv /opt/venv
+FROM runtime-base AS app-code
 
-# Chromium and its system libraries, for the URL tab (ADR-0029).  Installed
-# as root at build time; the browser runs as ctiparsor with its sandbox ON,
-# which needs the seccomp profile shipped in docker/ (see compose.yaml).
-# --build-arg INSTALL_CAPTURE=false gives a smaller image whose URL tab
-# answers 503 - the File and Paste tabs are unaffected.
-# --only-shell: captures launch headless, which runs the headless shell; the
-# full Chrome for Testing build bundles Google's Widevine module, whose licence
-# forbids redistributing it (THIRD_PARTY_NOTICES.md).
-RUN if [ "${INSTALL_CAPTURE}" = "true" ]; then \
-        python -m playwright install --with-deps --only-shell chromium \
-        && chmod -R a+rX /ms-playwright \
-        && rm -rf /var/lib/apt/lists/*; \
-    fi
-
+# ── Stage 6: the application code, shared by `api` and `worker` ───────────────
+# Not `COPY . /app/` any more (#1067): only what the code reads at runtime, so
+# evaluation/, fuzz/, tests/, docs/ and the rest of the checkout never enter an
+# image layer (.dockerignore keeps them out of the build context too).
 WORKDIR /app
 # root-owned on purpose: the application must not be able to rewrite its own code
-COPY . /app/
-COPY --from=ui /ui/dist /app/frontend/dist
-
-# The STIX 2.1 JSON schemas Stage 5 validates against, into stix2-validator's
-# package directory: its wheel ships without them, and at runtime the
-# filesystem is read-only.  From the repository's own copy
-# (pipeline/data/stix2_json_schemas/): nothing is downloaded, and the build
-# fails if they do not land (ADR-0069, amendment of 2026-10-10).
-RUN python -c "import sys; from pipeline.stage5_validation import install_schemas; sys.exit(0 if install_schemas() else 1)"
+COPY api/ api/
+COPY pipeline/ pipeline/
+COPY models/ models/
+COPY scripts/ scripts/
+COPY docker/ docker/
+COPY contract/ contract/
+COPY requirements/ requirements/
+COPY main.py detection_corpora.yaml pyproject.toml ./
+# the licences of the files copied into the image ask for attribution to travel
+# with them (the CC BY-SA icons, MITRE's data)
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md TRADEMARKS.md ./
+COPY LICENSES/ LICENSES/
 
 RUN install -m 0755 /app/docker/entrypoint.sh /usr/local/bin/entrypoint.sh \
     && mkdir -p /app/state /app/cache \
@@ -155,7 +172,40 @@ RUN install -m 0755 /app/docker/entrypoint.sh /usr/local/bin/entrypoint.sh \
     && ln -s /app/state/backups /app/db_backups \
     && ln -s /app/cache/corpora /app/corpora \
     && ln -s /app/state/detection_corpora.local.yaml /app/detection_corpora.local.yaml \
-    && python -m compileall -q /app/api /app/pipeline /app/models /app/scripts /app/main.py /app/run_api.py
+    && /usr/local/bin/python -m compileall -q /app/api /app/pipeline /app/models /app/scripts /app/main.py
+
+# ── Target `api`: the API, the web UI and the URL-capture Chromium ─────────────
+FROM app-code AS api
+COPY --from=venv-api /opt/venv /opt/venv
+COPY run_api.py ./
+COPY --from=ui /ui/dist /app/frontend/dist
+
+# libatomic1: Playwright's driver embeds Node.js, whose 26.x binary (Playwright
+# 1.65) links libatomic.so.1, which the slim image lacks.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Chromium and its system libraries, for the URL tab (ADR-0029).  Installed
+# as root at build time; the browser runs as ctiparsor with its sandbox ON,
+# which needs the seccomp profile shipped in docker/ (see compose.yaml).
+# --build-arg INSTALL_CAPTURE=false gives a smaller image whose URL tab
+# answers 503 - the File and Paste tabs are unaffected.
+# --only-shell: captures launch headless, which runs the headless shell; the
+# full Chrome for Testing build bundles Google's Widevine module, whose licence
+# forbids redistributing it (THIRD_PARTY_NOTICES.md).
+ARG INSTALL_CAPTURE
+RUN if [ "${INSTALL_CAPTURE}" = "true" ]; then \
+        python -m playwright install --with-deps --only-shell chromium \
+        && chmod -R a+rX /ms-playwright \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
+
+# The STIX 2.1 JSON schemas Stage 5 validates against, into stix2-validator's
+# package directory: its wheel ships without them, and at runtime the
+# filesystem is read-only.  From the repository's own copy
+# (pipeline/data/stix2_json_schemas/): nothing is downloaded, and the build
+# fails if they do not land (ADR-0069, amendment of 2026-10-10).
+RUN python -c "import sys; from pipeline.stage5_validation import install_schemas; sys.exit(0 if install_schemas() else 1)"
 
 USER ctiparsor
 EXPOSE 8000
@@ -164,21 +214,52 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
 ENTRYPOINT ["tini", "--", "/usr/local/bin/entrypoint.sh"]
 CMD ["serve"]
 
-# ── Stage 4: development image (the compose `dev` service) ────────────────────
-# The runtime image plus the lint, type-check, coverage and audit tools CI
+# ── Target `worker`: the pipeline, no UI, no Chromium ─────────────────────────
+# Everything the queue loop and the pipeline subprocesses need: the FULL venv,
+# OCR (tesseract + the language packs OCR_LANG names, or auto picks —
+# pipeline/stage1_ingestion.py) and poppler (PDF -> images for scanned PDFs).
+# Packs, bookworm names: French, Ukrainian, Polish, Russian (the first set);
+# Chinese simplified and traditional, Hindi, Spanish, Arabic, Bengali,
+# Portuguese, Urdu, Indonesian, German, Japanese, Korean, Turkish, Vietnamese,
+# Italian, Persian, Hebrew, Thai.
+# No frontend/dist, no /ms-playwright, no EXPOSE: this image never serves the
+# API (the entrypoint refuses `serve` without run_api.py) and never captures a
+# URL — the API captures before enqueueing (api/routes/ingest.py, ADR-0029;
+# moving the capture here is the ADR-0029 follow-up).
+FROM app-code AS worker
+COPY --from=venv-full /opt/venv /opt/venv
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        tesseract-ocr poppler-utils \
+        tesseract-ocr-fra tesseract-ocr-ukr tesseract-ocr-pol tesseract-ocr-rus \
+        tesseract-ocr-chi-sim tesseract-ocr-chi-tra tesseract-ocr-hin \
+        tesseract-ocr-spa tesseract-ocr-ara tesseract-ocr-ben tesseract-ocr-por \
+        tesseract-ocr-urd tesseract-ocr-ind tesseract-ocr-deu tesseract-ocr-jpn \
+        tesseract-ocr-kor tesseract-ocr-tur tesseract-ocr-vie tesseract-ocr-ita \
+        tesseract-ocr-fas tesseract-ocr-heb tesseract-ocr-tha \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python -c "import sys; from pipeline.stage5_validation import install_schemas; sys.exit(0 if install_schemas() else 1)"
+
+USER ctiparsor
+ENTRYPOINT ["tini", "--", "/usr/local/bin/entrypoint.sh"]
+CMD ["worker"]
+
+# ── Stage: development image (the compose `dev` service) ──────────────────────
+# The worker image plus the lint, type-check, coverage and audit tools CI
 # installs (requirements/requirements-ci.lock.txt, by hash; what the runtime already has is
 # the same version and is left alone), so every check in CONTRIBUTING.md runs
 # in `dev`.
 # Never shipped: built only when asked for by name (`--target dev`).
-FROM runtime AS dev
+FROM worker AS dev
 USER root
 RUN pip install --no-cache-dir --require-hashes --no-deps -r /app/requirements/requirements-ci.lock.txt
 USER ctiparsor
 # It runs one-shot commands, not the API the inherited check polls.
 HEALTHCHECK NONE
 
-# ── Default target: the runtime image ─────────────────────────────────────────
-# A build without --target produces the LAST stage.  Ending on `runtime` keeps
-# `docker build .`, compose's app/worker and the CI publish job on the image
-# without dev tools; BuildKit skips the `dev` stage unless it is the target.
-FROM runtime
+# ── Default target: the `api` image ───────────────────────────────────────────
+# A build without --target produces the LAST stage.  Ending on `api` keeps
+# `docker build .` and compose's `app` service on the image the web UI and the
+# API need; BuildKit skips the `worker` and `dev` stages unless they are the
+# target.
+FROM api

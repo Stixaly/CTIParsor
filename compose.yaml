@@ -20,11 +20,31 @@ name: ctiparsor
 # the file into PGPASSWORD for libpq/psycopg (which has no *_FILE convention
 # of its own); the official postgres image supports POSTGRES_PASSWORD_FILE
 # natively.
+# CTIParsor ships two images built from the same commit by one Dockerfile
+# (#1067, ADR-0133 amending ADR-0044): the `api` target — the light venv, the web
+# UI and the URL-capture Chromium — and the `worker` target — the full venv with
+# the ML models and OCR, no UI, no Chromium.  `app` runs the first, `worker` and
+# `bootstrap` the second; `dev` extends `worker` with the CI tools.
+#
+# CTI_IMAGE names the api image (default: built locally as ctiparsor:local),
+# CTI_WORKER_IMAGE the worker one (default: ctiparsor:worker).  A release pins
+# both by digest in .env (docs/docker.md, "Pulling a pre-built image").
 x-app-image: &app-image
   image: ${CTI_IMAGE:-ctiparsor:local}
   build:
     context: .
     dockerfile: Dockerfile
+    target: api
+    args:
+      GIT_REV: ${CTI_GIT_REV:-}
+      INSTALL_CAPTURE: ${CTI_INSTALL_CAPTURE:-true}
+
+x-worker-image: &worker-image
+  image: ${CTI_WORKER_IMAGE:-ctiparsor:worker}
+  build:
+    context: .
+    dockerfile: Dockerfile
+    target: worker
     args:
       GIT_REV: ${CTI_GIT_REV:-}
       INSTALL_CAPTURE: ${CTI_INSTALL_CAPTURE:-true}
@@ -126,13 +146,14 @@ services:
     stop_grace_period: 30s
 
   # The pipeline (ADR-0046): claims queued reports from the job store, runs
-  # each in an isolated subprocess, heartbeats the rows it owns.  Same image and
-  # hardening as `app`; no port; shares the two volumes (uploads in, outputs
+  # each in an isolated subprocess, heartbeats the rows it owns.  The `worker`
+  # image and the same hardening as `app` (#1067): full venv with the models,
+  # no web UI, no Chromium; no port; shares the two volumes (uploads in, outputs
   # out) and reaches the LLM providers through `frontend`.  Scale it with
   # `docker compose up -d --scale worker=2` — each replica takes its own memory
   # limit, and the lease on `jobs` keeps them from running the same report.
   worker:
-    <<: [*app-image, *app-hardening]
+    <<: [*worker-image, *app-hardening]
     command: ["worker"]
     env_file: ${CTI_ENV_FILE:-.env}
     environment:
@@ -179,9 +200,11 @@ services:
     # requeued and resume from their Stage 3 checkpoint on the next worker.
     stop_grace_period: 90s
 
-  # Same image and hardening, one-shot, no port.
+  # The `worker` image and the same hardening, one-shot, no port (#1067):
+  # bootstrap downloads the models and clones the corpora, which only the
+  # full-venv target carries.
   bootstrap:
-    <<: [*app-image, *app-hardening]
+    <<: [*worker-image, *app-hardening]
     profiles: [bootstrap]
     command: ["bootstrap"]
     env_file: ${CTI_ENV_FILE:-.env}
@@ -348,12 +371,12 @@ services:
 
   # Development/test runner (ADR-0054): the pipeline/API/tests run only in
   # containers now, so this is what replaces the old venv workflow. The
-  # Dockerfile's `dev` stage: the `app`/`worker` image (all Python packages
-  # baked into /opt/venv) plus ruff, mypy and pytest-cov, the tools CI runs
-  # (requirements/requirements-dev.txt).  Rebuild it after a lock change:
-  # `docker compose --profile dev build dev`.  The repo is bind-mounted live
-  # over /app instead of the image's baked-in COPY -- edits on the host are
-  # picked up with no rebuild.
+  # Dockerfile's `dev` stage: the `worker` image (#1067: the full venv, all
+  # Python packages baked into /opt/venv) plus ruff, mypy and pytest-cov, the
+  # tools CI runs (requirements/requirements-dev.txt).  Rebuild it after a
+  # lock change: `docker compose --profile dev build dev`.  The repo is
+  # bind-mounted live over /app instead of the image's baked-in COPY -- edits
+  # on the host are picked up with no rebuild.
   # `tests/` is deliberately absent from the built image (.dockerignore) for
   # exactly this reason: it was never meant to ship in `app`/`worker`, only
   # to arrive via this bind mount.
