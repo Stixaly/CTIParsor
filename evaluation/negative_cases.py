@@ -323,7 +323,7 @@ def reclassify(gold_root: Path | None = None, run_dir: Path | None = None,
         "gold_root": str(gold_root or inhouse.ROOT),
         "run": run_dir.name if run_dir is not None else None,
         "denominators": {
-            "cases": total, "violated": violated,
+            "cases": total, "violated": n_violated,
             "precision_negatifs": round((total - n_violated) / total, 4) if total else None,
             "par_split": _count("split", False),
             "par_contexte": _count("context", False),
