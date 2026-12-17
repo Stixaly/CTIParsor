@@ -9,6 +9,12 @@ theme.
 
 ## [Unreleased]
 
+- **The entity-overrides exclusion list is re-read per bundle (#1128).** `_load_active()` no longer caches
+  across bundles: a `deny`/`promote` row activated by another process is seen at the next run and finalize
+  without a restart, and a failed read is never cached (warning when a store is configured). One snapshot per
+  bundle (RLock-guarded) keeps a single version of the list for the whole bundle; the gazetteer rebuilds from
+  the same snapshot; an unreadable list is flagged in the Stage 2b report; secrets are redacted from error
+  messages. Measured cost: ~5 ms per re-read for 5 000 active rows.
 - **Aliases of actors, malware and tools (#975, ADR-0132).** A report that says "Cozy Bear" ships `APT29` with
   the alias `Cozy Bear`; the object's `name` and `id` do not change. Only ATT&CK spellings of the same object that
   the report writes count: "APT29 (aka X)" adds nothing when ATT&CK does not know X. Ambiguous names, names of
