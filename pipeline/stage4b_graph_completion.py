@@ -88,6 +88,7 @@ from api.logging_config import get_logger
 from models.schemas import STIX_RELATIONSHIP_TYPES
 from pipeline import attack_data
 from pipeline.aliases import mitre_id_for
+from pipeline.calibration import cap_confidence
 from pipeline.regex_safety import compile_pattern
 from pipeline.stix_access import field as stix_field
 from pipeline.stix_rel_spec import SDO_TYPES, rel_is_suggested
@@ -803,7 +804,9 @@ def _make_inferred_rel(src, verb, tgt, confidence, rule_label, premises,
         relationship_type=verb,
         source_ref=_oid(src),
         target_ref=_oid(tgt),
-        confidence=max(0, min(100, int(confidence * 100))),
+        # ADR-0134 (#934): an inferred edge is not stated in the report, so its
+        # confidence never reaches the auto-accept tier.
+        confidence=max(0, min(100, int(cap_confidence(confidence, rule_label.split(":", 1)[0]) * 100))),
         allow_custom=True,
         x_evidence_label=label,
         x_inference_rule=rule_label,

@@ -46,6 +46,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from evaluation import annoctr, attack, dedup, evidence, inhouse, metrics  # noqa: E402
+from evaluation import calibration as eval_calibration  # noqa: E402
 from pipeline import attack_data  # noqa: E402
 from pipeline.env_flags import env_bool  # noqa: E402
 
@@ -1907,6 +1908,14 @@ def main() -> None:
     p.add_argument("--out", help="rapport Markdown (défaut docs/eval/entity-type-citation-<date>.md) ; "
                    "le JSON est écrit à côté ; composants [a-z0-9-._], pas de traversal")
     p.set_defaults(fn=cmd_entity_type_citation)
+
+    p = sub.add_parser("calibration")
+    p.add_argument("--name", help="run under data/eval/runs/<name> (its split's AnnoCTR gold)")
+    p.add_argument("--inhouse", metavar="NAME",
+                   help="run under data/eval/inhouse-runs/<name> (bundles + in-house gold)")
+    p.add_argument("--json", dest="json_path", help="JSON report path (default data/eval/calibration-<run>.json)")
+    p.add_argument("--markdown", help="also write the report to this Markdown file (e.g. docs/eval/...)")
+    p.set_defaults(fn=eval_calibration.cmd)
 
     args = ap.parse_args()
     try:

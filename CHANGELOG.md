@@ -23,6 +23,11 @@ theme.
   is a strict subset of the full lock. CI builds, scans, smoke-tests and publishes both images from the same commit
   (`ghcr.io/<repo>` and `<repo>-worker`); compose pins both by digest (`CTI_IMAGE`/`CTI_WORKER_IMAGE`); the offline
   bundle ships both. `make docker-build` builds `app worker`.
+- **Confidence is now a capped producer score, measured and documented (#934, ADR-0134).** Reliability curves and
+  ECE are published per layer/source/band (`docs/eval/confidence-calibration-2026-12-17.md`) and reproducible with
+  `python -m evaluation calibration` from an existing run. Any non-`stated` production mode — including unknown
+  ones — fails closed at 0.89, and an LLM relationship without a cited sentence never reaches the 0.90
+  auto-accept tier; the 90–100 band measured 0.347 precision before, 0.351 after the cap on the same run.
 - **LLM outputs are constrained to a per-call JSON schema where the provider supports it (#955).** One schema
   per call (extraction, document pass, 3d verification, 3f selection, 3t typing), built from the pydantic models
   with closed enums (relation verbs, roles, ATT&CK ids limited to the call's candidates); the provider-specific

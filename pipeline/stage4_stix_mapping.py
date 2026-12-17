@@ -30,6 +30,7 @@ from pipeline import attack_data, attack_ids, gazetteer_policy, ioc_role, stix_i
 from pipeline.aliases import alias_surface_forms, canonical_name, technique_name_for, type_conflict
 from pipeline.benign import benign_reason
 from pipeline.bundle_ledger import ORIGIN_EXTRACTED, MappingLedger
+from pipeline.calibration import cap_confidence
 from pipeline.detection.pattern_check import REFUSED as PATTERN_REFUSED
 from pipeline.detection.pattern_check import check_pattern, net_rule_dialect
 from pipeline.detection.pattern_check import ledger_info as pattern_ledger_info
@@ -2132,11 +2133,15 @@ def build_stix_bundle(
             # property (x_ prefix is spec-legal; requires allow_custom=True).
             _label = getattr(rel, "evidence_label", "reported")
             _label = getattr(_label, "value", _label)  # EvidenceLabel enum → str
+            # ADR-0134 (#934): an LLM edge not stated in a cited sentence never
+            # reaches the auto-accept tier — cap it fail-closed (0.89).
+            _evidence = getattr(rel, "evidence_text", None)
+            _mode = "stated" if _evidence and str(_evidence).strip() else None
             _rel_kwargs: dict = dict(
                 relationship_type=rel_type,
                 source_ref=source.id,
                 target_ref=target.id,
-                confidence=max(0, min(100, round(rel.confidence * 100))),
+                confidence=max(0, min(100, round(cap_confidence(rel.confidence, _mode) * 100))),
                 allow_custom=True,
                 x_evidence_label=str(_label),
             )
@@ -3431,7 +3436,9 @@ def _add_embedded_rule_indicator(
             continue
         rel = _add_relationship(
             stix_objects, indicator, "indicates", target,
-            confidence=0.9, pol_index=pol_index, seen=seen_rel_keys,
+            # ADR-0134 (#934): the rule title names the object, the report does
+            # not state the link — capped below the auto-accept tier.
+            confidence=cap_confidence(0.9, "rule_title"), pol_index=pol_index, seen=seen_rel_keys,
             custom=_EV_OBSERVED, ledger=ledger,
         )
         if rel is not None and ledger is not None:
