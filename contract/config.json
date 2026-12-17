@@ -639,6 +639,12 @@
         "300000"
       ]
     },
+    "env LLM_JSON_SCHEMA": {
+      "set": false,
+      "values": [
+        "true"
+      ]
+    },
     "env LLM_LOCAL_HOSTS": {
       "set": false,
       "values": [

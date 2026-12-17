@@ -118,6 +118,8 @@ username in 15 minutes lock that username for 15 minutes. The attempt is counted
 before the password is checked, so the lock also stops the account's real owner for
 those 15 minutes; `python -m api.admin set-password --username NAME` lifts it at once.
 Sign-in is also limited per client address (`LOGIN_RATE_LIMIT`, default `10/minute`).
+Rate limits count per signed-in user, or per client address when no user is resolved; sign-in always counts per address.
+The counters live in memory in each API process: with several workers (`API_WORKERS`), each process has its own.
 `python -m api.admin list-tokens` and `revoke-token --id ID` manage the tokens.
 
 An admin can do the same from the web interface, on the Access page (sidebar): create a
@@ -342,9 +344,12 @@ The nginx config, with the SSE-buffering settings it needs (`proxy_buffering off
 `compose.yaml`. The `FORWARDED_ALLOW_IPS` reasoning is in
 [docs/docker.md §Reaching it from other machines](docker.md#reaching-it-from-other-machines).
 `*` holds only while nginx replaces `X-Forwarded-For` (it does, in
-`docker/nginx/default.conf`) and the app is reachable only through nginx
-(`CTI_BIND=127.0.0.1` above). Behind another load balancer, trust that balancer's
-address instead of `*` (not tested).
+`docker/nginx/default.conf`) and the app is reachable only through nginx.
+`CTI_BIND=127.0.0.1` above keeps other machines out, not the processes of this
+host: one of them can reach the port, choose its `X-Forwarded-For` and dodge the
+per-address sign-in limit (the lock after five failures for one username still
+holds). On a host you share, do not publish the port. Behind another load
+balancer, trust that balancer's address instead of `*` (not tested).
 
 **How the two gates coexist when `AUTH_MODE` is on (#1113).** nginx's password gate
 and the application's own authentication are two separate layers, and the

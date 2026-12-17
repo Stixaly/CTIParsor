@@ -55,6 +55,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 
+from pydantic import BaseModel, ConfigDict
+
 # Initialize logging
 from api.logging_config import get_logger
 from models.schemas import (
@@ -68,7 +70,12 @@ from models.schemas import (
 from pipeline import decisions
 from pipeline.env_flags import env_bool, env_int
 from pipeline.evidence_span import stated_in, words
-from pipeline.llm_parse import fit_report, parse_numbered_claims
+from pipeline.llm_parse import (
+    fit_report,
+    model_response_schema,
+    parse_numbered_claims,
+    response_schema_ctx,
+)
 
 logger = get_logger(__name__)
 
@@ -105,6 +112,28 @@ VERIFY_CONTEXTS: tuple[str, ...] = (
 )
 # Contextes qui soutiennent la claim telle quelle : retenue affirmée.
 _KEPT_CONTEXTS = frozenset({"statement", "recommendation_with_fact"})
+
+
+class _VerifyItem(BaseModel):
+    """One item of a 3d answer, as parse_numbered_claims reads it — the shape
+    the provider is constrained to (issue #955)."""
+    model_config = ConfigDict(extra="forbid")
+    n: int
+    verified: bool
+    quote: str | None = None
+    context: str | None = None
+    assertion: AssertionStatus | None = None
+
+
+def verify_response_schema(count: int) -> dict:
+    """The JSON schema of one 3d batch answer (issue #955): an array of
+    numbered verdicts, `n` bounded to this batch, `context` from the closed
+    list, `assertion` the ADR-0119 status object."""
+    schema = model_response_schema(_VerifyItem, name="verify_relationships", root_array=True)
+    item = schema["items"]
+    item["properties"]["n"] = {"type": "integer", "enum": list(range(1, count + 1))}
+    item["properties"]["context"] = {"type": "string", "enum": list(VERIFY_CONTEXTS)}
+    return schema
 
 
 def verify_enabled() -> bool:
@@ -374,7 +403,13 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
     )
     prompt, spotlight = fit_report(_VERIFY_USER_TEMPLATE, text, max_prompt_chars, claims=claims_str)
 
-    raw = llm_fn(f"{system}\n\n{spotlight}", prompt)
+    # Issue #955: this batch's answer schema travels to _call_llm through the
+    # context var — llm_fn's (system, user) signature predates the schema.
+    token = response_schema_ctx.set(verify_response_schema(len(rels)))
+    try:
+        raw = llm_fn(f"{system}\n\n{spotlight}", prompt)
+    finally:
+        response_schema_ctx.reset(token)
     if not raw:
         logger.warning(f"Verification LLM call failed — {len(rels)} relationships held for review")
         llm_stats.bump("rel_verification_failed")
