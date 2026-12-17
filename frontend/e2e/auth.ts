@@ -3,7 +3,7 @@
 // and token calls, a report uploaded by an analyst, and the ending of a session
 // through scripts/browser_e2e_db.py.  Passwords are read from E2E_ACCOUNTS_DIR and
 // are never printed.
-import { execFileSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,21 +13,24 @@ import { reportFixture, settledStatus } from './journey'
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 /** The usernames scripts/check_browser_e2e.sh --auth local creates. */
-export const USERS = { reader: 'e2e-reader', analyst: 'e2e-analyst', admin: 'e2e-admin' } as const
-export type Role = keyof typeof USERS
+export const USERS = {
+  reader: 'e2e-reader', analyst: 'e2e-analyst', 'analyst-b': 'e2e-analyst-b', admin: 'e2e-admin',
+} as const
+type Account = keyof typeof USERS
+export type Role = Exclude<Account, 'analyst-b'>
 
 /** The password of a local account, from the file the harness wrote. */
-export function passwordOf(role: Role): string {
+export function passwordOf(account: Account): string {
   const dir = process.env.E2E_ACCOUNTS_DIR
   if (!dir) throw new Error('E2E_ACCOUNTS_DIR is not set: run scripts/check_browser_e2e.sh --auth local')
-  return readFileSync(path.join(dir, `${role}.pw`), 'utf8').trim()
+  return readFileSync(path.join(dir, `${account}.pw`), 'utf8').trim()
 }
 
 /** Signs `page` in through the sign-in page, as a person does, and waits for the dashboard. */
-export async function signIn(page: Page, role: Role): Promise<void> {
+export async function signIn(page: Page, account: Account): Promise<void> {
   await page.goto('/login')
-  await page.getByLabel('Username', { exact: true }).fill(USERS[role])
-  await page.getByLabel('Password', { exact: true }).fill(passwordOf(role))
+  await page.getByLabel('Username', { exact: true }).fill(USERS[account])
+  await page.getByLabel('Password', { exact: true }).fill(passwordOf(account))
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page).toHaveURL(/\/dashboard$/)
   await expect(page.getByRole('heading', { name: 'Threat reports' })).toBeVisible()
@@ -74,11 +77,16 @@ export function endSessions(username: string): number {
   const url = process.env.E2E_DB_URL
   if (!python || !url) throw new Error('E2E_PYTHON and E2E_DB_URL are not set: run scripts/check_browser_e2e.sh --auth')
   const helper = path.join(REPO, 'scripts', 'browser_e2e_db.py')
-  const out = execFileSync(python, [helper, 'expire-session', url, username], {
+  // spawnSync, not execFileSync: the latter's error quotes the command line, and the
+  // database URL in it carries a password.  Its output is not shown for the same reason.
+  const { status, signal, stdout: out } = spawnSync(python, [helper, 'expire-session', url, username], {
     encoding: 'utf8',
     env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', LANG: 'C.UTF-8', PYTHON_DOTENV_DISABLED: '1',
       SKIP_HEAVY_MODELS: '1' },
   })
+  if (status !== 0) {
+    throw new Error(`browser_e2e_db.py expire-session failed (exit ${status ?? 'none'}, signal ${signal ?? 'none'})`)
+  }
   const match = /^(\d+) session/.exec(out.trim())
   if (!match) throw new Error(`expire-session answered: ${out.trim()}`)
   return Number(match[1])

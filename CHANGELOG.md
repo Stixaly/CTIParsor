@@ -15,6 +15,11 @@ theme.
   bundle (RLock-guarded) keeps a single version of the list for the whole bundle; the gazetteer rebuilds from
   the same snapshot; an unreadable list is flagged in the Stage 2b report; secrets are redacted from error
   messages. Measured cost: ~5 ms per re-read for 5 000 active rows.
+- **Several analysts at once, qualified on a synthetic report (#1040).** Tests against PostgreSQL and a browser
+  journey with two analysts and a reader cover shared decisions, overlapping writes, a decision made during a
+  finalize, private tokens, sign-out, report deletion and the audit trail. On the same row, the last decision
+  wins and both are journaled. The recipe, its results and its limits, including a known defect when a report is
+  deleted during a review, are in docs/releases/multi-analyst-qualification.md.
 - **Aliases of actors, malware and tools (#975, ADR-0132).** A report that says "Cozy Bear" ships `APT29` with
   the alias `Cozy Bear`; the object's `name` and `id` do not change. Only ATT&CK spellings of the same object that
   the report writes count: "APT29 (aka X)" adds nothing when ATT&CK does not know X. Ambiguous names, names of
