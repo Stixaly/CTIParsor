@@ -58,6 +58,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from evaluation import inhouse
 
@@ -278,7 +279,7 @@ def reclassify(gold_root: Path | None = None, run_dir: Path | None = None,
     producteur/rapport)."""
     cases = load_cases(gold_root)
     violations = _violations_of_run(run_dir) if run_dir is not None else {}
-    entries = []
+    entries: list[dict[str, Any]] = []
     for c in cases:
         viols = violations.get(c.doc_id, [])
         violated = any(
@@ -315,7 +316,7 @@ def reclassify(gold_root: Path | None = None, run_dir: Path | None = None,
         per_doc[e["doc_id"]]["violated"] += int(e["violated"])
 
     total = len(entries)
-    violated = sum(1 for e in entries if e["violated"])
+    n_violated = sum(1 for e in entries if e["violated"])
     return {
         "format": FORMAT,
         "date": today or date.today().isoformat(),
@@ -323,7 +324,7 @@ def reclassify(gold_root: Path | None = None, run_dir: Path | None = None,
         "run": run_dir.name if run_dir is not None else None,
         "denominators": {
             "cases": total, "violated": violated,
-            "precision_negatifs": round((total - violated) / total, 4) if total else None,
+            "precision_negatifs": round((total - n_violated) / total, 4) if total else None,
             "par_split": _count("split", False),
             "par_contexte": _count("context", False),
             "par_contexte_violes": _count("context", True),
@@ -455,8 +456,8 @@ def simulate(docs: list[inhouse.InhouseDoc], *, hold_non_statement: bool = True,
                         out.append({"n": int(n), "verified": False, "quote": None})
                 return json.dumps(out)
 
-            res = verify_relationships(text, LLMEnrichmentResult(relationships=rels), llm_fn,
-                                       enabled=True, document=True, hold_non_statement=hold)
+            res: Any = verify_relationships(text, LLMEnrichmentResult(relationships=rels), llm_fn,
+                                            enabled=True, document=True, hold_non_statement=hold)
             for r in res.relationships:
                 key = (doc_id, r.source_value, r.relationship_type, r.target_value)
                 retenus.add(key)
