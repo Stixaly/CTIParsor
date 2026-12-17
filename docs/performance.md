@@ -1,0 +1,151 @@
+# Performance regression measurements
+
+## Synthetic microbench
+
+`make perf` runs the microbench in the existing `ctiparsor:dev` image, with
+networking disabled and without bringing up the Compose stack. It writes
+`perf.json` in the checkout. In a Linux development environment with the
+project dependencies installed, the equivalent commands are:
+
+```sh
+python scripts/perf_bench.py run --out before.json
+python scripts/perf_bench.py run --case complete_graph --repeat 5 --out graph.json
+python scripts/perf_bench.py compare before.json after.json
+```
+
+The script generates both sizes for each case: HTML-to-text, chunking, regex
+entity extraction (host artifacts off), gazetteer regex fallback (analyst
+overrides off), STIX mapping (graph completion off), graph completion, STIX
+validation, and bundle lint. Each timed call must pass a result check. Setup,
+input construction and result checks are outside the timer. STIX schemas
+are installed from the vendored copy if needed, before timing validation.
+Graph completion receives a new list on every call.
+The gazetteer uses its public entry point, so each call includes the cache
+invalidation done at the start of a report.
+
+The first call for each case and size runs in a fresh process. The JSON
+keeps that observation separate from the warm raw samples and their median,
+median absolute deviation (MAD), minimum and maximum. The cold value covers
+the first call after imports and setup; it does not include interpreter
+startup or imply a cold operating-system cache. Both wall and process CPU
+times are in seconds. The artifact records the Git revision and dirty flag
+alongside the runtime and hardware profile. The `run` artifact carries a
+machine key derived from the Linux installation ID without exporting the
+ID itself. The versioned calibration has no machine key. The key is stable for
+one installation, so the artifacts you publish can be linked to each other:
+remove `metadata.machine` before sharing one; `compare` then refuses it.
+
+`compare` expects both artifacts to be from the same machine and to use the
+same measurement schema, cases and sizes. It compares the warm medians per
+size, for wall and CPU time independently. An increase must exceed the
+measured noise floor (a fraction of the before median), and the before and
+after median ± MAD bands must no longer overlap. The exit codes are `0` for
+no measurable slowdown, `1` if any measurement is slower, and `2` for
+non-comparable or unreadable input. This microbench cannot measure
+production latency, throughput, queueing, or model performance.
+
+## Growth limits in CI
+
+The CI test uses the median of paired `CPU(4N) / CPU(N)` ratios, alternating
+the order of the sizes between pairs. If a case exceeds its limit, it
+measures that case again before failing and reports both ratios. It does
+not compare elapsed seconds with the checked-in reference. Case timings
+exclude imports. Pytest's `--durations=0` shows the full test durations,
+including imports; the 60 s local budget applies to the measurements.
+
+To renew the reference, use a quiet Linux host with the project's
+dependencies and rerun the calibration on the revision to be measured:
+
+```sh
+python scripts/perf_bench.py calibrate --rounds 5 --out docs/eval/perf-baseline.json
+```
+
+The calibration repeats the warm measurements in fresh processes, first on
+an otherwise quiet host, then with one CPU-bound process competing on the
+same logical CPU. Each comparison floor is the largest relative change
+between medians within either load condition at that case, size and clock.
+
+The growth limit is `sqrt(max(observed_peak, 4) × 16)`, the geometric
+midpoint between the expected ratio (at least linear) and quadratic growth
+when the input quadruples. The linear floor allows a sublinear case to
+approach 4× if a fixed cost is removed. Calibration refuses a limit if the
+observed peak plus three times the observed range (peak minus minimum)
+reaches it. This check is a guard against noisy calibration, not a
+statistical confidence interval.
+
+Growth between linear and quadratic that stays below the limit can pass.
+A constant slowdown can also pass because both sizes take proportionally
+longer; use same-machine `compare` artifacts to detect that change.
+
+The checked-in calibration was recorded on 2026-12-17 (UTC) from a modified
+worktree at `36be4b311156c8b9117994bed9ea239d71e203ba`. It used Python 3.14.4 on
+WSL2 x86-64 (Linux 6.18.33.2), an Intel Core Ultra 9 185H, 12 logical CPUs and
+16,376,460 KiB RAM. The ranges below are the observed per-round median CPU
+ratios; values are rounded for display. The limits were recalculated from
+those original observations without rerunning the calibration.
+
+| Case | N / 4N | Quiet | Under CPU load | Limit |
+|---|---:|---:|---:|---:|
+| `html_to_text` | 256 / 1024 | 3.817–4.025 | 3.727–3.975 | 8.025 |
+| `chunk_text` | 2048 / 8192 | 3.807–4.068 | 3.917–4.180 | 8.178 |
+| `extract_entities` | 32 / 128 | 3.757–4.009 | 3.516–4.401 | 8.391 |
+| `match_gazetteer` | 32 / 128 | 2.312–2.455 | 2.313–2.492 | 8.000 |
+| `build_stix_bundle` | 24 / 96 | 3.233–3.807 | 3.356–3.851 | 8.000 |
+| `complete_graph` | 16 / 64 | 3.469–4.272 | 3.302–4.107 | 8.267 |
+| `validate_bundle` | 12 / 48 | 3.269–3.637 | 2.922–3.603 | 8.000 |
+| `lint_bundle` | 512 / 2048 | 3.600–3.999 | 3.635–4.417 | 8.407 |
+
+These are workload-specific measurements. The graph case uses independent
+transitive chains; it does not establish a bound for denser graphs. Short
+calls under CPU contention showed much wider wall-time variation than CPU
+time, making the comparison less sensitive on that clock.
+
+On the reference host, the isolated test file passed all 24 tests in each
+of three runs with branch coverage. The normal ratios stayed below half
+their limits. The injected quadratic HTML case measured 12.414×–13.773×
+over the initial measurements and retries, against an 8.025× limit.
+Total pytest time was 172.10 s and 173.17 s without injected load and
+156.95 s with a competing process on the measurement CPU. The timed
+growth repetitions, including warm-up and the injected case, took 45.35 s,
+48.36 s and 42.81 s respectively, excluding imports. The isolated file
+does not meet the project's full-suite coverage floor.
+
+Keep the calibration command, host profile, revision, observations and
+regression-test results with the reference update. The maintainer reviewing
+the change should verify that the workload still exercises the same path,
+that the new limits cover both load conditions, and that the injected
+regressions are still caught. If a limit moves up, explain whether the
+workload, code or measuring environment changed.
+
+## Offline pipeline recipe
+
+```sh
+python scripts/perf_bench.py pipeline --report report.txt --repeat 2 --out pipeline.json
+```
+
+This runs the repository CLI on a local report with available local models,
+no database or network lookups, and text and vision LLMs disabled. It does
+not read `.env`. The first run is cold and subsequent runs benefit from
+prior file and model-cache access. Each run starts a new CLI process: model
+instances in memory are not reused. The result records wall time, configured
+LLM provider (`none`), and the reason for each skipped, failed or degraded
+stage. Such a run is marked `incomplete`. A CLI error is reported as an error
+instead of a measurement.
+
+Peak RSS is reported in KiB using `getrusage(RUSAGE_CHILDREN)` from a fresh
+supervisor for each CLI run. It is the largest completed child, not the
+sum of the process tree or its aggregate memory at any instant. Compare
+this recipe with the same report, cached models, host and stage outcomes.
+
+## Before/after evidence for #1062–#1066
+
+Capture a before and an after artifact with the same workload, hardware and
+settings. For #1066, the `complete_graph` case can isolate CPU growth; use
+the pipeline recipe or a measured rebuild for actual document costs. For
+#1062 (claim latency), #1063 (perceived finalize latency), and #1064 (bundle
+size and ETag), use the relevant service timings or payload measurements
+with the same reports and queue profile. The queue load driver
+(`scripts/measure_queue_load.py`) can replay the arrival pattern; the
+microbench does not exercise job claim, finalize or bundle delivery.
+For #1065, capture database plans and timings (`EXPLAIN ANALYZE`) for the
+same search and review-count queries against identical seeded data.

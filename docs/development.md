@@ -34,6 +34,7 @@ be on the host besides Docker.
 | `make ci` | Every check the pull-request CI runs, locally (the four above) |
 | `make run` | Run pipeline on `tests/fixtures/sample_report.txt` |
 | `make run-dir` | Run pipeline on every file in `input/` |
+| `make perf` | Run the offline [performance microbench](performance.md) and write `perf.json` |
 | `make check` | Diagnostic: list which pipeline stages are available |
 | `make check-docs` | Verify every number claimed in the README and `docs/pipeline.md` against the source of truth (CI runs the same check through `tests/test_doc_claims.py`), then check that every relative link in the tracked Markdown resolves to a tracked file and every `#anchor` to a heading of its target (`scripts/check_doc_links.py`; CI runs the link check as a step of the fast-tests job). Links into the local `data/` corpora are accepted only from `docs/gazetteer-ordinary-words.md`, which the policy hash does not let us edit |
 | `make contract` | Record the stable contract of `docs/support-policy.md` in `contract/*.json`; refuses a breaking change unless `ACCEPT_BREAKING=1` (`scripts/contract.py`, ADR-0094 item 1). CI checks it through `tests/test_contract.py` |
