@@ -304,6 +304,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Confidence is capped per production mode: a non-stated mode (including LLM edges without a cited "
      "sentence and rule-title edges) never reaches the 0.90 auto-accept tier (ADR-0134; #934)",
      "mapping"),
+    ("c10bd912", "2026-12-18",
+     "The Stage 3 extraction prompt gains a coreference-notes section (\"None.\" while COREF_RESOLUTION=off), so "
+     "the prompt fingerprint and the exported bundle change (ADR-0121; #951)",
+     "extraction"),
 )
 
 
