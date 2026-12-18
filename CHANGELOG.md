@@ -9,6 +9,12 @@ theme.
 
 ## [Unreleased]
 
+- **Co-mention actor×target edges are identified inferences, off by default (#667, ADR-0135).** The actor×target
+  product edges (origin `targeted_location`) are stamped `x_inference_rule="co-mention:actor-target-lists"` and
+  `x_evidence_label="inferred"`, leave the Report `object_refs`, and are marked `outside_report` in the ledger,
+  behind the policy flag `completion.comention_identify` (default off, validated as a boolean). Cited relations,
+  explicit pins, IoC associations, engine edges and baseline objects are preserved. TP/FP/FN per method are
+  published in ADR-0135: the product shipped 1 385 edges with TP 0 on the measured run.
 - **The image's Playwright moves to 1.66.0, for 17 Grype alerts (Code scanning 133 to 149).** Its driver
   embeds Node.js 26.15.0 in place of 26.13.1, the version Grype gives as fixed (4 high, 12 medium, 1 low).
   Only that pin moves in `requirements.lock.txt`. The image's Chromium follows the package: 159.0.8154.6 →
