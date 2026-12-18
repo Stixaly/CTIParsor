@@ -146,8 +146,23 @@ def prepare_store() -> bool:
     return True
 
 
+def _bundle_bytes_for_taxii(result: RunResult, written: str | None) -> bytes | None:
+    if written is not None and Path(written).is_file():
+        return Path(written).read_bytes()
+    bundle = result.bundle
+    if bundle is None:
+        return None
+    if isinstance(bundle, (bytes, bytearray)):
+        return bytes(bundle)
+    if isinstance(bundle, dict):
+        return json.dumps(bundle).encode("utf-8")
+    if hasattr(bundle, "serialize"):
+        return bundle.serialize().encode("utf-8")
+    return None
+
+
 def run_pipeline(input_file: str, output_file: str, options: RunOptions | None = None,
-                 policy_source: str = "db") -> RunOutcome:
+                 policy_source: str = "db", push_taxii: bool = False) -> RunOutcome:
     """One report through the same pipeline the API worker runs (ADR-0059).
     The outcome names the file written: Stage 5 writes `output_file`, or its
     `_invalid` sibling when it refuses the bundle (`export_path`)."""
@@ -202,11 +217,34 @@ def run_pipeline(input_file: str, output_file: str, options: RunOptions | None =
         written = export_path(output_file, ValidationResult(result.validation))
         if written != output_file:
             print(f"      Écrit (refusé par la validation) : {written}")
+    if push_taxii:
+        if result.validation != "validated":
+            print(
+                f"      [ERREUR] Push TAXII refusé : la validation du bundle est "
+                f"{result.validation!r} ('validated' requis)"
+            )
+            return RunOutcome(False, written)
+        bundle_bytes = _bundle_bytes_for_taxii(result, written)
+        if bundle_bytes is None:
+            print("      [ERREUR] Push TAXII refusé : bundle STIX indisponible")
+            return RunOutcome(False, written)
+        from api.taxii_client import TaxiiError, extract_bundle_tlp, push_validated_bundle_from_env
+        try:
+            bundle_tlp = extract_bundle_tlp(bundle_bytes)
+            effective_tlp = bundle_tlp if bundle_tlp is not None else tlp_default()
+            push_res = push_validated_bundle_from_env(bundle_bytes, tlp_level=effective_tlp)
+        except (TaxiiError, ValueError) as exc:
+            print(f"      [ERREUR] Push TAXII échoué : {exc}")
+            return RunOutcome(False, written)
+        print(
+            f"      TAXII 2.1 : {push_res.objects_sent} objets en {push_res.batches} lot(s) "
+            f"— statut {push_res.status} (clé {push_res.idempotency_key[:12]})"
+        )
     return RunOutcome(valid, written)
 
 
 def run_directory(input_dir: str, output_dir: str, options: RunOptions | None = None,
-                  policy_source: str = "db") -> None:
+                  policy_source: str = "db", push_taxii: bool = False) -> None:
     """Process all supported files found in input_dir."""
     input_path = Path(input_dir)
     output_path = Path(output_dir)
@@ -245,7 +283,10 @@ def run_directory(input_dir: str, output_dir: str, options: RunOptions | None = 
         # One file that raises an unexpected exception is a failure, not the end of
         # the batch (#609): it is recorded as ✖ and the next files still run.
         try:
-            outcome = run_pipeline(str(file), str(output_file), options, policy_source)
+            if push_taxii:
+                outcome = run_pipeline(str(file), str(output_file), options, policy_source, push_taxii=True)
+            else:
+                outcome = run_pipeline(str(file), str(output_file), options, policy_source)
         except Exception as exc:
             print(f"      [ERREUR] {type(exc).__name__}: {exc}")
             outcome = RunOutcome(False)
@@ -362,6 +403,10 @@ Exemples :
         "--no-llm", action="store_true",
         help="Ne pas appeler le LLM (équivaut à --disable-stage 3)",
     )
+    parser.add_argument(
+        "--push-taxii", action="store_true",
+        help="Pousser le bundle STIX validé vers le serveur TAXII 2.1 configuré",
+    )
     return parser
 
 
@@ -381,9 +426,15 @@ def main() -> None:
 
     prepare_store()
     if args.input_dir:
-        run_directory(args.input_dir, args.output_dir, options, args.policy)
+        if args.push_taxii:
+            run_directory(args.input_dir, args.output_dir, options, args.policy, push_taxii=True)
+        else:
+            run_directory(args.input_dir, args.output_dir, options, args.policy)
     else:
-        success = run_pipeline(args.file, args.output, options, args.policy)
+        if args.push_taxii:
+            success = run_pipeline(args.file, args.output, options, args.policy, push_taxii=True)
+        else:
+            success = run_pipeline(args.file, args.output, options, args.policy)
         sys.exit(0 if success else 1)
 
 

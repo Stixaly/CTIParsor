@@ -31,6 +31,8 @@ var or git.
 from __future__ import annotations
 
 import concurrent.futures
+import hashlib
+import hmac
 import http.client
 import ipaddress
 import json
@@ -486,16 +488,30 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     """HTTPS to the ORIGIN hostname (SNI and certificate check against it), dialed
     to `dial_ip`, an address check_url has just verified."""
 
-    def __init__(self, dial_ip: str, *, hostname: str, port: int, timeout: float, context: ssl.SSLContext):
+    def __init__(self, dial_ip: str, *, hostname: str, port: int, timeout: float, context: ssl.SSLContext,
+                 cert_sha256: str | None = None):
         super().__init__(hostname, port, timeout=timeout, context=context)
         self._dial_ip = dial_ip
         self._own_context = context          # our own reference: typeshed hides _context
+        self._cert_sha256 = cert_sha256.lower() if cert_sha256 is not None else None
 
     def connect(self) -> None:
         """Dial the verified IP and wrap the socket in TLS; Host/SNI keep the hostname."""
         sock = socket.create_connection((self._dial_ip, self.port), timeout=self.timeout)
         try:
-            self.sock = self._own_context.wrap_socket(sock, server_hostname=self.host)
+            wrapped = self._own_context.wrap_socket(sock, server_hostname=self.host)
+            if self._cert_sha256 is not None:
+                der = wrapped.getpeercert(binary_form=True)
+                if not der:
+                    wrapped.close()
+                    raise ssl.SSLError("peer presented no certificate for SHA-256 verification")
+                actual = hashlib.sha256(der).hexdigest().lower()
+                if not hmac.compare_digest(actual, self._cert_sha256):
+                    wrapped.close()
+                    raise ssl.SSLCertVerificationError(
+                        f"peer certificate SHA-256 {actual} does not match pinned {self._cert_sha256}"
+                    )
+            self.sock = wrapped
         except BaseException:
             sock.close()
             raise
@@ -519,13 +535,14 @@ class _PinnedTransport(httpx.BaseTransport):
     check.  The response body is read under the byte cap inside handle_request."""
 
     def __init__(self, *, scheme: str, ip: str, port: int, max_response_bytes: int, ssl_context: ssl.SSLContext | None,
-                 deadline: float | None = None):
+                 deadline: float | None = None, cert_sha256: str | None = None):
         self._scheme = scheme
         self._ip = ip
         self._port = port
         self._cap = max_response_bytes
         self._ssl_context = ssl_context
         self._deadline = deadline
+        self._cert_sha256 = cert_sha256
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         """Send the request through the pinned connection; read the body under the byte cap."""
@@ -540,7 +557,8 @@ class _PinnedTransport(httpx.BaseTransport):
             if context is None:                       # only possible for plain http, refused here
                 raise ResponseError("https needs an SSL context")
             conn: http.client.HTTPConnection = _PinnedHTTPSConnection(
-                self._ip, hostname=host, port=port, timeout=connect_t, context=context)
+                self._ip, hostname=host, port=port, timeout=connect_t, context=context,
+                cert_sha256=self._cert_sha256)
         else:
             conn = _PinnedHTTPConnection(self._ip, hostname=host, port=port, timeout=connect_t)
         alarm = None

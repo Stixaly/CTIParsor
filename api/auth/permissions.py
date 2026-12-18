@@ -138,6 +138,7 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/jobs/{job_id}/export"): "reader",
     ("POST", "/api/jobs/{job_id}/export/opencti"): "analyst",
     ("POST", "/api/jobs/{job_id}/export/opencti/preview"): "analyst",
+    ("POST", "/api/jobs/{job_id}/push/taxii"): "analyst",
 }
 
 

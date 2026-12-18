@@ -9228,6 +9228,113 @@
     "POST /api/jobs/{}/finalize response:409": {
       "media": []
     },
+    "POST /api/jobs/{}/push/taxii": {
+      "deprecated": false
+    },
+    "POST /api/jobs/{}/push/taxii param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/push/taxii response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/push/taxii response:200.api_root": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/push/taxii response:200.batches": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/push/taxii response:200.collection_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/push/taxii response:200.failure_count": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/push/taxii response:200.idempotency_key": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/push/taxii response:200.job_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/push/taxii response:200.objects_sent": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/push/taxii response:200.pending_count": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/push/taxii response:200.status": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/push/taxii response:200.status_ids": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/push/taxii response:200.status_ids[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/push/taxii response:200.success_count": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/push/taxii response:403": {
+      "media": []
+    },
+    "POST /api/jobs/{}/push/taxii response:404": {
+      "media": []
+    },
+    "POST /api/jobs/{}/push/taxii response:409": {
+      "media": []
+    },
+    "POST /api/jobs/{}/push/taxii response:429": {
+      "media": []
+    },
+    "POST /api/jobs/{}/push/taxii response:502": {
+      "media": []
+    },
+    "POST /api/jobs/{}/push/taxii response:503": {
+      "media": []
+    },
     "POST /api/jobs/{}/relationships": {
       "deprecated": false
     },

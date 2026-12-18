@@ -57,11 +57,25 @@ from api.response_models.export import (
     ExportPreviewObject,
     ExportRecord,
     ExportResult,
+    TaxiiPushResponse,
 )
 from api.routes._common import require_job, storable_text, tlp_at_least
+from api.taxii_client import (
+    TaxiiAuthError,
+    TaxiiBundleError,
+    TaxiiClient,
+    TaxiiCollectionError,
+    TaxiiConfig,
+    TaxiiConfigError,
+    TaxiiResponseError,
+    TaxiiTlpError,
+    TaxiiUpstreamError,
+    enforce_tlp,
+    extract_bundle_tlp,
+)
 from pipeline.env_flags import env_float, env_int
 from pipeline.regex_safety import compile_pattern
-from pipeline.stage4_stix_mapping import TLP_LEVELS, tlp_default
+from pipeline.stage4_stix_mapping import TLP_LEVELS, normalise_tlp, tlp_default
 
 logger = get_logger(__name__)
 
@@ -570,3 +584,145 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
         raise HTTPException(404, _DELETED_DURING_EXPORT)
     # Never silent: the refusal is the answer AND the ledger row.
     raise HTTPException(502, detail=_record_dict(row))
+
+
+@router.post(
+    "/jobs/{job_id}/push/taxii",
+    response_model=TaxiiPushResponse,
+    response_model_exclude_unset=True,
+    responses={
+        403: {"description": "The request requires analyst access."},
+        404: {"description": "Job not found."},
+        409: {"description": "No validated STIX bundle, bundle too large, or job TLP above TAXII_MAX_TLP."},
+        429: {"description": "Push rate limit exceeded (10 per minute)."},
+        502: {"description": "Upstream TAXII server rejected the push or failed TLS/transport."},
+        503: {"description": "TAXII configuration or credentials are missing, invalid, or refused by SSRF rules."},
+    },
+)
+@limiter.limit("10/minute")
+def push_taxii(request: Request, job_id: str) -> TaxiiPushResponse:
+    """Push the job's validated STIX bundle to the environment-configured TAXII 2.1 collection."""
+    with get_conn() as conn:
+        require_job(conn, job_id)
+        job = conn.execute(
+            "SELECT bundle_json, bundle_validation, bundle_validation_errors, tlp_level FROM jobs WHERE id=?",
+            (job_id,),
+        ).fetchone()
+    if job is None:
+        raise HTTPException(404, "Job not found")
+    if not job["bundle_json"]:
+        raise HTTPException(409, "no STIX bundle yet — finalize the job first")
+    if job["bundle_validation"] == "invalid":
+        try:
+            errors = json.loads(job["bundle_validation_errors"] or "[]")
+        except ValueError:
+            errors = []
+        raise HTTPException(409, detail={"validation": "invalid", "errors": errors})
+    if job["bundle_validation"] != "validated":
+        raise HTTPException(409, "a validated STIX bundle is required")
+
+    bundle = job["bundle_json"].encode("utf-8")
+    max_bundle = env_int("TAXII_MAX_BUNDLE_BYTES", default=DEFAULT_MAX_BUNDLE_BYTES)
+    if max_bundle < 1:
+        raise HTTPException(503, "TAXII_MAX_BUNDLE_BYTES must be >= 1")
+    if len(bundle) > max_bundle:
+        raise HTTPException(409, f"the bundle is {len(bundle)} bytes, above the TAXII cap of {max_bundle}")
+    try:
+        parsed = parse_json_bounded(bundle)
+    except ResponseError:
+        raise HTTPException(409, "the stored bundle is not usable") from None
+    if (
+        not isinstance(parsed, dict)
+        or parsed.get("type") != "bundle"
+        or not isinstance(parsed.get("objects"), list)
+    ):
+        raise HTTPException(409, "the stored bundle is not usable")
+
+    try:
+        config = TaxiiConfig.from_env()
+    except TaxiiAuthError as exc:
+        logger.warning("[taxii] auth configuration unusable: %s", one_line(str(exc)))
+        raise HTTPException(
+            503,
+            "TAXII credentials are not usable (TAXII_AUTH_FILE missing, unreadable, or too permissive)",
+        ) from None
+    except TaxiiConfigError as exc:
+        logger.warning("[taxii] configuration unusable: %s", one_line(str(exc)))
+        raise HTTPException(503, one_line(str(exc), limit=200)) from None
+
+    raw_tlp = job["tlp_level"]
+    if raw_tlp is not None and raw_tlp.strip():
+        try:
+            job_tlp = normalise_tlp(raw_tlp)
+        except ValueError:
+            raise HTTPException(409, "the job TLP is unrecognized") from None
+    else:
+        try:
+            job_tlp = tlp_default()
+        except ValueError as exc:
+            logger.warning("[taxii] STIX_TLP default is unusable: %s", one_line(str(exc)))
+            raise HTTPException(503, "STIX_TLP configuration is unrecognized") from None
+
+    effective_tlp = job_tlp
+    try:
+        bundle_tlp = extract_bundle_tlp(parsed)
+        if bundle_tlp is not None and TLP_LEVELS.index(bundle_tlp) > TLP_LEVELS.index(job_tlp):
+            effective_tlp = bundle_tlp
+        enforce_tlp(effective_tlp, max_tlp=config.max_tlp)
+    except TaxiiConfigError as exc:
+        logger.warning("[taxii] configuration unusable: %s", one_line(str(exc)))
+        raise HTTPException(503, one_line(str(exc), limit=200)) from None
+    except TaxiiTlpError as exc:
+        raise HTTPException(
+            409,
+            detail={
+                "error": "tlp_too_high",
+                "job_tlp_level": effective_tlp,
+                "taxii_max_tlp": config.max_tlp,
+                "detail": one_line(str(exc), limit=200),
+            },
+        ) from None
+
+    try:
+        client = TaxiiClient(config)
+    except TaxiiAuthError as exc:
+        logger.warning("[taxii] credentials unusable: %s", one_line(str(exc)))
+        raise HTTPException(
+            503,
+            "TAXII credentials are not usable (TAXII_AUTH_FILE missing, unreadable, or too permissive)",
+        ) from None
+    except TaxiiConfigError as exc:
+        logger.warning("[taxii] destination/config refused: %s", one_line(str(exc)))
+        raise HTTPException(503, one_line(str(exc), limit=200)) from None
+
+    try:
+        result = client.push_bundle(bundle)
+    except TaxiiBundleError as exc:
+        raise HTTPException(409, one_line(str(exc), limit=200)) from None
+    except (TaxiiUpstreamError, TaxiiResponseError, TaxiiCollectionError) as exc:
+        msg = one_line(f"{type(exc).__name__}: {exc}", limit=300)
+        logger.warning("[taxii] job %s push failed: %s", one_line(job_id, limit=200), msg)
+        raise HTTPException(502, msg) from None
+
+    logger.info(
+        "[taxii] job %s -> collection %s (%d objects, %d batches, status=%s, key=%s)",
+        one_line(job_id, limit=200),
+        result.collection_id,
+        result.objects_sent,
+        result.batches,
+        result.status,
+        result.idempotency_key[:12],
+    )
+    return TaxiiPushResponse(
+        job_id=job_id,
+        collection_id=result.collection_id,
+        api_root=result.api_root,
+        objects_sent=result.objects_sent,
+        batches=result.batches,
+        status=result.status,
+        success_count=result.success_count,
+        failure_count=result.failure_count,
+        pending_count=result.pending_count,
+        status_ids=result.status_ids,
+        idempotency_key=result.idempotency_key,
+    )

@@ -975,6 +975,108 @@
         "1"
       ]
     },
+    "env TAXII_ALLOWED_HOSTS": {
+      "set": false,
+      "values": [
+        ""
+      ]
+    },
+    "env TAXII_API_ROOT": {
+      "set": false,
+      "values": [
+        ""
+      ]
+    },
+    "env TAXII_AUTH_FILE": {
+      "set": false,
+      "values": [
+        ""
+      ]
+    },
+    "env TAXII_AUTH_TYPE": {
+      "set": false,
+      "values": [
+        "none"
+      ]
+    },
+    "env TAXII_BATCH_SIZE": {
+      "set": false,
+      "values": [
+        "100"
+      ]
+    },
+    "env TAXII_CERT_SHA256": {
+      "set": false,
+      "values": [
+        ""
+      ]
+    },
+    "env TAXII_COLLECTION_ID": {
+      "set": false,
+      "values": [
+        ""
+      ]
+    },
+    "env TAXII_DEV_ALLOWLIST": {
+      "set": false,
+      "values": [
+        ""
+      ]
+    },
+    "env TAXII_MAX_ATTEMPTS": {
+      "set": false,
+      "values": [
+        "3"
+      ]
+    },
+    "env TAXII_MAX_BUNDLE_BYTES": {
+      "set": false,
+      "values": [
+        "33554432"
+      ]
+    },
+    "env TAXII_MAX_REDIRECTS": {
+      "set": false,
+      "values": [
+        "5"
+      ]
+    },
+    "env TAXII_MAX_RESPONSE_BYTES": {
+      "set": false,
+      "values": [
+        "10485760"
+      ]
+    },
+    "env TAXII_MAX_TLP": {
+      "set": false,
+      "values": [
+        "GREEN"
+      ]
+    },
+    "env TAXII_RETRY_BACKOFF_S": {
+      "set": false,
+      "values": [
+        "2"
+      ]
+    },
+    "env TAXII_SERVER_URL": {
+      "set": false,
+      "values": [
+        ""
+      ]
+    },
+    "env TAXII_TIMEOUT_S": {
+      "set": false,
+      "values": [
+        "30"
+      ]
+    },
+    "env TAXII_TLS_VERIFY": {
+      "set": false,
+      "values": [
+        "true"
+      ]
+    },
     "env THRESHOLD_CALIBRATION_ENABLED": {
       "set": true,
       "values": [

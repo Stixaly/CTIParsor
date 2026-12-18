@@ -82,6 +82,7 @@ own rule whatever the mode: loopback clients, or the `METRICS_TOKEN` bearer (see
 | `GET` | `/api/jobs/{id}/bundle/ledger` | What Stage 4 did with each entity and relationship row when it built the stored bundle (ADR-0061): what each became, what was rewritten or dropped and why, why each generated object exists. Optional `?mode=…` as on the bundle route: the ledger of the on-demand export (its `not_reviewed` drops included). 404 when the bundle predates the ledger — a quick finalize writes one |
 | `GET` | `/api/jobs/{id}/bundle/lint` | Check the stored bundle and its mapping ledger on demand (reader, 10 requests/minute). Returns `findings`, exact `counts`, `truncated` and `not_evaluated` by rule, plus `skipped_objects` and `unparsable_dates`. A finding's object ID longer than 256 characters is cut to its first 256 characters and returned with the number of characters removed. If the JSON is readable but has no object list, `bundle_error` explains why all rules are marked `not_evaluated`. 404 when the job or bundle is missing; 409 for a refused bundle; 500 if the stored bundle JSON cannot be read. For a readable bundle, a missing or invalid ledger disables L04 and L08 only. See [the ledger fields checked by lint](stix-output.md#bundle-consistency-checks-963). |
 | `POST` | `/api/jobs/{job_id}/export/opencti/preview` | [Preview an OpenCTI export](#opencti-export-preview-adr-0136) for the stored, validated bundle (analyst, 10/minute). Body: `{"destination": "opencti"}`. |
+| `POST` | `/api/jobs/{job_id}/push/taxii` | [Push a validated bundle to a TAXII 2.1 collection](#taxii-21-push-1023-adr-0137) (analyst, 10/minute). Target configured via environment variables. |
 | `GET` | `/api/jobs/{id}/summary` | The readable summary of the report (ADR-0114), below. `format=markdown` (default) answers `text/markdown` as an attachment `<report>_summary.md`; `format=html` answers `text/html` inline (printable page with a CSP). The `X-Bundle-Validation` header carries Stage 5's verdict. 404 when the job has no bundle yet, 409 when Stage 5 refused it (below), 422 for another `format` |
 | `GET` | `/api/jobs/{id}/navigator` | UTF-8 ATT&CK Navigator 4.5 layer as `<report>_<domain>_layer.json` (`Cache-Control: no-store`; reader; 10/minute). Requires `domain=enterprise-attack`, `mobile-attack` or `ics-attack`; optional `mode=all` or `reviewed_only` follows `/bundle`, including its 404 and 409 rules. Unknown domain or mode returns 400. A domain with no techniques in the bundle returns 200 with `X-Navigator-Techniques: 0`; `X-Navigator-Skipped` counts unusable attack-patterns. `X-Navigator-Warning` can include `attack-release-unknown` and `attack-index-mismatch`, comma-separated. Unreadable bundle JSON or a missing or non-list `objects` field returns 500 (`Bundle JSON is corrupted`). An index with no tactics for the requested domain returns 503 (`ATT&CK index unavailable`). See [Navigator layer](stix-output.md#navigator-layer). |
 | `GET` | `/api/jobs/{id}/source` | Stream the original uploaded file |
@@ -135,6 +136,43 @@ unvalidated or oversized bundle, or a denied TLP, is `409`. An unusable
 token file is `503`. The preview is advisory: asynchronous indexing, concurrent
 writes, objects the token cannot see, and OpenCTI's upsert rules can make the
 subsequent push differ. See [ADR-0136](adr/0136-read-opencti-before-export.md).
+
+### TAXII 2.1 push (#1023, ADR-0137)
+
+`POST /api/jobs/{job_id}/push/taxii` pushes the job's stored STIX 2.1 bundle
+to the environment-configured TAXII 2.1 collection
+([configuration.md](configuration.md#taxii-21-push-client-1023)). Minimum role
+is `analyst` (`api/auth/permissions.py`), rate-limited to `10/minute`, and
+logged by the API audit middleware (`audit_events`, ADR-0097). No URL,
+collection, or credential is accepted in the request body.
+
+Before any DNS resolution or network request, the route enforces:
+- a stored bundle with `bundle_validation == "validated"` (ADR-0084; `409` on
+  absent, `invalid`, or `unverified` bundles);
+- `TAXII_MAX_BUNDLE_BYTES` (default 32 MiB) and bounded JSON parsing (`409`);
+- fail-closed TLP against `TAXII_MAX_TLP` (default `GREEN`), checking both
+  `job["tlp_level"]` (falling back to `STIX_TLP`) and STIX
+  `object_marking_refs` / `granular_markings` (`409` with `error: "tlp_too_high"`
+  or on unrecognized/conflicting/dangling `marking-definition` references).
+
+The client discovers the API root via `GET <base>/taxii2/` (unless
+`TAXII_API_ROOT` overrides it, rejecting cross-origin discovered roots), checks
+`can_write` on `TAXII_COLLECTION_ID` via `GET <api_root>/collections/`, and
+posts `{"objects": chunk}` (`Content-Type: application/taxii+json;version=2.1`)
+to `<api_root>/collections/<id>/objects/` in batches of `TAXII_BATCH_SIZE`
+(default 100), accepting `200` or `202` and parsing the TAXII 2.1 Status
+Resource. On `enrich` mode jobs (ADR-0090), the complete bundle is pushed;
+deterministic UUIDv5 STIX IDs (ADR-0066) provide server-side deduplication on
+re-push.
+
+Response (`TaxiiPushResponse`):
+`{ job_id, collection_id, api_root, objects_sent, batches, status, success_count, failure_count, pending_count, status_ids, idempotency_key }`.
+
+Error status codes: `403` (requires `analyst`), `404` (unknown job), `409` (no
+validated bundle, bundle over cap, or TLP refused), `429` (rate limit), `502`
+(upstream TAXII server, collection, TLS/pinning, or response error), `503`
+(missing/invalid `TAXII_*` configuration, unreadable/permissive `TAXII_AUTH_FILE`,
+or SSRF destination refusal). See [ADR-0137](adr/0137-taxii-21-push-client.md).
 
 ### The readable summary (ADR-0114, #695)
 
@@ -820,6 +858,16 @@ the docstring of each class says the same. The table is checked against the clas
 | `DestinationError` (`api/opencti_client.py`) | An export destination URL is refused (scheme, host, resolved address, shape) | 400 with the message when registering the destination; affected preview objects are `unverified` if the destination address fails re-checking. In the push, a refused destination is retried like a transport failure and the final failure is a 502 with the export row. |
 | `TokenError` (`api/opencti_client.py`) | `OPENCTI_TOKEN_FILE` is unset, unreadable, not a regular file, group/other accessible, or empty | 503 without the token value, never logged |
 | `ResponseError` (`api/opencti_client.py`) | The OpenCTI end is unreachable or its answer unusable (HTTP error, oversized, not JSON, too deep, too many redirects, or redirect refused (preview only)) | The push answers 502 after bounded retries and stores the error in `export_jobs`. Affected preview objects are `unverified`. |
+| `TaxiiError` (`api/taxii_client.py`) | Base error for TAXII 2.1 client failures | Caught by the CLI (`main.py --push-taxii`) to fail the run cleanly; subclasses map to 409, 502, or 503 on `POST /api/jobs/{job_id}/push/taxii`. |
+| `TaxiiConfigError` (`api/taxii_client.py`) | Missing, invalid, or unsafe `TAXII_*` configuration | 503 with the message (`POST /api/jobs/{job_id}/push/taxii`). |
+| `TaxiiAuthError` (`api/taxii_client.py`) | `TAXII_AUTH_TYPE` or `TAXII_AUTH_FILE` is missing, unreadable, permissive (not chmod 600), symlinked, or malformed | 503 with a static client-facing message (never exposing path, permissions, or secret). |
+| `TaxiiDestinationError` (`api/taxii_client.py`) | TAXII URL or API root refused by SSRF or scheme policy | 503 during client initialization; `TaxiiResponseError` (502) if raised during discovery or redirect re-validation. |
+| `TaxiiTlpError` (`api/taxii_client.py`) | Job or bundle TLP is unrecognized, conflicting, dangling, or exceeds `TAXII_MAX_TLP` (fail-closed) | 409 (`{"error": "tlp_too_high", ...}`). |
+| `TaxiiBundleError` (`api/taxii_client.py`) | Bundle is malformed or exceeds `TAXII_MAX_BUNDLE_BYTES` | 409 with the message. |
+| `TaxiiResponseError` (`api/taxii_client.py`) | Upstream TAXII response is malformed, oversized, cross-origin on discovery, or violated redirect/SSRF policy | 502 with the error summary. |
+| `TaxiiCollectionError` (`api/taxii_client.py`) | Target TAXII collection does not exist or has `can_write=false` | 502 with the error summary. |
+| `TaxiiUpstreamError` (`api/taxii_client.py`) | Upstream TAXII server rejected the request or failed transport after bounded retries | 502 with the error summary. |
+| `TaxiiTlsError` (`api/taxii_client.py`) | TLS handshake, certificate check, or `TAXII_CERT_SHA256` leaf pin verification failed | 502 with the error summary. |
 | `MigrationError` (`api/migrate.py`) | The database cannot be brought to this code's schema version | The process does not start (`api.db.init_db`); `python -m api.migrate up` prints `migration refused: <message>` and exits 1 |
 | `BaselineError` (`pipeline/baseline_stix.py`) | The baseline bundle cannot be used | 400 with the message in the baseline routes and at job intake; the worker marks the finalize failed with the message as the job's error |
 | `BundleInvalidError` (`api/worker.py`) | The rebuilt bundle fails the Stage 5 schemas | 409 on `POST` finalize with `{"validation": "invalid", "errors": [...]}`; the job is not completed and `GET` bundle answers 409 |

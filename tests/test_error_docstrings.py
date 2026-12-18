@@ -20,6 +20,11 @@ DOCUMENTED = {
     "api.worker": ("BundleInvalidError", "FinalizeOvertaken"),
     "pipeline.web_capture": ("CaptureError", "CaptureUnavailable"),
     "api.opencti_client": ("DestinationError", "TokenError", "ResponseError"),
+    "api.taxii_client": (
+        "TaxiiError", "TaxiiConfigError", "TaxiiAuthError", "TaxiiDestinationError",
+        "TaxiiTlpError", "TaxiiBundleError", "TaxiiResponseError",
+        "TaxiiCollectionError", "TaxiiUpstreamError", "TaxiiTlsError",
+    ),
 }
 
 # A class whose name ends in Error but which is not an exception: a Pydantic response model.
