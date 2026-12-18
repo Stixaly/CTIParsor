@@ -25,6 +25,17 @@ theme.
   `analyst`, `10/minute`, `audit_events`) and `main.py --push-taxii`, with `fuzz/fuzz_taxii_response.py` (5 corpus
   seeds) and updated `contract/{openapi,cli,config}.json`. TAXII 2.1 server, pull/polling, and channels (#701)
   remain out of scope; live integration against OASIS `medallion` and OpenCTI TAXII 2.1 is pending.
+- **Native PostgreSQL job and rebuild queue with `FOR UPDATE SKIP LOCKED`, `LISTEN/NOTIFY`, and server clock (#1062, ADR-0046).**
+  `claim_next_queued` and `claim_next_rebuild` (`api/queue_loop.py`) now claim rows via atomic CTEs with
+  `FOR UPDATE SKIP LOCKED`, backed by composite index `idx_jobs_status_created` on `jobs (status, created_at)`
+  (migration `v0032_jobs_queue_index`). Enqueueing transactions (`run_pipeline_async`, `start_job`,
+  `_enqueue_rebuild`, and requeue/settlement paths) emit empty-payload `pg_notify` events on
+  `ctiparsor_job_queued` and `ctiparsor_rebuild_queued`; `WorkerLoop` waits via `selectors.DefaultSelector()` on
+  the autocommit `LISTEN` socket and a `stop()` wakeup pipe, falling back fail-soft to `WORKER_POLL_S` (2.0 s)
+  with secret redaction on error logs. All claim, heartbeat, lease-expiry, and `worker_heartbeats` pruning
+  timestamps now use PostgreSQL `NOW()` (`_PG_NOW_ISO`, `NOW() - make_interval(secs => ?)`), eliminating worker
+  clock-skew sensitivity. On a 3-worker micro-benchmark (`ctiparsor_f1062`, 12 jobs, `poll_s=2.0`), claim latency
+  dropped from median 2257.5 ms (p95 2894.3 ms) poll-only to median 13.9 ms (p95 28.9 ms).
 - **ATT&CK exact-id gap diagnosed; parent fallback measured and shipped behind a flag, off by default (#935, #981).**
   `docs/eval/ttp-exact-id-935-981.md` + `python -m evaluation.ttp_exact_errors`: on AnnoCTR dev the parent/exact
   gap is mostly an annotation convention (129/129 gold ids are parent-level); the parent-fallback rule lifts exact
@@ -169,8 +180,10 @@ theme.
 - **A report deleted while another analyst reviews it (#1040).** *Accept pending* and the bulk decisions answered
   200 with a count of 0, and creating a relationship answered 500. They now answer 404. When PostgreSQL cancels
   the creation of a relationship, or the bulk decision on relationships, to end a deadlock with a deletion in
-  progress, the request runs again, three attempts in all, then answers 503. Splitting an entity (#1138) still
-  has the same kind of defect; the OpenCTI export's (#1139) and the finalize's (#1140) are fixed.
+  progress, the request runs again, three attempts in all, then answers 503. The same kind of defect is fixed
+  for the OpenCTI export (#1139), the finalize (#1140) and the split and merge of entities (#1138): a split of a
+  report deleted midway answered 500, or a misleading 409 "current 0" with an expected revision, and now answers
+  404 with nothing written; a deletion that arrives once the operation holds the report waits for it to finish.
 - **A finalize racing a report's deletion (#1140) and the rebuild's attempts counter (#1173).** A finalize that
   ran while the report was being deleted could answer 202 and leave a rebuild request for a report that no longer
   exists. The finalize now locks the report's row (without blocking review writes) and the deletion waits for it,

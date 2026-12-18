@@ -477,6 +477,7 @@ def start_job(
 
     `extraction_scope` is what `resolve_extraction_scope` returned (None = every type).
     """
+    from api.queue_loop import notify_job_queued
     from api.worker import run_pipeline_async
 
     tlp, pap = baseline_markings(baseline, tlp, pap)
@@ -512,6 +513,7 @@ def start_job(
                 if check_duplicate:
                     position = _checked_queue_position(conn, job_id)
                     _insert_progress_event(conn, job_id, EVENT_QUEUED, {"status": "queued", "position": position})
+                    notify_job_queued(conn)
                 body_done = True  # the last statement of the transaction: a failure after it is at COMMIT
     except HTTPException:
         raise
