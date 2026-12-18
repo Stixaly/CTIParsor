@@ -78,3 +78,19 @@ class ExportPreview(ApiResponse):
     checked_at: str = Field(description="UTC timestamp at the start of the lookup.")
     objects: list[ExportPreviewObject]
     counts: ExportPreviewCounts
+
+
+class TaxiiPushResponse(ApiResponse):
+    """Answer of POST /api/jobs/{job_id}/push/taxii (#1023, ADR-0137)."""
+
+    job_id: str
+    collection_id: str
+    api_root: str
+    objects_sent: int
+    batches: int
+    status: str
+    success_count: int
+    failure_count: int
+    pending_count: int
+    status_ids: list[str]
+    idempotency_key: str

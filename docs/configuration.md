@@ -23,6 +23,7 @@ whole file, so a change takes effect at the next `docker compose up -d`.
 - [Expert tuning](#expert-tuning)
 - [Web server and Docker Compose](#web-server-and-docker-compose)
 - [Authentication](#authentication)
+- [TAXII 2.1 push client](#taxii-21-push-client-1023)
 
 Every on/off flag below reads the same vocabulary, case- and whitespace-
 insensitive: `1`, `true`, `yes`, `on` enable; `0`, `false`, `no`, `off` disable.
@@ -1090,3 +1091,72 @@ records that revision in its `org.opencontainers.image.revision` label and as
 `CTIPARSOR_GIT_REV`; the run config and the build record report it inside the
 container, which has no repository to read. On a checkout, `git rev-parse HEAD`
 wins.
+
+## TAXII 2.1 push client (#1023)
+
+Push a validated STIX 2.1 bundle (`bundle_validation == "validated"`,
+[ADR-0084](adr/0084-a-bundle-stage-5-refuses-is-not-served.md)) to a TAXII 2.1
+collection via `POST /api/jobs/{job_id}/push/taxii` ([api.md](api.md#taxii-21-push-1023-adr-0137))
+or `main.py --push-taxii` ([ADR-0137](adr/0137-taxii-21-push-client.md)). Unlike
+OpenCTI export (`.env.example` section 15, [ADR-0118](adr/0118-export-a-validated-bundle-to-opencti.md)),
+TAXII 2.1 push is configured strictly via environment variables (no
+`export_destinations` or `export_jobs` database rows, and no per-request URL or
+credentials). TAXII 2.1 server, pull/polling, and channels (#701) are out of
+scope.
+
+```env
+# Base URL of the TAXII 2.1 server (https required unless listed in
+# TAXII_DEV_ALLOWLIST; never supplied per request).
+# TAXII_SERVER_URL=
+# Target TAXII 2.1 collection ID (safe path segment: ^[A-Za-z0-9._-]{1,128}$ without '..').
+# TAXII_COLLECTION_ID=
+# Optional API root path or URL override; when unset, discovered from /taxii2/.
+# TAXII_API_ROOT=
+# Authentication mode: none | bearer | basic (any other value fails closed).
+# TAXII_AUTH_TYPE=none
+# Path to a chmod 600 regular file holding <token> (bearer) or <user>:<password> (basic).
+# TAXII_AUTH_FILE=
+# Fail-closed TLP ceiling: CLEAR | GREEN | AMBER | AMBER+STRICT | RED.
+# TAXII_MAX_TLP=GREEN
+# Comma-separated host[:port] entries for private RFC1918/ULA TAXII hosts (https required).
+# TAXII_ALLOWED_HOSTS=
+# Dev/test only: comma-separated host[:port] entries allowed over plain http (loopback only).
+# TAXII_DEV_ALLOWLIST=
+# Verify TLS certificate chain and hostname (set false only with TAXII_CERT_SHA256).
+# TAXII_TLS_VERIFY=true
+# Optional 64-hex-char SHA-256 leaf certificate fingerprint (colons allowed).
+# TAXII_CERT_SHA256=
+# Seconds per HTTP attempt (connect phase capped at 10 s).
+# TAXII_TIMEOUT_S=30
+# Bounded retry count on transient network/429/5xx failures.
+# TAXII_MAX_ATTEMPTS=3
+# Backoff multiplier in seconds between transient retries (backoff * attempt).
+# TAXII_RETRY_BACKOFF_S=2
+# Maximum manual redirect hops (each hop re-validated against SSRF rules).
+# TAXII_MAX_REDIRECTS=5
+# STIX objects sent per POST /collections/<id>/objects/ batch.
+# TAXII_BATCH_SIZE=100
+# Hard cap on TAXII server response bodies, in bytes (10 MiB).
+# TAXII_MAX_RESPONSE_BYTES=10485760
+# Maximum STIX bundle size accepted for push, in bytes (32 MiB).
+# TAXII_MAX_BUNDLE_BYTES=33554432
+```
+
+- **Fail-closed TLP (`TAXII_MAX_TLP=GREEN`):** checked before any DNS lookup or
+  network call against both the job's `tlp_level` (falling back to `STIX_TLP`)
+  and every STIX `object_marking_refs` / `granular_markings` entry in the
+  bundle. Any unrecognized, conflicting, or dangling `marking-definition`
+  reference is refused.
+- **SSRF and TLS pinning:** `https` is required by default, and every address
+  must be public unless listed in `TAXII_ALLOWED_HOSTS` (RFC 1918 / IPv6 ULA
+  over `https` only) or `TAXII_DEV_ALLOWLIST` (loopback only). Cloud metadata,
+  link-local, CGNAT, site-local, `0.0.0.0/8`, 6to4/Teredo, multicast,
+  reserved, and unspecified addresses are always refused, and proxy environment
+  variables are ignored (`trust_env=False`). When `TAXII_CERT_SHA256` is set,
+  the peer leaf certificate SHA-256 is verified immediately after the TLS
+  handshake before any HTTP request or credential is sent (plain `http` targets
+  and redirects are refused).
+- **Credentials (`TAXII_AUTH_FILE`):** opened with `O_NOFOLLOW` and verified
+  with `fstat` to be a regular file with no group/other permission bits
+  (`chmod 600`), printable ASCII/control-char checked, and never logged or
+  printed in errors.

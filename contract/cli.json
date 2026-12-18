@@ -74,6 +74,16 @@
       "required": false,
       "type": null
     },
+    "main.py --push-taxii": {
+      "action": "store_true",
+      "choices": null,
+      "const": true,
+      "default": false,
+      "group": null,
+      "nargs": 0,
+      "required": false,
+      "type": null
+    },
     "main.py --require-stage": {
       "action": "append",
       "choices": null,

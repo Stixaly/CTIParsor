@@ -9,6 +9,22 @@ theme.
 
 ## [Unreleased]
 
+- **TAXII 2.1 push client for validated STIX 2.1 bundles (#1023, ADR-0137).** In-house client (`api/taxii_client.py`)
+  built on `httpx` and the pinned-socket SSRF transport of `api/opencti_client.py` (no new external dependencies;
+  `cabby` supports TAXII 1.x only). Configured strictly via environment variables (`TAXII_SERVER_URL`,
+  `TAXII_COLLECTION_ID`, `TAXII_API_ROOT`, `TAXII_AUTH_TYPE`, `TAXII_AUTH_FILE`, `TAXII_MAX_TLP` default `GREEN`,
+  `TAXII_ALLOWED_HOSTS`, `TAXII_DEV_ALLOWLIST`, `TAXII_TLS_VERIFY`, `TAXII_CERT_SHA256`, `TAXII_TIMEOUT_S`,
+  `TAXII_MAX_ATTEMPTS`, `TAXII_RETRY_BACKOFF_S`, `TAXII_MAX_REDIRECTS`, `TAXII_BATCH_SIZE`,
+  `TAXII_MAX_RESPONSE_BYTES`, `TAXII_MAX_BUNDLE_BYTES`; no change to `export_destinations`/`export_jobs`). Performs
+  `/taxii2/` discovery (rejecting cross-origin `api_roots`), `can_write` collection verification, and batched
+  `POST /collections/<id>/objects/` (`application/taxii+json;version=2.1`, 200/202 Status parsing), relying on
+  deterministic UUIDv5 IDs (ADR-0066) for server-side deduplication and pushing the full bundle on `enrich` jobs
+  (ADR-0090). Enforces `bundle_validation == "validated"` (ADR-0084), fail-closed TLP on both job and STIX bundle
+  markings, SSRF IP/scheme pinning with `trust_env=False`, post-handshake leaf cert SHA-256 pinning, and
+  `O_NOFOLLOW` `chmod 600` auth files. Exposed via `POST /api/jobs/{job_id}/push/taxii` (`TaxiiPushResponse`, role
+  `analyst`, `10/minute`, `audit_events`) and `main.py --push-taxii`, with `fuzz/fuzz_taxii_response.py` (5 corpus
+  seeds) and updated `contract/{openapi,cli,config}.json`. TAXII 2.1 server, pull/polling, and channels (#701)
+  remain out of scope; live integration against OASIS `medallion` and OpenCTI TAXII 2.1 is pending.
 - **ATT&CK exact-id gap diagnosed; parent fallback measured and shipped behind a flag, off by default (#935, #981).**
   `docs/eval/ttp-exact-id-935-981.md` + `python -m evaluation.ttp_exact_errors`: on AnnoCTR dev the parent/exact
   gap is mostly an annotation convention (129/129 gold ids are parent-level); the parent-fallback rule lifts exact

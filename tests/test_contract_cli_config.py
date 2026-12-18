@@ -75,7 +75,8 @@ def test_the_real_cli():
     assert entries["main.py file"]["group"] == entries["main.py --input-dir"]["group"] == group
     assert {k for k in entries if k.startswith("main.py ")} == {
         "main.py file", "main.py --input-dir", "main.py --output", "main.py --output-dir",
-        "main.py --disable-stage", "main.py --require-stage", "main.py --policy", "main.py --no-llm"}
+        "main.py --disable-stage", "main.py --require-stage", "main.py --policy", "main.py --no-llm",
+        "main.py --push-taxii"}
     assert entries["main.py --policy"]["default"] == "db"
     assert entries["main.py --no-llm"]["const"] is True and entries["main.py --output"]["type"] is None
     from pipeline.orchestrator import STAGES

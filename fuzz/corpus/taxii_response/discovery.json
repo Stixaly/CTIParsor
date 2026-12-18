@@ -1,0 +1,9 @@
+{
+  "title": "CTIParsor Test TAXII Server",
+  "description": "Primary TAXII 2.1 server",
+  "default": "https://taxii.example.org/api1/",
+  "api_roots": [
+    "https://taxii.example.org/api1/",
+    "https://taxii.example.org/api2/"
+  ]
+}
