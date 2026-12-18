@@ -114,7 +114,8 @@ def identify_comention_edges(stix_objects: list) -> list[dict]:
     }
 
     def type_of(ref: str) -> str:
-        return types.get(ref or "", "")
+        t = types.get(ref or "", "")
+        return t if isinstance(t, str) else ""
 
     stamped: list[dict] = []
     for i, o in enumerate(stix_objects):

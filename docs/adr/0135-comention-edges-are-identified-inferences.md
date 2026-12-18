@@ -4,7 +4,7 @@
 **Date:** 2026-12-17
 **Deciders:** maintainer (décision tranchée dans ce ADR, mesure publiée ci-dessous)
 **Amends:** ADR-0101 (le produit mono-acteur restait une inférence au label `reported` — « known limit »), ADR-0013 (amendement 2026-10-26), ADR-0093 (le « Why »), ADR-0106 (mécanisme du flag par défaut off)
-**Relates to:** issues #666, #670, #709 (dépendances livrées), [ADR-0134](0134-confidence-score-policy.md) (pas de seuil de confiance), [ADR-0111](0111-reviewed-only-export.md), `docs/contracts.md`, `contract/stix.json`, `docs/eval/relation-fp-taxonomy-2026-12-13.md` (classe `co_mention`)
+**Relates to:** issues #666, #670, #709 (dépendances livrées), [ADR-0134](0134-confidence-score-policy.md) (pas de seuil de confiance), [ADR-0111](0111-reviewed-only-export-and-bundle-verdict.md), `docs/contracts.md`, `contract/stix.json`, `docs/eval/relation-fp-taxonomy-2026-12-13.md` (classe `co_mention`)
 
 ## Context
 
