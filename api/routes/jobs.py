@@ -586,6 +586,15 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
     with _lock:
         with get_conn() as conn:
             with transaction(conn):
+                # #1140: lock the report's row before the write, so a DELETE that commits from
+                # here waits for this transaction instead of racing it.  FOR KEY SHARE, not
+                # FOR UPDATE: a concurrent review write is not blocked by it.
+                locked = conn.execute(
+                    "SELECT status, review_revision, bundle_review_revision FROM jobs WHERE id=? FOR KEY SHARE",
+                    (job_id,),
+                ).fetchone()
+                if locked is None:
+                    raise HTTPException(404, "Job not found")
                 conn.execute(
                     "INSERT INTO rebuild_jobs (job_id, requested_revision, status, worker_id, heartbeat_at, "
                     "attempts, created_at, quick, mode, result) "
@@ -596,6 +605,8 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
                     " mode = excluded.mode, "
                     " status = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN 'pending' "
                     "               ELSE rebuild_jobs.status END, "
+                    " attempts = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN 0 "
+                    "                 ELSE rebuild_jobs.attempts END, "
                     " worker_id = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN NULL "
                     "                  ELSE rebuild_jobs.worker_id END, "
                     " heartbeat_at = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN NULL "
@@ -763,6 +774,10 @@ def _delete_job(job_id: str) -> bool:
             # leave orphaned rows.
             try:
                 with transaction(conn):
+                    # Lock the job's row before deleting anything: a finalize that holds it
+                    # (FOR KEY SHARE, #1140) commits its rebuild_jobs row first, and the
+                    # DELETE below then removes it with the job.
+                    conn.execute("SELECT 1 FROM jobs WHERE id=? FOR UPDATE", (job_id,))
                     # Delete children first so a crash mid-delete doesn't leave orphaned rows
                     # (the FK CASCADE would do this automatically when foreign_keys=ON, but
                     # deleting explicitly makes the order safe regardless of PRAGMA state)
