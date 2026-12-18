@@ -23,6 +23,8 @@ GOVERNANCE = ROOT / "GOVERNANCE.md"
 EDITORCONFIG = ROOT / ".editorconfig"
 PRECOMMIT = ROOT / ".pre-commit-config.yaml"
 CI_LOCK = ROOT / "requirements" / "requirements-ci.lock.txt"
+#: The hooks that must run the version the CI lock installs: package -> hook repository.
+LOCKED_HOOKS = {"ruff": "astral-sh/ruff-pre-commit", "reuse": "fsfe/reuse-tool"}
 
 #: The files issue #941 adds.  The licence text under ``LICENSES/`` is not one of
 #: them: licence texts are third-party and are exempt from the e-mail check.
@@ -98,7 +100,7 @@ def _coc_problems(text: str) -> list[str]:
 
 
 def _precommit_problems(text: str, lock: str) -> list[str]:
-    """What is wrong with .pre-commit-config.yaml: a short rev, or a ruff that drifts."""
+    """What is wrong with .pre-commit-config.yaml: a short rev, or a ruff or reuse that drifts."""
     problems: list[str] = []
     revs = re.findall(r"rev:\s*(\S+)", text)
     if not revs:
@@ -106,14 +108,15 @@ def _precommit_problems(text: str, lock: str) -> list[str]:
     for rev in revs:
         if not re.fullmatch(r"[0-9a-f]{40}", rev):
             problems.append(f"rev {rev!r} is not a 40-character commit SHA")
-    locked = re.search(r"(?m)^ruff==(\d+\.\d+\.\d+)", lock)
-    stated = re.search(r"astral-sh/ruff-pre-commit\s*\n\s*rev:\s*\S+\s*#\s*v(\d+\.\d+\.\d+)", text)
-    if not locked:
-        problems.append("the CI lock does not pin ruff")
-    elif not stated:
-        problems.append("the ruff rev carries no version comment")
-    elif stated.group(1) != locked.group(1):
-        problems.append(f"the ruff comment says v{stated.group(1)}, the CI lock pins {locked.group(1)}")
+    for package, repo in LOCKED_HOOKS.items():
+        locked = re.search(rf"(?m)^{package}==(\d+\.\d+\.\d+)", lock)
+        stated = re.search(rf"{re.escape(repo)}\s*\n\s*rev:\s*\S+\s*#\s*v(\d+\.\d+\.\d+)", text)
+        if not locked:
+            problems.append(f"the CI lock does not pin {package}")
+        elif not stated:
+            problems.append(f"the {package} rev carries no version comment")
+        elif stated.group(1) != locked.group(1):
+            problems.append(f"the {package} comment says v{stated.group(1)}, the CI lock pins {locked.group(1)}")
     return problems
 
 
@@ -154,6 +157,17 @@ def test_the_new_files_carry_no_e_mail_address():
     assert not problems, problems
 
 
+def test_a_hook_that_drifts_from_the_ci_lock_is_reported():
+    lock = "ruff==0.16.6 \\\nreuse==6.2.0 \\\n"
+    config = (
+        "  - repo: https://github.com/astral-sh/ruff-pre-commit\n"
+        f"    rev: {'a' * 40}  # v0.16.6\n"
+        "  - repo: https://github.com/fsfe/reuse-tool\n"
+        f"    rev: {'b' * 40}  # v6.3.0\n"
+    )
+    assert _precommit_problems(config, lock) == ["the reuse comment says v6.3.0, the CI lock pins 6.2.0"]
+
+
 def test_every_pre_commit_rev_is_a_full_sha_and_ruff_matches_the_ci_lock():
     problems = _precommit_problems(PRECOMMIT.read_text(encoding="utf-8"), CI_LOCK.read_text(encoding="utf-8"))
     assert not problems, problems
@@ -166,7 +180,10 @@ def test_a_conduct_report_is_never_published():
 
 def test_dependabot_keeps_the_pre_commit_hooks_current():
     config = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
-    assert any(u.get("package-ecosystem") == "pre-commit" for u in config["updates"])
+    [entry] = [u for u in config["updates"] if u.get("package-ecosystem") == "pre-commit"]
+    # ruff and reuse follow the CI lock (#1176): a Dependabot bump would drift from it.
+    ignored = {rule["dependency-name"] for rule in entry.get("ignore", [])}
+    assert ignored == {f"https://github.com/{repo}" for repo in LOCKED_HOOKS.values()}
 
 
 def test_codeowners_is_one_star_rule_owned_by_the_maintainer():

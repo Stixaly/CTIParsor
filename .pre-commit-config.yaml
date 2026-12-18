@@ -4,7 +4,9 @@
 #
 # Each `rev` is the full commit SHA of the tag named in the comment, the
 # annotated tag dereferenced to its commit.  Read from
-# `gh api repos/<repo>/git/ref/tags/<tag>` on 2026-12-17.
+# `gh api repos/<repo>/git/ref/tags/<tag>` on 2026-12-17 (reuse on 2026-12-18).
+# ruff and reuse follow the CI lock, so Dependabot leaves them alone
+# (.github/dependabot.yml): `make update-deps` moves the lock, then these revs.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4  # v0.17.7, as requirements/requirements-ci.lock.txt
@@ -12,7 +14,7 @@ repos:
       - id: ruff-check
 
   - repo: https://github.com/fsfe/reuse-tool
-    rev: ea739bff9c6daa1c4c8a5c5dfd069f3fb0374728  # v6.3.0, as requirements/requirements-ci.lock.txt
+    rev: a1bb792acda6fd0724936b4ebbdbc8eceb9c0459  # v6.2.0, as requirements/requirements-ci.lock.txt
     hooks:
       - id: reuse
 
