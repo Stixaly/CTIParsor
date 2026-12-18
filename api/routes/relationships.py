@@ -593,11 +593,15 @@ def _revision_for_update(conn, job_id: str) -> int:
     trigger bump cannot land between this read and our writes: any committed
     change to the job's entities or relationships is either already visible here
     (and fails the caller's expected_revision) or blocks on this lock until we
-    commit."""
+    commit.  HTTPException(404, "Job not found") when the job no longer exists —
+    deleted between the route's plain read and this lock (#1138): the same answer
+    require_job gives, never a revision of 0 behind a misleading 409 or a 500."""
     row = conn.execute(
         "SELECT review_revision FROM jobs WHERE id=? FOR UPDATE", (job_id,)
     ).fetchone()
-    return int(row["review_revision"]) if row else 0
+    if row is None:
+        raise HTTPException(404, "Job not found")
+    return int(row["review_revision"])
 
 
 def _require_revision(conn, job_id: str, expected: int | None) -> None:
