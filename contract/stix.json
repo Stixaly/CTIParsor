@@ -295,6 +295,16 @@
         "array"
       ]
     },
+    "property indicator x_ctiparsor_citations": {
+      "types": [
+        "object"
+      ]
+    },
+    "property malware x_ctiparsor_citations": {
+      "types": [
+        "object"
+      ]
+    },
     "property malware x_ctiparsor_mentions": {
       "types": [
         "array"

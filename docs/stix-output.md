@@ -152,6 +152,67 @@ sentence when there is one, and the outcome or refusal reason. The reasons are
 `rejected_by_analyst`, `denied`, `held_for_review`, `not_reviewed`, `not_checked`
 and `alias_limit`.
 
+## Governed object properties, each value with its citation (#975 lot 2, ADR-0139)
+
+Beyond `name` and `aliases`, Stage 4 writes the STIX 2.1 properties the report
+itself states (`pipeline/object_properties.py`): `malware_types`,
+`capabilities`, `implementation_languages`, `architecture_execution_envs` and
+`is_family` on a `malware`; `threat_actor_types`, `primary_motivation`,
+`secondary_motivations`, `sophistication`, `resource_level`, `roles` and
+`goals` on a `threat-actor`/`intrusion-set`; `tool_types` on a `tool`;
+`indicator_types` and `kill_chain_phases` on an `indicator`.
+
+The common rule: **a value is written only when the report gives it, with the
+sentence that says it, and only in the STIX 2.1 open vocabulary** (the
+`stix2.v21.vocab` lists plus the producer extensions ADR-0139 records:
+`financial-gain`/`espionage` for motivations, `rust` for implementation
+languages; `apply_to_object` refuses any value outside the property's
+vocabulary whatever the source). "Non précisé" writes nothing.
+Every written value carries its citation in two places: on the object as
+`x_ctiparsor_citations = {property: {value: sentence}}` (a custom property —
+OpenCTI drops every `x_` on import, the citation stays in the bundle file and
+the ledger), and in the mapping ledger as `objects[<id>].properties`. A test
+(`tests/test_issue_975.py::test_no_governed_value_without_a_citation_located_in_the_report`)
+walks every built bundle and asserts no governed value lacks a citation located
+in the report text.
+
+Values come from two sources, in confidence order: a deterministic lexicon
+matched on the object's mention sentences only, then one closed question per
+entity (`build_stix_bundle(object_property_infer=...)`, injected like Stage
+4c's inferer, `None` by default so the mapping stays network-free) whose answer
+is constrained by an enumerated JSON schema (`models/schemas.py`, the #955
+mechanism). A question answer whose citation does not locate verbatim in the
+report is dropped and counted in `llm_stats`
+(`object_property_citation_unlocatable`), an out-of-vocabulary value likewise
+(`object_property_value_out_of_vocab`), and every extra field the model returns
+is counted, not dropped (`object_property_ignored_field.<name>`).
+
+`is_family` is required by STIX 2.1 on every `malware`, so it defaults to
+`true`; it becomes `false` only on a cited sentence ("a precise sample of X",
+"this variant", …). `indicator_types` is no longer hardcoded to
+`malicious-activity`: the observable's role (#958) maps `malicious` to it with
+the role's sentence as citation, and an Indicator with no citable value ships
+without the property. `kill_chain_phases` is set when a mention sentence of the
+indicator names an ATT&CK phase, cited under `kill_chain_phases:mitre-attack/<phase>`.
+
+The pass is deterministic by default. `OBJECT_PROPERTIES=false` disables it
+entirely; `OBJECT_PROPERTY_<NAME>=false` (e.g.
+`OBJECT_PROPERTY_MALWARE_TYPES=false`) disables one property — that is how a
+property whose measured precision falls under the threshold stays off.
+Measurement (needs-eval): once the annotated sample of #933 exists, per property
+`pipeline/object_properties.precision_report(extracted, gold)` gives
+justes/fausses/absentes and the precision; the threshold is fixed in advance at
+`PRECISION_MIN = 0.80`, a property below it is disabled by its flag. Until the
+#933 data lands, the executable measurement is the inline annotated sample of
+`tests/test_issue_975.py`:
+
+    SKIP_HEAVY_MODELS=1 pytest -q tests/test_issue_975.py -k precision
+
+In the review UI, the focused entity's properties are shown with their
+citations and its aliases (`frontend/src/pages/Review.tsx`, panel
+`entity-stix-properties`, read from the bundle ledger); rejecting the entity's
+row removes the object and its properties from the next bundle.
+
 ## Context in descriptions (ADR-0093)
 
 OpenCTI shows a STIX `description` as GitHub-flavoured Markdown, so the

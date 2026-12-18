@@ -12,7 +12,7 @@ import json
 import logging
 from enum import Enum
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 logger = logging.getLogger(__name__)
 
@@ -274,3 +274,210 @@ class RawEntity(BaseModel):
     # value does not appear in the text at all (an LLM name without a
     # citation): "no proof" stays visible, a position is never invented.
     mentions: list[Mention] = []
+
+
+# ── STIX 2.1 open vocabularies for the governed object properties (ADR-0137, #975) ──
+#
+# The allowed values are the STIX 2.1 open vocabularies exactly as the stix2
+# library ships them (`stix2.v21.vocab`), plus the producer extensions in
+# STIX_OV_EXTENSIONS that the open-vocabulary rule allows and CTI text needs
+# ("financially motivated" is the most common actor description, and STIX 2.1's
+# motivation-ov has no financial value; "written in Rust" is among the most
+# common language descriptions, and STIX 2.1's implementation-language-ov
+# omits rust).  tests/test_issue_975.py pins these lists to
+# stix2.v21.vocab ∪ STIX_OV_EXTENSIONS, so a stix2 upgrade that moves a
+# vocabulary fails the test instead of silently widening the LLM schema.
+#
+# The vocabularies are OPEN: a producer may add values.  The pipeline never
+# does beyond the extensions below — the deterministic lexicon and the closed
+# LLM question both constrain to these lists.
+
+_MALWARE_TYPE_OV = frozenset({
+    "adware", "backdoor", "bot", "bootkit", "ddos", "downloader", "dropper",
+    "exploit-kit", "keylogger", "ransomware", "remote-access-trojan",
+    "resource-exploitation", "rogue-security-software", "rootkit",
+    "screen-capture", "spyware", "trojan", "unknown", "virus", "webshell",
+    "wiper", "worm",
+})
+_MALWARE_CAPABILITY_OV = frozenset({
+    "accesses-remote-machines", "anti-debugging", "anti-disassembly",
+    "anti-emulation", "anti-memory-forensics", "anti-sandbox", "anti-vm",
+    "captures-input-peripherals", "captures-output-peripherals",
+    "captures-system-state-data", "cleans-traces-of-infection", "commits-fraud",
+    "communicates-with-c2", "compromises-data-availability",
+    "compromises-data-integrity", "compromises-system-availability",
+    "controls-local-machine", "degrades-security-software",
+    "degrades-system-updates", "determines-c2-server", "emails-spam",
+    "escalates-privileges", "evades-av", "exfiltrates-data", "fingerprints-host",
+    "hides-artifacts", "hides-executing-code", "infects-files",
+    "infects-remote-machines", "installs-other-components",
+    "persists-after-system-reboot", "prevents-artifact-access",
+    "prevents-artifact-deletion", "probes-network-environment", "self-modifies",
+    "steals-authentication-credentials", "violates-system-operational-integrity",
+})
+_IMPLEMENTATION_LANGUAGE_OV = frozenset({
+    "applescript", "bash", "c", "c++", "c#", "go", "java", "javascript", "lua",
+    "objective-c", "perl", "php", "powershell", "python", "ruby", "scala",
+    "swift", "typescript", "visual-basic", "x86-32", "x86-64",
+})
+_PROCESSOR_ARCHITECTURE_OV = frozenset({
+    "alpha", "arm", "ia-64", "mips", "powerpc", "sparc", "x86", "x86-64",
+})
+_THREAT_ACTOR_TYPE_OV = frozenset({
+    "activist", "competitor", "crime-syndicate", "criminal", "hacker",
+    "insider-accidental", "insider-disgruntled", "nation-state",
+    "sensationalist", "spy", "terrorist", "unknown",
+})
+_MOTIVATION_OV = frozenset({
+    "accidental", "coercion", "dominance", "ideology", "notoriety",
+    "organizational-gain", "personal-gain", "personal-satisfaction", "revenge",
+    "unpredictable",
+})
+_SOPHISTICATION_OV = frozenset({
+    "none", "minimal", "intermediate", "advanced", "expert", "innovator",
+    "strategic",
+})
+_RESOURCE_LEVEL_OV = frozenset({
+    "individual", "club", "contest", "team", "organization", "government",
+})
+_THREAT_ACTOR_ROLE_OV = frozenset({
+    "agent", "director", "independent", "infrastructure-architect",
+    "infrastructure-operator", "malware-author", "sponsor",
+})
+_TOOL_TYPE_OV = frozenset({
+    "denial-of-service", "exploitation", "information-gathering",
+    "network-capture", "credential-exploitation", "remote-access",
+    "vulnerability-scanning", "unknown",
+})
+_INDICATOR_TYPE_OV = frozenset({
+    "anomalous-activity", "anonymization", "benign", "compromised",
+    "malicious-activity", "attribution", "unknown",
+})
+# The mitre-attack kill chain phases an indicator can be situated in; a value
+# is written as "mitre-attack/<phase>" and expanded to a KillChainPhase.
+_KILL_CHAIN_PHASE_OV = frozenset({
+    "initial-access", "execution", "persistence", "privilege-escalation",
+    "defense-evasion", "credential-access", "discovery", "lateral-movement",
+    "collection", "command-and-control", "exfiltration", "impact",
+})
+
+#: Producer extensions to the STIX 2.1 open vocabularies (ADR-0137 point 6):
+#: the only values the pipeline may write outside `stix2.v21.vocab`.
+STIX_OV_EXTENSIONS: dict[str, frozenset[str]] = {
+    "primary_motivation": frozenset({"financial-gain", "espionage"}),
+    "secondary_motivations": frozenset({"financial-gain", "espionage"}),
+    "implementation_languages": frozenset({"rust"}),
+}
+
+#: STIX property -> the values it may carry (open vocabulary ∪ extensions).
+#: `goals` is free text (STIX has no vocabulary for it): any non-empty value
+#: with a located citation is accepted.  `is_family` is boolean, answered as
+#: the strings "true"/"false".
+PROPERTY_VOCAB: dict[str, frozenset[str]] = {
+    "malware_types": _MALWARE_TYPE_OV,
+    "capabilities": _MALWARE_CAPABILITY_OV,
+    "implementation_languages": _IMPLEMENTATION_LANGUAGE_OV | STIX_OV_EXTENSIONS["implementation_languages"],
+    "architecture_execution_envs": _PROCESSOR_ARCHITECTURE_OV,
+    "is_family": frozenset({"true", "false"}),
+    "threat_actor_types": _THREAT_ACTOR_TYPE_OV,
+    "primary_motivation": _MOTIVATION_OV | STIX_OV_EXTENSIONS["primary_motivation"],
+    "secondary_motivations": _MOTIVATION_OV | STIX_OV_EXTENSIONS["secondary_motivations"],
+    "sophistication": _SOPHISTICATION_OV,
+    "resource_level": _RESOURCE_LEVEL_OV,
+    "roles": _THREAT_ACTOR_ROLE_OV,
+    "tool_types": _TOOL_TYPE_OV,
+    "indicator_types": _INDICATOR_TYPE_OV,
+    "kill_chain_phases": frozenset(f"mitre-attack/{p}" for p in _KILL_CHAIN_PHASE_OV),
+}
+
+#: The properties each STIX type may carry (ADR-0137 point 2).  `aliases` is
+#: deliberately absent: it stays governed by ADR-0132 alone.
+PROPERTIES_BY_STIX_TYPE: dict[str, tuple[str, ...]] = {
+    "malware": ("malware_types", "capabilities", "implementation_languages",
+                "architecture_execution_envs", "is_family"),
+    "threat-actor": ("threat_actor_types", "primary_motivation", "secondary_motivations",
+                     "sophistication", "resource_level", "roles", "goals"),
+    "intrusion-set": ("threat_actor_types", "primary_motivation", "secondary_motivations",
+                      "sophistication", "resource_level", "roles", "goals"),
+    "tool": ("tool_types",),
+    "indicator": ("indicator_types", "kill_chain_phases"),
+}
+
+#: Every governed property, whatever the object type.
+GOVERNED_PROPERTIES: frozenset[str] = frozenset(
+    {p for props in PROPERTIES_BY_STIX_TYPE.values() for p in props}
+)
+
+
+class CitedValue(BaseModel):
+    """One property value as the closed question answers it (ADR-0137):
+    the value in the property's open vocabulary, and the report's sentence
+    that states it — `citation` is required, never empty.  Extra keys are
+    kept (`extra="allow"`) so the caller can count them instead of dropping
+    them silently (point 7)."""
+    model_config = ConfigDict(extra="allow")
+
+    value: str
+    citation: str
+
+    @field_validator("value", "citation")
+    @classmethod
+    def _strip_non_empty(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("value and citation must not be empty")
+        return v
+
+
+class ObjectPropertiesAnswer(BaseModel):
+    """The closed question's answer for ONE named object (ADR-0137, #955):
+    each governed property as a list of cited values (a scalar STIX property
+    answers with at most one).  A property the report does not state is simply
+    absent/empty — "non précisé" writes nothing.  `extra="allow"`: every field
+    the model adds and this schema does not read is counted by
+    `ignored_fields()` and bumped into llm_stats, never thrown away uncounted.
+    """
+    model_config = ConfigDict(extra="allow")
+
+    # Every field is a list (a scalar STIX property answers with at most one
+    # value): one uniform schema shape, one uniform enum patch per property.
+    malware_types: list[CitedValue] = []
+    capabilities: list[CitedValue] = []
+    implementation_languages: list[CitedValue] = []
+    architecture_execution_envs: list[CitedValue] = []
+    is_family: list[CitedValue] = []
+    threat_actor_types: list[CitedValue] = []
+    primary_motivation: list[CitedValue] = []
+    secondary_motivations: list[CitedValue] = []
+    sophistication: list[CitedValue] = []
+    resource_level: list[CitedValue] = []
+    roles: list[CitedValue] = []
+    goals: list[CitedValue] = []
+    tool_types: list[CitedValue] = []
+    indicator_types: list[CitedValue] = []
+    kill_chain_phases: list[CitedValue] = []
+
+
+def ignored_fields(answer: BaseModel) -> dict[str, int]:
+    """{extra field name: occurrences} over a model parsed with extra="allow",
+    recursing into nested models and lists.  ADR-0137 point 7: what the model
+    rendered and the schema does not read is counted here, so the pipeline can
+    bump llm_stats with it instead of dropping it silently."""
+    counts: dict[str, int] = {}
+
+    def _walk(node: object) -> None:
+        if isinstance(node, BaseModel):
+            for key in (node.model_extra or {}):
+                counts[key] = counts.get(key, 0) + 1
+            for value in node.__dict__.values():
+                _walk(value)
+            _walk(node.model_extra)
+        elif isinstance(node, (list, tuple)):
+            for item in node:
+                _walk(item)
+        elif isinstance(node, dict):
+            for item in node.values():
+                _walk(item)
+
+    _walk(answer)
+    return counts

@@ -118,6 +118,8 @@ def test_the_real_reference_bundles():
         "property attack-pattern x_ctiparsor_mentions", "property campaign x_ctiparsor_mentions",
         "property malware x_ctiparsor_mentions", "property threat-actor x_ctiparsor_mentions",
         "property tool x_ctiparsor_mentions",
+        # #975 lot 2 (ADR-0137) — each governed property value's citation, on the object
+        "property indicator x_ctiparsor_citations", "property malware x_ctiparsor_citations",
     }
     # A relationship has no natural key: no id entry.  Every Report is recorded as random: the enriched
     # scenario's re-issued baseline Report has a uuid4 id, which the reference canonical form labels R<n>.

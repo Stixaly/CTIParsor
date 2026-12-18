@@ -44,38 +44,65 @@
    "indicator--012743a8-0532-5c22-ae59-b0d1348b1880": {
     "ioc_value": "frostmail-cdn.test",
     "origin": "ioc_indicator",
+    "properties": {
+     "indicator_types": {
+      "malicious-activity": "The host indicators are 91.215.85.17, frostmail-cdn.test and the hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855."
+     }
+    },
     "sco_id": "domain-name--43264b58-9bdc-59d9-bde0-371299d75349",
     "valid_from_basis": "build_time"
    },
    "indicator--335f1245-a2ae-55a2-b196-5bd0e8a1591e": {
     "origin": "embedded_rule",
     "pattern_type": "sigma",
+    "properties": {
+     "indicator_types": {}
+    },
     "title": "MidnightFrost Run Key Persistence"
    },
    "indicator--7a78a943-66f7-5109-a861-dacc91c9a961": {
     "origin": "embedded_rule",
     "pattern_type": "snort",
+    "properties": {
+     "indicator_types": {}
+    },
     "title": "MidnightFrost reverse shell"
    },
    "indicator--8d30e978-c6dd-5439-9ed0-bd61238915c3": {
     "ioc_value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "origin": "ioc_indicator",
+    "properties": {
+     "indicator_types": {
+      "malicious-activity": "The host indicators are 91.215.85.17, frostmail-cdn.test and the hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855."
+     }
+    },
     "sco_id": "file--22f8ff52-8f62-5f03-a53a-6f50f54fd74c",
     "valid_from_basis": "build_time"
    },
    "indicator--b055c9e7-3851-5609-b419-947271a6f9aa": {
     "origin": "embedded_rule",
     "pattern_type": "suricata",
+    "properties": {
+     "indicator_types": {}
+    },
     "title": "MidnightFrost beacon"
    },
    "indicator--c01b6690-fc1b-5607-b6c2-45468815bb67": {
     "origin": "embedded_rule",
     "pattern_type": "yara",
+    "properties": {
+     "indicator_types": {}
+    },
     "title": "MidnightFrost_Loader"
    },
    "indicator--fcde9c8c-df4f-52e8-9a02-8941dca6470e": {
     "ioc_value": "91.215.85.17",
     "origin": "ioc_indicator",
+    "properties": {
+     "indicator_types": {
+      "malicious-activity": "The host indicators are 91.215.85.17, frostmail-cdn.test and the hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855."
+     }
+    },
     "sco_id": "ipv4-addr--ab2d6146-cc21-57a2-941a-aaa29f36f27d",
     "valid_from_basis": "build_time"
    },
@@ -187,15 +214,17 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "<build-time>"
+   "valid_from": "<build-time>",
+   "x_ctiparsor_citations": {
+    "indicator_types": {
+     "malicious-activity": "The host indicators are 91.215.85.17, frostmail-cdn.test and the hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855."
+    }
+   }
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--335f1245-a2ae-55a2-b196-5bd0e8a1591e",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Sigma rule: MidnightFrost Run Key Persistence",
    "object_marking_refs": [
@@ -211,9 +240,6 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--7a78a943-66f7-5109-a861-dacc91c9a961",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Snort rule: MidnightFrost reverse shell",
    "object_marking_refs": [
@@ -242,15 +268,17 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "<build-time>"
+   "valid_from": "<build-time>",
+   "x_ctiparsor_citations": {
+    "indicator_types": {
+     "malicious-activity": "The host indicators are 91.215.85.17, frostmail-cdn.test and the hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855."
+    }
+   }
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--b055c9e7-3851-5609-b419-947271a6f9aa",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Suricata rule: MidnightFrost beacon",
    "object_marking_refs": [
@@ -266,9 +294,6 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--c01b6690-fc1b-5607-b6c2-45468815bb67",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Yara rule: MidnightFrost_Loader",
    "object_marking_refs": [
@@ -297,7 +322,12 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "<build-time>"
+   "valid_from": "<build-time>",
+   "x_ctiparsor_citations": {
+    "indicator_types": {
+     "malicious-activity": "The host indicators are 91.215.85.17, frostmail-cdn.test and the hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855."
+    }
+   }
   },
   {
    "id": "ipv4-addr--ab2d6146-cc21-57a2-941a-aaa29f36f27d",

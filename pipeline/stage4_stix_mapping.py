@@ -25,7 +25,7 @@ from jsonschema import Draft202012Validator
 
 # Initialize logging
 from api.logging_config import get_logger
-from models.schemas import STIX_RELATIONSHIP_TYPES, EntityType, RawEntity
+from models.schemas import PROPERTIES_BY_STIX_TYPE, STIX_RELATIONSHIP_TYPES, EntityType, RawEntity
 from pipeline import attack_data, attack_ids, gazetteer_policy, ioc_role, stix_ids
 from pipeline.aliases import alias_surface_forms, canonical_name, technique_name_for, type_conflict
 from pipeline.benign import benign_reason
@@ -52,6 +52,8 @@ from pipeline.object_mentions import (
     quote_key,
     technique_description,
 )
+from pipeline.object_properties import apply_to_object as _apply_object_properties
+from pipeline.object_properties import collect_object_properties
 from pipeline.regex_safety import PY_WHITESPACE, compile_pattern
 from pipeline.report_markdown import opencti_file, report_description
 from pipeline.stage3_llm import LLMEnrichmentResult
@@ -345,7 +347,8 @@ def _stamp_objects(stix_objects: list, author_id: str, marking_refs: list[str],
                    skip_ids: frozenset[str] = frozenset(),
                    describe: Callable[[dict], None] | None = None,
                    ledger: MappingLedger | None = None,
-                   object_aliases: Mapping[str, list[str]] | None = None) -> list:
+                   object_aliases: Mapping[str, list[str]] | None = None,
+                   object_properties: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None) -> list:
     """Return a copy of `stix_objects` with provenance stamped on each object:
     `object_marking_refs` (all objects) and `created_by_ref` (SDO/SRO only —
     SCOs have neither a `created` timestamp nor a created_by_ref property).
@@ -354,6 +357,13 @@ def _stamp_objects(stix_objects: list, author_id: str, marking_refs: list[str],
     context of each other object into its dict (ADR-0093); an error there
     costs that object its description, never the object, and the ledger
     records it on the object as `stamp_failed` (#997).
+
+    `object_properties` (#975 lot 2, ADR-0137) maps an object id to
+    {property: {value: citation}}; each governed property is written with its
+    values and every value's citation goes to `x_ctiparsor_citations`.  A
+    value without a citation is never written (collect_object_properties
+    guarantees it), and an Indicator whose `indicator_types` has no citable
+    value ships without the property rather than with an uncited one.
 
     stix2 objects are immutable and SCOs don't support new_version(), so each is
     round-tripped through JSON — this preserves deterministic IDs (neither
@@ -374,6 +384,12 @@ def _stamp_objects(stix_objects: list, author_id: str, marking_refs: list[str],
                     ledger.annotate(d.get("id"), stamp_failed=f"{type(exc).__name__}: {exc}"[:200])
         if object_aliases and d["id"] in object_aliases:
             d["aliases"] = object_aliases[d["id"]]
+        if object_properties and d["id"] in object_properties:
+            try:
+                _apply_object_properties(d, object_properties[d["id"]])
+            except Exception as exc:
+                logger.warning(f"[Stage 4] no properties written on {d.get('id')}: "
+                               f"{type(exc).__name__}: {exc}")
         if marking_refs:
             existing = list(d.get("object_marking_refs", []))
             for ref in marking_refs:
@@ -833,6 +849,7 @@ def build_stix_bundle(
     refused_relationships: list[RefusedRelationship] | None = None,
     indicators: bool = True,
     withheld_entity_names: Mapping[str, str] | None = None,
+    object_property_infer: Callable[[str, str, list[str]], str] | None = None,
 ) -> stix2.Bundle:
     """
     Converts all extracted entities to STIX 2.1 objects and returns a Bundle.
@@ -926,6 +943,14 @@ def build_stix_bundle(
       alias is then published only if a shipping row carries its spelling, and
       any other is refused `not_checked`. Only callers outside those two paths
       (scripts, the replay) pass None.
+
+    object_property_infer — optional callable (name, stix_type, passages) ->
+      raw JSON, the closed question of #975 lot 2 (ADR-0137): one question per
+      named object over its mention sentences, answered with cited values in
+      the STIX 2.1 open vocabularies.  None (the default) keeps the pass
+      deterministic: only the lexicon on the mention sentences runs, and the
+      mapping stays network-free, exactly like `long_distance_infer`.  A caller
+      that injects one must have passed the TLP egress gate (ADR-0097) first.
 
     Relationship dates (ADR-0063 §7): each SRO carries every assertion in
     `x_temporal_assertions`; `start_time` / `stop_time` are set only where the
@@ -2689,8 +2714,45 @@ def build_stix_bundle(
         other_objects=[] if baseline is None else
         [baseline.objects[oid] for oid in sorted(baseline.index.imported_ids) if oid in baseline.objects],
     )
+
+    # ── #975 lot 2 — governed object properties with citations (ADR-0137) ──
+    # The mention sentences of every object the pass governs (named objects and
+    # Indicators: an Indicator also reads as the IoC value it carries).  A
+    # value is written only with the sentence that states it; Indicators get
+    # their base indicator_types from the observable's role (#958), cited by
+    # the role's sentence or the first mention sentence.
+    def _prop_mention_names(o) -> list[str]:
+        names = _mention_names(o)
+        nm = str(_field(o, "name") or "")
+        if nm.startswith("Indicator: ") or nm.startswith("Malicious IoC: "):
+            names = [*names, nm.split(":", 1)[1].strip()]
+        return names
+
+    _prop_names = {
+        str(_field(o, "id")): _prop_mention_names(o)
+        for o in stix_objects
+        if _field(o, "type") in PROPERTIES_BY_STIX_TYPE and _field(o, "id") not in skip_ids
+    }
+    _prop_sentences = find_mentions(report_text, _prop_names, cased=_cased_forms()) if report_text else {}
+    def _indicator_role(sco_id: str) -> tuple[str, str | None]:
+        decision = _role_by_sco.get(sco_id)
+        # No role context (IOC_ROLE_FILTER off): today's behaviour is malicious.
+        return (decision.role, decision.sentence) if decision is not None else ("malicious", None)
+
+    _indicator_roles = {
+        str(_field(indicator, "id")): _indicator_role(sco_id)
+        for sco_id, indicator in sco_id_to_indicator.items()
+    }
+    object_props = collect_object_properties(
+        stix_objects, report_text, led,
+        mention_sentences=_prop_sentences,
+        skip_ids=skip_ids,
+        property_infer=object_property_infer,
+        indicator_roles=_indicator_roles,
+    )
     stamped = _stamp_objects(stix_objects, author.id, marking_refs, skip_ids=skip_ids,
-                             describe=describe, ledger=led, object_aliases=object_aliases)
+                             describe=describe, ledger=led, object_aliases=object_aliases,
+                             object_properties=object_props)
     led.object(author, "author_identity")
     for _m in marking_defs:
         led.object(_m, "marking")

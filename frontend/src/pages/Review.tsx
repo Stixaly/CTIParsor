@@ -19,7 +19,7 @@ import {
   finalizeJob, finalizeJobQuick, sourceUrl, bulkUpdateEntities,
   fetchCoverageReportRules, detectionsExportUrl,
   errorDetail, fetchThresholds, BundleRefusedError, apiFetch, fetchBundleMeta, fetchBundleWithVerdict,
-  waitForBundleCurrent,
+  waitForBundleCurrent, fetchBundleLedger,
   summaryUrl, summaryFilename, downloadNavigatorLayer, NAVIGATOR_DOMAINS, type NavigatorDomain,
 } from '../api/client'
 import { downloadBundle } from '../stix/downloadBundle'
@@ -234,6 +234,15 @@ export default function Review() {
     enabled: !!jobId,
   })
 
+  // #975 lot 2 (ADR-0137): the stored bundle's mapping ledger, which carries each
+  // governed STIX property value with its citation and the emitted aliases.
+  const { data: bundleLedger } = useQuery({
+    queryKey: ['bundle-ledger', jobId],
+    queryFn: () => fetchBundleLedger(jobId!),
+    enabled: !!jobId,
+    retry: false,
+  })
+
   // ── local entity state ───────────────────────────────────────────────────
   // ADR-0058: opening this page used to write accepted=true for every entity
   // at or above 90 %, through the same PATCH an analyst's click uses, so the
@@ -393,6 +402,39 @@ export default function Review() {
   }, [job, localEntities, localRels])
 
   const autoAcceptedCount = localEntities.filter(e => e.autoAccepted && e.accepted === true).length
+
+  // ── #975 lot 2 (ADR-0137) — the focused entity's governed STIX properties ──
+  // Read from the bundle ledger: the row that produced the entity's STIX object,
+  // the `properties` the mapping annotated on it ({property: {value: citation}}),
+  // and the aliases ADR-0132 emitted for it.  Each value is shown with the
+  // report sentence that states it; removing the object (rejecting the row on
+  // its card) removes its properties with it.
+  interface FocusedStixProperties {
+    stixId: string
+    stixType: string
+    properties: Record<string, Record<string, string>>
+    aliases: string[]
+  }
+  const focusedStix = useMemo<FocusedStixProperties | null>(() => {
+    if (!focusedId || !bundleLedger) return null
+    const entity = localEntities.find(e => e.id === focusedId)
+    if (!entity) return null
+    const row = bundleLedger.entities.find(en =>
+      en.stix_id && en.outcome !== 'dropped' && en.value.toLowerCase() === entity.value.toLowerCase())
+    if (!row?.stix_id) return null
+    // LedgerObjectInfo carries an index signature, so `properties` (annotated by
+    // ADR-0137) reads as unknown and is narrowed here.
+    const info = bundleLedger.objects[row.stix_id] as { properties?: unknown } | undefined
+    const properties = (info?.properties ?? {}) as Record<string, Record<string, string>>
+    const aliasRows = (bundleLedger as unknown as {
+      object_aliases?: { stix_id: string; value: string; outcome: string }[]
+    }).object_aliases ?? []
+    const aliases = aliasRows
+      .filter(a => a.stix_id === row.stix_id && a.outcome === 'emitted')
+      .map(a => a.value)
+    if (Object.keys(properties).length === 0 && aliases.length === 0) return null
+    return { stixId: row.stix_id, stixType: row.stix_type ?? '', properties, aliases }
+  }, [focusedId, bundleLedger, localEntities])
 
   // ── entity mutations ─────────────────────────────────────────────────────
   // ── writes to rows (#706) ─────────────────────────────────────────────────
@@ -1349,6 +1391,55 @@ export default function Review() {
                 </div>
               )
             })()}
+
+            {/* #975 lot 2 (ADR-0137) — the focused entity's governed STIX
+                properties, each value with the report sentence that states it
+                (the bundle ledger's `properties` annotation), plus its aliases. */}
+            {focusedStix && (
+              <div
+                className="entity-stix-props"
+                data-testid="entity-stix-properties"
+                style={{
+                  margin: '8px 12px', padding: '8px 12px',
+                  border: '1px solid var(--rule)', borderRadius: 8,
+                  background: 'var(--bg-soft)', fontSize: 12,
+                }}
+              >
+                <div style={{ color: 'var(--ink-3)', marginBottom: 4 }}>
+                  STIX object {focusedStix.stixType} · <code>{focusedStix.stixId}</code>
+                  {' '}— every value below is stated by the quoted sentence (ADR-0137)
+                </div>
+                {focusedStix.aliases.length > 0 && (
+                  <div style={{ marginBottom: 4 }}>
+                    <span style={{ color: 'var(--ink-3)' }}>aliases: </span>
+                    {focusedStix.aliases.map(a => (
+                      <span key={a} className="marg-mitre" style={{ marginRight: 6 }}>{a}</span>
+                    ))}
+                  </div>
+                )}
+                {Object.entries(focusedStix.properties).map(([prop, values]) => (
+                  <div key={prop} style={{ marginTop: 4 }}>
+                    <span style={{ color: 'var(--ink-3)', fontFamily: 'monospace' }}>{prop}: </span>
+                    {Object.entries(values).map(([value, citation]) => (
+                      <span key={value} style={{ display: 'block', margin: '2px 0 2px 10px' }}>
+                        <span
+                          style={{
+                            background: 'var(--accent-soft)', color: 'var(--accent)',
+                            borderRadius: 5, padding: '1px 6px',
+                          }}
+                          title={citation}
+                        >
+                          {value}
+                        </span>
+                        <span style={{ color: 'var(--ink-3)', fontStyle: 'italic', marginLeft: 6 }}>
+                          “{citation.length > 160 ? citation.slice(0, 160) + '…' : citation}”
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Text annotation view */}
             {viewMode === 'text' && (
