@@ -586,6 +586,8 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
     if row["status"] in FINALIZE_REFUSED_STATUSES:
         raise HTTPException(409, f"Cannot finalize a job that is {row['status']!r}: wait until its run "
                                  "has finished")
+    from api import queue_loop
+
     with _lock:
         with get_conn() as conn:
             with transaction(conn):
@@ -628,9 +630,9 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
                     # transaction rolls the upsert back, so no orphan row is left.
                     raise HTTPException(404, "Job not found")
                 stale = _bundle_stale(conn, job_id)
+                queue_loop.notify_rebuild_queued(conn)
     # This process runs the jobs (role `all`): kick the loop so the rebuild starts
     # before the response is written, as enqueueing a job does (ADR-0046 item 5).
-    from api import queue_loop
     if queue_loop.role() == "all":
         try:
             queue_loop.start_embedded().kick()

@@ -206,3 +206,64 @@ row per job (`job_id` primary key, `requested_revision`, `status`, `worker_id`,
 `jobs` itself is untouched — no `kind` column — so listing and reading jobs is unchanged.
 A rebuild whose worker dies is requeued after `WORKER_LEASE_TIMEOUT_S` like a job; a
 clean stop leaves its rows to that lease.
+
+## Amendment (2026-12-18): native PostgreSQL queue — `FOR UPDATE SKIP LOCKED`, `LISTEN/NOTIFY`, index and server `NOW()` (#1062)
+
+Since ADR-0053 removed SQLite entirely, `api/queue_loop.py` targets PostgreSQL
+only.  Four changes replace the 2-second poll scan and the worker-clock
+assumption noted in §"Consequences" and §"Options considered" above:
+
+1. **Atomic `FOR UPDATE SKIP LOCKED` claims**: `claim_next_queued` (`_CLAIM_JOB_SQL`)
+   and `claim_next_rebuild` (`_CLAIM_REBUILD_SQL`) now claim work via single-statement
+   CTEs (`WITH ... ORDER BY created_at ASC, ... FOR UPDATE SKIP LOCKED LIMIT 1`
+   joined into `UPDATE ... RETURNING ...`), so concurrent workers skip locked rows
+   without waiting on or contending for the head row.
+2. **Queue index (`api/migrations/v0032_jobs_queue_index.py`, version 32)**: creates
+   `idx_jobs_status_created` on `jobs (status, created_at)` for `claim_next_queued`
+   and queued-job queries (`rebuild_jobs` already had `idx_rebuild_jobs_status` from
+   migration v0025).  Verified with `EXPLAIN` (`tests/test_issue_1062_pg_queue.py::test_claim_query_plan_uses_idx_jobs_status_created`).
+3. **`LISTEN/NOTIFY` wakeup with `WORKER_POLL_S` fallback**:
+   - Producers emit an empty-payload `SELECT pg_notify(?, '')` inside
+     `transaction(conn)` via `notify_job_queued` (`ctiparsor_job_queued`) and
+     `notify_rebuild_queued` (`ctiparsor_rebuild_queued`) from
+     `api/worker.py::run_pipeline_async`, `api/routes/_common.py::start_job`
+     (`check_duplicate=True`), `api/routes/jobs.py::_enqueue_rebuild`, and
+     requeue/settlement paths in `api/queue_loop.py` (`requeue_orphans`,
+     `requeue_orphan_rebuilds`, `run_rebuild`, `terminate_and_requeue`).
+   - `WorkerLoop.run_forever()` opens a dedicated autocommit `psycopg` listener
+     connection (`application_name="ctiparsor-listener"`) and blocks in
+     `_wait_for_work()` with `selectors.DefaultSelector()` on both the listener
+     socket FD and a non-blocking wakeup self-pipe (`_wake_r`/`_wake_w`) that
+     `stop()` writes to for immediate shutdown wakeup.
+   - **Fail-soft fallback and hardening**: if `LISTEN` fails or the listener drops
+     (including stuck readable EOF sockets, `DATABASE_URL` changes, `NaN` `poll_s`
+     deadlines, and `stop()`/pipe creation races), the listener is closed cleanly
+     and `WorkerLoop` falls back to `WORKER_POLL_S` (default 2.0 s) with
+     rate-limited warnings (`max(poll_s, 10.0)`).  `_redact_secrets` / `_safe_error`
+     redact `DATABASE_URL` and passwords (and collapse newlines) from every queue-loop
+     error log.
+4. **PostgreSQL server clock `NOW()`**: `_PG_NOW_ISO`
+   (`to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"+00:00"')`) and
+   `NOW() - make_interval(secs => ?)` replace worker-local `now_iso()` /
+   `lease_cutoff()` in `claim_next_queued`, `claim_next_rebuild`, `requeue_orphans`,
+   `requeue_orphan_rebuilds`, `heartbeat`, `heartbeat_rebuilds`, `stamp_worker`, and
+   `terminate_and_requeue`.  This supersedes §"Consequences"'s synchronized-clock
+   assumption: leases, heartbeats, expiry checks, and `worker_heartbeats` pruning
+   now agree on PostgreSQL's single clock (tested under ±1 h worker clock skew).
+
+### Validation record (2026-12-18)
+
+Reproducible micro-benchmark (3 concurrent `WorkerLoop` instances on PostgreSQL
+test container `ctiparsor_f1062`, 12 jobs each at 110 ms intervals, `poll_s=2.0`,
+`max_concurrent=4`, fake spawn):
+
+| Mode | n | min | median | p95 | max |
+|---|---|---|---|---|---|
+| Poll-only (listener disabled) | 12 | 1618.1 ms | 2257.5 ms | 2894.3 ms | 2894.3 ms |
+| `LISTEN/NOTIFY` + `FOR UPDATE SKIP LOCKED` | 12 | 11.2 ms | 13.9 ms | 28.9 ms | 28.9 ms |
+
+- Targeted suites on `ctiparsor_f1062`: **158 passed** (bug-hunt suite) and
+  **54 passed** (security suite); `ruff check` clean.
+- **Not executed**: `docker compose up -d --scale worker=3` live multi-container
+  smoke test (concurrent multi-worker behavior was tested in-process against
+  PostgreSQL); full CI GATE pending before PR.

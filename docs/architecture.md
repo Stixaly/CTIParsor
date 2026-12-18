@@ -77,8 +77,8 @@ flowchart LR
 | Piece | Image | What it does | Owns |
 |---|---|---|---|
 | `app` | `ctiparsor` (this repo's `Dockerfile`) | serves the API and the built web UI on one port; accepts uploads, pasted text and URLs; queues them; serves progress (SSE), review, coverage, export; runs the corpus rebuild from the Settings page | nothing persistent of its own |
-| `worker` | same image, `command: worker` | claims queued reports, runs each in an isolated subprocess (models loaded there), writes entities, relationships, the bundle and progress events | its lease on the jobs it runs |
-| `postgres` | `postgres:18-alpine` | **both stores**: the job store (`jobs`, `entities`, `relationships`, `review_decisions`, `progress_events`, `relationship_policy`, `model_thresholds`, `entity_overrides`, `report_figures`, `figure_reads`, `cve_cache`) and, since ADR-0053, the detection-rule corpus (`detection_rules`, `rule_bytes`, `rule_techniques`, `rule_atoms`, `rule_related`, `rule_text`) | volume `pg-data-18` |
+| `worker` | same image, `command: worker` | claims queued reports (in an isolated subprocess, models loaded there) and pending `rebuild_jobs` (in a worker thread) via `FOR UPDATE SKIP LOCKED` + `LISTEN/NOTIFY`; writes entities, relationships, the bundle and progress events | its lease on the jobs and rebuilds it runs |
+| `postgres` | `postgres:18-alpine` | **both stores**: the job store (`jobs`, `rebuild_jobs`, `worker_heartbeats`, `entities`, `relationships`, `review_decisions`, `progress_events`, `relationship_policy`, `model_thresholds`, `entity_overrides`, `report_figures`, `figure_reads`, `cve_cache`) and, since ADR-0053, the detection-rule corpus (`detection_rules`, `rule_bytes`, `rule_techniques`, `rule_atoms`, `rule_related`, `rule_text`) | volume `pg-data-18` |
 | `cti-state` volume | — | `uploads/`, `output/`, `db-identity.json` (the PostgreSQL cluster each database was last seen on, ADR-0077), the private corpus overlay, and an empty `backups/` the entrypoint creates; the `backup` service writes its archives to `BACKUP_TARGET`, not here — no database file lives here any more | back it up with `pg-data-18`, at the same moment ([docker.md](docker.md#data-and-backups)) |
 | `cti-cache` volume | — | 2.6 GB of HuggingFace models, 0.2 GB of corpus clones | rebuildable with `bootstrap` |
 | `capture-proxy` | `ubuntu/squid` | forces the URL capture's traffic (Chromium's and the request filter's fetches) through an egress filter that refuses private, loopback and link-local destinations, closing the DNS-rebinding gap Python's own URL checks leave (`docker/squid/squid.conf`) | nothing persistent |
@@ -113,8 +113,8 @@ secret (`.dockerignore`).
 
 | Container | Image | What runs in it | Listens on |
 |---|---|---|---|
-| `app` | the application image, command `serve` | `run_api.py`: the API (`api/main.py`, `api/routes/`) and the built UI; URL capture in Chromium (`pipeline/web_capture.py`); the corpus sync and the rule-store rebuild from the Settings page (`pipeline/detection/`); finalize, which re-runs Stages 4–5 in this process (`api/worker.py::re_run_final_stages`), reads the job's rows in one snapshot and does not replace a bundle built from newer rows (ADR-0086). It loads no model (`CTIPARSOR_ROLE=api`). | 8000/tcp, HTTP |
-| `worker` | the application image, command `worker` | `api/queue_loop.py` claims queued reports. Each one runs in its own subprocess: every stage, with the models loaded there (`api/worker.py`, `pipeline/orchestrator.py`). | nothing |
+| `app` | the application image, command `serve` | `run_api.py`: the API (`api/main.py`, `api/routes/`) and the built UI; URL capture in Chromium (`pipeline/web_capture.py`); the corpus sync and the rule-store rebuild from the Settings page (`pipeline/detection/`); async finalize (`POST /api/jobs/{id}/finalize`) enqueues into `rebuild_jobs` and emits `pg_notify`, while `sync=1` or on-demand exports (`GET /bundle?mode=...`) run Stages 4–5 in-process (`api/worker.py::re_run_final_stages`) using one snapshot and conditional publication (ADR-0086). It loads no model (`CTIPARSOR_ROLE=api`). | 8000/tcp, HTTP |
+| `worker` | the application image, command `worker` | `api/queue_loop.py` listens on PostgreSQL `LISTEN/NOTIFY` (with `WORKER_POLL_S` fallback) and claims queued reports (`FOR UPDATE SKIP LOCKED`) and pending `rebuild_jobs`. Each report runs in its own subprocess with models loaded (`api/worker.py`, `pipeline/orchestrator.py`); each rebuild runs Stages 4–5 in a worker thread. | nothing |
 | `bootstrap` | the application image, command `bootstrap` | Runs once: the schema (`api.db.init_db`), the models (`docker/warm_models.py`), the corpora (`scripts/sync_corpora.py`), the rule store (`scripts/build_detection_index.py`) and the stage report (`scripts/check_stages.py`). | nothing |
 | `postgres` | `postgres:18-alpine`, upstream | PostgreSQL. No project code: the other containers apply the schema (`api/migrations/`, ADR-0077). | 5432/tcp, `backend` only |
 | `capture-proxy` | `ubuntu/squid`, upstream | Squid, configured by `docker/squid/squid.conf` (mounted read-only): public addresses only, ports 80, 443, 8080 and 8443, no cache. | 3128/tcp, `frontend` |
@@ -220,11 +220,10 @@ sequenceDiagram
     opt enrich mode
         A->>DB: INSERT job_baselines (the bundle as received, its match index), same transaction
     end
-    A->>DB: status=queued + progress event "queued"
+    A->>DB: status=queued + progress event "queued" + NOTIFY ctiparsor_job_queued
     A-->>U: 202 {job_id, status: queued}
-    loop every WORKER_POLL_S
-        W->>DB: UPDATE jobs SET status='processing', worker_id, heartbeat_at WHERE status='queued' (atomic claim)
-    end
+    Note over W,DB: WorkerLoop blocks on LISTEN (fallback WORKER_POLL_S)
+    W->>DB: WITH next_job AS (... FOR UPDATE SKIP LOCKED LIMIT 1) UPDATE jobs SET status='processing', worker_id, heartbeat_at=NOW() ... RETURNING
     W->>P: spawn (models load here, ~4.4 GB)
     opt enrich mode
         P->>DB: the baseline intake again, with the JSON schemas (job_baselines.validated=1)
@@ -233,7 +232,7 @@ sequenceDiagram
     opt enrich mode
         P->>DB: Stage 3r's enrichment_status on each row, and the bundle entries it imports
     end
-    W->>DB: heartbeat_at every WORKER_HEARTBEAT_S
+    W->>DB: heartbeat_at=NOW() every WORKER_HEARTBEAT_S
     U->>A: GET /api/jobs/<id>/progress (SSE)
     A->>DB: read progress_events since last id
     A-->>U: events
@@ -245,11 +244,21 @@ sequenceDiagram
 
 Three properties fall out of this:
 
-- **The table is the queue.** There is no broker. A claim is one conditional
-  `UPDATE` with a rowcount check, atomic on both engines. Several workers
-  cannot run the same report because of the lease: a `processing` row is only
-  requeued when its `heartbeat_at` is older than `WORKER_LEASE_TIMEOUT_S`
-  (180 s), by whichever worker notices (ADR-0046).
+- **The tables are the queue.** There is no broker. `api/queue_loop.py`
+  serves both `jobs` (indexed by `idx_jobs_status_created` from migration v0032)
+  and `rebuild_jobs` (indexed by `idx_rebuild_jobs_status` from migration
+  v0025, coalescing async `POST /api/jobs/{id}/finalize` requests per `job_id`).
+  Claims use atomic CTEs with `FOR UPDATE SKIP LOCKED` (`claim_next_queued`,
+  `claim_next_rebuild`) so concurrent workers never contend on the same row.
+  Workers wake immediately on PostgreSQL `LISTEN/NOTIFY` (`ctiparsor_job_queued`
+  and `ctiparsor_rebuild_queued`, empty payload, emitted inside the enqueueing
+  transaction) via `selectors.DefaultSelector()`, falling back fail-soft to
+  `WORKER_POLL_S` (2 s) if the listener connection fails or drops. Several
+  workers cannot run the same report or rebuild because of the lease: a
+  `processing` job or `running` rebuild whose `heartbeat_at` is older than
+  `WORKER_LEASE_TIMEOUT_S` (180 s) on PostgreSQL server `NOW()` is requeued by
+  whichever worker notices — removing any worker clock-skew assumption
+  (ADR-0046, amended 2026-12-18).
 - **A crash costs the run, not the report.** The pipeline runs in a
   subprocess; an OOM kill or a native crash ends that process, the worker's
   watcher marks the job `failed` and frees the slot. A worker that dies
@@ -333,7 +342,7 @@ from any host with `DATABASE_URL`.
 | one application image with several commands (`serve`, `worker`, `bootstrap`, `cli`, `check`) | 0044 | separate images per role; a frontend container; baking models into the image |
 | no database container at first, then PostgreSQL for the job store only | 0044 → 0045 | PostgreSQL for everything (the FTS5 corpus cannot move); an ORM; a routing connection that picks a store by table name |
 | a driver adapter (165 lines) instead of rewriting the SQL | 0045 | SQLAlchemy; PostgreSQL-only with no SQLite path |
-| the `jobs` table as the queue, a lease for multiple workers | 0046 | Celery/RQ/ARQ + Redis; `FOR UPDATE SKIP LOCKED` (deferred, not needed at this scale) |
+| the `jobs` and `rebuild_jobs` tables as the queue, a server-clock lease, `FOR UPDATE SKIP LOCKED` and `LISTEN/NOTIFY` for multiple workers | 0046 | Celery/RQ/ARQ + Redis (separate broker rejected) |
 | Chromium stays in the app image, sandboxed by seccomp | 0044 | a browser container (deferred; the next hardening step) |
 | publish the image to GHCR, gated on the smoke test | 0047 | Docker Hub (a second account and secret for no new capability); publishing every PR |
 | one read-only status endpoint for backlog and worker liveness | 0048 | a Prometheus exporter (this codebase's first metrics dependency, for a question one endpoint answers); a frontend dashboard panel (deferred, not rejected) |

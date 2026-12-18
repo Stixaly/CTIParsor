@@ -9,6 +9,17 @@ theme.
 
 ## [Unreleased]
 
+- **Native PostgreSQL job and rebuild queue with `FOR UPDATE SKIP LOCKED`, `LISTEN/NOTIFY`, and server clock (#1062, ADR-0046).**
+  `claim_next_queued` and `claim_next_rebuild` (`api/queue_loop.py`) now claim rows via atomic CTEs with
+  `FOR UPDATE SKIP LOCKED`, backed by composite index `idx_jobs_status_created` on `jobs (status, created_at)`
+  (migration `v0032_jobs_queue_index`). Enqueueing transactions (`run_pipeline_async`, `start_job`,
+  `_enqueue_rebuild`, and requeue/settlement paths) emit empty-payload `pg_notify` events on
+  `ctiparsor_job_queued` and `ctiparsor_rebuild_queued`; `WorkerLoop` waits via `selectors.DefaultSelector()` on
+  the autocommit `LISTEN` socket and a `stop()` wakeup pipe, falling back fail-soft to `WORKER_POLL_S` (2.0 s)
+  with secret redaction on error logs. All claim, heartbeat, lease-expiry, and `worker_heartbeats` pruning
+  timestamps now use PostgreSQL `NOW()` (`_PG_NOW_ISO`, `NOW() - make_interval(secs => ?)`), eliminating worker
+  clock-skew sensitivity. On a 3-worker micro-benchmark (`ctiparsor_f1062`, 12 jobs, `poll_s=2.0`), claim latency
+  dropped from median 2257.5 ms (p95 2894.3 ms) poll-only to median 13.9 ms (p95 28.9 ms).
 - **ATT&CK exact-id gap diagnosed; parent fallback measured and shipped behind a flag, off by default (#935, #981).**
   `docs/eval/ttp-exact-id-935-981.md` + `python -m evaluation.ttp_exact_errors`: on AnnoCTR dev the parent/exact
   gap is mostly an annotation convention (129/129 gold ids are parent-level); the parent-fallback rule lifts exact
