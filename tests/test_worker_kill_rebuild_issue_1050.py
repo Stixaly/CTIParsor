@@ -30,16 +30,16 @@ def _killed(code, *args):
 
 
 def test_ingestion_export_permissions(tmp_path):
-    direct = tmp_path / "direct.json"
-    direct.write_text("direct")
+    # A new export is owner-only whatever the umask; a replaced one keeps the mode
+    # its operator gave it.
     final = tmp_path / "report.json"
     result = ValidationResult(VALIDATED)
     export_bundle("first", str(final), result)
-    assert stat.S_IMODE(final.stat().st_mode) == stat.S_IMODE(direct.stat().st_mode)
-    final.chmod(0o600)
+    assert stat.S_IMODE(final.stat().st_mode) == 0o600
+    final.chmod(0o640)
     export_bundle("second", str(final), result)
     assert final.read_text() == "second"
-    assert stat.S_IMODE(final.stat().st_mode) == 0o600
+    assert stat.S_IMODE(final.stat().st_mode) == 0o640
 
 
 def _no_export_temp(folder):

@@ -108,7 +108,8 @@ theme.
   `try/finally` at every download site (#1098).
 - **A worker killed mid-work, including during a bundle rebuild (#1050).** The ingestion's export file was written
   in place, so a worker killed while writing it left a truncated file; it is now written beside and renamed, like
-  the rebuild's, and an interrupt no longer leaves the temporary file behind. Tests kill a real process after the
+  the rebuild's, and an interrupt no longer leaves the temporary file behind. **A new export file is now 0600**
+  (owner only; it followed the umask, usually 0644); a replaced one keeps its mode. Tests kill a real process after the
   rebuild has written its file and before it is published: the previous bundle is still served, the reviewed
   decisions are kept, and after the lease expires the real code reclaims the rebuild and publishes it once; three
   expired attempts put it in quarantine with a reason. The failure recipe gains `worker-killed-rebuild`, and

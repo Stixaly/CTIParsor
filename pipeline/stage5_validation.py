@@ -303,12 +303,13 @@ EXPORT_TMP_RE = re.compile(
 )
 
 
-def _stage_tmp(parent: Path, *, replacing: bool) -> str:
+def _stage_tmp(parent: Path) -> str:
     """Create an empty temp file in `parent` and return its path.  The name is
     short and fixed-length (`.ctiparsor-export-<16 hex>.tmp`), independent of any
-    final file name. New exports get 0666 & ~umask like `Path.write_text`.
-    Replacements start private, even before the first byte is written. On a
-    name collision a new random name is tried, at most 5 times."""
+    final file name.  It is created 0600, owner-only, before the first byte is
+    written: a bundle can carry TLP:AMBER content, and the API serves it from the
+    database, never from this file.  On a name collision a new random name is
+    tried, at most 5 times."""
     for _ in range(5):
         path = parent / f"{EXPORT_TMP_PREFIX}{secrets.token_hex(EXPORT_TMP_HEX_BYTES)}{EXPORT_TMP_SUFFIX}"
         try:
@@ -325,8 +326,8 @@ def stage_export(bundle_json: str, output_path: str, result: ValidationResult) -
     directory and return `(tmp, final)`.  The temp name is
     `.ctiparsor-export-<16 hex>.tmp` — independent of the final name, so a final
     name near NAME_MAX (which `export_bundle` writes) is still stageable — and the
-    file retains the regular target's rwx permissions, or 0666 & ~umask for
-    a new export. The caller renames the temp file into place (`os.replace`)
+    file retains the regular target's rwx permissions, or is 0600 for a new
+    export. The caller renames the temp file into place (`os.replace`)
     when it publishes; the content is written here, before any database
     transaction, so the write does not hold the job's row.  On any failure the
     temp file is removed and the error re-raised, so nothing is left behind.
@@ -339,7 +340,7 @@ def stage_export(bundle_json: str, output_path: str, result: ValidationResult) -
     except FileNotFoundError:
         target = None
     mode = target.st_mode & 0o777 if target and stat.S_ISREG(target.st_mode) else None
-    tmp = _stage_tmp(parent, replacing=mode is not None)
+    tmp = _stage_tmp(parent)
     try:
         _write_file(bundle_json, tmp)
         if mode is not None:

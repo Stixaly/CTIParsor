@@ -169,7 +169,9 @@ it serves the committed bundle, which can still be the previous revision.
 Atomic replacement protects readers against a process kill, not a power
 loss or machine crash: the file is synced, but its parent directory is not.
 For regular files the replacement preserves the existing read, write and
-execute bits; a new file follows the process umask. Replacement creates a
+execute bits; a new file is created 0600, readable by its owner only (before
+#1050 it followed the process umask, usually 0644): read the exports as the
+user the worker runs as, or change their mode. Replacement creates a
 new inode and does not copy ownership, special mode bits or custom ACLs.
 
 ## Disk
