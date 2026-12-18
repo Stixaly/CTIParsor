@@ -153,8 +153,10 @@ theme.
 - **A report deleted while another analyst reviews it (#1040).** *Accept pending* and the bulk decisions answered
   200 with a count of 0, and creating a relationship answered 500. They now answer 404. When PostgreSQL cancels
   the creation of a relationship, or the bulk decision on relationships, to end a deadlock with a deletion in
-  progress, the request runs again, three attempts in all, then answers 503. Splitting an entity (#1138) still
-  has the same kind of defect; the OpenCTI export's (#1139) and the finalize's (#1140) are fixed.
+  progress, the request runs again, three attempts in all, then answers 503. The same kind of defect is fixed
+  for the OpenCTI export (#1139), the finalize (#1140) and the split and merge of entities (#1138): a split of a
+  report deleted midway answered 500, or a misleading 409 "current 0" with an expected revision, and now answers
+  404 with nothing written; a deletion that arrives once the operation holds the report waits for it to finish.
 - **A finalize racing a report's deletion (#1140) and the rebuild's attempts counter (#1173).** A finalize that
   ran while the report was being deleted could answer 202 and leave a rebuild request for a report that no longer
   exists. The finalize now locks the report's row (without blocking review writes) and the deletion waits for it,
