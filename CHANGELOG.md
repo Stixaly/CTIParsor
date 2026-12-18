@@ -14,6 +14,13 @@ theme.
   that does not end in `-ext` (22 letters inside an observed-data object: 10 s; the baseline intake fuzzer timed
   out on 67). Stage 5 now refuses such a key before the schemas, with an equivalent pattern that cannot
   backtrack: the verdict is the one the schemas give (`additionalProperties: false`), reached at once.
+- **Six opt-in form variants for the 3d verification, measured (#962, ADR-0138).** New bench
+  `evaluation/verify3d_forms.py` with published tables (`docs/eval/verify3d-forms-2026-12-18.md`, 89 items, neutral
+  witness, seed 962): batch 40 stays the default — batch 1 costs 18× calls for the same stopped FPs. Retained
+  combination, all off by default: `STIX_VERIFY_BLIND` + `STIX_VERIFY_PARAGRAPH_FIRST` + `CONSENSUS_DISAGREE_REVIEW`
+  (a 3e disagreement sends the relation to review). The five flags are recorded in the run config, `.env.example`,
+  `contract/config.json` and the stage 3 checkpoint fingerprint; the prompt fingerprint covers every variant.
+  No bundle change with the flags off.
 - **Document-level coreference resolution, off by default (#951).** 27.8 % of the in-house stated relations carry
   an anaphoric quote (89/320; 26 typed). Measured with a neutral witness (`COREF_RESOLUTION=off`, seed 951): the
   `llm` mode — one document pass, offsets verified in code, ambiguous anaphors always to review — raises
@@ -108,6 +115,13 @@ theme.
   bundle (RLock-guarded) keeps a single version of the list for the whole bundle; the gazetteer rebuilds from
   the same snapshot; an unreadable list is flagged in the Stage 2b report; secrets are redacted from error
   messages. Measured cost: ~5 ms per re-read for 5 000 active rows.
+- **Export to OpenCTI from the review page (#1142).** An analyst opens *Export to OpenCTI* next to *Download
+  STIX* (hidden for a reader, disabled with its reason when the bundle is not validated), picks an administered
+  destination, previews it, then confirms. The export sends the previewed bundle's SHA-256 and answers 409 if the
+  bundle changed since, before any network call; the dialog then asks for a new preview. Names coming from
+  OpenCTI are shown as text, and a failed export shows a fixed message, never OpenCTI's answer. A new
+  `GET /api/export/opencti-destinations` gives an analyst each destination's name and TLP ceiling only, never its
+  URL. Not run against a live OpenCTI from the browser.
 - **Preview an OpenCTI export before sending it (#1142, ADR-0136, API only).** `POST
   /api/jobs/{id}/export/opencti/preview` reads the destination, never writes to it, and says for each named object
   of a validated bundle whether the export would create it, join one existing object (its id and name are given),

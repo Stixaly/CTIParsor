@@ -31,7 +31,7 @@ from models.schemas import AssertionStatus, EvidenceLabel, RawEntity, coerce_ass
 from pipeline import attack_data
 from pipeline.coref import CorefNote, chunk_notes_enabled, coref_enabled, coref_setting
 from pipeline.coref import resolve as resolve_coref
-from pipeline.env_flags import env_int
+from pipeline.env_flags import env_bool, env_int
 from pipeline.llm_parse import (
     SPOTLIGHT_RULE,
     JsonScan,
@@ -1514,6 +1514,17 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
         },
         "verify_relationships": verify_rels,
         "verify_ttps": verify_ttps,
+        # #962: the 3d form variants and the consensus disagreement policy
+        # change what Stage 3 returns for the same input — a checkpoint must
+        # not resume across a change of any of them.
+        "verify_form": {
+            "cite_first": env_bool("STIX_VERIFY_CITE_FIRST", default=False),
+            "blind": env_bool("STIX_VERIFY_BLIND", default=False),
+            "multiclass": env_bool("STIX_VERIFY_MULTICLASS", default=False),
+            "paragraph_first": env_bool("STIX_VERIFY_PARAGRAPH_FIRST", default=False),
+            "batch_size": env_int("STIX_VERIFY_BATCH_SIZE", default=40),
+            "consensus_disagree_review": env_bool("CONSENSUS_DISAGREE_REVIEW", default=False),
+        },
         # #949: Stage 3t changes the named lists, so its switch belongs to the
         # fingerprint (None reads the environment).
         "verify_entity_types": (entity_type_verification_enabled()

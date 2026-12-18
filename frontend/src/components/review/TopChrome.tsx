@@ -1,11 +1,90 @@
 import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, GitGraph, ShieldCheck, Download, FileCode, FileText, Loader2, Printer, BadgeCheck, BadgeAlert, RotateCcw, GitCompareArrows } from 'lucide-react'
-import { NAVIGATOR_DOMAINS, type NavigatorDomain } from '../../api/client'
+import { ArrowLeft, GitGraph, ShieldCheck, Download, FileCode, FileText, Loader2, Printer, BadgeCheck, BadgeAlert, RotateCcw, GitCompareArrows, Upload } from 'lucide-react'
+import { NAVIGATOR_DOMAINS, type NavigatorDomain, listOpenCtiDestinations, previewOpenCtiExport, exportToOpenCti, errorDetail } from '../../api/client'
 import { useAppTheme, themeLabel, THEME_LABELS } from '../../context/ThemeContext'
 import { JOB_STATUS_LABEL } from '../jobStatus'
 import { useReadOnly } from './readOnly'
+import OpenCtiExportDialog from './OpenCtiExportDialog'
 import type { BundleValidation, ExportMode, JobStatus } from '../../types'
+import type { DestinationChoice, ExportPreview, ExportResult } from '../../types'
+
+/** The distinctive clause of the push route's 409 when the stored bundle moved
+ *  since the preview (api/routes/export.py).  No other 409 of the route carries
+ *  it, so matching it clears only that preview; matched with `includes` on the
+ *  parsed string detail (#1142). */
+const BUNDLE_CHANGED_MARK = 'the bundle changed since the preview'
+
+/** Push/preview errors never show a raw body nor OpenCTI's text (#1142 security
+ *  review): the 502's `detail` IS the ledger row (`api/routes/export.py`), which
+ *  carries the platform's exception text.  Fixed messages per HTTP status; a 409
+ *  shows the API's `detail` only when it is a plain string PARSED FROM A JSON
+ *  BODY of at most 200 characters (bug hunt 2, H-a/H-b: an intermediary's plain
+ *  text or an unbounded string never reaches the screen); a 502 may add the
+ *  row's `status` when that is a short (non-empty, <= 40 chars) string, nothing
+ *  else.  `errorDetail` is left alone — other pages rely on its raw fallback. */
+const ERROR_PUSH_502 = 'OpenCTI could not be reached or refused the export; the attempt is recorded in the export history.'
+const ERROR_PUSH_503 = 'The OpenCTI token is not available; ask an administrator.'
+const ERROR_PUSH_409 = 'The export was refused (HTTP 409).'
+
+interface ExportErrorInfo {
+  /** The status `req` prefixed ("<status>: <body>"), or null when unparseable. */
+  status: number | null
+  /** FastAPI's `detail` for a JSON body, the plain body otherwise, null for a
+   *  JSON body without `detail`. */
+  detail: unknown
+  /** True only when `detail` came from a JSON body's `detail` key — our FastAPI
+   *  API always answers JSON; a plain-text body means an intermediary answered
+   *  (#1142 bug hunt 2, H-a). */
+  fromJson: boolean
+  /** The original message — read by the bundle-changed detection only. */
+  raw: string
+}
+
+function parseExportError(e: unknown): ExportErrorInfo {
+  const raw = e instanceof Error ? e.message : String(e)
+  const idx = raw.indexOf(': ')
+  if (idx === -1) return { status: null, detail: null, fromJson: false, raw }
+  const code = raw.slice(0, idx)
+  const status = /^\d{3}$/.test(code) ? Number(code) : null
+  const body = raw.slice(idx + 2)
+  try {
+    const parsed: unknown = JSON.parse(body)
+    if (parsed !== null && typeof parsed === 'object' && 'detail' in parsed) {
+      return { status, detail: (parsed as { detail: unknown }).detail, fromJson: true, raw }
+    }
+    return { status, detail: null, fromJson: false, raw }
+  } catch {
+    // Plain-text body: NOT necessarily our API's wording — an intermediary or a
+    // proxy can answer it (#1142 bug hunt 2, H-a) — so it is kept but flagged
+    // `fromJson: false`; only the 409 branch decides what such a body may show.
+    return { status, detail: body, fromJson: false, raw }
+  }
+}
+
+function describeExportError(info: ExportErrorInfo): string {
+  switch (info.status) {
+    case 502: {
+      const rowStatus = info.detail !== null && typeof info.detail === 'object'
+        ? (info.detail as { status?: unknown }).status
+        : undefined
+      return typeof rowStatus === 'string' && rowStatus.length > 0 && rowStatus.length <= 40
+        ? `${ERROR_PUSH_502} — ${rowStatus}`
+        : ERROR_PUSH_502
+    }
+    case 503:
+      return ERROR_PUSH_503
+    case 409:
+      // Shown as it stands only when it is OUR API's JSON string detail and short
+      // enough to stay a message (#1142 bug hunt 2, H-a/H-b).
+      return info.fromJson && typeof info.detail === 'string' && info.detail.length > 0
+        && info.detail.length <= 200
+        ? info.detail
+        : ERROR_PUSH_409
+    default:
+      return info.status != null ? `Export failed (HTTP ${info.status}).` : 'Export failed.'
+  }
+}
 
 interface Props {
   title: string
@@ -75,8 +154,135 @@ export default function TopChrome({
   const [navigatorOpen, setNavigatorOpen] = useState(false)
   const navigatorToggle = useRef<HTMLButtonElement>(null)
 
+  // ── OpenCTI export dialog state ──────────────────────────────────────────
+  const [openCtiOpen, setOpenCtiOpen] = useState(false)
+  const [openCtiDestinations, setOpenCtiDestinations] = useState<DestinationChoice[]>([])
+  const [openCtiSelected, setOpenCtiSelected] = useState<DestinationChoice | null>(null)
+  const [openCtiPreview, setOpenCtiPreview] = useState<ExportPreview | null>(null)
+  const [openCtiExporting, setOpenCtiExporting] = useState(false)
+  const [openCtiError, setOpenCtiError] = useState<string | null>(null)
+  const [openCtiListError, setOpenCtiListError] = useState<string | null>(null)
+  /** True while the destination list is being fetched: the dialog shows its
+   *  status line instead of claiming "none configured" (#1142 bug hunt 2, B1). */
+  const [openCtiListLoading, setOpenCtiListLoading] = useState(false)
+  const [openCtiResult, setOpenCtiResult] = useState<ExportResult | null>(null)
+
+  /** The element to return focus to, memorized at dialog open time. */
+  const openCtiRestoreFocus = useRef<HTMLElement | null>(null)
+  /** Mirrors `openCtiSelected` for async continuations: a preview that resolves
+   *  after the analyst chose another destination is ignored, never shown (#1142). */
+  const openCtiSelectedRef = useRef<DestinationChoice | null>(null)
+  /** Dialog-INSTANCE counter, bumped at every open AND close (#1142 bug hunt 2,
+   *  B2/B4).  Every async call captures it at departure and writes NO state when
+   *  it differs at arrival: a slow list/preview/export answer of a former
+   *  instance can never land in the current one — not even for the same
+   *  destination. */
+  const openCtiGeneration = useRef(0)
+
+  const fetchOpenCtiDestinations = async () => {
+    const gen = openCtiGeneration.current
+    try {
+      const dests = await listOpenCtiDestinations()
+      if (gen !== openCtiGeneration.current) return
+      setOpenCtiDestinations(dests)
+      setOpenCtiListError(null)
+      setOpenCtiListLoading(false)
+    } catch (e) {
+      if (gen !== openCtiGeneration.current) return
+      setOpenCtiListError(errorDetail(e))
+      setOpenCtiListLoading(false)
+    }
+  }
+
+  const handleOpenCtiOpen = () => {
+    openCtiRestoreFocus.current = document.activeElement as unknown as HTMLElement | null
+    openCtiGeneration.current += 1
+    setOpenCtiOpen(true)
+    setOpenCtiListLoading(true)
+    fetchOpenCtiDestinations()
+  }
+
+  const handleOpenCtiClose = () => {
+    openCtiGeneration.current += 1
+    setOpenCtiOpen(false)
+    openCtiSelectedRef.current = null
+    setOpenCtiSelected(null)
+    setOpenCtiPreview(null)
+    setOpenCtiError(null)
+    setOpenCtiListError(null)
+    setOpenCtiListLoading(false)
+    setOpenCtiResult(null)
+  }
+
+  const handleOpenCtiSelect = (dest: DestinationChoice | null) => {
+    openCtiSelectedRef.current = dest
+    setOpenCtiSelected(dest)
+    setOpenCtiPreview(null)
+    setOpenCtiError(null)
+  }
+
+  const handleOpenCtiPreview = async (dest: DestinationChoice) => {
+    const gen = openCtiGeneration.current
+    openCtiSelectedRef.current = dest
+    setOpenCtiSelected(dest)
+    setOpenCtiPreview(null)
+    setOpenCtiError(null)
+    try {
+      const p = await previewOpenCtiExport(jobId ?? '', dest.name)
+      // An answer of a former dialog instance writes nothing (#1142 bug hunt 2),
+      // nor one for a destination the analyst has since left.
+      if (gen !== openCtiGeneration.current) return
+      if (openCtiSelectedRef.current?.name !== dest.name) return
+      setOpenCtiPreview(p)
+    } catch (e) {
+      if (gen !== openCtiGeneration.current) return
+      if (openCtiSelectedRef.current?.name !== dest.name) return
+      setOpenCtiError(describeExportError(parseExportError(e)))
+    }
+  }
+
+  const handleOpenCtiExport = async () => {
+    if (!openCtiPreview || !openCtiSelected) return
+    const gen = openCtiGeneration.current
+    setOpenCtiExporting(true)
+    setOpenCtiError(null)
+    try {
+      const r = await exportToOpenCti(jobId ?? '', openCtiSelected.name, openCtiPreview.bundle_sha256)
+      if (gen !== openCtiGeneration.current) return
+      setOpenCtiExporting(false)
+      setOpenCtiResult(r)
+      // Keep the dialog open so the analyst can see the result and close it.
+    } catch (e) {
+      if (gen !== openCtiGeneration.current) return
+      setOpenCtiExporting(false)
+      const info = parseExportError(e)
+      setOpenCtiError(describeExportError(info))
+      // The bundle changed since the preview: clear the preview so the export
+      // button becomes inactive and the analyst re-previews.  Only the 409
+      // whose API detail is that very string clears it; the other 409s (TLP
+      // above the destination max, an export already running) keep the preview.
+      if (info.status === 409 && typeof info.detail === 'string' && info.detail.includes(BUNDLE_CHANGED_MARK)) {
+        setOpenCtiPreview(null)
+      }
+    }
+  }
+
+  // Why the export button is disabled, or null when it is enabled.  Tailwind 4
+  // does provide an `sr-only` class (index.css), but the explanation travels in
+  // the button's accessible name (aria-label) and tooltip: an accessible name
+  // reaches assistive technology whatever the visual treatment, and carrying it
+  // that way needs no CSS at all (#1142, corrections-2 option 2).
+  const exportNote =
+    bundleValidation === 'validated' ? null
+      : bundleValidation === 'unverified'
+        ? 'The bundle has no recorded STIX 2.1 validation verdict. Revalidate before exporting.'
+        : bundleValidation === 'unknown' || bundleValidation == null
+          ? 'No validation verdict was recorded for this bundle. Revalidate before exporting.'
+          : 'The bundle was refused by the STIX 2.1 schemas. Rebuild it before exporting.'
+
   return (
-    <header className="top-chrome">
+    <>
+      <header className="top-chrome">
       <button className="back" onClick={onBack} aria-label="Back to dashboard">
         <ArrowLeft size={16} />
       </button>
@@ -282,6 +488,18 @@ export default function TopChrome({
               <Download size={14} />
               Download STIX
             </button>
+            {!readOnly && (
+              <button
+                className="btn-ghost"
+                onClick={handleOpenCtiOpen}
+                disabled={exportNote != null}
+                aria-label={exportNote != null ? `Export to OpenCTI — ${exportNote}` : undefined}
+                title={exportNote ?? 'Export the validated STIX bundle to an administered OpenCTI destination.'}
+              >
+                <Upload size={14} />
+                Export to OpenCTI
+              </button>
+            )}
             <button
               className="btn-ghost"
               onClick={() => onDownload('reviewed_only')}
@@ -317,5 +535,23 @@ export default function TopChrome({
         )}
       </div>
     </header>
-  )
-}
+    {openCtiOpen && (
+      <OpenCtiExportDialog
+        jobId={jobId ?? ''}
+        destinations={openCtiDestinations}
+        selected={openCtiSelected}
+        preview={openCtiPreview}
+        exporting={openCtiExporting}
+        error={openCtiError}
+        result={openCtiResult}
+        listError={openCtiListError}
+        listLoading={openCtiListLoading}
+        restoreFocus={openCtiRestoreFocus.current as unknown as HTMLElement | null}
+        onClose={handleOpenCtiClose}
+        onSelect={handleOpenCtiSelect}
+        onPreview={handleOpenCtiPreview}
+        onExport={handleOpenCtiExport}
+      />
+    )}
+  </>
+)}

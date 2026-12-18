@@ -21,6 +21,15 @@ class DestinationRecord(ApiResponse):
     updated_at: str
 
 
+class DestinationChoice(ApiResponse):
+    """One administered destination an analyst may choose from (GET
+    /api/export/opencti-destinations): name and max_tlp only, sorted by name.
+    The API token is never part of it: it lives in OPENCTI_TOKEN_FILE."""
+
+    name: str
+    max_tlp: str
+
+
 class ExportRecord(ApiResponse):
     """One row of `export_jobs` (GET /api/jobs/{job_id}/export): the ledger of one push."""
 

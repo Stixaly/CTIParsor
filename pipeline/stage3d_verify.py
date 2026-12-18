@@ -45,6 +45,32 @@ Configuration (via .env):
                                     Default false: no default change adopted
                                     by the ticket alone.
 
+Issue #962 — form variants, all opt-in (default false), measured one at a time
+on the verifier bench with a neutral witness (evaluation/verify3d_forms.py):
+  STIX_VERIFY_CITE_FIRST=false       — the quote and a short justification are
+                                       asked for BEFORE the verdict, and the
+                                       answer schema orders them first, so the
+                                       verdict is conditioned by what the
+                                       model just cited
+  STIX_VERIFY_BLIND=false            — the verifier is NOT shown the claim: per
+                                       actor it is asked which tools/malware
+                                       the passage says it uses, with the
+                                       sentence; the code compares the answer
+                                       to the claim, and a claim the blind
+                                       answer does not retrieve goes to review
+  STIX_VERIFY_MULTICLASS=false       — the verdict is one of "supported" |
+                                       "denied" | "hypothetical" | "unsupported"
+                                       instead of a boolean
+  STIX_VERIFY_PARAGRAPH_FIRST=false  — verify against the paragraph of the
+                                       extraction's citation first, widen to
+                                       the whole text only when nothing was
+                                       found there
+
+The env-selected form rebinds the module-level _VERIFY_SYSTEM /
+_VERIFY_USER_TEMPLATE below, so stage3_llm.all_prompts_fingerprint() — which
+reads those attributes — covers it and a Stage 3 checkpoint never resumes
+across a change of form.
+
 Design note — circular import avoidance:
   stage3_llm.py imports stage3d_verify.py (deferred, inside enrich_chunk).
   stage3d_verify.py receives _call_llm as a parameter rather than importing
@@ -73,6 +99,7 @@ from pipeline.evidence_span import stated_in, words
 from pipeline.llm_parse import (
     fit_report,
     model_response_schema,
+    parse_blind_answers,
     parse_numbered_claims,
     response_schema_ctx,
 )
@@ -97,6 +124,14 @@ _VERIFY_BATCH = env_int("STIX_VERIFY_BATCH_SIZE", default=40)
 # toute évolution du default doit être mesurée et explicitée (fiche #670).
 _VERIFY_HOLD_NON_STATEMENT = env_bool("STIX_VERIFY_HOLD_NON_STATEMENT", default=False)
 
+# Issue #962 — form variants, all opt-in (default false).  Each is measured
+# alone on the verifier bench (evaluation/verify3d_forms.py) against a neutral
+# witness — same items, same seed, variant off — before any default changes.
+_VERIFY_CITE_FIRST = env_bool("STIX_VERIFY_CITE_FIRST", default=False)
+_VERIFY_BLIND = env_bool("STIX_VERIFY_BLIND", default=False)
+_VERIFY_MULTICLASS = env_bool("STIX_VERIFY_MULTICLASS", default=False)
+_VERIFY_PARAGRAPH_FIRST = env_bool("STIX_VERIFY_PARAGRAPH_FIRST", default=False)
+
 # Ce que la sentence citée EST, rendu par le vérifieur dans `context` (#670).
 # La décision ne vient jamais d'une regex sur « not »/« should » dans le code :
 # elle vient du champ structuré rendu par le modèle, plus du contrôle
@@ -113,6 +148,12 @@ VERIFY_CONTEXTS: tuple[str, ...] = (
 # Contextes qui soutiennent la claim telle quelle : retenue affirmée.
 _KEPT_CONTEXTS = frozenset({"statement", "recommendation_with_fact"})
 
+# Issue #962, variante 4 — the multi-class verdict replaces the boolean:
+# "supported" keeps the claim, "denied" keeps it marked polarity=denied,
+# "hypothetical" keeps it marked modality=hypothetical (its founding word must
+# be in the quote, as for any non-certain modality), "unsupported" refutes it.
+VERIFY_VERDICTS: tuple[str, ...] = ("supported", "denied", "hypothetical", "unsupported")
+
 
 class _VerifyItem(BaseModel):
     """One item of a 3d answer, as parse_numbered_claims reads it — the shape
@@ -125,14 +166,48 @@ class _VerifyItem(BaseModel):
     assertion: AssertionStatus | None = None
 
 
-def verify_response_schema(count: int) -> dict:
+class _BlindItem(BaseModel):
+    """One row of a blind-question answer (issue #962, STIX_VERIFY_BLIND):
+    the claim is NOT shown, so the row is (question, tool/malware, sentence)."""
+    model_config = ConfigDict(extra="forbid")
+    q: int
+    target: str
+    quote: str | None = None
+
+
+def verify_response_schema(count: int, *, blind: bool = False, cite_first: bool = False,
+                           multiclass: bool = False) -> dict:
     """The JSON schema of one 3d batch answer (issue #955): an array of
     numbered verdicts, `n` bounded to this batch, `context` from the closed
-    list, `assertion` the ADR-0119 status object."""
+    list, `assertion` the ADR-0119 status object.
+
+    Issue #962 form variants, all opt-in: `blind` swaps the item for
+    {q, target, quote} rows (one per actor/tool pair the passage states);
+    `cite_first` adds `justification` and orders quote + justification BEFORE
+    the verdict; `multiclass` replaces the boolean `verified` with the
+    `verdict` enum (VERIFY_VERDICTS).  With no variant the schema is exactly
+    the pre-#962 one."""
+    if blind:
+        schema = model_response_schema(_BlindItem, name="verify_relationships_blind", root_array=True)
+        schema["items"]["properties"]["q"] = {"type": "integer", "enum": list(range(1, count + 1))}
+        return schema
     schema = model_response_schema(_VerifyItem, name="verify_relationships", root_array=True)
     item = schema["items"]
     item["properties"]["n"] = {"type": "integer", "enum": list(range(1, count + 1))}
     item["properties"]["context"] = {"type": "string", "enum": list(VERIFY_CONTEXTS)}
+    props = item["properties"]
+    if multiclass:
+        del props["verified"]
+        props["verdict"] = {"type": "string", "enum": list(VERIFY_VERDICTS)}
+        required = [k for k in item.get("required", []) if k != "verified"]
+        item["required"] = [*required, "verdict"]
+    if cite_first:
+        props["justification"] = {"type": "string", "maxLength": 500}
+        # Quote and justification come first, so the verdict the model renders
+        # last is conditioned by what it just cited.
+        order = ["n", "quote", "justification"]
+        tail = ["context", "assertion"] + (["verdict"] if multiclass else ["verified"])
+        item["properties"] = {k: props[k] for k in [*order, *tail]}
     return schema
 
 
@@ -251,6 +326,189 @@ Return a JSON array — one object per claim:
   ...
 ]"""
 
+# ---------------------------------------------------------------------------
+# Issue #962 — form variants (prompts).  All opt-in via the env flags above;
+# the env-selected form rebinds _VERIFY_SYSTEM / _VERIFY_USER_TEMPLATE at the
+# bottom of this section, so all_prompts_fingerprint() (stage3_llm) sees it.
+# ---------------------------------------------------------------------------
+
+# Variante 2 — citation + justification AVANT le verdict (l'ordre des champs
+# compte, "Let Me Speak Freely?"): le verdict est conditionné par ce que le
+# modèle vient de citer.
+_CITE_FIRST_RULE = """\
+Order of the answer matters: for each claim, FIRST the exact "quote", THEN a
+one-sentence "justification" of why that sentence supports (or denies) the
+claim, and ONLY THEN the "verified" verdict.  Do not render a verdict you have
+not just quoted and justified."""
+
+_VERIFY_USER_TEMPLATE_CITE_FIRST = """\
+Text excerpt:
+---
+{text}
+---
+
+Verify each relationship claim against the text above.
+For each claim, in this order: the exact supporting sentence ("quote"), why it
+supports the claim ("justification"), then the verdict.
+
+Claims:
+{claims}
+
+Return a JSON array — one object per claim, fields in this order:
+[
+  {{"n": 1, "quote": "exact sentence from text", "justification": "why it supports the claim",
+   "context": "statement", "verified": true,
+   "assertion": {{"polarity": "affirmed", "modality": "certain", "epoch": "current", "source": "report"}}}},
+  {{"n": 2, "quote": "the denying sentence", "justification": "why it denies the claim",
+   "context": "denied", "verified": true,
+   "assertion": {{"polarity": "denied", "modality": "certain", "epoch": "current", "source": "report"}}}},
+  {{"n": 3, "quote": null, "justification": "no sentence in the text supports it", "verified": false}},
+  ...
+]"""
+
+# Variante 4 — verdict multi-classes à la place du booléen.
+_MULTICLASS_RULE = """\
+The verdict is NOT a boolean.  For each claim return exactly one of:
+- "supported"     a sentence in the text states the relationship;
+- "denied"        a sentence explicitly NEGATES it ("no evidence that X used
+                  Y") — quote the denying sentence, the claim is kept marked
+                  polarity=denied, never dropped;
+- "hypothetical"  the text only hedges it ("may", "might", "possibly") — quote
+                  the hedging sentence and give the hedging word in
+                  assertion.modality_word;
+- "unsupported"   nothing in the text states or denies it."""
+
+_VERIFY_USER_TEMPLATE_MULTICLASS = """\
+Text excerpt:
+---
+{text}
+---
+
+Verify each relationship claim against the text above.
+For each claim, find the supporting (or denying) sentence, or mark it unsupported.
+
+Claims:
+{claims}
+
+Return a JSON array — one object per claim:
+[
+  {{"n": 1, "verdict": "supported", "quote": "exact sentence from text", "context": "statement",
+   "assertion": {{"polarity": "affirmed", "modality": "certain", "epoch": "current", "source": "report"}}}},
+  {{"n": 2, "verdict": "denied", "quote": "the denying sentence", "context": "denied",
+   "assertion": {{"polarity": "denied", "modality": "certain", "epoch": "current", "source": "report"}}}},
+  {{"n": 3, "verdict": "hypothetical", "quote": "the hedging sentence", "context": "statement",
+   "assertion": {{"polarity": "affirmed", "modality": "hypothetical", "modality_word": "may",
+                  "epoch": "current", "source": "report"}}}},
+  {{"n": 4, "verdict": "unsupported", "quote": null}},
+  ...
+]"""
+
+_VERIFY_USER_TEMPLATE_CITE_FIRST_MULTICLASS = """\
+Text excerpt:
+---
+{text}
+---
+
+Verify each relationship claim against the text above.
+For each claim, in this order: the exact sentence ("quote"), why it supports,
+denies or only hedges the claim ("justification"), then the verdict.
+
+Claims:
+{claims}
+
+Return a JSON array — one object per claim, fields in this order:
+[
+  {{"n": 1, "quote": "exact sentence from text", "justification": "why it supports the claim",
+   "context": "statement", "assertion": {{"polarity": "affirmed", "modality": "certain",
+   "epoch": "current", "source": "report"}}, "verdict": "supported"}},
+  {{"n": 2, "quote": null, "justification": "nothing in the text states or denies it",
+   "verdict": "unsupported"}},
+  ...
+]"""
+
+# Variante 3 — question à l'aveugle (Chain-of-Verification): le vérifieur ne
+# reçoit PAS l'affirmation; on lui demande, par acteur, quels outils/malwares
+# le passage dit qu'il utilise, avec la phrase; la comparaison au claim est
+# faite par le code (non retrouvé → revue).
+_VERIFY_SYSTEM_BLIND = """\
+You are a strict CTI fact-checker answering WITHOUT any claim in front of you.
+
+For each numbered actor, list the tools and malware the provided text says
+that actor uses, each with the EXACT sentence that states it.
+
+Rules:
+- Answer only from the text: never from training knowledge, never because an
+  actor is known to use something.
+- Quote the exact sentence for each tool or malware; set quote to null for an
+  actor the text does not say anything about.
+- If the text explicitly says an actor did NOT use something, still list it
+  with the denying sentence as quote.
+- Return ONLY valid JSON, no surrounding text or markdown fences.
+"""
+
+_VERIFY_BLIND_USER_TEMPLATE = """\
+Text excerpt:
+---
+{text}
+---
+
+For each numbered actor below, answer from this passage only: which tools or
+malware does the actor use? Quote the exact sentence for each one.
+
+Actors:
+{questions}
+
+Return a JSON array — one object per (actor, tool/malware) the passage states:
+[
+  {{"q": 1, "target": "exact tool or malware name from the text", "quote": "exact sentence from text"}},
+  ...
+]"""
+
+# Variante 5 — passage restreint : le code vérifie d'abord dans le paragraphe
+# de la citation, puis élargit au texte entier.  Cette forme ne change aucune
+# constante de prompt à elle seule, donc elle est aussi dite dans l'invite
+# système : l'empreinte des invites (et donc le checkpoint Stage 3) bouge avec.
+_PARAGRAPH_FIRST_RULE = """\
+Passage-first verification: the excerpt below may be only the paragraph(s)
+around a citation, not the whole report. Judge each claim only on what the
+excerpt states, and quote a sentence of the excerpt."""
+
+
+# The env-selected form rebinds the module-level prompt names, so
+# stage3_llm.all_prompts_fingerprint() — which reads _VERIFY_SYSTEM and
+# _VERIFY_USER_TEMPLATE — changes with it and a Stage 3 checkpoint never
+# resumes across a change of form.  The paragraph-first form changes no
+# constant on its own, so it is stated in the system prompt too (below).
+# With every flag off the names keep the pre-#962 constants, byte for byte.
+# The _*_BASE copies stay pristine for callers that select a form per call
+# (the bench, tests) via kwargs.
+_VERIFY_SYSTEM_BASE = _VERIFY_SYSTEM
+_VERIFY_SYSTEM_DOCUMENT_BASE = _VERIFY_SYSTEM_DOCUMENT
+_VERIFY_USER_TEMPLATE_BASE = _VERIFY_USER_TEMPLATE
+if _VERIFY_BLIND:
+    _VERIFY_SYSTEM = _VERIFY_SYSTEM_BLIND
+    _VERIFY_SYSTEM_DOCUMENT = _VERIFY_SYSTEM_BLIND
+    _VERIFY_USER_TEMPLATE = _VERIFY_BLIND_USER_TEMPLATE
+else:
+    if _VERIFY_CITE_FIRST:
+        _VERIFY_SYSTEM = _VERIFY_SYSTEM + "\n\n" + _CITE_FIRST_RULE
+        _VERIFY_SYSTEM_DOCUMENT = _VERIFY_SYSTEM_DOCUMENT + "\n\n" + _CITE_FIRST_RULE
+    if _VERIFY_MULTICLASS:
+        _VERIFY_SYSTEM = _VERIFY_SYSTEM + "\n\n" + _MULTICLASS_RULE
+        _VERIFY_SYSTEM_DOCUMENT = _VERIFY_SYSTEM_DOCUMENT + "\n\n" + _MULTICLASS_RULE
+    if _VERIFY_CITE_FIRST and _VERIFY_MULTICLASS:
+        _VERIFY_USER_TEMPLATE = _VERIFY_USER_TEMPLATE_CITE_FIRST_MULTICLASS
+    elif _VERIFY_CITE_FIRST:
+        _VERIFY_USER_TEMPLATE = _VERIFY_USER_TEMPLATE_CITE_FIRST
+    elif _VERIFY_MULTICLASS:
+        _VERIFY_USER_TEMPLATE = _VERIFY_USER_TEMPLATE_MULTICLASS
+if _VERIFY_PARAGRAPH_FIRST:
+    # No prompt constant moves on its own for this form: state it in the system
+    # prompt, so all_prompts_fingerprint() moves with the flag and a Stage 3
+    # checkpoint never resumes across a change of form.
+    _VERIFY_SYSTEM = _VERIFY_SYSTEM + "\n\n" + _PARAGRAPH_FIRST_RULE
+    _VERIFY_SYSTEM_DOCUMENT = _VERIFY_SYSTEM_DOCUMENT + "\n\n" + _PARAGRAPH_FIRST_RULE
+
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -265,6 +523,11 @@ def verify_relationships(
     max_prompt_chars: int | None = None,
     document: bool = False,
     hold_non_statement: bool | None = None,
+    batch_size: int | None = None,
+    cite_first: bool | None = None,
+    blind: bool | None = None,
+    multiclass: bool | None = None,
+    paragraph_first: bool | None = None,
 ) -> object:
     """
     Run a self-verification pass on the relationships in *result*.
@@ -321,9 +584,18 @@ def verify_relationships(
         sentence as quote — marked, never silently removed; a non-certain
         modality whose founding word is not in the quote is held for review.
 
-    Claims are verified in batches of STIX_VERIFY_BATCH_SIZE.  The result is
-    returned unchanged when verification is disabled or there are fewer than
-    STIX_VERIFY_MIN_RELS relationships.
+    Claims are verified in batches of `batch_size` (STIX_VERIFY_BATCH_SIZE by
+    default).  The result is returned unchanged when verification is disabled
+    or there are fewer than STIX_VERIFY_MIN_RELS relationships.
+
+    Issue #962 form variants (each None falls back to its env flag, default
+    off): `cite_first` asks for the quote + justification before the verdict,
+    `blind` hides the claims and asks per actor which tools/malware the passage
+    says it uses (the code then compares, a claim not retrieved goes to
+    review), `multiclass` takes a four-class verdict instead of a boolean, and
+    `paragraph_first` verifies against the paragraph of each claim's
+    extraction citation first, widening to the whole text only for the claims
+    nothing was found for there.
     """
     if not (_VERIFY_ENABLED if enabled is None else enabled):
         return result
@@ -332,11 +604,34 @@ def verify_relationships(
     if not rels or len(rels) < _VERIFY_MIN_RELS:
         return result
 
-    system = _VERIFY_SYSTEM_DOCUMENT if document else _VERIFY_SYSTEM
     # The quote cap bounds the quote the model may return: longer for a whole-report pass.
     quote_cap = 1_000 if document else 500
-    batch_size = max(1, _VERIFY_BATCH)
+    bs = max(1, _VERIFY_BATCH if batch_size is None else batch_size)
     hold_ns = _VERIFY_HOLD_NON_STATEMENT if hold_non_statement is None else hold_non_statement
+    pf = _VERIFY_PARAGRAPH_FIRST if paragraph_first is None else paragraph_first
+    if blind is None and cite_first is None and multiclass is None:
+        # No per-call form: use the env-selected module-level prompts.
+        system = _VERIFY_SYSTEM_DOCUMENT if document else _VERIFY_SYSTEM
+        cf = _VERIFY_CITE_FIRST
+        bl = _VERIFY_BLIND
+        mc = _VERIFY_MULTICLASS
+    else:
+        # A per-call form is selected: resolve it from the pristine base prompts,
+        # so an explicit kwarg always means exactly that form.
+        bl = _VERIFY_BLIND if blind is None else blind
+        cf = _VERIFY_CITE_FIRST if cite_first is None else cite_first
+        mc = _VERIFY_MULTICLASS if multiclass is None else multiclass
+        if bl:
+            # The blind form has no per-claim verdict to classify: it takes
+            # precedence over cite_first / multiclass (same as the env rebinding).
+            system = _VERIFY_SYSTEM_BLIND
+            cf = mc = False
+        else:
+            system = _VERIFY_SYSTEM_DOCUMENT_BASE if document else _VERIFY_SYSTEM_BASE
+            if cf:
+                system = system + "\n\n" + _CITE_FIRST_RULE
+            if mc:
+                system = system + "\n\n" + _MULTICLASS_RULE
     # The words of the text are computed once and used to find each quote in the text.
     text_words = words(text)
     verified_rels: list = []
@@ -345,9 +640,32 @@ def verify_relationships(
     # Each batch is one model call. A batch returns three lists: the claims kept
     # (verified with a quote found in the text), the claims held for review, and a count
     # of the claims refuted. The lists are joined in input order.
-    for start in range(0, len(rels), batch_size):
-        batch = _verify_batch(text, text_words, rels[start:start + batch_size], llm_fn,
-                              system, max_prompt_chars, quote_cap, hold_ns)
+    for start in range(0, len(rels), bs):
+        chunk = rels[start:start + bs]
+        if pf:
+            # Issue #962, variante 5: the paragraph of the extraction's citation
+            # first; widen to the whole text only for the claims nothing was
+            # found for there.
+            passage = _citation_passage(text, [r.evidence_text for r in chunk])
+            if passage is not None:
+                first = _verify_batch(passage, words(passage), chunk, llm_fn, system,
+                                      max_prompt_chars, quote_cap, hold_ns,
+                                      cite_first=cf, blind=bl, multiclass=mc)
+                verified_rels.extend(first.kept)
+                kept_keys = {(r.source_value, r.relationship_type, r.target_value) for r in first.kept}
+                rest = [r for r in chunk
+                        if (r.source_value, r.relationship_type, r.target_value) not in kept_keys]
+                if rest:
+                    widened = _verify_batch(text, text_words, rest, llm_fn, system,
+                                            max_prompt_chars, quote_cap, hold_ns,
+                                            cite_first=cf, blind=bl, multiclass=mc)
+                    verified_rels.extend(widened.kept)
+                    held.extend(widened.held)
+                    removed += widened.removed
+                continue
+        batch = _verify_batch(text, text_words, chunk, llm_fn,
+                              system, max_prompt_chars, quote_cap, hold_ns,
+                              cite_first=cf, blind=bl, multiclass=mc)
         verified_rels.extend(batch.kept)
         held.extend(batch.held)
         removed += batch.removed
@@ -381,10 +699,54 @@ def _verdict(v: dict) -> bool | None:
     return None
 
 
+def _verdict_class(v: dict) -> str | None:
+    """Issue #962, multi-class form: the verdict class, or None when the answer
+    gives none.  Any value outside VERIFY_VERDICTS counts as none."""
+    value = v.get("verdict")
+    if isinstance(value, str) and value.strip().lower() in VERIFY_VERDICTS:
+        return value.strip().lower()
+    return None
+
+
+def _norm_name(name: str) -> str:
+    """A name as the blind comparison reads it: case- and spacing-insensitive."""
+    return " ".join(name.lower().split())
+
+
+def _citation_passage(text: str, evidence_texts: list) -> str | None:
+    """Issue #962, variante 5 — the passage made of the paragraphs that contain
+    the claims' extraction citations, or None when there is none (then the
+    whole text is the passage).  Paragraphs are blank-line separated blocks;
+    a citation is located with the same word-level check as a verifier quote.
+    The result is returned only when it is a real restriction: non-empty and
+    strictly shorter than the whole text."""
+    import re as _re
+
+    wanted = [e for e in evidence_texts if isinstance(e, str) and e.strip()]
+    if not wanted:
+        return None
+    paragraphs = [p for p in _re.split(r"\n\s*\n", text) if p.strip()]
+    picked: list[str] = []
+    for ev in wanted:
+        for p in paragraphs:
+            if p not in picked and stated_in(ev, words(p)):
+                picked.append(p)
+                break
+    if not picked:
+        return None
+    passage = "\n\n".join(picked)
+    return passage if 0 < len(passage) < len(text) else None
+
+
 def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str, str], str],
                   system: str, max_prompt_chars: int | None, quote_cap: int,
-                  hold_non_statement: bool = False) -> _Batch:
-    """Verify one batch of claims."""
+                  hold_non_statement: bool = False, *,
+                  cite_first: bool = False, blind: bool = False,
+                  multiclass: bool = False) -> _Batch:
+    """Verify one batch of claims.  Issue #962: `blind` hides the claims and
+    asks per actor which tools/malware the passage says it uses (the code then
+    compares, not retrieved → review); `cite_first` / `multiclass` change the
+    answer format (schema + prompt example), not the decision rules."""
     from pipeline import llm_stats
     from pipeline.stage3_llm import RelationshipReview
 
@@ -396,16 +758,35 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
             raise ValueError(f"unknown held reason {reason!r}")
         return RelationshipReview(**rel.model_dump(), reason=reason)
 
-    # Build numbered claims list  (compact — saves tokens)
-    claims_str = "\n".join(
-        f'{i + 1}. "{r.source_value}" {r.relationship_type} "{r.target_value}"'
-        for i, r in enumerate(rels)
-    )
-    prompt, spotlight = fit_report(_VERIFY_USER_TEMPLATE, text, max_prompt_chars, claims=claims_str)
-
-    # Issue #955: this batch's answer schema travels to _call_llm through the
-    # context var — llm_fn's (system, user) signature predates the schema.
-    token = response_schema_ctx.set(verify_response_schema(len(rels)))
+    if blind:
+        # Build the numbered actor list (one question per distinct source).
+        questions: list[str] = []
+        seen: set[str] = set()
+        for r in rels:
+            key = _norm_name(r.source_value)
+            if key not in seen:
+                seen.add(key)
+                questions.append(r.source_value)
+        questions_str = "\n".join(f'{i + 1}. "{q}"' for i, q in enumerate(questions))
+        prompt, spotlight = fit_report(_VERIFY_BLIND_USER_TEMPLATE, text, max_prompt_chars,
+                                       questions=questions_str)
+        token = response_schema_ctx.set(verify_response_schema(len(questions), blind=True))
+    else:
+        # Build numbered claims list  (compact — saves tokens)
+        claims_str = "\n".join(
+            f'{i + 1}. "{r.source_value}" {r.relationship_type} "{r.target_value}"'
+            for i, r in enumerate(rels)
+        )
+        template = _VERIFY_USER_TEMPLATE_BASE
+        if cite_first and multiclass:
+            template = _VERIFY_USER_TEMPLATE_CITE_FIRST_MULTICLASS
+        elif cite_first:
+            template = _VERIFY_USER_TEMPLATE_CITE_FIRST
+        elif multiclass:
+            template = _VERIFY_USER_TEMPLATE_MULTICLASS
+        prompt, spotlight = fit_report(template, text, max_prompt_chars, claims=claims_str)
+        token = response_schema_ctx.set(verify_response_schema(
+            len(rels), cite_first=cite_first, multiclass=multiclass))
     try:
         raw = llm_fn(f"{system}\n\n{spotlight}", prompt)
     finally:
@@ -415,12 +796,38 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
         llm_stats.bump("rel_verification_failed")
         return _Batch(held=[hold(r, "verification call failed") for r in rels])
 
-    verifications = parse_numbered_claims(raw, len(rels))
-    if verifications is None:
-        logger.warning(f"Could not parse verification response — {len(rels)} relationships held for review")
-        llm_stats.bump("rel_verification_unparsed")
-        return _Batch(held=[hold(r, "verification answer unparseable") for r in rels])
-    llm_stats.bump("rel_verification_ok")
+    if blind:
+        answers = parse_blind_answers(raw, len(questions))
+        if answers is None:
+            logger.warning("Could not parse blind verification response — "
+                           f"{len(rels)} relationships held for review")
+            llm_stats.bump("rel_verification_unparsed")
+            return _Batch(held=[hold(r, "verification answer unparseable") for r in rels])
+        llm_stats.bump("rel_verification_ok")
+        # The code-side comparison: (actor, tool/malware) pairs the blind answer
+        # states, with their sentence.  A claim whose pair is not there is not
+        # retrieved — it goes to review ("silent on this claim"), never ships.
+        retrieved: dict[str, dict[str, str]] = {}
+        for q, src in enumerate(questions, start=1):
+            for row in answers.get(q, []):
+                quote = row.get("quote")
+                retrieved.setdefault(_norm_name(src), {})[_norm_name(row.get("target", ""))] = (
+                    quote if isinstance(quote, str) else "")
+        verifications: dict[int, dict] = {}
+        for i, rel in enumerate(rels):
+            pair = retrieved.get(_norm_name(rel.source_value), {})
+            if _norm_name(rel.target_value) in pair:
+                verifications[i + 1] = {"n": i + 1, "verified": True, "quote": pair[_norm_name(rel.target_value)]}
+            else:
+                llm_stats.bump("rel_blind_not_retrieved")
+    else:
+        parsed = parse_numbered_claims(raw, len(rels))
+        if parsed is None:
+            logger.warning(f"Could not parse verification response — {len(rels)} relationships held for review")
+            llm_stats.bump("rel_verification_unparsed")
+            return _Batch(held=[hold(r, "verification answer unparseable") for r in rels])
+        verifications = parsed
+        llm_stats.bump("rel_verification_ok")
 
     out = _Batch()
     for i, rel in enumerate(rels):
@@ -428,7 +835,29 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
         if v is None:
             out.held.append(hold(rel, "verification answer silent on this claim"))
             continue
-        verdict = _verdict(v)
+        if multiclass:
+            # Issue #962, variante 4: supported / denied / hypothetical /
+            # unsupported.  "denied" and "hypothetical" keep the claim marked
+            # accordingly; "unsupported" refutes it, like verified=false.
+            cls = _verdict_class(v)
+            if cls is None:
+                out.held.append(hold(rel, "verification gave no true/false verdict"))
+                continue
+            if cls == "unsupported":
+                out.removed += 1
+                continue
+            verdict: bool | None = True
+            forced: dict = {}
+            if cls == "denied":
+                forced["polarity"] = AssertionPolarity.DENIED
+            elif cls == "hypothetical":
+                forced["modality"] = AssertionModality.HYPOTHETICAL
+            if forced:
+                raw_assertion = v.get("assertion")
+                base = coerce_assertion(raw_assertion) if raw_assertion is not None else coerce_assertion(None)
+                v = {**v, "assertion": base.model_copy(update=forced).model_dump(mode="json")}
+        else:
+            verdict = _verdict(v)
         if verdict is None:
             out.held.append(hold(rel, "verification gave no true/false verdict"))
             continue

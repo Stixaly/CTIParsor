@@ -11,6 +11,11 @@ output — keyed exactly like ``_merge_results`` in stage3_llm:
     (source_value.lower(), relationship_type, target_value.lower())
 
 Opt-in via ENABLE_CONSENSUS=true; the second provider is CONSENSUS_PROVIDER.
+
+Issue #962, variante 6 — CONSENSUS_DISAGREE_REVIEW (default false): a
+disagreement (only the primary proposed the relationship) sends the claim to
+review (ADR-0082, rel_review) instead of the -0.20 penalty.  Measured alone on
+the verifier bench (evaluation/verify3d_forms.py) against the neutral witness.
 """
 from __future__ import annotations
 
@@ -26,6 +31,14 @@ logger = get_logger(__name__)
 # Confidence adjustments applied during reconciliation.
 _AGREE_BOOST   = 0.10   # both models proposed the relationship
 _SINGLE_PENALTY = 0.20  # only the primary model proposed it
+
+# Issue #962 — the reason a disagreement-sent-to-review carries.  It reuses an
+# entry of the shared vocabulary (decisions.REL_HELD_REASONS): the consensus
+# answer was silent on this claim.  A dedicated reason ("consensus disagreed
+# with the claim") belongs to decisions.py, outside this feature's claims —
+# see ADR-0138.
+_DISAGREE_REVIEW = env_bool("CONSENSUS_DISAGREE_REVIEW", default=False)
+CONSENSUS_HELD_REASON = "verification answer silent on this claim"
 
 
 def consensus_disabled_reason() -> str | None:
@@ -67,6 +80,8 @@ def consensus_provider() -> str:
 def reconcile(
     primary: LLMEnrichmentResult,
     secondary: LLMEnrichmentResult,
+    *,
+    disagree_review: bool | None = None,
 ) -> LLMEnrichmentResult:
     """Keep all of ``primary`` but re-grade its relationships using ``secondary``.
 
@@ -77,29 +92,47 @@ def reconcile(
     - A relationship only the primary proposed loses confidence and, if it was
       labelled "observed", is downgraded to "reported" so it can no longer
       auto-promote in the review UI on a single model's word.
+    - Issue #962, `disagree_review` (CONSENSUS_DISAGREE_REVIEW): instead of the
+      penalty, the disagreed claim moves to ``rel_review`` (ADR-0082) with its
+      confidence untouched — kept out of the bundle until an analyst decides.
+      None falls back to the env flag (default false: the -0.20 penalty).
     """
+    from pipeline import llm_stats
+    from pipeline.stage3_llm import RelationshipReview
+
+    review = _DISAGREE_REVIEW if disagree_review is None else disagree_review
     sec_labels: dict[tuple[str, str, str], list[EvidenceLabel]] = {}
     for r in secondary.relationships:
         key = (r.source_value.lower(), r.relationship_type, r.target_value.lower())
         sec_labels.setdefault(key, []).append(r.evidence_label)
 
     agreed = 0
+    kept = []
+    held = list(primary.rel_review)
     for rel in primary.relationships:
         key = (rel.source_value.lower(), rel.relationship_type, rel.target_value.lower())
         proposed = sec_labels.get(key)
         if proposed is None:
+            if review:
+                # A disagreement is a real signal, not a score: the claim waits
+                # for an analyst instead of shipping penalised.
+                llm_stats.bump("consensus_disagree_review")
+                held.append(RelationshipReview(**rel.model_dump(), reason=CONSENSUS_HELD_REASON))
+                continue
             rel.confidence = max(0.0, rel.confidence - _SINGLE_PENALTY)
             if rel.evidence_label == EvidenceLabel.OBSERVED:
                 rel.evidence_label = EvidenceLabel.REPORTED
         elif all(label == EvidenceLabel.GAP for label in proposed):
             # Neutral: the secondary only says it cannot find the claim.
-            continue
+            pass
         else:
             rel.confidence = min(1.0, rel.confidence + _AGREE_BOOST)
             agreed += 1
+        kept.append(rel)
 
     logger.info(
-        "[Stage 3e] consensus: %d/%d relationships corroborated by %s",
+        "[Stage 3e] consensus: %d/%d relationships corroborated by %s%s",
         agreed, len(primary.relationships), consensus_provider() or "secondary",
+        f", {len(held) - len(primary.rel_review)} sent to review (disagreement)" if review else "",
     )
-    return primary
+    return primary.model_copy(update={"relationships": kept, "rel_review": held})
