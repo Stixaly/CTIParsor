@@ -9,6 +9,14 @@ theme.
 
 ## [Unreleased]
 
+- **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
+  `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
+  come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
+  entity, each value carrying its localized citation (`x_ctiparsor_citations`, covered by the mapping ledger) and
+  pinned to the STIX 2.1 vocabulary plus documented extensions; out-of-vocab values are refused and counted.
+  Aliases stay under ADR-0132 (ATT&CK spellings only — no unwanted OpenCTI merge on import). The review UI shows and
+  cites each value on the entity card. Kill switches `OBJECT_PROPERTIES` / `OBJECT_PROPERTY_<NAME>` (not
+  rerun-overridable). Contract and stage 4 reference fixtures regenerated.
 - **TAXII 2.1 push client for validated STIX 2.1 bundles (#1023, ADR-0137).** In-house client (`api/taxii_client.py`)
   built on `httpx` and the pinned-socket SSRF transport of `api/opencti_client.py` (no new external dependencies;
   `cabby` supports TAXII 1.x only). Configured strictly via environment variables (`TAXII_SERVER_URL`,
