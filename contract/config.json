@@ -171,6 +171,12 @@
         "400"
       ]
     },
+    "env CONSENSUS_DISAGREE_REVIEW": {
+      "set": false,
+      "values": [
+        "false"
+      ]
+    },
     "env CONSENSUS_PROVIDER": {
       "set": true,
       "values": [
@@ -963,6 +969,18 @@
         "40"
       ]
     },
+    "env STIX_VERIFY_BLIND": {
+      "set": false,
+      "values": [
+        "false"
+      ]
+    },
+    "env STIX_VERIFY_CITE_FIRST": {
+      "set": false,
+      "values": [
+        "false"
+      ]
+    },
     "env STIX_VERIFY_HOLD_NON_STATEMENT": {
       "set": false,
       "values": [
@@ -973,6 +991,18 @@
       "set": true,
       "values": [
         "1"
+      ]
+    },
+    "env STIX_VERIFY_MULTICLASS": {
+      "set": false,
+      "values": [
+        "false"
+      ]
+    },
+    "env STIX_VERIFY_PARAGRAPH_FIRST": {
+      "set": false,
+      "values": [
+        "false"
       ]
     },
     "env TAXII_ALLOWED_HOSTS": {

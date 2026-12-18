@@ -391,6 +391,43 @@ def effective_response_schema() -> dict | None:
     return schema
 
 
+def parse_blind_answers(raw: str, count: int) -> dict[int, list[dict]] | None:
+    """Parse a blind-question answer (issue #962) into {question_num -> rows}.
+
+    The blind form of the 3d question does not show the claim: it asks, per
+    numbered actor, which tools or malware the passage says it uses.  The
+    expected answer is a flat JSON array, one row per (actor, tool/malware):
+      [{"q": 1, "target": "SUNBURST", "quote": "exact sentence"}, ...]
+
+    Returns {q: [row, ...]} — only well-formed rows whose `q` is an integer in
+    1..count are kept — or None when no valid JSON array is found.
+    """
+    scan = JsonScan(raw)
+    for i, ch in enumerate(raw):
+        if ch == "[":
+            try:
+                arr, _ = scan.decode(i)
+            except json.JSONDecodeError:
+                continue
+            except ScanExhausted:
+                return None         # too deep, or too costly, to read (#617)
+            if not isinstance(arr, list):
+                continue
+            result: dict[int, list[dict]] = {}
+            for item in arr:
+                if not isinstance(item, dict):
+                    continue
+                q = item.get("q")
+                target = item.get("target")
+                if (isinstance(q, (int, float)) and not isinstance(q, bool)
+                        and math.isfinite(q) and q == int(q) and 1 <= int(q) <= count
+                        and isinstance(target, str) and target.strip()):
+                    result.setdefault(int(q), []).append(item)
+            if result:
+                return result
+    return None
+
+
 def parse_numbered_claims(raw: str, count: int) -> dict[int, dict] | None:
     """Parse an LLM verification response into {claim_num -> verification}.
 

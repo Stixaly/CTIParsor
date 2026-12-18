@@ -50,6 +50,8 @@ _CAPTURED_ENV = (
     "LLM_MAX_PROMPT_LENGTH", "LLM_DOC_MAX_PROMPT_LENGTH", "LLM_MAX_RESPONSE_LENGTH",
     "LLM_MAX_OUTPUT_TOKENS", "LLM_TIMEOUT", "LLM_JSON_SCHEMA",
     "STIX_VERIFY_MIN_RELS", "STIX_VERIFY_BATCH_SIZE", "STIX_VERIFY_HOLD_NON_STATEMENT", "TTP_VERIFY_MIN",
+    "STIX_VERIFY_CITE_FIRST", "STIX_VERIFY_BLIND", "STIX_VERIFY_MULTICLASS",
+    "STIX_VERIFY_PARAGRAPH_FIRST", "CONSENSUS_DISAGREE_REVIEW",
     # Vision provider (figures).
     "VISION_PROVIDER", "VISION_MODEL", "VISION_ASSUME_CAPABLE", "VISION_TIMEOUT_S",
     "FIGURES_MAX_READ",
@@ -238,6 +240,14 @@ def captured_env() -> dict[str, str]:
     env["TTP_PARENT_FALLBACK"] = "true" if parent_fallback() else "false"
     env["TTP_DEFINITION_CHARS"] = str(definition_chars())
     env["TTP_HINT_CHARS"] = str(hint_chars())
+    # #962: the 3d form variants and the consensus policy, recorded with their
+    # effective value (all off by default; batch size stays 40, justified by
+    # the published measurement in docs/eval/verify3d-forms-2026-12-18.md).
+    env["STIX_VERIFY_CITE_FIRST"] = "true" if env_bool("STIX_VERIFY_CITE_FIRST") else "false"
+    env["STIX_VERIFY_BLIND"] = "true" if env_bool("STIX_VERIFY_BLIND") else "false"
+    env["STIX_VERIFY_MULTICLASS"] = "true" if env_bool("STIX_VERIFY_MULTICLASS") else "false"
+    env["STIX_VERIFY_PARAGRAPH_FIRST"] = "true" if env_bool("STIX_VERIFY_PARAGRAPH_FIRST") else "false"
+    env["CONSENSUS_DISAGREE_REVIEW"] = "true" if env_bool("CONSENSUS_DISAGREE_REVIEW") else "false"
     # The OCR languages Stage 1 reads with: the setting after the fallback to
     # the installed Tesseract data, or the default when it is unset.  With
     # OCR_LANG=auto the record says "auto"; the languages each page was read
