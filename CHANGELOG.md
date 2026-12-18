@@ -9,6 +9,11 @@ theme.
 
 ## [Unreleased]
 
+- **Diagnostic of the null campaign F1 and the malware/actor false positives (#936).** New read-only tool
+  `python -m evaluation.campaign_fp_936 --run <run>` with the published tables (`docs/eval/campaign-fp-936.md`):
+  11 of the 12 gold campaigns are extracted but re-typed malware (CyNER/spaCy), 1 is removed by ADR-0092; the
+  372 FP malware/actors split by production source (CyNER 248, spaCy 70, gazetteer 23, LLM 23, alias 5, IoC 3),
+  with measured candidate corrections.
 - **Co-mention actor×target edges are identified inferences, off by default (#667, ADR-0135).** The actor×target
   product edges (origin `targeted_location`) are stamped `x_inference_rule="co-mention:actor-target-lists"` and
   `x_evidence_label="inferred"`, leave the Report `object_refs`, and are marked `outside_report` in the ledger,
