@@ -279,6 +279,13 @@ def test_indiscernable_pairs_denominator_counts_every_wrong_sub_prediction(monke
     monkeypatch.setattr(mitre_db, "get_techniques",
                         lambda: [{"id": "T1059.001", "description": same},
                                  {"id": "T1059.002", "description": same}])
+    # No ATT&CK data in a clean checkout (data/ is not tracked): stub the
+    # catalogue so the test does not depend on data/enterprise-attack.json.
+    class _StubCat:
+        def summary(self):
+            return {}
+    monkeypatch.setattr(tee, "_canon_fn",
+                        lambda release, run_release: (lambda tid: (tid or "").upper(), _StubCat()))
     report = tee.classify_run("r1", "dev")
     ind = report["indiscernable_180"]
     # The (gold sub, predicted sibling sub) pair is counted twice — once as a missed
