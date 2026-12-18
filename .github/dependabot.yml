@@ -8,10 +8,15 @@
 version: 2
 updates:
   # The optional local hooks of .pre-commit-config.yaml, pinned by commit SHA (#941).
+  # Not ruff nor reuse: they must stay at the version requirements-ci.lock.txt
+  # installs, which `make update-deps` moves (#1176).
   - package-ecosystem: pre-commit
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "https://github.com/astral-sh/ruff-pre-commit"
+      - dependency-name: "https://github.com/fsfe/reuse-tool"
 
   - package-ecosystem: github-actions
     directory: /

@@ -16,6 +16,17 @@ theme.
   (default off; the three TTP flags are captured in the run config, `.env.example`, `contract/config.json` and the
   stage 3 checkpoint fingerprint). #981: a definitions-load failure is now fail-visible on the selection, and
   budget-dropped candidates are traced per chunk in the review.
+- **Diagnostic of the null campaign F1 and the malware/actor false positives (#936).** New read-only tool
+  `python -m evaluation.campaign_fp_936 --run <run>` with the published tables (`docs/eval/campaign-fp-936.md`):
+  11 of the 12 gold campaigns are extracted but re-typed malware (CyNER/spaCy), 1 is removed by ADR-0092; the
+  372 FP malware/actors split by production source (CyNER 248, spaCy 70, gazetteer 23, LLM 23, alias 5, IoC 3),
+  with measured candidate corrections.
+- **Co-mention actor×target edges are identified inferences, off by default (#667, ADR-0135).** The actor×target
+  product edges (origin `targeted_location`) are stamped `x_inference_rule="co-mention:actor-target-lists"` and
+  `x_evidence_label="inferred"`, leave the Report `object_refs`, and are marked `outside_report` in the ledger,
+  behind the policy flag `completion.comention_identify` (default off, validated as a boolean). Cited relations,
+  explicit pins, IoC associations, engine edges and baseline objects are preserved. TP/FP/FN per method are
+  published in ADR-0135: the product shipped 1 385 edges with TP 0 on the measured run.
 - **The image's Playwright moves to 1.66.0, for 17 Grype alerts (Code scanning 133 to 149).** Its driver
   embeds Node.js 26.15.0 in place of 26.13.1, the version Grype gives as fixed (4 high, 12 medium, 1 low).
   Only that pin moves in `requirements.lock.txt`. The image's Chromium follows the package: 159.0.8154.6 →
@@ -60,8 +71,9 @@ theme.
   messages. Measured cost: ~5 ms per re-read for 5 000 active rows.
 - **Community files (#941).** A code of conduct (Contributor Covenant 2.1; reports go through a private security
   advisory titled `Conduct:`, never published), `CITATION.cff`, `CODEOWNERS`, `SUPPORT.md`, `GOVERNANCE.md`,
-  `.editorconfig` and an optional `.pre-commit-config.yaml` whose hooks Dependabot keeps current. CI stays the
-  reference.
+  `.editorconfig` and an optional `.pre-commit-config.yaml`. CI stays the reference. Dependabot keeps the hooks
+  current except ruff and reuse, which run the version the CI lock installs: a Dependabot bump of either had made
+  the hook drift from CI (#1176).
 - **Several analysts at once, qualified on a synthetic report (#1040).** Tests against PostgreSQL and a browser
   journey with two analysts and a reader cover shared decisions, overlapping writes, a decision made during a
   finalize, private tokens, sign-out, report deletion and the audit trail. On the same row, the last decision
@@ -123,8 +135,8 @@ theme.
 - **A report deleted while another analyst reviews it (#1040).** *Accept pending* and the bulk decisions answered
   200 with a count of 0, and creating a relationship answered 500. They now answer 404. When PostgreSQL cancels
   the creation of a relationship, or the bulk decision on relationships, to end a deadlock with a deletion in
-  progress, the request runs again, three attempts in all, then answers 503. Splitting an entity (#1138), the
-  OpenCTI export (#1139) and the finalize (#1140) still have the same kind of defect.
+  progress, the request runs again, three attempts in all, then answers 503. Splitting an entity (#1138) and the
+  finalize (#1140) still have the same kind of defect; the OpenCTI export's is fixed (#1139).
 - **Accessible triage table on the review page (#718, ADR-0127).** A **Table** tab of
   `/review/:jobId` lists the report's entities and relationships as a filterable, sortable table
   (state, provenance, citation per row) with an explicit checkbox selection — the header checkbox

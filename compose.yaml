@@ -553,7 +553,7 @@ services:
   # Images are pinned to the multi-arch index digest their tag resolved to on
   # 2026-12-14 (Docker Hub); move a tag and its digest together.
   prometheus:
-    image: prom/prometheus:v3.5.1@sha256:38c3b05c3bc744ff1b0b7b4eb82196026442845e62a1e2073795565da506d7a2
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     profiles: [monitoring]
     command:
       - --config.file=/etc/prometheus/prometheus.yml
@@ -600,7 +600,7 @@ services:
   # .secrets/db_password), created once with `openssl rand -hex 32 > ...` — see
   # docs/operations.md. Anonymous access and sign-up stay off.
   grafana:
-    image: grafana/grafana:11.6.6@sha256:f3b7b0bf02f79eca049a9463424f19fc600f70cabbc0d0e4946f810c5d165830
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
     profiles: [monitoring]
     user: "472:472"                      # the image's own `grafana` user
     environment:
