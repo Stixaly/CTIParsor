@@ -4,7 +4,7 @@
 // STIX schemas refused becomes BundleRefusedError, any other status an Error whose
 // message starts with the status code. Job and entity ids in paths are URL-encoded here.
 
-import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleLint, BundleMeta, BundleStatus, FinalizeAccepted, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, LlmDiagnostic, SearchPage, RerunRequest, RerunResult, JobComparison } from '../types'
+import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleLint, BundleMeta, BundleStatus, FinalizeAccepted, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, LlmDiagnostic, SearchPage, RerunRequest, RerunResult, JobComparison, DestinationChoice, ExportPreview, ExportResult } from '../types'
 
 import { sessionEnded, withCsrf } from './session'
 import { cacheBundle, dropBundle, cachedBundle, bundleEpoch } from './bundleCache'
@@ -698,3 +698,35 @@ export const lookupRules = (ruleIds: string[], includeBody = false) =>
     method: 'POST',
     body: JSON.stringify({ rule_ids: ruleIds, include_body: includeBody }),
   })
+
+// ── OpenCTI export (issue #1142, lot 2) ──────────────────────────────────────
+// GET /api/export/opencti-destinations: the short list an analyst may choose
+// from.  The preview and the push of POST /api/jobs/{id}/export/opencti both
+// take the body { destination } (the push may add bundle_sha256).
+
+/** The administered destinations an analyst may export to: name and max_tlp,
+ *  sorted by name (analyst, open). */
+export const listOpenCtiDestinations = () =>
+  req<DestinationChoice[]>('/export/opencti-destinations')
+
+/** Read candidate OpenCTI matches for the named objects of a validated bundle
+ *  (analyst, 10/minute).  Returns the preview the UI shows the analyst before
+ *  exporting. */
+export const previewOpenCtiExport = (jobId: string, destination: string) =>
+  req<ExportPreview>(`/jobs/${encodeURIComponent(jobId)}/export/opencti/preview`, {
+    method: 'POST',
+    body: JSON.stringify({ destination }),
+  })
+
+/** Push the stored, validated bundle to an administered destination (analyst,
+ *  10/minute).  `bundleSha256` is the value the preview returned for the exact
+ *  stored bytes: when provided and it differs, the server refuses the push with
+ *  409 before any network call.  Absent, no check (backwards compatible). */
+export const exportToOpenCti = (jobId: string, destination: string, bundleSha256?: string) => {
+  const body: { destination: string; bundle_sha256?: string } = { destination }
+  if (bundleSha256) body.bundle_sha256 = bundleSha256
+  return req<ExportResult>(`/jobs/${encodeURIComponent(jobId)}/export/opencti`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
