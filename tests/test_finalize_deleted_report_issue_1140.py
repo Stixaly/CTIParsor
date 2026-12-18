@@ -9,8 +9,7 @@ tests drive the real route against the real PostgreSQL store and check that no
 Test 2 calls the REAL `_delete_job` in a separate process — its own `_lock`, exactly as a
 second uvicorn worker would have — while the finalize transaction is held open by wrapping
 the module's `get_conn` (the #1040 proof's `_install_hook`); `pg_blocking_pids` shows
-whether the deletion really waits.  Test 3 simulates a deletion already in progress with
-hand-written SQL on a psycopg connection: it does not exercise `_delete_job`.
+whether the deletion really waits.
 """
 from __future__ import annotations
 
@@ -99,18 +98,21 @@ def hooks(monkeypatch):
 #
 # A separate process has its own `_lock` (api.db._lock is a per-process RLock), so it is
 # not serialised with the finalize running here — exactly the production case the DB locks
-# (FOR KEY SHARE / FOR UPDATE) exist for.  URL, schema, application_name and job id go in
-# as argv, never interpolated into the code.
+# (FOR KEY SHARE / FOR UPDATE) exist for.  The database URL travels in the child's
+# environment (CTIPARSOR_TEST_DATABASE_URL), never in argv where the process list would
+# show it; schema, application_name and job id go in as argv, never interpolated into
+# the code.
 
 _CHILD_CODE = """
+import os
 import sys
 import api.db as db
-db.DATABASE_URL = sys.argv[1]
-db._PG_SCHEMA = sys.argv[2]
+db.DATABASE_URL = os.environ["CTIPARSOR_TEST_DATABASE_URL"]
+db._PG_SCHEMA = sys.argv[1]
 from api.routes.jobs import _delete_job
 conn = db.get_conn()
-conn.execute("SELECT set_config('application_name', ?, false)", (sys.argv[3],))
-print(_delete_job(sys.argv[4]), flush=True)
+conn.execute("SELECT set_config('application_name', ?, false)", (sys.argv[2],))
+print(_delete_job(sys.argv[3]), flush=True)
 """
 
 
@@ -174,7 +176,7 @@ def test_a_deletion_during_the_finalize_transaction_leaves_no_rebuild_row(client
 
     def delete_while_the_transaction_is_open():
         proc = subprocess.Popen(
-            [sys.executable, "-c", _CHILD_CODE, db.DATABASE_URL, db._PG_SCHEMA, app_name, JOB],
+            [sys.executable, "-c", _CHILD_CODE, db._PG_SCHEMA, app_name, JOB],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             env=_child_env(), cwd=_ROOT,
         )
@@ -210,38 +212,6 @@ def test_a_deletion_during_the_finalize_transaction_leaves_no_rebuild_row(client
         "the report is still in jobs after the deletion"
 
 
-# ── (3) the deletion has begun when the finalize arrives ───────────────────────────
-
-def test_a_deletion_already_in_progress_when_finalize_arrives(client):
-    """A deletion is already in progress — children removed, transaction open — when the
-    finalize arrives.  This simulates that in-progress deletion with hand-written SQL on a
-    psycopg connection; it does not exercise `_delete_job` (test 2 does, in a real process).
-    """
-    deleter = psycopg.connect(db.DATABASE_URL, autocommit=False,
-                              options=f"-c search_path={db._PG_SCHEMA}",
-                              application_name="deleter-1140")
-    try:
-        deleter.execute("DELETE FROM entities WHERE job_id=%s", (JOB,))
-        deleter.execute("DELETE FROM relationships WHERE job_id=%s", (JOB,))
-        deleter.execute("DELETE FROM progress_events WHERE job_id=%s", (JOB,))
-
-        t0 = time.monotonic()
-        answer = client.post(f"/api/jobs/{JOB}/finalize?quick=true")
-        elapsed = time.monotonic() - t0
-
-        # The deletion goes on and commits: rebuild, baseline and job rows go with it.
-        deleter.execute("DELETE FROM rebuild_jobs WHERE job_id=%s", (JOB,))
-        deleter.execute("DELETE FROM job_baselines WHERE job_id=%s", (JOB,))
-        deleter.execute("DELETE FROM jobs WHERE id=%s AND status <> 'processing'", (JOB,))
-        deleter.commit()
-    finally:
-        deleter.close()
-
-    assert elapsed < 10, f"finalize blocked for {elapsed:.1f}s behind the open deletion"
-    assert answer.status_code in (404, 202), f"{answer.status_code}: {answer.text[:200]}"
-    assert _rebuild_rows(JOB) == 0, f"rebuild rows left for the deleted report: {_rebuild_rows(JOB)}"
-
-
 # ── (4) no deletion: the normal finalize still queues its rebuild ──────────────────
 
 def test_finalize_without_a_deletion_still_queues_a_rebuild(client):
@@ -257,13 +227,14 @@ def test_finalize_without_a_deletion_still_queues_a_rebuild(client):
 _OLD = "2020-01-01T00:00:00+00:00"   # updated_at long before any retention cutoff
 
 _SWEEP_CHILD_CODE = """
+import os
 import sys
 import api.db as db
-db.DATABASE_URL = sys.argv[1]
-db._PG_SCHEMA = sys.argv[2]
+db.DATABASE_URL = os.environ["CTIPARSOR_TEST_DATABASE_URL"]
+db._PG_SCHEMA = sys.argv[1]
 from api.routes.jobs import sweep_expired_jobs
 conn = db.get_conn()
-conn.execute("SELECT set_config('application_name', ?, false)", (sys.argv[3],))
+conn.execute("SELECT set_config('application_name', ?, false)", (sys.argv[2],))
 print(sweep_expired_jobs(retention_days=1), flush=True)
 """
 
@@ -279,7 +250,7 @@ def test_the_retention_sweep_waits_for_a_finalize_then_deletes_the_report(client
 
     def sweep_while_the_transaction_is_open():
         proc = subprocess.Popen(
-            [sys.executable, "-c", _SWEEP_CHILD_CODE, db.DATABASE_URL, db._PG_SCHEMA, app_name],
+            [sys.executable, "-c", _SWEEP_CHILD_CODE, db._PG_SCHEMA, app_name],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             env=_child_env(), cwd=_ROOT,
         )

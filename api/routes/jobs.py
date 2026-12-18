@@ -576,9 +576,12 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
     One row per job (`job_id` is the primary key), so a burst of finalize requests
     coalesces into one rebuild: on conflict the row keeps the highest
     `requested_revision` and takes the latest `quick`/`mode`; a `done`/`failed` row is
-    reset to `pending`.  A request that arrives while a worker runs the rebuild
-    bumps the row, and the worker puts it back to `pending` when its build
-    finishes if that request was not covered by the build.
+    reset to `pending`, except a `failed` row carrying the quarantine marker written by
+    `requeue_orphan_rebuilds`, which keeps its attempts counter so one more crash puts
+    it back in quarantine (#1173): every SET expression reads the pre-upsert row, so the
+    counter sees that marker before the same statement clears `result`.  A request that arrives while a worker
+    runs the rebuild bumps the row, and the worker puts it back to `pending` when its
+    build finishes if that request was not covered by the build.
     """
     if row["status"] in FINALIZE_REFUSED_STATUSES:
         raise HTTPException(409, f"Cannot finalize a job that is {row['status']!r}: wait until its run "
@@ -605,8 +608,10 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
                     " mode = excluded.mode, "
                     " status = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN 'pending' "
                     "               ELSE rebuild_jobs.status END, "
-                    " attempts = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN 0 "
-                    "                 ELSE rebuild_jobs.attempts END, "
+                    " attempts = CASE WHEN rebuild_jobs.status = 'done' "
+                    "                   OR (rebuild_jobs.status = 'failed' "
+                    "                       AND COALESCE(rebuild_jobs.result, '') NOT LIKE 'quarantined%') "
+                    "                 THEN 0 ELSE rebuild_jobs.attempts END, "
                     " worker_id = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN NULL "
                     "                  ELSE rebuild_jobs.worker_id END, "
                     " heartbeat_at = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN NULL "

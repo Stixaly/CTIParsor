@@ -1,10 +1,13 @@
 """A new finalize restarts a finished rebuild with its attempts counter at zero (#1173).
 
 `rebuild_jobs.attempts` counts the claims of one reconstruction.  When a finalize puts a
-`done` or `failed` row back to `pending`, the counter must start again; a `pending` or
-`running` row keeps its count.  Otherwise the claims of every past reconstruction add up,
-and one killed worker can quarantine a rebuild that was never retried (requeue_orphan_rebuilds
-fails a row whose lease expired once attempts >= REBUILD_MAX_ATTEMPTS).
+`done` or non-quarantined `failed` row back to `pending`, the counter must start again; a
+`pending`, `running` or quarantined-`failed` row keeps its count, so a rebuild that keeps
+killing workers is re-quarantined after one more crash instead of being given a fresh
+three-claim cycle at every finalize.  Without any reset,
+the claims of every past reconstruction add up, and one killed worker can quarantine a
+rebuild that was never retried (requeue_orphan_rebuilds fails a row whose lease expired
+once attempts >= REBUILD_MAX_ATTEMPTS).
 
 The finalize goes through the real route and the claim, the run and the requeue are the real
 queue_loop functions on the real PostgreSQL store.  Only the bundle build is replaced by a stub
@@ -40,12 +43,12 @@ def _seed(job: str) -> None:
 
 
 def _set_rebuild(job: str, status: str, attempts: int, worker_id: str | None = None,
-                 heartbeat_at: str | None = None) -> None:
+                 heartbeat_at: str | None = None, result: str | None = None) -> None:
     conn = db.get_conn()
     conn.execute(
         "INSERT INTO rebuild_jobs (job_id, requested_revision, status, worker_id, heartbeat_at, attempts, "
-        "created_at, quick, mode, result) VALUES (?,?,?,?,?,?,?,?,?,NULL)",
-        (job, 1, status, worker_id, heartbeat_at, attempts, db.now_iso(), 1, None),
+        "created_at, quick, mode, result) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (job, 1, status, worker_id, heartbeat_at, attempts, db.now_iso(), 1, None, result),
     )
     conn.commit()
 
@@ -82,6 +85,21 @@ def test_a_finalize_restarts_a_finished_rebuild_with_zero_attempts(client, finis
 
     row = _rebuild(JOB)
     assert (row["status"], row["attempts"]) == ("pending", 0), row
+
+
+# ── (1b) a quarantined rebuild keeps its count (#1173) ────────
+
+def test_a_finalize_of_a_quarantined_rebuild_keeps_its_attempts(client):
+    """The `failed` row requeue_orphan_rebuilds leaves behind carries the quarantine marker
+    in `result`.  A finalize relaunches it (pending) but must keep the counter, so one more
+    crashed claim re-quarantines it instead of restarting a full cycle of three."""
+    _set_rebuild(JOB, "failed", attempts=queue_loop.REBUILD_MAX_ATTEMPTS,
+                 result=f"quarantined after {queue_loop.REBUILD_MAX_ATTEMPTS} attempts (REBUILD_MAX_ATTEMPTS)")
+
+    _finalize(client)
+
+    row = _rebuild(JOB)
+    assert (row["status"], row["attempts"]) == ("pending", queue_loop.REBUILD_MAX_ATTEMPTS), row
 
 
 # ── (2) a rebuild still in the queue or running keeps its count ──────────────────
