@@ -106,6 +106,16 @@ theme.
   forged `X-Forwarded-For` still grants nothing (docs/deployment.md). Coverage also reads the
   ATT&CK index of the release the report declares, and object URLs are revoked in
   `try/finally` at every download site (#1098).
+- **A worker killed mid-work, including during a bundle rebuild (#1050).** The ingestion's export file was written
+  in place, so a worker killed while writing it left a truncated file; it is now written beside and renamed, like
+  the rebuild's, and an interrupt no longer leaves the temporary file behind. **A new export file is now 0600**
+  (owner only; it followed the umask, usually 0644); a replaced one keeps its mode. Tests kill a real process after the
+  rebuild has written its file and before it is published: the previous bundle is still served, the reviewed
+  decisions are kept, and after the lease expires the real code reclaims the rebuild and publishes it once; three
+  expired attempts put it in quarantine with a reason. The failure recipe gains `worker-killed-rebuild`, and
+  `worker-killed` now proves the claim was interrupted and the worker came back; `restore-drill` drops its
+  database and deletes its files even when a step fails. Not yet replayed on Docker. docs/operations.md gives the
+  procedure after a killed worker, and the known window between the file rename and the database commit.
 - **OpenCTI export of a report deleted at the same moment (#1139).** The export answered 500. It now answers 404,
   and nothing is sent if the report was deleted before the push. If it is deleted during the push, the answer
   says that objects may already be in OpenCTI, no other attempt is made, and the log records what happened.

@@ -16,6 +16,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import tempfile
 from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
@@ -285,8 +286,12 @@ def export_path(output_path: str, result: ValidationResult) -> str:
 def export_bundle(bundle_json: str, output_path: str, result: ValidationResult) -> str:
     """Write a serialized bundle to `export_path(output_path, result)`.
     Returns the path written."""
-    path = export_path(output_path, result)
-    _write_file(bundle_json, path)
+    tmp, path = stage_export(bundle_json, output_path, result)
+    try:
+        os.replace(tmp, path)
+    except BaseException:  # also KeyboardInterrupt and SystemExit: never leave the staged file (#1050)
+        Path(tmp).unlink(missing_ok=True)
+        raise
     return path
 
 
@@ -301,17 +306,17 @@ EXPORT_TMP_RE = re.compile(
 def _stage_tmp(parent: Path) -> str:
     """Create an empty temp file in `parent` and return its path.  The name is
     short and fixed-length (`.ctiparsor-export-<16 hex>.tmp`), independent of any
-    final file name; it is created by the built-in open in exclusive mode ("x":
-    O_CREAT | O_EXCL), so it gets 0666 & ~umask exactly as `Path.write_text`
-    gives it, and os.umask is not touched (process-wide, not thread-safe).  On a
-    name collision a new random name is tried, at most 5 times."""
+    final file name.  It is created 0600, owner-only, before the first byte is
+    written: a bundle can carry TLP:AMBER content, and the API serves it from the
+    database, never from this file.  On a name collision a new random name is
+    tried, at most 5 times."""
     for _ in range(5):
         path = parent / f"{EXPORT_TMP_PREFIX}{secrets.token_hex(EXPORT_TMP_HEX_BYTES)}{EXPORT_TMP_SUFFIX}"
         try:
-            with open(path, "x", encoding="utf-8"):
-                pass
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         except FileExistsError:
             continue
+        os.close(fd)
         return str(path)
     raise FileExistsError(f"no unique export temp name in {parent} after 5 attempts")
 
@@ -321,8 +326,8 @@ def stage_export(bundle_json: str, output_path: str, result: ValidationResult) -
     directory and return `(tmp, final)`.  The temp name is
     `.ctiparsor-export-<16 hex>.tmp` — independent of the final name, so a final
     name near NAME_MAX (which `export_bundle` writes) is still stageable — and the
-    file is created with the same permissions `export_bundle`'s write gives it
-    (0666 & ~umask).  The caller renames the temp file into place (`os.replace`)
+    file retains the regular target's rwx permissions, or is 0600 for a new
+    export. The caller renames the temp file into place (`os.replace`)
     when it publishes; the content is written here, before any database
     transaction, so the write does not hold the job's row.  On any failure the
     temp file is removed and the error re-raised, so nothing is left behind.
@@ -330,10 +335,17 @@ def stage_export(bundle_json: str, output_path: str, result: ValidationResult) -
     final = export_path(output_path, result)
     parent = Path(final).parent
     parent.mkdir(parents=True, exist_ok=True)
+    try:
+        target = Path(final).lstat()
+    except FileNotFoundError:
+        target = None
+    mode = target.st_mode & 0o777 if target and stat.S_ISREG(target.st_mode) else None
     tmp = _stage_tmp(parent)
     try:
         _write_file(bundle_json, tmp)
-    except Exception:
+        if mode is not None:
+            os.chmod(tmp, mode)
+    except BaseException:  # also KeyboardInterrupt and SystemExit: never leave the staged file (#1050)
         Path(tmp).unlink(missing_ok=True)
         raise
     return tmp, final
@@ -372,7 +384,10 @@ def validate_and_export(bundle: stix2.Bundle, output_path: str, *,
 def _write_file(content: str, output_path: str) -> None:
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
+    with path.open("w", encoding="utf-8") as stream:
+        stream.write(content)
+        stream.flush()
+        os.fsync(stream.fileno())
     logger.info(f"File written: {output_path}")
 
 

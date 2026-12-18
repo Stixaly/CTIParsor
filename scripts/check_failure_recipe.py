@@ -4,11 +4,12 @@
         --i-know-this-stops-services [--compose-file compose.yaml] [--case NAME ...] \\
         [--report-dir output/failure-recipe/<UTC time>] [--wait-s 1200]
 
-Five cases make one failure each and check what the service did about it:
+Six cases make one failure each and check what the service did about it:
 
 - worker-killed: a worker is killed in the middle of a report. The job must
   end in a terminal status (never stuck in `processing`), be claimed again
   after the lease expires, exist once, and the queue must recover in /metrics.
+- worker-killed-rebuild: interrupt an async finalize and verify the served revision.
 - llm-down: the worker runs with an LLM endpoint that refuses connections
   (127.0.0.1:9). The job must end, Stage 3 must be recorded as failed or
   skipped with a reason, and the API must stay healthy.
@@ -68,7 +69,8 @@ FIXTURE = ROOT / "tests" / "fixtures" / "sample_report.txt"
 MIB = 1024 * 1024
 GIB = 1024 * MIB
 TERMINAL = ("completed", "for_review", "failed")
-CASE_ORDER = ("worker-killed", "llm-down", "database-down", "disk-nearly-full", "restore-drill")
+CASE_ORDER = ("worker-killed", "worker-killed-rebuild", "llm-down", "database-down", "disk-nearly-full",
+              "restore-drill")
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 LLM_REFUSING_URL = "http://127.0.0.1:9"
 TOKEN_ENV = "METRICS_TOKEN"  # noqa: S105 - the name of the variable, not a secret
@@ -95,6 +97,9 @@ RESTORE_PG_LINE = (
     "docker compose exec -T postgres sh -c 'PGPASSWORD=\"$(cat /run/secrets/db_password)\" exec \"$@\"' sh "
     "pg_restore -U {user} -d {database} --single-transaction < ctiparsor-YYYY-MM-DD-HHMMSS.dump"
 )
+
+# The stamp of the backup's file names goes into shell commands: only this shape is used (#1050 H3).
+STAMP_RE = re.compile(r"[0-9A-Za-z_-]{1,40}")
 
 
 class StepError(Exception):
@@ -607,6 +612,17 @@ def write_override(path: Path, service: str, env: dict[str, str]) -> Path:
 # ── The stack ────────────────────────────────────────────────────────────────
 
 
+@dataclass(frozen=True)
+class WorkerContainer:
+    """Docker identity and generation of a Compose worker replica."""
+
+    cid: str
+    hostname: str
+    started: str
+    status: str
+    health: str
+
+
 class Stack:
     """The Compose stack under test: commands, its API and its /metrics.
 
@@ -747,11 +763,33 @@ class Stack:
     def wait_healthy(self, timeout: float) -> bool:
         return self.wait_for(self.health, lambda code: code == 200, timeout=timeout, interval=3.0)[0]
 
+    def _inspect_worker(self, cid: str) -> WorkerContainer:
+        if not re.fullmatch(r"[a-f0-9]{12,64}", cid):
+            raise StepError("invalid worker container id")
+        template = ("{{.Config.Hostname}}|{{.State.StartedAt}}|{{.State.Status}}|"
+                    "{{if .State.Health}}{{.State.Health.Status}}{{end}}")
+        rc, out, _ = self._run(["docker", "inspect", "--format", template, cid], timeout=20.0)
+        parts = out.strip().split("|")
+        if rc or len(parts) != 4 or not all(parts[:3]):
+            raise StepError("cannot inspect worker container generation")
+        return WorkerContainer(cid, *parts)
+
+    def _running_workers(self) -> list[WorkerContainer]:
+        ids = self.compose("ps", "--status", "running", "-q", "worker", timeout=20.0).split()
+        return [self._inspect_worker(cid) for cid in ids]
+
     def restore_services(self) -> None:
         """app, worker and postgres again, with the configuration of .env and no override."""
         self.compose("up", "-d", "--no-deps", "postgres", "app", "worker")
         if not self.wait_healthy(timeout=300.0):
             raise StepError("/api/health did not answer 200 after the stack was restored")
+        ready, _ = self.wait_for(
+            self._running_workers,
+            lambda workers: bool(workers) and all(w.status == "running" and w.health == "healthy" for w in workers),
+            timeout=300.0, interval=3.0,
+        )
+        if not ready:
+            raise StepError("no healthy worker service after compose up")
 
 
 # ── The cases ────────────────────────────────────────────────────────────────
@@ -864,6 +902,58 @@ def _wait_terminal(run: Run, job_id: str) -> str | None:
     return status if reached else None
 
 
+def _job_json(st: Stack, job_id: str, suffix: str, method: str = "GET",
+              data: dict[str, Any] | None = None, expected: int = 200) -> dict[str, Any]:
+    path = f"/api/jobs/{_safe_id(job_id)}/{suffix}"
+    status, raw = st._request(method, path, body=json.dumps(data).encode() if data is not None else None,
+                              headers={"Content-Type": "application/json"})
+    if status != expected:
+        raise StepError(f"{method} {path} answered {status}, expected {expected}")
+    try:
+        doc = json.loads(raw)
+    except ValueError as exc:
+        raise StepError(f"{method} {path}: invalid JSON") from exc
+    if not isinstance(doc, dict):
+        raise StepError(f"{method} {path}: expected a JSON object")
+    return doc
+
+
+def _served_bundle(run: Run, job_id: str) -> dict[str, Any]:
+    doc = _job_json(run.stack, job_id, "bundle")
+    objects = doc.get("objects")
+    # Validate what the API actually served. The worker image has the schemas;
+    # the host running the recipe needs only the standard library.
+    check = ("import sys; from pipeline.stage5_validation import VALIDATED, validate_bundle; "
+             "sys.exit(0 if validate_bundle(sys.stdin.read()).status == VALIDATED else 1)")
+    rc, _, err = run.stack._run(
+        ["docker", "compose", "-f", str(run.stack.compose_file), "exec", "-T", "worker", "python", "-c", check],
+        stdin_text=json.dumps(doc), timeout=120.0,
+    )
+    valid = (rc == 0 and doc.get("type") == "bundle" and isinstance(objects, list) and bool(objects)
+             and all(isinstance(obj, dict) for obj in objects))
+    run.expect("served STIX bundle has objects and passed Stage 5", valid, f"validator exit {rc}: {tail(err)}")
+    return doc
+
+
+def _kill_owner(run: Run, owner: str, same_claim: Callable[[], bool]) -> bool:
+    """Match queue_loop.WORKER_ID (hostname:pid:nonce) to its container before signalling."""
+    host, _, _ = owner.partition(":")
+    matches = [w for w in run.stack._running_workers() if w.hostname == host and w.status == "running"]
+    if not run.expect("one running worker matches the lease owner", len(matches) == 1):
+        return False
+    victim, = matches
+    run.stack.compose("kill", "worker")
+    try:
+        interrupted = run.expect("kill left the same claim running", same_claim())
+        after = run.stack._inspect_worker(victim.cid)
+        stopped = run.expect("lease owner stopped or restarted",
+                             after.status in ("exited", "dead") or after.started != victim.started,
+                             f"{victim.cid}: {victim.started} -> {after.started} ({after.status})")
+        return interrupted and stopped
+    finally:
+        run.stack.compose("start", "worker")
+
+
 def case_worker_killed(run: Run) -> None:
     """Kill the worker container while a job runs, then check that a worker runs the job again after its lease expires
     and the job ends."""
@@ -877,13 +967,12 @@ def case_worker_killed(run: Run) -> None:
                                   timeout=run.opts.wait_s, interval=run.opts.poll_s)
     if not run.expect("the job reaches processing", reached, f"last status {status}"):
         return
-    _, _, worker = _job_row(st, job_id) or ("", 0, "")
+    initial, claims, worker = _job_row(st, job_id) or ("", 0, "")
+    if not run.expect("worker owns the processing job", initial == "processing" and claims > 0 and bool(worker)):
+        return
     run.step(f"kill the worker service while the job runs (loop {worker or 'unknown'})")
-    st.compose("kill", "worker")
-    still_running = st.compose("ps", "--status", "running", "-q", "worker").strip()
-    run.step("Docker restarted the worker by its restart policy" if still_running
-             else "the worker container stayed down after the kill")
-    st.compose("start", "worker")
+    if not _kill_owner(run, worker, lambda: _job_row(st, job_id) == ("processing", claims, worker)):
+        return
     run.step("wait for the lease to expire and a worker to run the job again")
     status = _wait_terminal(run, job_id)
     if not run.expect("the job ends in a terminal status, never processing", status is not None,
@@ -893,8 +982,13 @@ def case_worker_killed(run: Run) -> None:
     attempts = row[1] if row else 0
     run.expect("a failed job says why", status != "failed" or _last_error(st, job_id) != "",
                f"status {status}")
-    run.expect("the job was claimed again after the kill", attempts >= (1 if status == "failed" else 2),
-               f"attempts {attempts}")
+    run.expect("the job was claimed again after the kill", attempts > claims, f"attempts {claims} -> {attempts}")
+    expected = hashlib.sha256(FIXTURE.read_bytes()).hexdigest()
+    fingerprint = st.psql(f"SELECT source_sha256 FROM jobs WHERE id='{_safe_id(job_id)}';")
+    run.expect("source fingerprint and uploaded bytes match the fixture",
+               fingerprint == expected == _checksum_of_live_file(st, f"uploads/{job_id}.txt"))
+    if status != "failed":
+        _served_bundle(run, job_id)
     run.expect("no duplicate job", st.psql(
         f"SELECT count(*) FROM jobs WHERE original_filename='{_safe_name(name)}';") == "1"
         and st.job_count() == before + 1,
@@ -905,6 +999,60 @@ def case_worker_killed(run: Run) -> None:
                f"processing {gauge(series, 'ctiparsor_jobs', status='processing') if series else 'unknown'}")
     reached, live = st.wait_for(st.live_workers, lambda n: n >= 1, timeout=120.0, interval=5.0)
     run.expect("/metrics shows a live worker again", reached, f"busy+idle {live}")
+
+
+def case_worker_killed_rebuild(run: Run) -> None:
+    """Interrupt a claimed rebuild and check the committed bundle, decision and outcome after recovery."""
+    st = run.stack
+    before = st.job_count()
+    marker = f"Recovery-{uuid4().hex}"
+    name = f"{marker}.txt"
+    job_id = _safe_id(st.upload(name, FIXTURE.read_bytes()))
+    if not run.expect("ingestion finished", _wait_terminal(run, job_id) in ("for_review", "completed")):
+        return
+    old = _served_bundle(run, job_id)
+    run.step(f"accept a new malware entity and finalize {job_id}")
+    entity = _job_json(st, job_id, "entities", "POST", {"value": marker, "entity_type": "malware"})
+    eid = _safe_id(entity["id"])
+    _job_json(st, job_id, f"entities/{eid}", "PATCH", {"accepted": True})
+    queued = _job_json(st, job_id, "finalize", "POST", expected=202)
+    target = queued["review_revision"]
+    if not run.expect("review advanced", queued["bundle_stale"] and target > queued["bundle_review_revision"]):
+        return
+
+    def rebuild() -> list[str]:
+        return st.psql("SELECT status, attempts, COALESCE(worker_id, ''), COALESCE(result, '') FROM rebuild_jobs "
+                       f"WHERE job_id='{job_id}';").split("|", 3)
+
+    # Stop immediately if a fast build finished before we could interrupt it.
+    _, row = st.wait_for(rebuild, lambda r: r and r[0] in ("running", "done", "failed"),
+                         timeout=run.opts.wait_s, interval=0.1)
+    if not run.expect("observed a running rebuild", bool(row and row[0] == "running")):
+        return
+    run.step("kill the worker during the rebuild and restart it")
+    if not _kill_owner(run, row[2], lambda: rebuild() == row):
+        return
+    reached, end = st.wait_for(rebuild, lambda r: r and r[0] in ("done", "failed"),
+                               timeout=run.opts.wait_s, interval=run.opts.poll_s)
+    if not run.expect("rebuild settled", reached):
+        return
+    status, attempts, _, reason = end
+    state = _job_json(st, job_id, "bundle/status")
+    current = _served_bundle(run, job_id)
+    run.expect("the decision survived", state["review_revision"] == target and st.psql(
+        f"SELECT accepted FROM entities WHERE job_id='{job_id}' AND id='{eid}';") == "1")
+    if status == "done":
+        run.expect("new claim published the reviewed revision", int(attempts) > int(row[1])
+                   and reason == "published" and not state["bundle_stale"]
+                   and state["bundle_review_revision"] == target
+                   and sum(o.get("type") == "malware" and o.get("name") == marker
+                           for o in current["objects"]) == 1)
+    else:
+        run.expect("failed with reason and intact previous bundle", bool(reason.strip()) and current == old
+                   and state["bundle_stale"] and state["bundle_review_revision"] == queued["bundle_review_revision"])
+    run.expect("one job and one rebuild", st.job_count() == before + 1 and st.psql(
+        f"SELECT count(*) FROM jobs WHERE original_filename='{_safe_name(name)}';") == "1" and st.psql(
+        f"SELECT count(*) FROM rebuild_jobs WHERE job_id='{job_id}';") == "1")
 
 
 def case_llm_down(run: Run) -> None:
@@ -1144,6 +1292,24 @@ def case_restore_drill(run: Run) -> None:
     work = run.out_dir / "restore-drill"
     work.mkdir(parents=True, exist_ok=True)
     os.chmod(work, 0o700)
+    drills: list[str] = []  # the drill databases, once named; dropped after the steps (#1050 D1)
+    try:
+        _restore_drill_steps(run, work, drills)
+    except BaseException as error:
+        # The error of the step that failed goes up unchanged; a DROP that fails is added to it as a note
+        # and to the report, so the database left in place is named.
+        for message in _remove_restore_drill(st, work, drills):
+            print(f"    ! {message}", flush=True)
+            error.add_note(message)
+            run.report.extra.setdefault("drill_not_dropped", []).append(message)
+        raise
+    # No earlier error: a DROP that fails fails the case, with the database named.
+    for message in _remove_restore_drill(st, work, drills):
+        run.expect("the drill database was dropped", False, message)
+
+
+def _restore_drill_steps(run: Run, work: Path, drills: list[str]) -> None:
+    st = run.stack
     env = dict(os.environ, COMPOSE_FILE=str(st.compose_file))
     run.step("take the backup with the documented commands")
     block = "\n".join(["set -e", *BACKUP_COMMANDS])
@@ -1160,6 +1326,9 @@ def case_restore_drill(run: Run) -> None:
     # The stamp is the timestamp in the file names. It fills the placeholder in each
     # documented command, so the check and the restore read exactly these files.
     stamp = dumps[-1].name[len("ctiparsor-"):-len(".dump")]
+    if not STAMP_RE.fullmatch(stamp):
+        # A file name written by someone else must not reach a `bash -c` command (#1050 H3).
+        raise StepError("the backup file names hold a stamp of an unexpected shape: no check or restore is run")
     sizes = (dumps[-1].stat().st_size, archives[-1].stat().st_size)
     run.expect("the dump and the archive were written", min(sizes) > 0,
                f"{sizes[0]} and {sizes[1]} bytes")
@@ -1176,6 +1345,7 @@ def case_restore_drill(run: Run) -> None:
     # The restore goes into a new database named after the stamp, so the live database is
     # never the target. The restore time is recorded.
     drill = f"ctiparsor_drill_{re.sub(r'[^0-9]', '_', stamp)}"
+    drills.append(drill)
     run.step(f"create the empty database {drill}")
     st.psql(f'CREATE DATABASE "{_safe_name(drill)}";')
     run.step("restore the dump into it, with the documented restore line")
@@ -1190,27 +1360,37 @@ def case_restore_drill(run: Run) -> None:
                f"exit {rc}; {tail(err, 3)}")
     # The jobs table is compared by a digest of id, status and file name, in id order: the
     # source and the restored copy must give the same count and the same digest.
-    try:
-        probe = (
-            "SELECT count(*) || '|' || COALESCE(md5(string_agg("
-            "id || '|' || status || '|' || original_filename, ',' ORDER BY id)), '') FROM jobs;"
-        )
-        source = st.psql(probe)
-        restored = st.psql(probe, database=drill)
-        run.expect("the restored jobs equal the source's, row by row", source == restored,
-                   f"{source.split('|')[0]} job(s) in the source, {restored.split('|')[0]} restored")
-        tables = st.psql("SELECT count(*) FROM pg_tables WHERE schemaname='public';", database=drill)
-        run.report.extra["restored_tables"] = int(tables)
-        run.step("compare a few files of the archive with the live state")
-        wanted, mismatches = _compare_archive_files(st, archives[-1])
-        run.expect("the archive holds bundles or uploads to compare", wanted > 0, f"{wanted} file(s)")
-        run.expect("the archive's bundles and uploads match the live files", not mismatches,
-                   f"{wanted - len(mismatches)} of {wanted} match" + (f"; differ: {', '.join(mismatches)}"
-                                                                     if mismatches else ""))
-    finally:
-        st.psql(f'DROP DATABASE IF EXISTS "{_safe_name(drill)}" WITH (FORCE);')
-        for path in [*dumps, *archives]:
-            path.unlink(missing_ok=True)
+    probe = (
+        "SELECT count(*) || '|' || COALESCE(md5(string_agg("
+        "id || '|' || status || '|' || original_filename, ',' ORDER BY id)), '') FROM jobs;"
+    )
+    source = st.psql(probe)
+    restored = st.psql(probe, database=drill)
+    run.expect("the restored jobs equal the source's, row by row", source == restored,
+               f"{source.split('|')[0]} job(s) in the source, {restored.split('|')[0]} restored")
+    tables = st.psql("SELECT count(*) FROM pg_tables WHERE schemaname='public';", database=drill)
+    run.report.extra["restored_tables"] = int(tables)
+    run.step("compare a few files of the archive with the live state")
+    wanted, mismatches = _compare_archive_files(st, archives[-1])
+    run.expect("the archive holds bundles or uploads to compare", wanted > 0, f"{wanted} file(s)")
+    run.expect("the archive's bundles and uploads match the live files", not mismatches,
+               f"{wanted - len(mismatches)} of {wanted} match" + (f"; differ: {', '.join(mismatches)}"
+                                                                 if mismatches else ""))
+
+
+def _remove_restore_drill(st: Stack, work: Path, drills: list[str]) -> list[str]:
+    """Drop each drill database named, then delete the dump and the archive, after a pass or a failure
+    alike (#1050 D1). Returns one message per database that could not be dropped, naming it: the case
+    reports them. The files are removed in every case."""
+    failures: list[str] = []
+    for drill in drills:
+        try:
+            st.psql(f'DROP DATABASE IF EXISTS "{_safe_name(drill)}" WITH (FORCE);')
+        except StepError as exc:
+            failures.append(f"the drill database {drill} was not dropped ({exc}): remove it by hand")
+    for path in [*work.glob("ctiparsor-*.dump"), *work.glob("cti-state-*.tgz")]:
+        path.unlink(missing_ok=True)
+    return failures
 
 
 def _compare_archive_files(stack: Stack, archive: Path, limit: int = 3) -> tuple[int, list[str]]:
@@ -1234,6 +1414,7 @@ def _compare_archive_files(stack: Stack, archive: Path, limit: int = 3) -> tuple
 
 CASES: dict[str, Callable[[Run], None]] = {
     "worker-killed": case_worker_killed,
+    "worker-killed-rebuild": case_worker_killed_rebuild,
     "llm-down": case_llm_down,
     "database-down": case_database_down,
     "disk-nearly-full": case_disk_nearly_full,
