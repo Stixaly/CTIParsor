@@ -7,10 +7,11 @@ import {
   fetchCoverageRules, fetchDetectionProposals, fetchEntities, fetchJob, fetchRelationships, finalizeJob, finalizeJobQuick,
   fetchBundleStatus, waitForBundleCurrent, compareJobs, rerunJob,
   ingestText, ingestUrl, inspectBaseline, req, sourceUrl, updateEntity, updateJobStatus, updateRelationship, uploadFile,
+  listOpenCtiDestinations, previewOpenCtiExport, exportToOpenCti,
 } from './client'
-import { enrichmentView, isImported } from '../types'
+import { enrichmentView, isImported, type ExportPreview, type ExportResult } from '../types'
 import { clearBundleCache } from './bundleCache'
-import { resetSession, sessionEnded, setSessionEndedHandler } from './session'
+import { resetSession, sessionEnded, setSessionEndedHandler, setCsrfToken } from './session'
 
 describe('errorDetail', () => {
   it('unwraps a FastAPI detail', () => {
@@ -436,5 +437,80 @@ describe('fetchBundle revalidates in memory (#1064)', () => {
     sessionEnded()
     await fetchBundle('j1')
     expect(sentHeaders(1).has('If-None-Match')).toBe(false)
+  })
+})
+
+// ── OpenCTI export (issue #1142, lot 2) ──────────────────────────────────────
+
+describe('openCti destinations and export', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    resetSession()
+  })
+
+  it('lists destinations with GET, no body, no CSRF', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve([{ name: 'opencti', max_tlp: 'RED' }]),
+    })))
+    const list = await listOpenCtiDestinations()
+    const [url, init] = vi.mocked(fetch).mock.calls[0]
+    expect(url).toBe('/api/export/opencti-destinations')
+    expect(init?.method).toBeUndefined()
+    expect(list).toEqual([{ name: 'opencti', max_tlp: 'RED' }])
+  })
+
+  it('posts the preview with the destination and a CSRF token on a write', async () => {
+    setCsrfToken('tok')
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve({
+        destination: 'opencti',
+        bundle_sha256: 'abc',
+        checked_at: '2026-01-01T00:00:00Z',
+        objects: [],
+        counts: { new: 0, joins: 0, ambiguous: 0, unverified: 0 },
+      }),
+    })))
+    const prev = await previewOpenCtiExport('j1', 'opencti')
+    const [url, init] = vi.mocked(fetch).mock.calls[0]
+    expect(url).toBe('/api/jobs/j1/export/opencti/preview')
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(init?.body as string)).toEqual({ destination: 'opencti' })
+    expect((init?.headers as Record<string, string>)['X-CSRF-Token']).toBe('tok')
+    expect(prev).toEqual({
+      destination: 'opencti', bundle_sha256: 'abc', checked_at: '2026-01-01T00:00:00Z',
+      objects: [], counts: { new: 0, joins: 0, ambiguous: 0, unverified: 0 },
+    } as ExportPreview)
+  })
+
+  it('posts the export with destination and bundle_sha256 and a CSRF token', async () => {
+    setCsrfToken('tok')
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve({
+        job_id: 'j1', destination: 'opencti', status: 'delivered',
+        idempotency_key: 'key', attempts: 1, result: null, error: null,
+      }),
+    })))
+    const res = await exportToOpenCti('j1', 'opencti', 'sha')
+    const [url, init] = vi.mocked(fetch).mock.calls[0]
+    expect(url).toBe('/api/jobs/j1/export/opencti')
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(init?.body as string)).toEqual({ destination: 'opencti', bundle_sha256: 'sha' })
+    expect((init?.headers as Record<string, string>)['X-CSRF-Token']).toBe('tok')
+    expect(res).toEqual({
+      job_id: 'j1', destination: 'opencti', status: 'delivered',
+      idempotency_key: 'key', attempts: 1, result: null, error: null,
+    } as ExportResult)
+  })
+
+  it('omits bundle_sha256 when absent (backwards compatible)', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+      ok: true, status: 200, json: () => Promise.resolve({}),
+    })))
+    await exportToOpenCti('j1', 'opencti')
+    const body = JSON.parse(vi.mocked(fetch).mock.calls[0][1]?.body as string)
+    expect(body).toEqual({ destination: 'opencti' })
   })
 })

@@ -1023,6 +1023,35 @@
         "string"
       ]
     },
+    "GET /api/export/opencti-destinations": {
+      "deprecated": false
+    },
+    "GET /api/export/opencti-destinations response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/export/opencti-destinations response:200[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/export/opencti-destinations response:200[].max_tlp": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/export/opencti-destinations response:200[].name": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "GET /api/extraction-scope": {
       "deprecated": false
     },
@@ -8860,6 +8889,13 @@
         "object"
       ]
     },
+    "POST /api/jobs/{}/export/opencti body.bundle_sha256": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
     "POST /api/jobs/{}/export/opencti body.destination": {
       "maxLength": 255,
       "minLength": 1,
@@ -8956,6 +8992,13 @@
       "required": true,
       "types": [
         "object"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview body.bundle_sha256": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
       ]
     },
     "POST /api/jobs/{}/export/opencti/preview body.destination": {
