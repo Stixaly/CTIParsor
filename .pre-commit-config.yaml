@@ -12,7 +12,7 @@ repos:
       - id: ruff-check
 
   - repo: https://github.com/fsfe/reuse-tool
-    rev: a1bb792acda6fd0724936b4ebbdbc8eceb9c0459  # v6.2.0, as requirements/requirements-ci.lock.txt
+    rev: ea739bff9c6daa1c4c8a5c5dfd069f3fb0374728  # v6.3.0, as requirements/requirements-ci.lock.txt
     hooks:
       - id: reuse
 
