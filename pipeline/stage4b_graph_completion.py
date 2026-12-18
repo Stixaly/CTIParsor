@@ -59,6 +59,8 @@ Controlled by an optional ``completion`` block on the relationship policy::
         "long_distance": false,    # step 3 (default off; needs an LLM inferer)
         "fuzzy_alias":   false,    # allow rapidfuzz name matching, not just norm-eq
         "semantic_alias": false,   # embedding cosine >= 0.6 matching (needs model)
+        "comention_identify": false,  # ADR-0135 (#667): stamp the actor × target
+                                      # product's edges as co-mention inferences
         "max_new_edges": 200       # safety cap on added-edge output
     }
 
@@ -89,6 +91,7 @@ from models.schemas import STIX_RELATIONSHIP_TYPES
 from pipeline import attack_data
 from pipeline.aliases import mitre_id_for
 from pipeline.calibration import cap_confidence
+from pipeline.comention_provenance import COMENTION_RULE_PREFIX, identify_comention_edges
 from pipeline.regex_safety import compile_pattern
 from pipeline.stix_access import field as stix_field
 from pipeline.stix_rel_spec import SDO_TYPES, rel_is_suggested
@@ -114,6 +117,12 @@ _DEFAULTS = {
     "long_distance": False,
     "fuzzy_alias": False,
     "semantic_alias": False,  # embedding-based alias matching (needs the model)
+    # Off by default (ADR-0135, #667): this ticket alone adopts no change of
+    # default.  When on, the actor × target product's edges — a co-mention
+    # inference the lists do not prove per pair — are stamped
+    # x_inference_rule="co-mention:..." and x_evidence_label="inferred" instead
+    # of shipping as bare "reported" edges.
+    "comention_identify": False,
     "max_new_edges": 200,
 }
 
@@ -235,6 +244,10 @@ class CompletionStats:
     # `refused` entries, with reason REFERENCE_POLICY_OFF.  Candidates for the
     # ledger/Review, not forbidden triples.
     reference_withheld: list[dict] = field(default_factory=list)
+    # Co-mention product edges the identification pass stamped as inferences
+    # (ADR-0135, #667, policy `completion.comention_identify`): one entry per
+    # edge, with the rule it now carries.
+    comentions_identified: list[dict] = field(default_factory=list)
 
     @property
     def total_added(self) -> int:
@@ -606,10 +619,12 @@ _ATTACK_REL_PATH = Path(__file__).parent / "data" / "attack_relationships.json"
 EXTERNAL_REFERENCE = "external-reference"
 
 #: The x_inference_rule prefixes of the edges the report does not state:
-#: MITRE's (reference grounding) and the ones deduced by composing two edges.
+#: MITRE's (reference grounding), the ones deduced by composing two edges, and
+#: the co-mention actor × target product (ADR-0135, #667): its lists name the
+#: actor and the target separately, no sentence states the pair.
 #: Stage 4 keeps them in the bundle and out of the Report's object_refs.
 #: Long-distance edges are read from the report's own text and stay in it.
-NOT_STATED_BY_THE_REPORT = ("attack-reference:", "transitive:")
+NOT_STATED_BY_THE_REPORT = ("attack-reference:", "transitive:", COMENTION_RULE_PREFIX)
 
 
 def stated_by_the_report(obj) -> bool:
@@ -1063,11 +1078,22 @@ def complete_graph(
         except Exception as exc:
             stats.notes.append(f"long-distance inference failed: {exc}")
 
+    if cfg["comention_identify"]:
+        # ADR-0135 (#667): the actor × target product is a co-mention inference,
+        # not a link the report states per pair.  Edges are only stamped, never
+        # created, so a refused or held triple cannot come back through here.
+        try:
+            stats.comentions_identified = identify_comention_edges(stix_objects)
+        except Exception as exc:   # completion must never break the bundle
+            stats.notes.append(f"co-mention identification failed: {exc}")
+
     logger.info(
         "[Stage 4b] graph completion: merged=%d, reference=+%d (withheld=%d), "
-        "transitive=+%d, long_distance=+%d, skipped_not_suggested=%d, refused=%d%s",
+        "transitive=+%d, long_distance=+%d, comention_identified=%d, "
+        "skipped_not_suggested=%d, refused=%d%s",
         stats.aliases_merged, stats.reference_added, len(stats.reference_withheld),
-        stats.transitive_added, stats.long_distance_added, stats.skipped_not_suggested,
+        stats.transitive_added, stats.long_distance_added, len(stats.comentions_identified),
+        stats.skipped_not_suggested,
         len(stats.refused), " (capped)" if stats.capped else "",
     )
     return stats

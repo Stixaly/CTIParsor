@@ -24,6 +24,8 @@ Policy shape:
       "long_distance": bool,        # LLM long-distance prediction (default off)
       "fuzzy_alias": bool,          # fuzzy name matching in alias merge (default off)
       "semantic_alias": bool,       # embedding-based alias matching (default off)
+      "comention_identify": bool,    # stamp the actor × target product's edges as
+                                    # co-mention inferences (default off, ADR-0135)
       "max_new_edges": int },       # safety cap on inferred edges (default 200)
     "temporal_export": {            # optional — ADR-0063 relationship dates
       "mode": "faithful" | "day" } }  # faithful (default): only a verified instant
@@ -284,7 +286,7 @@ async def put_policy(request: Request) -> dict:
         if not isinstance(comp, dict):
             raise HTTPException(400, "'completion' must be a JSON object")
         for _flag in ("transitive", "alias", "reference", "long_distance",
-                      "fuzzy_alias", "semantic_alias"):
+                      "fuzzy_alias", "semantic_alias", "comention_identify"):
             if _flag in comp and not isinstance(comp[_flag], bool):
                 raise HTTPException(400, f"'completion.{_flag}' must be a boolean")
         if "max_new_edges" in comp and (

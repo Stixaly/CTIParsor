@@ -37,19 +37,31 @@ from pydantic import BaseModel, Field, field_validator
 from api.db import _lock, get_conn, now_iso, transaction
 from api.logging_config import get_logger, one_line
 from api.opencti_client import (
+    MAX_BUNDLE_OBJECTS,
     DestinationError,
     OpenCTIClient,
+    PreviewMatch,
     ResponseError,
     TokenError,
     check_url,
+    parse_json_bounded,
+    preview_entity_type,
+    preview_names,
     read_token,
 )
 from api.rate_limit import limiter
-from api.response_models.export import DestinationRecord, ExportRecord, ExportResult
+from api.response_models.export import (
+    DestinationRecord,
+    ExportPreview,
+    ExportPreviewCounts,
+    ExportPreviewObject,
+    ExportRecord,
+    ExportResult,
+)
 from api.routes._common import require_job, storable_text, tlp_at_least
 from pipeline.env_flags import env_float, env_int
 from pipeline.regex_safety import compile_pattern
-from pipeline.stage4_stix_mapping import tlp_default
+from pipeline.stage4_stix_mapping import TLP_LEVELS, tlp_default
 
 logger = get_logger(__name__)
 
@@ -92,7 +104,6 @@ class DestinationIn(BaseModel):
     @field_validator("max_tlp")
     @classmethod
     def _valid_tlp(cls, v: str) -> str:
-        from pipeline.stage4_stix_mapping import TLP_LEVELS
         v = v.strip().upper()
         if v not in TLP_LEVELS:
             raise ValueError(f"max_tlp must be one of {', '.join(TLP_LEVELS)}")
@@ -100,7 +111,7 @@ class DestinationIn(BaseModel):
 
 
 class ExportRequest(BaseModel):
-    """Body of POST /api/jobs/{job_id}/export/opencti: the NAME of an administered
+    """Body of the OpenCTI export and preview: the NAME of an administered
     destination.  A URL is refused with 400 in the handler: destinations are
     administered by an admin, not typed per request (that is the SSRF boundary)."""
 
@@ -276,30 +287,8 @@ def list_exports(job_id: str):
     return [_record_dict(r) for r in rows]
 
 
-@router.post("/jobs/{job_id}/export/opencti", response_model=ExportResult, response_model_exclude_unset=True,
-             responses={
-                 400: {"description": "The destination is not an administered name, or does not exist."},
-                 404: {"description": "Job not found, or deleted during the export (`detail` then says that "
-                                      "objects may already have been sent)."},
-                 409: {"description": "No STIX bundle yet, Stage 5 refused it (ADR-0084), the job's TLP is above "
-                                      "the destination's max (fail-closed), the bundle is too large, or an "
-                                      "export of this bundle is already in progress / already failed after its "
-                                      "attempts."},
-                 502: {"description": "The destination could not be reached or refused the push after "
-                                      "OPENCTI_MAX_ATTEMPTS attempts: `detail` is the ledger row, status `failed`."},
-                 503: {"description": "OPENCTI_TOKEN_FILE is not set, unreadable, too open (chmod 600), or empty."},
-             })
-@limiter.limit("10/minute")
-def export_opencti(request: Request, job_id: str, body: ExportRequest):
-    """Push the job's validated STIX bundle to an administered OpenCTI destination.
-
-    The bundle is the stored one, sent as it stands (ADR-0084: 409 when absent or
-    refused by Stage 5's schemas).  Fail-closed on TLP: a job more restrictive than
-    the destination's max_tlp is refused with 409.  The answer carries the ledger
-    row: status, the idempotency key (sha256 of the bundle bytes), the attempts and
-    the bounded result.  A second call with the same bundle and destination answers
-    the delivered record without pushing again."""
-    if "://" in body.destination:
+def _export_input(job_id: str, destination: str, *, preview: bool = False) -> tuple[dict, bytes]:
+    if "://" in destination:
         raise HTTPException(400, "destination is the name of an administered destination, not a URL — "
                                 "administer it first (POST /api/export/destinations)")
     with get_conn() as conn:
@@ -311,9 +300,9 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
         if job is None:
             # The report was deleted between require_job and this read: the same answer as an unknown job (#1139).
             raise HTTPException(404, "Job not found")
-        dest = _destination_row(conn, body.destination)
+        dest = _destination_row(conn, destination)
     if dest is None:
-        raise HTTPException(400, f"unknown destination {body.destination!r}: administer it first "
+        raise HTTPException(400, f"unknown destination {destination!r}: administer it first "
                                  "(POST /api/export/destinations)")
     if not job["bundle_json"]:
         raise HTTPException(409, "no STIX bundle yet — finalize the job first")
@@ -323,7 +312,11 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
         except ValueError:
             errors = []
         raise HTTPException(409, detail={"validation": "invalid", "errors": errors})
+    if preview and job["bundle_validation"] != "validated":
+        raise HTTPException(409, "a validated STIX bundle is required")
     job_tlp = job["tlp_level"] or tlp_default()
+    if preview and (job_tlp not in TLP_LEVELS or dest["max_tlp"] not in TLP_LEVELS):
+        raise HTTPException(409, "the job or destination TLP is unrecognized")
     # fail-closed: the job's TLP must be at most as restrictive as the destination's max
     if not tlp_at_least(dest["max_tlp"], job_tlp):
         raise HTTPException(409, detail={
@@ -336,15 +329,138 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
     max_bundle = env_int("OPENCTI_MAX_BUNDLE_BYTES", default=DEFAULT_MAX_BUNDLE_BYTES)
     if len(bundle) > max_bundle:
         raise HTTPException(409, f"the bundle is {len(bundle)} bytes, above the export cap of {max_bundle}")
-    idempotency_key = hashlib.sha256(bundle).hexdigest()
+    return dict(dest), bundle
+
+
+def _read_export_token() -> str:
     try:
-        token = read_token()
+        return read_token()
     except TokenError as exc:
         # Static client-facing message: the exception may cite the secret file's
         # path or permissions. The detail stays in the server log only.
         logger.warning("OpenCTI token not usable: %s", one_line(str(exc)))
         raise HTTPException(503, "the OpenCTI token is not usable "
                                   "(OPENCTI_TOKEN_FILE missing, unreadable, or too permissive)") from None
+
+
+def _preview_outcome(
+    item: ExportPreviewObject, entity_type: str, names: list[str], lookups: dict[str, list[PreviewMatch] | str],
+) -> None:
+    matches: dict[str, PreviewMatch] = {}
+    for name in names:
+        result = lookups[name]
+        if isinstance(result, str):
+            item.reason = result
+            return
+        for match in result:
+            if match.id in matches and matches[match.id] != match:
+                item.reason = "the OpenCTI lookup returned inconsistent objects"
+                return
+            matches[match.id] = match
+    if not matches:
+        item.state = "new"
+    else:
+        first = next(iter(matches.values()))
+        if len(matches) > 1 or first.entity_type != entity_type:
+            item.state = "ambiguous"
+        else:
+            item.state = "joins"
+            item.opencti_id = first.id
+            item.opencti_name = first.name
+
+
+@router.post("/jobs/{job_id}/export/opencti/preview", response_model=ExportPreview,
+             response_model_exclude_none=True, responses={
+                 400: {"description": "The destination is not an administered name, or does not exist."},
+                 403: {"description": "The request requires analyst access."},
+                 404: {"description": "Job not found."},
+                 409: {"description": "No validated bundle, an invalid or too high TLP, or a bundle over the cap."},
+                 429: {"description": "Preview rate limit exceeded (10 per minute)."},
+                 503: {"description": "OPENCTI_TOKEN_FILE is not set, unreadable, too open (chmod 600), or empty."},
+             })
+@limiter.limit("10/minute")
+def preview_opencti(request: Request, job_id: str, body: ExportRequest) -> ExportPreview:
+    """Read candidate OpenCTI matches for the named objects of a validated bundle."""
+    dest, bundle = _export_input(job_id, body.destination, preview=True)
+    try:
+        parsed = parse_json_bounded(bundle)
+    except ResponseError:
+        raise HTTPException(409, "the stored bundle is not usable") from None
+    if (not isinstance(parsed, dict) or parsed.get("type") != "bundle"
+            or not isinstance(parsed.get("objects"), list)):
+        raise HTTPException(409, "the stored bundle is not usable")
+    objects = parsed["objects"]
+    if len(objects) > MAX_BUNDLE_OBJECTS:
+        raise HTTPException(409, f"the bundle exceeds the export cap of {MAX_BUNDLE_OBJECTS} objects")
+    token = _read_export_token()
+    checked_at = now_iso()
+
+    pending = []
+    all_names: dict[str, None] = {}
+    for obj in objects:
+        if not isinstance(obj, dict) or not isinstance(obj.get("name"), str) or not obj["name"]:
+            continue
+        if not isinstance(obj.get("id"), str) or not isinstance(obj.get("type"), str):
+            raise HTTPException(409, "the stored bundle is not usable")
+        kind = preview_entity_type(obj)
+        names = [obj["name"]]
+        reason = None
+        is_sector = obj["type"] == "identity" and obj.get("identity_class") in ("class", "sector")
+        if obj["type"] == "location" or is_sector:
+            reason = "the export does not yet send this type as OpenCTI stores it"
+        elif kind is None:
+            reason = "this object type or subtype is not covered by the preview"
+        else:
+            aliases = obj.get("aliases", [])
+            if isinstance(aliases, list) and all(isinstance(alias, str) for alias in aliases):
+                names.extend(aliases)
+                all_names.update(dict.fromkeys(names))
+            else:
+                reason = "the bundle aliases are not usable"
+        item = ExportPreviewObject(stix_id=obj["id"], type=obj["type"], name=obj["name"],
+                                   state="unverified", reason=reason)
+        pending.append((item, kind, names))
+
+    lookups = preview_names(dest["url"], token, list(all_names))
+    entries = []
+    for item, kind, names in pending:
+        if kind is not None and item.reason is None:
+            _preview_outcome(item, kind, names, lookups)
+        entries.append(item)
+    counts = ExportPreviewCounts(**{
+        state: sum(item.state == state for item in entries)
+        for state in ("new", "joins", "ambiguous", "unverified")
+    })
+    return ExportPreview(destination=dest["name"], bundle_sha256=hashlib.sha256(bundle).hexdigest(),
+                         checked_at=checked_at, objects=entries, counts=counts)
+
+
+@router.post("/jobs/{job_id}/export/opencti", response_model=ExportResult, response_model_exclude_unset=True,
+             responses={
+                 400: {"description": "The destination is not an administered name, or does not exist."},
+                 404: {"description": "Job not found, or deleted during the export (`detail` then says that "
+                                       "objects may already have been sent)."},
+                 409: {"description": "No STIX bundle yet, Stage 5 refused it (ADR-0084), the job's TLP is above "
+                                       "the destination's max (fail-closed), the bundle is too large, or an "
+                                       "export of this bundle is already in progress / already failed after its "
+                                       "attempts."},
+                 502: {"description": "The destination could not be reached or refused the push after "
+                                       "OPENCTI_MAX_ATTEMPTS attempts: `detail` is the ledger row, status `failed`."},
+                 503: {"description": "OPENCTI_TOKEN_FILE is not set, unreadable, too open (chmod 600), or empty."},
+             })
+@limiter.limit("10/minute")
+def export_opencti(request: Request, job_id: str, body: ExportRequest):
+    """Push the job's validated STIX bundle to an administered OpenCTI destination.
+
+    The bundle is the stored one, sent as it stands (ADR-0084: 409 when absent or
+    refused by Stage 5's schemas).  Fail-closed on TLP: a job more restrictive than
+    the destination's max_tlp is refused with 409.  The answer carries the ledger
+    row: status, the idempotency key (sha256 of the bundle bytes), the attempts and
+    the bounded result.  A second call with the same bundle and destination answers
+    the delivered record without pushing again."""
+    dest, bundle = _export_input(job_id, body.destination)
+    idempotency_key = hashlib.sha256(bundle).hexdigest()
+    token = _read_export_token()
 
     max_attempts = env_int("OPENCTI_MAX_ATTEMPTS", default=DEFAULT_MAX_ATTEMPTS)
     backoff = env_float("OPENCTI_RETRY_BACKOFF_S", default=2.0)

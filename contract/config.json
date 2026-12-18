@@ -999,6 +999,12 @@
         "10"
       ]
     },
+    "env TTP_DEFINITION_CHARS": {
+      "set": false,
+      "values": [
+        "180"
+      ]
+    },
     "env TTP_EMBEDDING_MODEL": {
       "set": true,
       "values": [
@@ -1009,6 +1015,12 @@
       "set": false,
       "values": [
         "0.62"
+      ]
+    },
+    "env TTP_HINT_CHARS": {
+      "set": false,
+      "values": [
+        "160"
       ]
     },
     "env TTP_KEYWORD_GATE": {
@@ -1033,6 +1045,12 @@
       "set": false,
       "values": [
         "select"
+      ]
+    },
+    "env TTP_PARENT_FALLBACK": {
+      "set": false,
+      "values": [
+        "false"
       ]
     },
     "env TTP_RETRIEVAL_CORPUS": {

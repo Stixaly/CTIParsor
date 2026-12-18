@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from pipeline.bundle_ledger import _rel_origin_from_props
+from pipeline.comention_provenance import COMENTION_RULE_PREFIX
 from pipeline.markdown_text import blockquote, collapse_whitespace, escape_inline
 
 # The `x_inference_rule` of an ATT&CK-reference edge: "attack-reference:G0016>S0002".
@@ -49,7 +50,12 @@ def justify(sro: Mapping[str, Any], origin: Mapping[str, Any] | None,
 
 def _kind(sro: Mapping[str, Any], origin: Mapping[str, Any] | None) -> str:
     """The origin the ledger recorded for `sro`.  When it recorded none, or
-    "unknown", the origin the SRO's own properties give."""
+    "unknown", the origin the SRO's own properties give.  A co-mention rule on
+    the SRO itself wins over the ledger: the product edge was recorded as
+    `targeted_location` before Stage 4b stamped it (ADR-0135, #667)."""
+    rule = sro.get("x_inference_rule") if hasattr(sro, "get") else None
+    if isinstance(rule, str) and rule.startswith(COMENTION_RULE_PREFIX):
+        return "co-mention"
     if origin is not None:
         recorded = origin.get("origin")
         if isinstance(recorded, str) and recorded and recorded != "unknown":
@@ -75,6 +81,8 @@ def _why(kind: str, sro: Mapping[str, Any], info: Mapping[str, Any],
         return _embedded_rule_title(info)
     if kind == "targeted_location":
         return _targeted_location(info, subject)
+    if kind == "co-mention":
+        return _comention(info, subject)
     if kind == "policy_pin":
         return _policy_pin(sro)
     if kind == "completion_reference":
@@ -111,6 +119,15 @@ def _targeted_location(info: Mapping[str, Any], subject: tuple[str, str]) -> str
     return (f"The report names **{actor}** as a threat actor and **{target}** as a target. "
             "It is the only threat actor the report names, so CTIParsor links it to "
             "every target the report names; the report may not say so in one sentence.")
+
+
+def _comention(info: Mapping[str, Any], subject: tuple[str, str]) -> str:
+    # The ledger names the actor and the target; the titles stand in when it does not.
+    actor = _named(info.get("actor")) or subject[0]
+    target = _named(info.get("target")) or subject[1]
+    return (f"Co-mention inference (ADR-0135): the report names **{actor}** among its threat actors "
+            f"and **{target}** among its targets, but no sentence of the report states this pair — "
+            "the two lists do not prove each edge, and this link is not a validation by anyone.")
 
 
 def _policy_pin(sro: Mapping[str, Any]) -> str | None:
