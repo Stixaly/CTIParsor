@@ -37,6 +37,8 @@ _CAPTURED_ENV = (
     "TTP_RETRIEVAL_EXCLUDE_CITED",
     "TTP_RETRIEVAL_KEYWORD_GATE", "TTP_SELECT_SKIPPED_CHUNKS",
     "TTP_ADVISORY_GATE",
+    # Stage 3f select knobs (#935/#981).
+    "TTP_PARENT_FALLBACK", "TTP_DEFINITION_CHARS", "TTP_HINT_CHARS",
     # The ATT&CK release the data files below are read from (ADR-0087).
     "ATTACK_RELEASE",
     # Stage 4: the marking and the author of the bundle.
@@ -206,9 +208,11 @@ def captured_env() -> dict[str, str]:
     `auto` instead of leaving the default to be inferred.  The same holds for
     the switches that are on by default (Stages 3d, 3f and 3doc): unset or
     blank, they are recorded as `true`; CYNER_ENABLED, off by default
-    (ADR-0099), is recorded as `false`.  `OCR_LANG` is always recorded, with
-    the languages Stage 1 reads with (see `pipeline.stage1_ingestion.ocr_lang`),
-    not the raw setting."""
+    (ADR-0099), is recorded as `false`.  The Stage 3f select knobs
+    (TTP_PARENT_FALLBACK, TTP_DEFINITION_CHARS, TTP_HINT_CHARS, #935/#981)
+    are always recorded with their effective value.  `OCR_LANG` is always
+    recorded, with the languages Stage 1 reads with
+    (see `pipeline.stage1_ingestion.ocr_lang`), not the raw setting."""
     env = {}
     for var_name in _CAPTURED_ENV:
         val = os.getenv(var_name)
@@ -227,6 +231,13 @@ def captured_env() -> dict[str, str]:
     env["LLM_JSON_SCHEMA"] = "true" if env_bool("LLM_JSON_SCHEMA", default=True) else "false"
     # Off by default; when on, claims without a factual statement are held (#670).
     env["STIX_VERIFY_HOLD_NON_STATEMENT"] = "true" if env_bool("STIX_VERIFY_HOLD_NON_STATEMENT") else "false"
+    # The Stage 3f select knobs (#935/#981), recorded with their effective value
+    # (false / 180 / 160 by default), so the record says which variant the run
+    # used whether or not the variable was set.
+    from pipeline.stage3f_ttp_select import definition_chars, hint_chars, parent_fallback
+    env["TTP_PARENT_FALLBACK"] = "true" if parent_fallback() else "false"
+    env["TTP_DEFINITION_CHARS"] = str(definition_chars())
+    env["TTP_HINT_CHARS"] = str(hint_chars())
     # The OCR languages Stage 1 reads with: the setting after the fallback to
     # the installed Tesseract data, or the default when it is unset.  With
     # OCR_LANG=auto the record says "auto"; the languages each page was read

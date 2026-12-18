@@ -1431,7 +1431,12 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
     """Every setting that changes what Stage 3 returns for a given input — the
     Stage 3 checkpoint must not resume across a change in any of them."""
     from pipeline.stage3e_consensus import consensus_provider
-    from pipeline.stage3f_ttp_select import selection_max_output_tokens
+    from pipeline.stage3f_ttp_select import (
+        definition_chars,
+        hint_chars,
+        parent_fallback,
+        selection_max_output_tokens,
+    )
     from pipeline.ttp_retrieval import retrieval_settings
     from pipeline.vllm_options import vllm_extra_body
 
@@ -1441,7 +1446,14 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
         "ttp_select": ({**retrieval_settings(),
                         "min_quote_words": env_int("TTP_SELECT_MIN_QUOTE_WORDS", default=3),
                         "skipped_chunks": os.getenv("TTP_SELECT_SKIPPED_CHUNKS", ""),
-                        "max_output_tokens": selection_max_output_tokens()}
+                        "max_output_tokens": selection_max_output_tokens(),
+                        # #935/#981: the prompt's clip lengths and the parent
+                        # fallback change what 3f returns for the same input —
+                        # a checkpoint must not resume across a change of any
+                        # of them.
+                        "definition_chars": definition_chars(),
+                        "hint_chars": hint_chars(),
+                        "parent_fallback": parent_fallback()}
                        if ttp_mode == "select" else {}),
         "model": provider_label(),
         "consensus_model": provider_label(second) if second else "",
