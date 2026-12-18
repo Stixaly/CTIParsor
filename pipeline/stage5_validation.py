@@ -312,7 +312,7 @@ def _stage_tmp(parent: Path, *, replacing: bool) -> str:
     for _ in range(5):
         path = parent / f"{EXPORT_TMP_PREFIX}{secrets.token_hex(EXPORT_TMP_HEX_BYTES)}{EXPORT_TMP_SUFFIX}"
         try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600 if replacing else 0o666)
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         except FileExistsError:
             continue
         os.close(fd)
