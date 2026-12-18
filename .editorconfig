@@ -1,0 +1,31 @@
+# EditorConfig — https://editorconfig.org
+# Line endings and encoding follow .gitattributes (LF, UTF-8); indentation
+# follows the code: Python 4 spaces, the frontend and YAML 2 spaces, the
+# Makefile tabs. Markdown keeps its trailing whitespace: a trailing space pair
+# is a hard line break there.
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.py]
+indent_style = space
+indent_size = 4
+
+[*.{yml,yaml}]
+indent_style = space
+indent_size = 2
+
+[*.{ts,tsx,js,jsx,css}]
+indent_style = space
+indent_size = 2
+
+[Makefile]
+indent_style = tab
+
+[*.md]
+trim_trailing_whitespace = false

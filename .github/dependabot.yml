@@ -7,6 +7,12 @@
 # known vulnerability in the lock instead, and `make update-deps` re-resolves.
 version: 2
 updates:
+  # The optional local hooks of .pre-commit-config.yaml, pinned by commit SHA (#941).
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

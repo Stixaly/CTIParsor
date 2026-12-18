@@ -1,7 +1,8 @@
 # Contributing
 
 Thanks for working on CTIParsor. This guide gets you from clone to a green test run
-and points at the seams where most changes go.
+and points at the seams where most changes go. Participation follows the
+[Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## How a change gets in
 
@@ -87,6 +88,10 @@ or `docker compose run --rm frontend-dev sh -c "npm ci && npm run lint"`.
 `dev` bind-mounts the repo live over `/app`, so edits on the host need no
 image rebuild. The image build and smoke test, which CI also runs, are
 `make docker-smoke` (see *Container changes* below).
+
+A `.pre-commit-config.yaml` is provided for optional local hooks (ruff,
+`reuse lint`, file hygiene, gitleaks); `pre-commit install` enables them, and
+CI remains the reference.
 
 - LLM calls are mocked via `conftest.mock_llm`; tests run offline.
 - Every test writes uploads and bundles under its own `tmp_path`

@@ -201,6 +201,7 @@ first release, 0.1.0.
 | `frontend/package.json` | `version`, the same number. |
 | `frontend/package-lock.json` | `version` and `packages[""].version`, the same number. |
 | `CHANGELOG.md` | The section `## [X.Y.Z] - YYYY-MM-DD`, which is the Release's notes. |
+| `CITATION.cff` | `version`, the same number, and `date-released`, the release date. |
 | The git tag | `vX.Y.Z`. |
 | The image | `ghcr.io/stixaly/ctiparsor:X.Y.Z` and `:X.Y`. |
 
@@ -245,6 +246,9 @@ newer, nothing to install). Its exit code is `0` when done, `1` when it refuses
 
    It prints the four files it wrote: `CHANGELOG.md`, `pipeline/__init__.py`,
    `frontend/package.json` and `frontend/package-lock.json`.
+
+   The script does not touch `CITATION.cff`: set its `version` to the new number
+   and its `date-released` to the release date, by hand.
 
 3. **Review.** Read the diff and the new CHANGELOG section. You may add a short
    summary paragraph at the top of the section. Then check the tree, and read

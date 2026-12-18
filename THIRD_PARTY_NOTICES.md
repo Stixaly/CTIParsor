@@ -30,6 +30,7 @@ on 2026-10-10, and the web fonts with their Fontsource packages on 2026-10-30.
 | `pipeline/data/mitre_index.json`, `mitre_embeddings.npy`, `mitre_embeddings_meta.json` | the default ATT&CK track: built from ATT&CK and CAPEC's STIX bundles in mitre/cti | The MITRE Corporation | LicenseRef-MITRE-ATTACK AND LicenseRef-MITRE-CAPEC | derived |
 | `pipeline/data/attack/20.0/attack_relationships.json`, `attack_revoked.json`, `attack_retrieval_corpus.json`, `attack_retrieval_embeddings.npy`, `gazetteer.json` | the v20.0 ATT&CK track: built from the STIX bundles of the v20.0 release of [mitre-attack/attack-stix-data](https://github.com/mitre-attack/attack-stix-data) (`scripts/build_attack_release.py`; ADR-0087) | The MITRE Corporation | LicenseRef-MITRE-ATTACK | derived |
 | `pipeline/data/attack/20.0/mitre_index.json`, `mitre_embeddings.npy`, `mitre_embeddings_meta.json` | the v20.0 ATT&CK track: built from the same v20.0 bundles; its CAPEC entries are carried over from the default track's `mitre_index.json` | The MITRE Corporation | LicenseRef-MITRE-ATTACK AND LicenseRef-MITRE-CAPEC | derived |
+| `CODE_OF_CONDUCT.md` | [Contributor Covenant](https://www.contributor-covenant.org/version/2/1/code_of_conduct/), version 2.1 | Contributor Covenant contributors | CC-BY-4.0 | yes: the reporting channel is filled in, a link to this project's private security advisory |
 
 ## MITRE ATT&CK and CAPEC
 

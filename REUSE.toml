@@ -164,3 +164,11 @@ path = "frontend/public/stix-viz/domReady.js"
 precedence = "override"
 SPDX-FileCopyrightText = "2010-2012 The Dojo Foundation"
 SPDX-License-Identifier = "MIT OR BSD-3-Clause"
+
+# The Contributor Covenant code of conduct, version 2.1, with the reporting
+# channel filled in for this project (CODE_OF_CONDUCT.md).  CC BY 4.0.
+[[annotations]]
+path = "CODE_OF_CONDUCT.md"
+precedence = "override"
+SPDX-FileCopyrightText = "Contributor Covenant contributors"
+SPDX-License-Identifier = "CC-BY-4.0"
