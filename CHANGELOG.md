@@ -96,6 +96,13 @@ theme.
   bundle (RLock-guarded) keeps a single version of the list for the whole bundle; the gazetteer rebuilds from
   the same snapshot; an unreadable list is flagged in the Stage 2b report; secrets are redacted from error
   messages. Measured cost: ~5 ms per re-read for 5 000 active rows.
+- **Export to OpenCTI from the review page (#1142).** An analyst opens *Export to OpenCTI* next to *Download
+  STIX* (hidden for a reader, disabled with its reason when the bundle is not validated), picks an administered
+  destination, previews it, then confirms. The export sends the previewed bundle's SHA-256 and answers 409 if the
+  bundle changed since, before any network call; the dialog then asks for a new preview. Names coming from
+  OpenCTI are shown as text, and a failed export shows a fixed message, never OpenCTI's answer. A new
+  `GET /api/export/opencti-destinations` gives an analyst each destination's name and TLP ceiling only, never its
+  URL. Not run against a live OpenCTI from the browser.
 - **Preview an OpenCTI export before sending it (#1142, ADR-0136, API only).** `POST
   /api/jobs/{id}/export/opencti/preview` reads the destination, never writes to it, and says for each named object
   of a validated bundle whether the export would create it, join one existing object (its id and name are given),
