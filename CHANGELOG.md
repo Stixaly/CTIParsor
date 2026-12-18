@@ -9,6 +9,11 @@ theme.
 
 ## [Unreleased]
 
+- **A long extension name no longer stalls STIX validation.** stix2validator 3.3.1's schemas name a custom
+  extension with `^([a-z][a-z0-9]*)+(-[a-z0-9]+)*\-ext$`, which backtracks exponentially on a run of letters
+  that does not end in `-ext` (22 letters inside an observed-data object: 10 s; the baseline intake fuzzer timed
+  out on 67). Stage 5 now refuses such a key before the schemas, with an equivalent pattern that cannot
+  backtrack: the verdict is the one the schemas give (`additionalProperties: false`), reached at once.
 - **Document-level coreference resolution, off by default (#951).** 27.8 % of the in-house stated relations carry
   an anaphoric quote (89/320; 26 typed). Measured with a neutral witness (`COREF_RESOLUTION=off`, seed 951): the
   `llm` mode — one document pass, offsets verified in code, ambiguous anaphors always to review — raises

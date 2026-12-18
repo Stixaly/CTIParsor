@@ -168,6 +168,46 @@ def _objects_not_a_list(bundle_json: str) -> bool:
     return isinstance(parsed, dict) and "objects" in parsed and not isinstance(parsed["objects"], list)
 
 
+# stix2validator 3.3.1's schemas accept two kinds of key in an object's "extensions":
+# "^([a-z][a-z0-9]*)+(-[a-z0-9]+)*\\-ext$" and "^extension-definition--<uuid>$", and refuse
+# any other (additionalProperties: false).  "([a-z][a-z0-9]*)+" splits a run of letters in
+# exponentially many ways, so jsonschema stalls on a long key that ends otherwise (a key of
+# 67 letters took the baseline intake fuzzer past its 10 s timeout).  The same verdict is
+# given here first, with an equivalent pattern that cannot backtrack: ([a-z][a-z0-9]*)+ and
+# [a-z][a-z0-9]* match the same strings.  search() and "$" as jsonschema uses them.
+_EXTENSION_NAME_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*\-ext$")
+_EXTENSION_DEFINITION_RE = re.compile(
+    r"^extension-definition--[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+)
+_SHOWN_KEY_CHARS = 80
+
+
+def _refused_extension_key(bundle_json: str) -> str | None:
+    """The first key of an object's "extensions" the STIX 2.1 schemas refuse, or None.
+    Objects are those of the bundle's "objects" and, for observed-data, of its own
+    "objects".  Malformed JSON is left to validate_string's verdict."""
+    try:
+        parsed = json.loads(bundle_json)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("objects"), list):
+        return None
+    pending: list[object] = list(parsed["objects"])
+    while pending:
+        obj = pending.pop()
+        if not isinstance(obj, dict):
+            continue
+        extensions = obj.get("extensions")
+        if isinstance(extensions, dict):
+            for key in extensions:
+                if not (_EXTENSION_NAME_RE.search(key) or _EXTENSION_DEFINITION_RE.search(key)):
+                    return key
+        inner = obj.get("objects")
+        if obj.get("type") == "observed-data" and isinstance(inner, dict):
+            pending.extend(inner.values())
+    return None
+
+
 def validate_bundle(bundle_json: str, *, quiet: bool = False) -> ValidationResult:
     """
     Validate a serialized STIX 2.1 bundle.  Writes nothing.
@@ -208,6 +248,14 @@ def validate_bundle(bundle_json: str, *, quiet: bool = False) -> ValidationResul
     # bundle is refused by validate_without_trusted().
     if _objects_not_a_list(bundle_json):
         message = 'Bundle "objects" must be a list of STIX objects.'
+        if not quiet:
+            logger.error(f"[Stage 5] {message}")
+        return ValidationResult(INVALID, [message])
+    refused = _refused_extension_key(bundle_json)
+    if refused is not None:
+        shown = refused if len(refused) <= _SHOWN_KEY_CHARS else refused[:_SHOWN_KEY_CHARS] + "…"
+        message = (f"extensions: {shown!r} is not an extension name: STIX 2.1 names one "
+                   '"<name>-ext" or "extension-definition--<uuid>".')
         if not quiet:
             logger.error(f"[Stage 5] {message}")
         return ValidationResult(INVALID, [message])
