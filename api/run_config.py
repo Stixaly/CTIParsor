@@ -51,6 +51,7 @@ _CAPTURED_ENV = (
     "LLM_MAX_OUTPUT_TOKENS", "LLM_TIMEOUT", "LLM_JSON_SCHEMA",
     "STIX_VERIFY_MIN_RELS", "STIX_VERIFY_BATCH_SIZE", "STIX_VERIFY_HOLD_NON_STATEMENT", "TTP_VERIFY_MIN",
     "OBJECT_PROPERTIES",
+    "COREF_RESOLUTION", "COREF_CHUNK_NOTES",
     # Vision provider (figures).
     "VISION_PROVIDER", "VISION_MODEL", "VISION_ASSUME_CAPABLE", "VISION_TIMEOUT_S",
     "FIGURES_MAX_READ",
@@ -242,6 +243,10 @@ def captured_env() -> dict[str, str]:
     env["TTP_PARENT_FALLBACK"] = "true" if parent_fallback() else "false"
     env["TTP_DEFINITION_CHARS"] = str(definition_chars())
     env["TTP_HINT_CHARS"] = str(hint_chars())
+    # Coreference resolution (#951): off by default, recorded with its effective value.
+    from pipeline import coref as _coref
+    env["COREF_RESOLUTION"] = _coref.coref_setting()
+    env["COREF_CHUNK_NOTES"] = "true" if _coref.chunk_notes_enabled() else "false"
     # The OCR languages Stage 1 reads with: the setting after the fallback to
     # the installed Tesseract data, or the default when it is unset.  With
     # OCR_LANG=auto the record says "auto"; the languages each page was read

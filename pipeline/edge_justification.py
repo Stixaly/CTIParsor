@@ -38,6 +38,10 @@ def justify(sro: Mapping[str, Any], origin: Mapping[str, Any] | None,
     if quote is not None:
         blocks.append(blockquote(quote))
 
+    coref = _coref_block(sro)
+    if coref is not None:
+        blocks.append(coref)
+
     why = _why(_kind(sro, origin), sro, origin or {}, names, (source, target))
     if why is not None:
         blocks.append(f"**Why:** {why}")
@@ -198,6 +202,47 @@ def _quote(sro: Mapping[str, Any]) -> str | None:
     if isinstance(text, str) and text.strip():
         return text
     return None
+
+
+def _coref_block(sro: Mapping[str, Any]) -> str | None:
+    """Issue #951 — the coreference chain the quoted sentence relies on, when
+    the SRO carries `x_coref_chain`: why an anaphor in the quote (« the group »)
+    was read as the named entity.  A resolved note names the entity and where
+    it was resolved; an ambiguous one is shown as unresolved, never guessed.
+    None when the relation's quote names its endpoints or carries no chain."""
+    raw = sro.get("x_coref_chain") if hasattr(sro, "get") else None
+    if not isinstance(raw, list) or not raw:
+        return None
+    lines: list[str] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        surface = item.get("surface")
+        if not isinstance(surface, str) or not surface.strip():
+            continue
+        shown = f"«{escape_inline(collapse_whitespace(surface))}»"
+        where = ""
+        start, end = item.get("start"), item.get("end")
+        if isinstance(start, int) and isinstance(end, int) and not isinstance(start, bool) \
+                and not isinstance(end, bool) and 0 <= start < end:
+            where = f" (chars {start}-{end})"
+        to = item.get("resolves_to")
+        if isinstance(to, str) and to.strip():
+            via = item.get("via")
+            # collapsed like the other fields: a line break in `via` would let a
+            # crafted chain open a new Markdown line (list item, heading).
+            how = (f", {escape_inline(collapse_whitespace(str(via)))}"
+                   if isinstance(via, str) and via else "")
+            lines.append(f"{shown}{where} = **{escape_inline(collapse_whitespace(to))}**"
+                         f" — resolved at document level{how}")
+        else:
+            cands = item.get("candidates")
+            who = ", ".join(escape_inline(collapse_whitespace(str(c))) for c in cands) \
+                if isinstance(cands, list) and cands else "several entities"
+            lines.append(f"{shown}{where} is ambiguous ({who}) — not resolved")
+    if not lines:
+        return None
+    return "**Coreference (#951):** " + "; ".join(lines) + "."
 
 
 def _label(ref: str, names: Mapping[str, str]) -> str:

@@ -17,6 +17,13 @@ theme.
   Aliases stay under ADR-0132 (ATT&CK spellings only — no unwanted OpenCTI merge on import). The review UI shows and
   cites each value on the entity card. Kill switches `OBJECT_PROPERTIES` / `OBJECT_PROPERTY_<NAME>` (not
   rerun-overridable). Contract and stage 4 reference fixtures regenerated.
+- **Document-level coreference resolution, off by default (#951).** 27.8 % of the in-house stated relations carry
+  an anaphoric quote (89/320; 26 typed). Measured with a neutral witness (`COREF_RESOLUTION=off`, seed 951): the
+  `llm` mode — one document pass, offsets verified in code, ambiguous anaphors always to review — raises
+  correctly-resolved typed anaphors 3→9 at t=0 with no new mis-attachment; the `local` rules mode is rejected.
+  Shipped behind `COREF_RESOLUTION=off|local|llm` (default off), recorded in the run config, `.env.example`,
+  `contract/config.json` and the stage 3 checkpoint fingerprint; the resolution chain stays in the evidence
+  (`coref_chain`, rendered by the Why).
 - **TAXII 2.1 push client for validated STIX 2.1 bundles (#1023, ADR-0137).** In-house client (`api/taxii_client.py`)
   built on `httpx` and the pinned-socket SSRF transport of `api/opencti_client.py` (no new external dependencies;
   `cabby` supports TAXII 1.x only). Configured strictly via environment variables (`TAXII_SERVER_URL`,

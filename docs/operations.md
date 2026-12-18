@@ -355,6 +355,7 @@ The examples are the messages as the code writes them; `<...>` stands for a valu
 | `[capture]` | `pipeline/web_capture.py` | Playwright is installed but does not load, so URL capture is off (`warning`); the other lines are `DEBUG`. | `[capture] Playwright is installed but does not load, URL capture is off: <error>` | The `warning`: URL sources cannot be captured until it is fixed. |
 | `[anchor]` | `pipeline/stage1_ingestion.py` | Capture or HTML metadata that cannot be read for a source. `DEBUG` only. | `[anchor] HTML metadata unreadable for <file>: <error>` | Not normally: the anchor is still looked for in the other sources. |
 | `[object_properties]` | `pipeline/object_properties.py` | The cited STIX object-properties pass (#975, ADR-0139): a failed per-entity question, a failed ledger annotation, and out-of-vocabulary values refused (counted, `warning`). | `[object_properties] refused <n> out-of-vocabulary value(s) for <name>` | Repeated refusals: the lexicon or the model proposes values outside the pinned STIX 2.1 vocabulary; those values are not written. |
+| `[coref]` | `pipeline/coref.py` | The document-level coreference pass (#951, `COREF_RESOLUTION=llm`): a failed, empty, unparseable or off-schema LLM answer means no chain is resolved and the run continues without it (`warning`). | `[coref] answer unparseable — no chain resolved` | Any line: the document-level anaphors of that report are not resolved; chunk-level extraction is unaffected. |
 
 ## Audit trail
 
