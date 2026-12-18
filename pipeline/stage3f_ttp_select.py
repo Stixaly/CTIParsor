@@ -33,6 +33,21 @@ Configuration:
   TTP_SELECT_MAX_OUTPUT_TOKENS    — the selection call's output ceiling, never
                                     above LLM_MAX_OUTPUT_TOKENS; unset: 4096 on
                                     vLLM with thinking off, else the global one
+  TTP_DEFINITION_CHARS=180        — how much of a candidate's ATT&CK definition
+                                    the prompt shows (0: the full definition,
+                                    index-bounded; positive values ceiled at 4000)
+  TTP_HINT_CHARS=160              — same, for the retrieved/llm passage and example,
+                                    ceiled at 2000: a passage is report text outside
+                                    the spotlight markers, never quoted in full
+  TTP_PARENT_FALLBACK=0            — a selected sub-technique whose parent was
+                                    offered but not selected falls back to the
+                                    parent (#935: the excerpt did not distinguish
+                                    the sub — the prompt's own rule).  OFF by
+                                    default: the correction is measured and
+                                    published (exact F1 +0.144, paired 95% CI
+                                    [+0.078, +0.214] on AnnoCTR dev,
+                                    docs/eval/ttp-exact-id-935-981.md); flipping
+                                    the default is a separate decision
 """
 from __future__ import annotations
 
@@ -46,7 +61,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from api.logging_config import get_logger
 from models.schemas import EvidenceLabel
 from pipeline import attack_data
-from pipeline.env_flags import env_int
+from pipeline.env_flags import env_bool, env_int
 from pipeline.llm_parse import (
     JsonScan,
     ScanExhausted,
@@ -64,7 +79,41 @@ _ID_RE = compile_pattern(r"^T[0-9]{4}(?:\.[0-9]{3})?$")
 _SELECTED_RE = compile_pattern(r'"selected"[ \t\r\n]*:[ \t\r\n]*\[')
 _DEFINITION_CHARS = 180
 _HINT_CHARS = 160
+_PARENT_FALLBACK = False
 _MIN_RETRIEVED = 5      # retrieved candidates always offered, prompt limit or not
+# Hard ceilings on the clip lengths (secrev-935): the flags are rerun-overridable
+# and accept values up to 256 characters, so an unceiled TTP_HINT_CHARS=9…9 would
+# copy each quoted passage whole into the prompt — and a passage is report text
+# sitting OUTSIDE the spotlight markers ({candidates} is a separate field of the
+# template), where the spotlighting rule does not apply.
+_MAX_DEFINITION_CHARS = 4000   # the index stores ~300 chars per definition anyway
+_MAX_HINT_CHARS = 2000         # passage/example quote: never the full text
+
+
+def definition_chars() -> int:
+    """How much of a candidate's ATT&CK definition the prompt shows: TTP_DEFINITION_CHARS,
+    180 by default (about the first sentence).  0 or negative: the full definition
+    (#981 measures the variants one at a time) — the index bounds it; a positive value
+    is ceiled at _MAX_DEFINITION_CHARS."""
+    v = env_int("TTP_DEFINITION_CHARS", default=_DEFINITION_CHARS)
+    return v if v <= 0 else min(v, _MAX_DEFINITION_CHARS)
+
+
+def hint_chars() -> int:
+    """Same for the retrieved passage and the ATT&CK example: TTP_HINT_CHARS, 160 by
+    default, ceiled at _MAX_HINT_CHARS — 0/negative mean the ceiling, never the full
+    text, because the passage is report text outside the spotlight markers."""
+    v = env_int("TTP_HINT_CHARS", default=_HINT_CHARS)
+    return _MAX_HINT_CHARS if v <= 0 else min(v, _MAX_HINT_CHARS)
+
+
+def parent_fallback() -> bool:
+    """TTP_PARENT_FALLBACK (#935): a selected sub-technique whose parent was
+    offered but not selected falls back to the parent.  OFF by default — no
+    default is adopted on the ticket's say-so alone: the correction is measured
+    and published (docs/eval/ttp-exact-id-935-981.md), and flipping the
+    default is a separate decision."""
+    return env_bool("TTP_PARENT_FALLBACK", default=_PARENT_FALLBACK)
 
 OK, TRUNCATED, FAILED, UNPARSED, NOTHING = "ok", "truncated", "failed", "unparsed", "nothing_to_select"
 
@@ -83,6 +132,7 @@ class Selection(BaseModel):
     selected: list = Field(default_factory=list)  # TTPExtracted, validated
     review: list[TtpReview] = Field(default_factory=list)
     rejected: int = 0                             # model answers that failed validation
+    definitions_missing: bool = False             # the ATT&CK definitions did not load for this call (#981)
 
 
 class _SelectionItem(BaseModel):
@@ -270,23 +320,26 @@ def definitions_error() -> str | None:
 
 def _clip(s: str, n: int) -> str:
     s = " ".join((s or "").split())
+    if n <= 0:            # TTP_DEFINITION_CHARS=0: the full text (#981)
+        return s
     return s if len(s) <= n else s[: n - 1].rstrip() + "…"
 
 
 def format_candidates(cands: Sequence[TtpCandidate]) -> str:
     """The numbered candidate list: id, name, definition, why it is proposed."""
     defs = _definitions()
+    d_chars, h_chars = definition_chars(), hint_chars()
     lines = []
     for c in cands:
         lines.append(f"- {c.attack_id} — {c.name or '(unnamed)'}: "
-                     f"{_clip(defs.get(c.attack_id.upper(), ''), _DEFINITION_CHARS)}")
+                     f"{_clip(defs.get(c.attack_id.upper(), ''), d_chars)}")
         if "llm" in c.sources:
             lines.append("    proposed by the extraction pass"
-                         + (f' for: "{_clip(c.passage, _HINT_CHARS)}"' if c.passage else ""))
+                         + (f' for: "{_clip(c.passage, h_chars)}"' if c.passage else ""))
         elif c.passage:
-            lines.append(f'    retrieved for: "{_clip(c.passage, _HINT_CHARS)}"')
+            lines.append(f'    retrieved for: "{_clip(c.passage, h_chars)}"')
         if c.example and c.example_kind == "procedure":
-            lines.append(f"    ATT&CK example (other report, not evidence): {_clip(c.example, _HINT_CHARS)}")
+            lines.append(f"    ATT&CK example (other report, not evidence): {_clip(c.example, h_chars)}")
     return "\n".join(lines)
 
 
@@ -458,16 +511,31 @@ def select_ttps(
     if not candidates:
         return Selection(status=NOTHING)
     offered = _fit_candidates(text, list(candidates), max_prompt_chars)
-    if len(offered) < len(candidates):
-        llm_stats.bump("ttp_selection_candidates_not_offered", len(candidates) - len(offered))
+    offered_ids = {c.attack_id.upper() for c in offered}
+    not_offered = [c for c in candidates if c.attack_id.upper() not in offered_ids]
+    if not_offered:
+        # #981: a candidate the prompt budget removed leaves a trace — one review
+        # entry each, not only the counter.
+        llm_stats.bump("ttp_selection_candidates_not_offered", len(not_offered))
+        logger.warning("TTP selection prompt budget: %d candidate(s) not offered to the model: %s",
+                       len(not_offered), ", ".join(sorted(c.attack_id for c in not_offered)))
+    budget_review = [TtpReview(attack_id=c.attack_id, name=c.name, sources=c.sources,
+                               reason="not offered to the selection call (prompt budget)")
+                     for c in not_offered]
     by_id = {c.attack_id.upper(): c for c in offered}
 
     def review_all(reason: str) -> list[TtpReview]:
-        return [TtpReview(attack_id=c.attack_id, name=c.name, reason=reason, sources=c.sources)
-                for c in offered]
+        return ([TtpReview(attack_id=c.attack_id, name=c.name, reason=reason, sources=c.sources)
+                 for c in offered]
+                + budget_review)
 
     prompt, spotlight = fit_report(_SELECT_USER_TEMPLATE, text, max_prompt_chars,
                                    candidates=format_candidates(offered))
+    # format_candidates loaded the definitions (or failed to): say so on the
+    # Selection itself, so a caller cannot select without definitions in silence (#981).
+    definitions_missing = definitions_error() is not None
+    if definitions_missing:
+        llm_stats.bump("ttp_selection_definitions_missing")
     llm_stats.reset_last_call()
     # Issue #955: this call's schema (attack_id limited to the offered
     # candidates) travels to _call_llm through the context var — llm_fn's
@@ -486,7 +554,8 @@ def select_ttps(
     if not raw:
         llm_stats.bump("ttp_selection_failed")
         logger.warning("TTP selection call failed%s — %d candidates sent to review", at, len(offered))
-        return Selection(status=FAILED, review=review_all("selection call failed"))
+        return Selection(status=FAILED, review=review_all("selection call failed"),
+                         definitions_missing=definitions_missing)
     # A cut answer first: `parse_selection` tries every bracket, those inside
     # a string too, and would read a looping reason's "[]" as an abstention.
     items = salvage_selection(raw)
@@ -497,7 +566,8 @@ def select_ttps(
         llm_stats.bump("ttp_selection_unparsed")
         logger.warning("TTP selection answer cut off after %d characters (%s), before its first complete "
                        "choice — %d candidates sent to review", len(raw), why, len(offered))
-        return Selection(status=UNPARSED, review=review_all("selection answer cut off before a choice for it"))
+        return Selection(status=UNPARSED, review=review_all("selection answer cut off before a choice for it"),
+                         definitions_missing=definitions_missing)
     if items is not None:
         llm_stats.bump("ttp_selection_truncated")
         logger.warning("TTP selection answer cut off after %d characters (%s) — its %d complete choices "
@@ -507,7 +577,8 @@ def select_ttps(
         if items is None:
             llm_stats.bump("ttp_selection_unparsed")
             logger.warning("TTP selection answer unparseable%s — %d candidates sent to review", at, len(offered))
-            return Selection(status=UNPARSED, review=review_all("selection answer unparseable"))
+            return Selection(status=UNPARSED, review=review_all("selection answer unparseable"),
+                             definitions_missing=definitions_missing)
         llm_stats.bump("ttp_selection_ok")
 
     min_words = env_int("TTP_SELECT_MIN_QUOTE_WORDS", default=3)
@@ -557,7 +628,56 @@ def select_ttps(
                    for c in offered if c.attack_id.upper() not in seen]
     if rejected:
         llm_stats.bump("ttp_selection_rejected", rejected)
-    return Selection(status=TRUNCATED if cut else OK, selected=selected, review=review, rejected=rejected)
+    selected = _parent_fallback(selected, by_id)
+    # A parent the fallback promoted can sit in review from a cut answer ("no
+    # choice for it" before the cut): once selected, the id is decided — the
+    # document merge drops it from review the same way (stage3_llm).
+    if selected:
+        chosen = {(t.mitre_id or "").upper() for t in selected}
+        review = [r for r in review if r.attack_id.upper() not in chosen]
+    # #981: the candidates the prompt budget removed are undecided too — traced
+    # in review, one entry each, on every path.
+    return Selection(status=TRUNCATED if cut else OK, selected=selected,
+                     review=review + budget_review, rejected=rejected,
+                     definitions_missing=definitions_missing)
+
+
+def _parent_fallback(selected: list, by_id: dict[str, TtpCandidate]) -> list:
+    """TTP_PARENT_FALLBACK=1 (#935, off by default): a selected sub-technique
+    whose parent was offered but NOT selected falls back to the parent.
+
+    The prompt's own rule is "choose the sub-technique only when the excerpt
+    shows what distinguishes it; otherwise the parent" — a model that selects
+    the sub without its parent says the excerpt did not distinguish them, so
+    the exact id would carry a sub the text does not support.  The parent level
+    is unchanged by construction: the parent was already counted through its
+    sub.  A sub whose parent was not among the offered candidates is kept (the
+    parent was never a choice), and so is a sub selected together with its
+    parent (the model distinguished them)."""
+    if not parent_fallback() or not selected:
+        return selected
+    chosen = {t.mitre_id.upper() for t in selected if t.mitre_id}
+    out: list = []
+    demoted = 0
+    seen: set[str] = set()
+    for t in selected:
+        mid = (t.mitre_id or "").upper()
+        par = mid.split(".", 1)[0]
+        if "." in mid and par in by_id and par not in chosen:
+            pc = by_id[par]
+            t = t.model_copy(update={"mitre_id": par, "technique_name": pc.name or par})
+            demoted += 1
+        key = (t.mitre_id or "").upper()
+        if key in seen:            # two subs of one parent fall back to the same parent
+            continue
+        seen.add(key)
+        out.append(t)
+    if demoted:
+        from pipeline import llm_stats
+        llm_stats.bump("ttp_selection_parent_fallback", demoted)
+        logger.info("TTP parent fallback: %d selected sub-technique(s) fell back to their parent "
+                    "(offered, not selected alongside)", demoted)
+    return out
 
 
 def llm_proposals_as_candidates(ttps: Sequence) -> tuple[list[TtpCandidate], dict[str, EvidenceLabel], int]:

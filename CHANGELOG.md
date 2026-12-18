@@ -9,6 +9,13 @@ theme.
 
 ## [Unreleased]
 
+- **ATT&CK exact-id gap diagnosed; parent fallback measured and shipped behind a flag, off by default (#935, #981).**
+  `docs/eval/ttp-exact-id-935-981.md` + `python -m evaluation.ttp_exact_errors`: on AnnoCTR dev the parent/exact
+  gap is mostly an annotation convention (129/129 gold ids are parent-level); the parent-fallback rule lifts exact
+  F1 +0.144 (paired 95% CI [+0.078, +0.214]) with parent F1 unchanged, and ships behind `TTP_PARENT_FALLBACK`
+  (default off; the three TTP flags are captured in the run config, `.env.example`, `contract/config.json` and the
+  stage 3 checkpoint fingerprint). #981: a definitions-load failure is now fail-visible on the selection, and
+  budget-dropped candidates are traced per chunk in the review.
 - **Diagnostic of the null campaign F1 and the malware/actor false positives (#936).** New read-only tool
   `python -m evaluation.campaign_fp_936 --run <run>` with the published tables (`docs/eval/campaign-fp-936.md`):
   11 of the 12 gold campaigns are extracted but re-typed malware (CyNER/spaCy), 1 is removed by ADR-0092; the
