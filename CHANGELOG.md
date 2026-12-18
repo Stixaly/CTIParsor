@@ -9,6 +9,13 @@ theme.
 
 ## [Unreleased]
 
+- **Six opt-in form variants for the 3d verification, measured (#962, ADR-0138).** New bench
+  `evaluation/verify3d_forms.py` with published tables (`docs/eval/verify3d-forms-2026-12-18.md`, 89 items, neutral
+  witness, seed 962): batch 40 stays the default — batch 1 costs 18× calls for the same stopped FPs. Retained
+  combination, all off by default: `STIX_VERIFY_BLIND` + `STIX_VERIFY_PARAGRAPH_FIRST` + `CONSENSUS_DISAGREE_REVIEW`
+  (a 3e disagreement sends the relation to review). The five flags are recorded in the run config, `.env.example`,
+  `contract/config.json` and the stage 3 checkpoint fingerprint; the prompt fingerprint covers every variant.
+  No bundle change with the flags off.
 - **Document-level coreference resolution, off by default (#951).** 27.8 % of the in-house stated relations carry
   an anaphoric quote (89/320; 26 typed). Measured with a neutral witness (`COREF_RESOLUTION=off`, seed 951): the
   `llm` mode — one document pass, offsets verified in code, ambiguous anaphors always to review — raises
