@@ -243,6 +243,8 @@ class World:
         self.clock = FakeClock()
         self.jobs: dict[str, dict[str, Any]] = {}
         self.worker_up = True
+        self.started = "2026-12-01T00:00:00Z"
+        self.worker_health = "healthy"
         self.db_up = True
         self.free = 50 * GIB
         self.total = 100 * GIB
@@ -251,16 +253,36 @@ class World:
         self.new_job_status = "processing"
         self.new_job_stage: list[dict[str, Any]] = []
         self.rerun_result: str | None = "completed"
+        self.claim_increment = 1
+        self.source = cfr.FIXTURE.read_bytes()
+        self.validation = "validated"
+        self.bundle = {"type": "bundle", "id": f"bundle--{cfr.uuid4()}",
+                       "objects": [{"type": "malware", "id": f"malware--{cfr.uuid4()}", "name": "Initial"}]}
+        self.rebuild = ""
+        self.outcome = "done"
+        self.reason = "published"
+        self.marker = ""
+        self.accepted = False
+        self.publish = True
+        self.rebuild_count = 1
         self.drop_jobs_on_db_start = False
         self.drill_mismatch = False
         self.live_bundle = b"bundle-bytes"
         self.uploaded = 0
         self.commands: list[list[str]] = []
+        self.sql: list[str] = []
+        self.restore_fails = False  # the restore line times out, as the real `_run` reports it
+        self.drop_fails = False  # a DROP DATABASE is refused by the database
+        self.extra_dump: str | None = None  # a second dump file, written by the backup
 
     # commands
 
     def run(self, argv: list[str], stdin_text: str | None, cwd: Path | None) -> tuple[int, str, str]:
         self.commands.append(argv)
+        if argv[:2] == ["docker", "inspect"]:
+            assert argv[-1] == "a" * 64
+            status = "running" if self.worker_up else "exited"
+            return 0, f"w1|{self.started}|{status}|{self.worker_health}\n", ""
         if argv[0] == "bash":
             return self._bash(argv[-1], cwd)
         args = argv[2:]
@@ -271,12 +293,19 @@ class World:
         verb = args[0]
         if verb == "exec":
             service, command = args[2], args[3:]
+            if service == "worker" and command[:2] == ["python", "-c"]:
+                assert json.loads(stdin_text or "") == self.bundle
+                return (0 if self.validation == "validated" else 1), "", ""
             if service == "postgres":
                 if not self.db_up:
                     return 1, "", "connection refused"
+                if self.drop_fails and "DROP DATABASE" in (stdin_text or ""):
+                    return 1, "", "drop refused"
                 return 0, self._psql(stdin_text or "", command[-1]), ""
             if command[0] == "sh":
                 return 0, f"{self.uploaded}\n", ""
+            if re.fullmatch(r"/app/state/uploads/[0-9a-f-]{36}\.txt", command[1]):
+                return 0, hashlib.sha256(self.source).hexdigest(), ""
             data = self.live_bundle if command[1].endswith("bundle.json") else b"upload"
             return 0, f"{hashlib.sha256(data).hexdigest()}  {command[1]}\n", ""
         if verb == "kill":
@@ -293,14 +322,19 @@ class World:
         elif verb == "up":
             self._up(args, overrides)
         elif verb == "ps":
-            return 0, ("cid\n" if self.worker_up else ""), ""
+            return 0, ("a" * 64 + "\n" if self.worker_up else ""), ""
         return 0, "", ""
 
     def _worker_started(self) -> None:
         self.worker_up = True
+        if self.rebuild == "running":
+            self.rebuild = self.outcome
+            if self.publish:
+                self.bundle["objects"].append({"type": "malware", "id": f"malware--{cfr.uuid4()}",
+                                               "name": self.marker})
         for job in self.jobs.values():
             if job["status"] == "processing" and self.rerun_result:
-                job.update(status=self.rerun_result, attempts=job["attempts"] + 1)
+                job.update(status=self.rerun_result, attempts=job["attempts"] + self.claim_increment)
 
     def _up(self, args: list[str], overrides: list[Path]) -> None:
         if "app" in args:
@@ -315,9 +349,13 @@ class World:
 
     def _bash(self, block: str, cwd: Path | None) -> tuple[int, str, str]:
         assert cwd is not None
+        if self.restore_fails and "pg_restore -U" in block:
+            raise cfr.StepError("timed out after 3600 s: pg_restore")
         if "pg_dump" in block:
             stamp = "2026-11-08-120000"
             (cwd / f"ctiparsor-{stamp}.dump").write_bytes(b"DUMP")
+            if self.extra_dump is not None:
+                (cwd / self.extra_dump).write_bytes(b"DUMP")
             with tarfile.open(cwd / f"cti-state-{stamp}.tgz", "w:gz") as tar:
                 # The archive holds the bundle as the backup took it, whatever the live file is now.
                 for name, data in (("./output/bundle.json", b"bundle-bytes"), ("./uploads/a.txt", b"upload")):
@@ -341,6 +379,7 @@ class World:
         return f"{len(rows)}|{digest}"
 
     def _psql(self, sql: str, inner: str) -> str:
+        self.sql.append(sql)
         found = re.search(r"'([0-9a-f-]{36})'", sql)
         job = self.jobs.get(found.group(1)) if found else None
         if "pg_tables" in sql:
@@ -348,7 +387,15 @@ class World:
         if "CREATE DATABASE" in sql or "DROP DATABASE" in sql:
             return ""
         if "SELECT status, attempts" in sql:
+            if "rebuild_jobs" in sql:
+                return "running|1|w1:1:abc123|" if self.rebuild == "running" else f"{self.rebuild}|2||{self.reason}"
             return f"{job['status']}|{job['attempts']}|{job['worker']}" if job else ""
+        if "SELECT count(*) FROM rebuild_jobs" in sql:
+            return str(self.rebuild_count)
+        if "SELECT accepted FROM entities" in sql:
+            return str(int(self.accepted))
+        if "SELECT source_sha256" in sql:
+            return hashlib.sha256(cfr.FIXTURE.read_bytes()).hexdigest()
         if "progress_events" in sql:
             return json.dumps({"error": job.get("error", "")} if job else {})
         if "run_config_json" in sql:
@@ -376,9 +423,24 @@ class World:
                 counts[job["status"]] = counts.get(job["status"], 0) + 1
             return 200, json.dumps({"counts": counts}).encode()
         if path.startswith("/api/jobs/"):
-            found_job = self.jobs.get(path.rsplit("/", 1)[1])
+            found_job = self.jobs.get(path.split("/")[3])
             if found_job is None:
                 return 404, b"{}"
+            if path.endswith("/bundle"):
+                return 200, json.dumps(self.bundle).encode()
+            if path.endswith("/entities") and method == "POST":
+                self.marker = json.loads(body)["value"]
+                return 200, json.dumps({"id": str(cfr.uuid4())}).encode()
+            if "/entities/" in path and method == "PATCH":
+                self.accepted = json.loads(body)["accepted"]
+                return 200, b"{}"
+            if path.endswith("/finalize") and method == "POST":
+                self.rebuild = "running"
+                return 202, b'{"review_revision":3,"bundle_review_revision":1,"bundle_stale":true}'
+            if path.endswith("/bundle/status"):
+                done = self.rebuild == "done"
+                return 200, json.dumps({"review_revision": 3, "bundle_review_revision": 3 if done else 1,
+                                        "bundle_stale": not done}).encode()
             return 200, json.dumps({"status": found_job["status"]}).encode()
         if path == "/api/upload":
             return self._upload(body or b"")
@@ -408,8 +470,8 @@ class World:
         job_id = f"{len(self.jobs) + 1:08x}-0000-4000-8000-{'0' * 12}"
         status = self.new_job_status
         self.jobs[job_id] = {"name": name, "status": status, "attempts": 1 if status == "processing" else 0,
-                             "worker": "w1" if status == "processing" else "", "stage": list(self.new_job_stage),
-                             "error": ""}
+                             "worker": "w1:1:abc123" if status == "processing" else "",
+                             "stage": list(self.new_job_stage), "error": ""}
         self.uploaded += 1
         return 200, json.dumps({"job_id": job_id, "filename": name, "status": status}).encode()
 
@@ -456,12 +518,110 @@ def test_worker_killed_passes_when_the_job_is_run_again_and_ends(tmp_path):
     assert ["docker", "compose", "-f", str(cfr.ROOT / "compose.yaml"), "kill", "worker"] in world.commands
 
 
+def test_rejects_ingestion_completed_before_kill(tmp_path):
+    class FinishedEarly(World):
+        def run(self, argv, stdin_text, cwd):
+            if argv[-2:] == ["kill", "worker"]:
+                job, = self.jobs.values()
+                job.update(status="completed", attempts=job["attempts"] + 1, worker="")
+            return super().run(argv, stdin_text, cwd)
+
+    report = _run_case("worker-killed", FinishedEarly(), tmp_path)
+    assert report.status == "failed"
+    assert _checks(report)["kill left the same claim running"] == "fail"
+
+
+def test_rejects_rebuild_worker_never_stopped(tmp_path):
+    class StillRunning(World):
+        def run(self, argv, stdin_text, cwd):
+            if argv[-2:] == ["kill", "worker"]:
+                return 0, "", ""
+            return super().run(argv, stdin_text, cwd)
+
+    world = StillRunning()
+    world.new_job_status = "for_review"
+    report = _run_case("worker-killed-rebuild", world, tmp_path)
+    assert report.status == "failed"
+    assert _checks(report)["lease owner stopped or restarted"] == "fail"
+
+
+def test_rebuild_accepts_automatic_restart_with_new_generation(tmp_path):
+    class AutoRestart(World):
+        def run(self, argv, stdin_text, cwd):
+            result = super().run(argv, stdin_text, cwd)
+            if argv[-2:] == ["kill", "worker"]:
+                self.worker_up = True
+                self.started = "2026-12-01T00:01:00Z"
+            return result
+
+    world = AutoRestart()
+    world.new_job_status = "for_review"
+    assert _run_case("worker-killed-rebuild", world, tmp_path).status == "passed"
+
+
+def test_rejects_worker_down_after_restore(tmp_path):
+    class CrashesAfterUp(World):
+        def _up(self, args, overrides):
+            super()._up(args, overrides)
+            if "worker" in args:
+                self.worker_up = False
+
+    world = CrashesAfterUp()
+    world.new_job_status = "for_review"
+    report, = cfr.run_cases(["worker-killed-rebuild"], FakeStack(world), cfr.Options(wait_s=30),
+                            tmp_path, cfr.load_rules())
+    assert not world.worker_up
+    assert report.status == "error"
+    assert "worker" in report.error
+
+
+def test_restore_rejects_running_but_unhealthy_worker():
+    world = World()
+    world.worker_health = "unhealthy"
+    with pytest.raises(cfr.StepError, match="healthy worker"):
+        FakeStack(world).restore_services()
+
+
 def test_worker_killed_fails_when_the_job_stays_processing(tmp_path):
     world = World()
     world.rerun_result = None
     report = _run_case("worker-killed", world, tmp_path, wait_s=30.0)
     assert report.status == "failed"
     assert _checks(report)["the job ends in a terminal status, never processing"] == "fail"
+
+
+@pytest.mark.parametrize("fault", ["claim", "source", "validation", "empty"])
+def test_worker_killed_rejects_incomplete_recovery(tmp_path, fault):
+    world = World()
+    if fault == "claim":
+        world.claim_increment = 0
+    elif fault == "source":
+        world.source = b"changed"
+    elif fault == "validation":
+        world.validation = "unverified"
+    else:
+        world.bundle["objects"] = []
+    assert _run_case("worker-killed", world, tmp_path).status == "failed"
+
+
+@pytest.mark.parametrize("outcome,reason,publish,count,expected", [
+    ("done", "published", True, 1, "passed"),
+    ("done", "published", False, 1, "failed"),
+    ("done", "published", True, 2, "failed"),
+    ("failed", "quarantined", False, 1, "passed"),
+    ("failed", "", False, 1, "failed"),
+    ("failed", "quarantined", True, 1, "failed"),
+    ("running", "", False, 1, "failed"),
+])
+def test_worker_killed_rebuild(tmp_path, outcome, reason, publish, count, expected):
+    world = World()
+    world.new_job_status = "for_review"
+    world.outcome, world.reason, world.publish = outcome, reason, publish
+    world.rebuild_count = count
+    report = _run_case("worker-killed-rebuild", world, tmp_path, wait_s=30)
+    assert report.status == expected, report.checks
+    assert [cmd[-2:] for cmd in world.commands if cmd[-2] in ("kill", "start")] == [
+        ["kill", "worker"], ["start", "worker"]]
 
 
 # ── llm-down ─────────────────────────────────────────────────────────────────
@@ -578,6 +738,52 @@ def test_restore_drill_fails_when_a_live_file_differs_from_the_archive(tmp_path)
     report = _run_case("restore-drill", world, tmp_path)
     assert report.status == "failed"
     assert _checks(report)["the archive's bundles and uploads match the live files"] == "fail"
+
+
+def test_restore_drill_removes_its_database_and_files_when_the_restore_times_out(tmp_path):
+    # #1050 D1: a failed restore must still drop the drill database and delete the dump and archive.
+    world = World()
+    world.restore_fails = True
+    with pytest.raises(cfr.StepError, match="pg_restore"):
+        _run_case("restore-drill", world, tmp_path)
+    assert any("CREATE DATABASE" in sql for sql in world.sql)
+    assert any("DROP DATABASE IF EXISTS" in sql for sql in world.sql)
+    work = tmp_path / "restore-drill"
+    assert not list(work.glob("ctiparsor-*.dump"))
+    assert not list(work.glob("cti-state-*.tgz"))
+
+
+def test_restore_drill_keeps_the_restore_error_when_the_drop_fails_too(tmp_path):
+    # #1050 D1 follow-up: a failing DROP must not replace the error of the step that failed first;
+    # the message names the database left in place.
+    world = World()
+    world.restore_fails = True
+    world.drop_fails = True
+    with pytest.raises(cfr.StepError, match="pg_restore") as raised:
+        _run_case("restore-drill", world, tmp_path)
+    notes = "\n".join(raised.value.__notes__)
+    assert "ctiparsor_drill_2026_11_08_120000" in notes
+    assert "remove it by hand" in notes
+    assert not list((tmp_path / "restore-drill").glob("ctiparsor-*.dump"))
+
+
+def test_restore_drill_fails_with_the_drop_error_when_nothing_else_failed(tmp_path):
+    world = World()
+    world.drop_fails = True
+    report = _run_case("restore-drill", world, tmp_path)
+    assert report.status == "failed"
+    assert _checks(report)["the drill database was dropped"] == "fail"
+    assert not list((tmp_path / "restore-drill").glob("ctiparsor-*.dump"))
+
+
+def test_restore_drill_refuses_a_hostile_stamp_before_any_command_uses_it(tmp_path):
+    # #1050 H3: the stamp comes from a file name and goes into `bash -c`; a name that is not a
+    # plain stamp must stop the case before any command runs with it.
+    world = World()
+    world.extra_dump = "ctiparsor-zz$(touch injected).dump"  # sorts last, so it would be the stamp
+    with pytest.raises(cfr.StepError, match="stamp"):
+        _run_case("restore-drill", world, tmp_path)
+    assert not any("$(touch" in " ".join(argv) for argv in world.commands)
 
 
 # ── the command line and the whole run ──────────────────────────────────────

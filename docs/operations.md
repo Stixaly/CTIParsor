@@ -137,6 +137,41 @@ A report refused because the queue was full fails with "Queue is full (N jobs
 waiting) — try again later"; one whose uploaded file is gone, with "uploaded
 file is missing".
 
+## After a worker is killed
+
+1. Check `docker compose ps worker` and `docker compose logs worker`. If only
+   the ingestion subprocess died, its surviving parent marks the job `failed`
+   and records the reason in the `done` event above. Check memory limits
+   before retrying. There is no lease to wait out for a settled failure.
+2. If the container died, run `docker compose up -d worker` if it has not
+   restarted. Keep the existing volumes. Do not upload the report again.
+   The loop checks for lost leases on each pass. By default heartbeats are
+   30 s apart (`WORKER_HEARTBEAT_S`); allow 180 s from the last heartbeat
+   (`WORKER_LEASE_TIMEOUT_S`) plus a poll. A `processing` job returns to
+   `queued`, a `running` rebuild to `pending`. An expired lease with
+   `attempts` at or above the limit means quarantine (`failed`). Both
+   `JOB_MAX_ATTEMPTS` and `REBUILD_MAX_ATTEMPTS` default to 3. A new finalize
+   reuses the rebuild row, including its previous claim count, so even the
+   first lost lease of a later revision can reach the limit. Check the reason
+   (`done` for ingestion, `rebuild_jobs.result` for rebuilds).
+3. Follow ingestion at `GET /api/jobs/<id>/progress`. Stage 3 can reuse
+   completed chunks from `output/<id>_stage3.ckpt.json` if the fingerprint
+   matches. A rebuild runs in a worker thread and recomputes stages 4 and 5
+   from the stored review decisions. Check `[rebuild]` in the worker log,
+   then `GET /api/jobs/<id>/bundle/status`: expect `bundle_stale: false`
+   and equal `review_revision` and `bundle_review_revision`. Verify the
+   decision in `GET /api/jobs/<id>/bundle`. After a failed rebuild, resolve
+   the logged cause and request `POST /api/jobs/<id>/finalize` again.
+
+The file rename and PostgreSQL commit are separate. A kill after the
+rename but before commit can leave a newer file on disk. Use the API:
+it serves the committed bundle, which can still be the previous revision.
+Atomic replacement protects readers against a process kill, not a power
+loss or machine crash: the file is synced, but its parent directory is not.
+For regular files the replacement preserves the existing read, write and
+execute bits; a new file follows the process umask. Replacement creates a
+new inode and does not copy ownership, special mode bits or custom ACLs.
+
 ## Disk
 
 | Volume | What grows | How to see it |
@@ -160,12 +195,13 @@ file is missing".
   whose `attempts` keeps rising is a file the API process cannot remove: check
   its owner and mode on the state volume. A row is dropped without removing its
   file when its path is not directly in `uploads/`, `uploads/meta/` or `output/`.
-- A finalize writes the bundle to `output/.ctiparsor-export-<16 hex>.tmp`
-  first, then renames it into place when it publishes (#1064); the temp file
-  is removed on every other outcome. A process killed between the two (a
-  `SIGKILL`, the OOM killer) leaves it behind, up to the size of one bundle,
-  and nothing removes it. With no finalize running, any such file in
-  `output/` can be deleted: `find /app/state/output -name '.ctiparsor-export-*.tmp'`.
+- Ingestion and finalize write `output/.ctiparsor-export-<16 hex>.tmp`
+  before renaming it into place. A kill can leave an incomplete temp file.
+  Leave recent files alone: the API and worker sweep matching files older
+  than one hour at startup, and the worker repeats the sweep on its
+  retention timer even when job retention is disabled.
+  An export whose final name was a symbolic link is replaced by a regular
+  file: the link is not followed, so its target is not written.
 - The container logs are capped: 5 files of 50 MB for each `app` and `worker`
   container, 3 of 20 MB for `postgres`.
 - After a few rebuilds the BuildKit cache is the largest item;
