@@ -9,6 +9,13 @@ theme.
 
 ## [Unreleased]
 
+- **ATT&CK exact-id gap diagnosed; parent fallback measured and shipped behind a flag, off by default (#935, #981).**
+  `docs/eval/ttp-exact-id-935-981.md` + `python -m evaluation.ttp_exact_errors`: on AnnoCTR dev the parent/exact
+  gap is mostly an annotation convention (129/129 gold ids are parent-level); the parent-fallback rule lifts exact
+  F1 +0.144 (paired 95% CI [+0.078, +0.214]) with parent F1 unchanged, and ships behind `TTP_PARENT_FALLBACK`
+  (default off; the three TTP flags are captured in the run config, `.env.example`, `contract/config.json` and the
+  stage 3 checkpoint fingerprint). #981: a definitions-load failure is now fail-visible on the selection, and
+  budget-dropped candidates are traced per chunk in the review.
 - **The image's Playwright moves to 1.66.0, for 17 Grype alerts (Code scanning 133 to 149).** Its driver
   embeds Node.js 26.15.0 in place of 26.13.1, the version Grype gives as fixed (4 high, 12 medium, 1 low).
   Only that pin moves in `requirements.lock.txt`. The image's Chromium follows the package: 159.0.8154.6 →
