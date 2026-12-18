@@ -9,6 +9,13 @@ theme.
 
 ## [Unreleased]
 
+- **Six opt-in form variants for the 3d verification, measured (#962, ADR-0138).** New bench
+  `evaluation/verify3d_forms.py` with published tables (`docs/eval/verify3d-forms-2026-12-18.md`, 89 items, neutral
+  witness, seed 962): batch 40 stays the default — batch 1 costs 18× calls for the same stopped FPs. Retained
+  combination, all off by default: `STIX_VERIFY_BLIND` + `STIX_VERIFY_PARAGRAPH_FIRST` + `CONSENSUS_DISAGREE_REVIEW`
+  (a 3e disagreement sends the relation to review). The five flags are recorded in the run config, `.env.example`,
+  `contract/config.json` and the stage 3 checkpoint fingerprint; the prompt fingerprint covers every variant.
+  No bundle change with the flags off.
 - **TAXII 2.1 push client for validated STIX 2.1 bundles (#1023, ADR-0137).** In-house client (`api/taxii_client.py`)
   built on `httpx` and the pinned-socket SSRF transport of `api/opencti_client.py` (no new external dependencies;
   `cabby` supports TAXII 1.x only). Configured strictly via environment variables (`TAXII_SERVER_URL`,
