@@ -137,6 +137,7 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("DELETE", "/api/export/destinations/{name}"): "admin",
     ("GET", "/api/jobs/{job_id}/export"): "reader",
     ("POST", "/api/jobs/{job_id}/export/opencti"): "analyst",
+    ("POST", "/api/jobs/{job_id}/export/opencti/preview"): "analyst",
 }
 
 

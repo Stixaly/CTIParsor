@@ -30,6 +30,7 @@ var or git.
 """
 from __future__ import annotations
 
+import concurrent.futures
 import http.client
 import ipaddress
 import json
@@ -37,8 +38,13 @@ import os
 import socket
 import ssl
 import stat
+import unicodedata
+from contextlib import suppress
 from dataclasses import dataclass
-from typing import Any
+from functools import partial
+from threading import BoundedSemaphore, Lock, Timer
+from time import monotonic as _monotonic
+from typing import Any, Callable, TypeGuard, TypeVar
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
@@ -53,6 +59,71 @@ DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024        # 10 Mo
 DEFAULT_MAX_REDIRECTS = 5
 MAX_JSON_DEPTH = 32
 _READ_CHUNK = 65536
+
+PREVIEW_TIMEOUT_S = 20.0          # Whole lookup budget from #1142.
+PREVIEW_MAX_REQUESTS = 20         # Bound total read work per call, even on a fast destination.
+PREVIEW_NAMES_PER_REQUEST = 50   # Limit the size of each pair of OR filters.
+PREVIEW_PAGE_SIZE = 50           # A page is sized like a name batch to limit returned data.
+PREVIEW_MAX_PAGES = 4            # A common name must not consume the whole request budget.
+_PREVIEW_NAME_LENGTH = 512       # OpenCTI 7.261210.0's keyword index ignores longer names/aliases.
+_PREVIEW_ID_LENGTH = 128         # Well above the size of the platform's UUIDs.
+_PREVIEW_CURSOR_LENGTH = 2048    # Allow encoded search sort keys while bounding what we send back.
+_PREVIEW_MAX_ALIASES = 256       # Bound comparison work for any one returned object.
+_PREVIEW_MAX_IO = 4              # Cap outstanding blocking I/O even if the caller has timed out.
+
+_PREVIEW_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=_PREVIEW_MAX_IO)
+_PREVIEW_IO_SLOTS = BoundedSemaphore(_PREVIEW_MAX_IO)
+# At most one blocking operation per destination host, on top of the global cap:
+# a DNS lookup that never returns must not take every slot from the healthy hosts.
+_PREVIEW_HOSTS_BUSY: set[str] = set()
+_PREVIEW_HOSTS_LOCK = Lock()
+_T = TypeVar("_T")
+
+_PREVIEW_TYPES = {
+    "threat-actor": "Threat-Actor-Group",
+    "intrusion-set": "Intrusion-Set",
+    "campaign": "Campaign",
+    "malware": "Malware",
+    "tool": "Tool",
+}
+# Type spellings and fragment fields checked in OpenCTI 7.261210.0. Other
+# domain objects are only used to detect cross-type collisions.
+_PREVIEW_ALIAS_FRAGMENTS = {
+    "Threat-Actor-Group": "ThreatActor",
+    "Threat-Actor-Individual": "ThreatActor",
+    "Intrusion-Set": "IntrusionSet",
+    "Campaign": "Campaign",
+    "Malware": "Malware",
+    "Tool": "Tool",
+    "Attack-Pattern": "AttackPattern",
+    "Infrastructure": "Infrastructure",
+    "Incident": "Incident",
+}
+_PREVIEW_NAME_FRAGMENTS = {
+    "Report": "Report",
+    "Observed-Data": "ObservedData",
+    "Course-Of-Action": "CourseOfAction",
+    "Organization": "Organization",
+    "Indicator": "Indicator",
+    "Individual": "Individual",
+    "Sector": "Sector",
+    "System": "System",
+    "Position": "Position",
+    "City": "City",
+    "Country": "Country",
+    "Region": "Region",
+    "Vulnerability": "Vulnerability",
+}
+_PREVIEW_FRAGMENTS = " ".join(
+    [f"... on {kind} {{ name aliases }}" for kind in sorted(set(_PREVIEW_ALIAS_FRAGMENTS.values()))]
+    + [f"... on {kind} {{ name }}" for kind in _PREVIEW_NAME_FRAGMENTS.values()]
+)
+_PREVIEW_QUERY = (
+    "query Preview($types: [String], $filters: FilterGroup!, $first: Int!, $after: ID) { "
+    "stixDomainObjects(types: $types, filters: $filters, first: $first, after: $after) { "
+    f"edges {{ node {{ id entity_type {_PREVIEW_FRAGMENTS} }} }} "
+    "pageInfo { hasNextPage endCursor globalCount } } }"
+)
 
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 # Dropped from the request when a redirect crosses origins (a browser sends
@@ -158,6 +229,87 @@ class TokenError(Exception):
 class ResponseError(Exception):
     """The far end could not be reached, or its answer is unusable (HTTP error,
     oversized, not JSON, nested too deeply, too many redirects)."""
+
+
+class _PreviewBudgetExceeded(ResponseError):
+    """The preview cannot start or finish more work within its limits."""
+
+
+class _PreviewHostBusy(Exception):
+    """The destination already has a blocking operation still in progress."""
+
+
+class _PreviewUnattributable(ResponseError):
+    """OpenCTI returned a node that no requested name or alias accounts for."""
+
+
+_UNATTRIBUTABLE_REASON = "OpenCTI matched a name the preview cannot attribute"
+_HOST_BUSY_REASON = "the OpenCTI destination still has a lookup in progress"
+
+
+def _preview_remaining(deadline: float) -> float:
+    remaining = deadline - _monotonic()
+    if remaining <= 0:
+        raise _PreviewBudgetExceeded
+    return remaining
+
+
+def _preview_host(base_url: str) -> str:
+    """The lowercased host of a destination URL: the key of its blocking operations."""
+    try:
+        return (urlsplit(base_url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _preview_io(operation: Callable[[], _T], deadline: float, host: str,
+                *, take_host_slot: bool = True) -> _T:
+    """Bound the caller's wait even during system DNS or a slow HTTP response.
+    One operation at a time per `host`, and the global slot cap.  Both are released
+    when the operation itself ends (its done callback), even if the caller gave up.
+
+    The per-host exclusion only protects the non-interruptible DNS resolution
+    (`check_url` / `_resolve_all`, run when the client is created).  An HTTP
+    request is already bounded by the deadline and the socket timeouts, so it does
+    not take the per-host slot: pass `take_host_slot=False` for HTTP requests.
+    The client-creation call keeps the default so that a slow DNS on one host
+    cannot starve the other hosts (F3).
+    """
+    _preview_remaining(deadline)
+    host_slot_taken = False
+    if take_host_slot:
+        with _PREVIEW_HOSTS_LOCK:
+            if host in _PREVIEW_HOSTS_BUSY:
+                raise _PreviewHostBusy
+            _PREVIEW_HOSTS_BUSY.add(host)
+            host_slot_taken = True
+
+    def _free_host() -> None:
+        if host_slot_taken:
+            with _PREVIEW_HOSTS_LOCK:
+                _PREVIEW_HOSTS_BUSY.discard(host)
+
+    if not _PREVIEW_IO_SLOTS.acquire(blocking=False):
+        _free_host()
+        raise _PreviewBudgetExceeded
+    try:
+        future = _PREVIEW_POOL.submit(operation)
+    except BaseException:
+        _PREVIEW_IO_SLOTS.release()
+        _free_host()
+        raise
+
+    def _finished(_: Any) -> None:
+        _PREVIEW_IO_SLOTS.release()
+        _free_host()
+
+    future.add_done_callback(_finished)
+    try:
+        result = future.result(timeout=_preview_remaining(deadline))
+    except TimeoutError as exc:
+        raise _PreviewBudgetExceeded from exc
+    _preview_remaining(deadline)
+    return result
 
 
 # ── Destination URL policy ───────────────────────────────────────────────────
@@ -366,12 +518,14 @@ class _PinnedTransport(httpx.BaseTransport):
     request URL keeps the original hostname for Host, SNI and the certificate
     check.  The response body is read under the byte cap inside handle_request."""
 
-    def __init__(self, *, scheme: str, ip: str, port: int, max_response_bytes: int, ssl_context: ssl.SSLContext | None):
+    def __init__(self, *, scheme: str, ip: str, port: int, max_response_bytes: int, ssl_context: ssl.SSLContext | None,
+                 deadline: float | None = None):
         self._scheme = scheme
         self._ip = ip
         self._port = port
         self._cap = max_response_bytes
         self._ssl_context = ssl_context
+        self._deadline = deadline
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         """Send the request through the pinned connection; read the body under the byte cap."""
@@ -389,15 +543,43 @@ class _PinnedTransport(httpx.BaseTransport):
                 self._ip, hostname=host, port=port, timeout=connect_t, context=context)
         else:
             conn = _PinnedHTTPConnection(self._ip, hostname=host, port=port, timeout=connect_t)
+        alarm = None
         try:
+            if self._deadline is not None:
+                # Socket timeouts alone reset on each received fragment. Interrupt
+                # the socket at the preview deadline even during header parsing.
+                conn.connect()
+                sock = conn.sock
+                if sock is None:
+                    raise ResponseError("the connection has no socket")
+
+                def _interrupt(connected: socket.socket = sock) -> None:
+                    with suppress(OSError):
+                        connected.shutdown(socket.SHUT_RDWR)
+
+                alarm = Timer(_preview_remaining(self._deadline), _interrupt)
+                alarm.daemon = True
+                alarm.start()
             conn.request(request.method, path, body=request.content,
                          headers={k: v for k, v in request.headers.items()})
             resp = conn.getresponse()
+            if self._deadline is not None:
+                encodings = resp.headers.get_all("Content-Encoding", [])
+                if any(value.strip().lower() != "identity" for value in encodings):
+                    raise ResponseError("compressed preview response refused")
             if conn.sock is not None:
                 conn.sock.settimeout(read_t)
             body = _read_capped(resp, self._cap)
+            if self._deadline is not None:
+                # A preview answer shorter than its own Content-Length was cut off in
+                # transit: it is not an empty answer. The push reader is unchanged.
+                declared = resp.headers.get("Content-Length")
+                if declared is not None and (not declared.isdigit() or int(declared) != len(body)):
+                    raise ResponseError("the preview answer is shorter than its Content-Length")
             status, headers = resp.status, resp.getheaders()
         finally:
+            if alarm is not None:
+                alarm.cancel()
             conn.close()
         return httpx.Response(status, headers=headers, content=body, request=request)
 
@@ -406,6 +588,15 @@ class _PinnedTransport(httpx.BaseTransport):
 
 def _reject_constant(name: str) -> Any:
     raise ValueError(f"{name} is not valid JSON")
+
+
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON field")
+        result[key] = value
+    return result
 
 
 def _depth(value: Any) -> int:
@@ -424,7 +615,7 @@ def _depth(value: Any) -> int:
     return deepest
 
 
-def parse_json_bounded(data: bytes, *, max_depth: int = MAX_JSON_DEPTH) -> Any:
+def parse_json_bounded(data: bytes, *, max_depth: int = MAX_JSON_DEPTH, reject_duplicates: bool = False) -> Any:
     """Parse the answer of OpenCTI: UTF-8 JSON, no NaN/Infinity, depth bounded.
     Raises ResponseError; the value is data, never executed."""
     try:
@@ -432,7 +623,8 @@ def parse_json_bounded(data: bytes, *, max_depth: int = MAX_JSON_DEPTH) -> Any:
     except UnicodeDecodeError as exc:
         raise ResponseError("the answer is not UTF-8") from exc
     try:
-        value = json.loads(text, parse_constant=_reject_constant)
+        value = json.loads(text, parse_constant=_reject_constant,
+                           object_pairs_hook=_unique_json_object if reject_duplicates else None)
     except (ValueError, RecursionError) as exc:
         raise ResponseError("the answer is not JSON") from exc
     if _depth(value) > max_depth:
@@ -501,6 +693,24 @@ def _str_list(value: Any) -> list[str]:
     if isinstance(value, str):
         return [value]
     return [str(x) for x in value]
+
+
+def _individual_threat_actor(actor_types: Any) -> bool:
+    if isinstance(actor_types, str):
+        actor_types = [actor_types]
+    return any(str(value).lower() == "individual" for value in actor_types or [])
+
+
+def preview_entity_type(obj: dict) -> str | None:
+    """The concrete OpenCTI type the push would use, if covered by preview."""
+    kind = obj["type"]
+    if kind == "threat-actor":
+        actor_types = obj.get("threat_actor_type")
+        if actor_types is not None and not isinstance(actor_types, (str, list)):
+            return None
+        if _individual_threat_actor(actor_types):
+            return "Threat-Actor-Individual"
+    return _PREVIEW_TYPES.get(kind)
 
 
 def _mutation_for(obj: dict) -> tuple[str, dict] | None:
@@ -636,8 +846,8 @@ def _mutation_for(obj: dict) -> tuple[str, dict] | None:
                         "secondary_motivations", "personal_motivations", "first_seen", "last_seen"):
                 if obj.get(key):
                     inp[key] = obj[key]
-            individual = any(str(x).lower() == "individual" for x in actor_types)
-            mutation = _THREAT_ACTOR_INDIVIDUAL_ADD if individual else _THREAT_ACTOR_GROUP_ADD
+            mutation = (_THREAT_ACTOR_INDIVIDUAL_ADD if _individual_threat_actor(actor_types)
+                        else _THREAT_ACTOR_GROUP_ADD)
             return mutation, {"input": inp}
         if not name:
             return None                            # stixDomainObjectAdd requires a name
@@ -687,42 +897,53 @@ class OpenCTIClient:
             else env_int("OPENCTI_MAX_REDIRECTS", default=DEFAULT_MAX_REDIRECTS)
         self._ssl_context = ssl.create_default_context()
 
-    def _post(self, dest: Destination, ip: str, path: str, body: bytes, headers: dict[str, str]) -> httpx.Response:
+    def _post(self, dest: Destination, ip: str, path: str, body: bytes, headers: dict[str, str],
+              *, deadline: float | None = None) -> httpx.Response:
         """One HTTP attempt to the verified `ip` of `dest`.  The request URL keeps
         the hostname, so Host, SNI and the certificate check use it; only the dial
         address is the pinned ip."""
         transport = _PinnedTransport(scheme=dest.scheme, ip=ip, port=dest.port, max_response_bytes=self._cap,
-                                     ssl_context=self._ssl_context if dest.scheme == "https" else None)
+                                     ssl_context=self._ssl_context if dest.scheme == "https" else None,
+                                     deadline=deadline)
         url = urlunsplit((dest.scheme, _netloc(dest), path, "", ""))
-        timeout = httpx.Timeout(self._timeout_s, connect=min(10.0, self._timeout_s))
+        window = self._timeout_s if deadline is None else min(self._timeout_s, _preview_remaining(deadline))
+        timeout = httpx.Timeout(window, connect=min(10.0, window))
         with httpx.Client(transport=transport, follow_redirects=False, timeout=timeout) as client:
             return client.post(url, content=body, headers=headers)
 
-    def graphql(self, query: str, variables: dict) -> Any:
+    def graphql(self, query: str, variables: dict, *, deadline: float | None = None) -> Any:
         """One GraphQL call to <base>/graphql with the token as a bearer, following
         redirects by hand: each hop's URL is re-checked by check_url (DNS
         re-resolved, every address re-verified), and the sensitive headers are
         dropped on a cross-origin hop.  Returns the bounded, parsed answer; raises
-        ResponseError when the call could not be made or the answer is unusable."""
+        ResponseError when the call could not be made or the answer is unusable.
+        For a preview (deadline set), do one direct attempt and refuse all redirects."""
         body = json.dumps({"query": query, "variables": variables}).encode("utf-8")
         headers = {
             "Authorization": f"Bearer {self._token}",
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
+        if deadline is not None:
+            headers["Accept-Encoding"] = "identity"
         url = urlunsplit((self._dest.scheme, _netloc(self._dest), "/graphql", "", ""))
-        for _hop in range(self._max_redirects + 1):
-            try:
-                dest = check_url(url, base=False)       # re-validate every hop
-            except DestinationError as exc:
-                raise ResponseError(str(exc)) from None
+        hops = self._max_redirects + 1 if deadline is None else 1
+        for _hop in range(hops):
+            if deadline is None:
+                try:
+                    dest = check_url(url, base=False)   # re-validate every push hop
+                except DestinationError as exc:
+                    raise ResponseError(str(exc)) from None
+            else:
+                dest = self._dest                      # validated and pinned on preview entry
             target = urlsplit(url)
             path = (target.path or "/") + (f"?{target.query}" if target.query else "")
             resp: httpx.Response | None = None
             last_error: Exception | None = None
-            for ip in dest.ips:                         # try each verified address
+            ips = dest.ips if deadline is None else dest.ips[:1]
+            for ip in ips:
                 try:
-                    resp = self._post(dest, ip, path, body, headers)
+                    resp = self._post(dest, ip, path, body, headers, deadline=deadline)
                     last_error = None
                     break
                 except (OSError, http.client.HTTPException, ssl.SSLError, httpx.HTTPError) as exc:
@@ -730,6 +951,8 @@ class OpenCTIClient:
             if resp is None:
                 raise ResponseError(f"cannot reach the destination: {type(last_error).__name__}") from last_error
             if resp.status_code in _REDIRECT_STATUSES:
+                if deadline is not None:
+                    raise ResponseError("redirect refused")
                 location = resp.headers.get("location")
                 if not location:
                     raise ResponseError(f"HTTP {resp.status_code} without a Location header")
@@ -742,7 +965,7 @@ class OpenCTIClient:
                 continue
             if resp.status_code != 200:
                 raise ResponseError(f"HTTP {resp.status_code} from the destination")
-            return parse_json_bounded(resp.content)
+            return parse_json_bounded(resp.content, reject_duplicates=deadline is not None)
         raise ResponseError(f"more than {self._max_redirects} redirects")
 
     def push_bundle(self, bundle: bytes) -> dict:
@@ -810,3 +1033,175 @@ class OpenCTIClient:
                     result["refused"].append({"id": obj.get("id"), "type": obj.get("type"),
                                               "error": reason})
         return result
+
+
+@dataclass(frozen=True)
+class PreviewMatch:
+    """Only validated data needed to identify an OpenCTI match."""
+
+    id: str
+    entity_type: str
+    name: str
+
+
+def _preview_key(value: str) -> str:
+    """The comparison key that attributes a returned node to a requested name:
+    NFKD, then the Latin combining marks U+0300-U+036F removed (what OpenCTI's
+    ASCII folding removes), then lowercased.  Other marks stay: the kana dakuten
+    U+3099 keeps 'が' distinct from 'か'.  Anything else OpenCTI folds (ß, æ, ø…)
+    matches no key here, so its batch is refused as unverified.  Not verified on
+    a live instance."""
+    folded = "".join(c for c in unicodedata.normalize("NFKD", value) if not (0x0300 <= ord(c) <= 0x036F))
+    return folded.lower()
+
+
+def _preview_text(value: Any, limit: int) -> TypeGuard[str]:
+    return isinstance(value, str) and 0 < len(value) <= limit and value.isprintable()
+
+
+def _preview_page(answer: Any, names: list[str], token: str) -> tuple[
+    list[tuple[PreviewMatch, set[str]]], bool, str, int
+]:
+    if not isinstance(answer, dict) or set(answer) - {"data", "extensions"}:
+        raise ResponseError("invalid GraphQL envelope")
+    if "extensions" in answer and not isinstance(answer["extensions"], dict):
+        raise ResponseError("invalid GraphQL extensions")
+    data = answer.get("data")
+    if not isinstance(data, dict) or set(data) != {"stixDomainObjects"}:
+        raise ResponseError("missing GraphQL data")
+    connection = data["stixDomainObjects"]
+    if not isinstance(connection, dict) or set(connection) != {"edges", "pageInfo"}:
+        raise ResponseError("invalid connection")
+    edges, info = connection["edges"], connection["pageInfo"]
+    if not isinstance(edges, list) or len(edges) > PREVIEW_PAGE_SIZE or not isinstance(info, dict):
+        raise ResponseError("invalid page")
+    more, cursor, count = info.get("hasNextPage"), info.get("endCursor"), info.get("globalCount")
+    if (set(info) != {"hasNextPage", "endCursor", "globalCount"} or type(more) is not bool
+            or type(count) is not int or count < len(edges) or not isinstance(cursor, str)
+            or (edges and not _preview_text(cursor, _PREVIEW_CURSOR_LENGTH))
+            or (not edges and (more or cursor != ""))):
+        raise ResponseError("invalid pagination")
+
+    matches = []
+    for edge in edges:
+        if not isinstance(edge, dict) or set(edge) != {"node"} or not isinstance(edge["node"], dict):
+            raise ResponseError("invalid edge")
+        node = edge["node"]
+        oid, kind, name = node.get("id"), node.get("entity_type"), node.get("name")
+        if not isinstance(kind, str) or not _preview_text(oid, _PREVIEW_ID_LENGTH) \
+                or not _preview_text(name, _PREVIEW_NAME_LENGTH) or token in oid or token in name:
+            raise ResponseError("invalid node")
+        if kind in _PREVIEW_ALIAS_FRAGMENTS and set(node) == {"id", "entity_type", "name", "aliases"}:
+            aliases = node["aliases"]
+        elif kind in _PREVIEW_NAME_FRAGMENTS and set(node) == {"id", "entity_type", "name"}:
+            aliases = None
+        else:
+            raise ResponseError("unknown entity type or fields")
+        if aliases is not None and (not isinstance(aliases, list) or len(aliases) > _PREVIEW_MAX_ALIASES
+                                    or any(not _preview_text(alias, _PREVIEW_NAME_LENGTH) for alias in aliases)):
+            raise ResponseError("invalid aliases")
+        node_keys = {_preview_key(value) for value in [name, *(aliases or [])]}
+        matched_names = {requested for requested in names if _preview_key(requested) in node_keys}
+        if not matched_names:
+            raise _PreviewUnattributable
+        matches.append((PreviewMatch(oid, kind, name), matched_names))
+    return matches, more, cursor, count
+
+
+def preview_names(base_url: str, token: str, names: list[str]) -> dict[str, list[PreviewMatch] | str]:
+    """Read exact matches by name. A string result is a safe reason the name is unverified."""
+    deadline = _monotonic() + PREVIEW_TIMEOUT_S
+    budget_reason = "the OpenCTI preview budget was exceeded"
+    read_reason = "the OpenCTI lookup could not be verified"
+    results: dict[str, list[PreviewMatch] | str] = {}
+    usable = []
+    for name in names:
+        # The upstream engine interprets this filter value as a field-exists
+        # test, so it cannot be used for a literal equality lookup.
+        if name == "EXISTS":
+            results[name] = "the name or alias is reserved by the OpenCTI filter"
+        elif not _preview_text(name, _PREVIEW_NAME_LENGTH) or len(name.encode("utf-16-le")) > 2 * _PREVIEW_NAME_LENGTH:
+            results[name] = "the name or alias exceeds the preview limits"
+        else:
+            usable.append(name)
+    if not usable:
+        return results
+
+    host = _preview_host(base_url)
+    try:
+        client = _preview_io(lambda: OpenCTIClient(base_url, token=token), deadline, host)
+    except _PreviewHostBusy:
+        return {**results, **dict.fromkeys(usable, _HOST_BUSY_REASON)}
+    except _PreviewBudgetExceeded:
+        return {**results, **dict.fromkeys(usable, budget_reason)}
+    except (DestinationError, OSError):
+        return {**results, **dict.fromkeys(usable, read_reason)}
+
+    remaining_requests = PREVIEW_MAX_REQUESTS
+    for offset in range(0, len(usable), PREVIEW_NAMES_PER_REQUEST):
+        batch = usable[offset:offset + PREVIEW_NAMES_PER_REQUEST]
+        found: dict[str, list[PreviewMatch]] = {name: [] for name in batch}
+        cursors: set[str] = set()
+        ids: set[str] = set()
+        expected_count = None
+        after = None
+        short_page_said_more = False
+        try:
+            for _ in range(PREVIEW_MAX_PAGES):
+                if remaining_requests <= 0:
+                    raise _PreviewBudgetExceeded
+                remaining_requests -= 1
+                variables = {
+                    # Search all domain types; narrowing to the input kind would
+                    # miss a homonym stored under a different type.
+                    "types": None, "first": PREVIEW_PAGE_SIZE, "after": after,
+                    "filters": {
+                        "mode": "or", "filterGroups": [],
+                        "filters": [{"key": [key], "operator": "eq", "mode": "or", "values": batch}
+                                    for key in ("name", "aliases")],
+                    },
+                }
+                answer = _preview_io(partial(client.graphql, _PREVIEW_QUERY, variables, deadline=deadline),
+                                     deadline, host, take_host_slot=False)
+                matches, more, cursor, count = _preview_page(answer, batch, token)
+                if expected_count is not None and count != expected_count:
+                    raise ResponseError("inconsistent page count")
+                # A short page that announced a next page, followed by an empty one, is
+                # contradictory. A full page may be followed by an empty one: OpenCTI
+                # reports hasNextPage on a full final page too.
+                if short_page_said_more and not matches:
+                    raise ResponseError("inconsistent next page")
+                short_page_said_more = more and len(matches) < PREVIEW_PAGE_SIZE
+                expected_count = count
+                for match, matched_names in matches:
+                    if match.id in ids:
+                        raise ResponseError("repeated object on a page")
+                    ids.add(match.id)
+                    for name in matched_names:
+                        found[name].append(match)
+                if not more:
+                    if len(ids) != count:
+                        raise ResponseError("incomplete result")
+                    _preview_remaining(deadline)
+                    results.update(found)
+                    break
+                # OpenCTI reports hasNextPage on a full final page too.
+                if cursor in cursors or len(ids) > count:
+                    raise ResponseError("inconsistent next page")
+                cursors.add(cursor)
+                after = cursor
+            else:
+                results.update(dict.fromkeys(batch, "the OpenCTI result exceeded the page limit"))
+        except _PreviewHostBusy:
+            results.update(dict.fromkeys(usable[offset:], _HOST_BUSY_REASON))
+            break
+        except _PreviewBudgetExceeded:
+            results.update(dict.fromkeys(usable[offset:], budget_reason))
+            break
+        except _PreviewUnattributable:
+            # A returned node cannot be attributed to any name of the batch: the
+            # local key may differ from OpenCTI's, so no name of the batch is trusted.
+            results.update(dict.fromkeys(batch, _UNATTRIBUTABLE_REASON))
+        except (ResponseError, httpx.HTTPError, ValueError):
+            results.update(dict.fromkeys(batch, read_reason))
+    return results
