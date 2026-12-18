@@ -1228,6 +1228,7 @@ def run_pipeline_async(job_id: str, file_path: str, original_filename: str) -> s
                     "status": "queued",
                     "position": position
                 })
+                queue_loop.notify_job_queued(conn)
     if rejected:
         logger.warning(f"[Worker] Job {job_id} rejected — queue full")
         return "rejected"

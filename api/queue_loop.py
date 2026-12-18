@@ -14,9 +14,13 @@ enqueue.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
+import re
+import selectors
 import signal
 import socket
+import sys
 import threading
 import time
 import uuid
@@ -25,6 +29,7 @@ from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 from api.cgroup_memory import warn_if_memory_short
 from api.db import (
@@ -40,6 +45,7 @@ from api.db import (
     set_job_status,
     transaction,
 )
+from api.db_backend import backend_from_url
 from api.logging_config import get_logger, one_line, setup_logging
 from pipeline import __version__
 from pipeline.env_flags import env_float, env_int
@@ -70,6 +76,12 @@ _VALID_ROLES = ("all", "api", "worker")
 # leaves at most an hour of rows.  What happened before is in the logs.
 WORKER_ROW_RETENTION_S = 3600
 
+JOB_NOTIFY_CHANNEL = "ctiparsor_job_queued"
+REBUILD_NOTIFY_CHANNEL = "ctiparsor_rebuild_queued"
+# Server-side PostgreSQL timestamp formatted as ISO-8601 UTC so every claim,
+# lease, and heartbeat agrees on one clock regardless of worker skew (#1062).
+_PG_NOW_ISO = "to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"+00:00\"')"
+
 if LEASE_TIMEOUT_S < 3 * HEARTBEAT_S:
     logger.warning("A lease shorter than three heartbeats requeues jobs that are still running")
 
@@ -97,7 +109,7 @@ def count_queued() -> int:
         row = cur.fetchone()
         return int(row[0]) if row else 0
     except Exception as exc:
-        logger.warning(f"Failed to count queued jobs: {exc}")
+        logger.warning("Failed to count queued jobs: %s", _safe_error(exc))
         return 0
 
 
@@ -114,39 +126,154 @@ def lease_cutoff(now: datetime | None = None) -> str:
 claimed_by: ContextVar[str | None] = ContextVar("claimed_by", default=None)
 
 
+_URL_CREDENTIALS_RE = re.compile(r"(?<=//)[^/\r\n@]+(?=@)")
+# A backslash only ever starts an escape: `[^'\\]` keeps the quoted branch unambiguous, so an
+# unterminated `'\&\&...` is rejected in linear time, not exponential (CodeQL py/redos).
+_CONNINFO_PASSWORD_RE = re.compile(r"(?i)(\bpassword\s*=\s*)(?:'(?:\\.|[^'\\])*'|\S+)")
+
+
+def _url_passwords(url: str) -> list[str]:
+    """Extract password candidates (raw, parsed, unquoted) from a DB URL without raising."""
+    passwords: list[str] = []
+    if "://" in url:
+        after_scheme = url.split("://", 1)[1]
+        authority = after_scheme.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+        if "@" in authority:
+            userinfo = authority.rsplit("@", 1)[0]
+            if ":" in userinfo:
+                raw_pw = userinfo.split(":", 1)[1]
+                if raw_pw:
+                    passwords.append(raw_pw)
+                    decoded = unquote(raw_pw)
+                    if decoded:
+                        passwords.append(decoded)
+    with contextlib.suppress(ValueError):
+        parsed = urlsplit(url)
+        if parsed.password:
+            passwords.append(parsed.password)
+            decoded = unquote(parsed.password)
+            if decoded:
+                passwords.append(decoded)
+    return passwords
+
+
+def _redact_secrets(text: str, *urls: str | None) -> str:
+    """Redact DATABASE_URL (raw/repr), extracted passwords, and URL/conninfo credentials."""
+    candidates: list[str] = [u for u in urls if u]
+    db_mod = sys.modules.get("api.db")
+    db_url = getattr(db_mod, "DATABASE_URL", None) if db_mod is not None else None
+    if isinstance(db_url, str) and db_url:
+        candidates.append(db_url)
+    env_url = os.getenv("DATABASE_URL")
+    if env_url:
+        candidates.append(env_url)
+
+    seen_urls: set[str] = set()
+    for raw_url in candidates:
+        for variant in (raw_url, raw_url.strip()):
+            if not variant or variant in seen_urls:
+                continue
+            seen_urls.add(variant)
+            text = text.replace(variant, "<redacted DATABASE_URL>")
+            text = text.replace(repr(variant), "<redacted DATABASE_URL>")
+            for pw in sorted(set(_url_passwords(variant)), key=len, reverse=True):
+                text = text.replace(f'"{pw}"', '"<redacted>"')
+                text = text.replace(f"'{pw}'", "'<redacted>'")
+                text = text.replace(repr(pw), "<redacted>")
+                if len(pw) >= 4:
+                    text = text.replace(pw, "<redacted>")
+
+    text = _URL_CREDENTIALS_RE.sub("<redacted>", text)
+    return _CONNINFO_PASSWORD_RE.sub(r"\1<redacted>", text)
+
+
+def _safe_error(exc: BaseException, *, url: str | None = None) -> str:
+    """Format *exc* as a single, bounded log string with DB URLs and credentials redacted."""
+    return one_line(_redact_secrets(f"{type(exc).__name__}: {exc}", url))
+
+
 class ClaimLost(RuntimeError):
     """The job was reclaimed or requeued between its claim and its launch: the launch is abandoned."""
+
+
+def _notify(conn: Any, channel: str) -> None:
+    """Send an empty-payload PostgreSQL NOTIFY on *channel* using *conn*.
+
+    Wrapped safely so a non-PostgreSQL test double or transient notify failure
+    never aborts the caller's operation.
+    """
+    try:
+        conn.execute("SELECT pg_notify(?, '')", (channel,))
+    except Exception as exc:
+        logger.debug("pg_notify(%s) skipped: %s", channel, _safe_error(exc))
+
+
+def notify_job_queued(conn: Any) -> None:
+    """Notify listening workers that a job is queued."""
+    _notify(conn, JOB_NOTIFY_CHANNEL)
+
+
+def notify_rebuild_queued(conn: Any) -> None:
+    """Notify listening workers that a rebuild is pending."""
+    _notify(conn, REBUILD_NOTIFY_CHANNEL)
+
+
+_CLAIM_JOB_SQL = (
+    "WITH next_job AS ("
+    " SELECT id"
+    " FROM jobs"
+    " WHERE status = 'queued'"
+    " ORDER BY created_at ASC, id ASC"
+    " FOR UPDATE SKIP LOCKED"
+    " LIMIT 1"
+    ") "
+    "UPDATE jobs "
+    "SET status = 'processing',"
+    " worker_id = ?,"
+    f" heartbeat_at = {_PG_NOW_ISO},"
+    f" updated_at = {_PG_NOW_ISO},"
+    " attempts = attempts + 1 "
+    "FROM next_job "
+    "WHERE jobs.id = next_job.id "
+    "RETURNING jobs.id, jobs.original_filename"
+)
+
+_CLAIM_REBUILD_SQL = (
+    "WITH next_rebuild AS ("
+    " SELECT job_id"
+    " FROM rebuild_jobs"
+    " WHERE status = 'pending'"
+    " ORDER BY created_at ASC, job_id ASC"
+    " FOR UPDATE SKIP LOCKED"
+    " LIMIT 1"
+    ") "
+    "UPDATE rebuild_jobs "
+    "SET status = 'running',"
+    " worker_id = ?,"
+    f" heartbeat_at = {_PG_NOW_ISO},"
+    " attempts = attempts + 1 "
+    "FROM next_rebuild "
+    "WHERE rebuild_jobs.job_id = next_rebuild.job_id "
+    "RETURNING rebuild_jobs.job_id, rebuild_jobs.requested_revision, rebuild_jobs.quick, rebuild_jobs.mode"
+)
 
 
 def claim_next_queued(worker_id: str = WORKER_ID) -> tuple[str, str, str] | None:
     """Claim the oldest queued job for *worker_id*: (job_id, file_path, original_filename), or None.
 
-    The claim is a conditional UPDATE with a rowcount check, atomic on SQLite
-    (single writer) and on PostgreSQL (read committed re-evaluates the
-    predicate, so a concurrent loser updates zero rows and retries).  A job
-    whose uploaded file is gone is marked failed and skipped.
+    Uses an atomic CTE with ``FOR UPDATE SKIP LOCKED`` so concurrent workers
+    never contend on the same row.  A job whose uploaded file is gone is marked
+    failed and skipped.
     """
     _MAX_CLAIM_ATTEMPTS = 10
     try:
         for _ in range(_MAX_CLAIM_ATTEMPTS):
             conn = get_conn()
-            cur = conn.execute(
-                "SELECT id, original_filename FROM jobs WHERE status='queued' ORDER BY created_at ASC LIMIT 1"
-            )
-            row = cur.fetchone()
+            row = conn.execute(_CLAIM_JOB_SQL, (worker_id,)).fetchone()
             if not row:
                 return None
 
             job_id, original_filename = row[0], row[1]
-            now = now_iso()
-            update_cur = conn.execute(
-                "UPDATE jobs SET status='processing', worker_id=?, heartbeat_at=?, updated_at=?, "
-                "attempts = attempts + 1 WHERE id=? AND status='queued'",
-                (worker_id, now, now, job_id),
-            )
-
-            if update_cur.rowcount != 1:
-                continue
 
             from api.worker import _upload_path_for
 
@@ -169,7 +296,7 @@ def claim_next_queued(worker_id: str = WORKER_ID) -> tuple[str, str, str] | None
         logger.warning("Failed to claim next queued job after 10 attempts")
         return None
     except Exception as exc:
-        logger.error(f"Exception in claim_next_queued: {exc}")
+        logger.error("Exception in claim_next_queued: %s", _safe_error(exc))
         return None
 
 
@@ -177,20 +304,22 @@ def requeue_orphans(*, unconditional: bool = False) -> int:
     """Put orphaned `processing` jobs back in the queue; returns how many.
 
     Lease-based by default: only rows whose heartbeat is older than
-    WORKER_LEASE_TIMEOUT_S (or missing) are touched, so a job another worker
-    is running stays with it.  `unconditional=True` resets every `processing`
-    row — correct only in role `all`, where no other process can be running one.
+    WORKER_LEASE_TIMEOUT_S (or missing) on PostgreSQL server time are touched,
+    so a job another worker is running stays with it.  `unconditional=True`
+    resets every `processing` row — correct only in role `all`, where no other
+    process can be running one.
     """
     try:
         conn = get_conn()
-        now = now_iso()
         if unconditional:
             where = "status='processing'"
             params: tuple = ()
         else:
-            cutoff = lease_cutoff()
-            where = "status='processing' AND (heartbeat_at IS NULL OR heartbeat_at < ?)"
-            params = (cutoff,)
+            where = (
+                "status='processing' AND "
+                "(heartbeat_at IS NULL OR heartbeat_at::timestamptz < NOW() - make_interval(secs => ?))"
+            )
+            params = (LEASE_TIMEOUT_S,)
 
         # A job already claimed JOB_MAX_ATTEMPTS times is failed, not requeued
         # (ADR-0097 item 20).  Quarantine runs first: a row it fails has left
@@ -202,9 +331,9 @@ def requeue_orphans(*, unconditional: bool = False) -> int:
         # the same transaction as the status.
         with transaction(conn):
             quarantined = conn.execute(
-                f"UPDATE jobs SET status='failed', worker_id=NULL, heartbeat_at=NULL, updated_at=? "
+                f"UPDATE jobs SET status='failed', worker_id=NULL, heartbeat_at=NULL, updated_at={_PG_NOW_ISO} "
                 f"WHERE {where} AND attempts >= ? RETURNING id, attempts",
-                (now, *params, JOB_MAX_ATTEMPTS),
+                (*params, JOB_MAX_ATTEMPTS),
             ).fetchall()
             for row in quarantined:
                 jid, attempts = row[0], row[1]
@@ -212,13 +341,16 @@ def requeue_orphans(*, unconditional: bool = False) -> int:
                 logger.warning(f"Job {jid} {message}")
                 _insert_progress_event(conn, jid, EVENT_DONE, {"status": "failed", "error": message})
 
-        cur = conn.execute(
-            f"UPDATE jobs SET status='queued', worker_id=NULL, heartbeat_at=NULL, updated_at=? "
-            f"WHERE {where} AND attempts < ? RETURNING id",
-            (now, *params, JOB_MAX_ATTEMPTS),
-        )
-        ids = [r[0] for r in cur.fetchall()]
-        count = len(ids)
+        with transaction(conn):
+            cur = conn.execute(
+                f"UPDATE jobs SET status='queued', worker_id=NULL, heartbeat_at=NULL, updated_at={_PG_NOW_ISO} "
+                f"WHERE {where} AND attempts < ? RETURNING id",
+                (*params, JOB_MAX_ATTEMPTS),
+            )
+            ids = [r[0] for r in cur.fetchall()]
+            count = len(ids)
+            if count > 0:
+                notify_job_queued(conn)
         if count > 0:
             logger.info(
                 f"Requeued {count} orphaned job(s) "
@@ -228,42 +360,26 @@ def requeue_orphans(*, unconditional: bool = False) -> int:
                 emit_progress(jid, EVENT_STAGE, {"label": "Requeued after a restart"})
         return count
     except Exception as exc:
-        logger.error(f"Exception in requeue_orphans: {exc}")
+        logger.error("Exception in requeue_orphans: %s", _safe_error(exc))
         return 0
 
 
 def claim_next_rebuild(worker_id: str = WORKER_ID) -> tuple[str, int, bool, str | None] | None:
     """Claim the oldest pending rebuild for *worker_id*: (job_id, requested_revision, quick, mode), or None.
 
-    The same conditional-UPDATE-with-rowcount pattern as claim_next_queued.  Coalescing
-    is by the primary key: one row per job, and the POST /finalize upsert keeps the
-    highest `requested_revision` on it, so the row claimed here is the one every request
-    for that job was merged into.
+    Uses an atomic CTE with ``FOR UPDATE SKIP LOCKED``.  Coalescing is by the
+    primary key: one row per job, and the POST /finalize upsert keeps the
+    highest `requested_revision` on it, so the row claimed here is the one
+    every request for that job was merged into.
     """
-    _MAX_CLAIM_ATTEMPTS = 10
     try:
-        for _ in range(_MAX_CLAIM_ATTEMPTS):
-            conn = get_conn()
-            cur = conn.execute(
-                "SELECT job_id, requested_revision, quick, mode FROM rebuild_jobs "
-                "WHERE status='pending' ORDER BY created_at ASC LIMIT 1"
-            )
-            row = cur.fetchone()
-            if not row:
-                return None
-            job_id, requested_revision, quick, mode = row[0], int(row[1]), bool(row[2]), row[3]
-            update_cur = conn.execute(
-                "UPDATE rebuild_jobs SET status='running', worker_id=?, heartbeat_at=?, attempts=attempts+1 "
-                "WHERE job_id=? AND status='pending'",
-                (worker_id, now_iso(), job_id),
-            )
-            if update_cur.rowcount != 1:
-                continue
-            return (job_id, requested_revision, quick, mode)
-        logger.warning("Failed to claim next pending rebuild after 10 attempts")
-        return None
+        conn = get_conn()
+        row = conn.execute(_CLAIM_REBUILD_SQL, (worker_id,)).fetchone()
+        if not row:
+            return None
+        return (row[0], int(row[1]), bool(row[2]), row[3])
     except Exception as exc:
-        logger.error(f"Exception in claim_next_rebuild: {exc}")
+        logger.error("Exception in claim_next_rebuild: %s", _safe_error(exc))
         return None
 
 
@@ -271,9 +387,10 @@ def requeue_orphan_rebuilds(*, unconditional: bool = False) -> int:
     """Put orphaned `running` rebuilds back to pending; returns how many.
 
     The same lease rule as requeue_orphans: only rows whose heartbeat is older than
-    WORKER_LEASE_TIMEOUT_S (or missing) are touched, so a rebuild another worker is
-    running stays with it.  A row claimed REBUILD_MAX_ATTEMPTS times is failed, not
-    requeued.  Rows whose job no longer exists are deleted.
+    WORKER_LEASE_TIMEOUT_S (or missing) on PostgreSQL server time are touched,
+    so a rebuild another worker is running stays with it.  A row claimed
+    REBUILD_MAX_ATTEMPTS times is failed, not requeued.  Rows whose job no
+    longer exists are deleted.
     """
     try:
         conn = get_conn()
@@ -281,9 +398,11 @@ def requeue_orphan_rebuilds(*, unconditional: bool = False) -> int:
             where = "status='running'"
             params: tuple = ()
         else:
-            cutoff = lease_cutoff()
-            where = "status='running' AND (heartbeat_at IS NULL OR heartbeat_at < ?)"
-            params = (cutoff,)
+            where = (
+                "status='running' AND "
+                "(heartbeat_at IS NULL OR heartbeat_at::timestamptz < NOW() - make_interval(secs => ?))"
+            )
+            params = (LEASE_TIMEOUT_S,)
         with transaction(conn):
             # A rebuild of a deleted job has nothing to run for: the request goes with the job.
             conn.execute(
@@ -299,13 +418,16 @@ def requeue_orphan_rebuilds(*, unconditional: bool = False) -> int:
             for row in quarantined:
                 logger.warning(f"Rebuild of job {row[0]} quarantined after {row[1]} attempts (REBUILD_MAX_ATTEMPTS)")
 
-        cur = conn.execute(
-            f"UPDATE rebuild_jobs SET status='pending', worker_id=NULL, heartbeat_at=NULL, result=NULL "
-            f"WHERE {where} AND attempts < ? RETURNING job_id",
-            (*params, REBUILD_MAX_ATTEMPTS),
-        )
-        ids = [r[0] for r in cur.fetchall()]
-        count = len(ids)
+        with transaction(conn):
+            cur = conn.execute(
+                f"UPDATE rebuild_jobs SET status='pending', worker_id=NULL, heartbeat_at=NULL, result=NULL "
+                f"WHERE {where} AND attempts < ? RETURNING job_id",
+                (*params, REBUILD_MAX_ATTEMPTS),
+            )
+            ids = [r[0] for r in cur.fetchall()]
+            count = len(ids)
+            if count > 0:
+                notify_rebuild_queued(conn)
         if count > 0:
             logger.info(
                 f"Requeued {count} orphaned rebuild(s) "
@@ -313,7 +435,7 @@ def requeue_orphan_rebuilds(*, unconditional: bool = False) -> int:
             )
         return count
     except Exception as exc:
-        logger.error(f"Exception in requeue_orphan_rebuilds: {exc}")
+        logger.error("Exception in requeue_orphan_rebuilds: %s", _safe_error(exc))
         return 0
 
 
@@ -322,12 +444,12 @@ def heartbeat_rebuilds(worker_id: str = WORKER_ID) -> int:
     try:
         conn = get_conn()
         cur = conn.execute(
-            "UPDATE rebuild_jobs SET heartbeat_at=? WHERE status='running' AND worker_id=?",
-            (now_iso(), worker_id),
+            f"UPDATE rebuild_jobs SET heartbeat_at={_PG_NOW_ISO} WHERE status='running' AND worker_id=?",
+            (worker_id,),
         )
         return cur.rowcount
     except Exception as exc:
-        logger.error(f"Exception in heartbeat_rebuilds: {exc}")
+        logger.error("Exception in heartbeat_rebuilds: %s", _safe_error(exc))
         return 0
 
 
@@ -382,8 +504,9 @@ def run_rebuild(job_id: str, requested_revision: int, quick: bool, mode: str | N
     except FinalizeOvertaken:
         result = "overtaken"            # the review kept moving: rebuild again once it settles
     except Exception as exc:            # noqa: BLE001 — a failed rebuild never takes the loop down
-        logger.error("[rebuild] job %s: the rebuild failed: %s", one_line(job_id), one_line(exc))
-        result = f"error: {type(exc).__name__}: {exc}"
+        safe_exc = _safe_error(exc)
+        logger.error("[rebuild] job %s: the rebuild failed: %s", one_line(job_id), safe_exc)
+        result = f"error: {safe_exc}"
     with _lock:
         with get_conn() as conn:
             with transaction(conn):
@@ -422,6 +545,8 @@ def run_rebuild(job_id: str, requested_revision: int, quick: bool, mode: str | N
                     "WHERE job_id=? AND status='running' AND worker_id=?",
                     (status, new_result, status, status, job_id, worker_id),
                 )
+                if status == "pending":
+                    notify_rebuild_queued(conn)
     if jrow is not None:
         emit_progress(job_id, EVENT_BUNDLE_READY, {
             "review_revision": jrow["review_revision"],
@@ -440,13 +565,13 @@ def heartbeat(job_ids: Iterable[str], worker_id: str = WORKER_ID) -> int:
         conn = get_conn()
         placeholders = ",".join("?" * len(ids))
         cur = conn.execute(
-            f"UPDATE jobs SET heartbeat_at=? WHERE status='processing' AND worker_id=? "
+            f"UPDATE jobs SET heartbeat_at={_PG_NOW_ISO} WHERE status='processing' AND worker_id=? "
             f"AND id IN ({placeholders})",
-            (now_iso(), worker_id, *ids),
+            (worker_id, *ids),
         )
         return cur.rowcount
     except Exception as exc:
-        logger.error(f"Exception in heartbeat: {exc}")
+        logger.error("Exception in heartbeat: %s", _safe_error(exc))
         return 0
 
 
@@ -459,14 +584,17 @@ def stamp_worker(worker_id: str, *, role: str, max_concurrent: int, started_at: 
         conn = get_conn()
         conn.execute(
             "INSERT INTO worker_heartbeats (worker_id, role, max_concurrent, app_version, started_at, heartbeat_at) "
-            "VALUES (?,?,?,?,?,?) ON CONFLICT (worker_id) DO UPDATE SET heartbeat_at = excluded.heartbeat_at",
-            (worker_id, role, max_concurrent, __version__, started_at, now_iso()),
+            f"VALUES (?,?,?,?,?,{_PG_NOW_ISO}) "
+            "ON CONFLICT (worker_id) DO UPDATE SET heartbeat_at = excluded.heartbeat_at",
+            (worker_id, role, max_concurrent, __version__, started_at),
         )
-        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=WORKER_ROW_RETENTION_S)).isoformat()
-        conn.execute("DELETE FROM worker_heartbeats WHERE heartbeat_at < ?", (cutoff,))
+        conn.execute(
+            "DELETE FROM worker_heartbeats WHERE heartbeat_at::timestamptz < NOW() - make_interval(secs => ?)",
+            (WORKER_ROW_RETENTION_S,),
+        )
         return True
     except Exception as exc:
-        logger.error(f"Exception in stamp_worker: {exc}")
+        logger.error("Exception in stamp_worker: %s", _safe_error(exc))
         return False
 
 
@@ -475,7 +603,7 @@ def forget_worker(worker_id: str) -> None:
     try:
         get_conn().execute("DELETE FROM worker_heartbeats WHERE worker_id=?", (worker_id,))
     except Exception as exc:
-        logger.error(f"Exception in forget_worker: {exc}")
+        logger.error("Exception in forget_worker: %s", _safe_error(exc))
 
 
 def _default_spawn(job_id: str, file_path: str, original_filename: str, on_exit: Callable[[str], None]) -> Any:
@@ -542,6 +670,15 @@ class WorkerLoop:
         self._spawn = spawn
         # The rebuild runner; resolved at call time so tests can replace the module's run_rebuild.
         self._rebuild_runner = None
+        # Dedicated autocommit LISTEN connection and self-pipe wakeup for run_forever (#1062).
+        self._listen_conn: Any = None
+        self._listen_url: str | None = None
+        self._last_listen_url: str | None = None
+        self._last_listen_attempt = float("-inf")
+        self._last_listen_warn = float("-inf")
+        self._wake_lock = threading.Lock()
+        self._wake_r: int | None = None
+        self._wake_w: int | None = None
 
     @property
     def running_ids(self) -> list[str]:
@@ -598,10 +735,11 @@ class WorkerLoop:
             except Exception as exc:
                 with self._lock:
                     self._handles.pop(job_id, None)
+                safe_exc = _safe_error(exc)
                 set_job_status(job_id, "failed", done={
-                    "status": "failed", "error": f"could not start the pipeline process: {exc}",
+                    "status": "failed", "error": f"could not start the pipeline process: {safe_exc}",
                 })
-                logger.error(f"Failed to start job {job_id}: {exc}")
+                logger.error("Failed to start job %s: %s", one_line(job_id), safe_exc)
                 continue
             finally:
                 claimed_by.reset(token)
@@ -632,18 +770,19 @@ class WorkerLoop:
             (self._rebuild_runner or run_rebuild)(
                 job_id, requested_revision, quick, mode, worker_id=self.worker_id)
         except Exception as exc:      # noqa: BLE001 — a rebuild never takes the loop down
-            logger.error(f"Exception in the rebuild of job {job_id}: {exc}")
+            safe_exc = _safe_error(exc)
+            logger.error("Exception in the rebuild of job %s: %s", one_line(job_id), safe_exc)
             try:
                 with _lock:
                     with get_conn() as conn:
                         conn.execute(
                             "UPDATE rebuild_jobs SET status='failed', result=? "
                             "WHERE job_id=? AND status='running' AND worker_id=?",
-                            (f"error: {type(exc).__name__}: {exc}", job_id, self.worker_id),
+                            (f"error: {safe_exc}", job_id, self.worker_id),
                         )
                         conn.commit()
             except Exception as inner:
-                logger.error(f"Could not settle the failed rebuild of {job_id}: {inner}")
+                logger.error("Could not settle the failed rebuild of %s: %s", one_line(job_id), _safe_error(inner))
         finally:
             with self._lock:
                 self._rebuild_handles.pop(job_id, None)
@@ -729,18 +868,18 @@ class WorkerLoop:
             requeue_orphans()
             requeue_orphan_rebuilds()
         except Exception as exc:
-            logger.error(f"Exception in run_once requeue_orphans: {exc}")
+            logger.error("Exception in run_once requeue_orphans: %s", _safe_error(exc))
             db_ok = False
         n = 0
         try:
             n = self.kick()
         except Exception as exc:
-            logger.error(f"Exception in run_once kick: {exc}")
+            logger.error("Exception in run_once kick: %s", _safe_error(exc))
             db_ok = False
         try:
             self.heartbeat_if_due()
         except Exception as exc:
-            logger.error(f"Exception in run_once heartbeat_if_due: {exc}")
+            logger.error("Exception in run_once heartbeat_if_due: %s", _safe_error(exc))
             db_ok = False
         if not self._stamp_ok:
             db_ok = False
@@ -750,7 +889,7 @@ class WorkerLoop:
         try:
             self.sweep_if_due()
         except Exception as exc:
-            logger.error(f"Exception in run_once sweep_if_due: {exc}")
+            logger.error("Exception in run_once sweep_if_due: %s", _safe_error(exc))
         if not db_ok:
             logger.warning("run_once: not touching the alive file -- a DB call failed (this pass, or the last stamp)")
             return n
@@ -760,15 +899,193 @@ class WorkerLoop:
             logger.error(f"Exception in run_once touch_alive: {exc}")
         return n
 
-    def run_forever(self) -> None:
-        """Run run_once every poll_s seconds until stop() is called."""
+    def _ensure_wake_pipe(self) -> tuple[int, int]:
+        with self._wake_lock:
+            if self._wake_r is None or self._wake_w is None:
+                r_fd, w_fd = os.pipe()
+                try:
+                    os.set_blocking(r_fd, False)
+                    os.set_blocking(w_fd, False)
+                except Exception:
+                    os.close(r_fd)
+                    os.close(w_fd)
+                    raise
+                self._wake_r = r_fd
+                self._wake_w = w_fd
+            return self._wake_r, self._wake_w
+
+    def _drain_wake_pipe(self) -> None:
+        with self._wake_lock:
+            r_fd = self._wake_r
+            if r_fd is None:
+                return
+            while True:
+                try:
+                    data = os.read(r_fd, 1024)
+                    if not data:
+                        break
+                except OSError:
+                    break
+
+    def _close_listen_conn(self) -> None:
+        conn = self._listen_conn
+        url = self._listen_url
+        self._listen_conn = None
+        self._listen_url = None
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception as exc:
+                logger.debug("closing listener connection failed: %s", _safe_error(exc, url=url))
+
+    def _handle_listen_error(self, exc: Exception, *, url: str | None = None) -> None:
+        active_url = url if url is not None else self._listen_url
+        self._close_listen_conn()
+        now = time.monotonic()
+        interval = max(self.poll_s, 10.0)
+        if now - self._last_listen_warn >= interval:
+            self._last_listen_warn = now
+            logger.warning(
+                "LISTEN/NOTIFY connection unavailable (%s); falling back to %.1fs polling",
+                _safe_error(exc, url=active_url),
+                self.poll_s,
+            )
+
+    def _ensure_listen_conn(self) -> Any:
+        import api.db as _db
+
+        url = _db.DATABASE_URL
+        conn = self._listen_conn
+        if conn is not None:
+            if (
+                getattr(conn, "closed", False)
+                or getattr(conn, "broken", False)
+                or self._listen_url != url
+            ):
+                self._close_listen_conn()
+            else:
+                return conn
+        now = time.monotonic()
+        retry_interval = max(self.poll_s, 10.0)
+        if url != self._last_listen_url:
+            self._last_listen_attempt = float("-inf")
+            self._last_listen_warn = float("-inf")
+            self._last_listen_url = url
+        if now - self._last_listen_attempt < retry_interval:
+            return None
+        self._last_listen_attempt = now
+        try:
+            import psycopg
+
+            if url is None or backend_from_url(url) != "postgresql":
+                return None
+            conn = psycopg.connect(
+                url,
+                autocommit=True,
+                connect_timeout=2,
+                application_name="ctiparsor-listener",
+            )
+            self._listen_conn = conn
+            self._listen_url = url
+            conn.execute(f"LISTEN {JOB_NOTIFY_CHANNEL}")
+            conn.execute(f"LISTEN {REBUILD_NOTIFY_CHANNEL}")
+            return conn
+        except Exception as exc:
+            self._handle_listen_error(exc, url=url)
+            return None
+
+    def _wait_for_work(self) -> None:
+        """Wait up to poll_s for a PostgreSQL NOTIFY, stop wakeup, or poll timeout."""
+        if self._stop.is_set():
+            return
+        deadline = time.monotonic() + self.poll_s
+        empty_wakeups = 0
         while not self._stop.is_set():
-            self.run_once()
-            self._stop.wait(self.poll_s)
+            remaining = deadline - time.monotonic()
+            if not (remaining > 0):
+                return
+            listen_conn = self._ensure_listen_conn()
+            if listen_conn is None:
+                self._stop.wait(remaining)
+                return
+            try:
+                if list(listen_conn.notifies(timeout=0)):
+                    return
+                listen_fd = listen_conn.fileno()
+                wake_r, _ = self._ensure_wake_pipe()
+                if self._stop.is_set():
+                    return
+                t_wait = time.monotonic()
+                with selectors.DefaultSelector() as selector:
+                    selector.register(listen_fd, selectors.EVENT_READ, data="listen")
+                    selector.register(wake_r, selectors.EVENT_READ, data="wake")
+                    events = selector.select(timeout=remaining)
+                if not events:
+                    return
+                ready = {key.data for key, _ in events}
+                if "wake" in ready:
+                    self._drain_wake_pipe()
+                    return
+                if "listen" in ready:
+                    notifs = list(listen_conn.notifies(timeout=0))
+                    if notifs:
+                        return
+                    if getattr(listen_conn, "closed", False) or getattr(listen_conn, "broken", False):
+                        raise RuntimeError("listen connection closed")
+                    if time.monotonic() - t_wait < 0.005:
+                        empty_wakeups += 1
+                        if empty_wakeups >= 8:
+                            raise RuntimeError("listen connection readable with no notifications")
+                    else:
+                        empty_wakeups = 0
+            except Exception as exc:
+                self._handle_listen_error(exc)
+                remaining = deadline - time.monotonic()
+                if remaining > 0 and not self._stop.is_set():
+                    self._stop.wait(remaining)
+                return
+
+    def close(self) -> None:
+        """Close the listener connection and wakeup pipe (idempotent)."""
+        self._close_listen_conn()
+        with self._wake_lock:
+            for attr in ("_wake_r", "_wake_w"):
+                fd = getattr(self, attr, None)
+                if fd is not None:
+                    setattr(self, attr, None)
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+
+    def __del__(self) -> None:
+        with contextlib.suppress(Exception):
+            self.close()
+
+    def run_forever(self) -> None:
+        """Run run_once until stop() is called, waking immediately on NOTIFY or poll_s fallback."""
+        try:
+            if self._stop.is_set():
+                return
+            self._ensure_wake_pipe()
+            self._ensure_listen_conn()
+            while not self._stop.is_set():
+                self.run_once()
+                if not self._stop.is_set():
+                    self._wait_for_work()
+        finally:
+            self.close()
 
     def stop(self) -> None:
-        """Ask run_forever to return after its current pass."""
+        """Ask run_forever to return immediately or after its current pass."""
         self._stop.set()
+        with self._wake_lock:
+            w_fd = self._wake_w
+            if w_fd is not None:
+                try:
+                    os.write(w_fd, b"\x00")
+                except OSError:
+                    pass
 
     def drain(self, timeout_s: float) -> list[str]:
         """Wait up to timeout_s seconds for the running jobs to finish, and return the ids that are still running."""
@@ -797,17 +1114,20 @@ class WorkerLoop:
             # ours) is left untouched.
             try:
                 conn = get_conn()
-                cur = conn.execute(
-                    # A clean stop is not a failure of the job: the attempt its claim counted is given back
-                    # (ADR-0097 item 20). Only a lost lease (requeue_orphans) keeps the attempt.
-                    "UPDATE jobs SET status='queued', worker_id=NULL, heartbeat_at=NULL, updated_at=?, "
-                    "attempts = GREATEST(attempts - 1, 0) WHERE id=? AND status='processing' AND worker_id=?",
-                    (now_iso(), job_id, self.worker_id),
-                )
-                if cur.rowcount > 0:
-                    count += 1
+                with transaction(conn):
+                    cur = conn.execute(
+                        # A clean stop is not a failure of the job: the attempt its claim counted is given back
+                        # (ADR-0097 item 20). Only a lost lease (requeue_orphans) keeps the attempt.
+                        f"UPDATE jobs SET status='queued', worker_id=NULL, heartbeat_at=NULL, "
+                        f"updated_at={_PG_NOW_ISO}, "
+                        "attempts = GREATEST(attempts - 1, 0) WHERE id=? AND status='processing' AND worker_id=?",
+                        (job_id, self.worker_id),
+                    )
+                    if cur.rowcount > 0:
+                        count += 1
+                        notify_job_queued(conn)
             except Exception as exc:
-                logger.error(f"Failed to requeue {job_id}: {exc}")
+                logger.error("Failed to requeue %s: %s", one_line(job_id), _safe_error(exc))
             if handle is not None:
                 try:
                     handle.terminate()
@@ -875,6 +1195,8 @@ def stop_embedded(timeout_s: float = 5.0) -> None:
             # process, and their watchers would otherwise mark the jobs failed (#747).
             _embedded.terminate_and_requeue(running, deadline=deadline)
             _embedded.forget()
+            if not _embedded_thread or not _embedded_thread.is_alive():
+                _embedded.close()
         _embedded = None
         _embedded_thread = None
 
@@ -950,6 +1272,7 @@ def main(argv: list[str] | None = None) -> int:
             logger.warning(f"Drain timeout: {len(still)} job(s) still running, requeued")
     finally:
         loop.forget()
+        loop.close()
     return 0
 
 
