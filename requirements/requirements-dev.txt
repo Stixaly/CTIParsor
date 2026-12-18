@@ -13,7 +13,7 @@ httpx
 # (tests/test_stage3_retry_issue_968.py), so CI installs it, at the image's version.
 openai
 pytest-cov==7.1.0
-ruff==0.16.6
+ruff==0.17.7
 mypy==2.3.1
 # Requests generated from the API's OpenAPI schema (tests/test_api_schema.py).
 schemathesis==4.30.1
