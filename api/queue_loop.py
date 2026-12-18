@@ -127,7 +127,9 @@ claimed_by: ContextVar[str | None] = ContextVar("claimed_by", default=None)
 
 
 _URL_CREDENTIALS_RE = re.compile(r"(?<=//)[^/\r\n@]+(?=@)")
-_CONNINFO_PASSWORD_RE = re.compile(r"(?i)(\bpassword\s*=\s*)(?:'(?:\\.|[^'])*'|\S+)")
+# A backslash only ever starts an escape: `[^'\\]` keeps the quoted branch unambiguous, so an
+# unterminated `'\&\&...` is rejected in linear time, not exponential (CodeQL py/redos).
+_CONNINFO_PASSWORD_RE = re.compile(r"(?i)(\bpassword\s*=\s*)(?:'(?:\\.|[^'\\])*'|\S+)")
 
 
 def _url_passwords(url: str) -> list[str]:

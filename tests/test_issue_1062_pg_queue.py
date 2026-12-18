@@ -671,6 +671,18 @@ def test_listen_error_redacts_conninfo_passwords_and_blocks_log_injection(
         loop.close()
 
 
+def test_conninfo_redaction_handles_escapes_and_stays_linear():
+    # CodeQL py/redos: a backslash could be read as an escape or as a plain character, so an
+    # unterminated quoted password made of `\&` pairs backtracked exponentially.
+    redacted = queue_loop._redact_secrets(r"password='Esc\'aped Pw' next", None)
+    assert "Esc" not in redacted and "aped" not in redacted
+    assert redacted.endswith(" next")
+    hostile = "password='" + "\\&" * 20_000
+    started = time.perf_counter()
+    queue_loop._redact_secrets(hostile, None)
+    assert time.perf_counter() - started < 1.0
+
+
 def test_queue_loop_db_errors_never_log_database_url_or_password(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
