@@ -47,3 +47,34 @@ class ExportResult(ApiResponse):
     attempts: int
     result: JsonValue | None
     error: str | None
+
+
+class ExportPreviewObject(ApiResponse):
+    """Read-only assessment of one named object in the stored STIX bundle."""
+
+    stix_id: str
+    type: str
+    name: str
+    state: Literal["new", "joins", "ambiguous", "unverified"]
+    opencti_id: str | None = Field(default=None, description="OpenCTI internal ID, only for joins.")
+    opencti_name: str | None = Field(default=None, description="OpenCTI primary name, only for joins.")
+    reason: str | None = Field(default=None, description="Why the lookup is unverified.")
+
+
+class ExportPreviewCounts(ApiResponse):
+    """Number of named bundle objects in each preview state."""
+
+    new: int
+    joins: int
+    ambiguous: int
+    unverified: int
+
+
+class ExportPreview(ApiResponse):
+    """Answer of POST /api/jobs/{job_id}/export/opencti/preview."""
+
+    destination: str
+    bundle_sha256: str = Field(description="SHA-256 of the exact stored STIX bundle bytes.")
+    checked_at: str = Field(description="UTC timestamp at the start of the lookup.")
+    objects: list[ExportPreviewObject]
+    counts: ExportPreviewCounts

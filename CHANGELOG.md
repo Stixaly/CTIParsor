@@ -69,6 +69,14 @@ theme.
   bundle (RLock-guarded) keeps a single version of the list for the whole bundle; the gazetteer rebuilds from
   the same snapshot; an unreadable list is flagged in the Stage 2b report; secrets are redacted from error
   messages. Measured cost: ~5 ms per re-read for 5 000 active rows.
+- **Preview an OpenCTI export before sending it (#1142, ADR-0136, API only).** `POST
+  /api/jobs/{id}/export/opencti/preview` reads the destination, never writes to it, and says for each named object
+  of a validated bundle whether the export would create it, join one existing object (its id and name are given),
+  meet several objects or another type, or could not be checked. A failed, partial, contradictory or over-budget
+  read is "unverified", never "new". Threat actors, intrusion sets, campaigns, malware and tools are covered;
+  sectors and locations are "unverified" because the push does not yet send them as OpenCTI stores them. Lookups
+  were checked on OpenCTI 7.261210.0 for an existing name, an alias, two homonyms and a new name; the comparison
+  with a real push, and OpenCTI's case and accent folding, are not yet verified there.
 - **Community files (#941).** A code of conduct (Contributor Covenant 2.1; reports go through a private security
   advisory titled `Conduct:`, never published), `CITATION.cff`, `CODEOWNERS`, `SUPPORT.md`, `GOVERNANCE.md`,
   `.editorconfig` and an optional `.pre-commit-config.yaml`. CI stays the reference. Dependabot keeps the hooks

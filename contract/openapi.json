@@ -8946,6 +8946,169 @@
     "POST /api/jobs/{}/export/opencti response:503": {
       "media": []
     },
+    "POST /api/jobs/{}/export/opencti/preview": {
+      "deprecated": false
+    },
+    "POST /api/jobs/{}/export/opencti/preview body": {
+      "media": [
+        "application/json"
+      ],
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview body.destination": {
+      "maxLength": 255,
+      "minLength": 1,
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.bundle_sha256": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.checked_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.counts": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.counts.ambiguous": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.counts.joins": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.counts.new": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.counts.unverified": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.destination": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.objects": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.objects[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.objects[].name": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.objects[].opencti_id": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.objects[].opencti_name": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.objects[].reason": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.objects[].state": {
+      "enum": [
+        "ambiguous",
+        "joins",
+        "new",
+        "unverified"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.objects[].stix_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:200.objects[].type": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:400": {
+      "media": []
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:403": {
+      "media": []
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:404": {
+      "media": []
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:409": {
+      "media": []
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:429": {
+      "media": []
+    },
+    "POST /api/jobs/{}/export/opencti/preview response:503": {
+      "media": []
+    },
     "POST /api/jobs/{}/finalize": {
       "deprecated": false
     },

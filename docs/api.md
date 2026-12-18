@@ -81,11 +81,60 @@ own rule whatever the mode: loopback clients, or the `METRICS_TOKEN` bearer (see
 | `GET` | `/api/jobs/{id}/bundle/meta` | What the download will carry before the analyst chooses an export (ADR-0111, #929/#930): `{ validation, export_mode, counts: { entities, relationships } × { accepted, rejected, pending, held }, unreviewed: { entities, relationships } }` — `unreviewed` counts the rows that ship in mode `all` but not in `reviewed_only` (the pending ones). 404 for an unknown job; `validation` is `unknown` when no bundle is stored yet |
 | `GET` | `/api/jobs/{id}/bundle/ledger` | What Stage 4 did with each entity and relationship row when it built the stored bundle (ADR-0061): what each became, what was rewritten or dropped and why, why each generated object exists. Optional `?mode=…` as on the bundle route: the ledger of the on-demand export (its `not_reviewed` drops included). 404 when the bundle predates the ledger — a quick finalize writes one |
 | `GET` | `/api/jobs/{id}/bundle/lint` | Check the stored bundle and its mapping ledger on demand (reader, 10 requests/minute). Returns `findings`, exact `counts`, `truncated` and `not_evaluated` by rule, plus `skipped_objects` and `unparsable_dates`. A finding's object ID longer than 256 characters is cut to its first 256 characters and returned with the number of characters removed. If the JSON is readable but has no object list, `bundle_error` explains why all rules are marked `not_evaluated`. 404 when the job or bundle is missing; 409 for a refused bundle; 500 if the stored bundle JSON cannot be read. For a readable bundle, a missing or invalid ledger disables L04 and L08 only. See [the ledger fields checked by lint](stix-output.md#bundle-consistency-checks-963). |
+| `POST` | `/api/jobs/{job_id}/export/opencti/preview` | [Preview an OpenCTI export](#opencti-export-preview-adr-0136) for the stored, validated bundle (analyst, 10/minute). Body: `{"destination": "opencti"}`. |
 | `GET` | `/api/jobs/{id}/summary` | The readable summary of the report (ADR-0114), below. `format=markdown` (default) answers `text/markdown` as an attachment `<report>_summary.md`; `format=html` answers `text/html` inline (printable page with a CSP). The `X-Bundle-Validation` header carries Stage 5's verdict. 404 when the job has no bundle yet, 409 when Stage 5 refused it (below), 422 for another `format` |
 | `GET` | `/api/jobs/{id}/navigator` | UTF-8 ATT&CK Navigator 4.5 layer as `<report>_<domain>_layer.json` (`Cache-Control: no-store`; reader; 10/minute). Requires `domain=enterprise-attack`, `mobile-attack` or `ics-attack`; optional `mode=all` or `reviewed_only` follows `/bundle`, including its 404 and 409 rules. Unknown domain or mode returns 400. A domain with no techniques in the bundle returns 200 with `X-Navigator-Techniques: 0`; `X-Navigator-Skipped` counts unusable attack-patterns. `X-Navigator-Warning` can include `attack-release-unknown` and `attack-index-mismatch`, comma-separated. Unreadable bundle JSON or a missing or non-list `objects` field returns 500 (`Bundle JSON is corrupted`). An index with no tactics for the requested domain returns 503 (`ATT&CK index unavailable`). See [Navigator layer](stix-output.md#navigator-layer). |
 | `GET` | `/api/jobs/{id}/source` | Stream the original uploaded file |
 
 Job status lifecycle: `uploaded` → `queued` → `processing` → `for_review` → `reviewing` → `completed` / `failed`. A job whose worker stops heartbeating goes back to `queued` (ADR-0046).
+
+### OpenCTI export preview (ADR-0136)
+
+`POST /api/jobs/{job_id}/export/opencti/preview` reads from an administered
+destination named in the JSON body, for example `{"destination": "opencti"}`.
+The minimum role is `analyst`, with a limit of 10 requests per minute. Before
+contacting OpenCTI, the API requires a stored bundle with verdict `validated`,
+checks the destination's TLP ceiling and applies the export size limits.
+The credential in `OPENCTI_TOKEN_FILE` must have OpenCTI `KNOWLEDGE` and read
+access to the relevant objects. The preview shows every analyst the id and the
+primary name of the OpenCTI objects the configured token can see (even objects
+not in CTIParsor): that is the point of the preview, to say "joins X". The
+token is unique per instance; the administrator chooses a token whose
+visibility suits all analysts of the instance (shared team space, ADR-0097).
+
+The response contains `destination`, `bundle_sha256` for the exact stored
+bytes, `checked_at` in UTC, `objects` in bundle order and `counts` for the four
+states. Each named object has `stix_id`, `type`, `name` and `state`:
+
+| State | Meaning |
+|---|---|
+| `new` | A complete read found no match for the object's name or any bundle alias. |
+| `joins` | Every match resolves to one object of the same type. The entry includes `opencti_id` and `opencti_name`. |
+| `ambiguous` | More than one object matches, or a match has a different type. |
+| `unverified` | The type is not covered or the lookup could not be completed and verified. The entry includes `reason`. |
+
+Threat actor, intrusion set, campaign, malware and tool are covered; sectors
+and locations are `unverified`. The lookup uses OpenCTI `eq` filters on names
+and aliases (OpenCTI folds case and accents, so "Café" matches "CAFE"), then
+local attribution by the comparison key, refuses redirects and is bounded to
+20 seconds of lookup time, at most 20 requests, 50 names per batch and four
+pages per batch. A failed or truncated read is never reported as `new`. The
+preview changes neither the bundle nor OpenCTI, creates no `export_jobs` row
+and returns no aliases from the destination.
+A returned node is matched to the requested names by a comparison key: NFKD,
+the Latin combining marks U+0300 to U+036F removed, then lowercased. What OpenCTI
+folds beyond that (for example ß, æ, ø) matches no key, so the node's batch is
+`unverified`. Not verified on a live instance. At most one blocking operation
+per destination host runs at a time, and only for the non-interruptible DNS
+resolution: HTTP requests to the same host run concurrently under the global
+cap of 4 and are bounded by the deadline and socket timeouts.
+The API's usual POST audit trail still applies.
+
+An unrecognized destination is `400`; a missing job is `404`; an absent,
+unvalidated or oversized bundle, or a denied TLP, is `409`. An unusable
+token file is `503`. The preview is advisory: asynchronous indexing, concurrent
+writes, objects the token cannot see, and OpenCTI's upsert rules can make the
+subsequent push differ. See [ADR-0136](adr/0136-read-opencti-before-export.md).
 
 ### The readable summary (ADR-0114, #695)
 
@@ -768,9 +817,9 @@ the docstring of each class says the same. The table is checked against the clas
 | `LastAdminError` (`api/auth/store.py`) | A change would leave no enabled admin | 409 with the message (`PATCH /api/admin/users/{user_id}`); the admin CLI prints `refused: <message>` and exits 1 (`disable`) |
 | `AuthConfigError` (`api/auth/config.py`) | An authentication setting is refused | At start-up the process does not start. In the OIDC login and callback, 302 to `/login?error=config` |
 | `OidcError` (`api/auth/oidc.py`) | A sign-in is refused (`state`, `idp`, `token`, `disabled`, `no_role`, `account`, `busy`) | 302 to `/login?error=<code>`; the callback also clears the binding cookie |
-| `DestinationError` (`api/opencti_client.py`) | An export destination URL is refused (scheme, host, resolved address, shape) | 400 with the message (`POST /api/export/destinations`, `POST /api/jobs/{id}/export/opencti`) |
+| `DestinationError` (`api/opencti_client.py`) | An export destination URL is refused (scheme, host, resolved address, shape) | 400 with the message when registering the destination; affected preview objects are `unverified` if the destination address fails re-checking. In the push, a refused destination is retried like a transport failure and the final failure is a 502 with the export row. |
 | `TokenError` (`api/opencti_client.py`) | `OPENCTI_TOKEN_FILE` is unset, unreadable, not a regular file, group/other accessible, or empty | 503 without the token value, never logged |
-| `ResponseError` (`api/opencti_client.py`) | The OpenCTI end is unreachable or its answer unusable (HTTP error, oversized, not JSON, too deep, too many redirects) | 502 after the bounded retries; the `export_jobs` row keeps the error |
+| `ResponseError` (`api/opencti_client.py`) | The OpenCTI end is unreachable or its answer unusable (HTTP error, oversized, not JSON, too deep, too many redirects, or redirect refused (preview only)) | The push answers 502 after bounded retries and stores the error in `export_jobs`. Affected preview objects are `unverified`. |
 | `MigrationError` (`api/migrate.py`) | The database cannot be brought to this code's schema version | The process does not start (`api.db.init_db`); `python -m api.migrate up` prints `migration refused: <message>` and exits 1 |
 | `BaselineError` (`pipeline/baseline_stix.py`) | The baseline bundle cannot be used | 400 with the message in the baseline routes and at job intake; the worker marks the finalize failed with the message as the job's error |
 | `BundleInvalidError` (`api/worker.py`) | The rebuilt bundle fails the Stage 5 schemas | 409 on `POST` finalize with `{"validation": "invalid", "errors": [...]}`; the job is not completed and `GET` bundle answers 409 |
