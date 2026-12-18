@@ -143,8 +143,15 @@ theme.
 - **A report deleted while another analyst reviews it (#1040).** *Accept pending* and the bulk decisions answered
   200 with a count of 0, and creating a relationship answered 500. They now answer 404. When PostgreSQL cancels
   the creation of a relationship, or the bulk decision on relationships, to end a deadlock with a deletion in
-  progress, the request runs again, three attempts in all, then answers 503. Splitting an entity (#1138) and the
-  finalize (#1140) still have the same kind of defect; the OpenCTI export's is fixed (#1139).
+  progress, the request runs again, three attempts in all, then answers 503. Splitting an entity (#1138) still
+  has the same kind of defect; the OpenCTI export's (#1139) and the finalize's (#1140) are fixed.
+- **A finalize racing a report's deletion (#1140) and the rebuild's attempts counter (#1173).** A finalize that
+  ran while the report was being deleted could answer 202 and leave a rebuild request for a report that no longer
+  exists. The finalize now locks the report's row (without blocking review writes) and the deletion waits for it,
+  then removes the request with the report; a report already gone answers 404. A test runs the real deletion in
+  another process, and removing either lock makes it fail; the retention sweep also waits for a finalize. A
+  finished rebuild that a new finalize requeues now restarts its attempts at zero, so past rebuilds no longer
+  bring the quarantine closer; a quarantined one keeps its count, so one more crash puts it back in quarantine.
 - **Accessible triage table on the review page (#718, ADR-0127).** A **Table** tab of
   `/review/:jobId` lists the report's entities and relationships as a filterable, sortable table
   (state, provenance, citation per row) with an explicit checkbox selection — the header checkbox

@@ -576,9 +576,12 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
     One row per job (`job_id` is the primary key), so a burst of finalize requests
     coalesces into one rebuild: on conflict the row keeps the highest
     `requested_revision` and takes the latest `quick`/`mode`; a `done`/`failed` row is
-    reset to `pending`.  A request that arrives while a worker runs the rebuild
-    bumps the row, and the worker puts it back to `pending` when its build
-    finishes if that request was not covered by the build.
+    reset to `pending`, except a `failed` row carrying the quarantine marker written by
+    `requeue_orphan_rebuilds`, which keeps its attempts counter so one more crash puts
+    it back in quarantine (#1173): every SET expression reads the pre-upsert row, so the
+    counter sees that marker before the same statement clears `result`.  A request that arrives while a worker
+    runs the rebuild bumps the row, and the worker puts it back to `pending` when its
+    build finishes if that request was not covered by the build.
     """
     if row["status"] in FINALIZE_REFUSED_STATUSES:
         raise HTTPException(409, f"Cannot finalize a job that is {row['status']!r}: wait until its run "
@@ -586,6 +589,15 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
     with _lock:
         with get_conn() as conn:
             with transaction(conn):
+                # #1140: lock the report's row before the write, so a DELETE that commits from
+                # here waits for this transaction instead of racing it.  FOR KEY SHARE, not
+                # FOR UPDATE: a concurrent review write is not blocked by it.
+                locked = conn.execute(
+                    "SELECT status, review_revision, bundle_review_revision FROM jobs WHERE id=? FOR KEY SHARE",
+                    (job_id,),
+                ).fetchone()
+                if locked is None:
+                    raise HTTPException(404, "Job not found")
                 conn.execute(
                     "INSERT INTO rebuild_jobs (job_id, requested_revision, status, worker_id, heartbeat_at, "
                     "attempts, created_at, quick, mode, result) "
@@ -596,6 +608,10 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
                     " mode = excluded.mode, "
                     " status = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN 'pending' "
                     "               ELSE rebuild_jobs.status END, "
+                    " attempts = CASE WHEN rebuild_jobs.status = 'done' "
+                    "                   OR (rebuild_jobs.status = 'failed' "
+                    "                       AND COALESCE(rebuild_jobs.result, '') NOT LIKE 'quarantined%') "
+                    "                 THEN 0 ELSE rebuild_jobs.attempts END, "
                     " worker_id = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN NULL "
                     "                  ELSE rebuild_jobs.worker_id END, "
                     " heartbeat_at = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN NULL "
@@ -763,6 +779,10 @@ def _delete_job(job_id: str) -> bool:
             # leave orphaned rows.
             try:
                 with transaction(conn):
+                    # Lock the job's row before deleting anything: a finalize that holds it
+                    # (FOR KEY SHARE, #1140) commits its rebuild_jobs row first, and the
+                    # DELETE below then removes it with the job.
+                    conn.execute("SELECT 1 FROM jobs WHERE id=? FOR UPDATE", (job_id,))
                     # Delete children first so a crash mid-delete doesn't leave orphaned rows
                     # (the FK CASCADE would do this automatically when foreign_keys=ON, but
                     # deleting explicitly makes the order safe regardless of PRAGMA state)
