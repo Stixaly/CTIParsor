@@ -53,8 +53,9 @@ theme.
   messages. Measured cost: ~5 ms per re-read for 5 000 active rows.
 - **Community files (#941).** A code of conduct (Contributor Covenant 2.1; reports go through a private security
   advisory titled `Conduct:`, never published), `CITATION.cff`, `CODEOWNERS`, `SUPPORT.md`, `GOVERNANCE.md`,
-  `.editorconfig` and an optional `.pre-commit-config.yaml` whose hooks Dependabot keeps current. CI stays the
-  reference.
+  `.editorconfig` and an optional `.pre-commit-config.yaml`. CI stays the reference. Dependabot keeps the hooks
+  current except ruff and reuse, which run the version the CI lock installs: a Dependabot bump of either had made
+  the hook drift from CI (#1176).
 - **Several analysts at once, qualified on a synthetic report (#1040).** Tests against PostgreSQL and a browser
   journey with two analysts and a reader cover shared decisions, overlapping writes, a decision made during a
   finalize, private tokens, sign-out, report deletion and the audit trail. On the same row, the last decision
@@ -116,8 +117,8 @@ theme.
 - **A report deleted while another analyst reviews it (#1040).** *Accept pending* and the bulk decisions answered
   200 with a count of 0, and creating a relationship answered 500. They now answer 404. When PostgreSQL cancels
   the creation of a relationship, or the bulk decision on relationships, to end a deadlock with a deletion in
-  progress, the request runs again, three attempts in all, then answers 503. Splitting an entity (#1138), the
-  OpenCTI export (#1139) and the finalize (#1140) still have the same kind of defect.
+  progress, the request runs again, three attempts in all, then answers 503. Splitting an entity (#1138) and the
+  finalize (#1140) still have the same kind of defect; the OpenCTI export's is fixed (#1139).
 - **Accessible triage table on the review page (#718, ADR-0127).** A **Table** tab of
   `/review/:jobId` lists the report's entities and relationships as a filterable, sortable table
   (state, provenance, citation per row) with an explicit checkbox selection — the header checkbox
