@@ -29,6 +29,8 @@ from tenacity.wait import wait_base
 from api.logging_config import get_logger
 from models.schemas import AssertionStatus, EvidenceLabel, RawEntity, coerce_assertion
 from pipeline import attack_data
+from pipeline.coref import CorefNote, chunk_notes_enabled, coref_enabled, coref_setting
+from pipeline.coref import resolve as resolve_coref
 from pipeline.env_flags import env_bool, env_int
 from pipeline.llm_parse import (
     SPOTLIGHT_RULE,
@@ -528,6 +530,13 @@ class RelationshipExtracted(BaseModel):
     # source solidity only.  Defaults to the explicit neutral status so an
     # answer that omits it still validates.
     assertion: AssertionStatus = Field(default_factory=AssertionStatus)
+    # Issue #951 — the coreference chain the supporting quote relies on: when
+    # evidence_text says "the group" and a document-level pass resolved that
+    # anaphor to a named entity, the chain is kept here so the proof shows why
+    # the anaphor was read as that entity.  Filled by the code AFTER the LLM
+    # answered (the model never emits it: the wire schemas strip the field),
+    # so a model cannot invent a chain.
+    coref_chain: list[CorefNote] = Field(default_factory=list)
 
 
 class RelationshipReview(RelationshipExtracted):
@@ -636,11 +645,30 @@ def _apply_relationship_closed_lists(rel_items: dict) -> None:
     }
 
 
+def _strip_coref_from_rel_schema(rel_items: dict) -> None:
+    """#951: `coref_chain` is filled by the code after the answer, never by the
+    model, so it leaves the wire schema (a provider told to fill it could
+    hallucinate a chain)."""
+    props = rel_items.get("properties")
+    if isinstance(props, dict):
+        props.pop("coref_chain", None)
+    required = rel_items.get("required")
+    if isinstance(required, list) and "coref_chain" in required:
+        required.remove("coref_chain")
+
+
 @lru_cache(maxsize=1)
 def extraction_response_schema() -> dict:
     """The chunk-extraction answer: LLMEnrichmentResult, with the closed lists."""
     schema = model_response_schema(LLMEnrichmentResult, name="extraction")
-    _apply_relationship_closed_lists(schema["properties"]["relationships"]["items"])
+    rel_items = schema["properties"]["relationships"]["items"]
+    _apply_relationship_closed_lists(rel_items)
+    _strip_coref_from_rel_schema(rel_items)
+    # held relations (rel_review) inherit the field too — stripped as well, so
+    # the model cannot emit a chain there either.
+    review_items = schema["properties"].get("rel_review", {}).get("items")
+    if isinstance(review_items, dict):
+        _strip_coref_from_rel_schema(review_items)
     return schema
 
 
@@ -651,6 +679,7 @@ def doc_relations_response_schema() -> dict:
     schema = model_response_schema(LLMEnrichmentResult, name="doc_relations")
     rel = schema["properties"]["relationships"]
     _apply_relationship_closed_lists(rel["items"])
+    _strip_coref_from_rel_schema(rel["items"])
     schema["properties"] = {"relationships": rel}
     schema["required"] = ["relationships"]
     return schema
@@ -792,6 +821,11 @@ _USER_PROMPT_TEMPLATE = """CTI report excerpt:
 ---
 {text}
 ---
+
+Coreference notes (resolved over the report before this excerpt — when a
+sentence below says "the group", "the actor", "it", it refers to the named
+entity listed here; use the NAME as source_value/target_value, not the anaphor):
+{coref_notes}
 
 Document-level context (key entities from the FULL report — use this to correctly
 link IoCs in indicator/appendix sections to the malware or actor they belong to):
@@ -943,6 +977,11 @@ _DOC_RELATIONS_USER_PROMPT_TEMPLATE = """Full CTI report text:
 ---
 {text}
 ---
+
+Coreference notes (resolved over this whole report before extraction — when a
+sentence below says "the group", "the actor", "it", it refers to the named
+entity listed here; use the NAME as source_value/target_value, not the anaphor):
+{coref_notes}
 
 Known entities in this report — use ONLY these exact values as source_value
 or target_value (do not invent a name not in this list):
@@ -1411,10 +1450,12 @@ def prompt_fingerprint() -> str:
 
 
 def all_prompts_fingerprint() -> str:
-    """Hash of every Stage 3 prompt: extraction, document-level relations, and
-    the 3d / 3f verification prompts."""
+    """Hash of every Stage 3 prompt: extraction, document-level relations, the
+    3d / 3f verification prompts, and the #951 coreference pass (llm mode) —
+    a rewording of any of them must change the fingerprint."""
     import hashlib
 
+    from pipeline import coref as _coref
     from pipeline import stage3d_verify, stage3f_ttp_select, stage3f_ttp_verify
     parts = [_SYSTEM_PROMPT, _USER_PROMPT_TEMPLATE,
              _DOC_RELATIONS_SYSTEM_PROMPT, _DOC_RELATIONS_USER_PROMPT_TEMPLATE,
@@ -1422,7 +1463,8 @@ def all_prompts_fingerprint() -> str:
              stage3f_ttp_verify._VERIFY_SYSTEM, stage3f_ttp_verify._VERIFY_USER_TEMPLATE,
              stage3f_ttp_select._SELECT_SYSTEM, stage3f_ttp_select._SELECT_USER_TEMPLATE,
              _TYPE_VERIFY_SYSTEM, _TYPE_VERIFY_USER_TEMPLATE,
-             SPOTLIGHT_RULE]
+             SPOTLIGHT_RULE,
+             _coref._COREF_SYSTEM, _coref._COREF_USER_TEMPLATE]
     return hashlib.sha256("\x00".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
@@ -1487,6 +1529,11 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
         # fingerprint (None reads the environment).
         "verify_entity_types": (entity_type_verification_enabled()
                                 if verify_types is None else verify_types),
+        # #951: the coreference switches change the prompt content (the notes
+        # section) and the chains kept in the output — a checkpoint must not
+        # resume across a toggle.
+        "coref_resolution": coref_setting(),
+        "coref_chunk_notes": chunk_notes_enabled(),
         "max_output_tokens": _MAX_OUTPUT_TOKENS,
         "max_prompt_length": _MAX_PROMPT_LENGTH,
         # 3f reads the technique descriptions of the selected ATT&CK release.
@@ -2117,6 +2164,53 @@ def last_chunk_answered() -> bool:
     return bool(getattr(_answer, "parsed", False))
 
 
+def _resolve_chunk_coref(text: str, *entity_lists: list[RawEntity] | None):
+    """#951 — the chunk pass resolves anaphors with the LOCAL rules only, so
+    turning coreference on never adds an LLM call per chunk; the
+    document-level pass (enrich_document_relations) runs the configured engine
+    over the whole report.  None when COREF_RESOLUTION=off or
+    COREF_CHUNK_NOTES=0 (the ablation that isolates the document-level chains)."""
+    from pipeline.coref import chunk_notes_enabled
+    if not coref_enabled() or not chunk_notes_enabled():
+        return None
+    ents: list[RawEntity] = []
+    for lst in entity_lists:
+        ents.extend(lst or [])
+    return resolve_coref(text, ents, engine="local")
+
+
+def _attach_coref(result: "LLMEnrichmentResult", coref_res) -> "LLMEnrichmentResult":
+    """#951 — keep the chain in the proof: every relationship (kept or held for
+    review) whose supporting quote carries an anaphor gets the resolved notes
+    attached (an ambiguous anaphor is attached too, marked via="ambiguous" —
+    never resolved)."""
+    if coref_res is None or not (result.relationships or result.rel_review):
+        return result
+    from pipeline import llm_stats
+    attached = ambiguous = 0
+
+    def _with_chains(items):
+        nonlocal attached, ambiguous
+        out = []
+        for rel in items:
+            notes = coref_res.attach(rel.evidence_text or "")
+            if not notes:
+                out.append(rel)
+                continue
+            attached += sum(1 for n in notes if n.via != "ambiguous")
+            ambiguous += sum(1 for n in notes if n.via == "ambiguous")
+            out.append(rel.model_copy(update={"coref_chain": notes}))
+        return out
+
+    rels = _with_chains(result.relationships)
+    review = _with_chains(result.rel_review)
+    if attached:
+        llm_stats.bump("coref_attached", attached)
+    if ambiguous:
+        llm_stats.bump("coref_ambiguous", ambiguous)
+    return result.model_copy(update={"relationships": rels, "rel_review": review})
+
+
 def enrich_chunk(
     text: str,
     detected_entities: list[RawEntity],
@@ -2217,6 +2311,12 @@ def enrich_chunk(
     # Document context (P2-B): helps LLM link IoC appendix entries to malware/actor
     ctx_summary = doc_context.strip() if doc_context else "None"
 
+    # Issue #951 — coreference notes go into the prompt, so a sentence that
+    # only says "the group" still yields a relationship on the named entity.
+    coref_res = _resolve_chunk_coref(text, detected_entities, gazetteer_entities,
+                                     cyner_entities, semantic_ttp_entities)
+    coref_notes = coref_res.render() if coref_res is not None else "None."
+
     # Past the ceiling the CHUNK is cut, never the lists and answer format after it.
     prompt, spotlight = fit_report(
         _USER_PROMPT_TEMPLATE, text, _MAX_PROMPT_LENGTH,
@@ -2224,6 +2324,7 @@ def enrich_chunk(
         detected_ioc_entities=ioc_summary,
         detected_gazetteer_entities=gaz_summary,
         detected_semantic_ttps=sem_summary,
+        coref_notes=coref_notes,
     )
 
     # Validate prompt length
@@ -2307,6 +2408,10 @@ def enrich_chunk(
             result = cast(LLMEnrichmentResult,
                           verify_relationships(text, result, _verify_call, enabled=True,
                                                max_prompt_chars=_MAX_PROMPT_LENGTH))
+
+    # Issue #951 — keep the chain in the proof of every relationship whose
+    # supporting quote carries an anaphor (resolved or ambiguous).
+    result = _attach_coref(result, coref_res)
 
     # Stage 3f, select mode (ADR-0072) — the chunk's candidates (retrieved +
     # the LLM's proposals) go through one selection call; only what the code
@@ -2520,12 +2625,37 @@ def enrich_document_relations(
         f"- [{e.entity_type.value}] {e.value}" for e in known_entities
     )
 
+    # Issue #951 — resolve the report's anaphors at DOCUMENT level before the
+    # extraction pass sees it.  The configured engine runs here: "llm" costs
+    # exactly one extra call per document (positions verified by the code),
+    # "local" none.
+    coref_res = None
+    if coref_enabled():
+        engine = coref_setting()
+        if engine == "llm":
+            from pipeline import llm_stats
+            llm_stats.bump("coref_llm_calls", 1)
+            coref_res = resolve_coref(
+                full_text, known_entities, engine="llm",
+                llm_fn=lambda s, u: _call_llm(s, u, provider=provider,
+                                              max_prompt_length=_DOC_MAX_PROMPT_LENGTH),
+                max_prompt_chars=_DOC_MAX_PROMPT_LENGTH,
+            )
+        else:
+            coref_res = resolve_coref(full_text, known_entities, engine="local")
+        if coref_res.dropped:
+            logger.info(f"[coref] {len(coref_res.notes)} anaphors resolved, "
+                        f"{len(coref_res.ambiguous)} ambiguous, {coref_res.dropped} dropped "
+                        f"(position not verified)")
+    coref_notes = coref_res.render() if coref_res is not None else "None."
+
     # Past the ceiling the REPORT is cut, never the entity list and answer
     # format that follow it: without them the model has nothing to answer.
     # #940: when the ceiling cuts, the stage report says how much of the report
     # the model was sent (document_partial_read()).
     prompt, spotlight, kept = fit_report_kept(_DOC_RELATIONS_USER_PROMPT_TEMPLATE, full_text,
-                                              _DOC_MAX_PROMPT_LENGTH, entity_list=entity_list)
+                                              _DOC_MAX_PROMPT_LENGTH, entity_list=entity_list,
+                                              coref_notes=coref_notes)
     _doc_read.set(partial_read(
         "llm_doc_max_prompt_length", "document-level relations (3doc)", "characters",
         read=kept, total=len(full_text), limit=_DOC_MAX_PROMPT_LENGTH,
@@ -2595,6 +2725,10 @@ def enrich_document_relations(
                           verify_relationships(full_text, result, _verify_call, enabled=True,
                                                max_prompt_chars=_DOC_MAX_PROMPT_LENGTH,
                                                document=True))
+
+    # Issue #951 — keep the chain in the proof of every relationship whose
+    # supporting quote carries an anaphor (resolved or ambiguous).
+    result = _attach_coref(result, coref_res)
 
     return result
 
@@ -2735,8 +2869,14 @@ def _merge_results(
             # occurrence read through two overlapping chunks is one.
             incumbent = rel_map.get(key)
             chosen = _prefer(incumbent, rel)
-            if incumbent is not None and (incumbent.times or rel.times):
-                chosen = chosen.model_copy(update={"times": merge_times(incumbent.times, rel.times)})
+            if incumbent is not None:
+                # #951: a duplicate seen in another chunk may carry the
+                # coreference chain the winner lacks — the proof is kept, not lost.
+                other = incumbent if chosen is rel else rel
+                if other.coref_chain and not chosen.coref_chain:
+                    chosen = chosen.model_copy(update={"coref_chain": list(other.coref_chain)})
+                if incumbent.times or rel.times:
+                    chosen = chosen.model_copy(update={"times": merge_times(incumbent.times, rel.times)})
             rel_map[key] = chosen
 
     ioc_map: dict[tuple, IoCAssociation] = {}
@@ -2763,7 +2903,14 @@ def _merge_results(
     for r in results:
         for held in r.rel_review:
             key = (held.source_value.lower(), held.relationship_type, held.target_value.lower())
-            rel_review_map.setdefault(key, held)
+            incumbent = rel_review_map.get(key)
+            if incumbent is None:
+                rel_review_map[key] = held
+            elif held.coref_chain and not incumbent.coref_chain:
+                # #951: a duplicate seen in another chunk may carry the
+                # coreference chain the kept one lacks.
+                rel_review_map[key] = incumbent.model_copy(
+                    update={"coref_chain": list(held.coref_chain)})
 
     all_actors = [a for r in results for a in r.threat_actors]
     all_malware = [m for r in results for m in r.malware_families]

@@ -52,6 +52,7 @@ _CAPTURED_ENV = (
     "STIX_VERIFY_MIN_RELS", "STIX_VERIFY_BATCH_SIZE", "STIX_VERIFY_HOLD_NON_STATEMENT", "TTP_VERIFY_MIN",
     "STIX_VERIFY_CITE_FIRST", "STIX_VERIFY_BLIND", "STIX_VERIFY_MULTICLASS",
     "STIX_VERIFY_PARAGRAPH_FIRST", "CONSENSUS_DISAGREE_REVIEW",
+    "COREF_RESOLUTION", "COREF_CHUNK_NOTES",
     # Vision provider (figures).
     "VISION_PROVIDER", "VISION_MODEL", "VISION_ASSUME_CAPABLE", "VISION_TIMEOUT_S",
     "FIGURES_MAX_READ",
@@ -248,6 +249,10 @@ def captured_env() -> dict[str, str]:
     env["STIX_VERIFY_MULTICLASS"] = "true" if env_bool("STIX_VERIFY_MULTICLASS") else "false"
     env["STIX_VERIFY_PARAGRAPH_FIRST"] = "true" if env_bool("STIX_VERIFY_PARAGRAPH_FIRST") else "false"
     env["CONSENSUS_DISAGREE_REVIEW"] = "true" if env_bool("CONSENSUS_DISAGREE_REVIEW") else "false"
+    # Coreference resolution (#951): off by default, recorded with its effective value.
+    from pipeline import coref as _coref
+    env["COREF_RESOLUTION"] = _coref.coref_setting()
+    env["COREF_CHUNK_NOTES"] = "true" if _coref.chunk_notes_enabled() else "false"
     # The OCR languages Stage 1 reads with: the setting after the fallback to
     # the installed Tesseract data, or the default when it is unset.  With
     # OCR_LANG=auto the record says "auto"; the languages each page was read

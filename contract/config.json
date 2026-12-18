@@ -183,6 +183,18 @@
         "mistral"
       ]
     },
+    "env COREF_CHUNK_NOTES": {
+      "set": false,
+      "values": [
+        "true"
+      ]
+    },
+    "env COREF_RESOLUTION": {
+      "set": false,
+      "values": [
+        "off"
+      ]
+    },
     "env CORPUS_EXTRACT_MAX_BYTES": {
       "set": false,
       "values": [
