@@ -395,8 +395,17 @@ def test_every_env_form_flag_moves_the_prompt_fingerprint(monkeypatch, flag):
 # ── Banc de mesure (evaluation/verify3d_forms.py) ─────────────────────────────
 
 
+def _require_gold():
+    # data/ is not tracked: in a clean checkout (the GATE clone) the bench
+    # has no gold to measure and these tests skip, like the other gold tests.
+    from evaluation import inhouse
+    if not inhouse.load(inhouse.ROOT):
+        pytest.skip("data/eval/inhouse is not in this checkout")
+
+
 def test_the_forms_bench_runs_off_llm_without_ever_calling_it(tmp_path):
     from evaluation import verify3d_forms as vf
+    _require_gold()
 
     def _raise(system, user):
         raise AssertionError("llm_fn appelé alors que le mode est off")
@@ -413,6 +422,7 @@ def test_the_forms_bench_runs_off_llm_without_ever_calling_it(tmp_path):
 
 def test_the_forms_bench_measures_each_variant_against_the_witness(tmp_path):
     from evaluation import verify3d_forms as vf
+    _require_gold()
 
     llm_fn, calls = _scripted()
     report = vf.measure(gold_root=None, docs=("intelsq1-day0-html", "cert-ua"),
@@ -437,6 +447,7 @@ def test_the_forms_bench_measures_each_variant_against_the_witness(tmp_path):
 
 def test_the_forms_bench_variants_filter_selects_only_what_is_asked():
     from evaluation import verify3d_forms as vf
+    _require_gold()
 
     report = vf.measure(gold_root=None, docs=("intelsq1-day0-html",), cap_vrai=2, cap_mut=1,
                         seed=962, batch_sizes=(40,), llm_mode="off", llm_fn=lambda s, u: None,
@@ -448,6 +459,7 @@ def test_the_forms_bench_subsample_is_deterministic():
     from evaluation import inhouse
     from evaluation import verifier_bench as vb
     from evaluation import verify3d_forms as vf
+    _require_gold()
     docs = inhouse.load(inhouse.ROOT)
     items = vb.build_items(docs)
     a = vf.subsample(docs, items, cap_vrai=4, cap_mut=2, seed=962)
@@ -511,6 +523,7 @@ def test_parse_blind_answers_rejects_hostile_rows():
 
 def test_the_bench_never_publishes_a_machine_path():
     from evaluation import verify3d_forms as vf
+    _require_gold()
     report = vf.measure(gold_root=None, docs=("intelsq1-day0-html",), cap_vrai=2, cap_mut=1,
                         seed=962, batch_sizes=(40,), llm_mode="off", llm_fn=lambda s, u: None,
                         run_name="test-962", today="2026-12-18")
