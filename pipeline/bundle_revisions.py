@@ -37,6 +37,10 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
+    ("082f20c4", "2026-12-19",
+     "Stage 3 LLM parsing keeps scanning past a leading JSON object that carries no known key: answers that used to "
+     "parse as an empty result (prologue object) now count as extraction_invalid and can trigger the second pass (#1242)",
+     "extraction"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),
