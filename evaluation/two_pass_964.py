@@ -216,13 +216,15 @@ def cmd_run(args) -> None:
     from pipeline import llm_stats
     from pipeline.orchestrator import Document, RunOptions, run_document
 
-    os.environ["TWO_PASS_RELATIONS"] = "true" if args.mode == "two_pass" else "false"
+    # An option of the run, never os.environ: the process goes on after this call,
+    # and every later extraction in it would run in the last mode asked here.
+    two_pass = args.mode == "two_pass"
     run_dir = _under_out(OUT / _safe_name(args.mode, "mode"))
     docs_dir = run_dir / "docs"
     docs_dir.mkdir(parents=True, exist_ok=True)
     _write(run_dir / "run.json", {
         "mode": args.mode,
-        "two_pass_relations": os.environ["TWO_PASS_RELATIONS"],
+        "two_pass_relations": "true" if two_pass else "false",
         "provider": os.environ.get("LLM_PROVIDER", "anthropic"),
         "model": os.environ.get("VLLM_MODEL") or os.environ.get("ANTHROPIC_MODEL", ""),
         "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -239,7 +241,7 @@ def cmd_run(args) -> None:
         before = llm_stats.snapshot()
         result = run_document(
             Document(file_path=str(d.source), original_filename=Path(d.source).name),
-            RunOptions.from_env(required={"3"}))
+            RunOptions.from_env(required={"3"}, two_pass_relations=two_pass))
         seconds = time.monotonic() - t0
         stats = llm_stats.delta(before, llm_stats.snapshot())
         llm = result.llm_result

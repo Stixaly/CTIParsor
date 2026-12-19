@@ -19,6 +19,7 @@ Red-first tests for the variant evaluated in ADR-0140:
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -613,6 +614,31 @@ class TestEvalHarnessSafety:
         assert "192.168.0.29" not in written
         assert '"host"' not in written
         assert '"allowed": true' in written          # the decision itself is kept
+
+    @pytest.mark.parametrize("mode, two_pass", [("two_pass", True), ("free", False)])
+    def test_a_run_passes_its_mode_and_leaves_the_environment_alone(
+            self, tmp_path, monkeypatch, mode, two_pass):
+        # The mode once went through os.environ and stayed there: every later
+        # extraction of the process ran in two passes.
+        h, out, _ = self._harness(tmp_path, monkeypatch)
+        # The opposite of what is asked: the option must win over the environment.
+        ambient = "false" if two_pass else "true"
+        monkeypatch.setenv("TWO_PASS_RELATIONS", ambient)
+        seen = []
+        fake_res = SimpleNamespace(llm_result=None, stage_report=lambda: [])
+
+        def fake_run(document, options):
+            seen.append(options.two_pass_relations)
+            return fake_res
+
+        monkeypatch.setattr("pipeline.orchestrator.run_document", fake_run)
+        monkeypatch.setattr(h.inhouse, "load",
+                            lambda: [SimpleNamespace(doc_id="doc1", source="doc.md")])
+        h.cmd_run(SimpleNamespace(mode=mode, docs="", force=True))
+        assert seen == [two_pass]
+        assert os.environ["TWO_PASS_RELATIONS"] == ambient
+        recorded = json.loads((out / mode / "run.json").read_text(encoding="utf-8"))
+        assert recorded["two_pass_relations"] == ("true" if two_pass else "false")
 
     def test_published_files_have_no_private_ips_or_machine_paths(self):
         root = Path(stage3_llm.__file__).resolve().parents[1]
