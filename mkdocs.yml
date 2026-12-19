@@ -87,6 +87,7 @@ nav:
       - Upgrading: upgrading.md
       - Maintenance Continuity: maintenance-continuity.md
       - Security: project/security.md
+      - Security Notes: security.md
   - Use:
       - Web UI & Enrich Mode: web-ui.md
       - Review & Triage: review-triage.md

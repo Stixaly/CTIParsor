@@ -36,6 +36,18 @@ theme.
   stable `vX.Y.Z` tags via `mike` and a `$GH_TOKEN` `credential.helper`, with strict `git ls-remote` probing.
   Manual maintainer setup after merge: enable GitHub Pages on `gh-pages` and set the repository `homepage` to
   `https://stixaly.github.io/CTIParsor/`.
+- **A database down during a rerun failure no longer answers 500 (#1199, suite de #1115).** The error path of
+  `POST /api/jobs/{id}/rerun` wraps the status re-read and the child discard: if PostgreSQL stays unreachable
+  the route answers 503 and deletes the child job's files instead of leaving them on disk.
+- **An unreadable `entity_overrides` store now refuses the bundle build (#1198, suite de #1128).** Finalize,
+  rebuild and on-demand export raise before anything is stored or exported when the overrides read failed: no
+  bundle is written with a name the analyst denied, the rebuild row lands in `failed` with a retryable
+  reason, and `/metrics` exposes the counter `ctiparsor_overrides_read_failures_total`.
+- **Role classification no longer drops Indicators on `targeted` sentences (#1196, ADR-0116).** A `target*` verb
+  governing another noun of the sentence now yields `undetermined` (review) instead of `victim`, and the
+  malicious cues gained `beacon(ed|ing)?`, `lured to`, `redirected to` and bare `phishing`, so a phishing page
+  or a C2 beacon keeps its Indicator. Bundle-affecting (BUNDLE_AFFECTING): indicators can be regained where a
+  malicious cue co-occurs with `target*`.
 
 - **A relationship's assertion status survives the whole worker path (#1194, ADR-0119).** The worker INSERT
   now writes `relationships.assertion_json` and the finalize rebuild reloads it, so a relation marked
@@ -43,6 +55,10 @@ theme.
   bundle with that status (`x_assertion_polarity`) instead of being rebuilt as `affirmed`, and the value
   pushed to OpenCTI/TAXII matches the bundle. Bundle-affecting for jobs already stored (BUNDLE_AFFECTING).
 
+- **Review page keeps its export actions after a reload of a completed report (#1257).**
+  The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
+  `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
+  completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
 - **Deleting a report from the dashboard now asks for confirmation and ignores double clicks (#1240).**
   Like cancelling a run, `handleDelete` confirms with the file name first, and the Delete/Cancel/Rerun buttons are
   disabled while their mutation is pending, so a double click no longer sends a second DELETE that 404s with a
