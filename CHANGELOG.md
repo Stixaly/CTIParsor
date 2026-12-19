@@ -9,6 +9,7 @@ theme.
 
 ## [Unreleased]
 
+
 - **PostgreSQL back to 18 (#1204).** A Dependabot bump (`5924a8d8`, 2026-11-28) had moved the `postgres`,
   `backup` and `backup-init` images to `postgres:19-alpine` without a data move, while CI, the docs and
   `scripts/db_upgrade.sh` stayed on 18: an existing stack stopped at its next start (the 19 image starts an
@@ -40,6 +41,13 @@ theme.
   malicious cues gained `beacon(ed|ing)?`, `lured to`, `redirected to` and bare `phishing`, so a phishing page
   or a C2 beacon keeps its Indicator. Bundle-affecting (BUNDLE_AFFECTING): indicators can be regained where a
   malicious cue co-occurs with `target*`.
+
+- **A relationship's assertion status survives the whole worker path (#1194, ADR-0119).** The worker INSERT
+  now writes `relationships.assertion_json` and the finalize rebuild reloads it, so a relation marked
+  `denied`/`hypothetical`/`past`/`named_third_party` by stages 3/3d — or patched by an analyst — ships in the
+  bundle with that status (`x_assertion_polarity`) instead of being rebuilt as `affirmed`, and the value
+  pushed to OpenCTI/TAXII matches the bundle. Bundle-affecting for jobs already stored (BUNDLE_AFFECTING).
+
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per

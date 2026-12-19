@@ -312,11 +312,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Objects can carry cited governed properties (is_family only on a cited sample, indicator_types from the "
      "cited role/lexicon, malware_types, kill_chain_phases…) with x_ctiparsor_citations (ADR-0139; #975)",
      "mapping"),
-    ("2821e193", "2026-12-19",
-     "An observable whose sentence contains a target* verb governing another noun is no longer classified "
-     "victim (Indicator kept when a malicious cue co-occurs: beaconed, lured to, redirected to, phishing) "
-     "(#1196)",
-     "extraction"),
+    ("0849e3be", "2026-12-19",
+     "A relationship's assertion status (ADR-0119) survives the worker INSERT and the finalize rebuild: a "
+     "relation denied by its own citation ships with x_assertion_polarity=denied instead of affirmed, and an "
+     "analyst PATCH survives finalize (#1194)",
+     "mapping"),
 )
 
 
