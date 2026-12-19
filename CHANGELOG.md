@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Private detection corpora can no longer be removed from the web UI/API (#1209, ADR-0006).** `DELETE
+  /api/settings/corpora/{name}` answers 415 pointing at the CLI for a `private: true` corpus (like the sync
+  route), and the Settings page no longer renders the Remove button on private rows, matching the page's own
+  contract text.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
