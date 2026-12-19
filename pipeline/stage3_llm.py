@@ -3439,10 +3439,23 @@ def _merge_results(
     malware_blacklist = set(_GENERIC_MALWARE_TERMS) | gaz_covered
     tool_blacklist   = gaz_covered
 
+    # #1237/#966 — reunite the entity_quotes of every chunk, deduplicated by
+    # name.lower(), keeping the better-evidenced copy (the same _prefer rule
+    # as for TTPs, #773).  Without this the merged result carried no citation
+    # at all and Stage 4 localized an LLM-only entity by its name alone.
+    quote_map: dict[str, NamedEntityQuote] = {}
+    for r in results:
+        for q in r.entity_quotes:
+            if not q.name:
+                continue
+            key = q.name.lower()
+            quote_map[key] = _prefer(quote_map.get(key), q)
+
     return LLMEnrichmentResult(
         threat_actors=_dedup_names(all_actors, blacklist=actor_blacklist),
         malware_families=_dedup_names(all_malware, blacklist=malware_blacklist),
         tools=_dedup_names(all_tools, blacklist=tool_blacklist),
+        entity_quotes=list(quote_map.values()),
         ttps=normalized_ttps,
         relationships=list(rel_map.values()),
         ioc_associations=list(ioc_map.values()),
