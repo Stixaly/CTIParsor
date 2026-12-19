@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **`check_stages.py` is role-aware and docs target the worker image for cli/check (#1260).**
+  The script reads `CTIPARSOR_ROLE` and skips the checks outside the image's role (ML imports for `api`, browser for
+  `worker`), so `app check` and `worker check` each validate their own image; README and docs now say
+  `worker cli` / `worker check` where the full pipeline stack is required. Covered by `tests/test_issue_1260.py`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
