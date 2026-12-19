@@ -23,10 +23,15 @@ def _report_with_ip_appendix(n_ips: int) -> str:
 def test_stage2_is_linear_on_an_ip_appendix():
     text = _report_with_ip_appendix(5000)
     assert len(text) > 100_000
-    t0 = time.perf_counter()
+    # The first call of the process also loads the ATT&CK index and compiles the
+    # name patterns: about half the time measured here, and none of it depends
+    # on the report.  CPU time, so that a busy CI runner's waits do not count.
+    extract_entities(_report_with_ip_appendix(1))
+    t0 = time.process_time()
     entities = extract_entities(text)
-    elapsed = time.perf_counter() - t0
-    assert elapsed < 2.0, f"Stage 2 took {elapsed:.1f}s on {len(text) // 1024} KB with 5,000 IPs"
+    elapsed = time.process_time() - t0
+    # Under 1 s on a developer machine; the quadratic call took minutes.
+    assert elapsed < 5.0, f"Stage 2 took {elapsed:.1f}s of CPU on {len(text) // 1024} KB with 5,000 IPs"
     ipv4 = {e.value for e in entities if e.entity_type == EntityType.IPV4}
     assert len(ipv4) >= 4900, len(ipv4)
 
