@@ -31,7 +31,12 @@
     "origin": "author_identity"
    },
    "malware--78a72f00-0ab0-59dd-a3f6-819fbd76b03a": {
-    "origin": "entity"
+    "origin": "entity",
+    "properties": {
+     "malware_types": {
+      "backdoor": "Frost Spider operates the Nightbell backdoor."
+     }
+    }
    },
    "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da": {
     "origin": "marking"
@@ -86,6 +91,9 @@
    "description": "Mentioned in *Nightbell campaign notes*:\n\n> Nightbell campaign notes\n\n> Frost Spider operates the Nightbell backdoor.",
    "id": "malware--78a72f00-0ab0-59dd-a3f6-819fbd76b03a",
    "is_family": true,
+   "malware_types": [
+    "backdoor"
+   ],
    "modified": "<build-time>",
    "name": "Nightbell",
    "object_marking_refs": [
@@ -93,6 +101,11 @@
    ],
    "spec_version": "2.1",
    "type": "malware",
+   "x_ctiparsor_citations": {
+    "malware_types": {
+     "backdoor": "Frost Spider operates the Nightbell backdoor."
+    }
+   },
    "x_ctiparsor_mentions": [
     {
      "end": 9,

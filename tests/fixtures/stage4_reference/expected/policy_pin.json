@@ -82,18 +82,33 @@
    "indicator--645a0086-d463-5fbe-a5aa-eef115cd8a77": {
     "ioc_value": "nightbell.exe",
     "origin": "ioc_indicator",
+    "properties": {
+     "indicator_types": {
+      "malicious-activity": "Analysts saw the dropper write the file nightbell.exe."
+     }
+    },
     "sco_id": "file--f72ba2a7-8e03-57c2-b39e-62db73673f29",
     "valid_from_basis": "build_time"
    },
    "indicator--6bba8c25-18af-5e88-b7b6-18eebcdfb0a0": {
     "ioc_value": "bell-relay.test",
     "origin": "ioc_indicator",
+    "properties": {
+     "indicator_types": {
+      "malicious-activity": "Nightbell talks to bell-relay.test and to 45.142.212.100."
+     }
+    },
     "sco_id": "domain-name--715aefaa-5519-58d6-a830-29d86995e7b9",
     "valid_from_basis": "build_time"
    },
    "indicator--f2e3b70d-2ded-5d43-af71-727982887405": {
     "ioc_value": "45.142.212.100",
     "origin": "ioc_indicator",
+    "properties": {
+     "indicator_types": {
+      "malicious-activity": "Nightbell talks to bell-relay.test and to 45.142.212.100."
+     }
+    },
     "sco_id": "ipv4-addr--ec68d9ce-b0fc-5614-b166-e9ff09208132",
     "valid_from_basis": "build_time"
    },
@@ -101,7 +116,12 @@
     "origin": "entity"
    },
    "malware--78a72f00-0ab0-59dd-a3f6-819fbd76b03a": {
-    "origin": "entity"
+    "origin": "entity",
+    "properties": {
+     "malware_types": {
+      "backdoor": "Frost Spider and the Nightbell backdoor"
+     }
+    }
    },
    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82": {
     "origin": "marking"
@@ -279,7 +299,12 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "<build-time>"
+   "valid_from": "<build-time>",
+   "x_ctiparsor_citations": {
+    "indicator_types": {
+     "malicious-activity": "Analysts saw the dropper write the file nightbell.exe."
+    }
+   }
   },
   {
    "created": "<build-time>",
@@ -298,7 +323,12 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "<build-time>"
+   "valid_from": "<build-time>",
+   "x_ctiparsor_citations": {
+    "indicator_types": {
+     "malicious-activity": "Nightbell talks to bell-relay.test and to 45.142.212.100."
+    }
+   }
   },
   {
    "created": "<build-time>",
@@ -317,7 +347,12 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "<build-time>"
+   "valid_from": "<build-time>",
+   "x_ctiparsor_citations": {
+    "indicator_types": {
+     "malicious-activity": "Nightbell talks to bell-relay.test and to 45.142.212.100."
+    }
+   }
   },
   {
    "id": "ipv4-addr--ec68d9ce-b0fc-5614-b166-e9ff09208132",
@@ -334,6 +369,9 @@
    "description": "Mentioned in *Frost Spider and Nightbell*:\n\n> Frost Spider and the Nightbell backdoor\n\n> Frost Spider operates the Nightbell backdoor.\n\n> Nightbell talks to bell-relay.test and to 45.142.212.100.",
    "id": "malware--78a72f00-0ab0-59dd-a3f6-819fbd76b03a",
    "is_family": true,
+   "malware_types": [
+    "backdoor"
+   ],
    "modified": "<build-time>",
    "name": "Nightbell",
    "object_marking_refs": [
@@ -341,6 +379,11 @@
    ],
    "spec_version": "2.1",
    "type": "malware",
+   "x_ctiparsor_citations": {
+    "malware_types": {
+     "backdoor": "Frost Spider and the Nightbell backdoor"
+    }
+   },
    "x_ctiparsor_mentions": [
     {
      "end": 30,
