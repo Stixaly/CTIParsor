@@ -22,7 +22,9 @@ per process: a row another process activated is used by the next bundle,
 without any restart (#1128).  A failed read is never cached: it fails soft
 (no row acts), logs a warning when a store is configured (a CLI without one
 stays silent), and the next call reads again, so one failure cannot hide the
-rows a later, successful read returns.  `reload()` — the API's mutation
+rows a later, successful read returns.  A failed read on a configured store is
+counted per process and exposed at GET /metrics, and the finalisation refuses
+to build a bundle on one (#1198).  `reload()` — the API's mutation
 routes — still forces a re-read in the receiving process at once.  Asking
 never creates a store as a side effect.
 """
@@ -81,6 +83,11 @@ _snapshot_bundle: int = -1
 # True when the last read of the active rows failed on a CONFIGURED store (a CLI
 # without one is not a failure): fail-soft made no row act for this bundle.
 _snapshot_failed: bool = False
+# How many reads of the active rows failed on a CONFIGURED store in this process,
+# never reset (a Prometheus counter is monotonic per process).  A fail-soft read
+# is invisible in the data it produced, so it is counted here and exposed at
+# GET /metrics as ctiparsor_overrides_read_failures_total (#1198).
+_read_failures_total: int = 0
 # One process can touch the lists from several threads (the API serves bundle
 # exports and override mutations from a thread pool): the bundle counter, the
 # snapshot and the gazetteer caches a begin_bundle() invalidates all change under
@@ -150,7 +157,7 @@ def _load_active() -> tuple[frozenset[tuple[str, str]], tuple[dict, ...]]:
     the next call reads again, so one failure cannot hide the rows a later,
     successful read returns (#1128).
     """
-    global _snapshot, _snapshot_bundle, _snapshot_failed
+    global _snapshot, _snapshot_bundle, _snapshot_failed, _read_failures_total
     if not overrides_enabled():
         return frozenset(), ()
     with _state_lock:
@@ -165,6 +172,7 @@ def _load_active() -> tuple[frozenset[tuple[str, str]], tuple[dict, ...]]:
         except Exception as exc:  # a missing table or store is the normal CLI case
             _snapshot_failed = _store_configured()
             if _snapshot_failed:
+                _read_failures_total += 1
                 logger.warning(f"[overrides] entity_overrides unreadable ({_safe_reason(exc)}); "
                                "no deny/promote row acts until a read succeeds")
             else:
@@ -228,8 +236,18 @@ def read_failed() -> bool:
     """True when the active rows could not be read for the bundle being processed (a
     store is configured and its read failed): fail-soft made no deny/promote row act
     and a warning was logged; the next read tries again.  Stage 2b's report flags it,
-    so a bundle never ships a denied name with no visible trace (#1128)."""
+    so a bundle never ships a denied name with no visible trace (#1128), and the
+    finalisation paths of api/worker.re_run_final_stages treat it as a failure and
+    refuse to build at all (#1198)."""
     return _snapshot_failed
+
+
+def read_failure_count() -> int:
+    """How many reads of the active rows failed on a configured store in this process
+    since it started (never reset): exposed at GET /metrics as the
+    ctiparsor_overrides_read_failures_total counter (#1198)."""
+    with _state_lock:
+        return _read_failures_total
 
 
 def overrides_fingerprint() -> str:

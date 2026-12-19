@@ -83,6 +83,19 @@ in the text itself:
    in-memory Stage 3 → 3d → 4 into the bundle; persisting it on the worker's
    insert is the one-line follow-up when worker.py is next touched.
 
+   *Amendment 2026-12-19 (#1194): the limit is lifted.* The worker's
+   relationships `INSERT` now lists `assertion_json` (written from
+   `rel.assertion` via `assertion_to_json`, for `relationships` and
+   `rel_review` rows alike), and the finalize (`re_run_final_stages`) re-reads
+   it with `assertion_from_json` when it rebuilds `RelationshipExtracted` from
+   the stored rows — so a denied/hypothetical/past/named_third_party status
+   survives the run → store → rebuild round trip into the bundle's
+   `x_assertion_*` properties, and an analyst PATCH of the assertion is no
+   longer reset to the default at finalize. The Stage 3r baseline rewrite
+   (`_stage3r_relation`) keeps the column on MATCHED rows; baseline-imported
+   rows still store NULL (the baseline intake does not read `x_assertion_*`,
+   a separate open point). The decision itself is unchanged.
+
 ## Consequences
 
 - The evaluation gold's `negatives` (36 cases, 12 of them relations) must be
