@@ -43,6 +43,10 @@ theme.
   bundle with that status (`x_assertion_polarity`) instead of being rebuilt as `affirmed`, and the value
   pushed to OpenCTI/TAXII matches the bundle. Bundle-affecting for jobs already stored (BUNDLE_AFFECTING).
 
+- **verifier-bench mutations can no longer collide with true gold relations (#1197).** `mauvais_sujet` /
+  `mauvais_objet` / `mauvais_type` now skip a mutated triple already present in the gold (like
+  `sens_inversé`); the bench is re-run and republished (`docs/eval/verifier-bench-2026-12-19.json` + delta
+  note): 12 biased items removed on the real gold, 3b F1 0.329 → 0.340.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
