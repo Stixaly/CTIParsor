@@ -3,7 +3,8 @@
  *
  * Design goals:
  *  - Pan/zoom written directly to the <g> transform (no React state per frame)
- *  - Simulation ticks update a posRef and increment a counter to re-render
+ *  - Simulation ticks write node/edge positions directly into the DOM (#1247);
+ *    React re-renders only on data/layout change or when the simulation ends
  *  - Drag-to-pin: node.fx/fy during drag, released on pointerup
  *  - Neighbor-tracing: hovered/selected node + adjacency → everything else dims
  */
@@ -34,8 +35,13 @@ const MARKER_COLORS: Record<string, string> = {
   'gv-arrow-muted': 'var(--ink-4)',
   'gv-arrow-baseline': 'var(--ink-2)',
 }
-const markerFor = (stroke: string) =>
-  Object.entries(MARKER_COLORS).find(([, c]) => c === stroke)?.[0] ?? 'gv-arrow'
+// #1247 — colour → marker id, precomputed once.  The render loop used to scan
+// MARKER_COLORS linearly for every edge on every frame.
+const MARKER_BY_COLOR = new Map<string, string>()
+for (const [id, color] of Object.entries(MARKER_COLORS)) {
+  if (!MARKER_BY_COLOR.has(color)) MARKER_BY_COLOR.set(color, id) // first wins, like Array.find
+}
+const markerByColor = (stroke: string) => MARKER_BY_COLOR.get(stroke) ?? 'gv-arrow'
 
 // ── Simulation node / link shapes (minimal — only what d3 mutates) ──────────
 
@@ -198,6 +204,21 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
 
   const repaint   = useCallback(() => setTick(t => t + 1), [])
 
+  // #1247 — during the force simulation, node/edge positions are written
+  // straight into the DOM (like applyView does for the view transform) instead
+  // of re-rendering every node and edge through React on each simulation tick.
+  // React re-renders only when the data/layout changes or the simulation ends.
+  const nodeElsRef = useRef(new Map<string, SVGGElement>())
+  const edgeElsRef = useRef(new Map<string, {
+    source: string; target: string
+    path:  SVGPathElement | null
+    hit:   SVGPathElement | null
+    label: SVGTextElement | null
+  }>())
+  // Always points at the latest render's paint routine (kept fresh by the
+  // effect below), so the simulation's tick handler can paint without a render.
+  const frameRef  = useRef<() => void>(() => {})
+
   // ── Apply transform to <g> (direct DOM write — no React state) ─────────
 
   const applyView = useCallback(() => {
@@ -310,8 +331,12 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
 
       sim.on('tick', () => {
         sNodes.forEach(d => { posRef.current[d.id] = { x: d.x ?? 0, y: d.y ?? 0 } })
-        repaint()
+        // Direct DOM write per tick — no React render (#1247).
+        frameRef.current()
       })
+      // One React render when the simulation settles (data changes repaint in
+      // this effect already) — not one per tick.
+      sim.on('end', () => { repaint() })
 
       simRef.current = sim
 
@@ -477,7 +502,8 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
         const sn = sim.nodes().find((n: SimNode) => n.id === id)
         if (sn) { sn.fx = nx; sn.fy = ny; sim.alphaTarget(0.3).restart?.() }
       }
-      repaint()
+      // Move the dragged node (and its edges) straight in the DOM (#1247).
+      frameRef.current()
     }
     // The node is let go: the simulation settles it again.
     const release = () => {
@@ -525,7 +551,7 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', cancel)
-  }, [screenToWorld, repaint, onSelect, onNodeDrop, nodes, deg])
+  }, [screenToWorld, onSelect, onNodeDrop, nodes, deg])
 
   // Unmounted mid-drag: the window listeners and the pinned node go (#832).
   useEffect(() => () => { endDrag.current?.() }, [])
@@ -554,6 +580,53 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
     const n = byId.get(id)
     return n ? nodeRadius(n.type, ownGet(deg, id) || 0) : 12
   }
+
+  // #1247 — register a rendered edge element so the simulation can repaint it
+  // in place (path, click twin, verb label) without a React render.
+  const registerEdgeEl = (
+    e: GraphEdge, key: 'path' | 'hit' | 'label',
+    el: SVGPathElement | SVGTextElement | null,
+  ) => {
+    let rec = edgeElsRef.current.get(e.id)
+    if (!rec) {
+      rec = { source: e.source, target: e.target, path: null, hit: null, label: null }
+      edgeElsRef.current.set(e.id, rec)
+    }
+    if (key === 'label') rec.label = el as SVGTextElement | null
+    else rec[key] = el as SVGPathElement | null
+    if (!rec.path && !rec.hit && !rec.label) edgeElsRef.current.delete(e.id)
+  }
+
+  // #1247 — keep frameRef pointed at this render's paint routine: it writes the
+  // current posRef into the mounted node <g> transforms and edge path `d`s,
+  // exactly what the JSX would render, but without reconciling React.
+  useEffect(() => {
+    frameRef.current = () => {
+      const pos = posRef.current
+      nodeElsRef.current.forEach((el, id) => {
+        const p = ownGet(pos, id)
+        if (p) el.setAttribute('transform', `translate(${p.x} ${p.y})`)
+      })
+      edgeElsRef.current.forEach((rec, id) => {
+        const a = ownGet(pos, rec.source), b = ownGet(pos, rec.target)
+        if (!a || !b || !rec.path) return
+        const offset = ownGet(offsets, id) ?? 0
+        const d = edgePath(
+          a, b, rec.source, rec.target,
+          radiusOf(rec.source), radiusOf(rec.target),
+          offset,
+          rec.target === selectedId ? 9 : 2.5,
+        )
+        rec.path.setAttribute('d', d)
+        rec.hit?.setAttribute('d', d)
+        if (rec.label) {
+          const mid = edgeMid(a, b, rec.source, rec.target, offset)
+          rec.label.setAttribute('x', `${mid.x}`)
+          rec.label.setAttribute('y', `${mid.y - 4}`)
+        }
+      })
+    }
+  })
 
   return (
     <svg
@@ -615,18 +688,20 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
             <g key={e.id} style={{ opacity: e.kind === 'dropped' && !hot ? 0.8 : 1 }}>
               <path
                 data-edge={e.id}
+                ref={(el) => { registerEdgeEl(e, 'path', el) }}
                 d={d}
                 fill="none"
                 stroke={stroke}
                 strokeWidth={sel ? 2.6 : hot ? 2 : 1.2}
                 strokeDasharray={dash}
                 strokeOpacity={dim ? 0.25 : 1}
-                markerEnd={`url(#${hot ? 'gv-arrow-hot' : dim ? 'gv-arrow-dim' : markerFor(base)})`}
+                markerEnd={`url(#${hot ? 'gv-arrow-hot' : dim ? 'gv-arrow-dim' : markerByColor(base)})`}
               />
               {/* A wide invisible twin takes the clicks a 1 px line would miss. */}
               {onSelectEdge && (
                 <path
                   data-edge-hit={e.id}
+                  ref={(el) => { registerEdgeEl(e, 'hit', el) }}
                   d={d}
                   fill="none"
                   stroke="transparent"
@@ -639,6 +714,7 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
                   once is unreadable past a few dozen edges. */}
               {mid && (
                 <text
+                  ref={(el) => { registerEdgeEl(e, 'label', el) }}
                   x={mid.x} y={mid.y - 4}
                   textAnchor="middle"
                   fill={e.kind === 'dropped' ? 'var(--no)' : e.changed ? 'var(--warn)' : 'var(--ink-2)'}
@@ -676,6 +752,10 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
             <g
               key={n.id}
               data-node={n.id}
+              ref={(el) => {
+                if (el) nodeElsRef.current.set(n.id, el)
+                else nodeElsRef.current.delete(n.id)
+              }}
               transform={`translate(${p.x} ${p.y})`}
               style={{ opacity: dim ? 0.18 : 1, transition: 'opacity .18s', cursor: 'pointer' }}
               onPointerDown={ev => onNodeDown(ev, n.id)}

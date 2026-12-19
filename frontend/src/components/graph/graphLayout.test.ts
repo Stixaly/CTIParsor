@@ -70,6 +70,78 @@ describe('layoutRadial', () => {
   })
 })
 
+// #1247 — the radial BFS used `q.shift()`, which moves the whole remaining
+// queue on every dequeue: the traversal was O(n²) and froze big bundles.
+describe('layoutRadial BFS (#1247)', () => {
+  it('visits every node exactly once, at its BFS depth (cycles + a disconnected node)', () => {
+    // Cycle a-b-c-a, tail a-d-e, and an isolated node f.
+    const nodes = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => node(id, 'malware'))
+    const edges = [
+      edge('e1', 'a', 'b'), edge('e2', 'b', 'c'), edge('e3', 'c', 'a'),
+      edge('e4', 'a', 'd'), edge('e5', 'd', 'e'),
+    ]
+    const { deg, adj } = buildAdjDeg(nodes, edges)
+    const ringGap = 130
+    const pos = layoutRadial(nodes, edges, deg, adj, { ringGap })
+
+    // Exactly one position per node — no node visited (and placed) twice.
+    expect(Object.keys(pos).sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])
+
+    // Reference BFS depths from the root layoutRadial picks (a: highest
+    // degree, all nodes the same tier).  f is unreachable → ring maxD + 1.
+    const ref = new Map<string, number>([['a', 0]])
+    const q = ['a']
+    for (let head = 0; head < q.length; head++) {
+      const cur = q[head]
+      adj[cur]?.forEach(nb => {
+        if (!ref.has(nb)) { ref.set(nb, (ref.get(cur) ?? 0) + 1); q.push(nb) }
+      })
+    }
+    const maxD = Math.max(...ref.values())
+    for (const n of nodes) if (!ref.has(n.id)) ref.set(n.id, maxD + 1)
+
+    expect(ref.get('a')).toBe(0)
+    expect(pos['a']).toEqual({ x: 0, y: 0 })
+    for (const n of nodes) {
+      const d = ref.get(n.id)!
+      // Every node of ring d sits exactly d * ringGap from the origin.
+      expect(Math.hypot(pos[n.id].x, pos[n.id].y)).toBeCloseTo(d * ringGap, 6)
+    }
+    // The disconnected node lands on its own outer ring, not on ring 0.
+    expect(Math.hypot(pos['f'].x, pos['f'].y)).toBeCloseTo((maxD + 1) * ringGap, 6)
+  })
+
+  // #1247 — perf: the old BFS dequeued with `q.shift()`, which moves the
+  // whole remaining queue on every call: O(n²).  The star is the worst case
+  // (the queue peaks at N), and 20 000 nodes is past V8's Array.shift()
+  // fast-path limit, where the quadratic term dominates (~35 ms/call on the
+  // base, ~10 ms/call once the BFS runs with a head index).
+  const PERF_BUDGET_MS = { 10_000: 2_000, 20_000: 3_000 }
+
+  function buildStar(N: number) {
+    const nodes: GraphNode[] = []
+    const edges: GraphEdge[] = []
+    for (let i = 0; i < N; i++) nodes.push(node('n' + i, 'ipv4'))
+    for (let i = 1; i < N; i++) edges.push(edge('e' + i, 'n0', 'n' + i))
+    return { nodes, edges, ...buildAdjDeg(nodes, edges) }
+  }
+
+  for (const N of [10_000, 20_000] as const) {
+    it(`lays out ${N.toLocaleString('en-US')} nodes under a fixed time budget (linear BFS)`, { timeout: 30_000 }, () => {
+      const { nodes, edges, deg, adj } = buildStar(N)
+      layoutRadial(nodes, edges, deg, adj) // warm up the JIT
+      const R = 100
+      const t0 = performance.now()
+      for (let k = 0; k < R; k++) layoutRadial(nodes, edges, deg, adj)
+      const elapsed = performance.now() - t0
+      console.log(`layoutRadial ${N} nodes (#1247): ${(elapsed / R).toFixed(2)} ms/call, ${elapsed.toFixed(0)} ms for ${R} calls`)
+      // Base e487f02d (q.shift() BFS): ~550 ms @10k, ~3 460 ms @20k.
+      // Head-index BFS: ~440 ms @10k, ~1 070 ms @20k on this machine.
+      expect(elapsed).toBeLessThan(PERF_BUDGET_MS[N])
+    })
+  }
+})
+
 describe('icon helpers', () => {
   it('returns an SDO icon for malware and null for an SCO type', () => {
     expect(typeStixIcon('malware')).not.toBeNull()
