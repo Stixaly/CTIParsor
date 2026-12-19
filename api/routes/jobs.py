@@ -242,7 +242,7 @@ def _stored_errors(raw: str | None) -> list[str]:
 
 
 _JOB_SUMMARY_COLUMNS = ("SELECT id, original_filename, status, tlp_level, pap_level, pipeline_mode, "
-                        "extraction_scope_json, created_at, updated_at FROM jobs")
+                        "extraction_scope_json, created_at, updated_at, imported_by FROM jobs")
 _CURSOR_MALFORMED = "malformed cursor"
 
 
@@ -255,7 +255,8 @@ def _extraction_scope(raw: str | None) -> dict | None:
         return None
 
 
-def _summary(row) -> dict:
+def _summary(row, user: User | None) -> dict:
+    imported_by = row["imported_by"]
     return {
         "id": row["id"],
         "original_filename": row["original_filename"],
@@ -266,6 +267,12 @@ def _summary(row) -> dict:
         "extraction_scope": _extraction_scope(row["extraction_scope_json"]),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
+        # #1273: who imported the report, and whether THIS user may delete it (the
+        # same verdict DELETE /api/jobs/{id} enforces, `may_delete` below), so the
+        # dashboard can show its Delete button only where it would not 403.  With
+        # AUTH_MODE=off there is no user and every write is allowed, as elsewhere.
+        "imported_by": imported_by,
+        "can_delete": user is None or may_delete(user, imported_by),
     }
 
 
@@ -298,16 +305,20 @@ def list_jobs(
     response: Response,
     limit: int | None = Query(None, ge=1, le=500, description="Most jobs in this page (1-500)."),
     cursor: str | None = Query(None, description="The X-Next-Cursor of the previous page."),
+    user: User | None = Depends(current_user),
 ):
     """Every job, newest first.  Without `limit` the whole list, as before.  With `limit`, one page of at
     most `limit` jobs, ordered by created_at DESC then id DESC; when more jobs follow, the response
-    header X-Next-Cursor holds the cursor of the next page (keyset pagination, no OFFSET)."""
+    header X-Next-Cursor holds the cursor of the next page (keyset pagination, no OFFSET).
+
+    Each entry also carries `imported_by` and `can_delete` (#1273): the delete verdict for the
+    signed-in user, so a client never offers a Delete the server would refuse."""
     if limit is None:
         if cursor is not None:
             raise HTTPException(400, "cursor needs limit")
         with get_conn() as conn:
             rows = conn.execute(_JOB_SUMMARY_COLUMNS + " ORDER BY created_at DESC").fetchall()
-        return [_summary(row) for row in rows]
+        return [_summary(row, user) for row in rows]
 
     sql = _JOB_SUMMARY_COLUMNS
     params: list[Any] = []
@@ -324,7 +335,7 @@ def list_jobs(
     if len(rows) > limit:
         last = page[-1]
         response.headers["X-Next-Cursor"] = _encode_cursor(last["created_at"], last["id"])
-    return [_summary(row) for row in page]
+    return [_summary(row, user) for row in page]
 
 
 def _enrichment(conn, job_id: str) -> dict:

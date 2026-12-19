@@ -1226,7 +1226,7 @@ export default function Review() {
         navigatorDownloading={downloadingNavigator}
         bundleValidation={bundleMeta?.validation ?? null}
         unreviewed={bundleMeta?.unreviewed ?? null}
-        onRevalidate={handleRevalidate}
+        onRevalidate={readOnly ? undefined : handleRevalidate}
         revalidating={revalidating}
         onDownloadSigma={handleDownloadSigma}
         sigmaRuleCount={sigmaRuleCount}

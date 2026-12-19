@@ -63,7 +63,7 @@ def test_jobs_are_listed_newest_first(temp_db_client, temp_db):
     assert [j["id"] for j in jobs] == ["new", "old"]
     assert jobs[0]["tlp_level"] == "AMBER" and jobs[0]["pipeline_mode"] == "full" and set(jobs[0]) == {
         "id", "original_filename", "status", "tlp_level", "pap_level", "pipeline_mode", "extraction_scope",
-        "created_at", "updated_at"}
+        "created_at", "updated_at", "imported_by", "can_delete"}    # #1273: delete verdict of the caller
 
 
 def test_a_job_reports_its_entity_and_relationship_counts(temp_db_client, temp_db):

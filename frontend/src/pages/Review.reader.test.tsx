@@ -59,6 +59,7 @@ const api = vi.hoisted(() => ({
   fetchEntities: vi.fn(),
   fetchRelationships: vi.fn(),
   fetchCoverageReportRules: vi.fn(),
+  fetchBundleMeta: vi.fn(),
 }))
 
 const WRITES = ['updateEntity', 'updateRelationship', 'bulkUpdateEntities', 'bulkUpdateRelationships',
@@ -71,6 +72,7 @@ vi.mock('../api/client', async () => ({
   fetchRelationships: api.fetchRelationships,
   fetchThresholds: () => Promise.resolve({ enabled: true, auto_accept_level: 0.9, control_sample_rate: 0.1 }),
   fetchCoverageReportRules: api.fetchCoverageReportRules,
+  fetchBundleMeta: api.fetchBundleMeta,
   updateEntity: api.updateEntity,
   updateRelationship: api.updateRelationship,
   bulkUpdateEntities: api.bulkUpdateEntities,
@@ -87,12 +89,19 @@ vi.mock('../api/client', async () => ({
 
 vi.mock('../components/SourceViewer', () => ({ default: () => null }))
 
-function renderAsReader() {
+const ANALYST: AuthState = {
+  status: 'signed-in',
+  me: { auth_mode: 'local', username: 'analyst', display_name: 'Analyst', role: 'analyst', auth_source: 'local', csrf_token: 'c' },
+  can: () => true,
+  setMe: () => undefined, signOut: () => Promise.resolve(), refresh: () => Promise.resolve(),
+}
+
+function renderAs(role: 'reader' | 'analyst' = 'reader') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <ThemeProvider>
       <QueryClientProvider client={qc}>
-        <AuthContext.Provider value={READER}>
+        <AuthContext.Provider value={role === 'reader' ? READER : ANALYST}>
           <MemoryRouter initialEntries={['/review/job-1']}>
             <Routes>
               <Route path="/review/:jobId" element={<Review />} />
@@ -105,6 +114,10 @@ function renderAsReader() {
   )
 }
 
+function renderAsReader() {
+  renderAs('reader')
+}
+
 const card = (id: string) => document.querySelector(`[data-marg-id="${id}"]`) as HTMLElement
 
 beforeEach(() => {
@@ -113,8 +126,24 @@ beforeEach(() => {
   api.fetchEntities.mockReset().mockImplementation(() => Promise.resolve(ENTITIES()))
   api.fetchRelationships.mockReset().mockImplementation(() => Promise.resolve(RELS()))
   api.fetchCoverageReportRules.mockReset().mockResolvedValue(NO_BASE_RULES)
+  api.fetchBundleMeta.mockReset().mockResolvedValue({
+    validation: 'validated', export_mode: 'reviewed_only',
+    counts: { entities: { accepted: 1, rejected: 0, pending: 1, held: 0 },
+              relationships: { accepted: 0, rejected: 0, pending: 1, held: 0 } },
+    unreviewed: { entities: 1, relationships: 1 },
+  })
   localStorage.clear()
 })
+
+// The bundle verdict the report was built before verdicts were stored: the page
+// offers Revalidate — an analyst operation (POST finalize?quick=true answers 403
+// to a reader) — only to a writer (#1273).
+const META_UNKNOWN = {
+  validation: 'unknown', export_mode: 'reviewed_only',
+  counts: { entities: { accepted: 1, rejected: 0, pending: 1, held: 0 },
+            relationships: { accepted: 0, rejected: 0, pending: 1, held: 0 } },
+  unreviewed: { entities: 1, relationships: 1 },
+} as const
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -160,5 +189,23 @@ describe('Review — a reader sees the report and nothing that changes it (#707)
     expect(await screen.findByRole('button', { name: /^Entities/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Graph' })).toBeInTheDocument()
     await waitFor(() => expect(api.fetchEntities).toHaveBeenCalled())
+  })
+})
+
+describe('Review — Revalidate is a writer control (#1273)', () => {
+  it('a reader with an unknown bundle verdict gets no Revalidate button', async () => {
+    api.fetchBundleMeta.mockResolvedValue(META_UNKNOWN)
+    renderAsReader()
+    await screen.findAllByText('WellMess', {}, { timeout: 10_000 })
+    // The verdict badge did render: only the write behind Revalidate is gated.
+    expect(await screen.findByText('Unknown')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Revalidate' })).not.toBeInTheDocument()
+  })
+
+  it('an analyst with an unknown bundle verdict still gets Revalidate (control case)', async () => {
+    api.fetchBundleMeta.mockResolvedValue(META_UNKNOWN)
+    renderAs('analyst')
+    await screen.findAllByText('WellMess', {}, { timeout: 10_000 })
+    expect(await screen.findByRole('button', { name: 'Revalidate' })).toBeInTheDocument()
   })
 })

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { AuthContext, type AuthState } from '../../context/AuthContext'
 import CoverageExportPanel from './CoverageExportPanel'
 import type { RuleSelection, SelectableRule } from '../../hooks/useRuleSelection'
 import type { TechEntry } from './model'
@@ -222,5 +223,63 @@ describe('CoverageExportPanel — unknown rule format (#834)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'By format · corpus' }))
     expect(screen.getByText('corpus-a')).toBeInTheDocument()
     expect(screen.queryByText('corpus-odd')).toBeNull()
+  })
+})
+
+// #1273 — the ZIP export is an analyst operation (GET/POST detections/export answer
+// 403 to a reader): a reader must not see any Download ZIP control at all.
+const READER: AuthState = {
+  status: 'signed-in',
+  me: { auth_mode: 'local', username: 'reader', display_name: 'Reader', role: 'reader', auth_source: 'local', csrf_token: 'c' },
+  can: minimum => minimum === 'reader',
+  setMe: () => undefined, signOut: () => Promise.resolve(), refresh: () => Promise.resolve(),
+}
+
+describe('CoverageExportPanel — a reader gets no ZIP export control (#1273)', () => {
+  const panelForReader = (hasPromoted: boolean) => (
+    <AuthContext.Provider value={READER}>
+      <CoverageExportPanel
+        jobId="job-1"
+        reportName="report.pdf"
+        columns={[]}
+        rules={[RULE]}
+        rulesById={new Map([[RULE.id, RULE]])}
+        selection={SELECTION}
+        hasPromoted={hasPromoted}
+      />
+    </AuthContext.Provider>
+  )
+
+  it('hides the streaming GET link when nothing was promoted', () => {
+    render(panelForReader(false))
+    expect(document.querySelector('a[download]')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Download ZIP/ })).not.toBeInTheDocument()
+  })
+
+  it('hides the blob POST button when a rule was promoted', () => {
+    render(panelForReader(true))
+    expect(screen.queryByRole('button', { name: /Download ZIP/ })).not.toBeInTheDocument()
+    expect(document.querySelector('a[download]')).toBeNull()
+  })
+
+  it('still lets the reader pick rules — the selection itself is not a write', () => {
+    render(panelForReader(false))
+    expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument()
+  })
+
+  it('an analyst still sees the export (control case)', () => {
+    // No provider = authentication off = useCanWrite() true, as in the tests above.
+    render(
+      <CoverageExportPanel
+        jobId="job-1"
+        reportName="report.pdf"
+        columns={[]}
+        rules={[RULE]}
+        rulesById={new Map([[RULE.id, RULE]])}
+        selection={SELECTION}
+        hasPromoted={false}
+      />,
+    )
+    expect(screen.getByRole('link', { name: /Download ZIP/ })).toBeInTheDocument()
   })
 })

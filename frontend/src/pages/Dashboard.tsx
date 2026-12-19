@@ -20,6 +20,16 @@ import ActivityCard from '../components/dashboard/ActivityCard'
 import { relTime } from '../components/dashboard/relTime'
 import { LlmInstallBanner } from '../components/LlmBanner'
 
+/** One entry of GET /api/jobs.  The server adds the delete verdict per entry
+ *  (#1273): an admin may delete any report, an analyst only the one they imported
+ *  (`may_delete`); absent on an older server, where the writer gate alone applies. */
+type JobEntry = Job & { imported_by?: string | null; can_delete?: boolean }
+
+/** May this user be offered Delete on this report?  `can_delete` is the server's
+ *  own verdict; when it is absent (older server) a writer is still offered it. */
+const mayDelete = (canImport: boolean, job: JobEntry): boolean =>
+  canImport && job.can_delete !== false
+
 // ── Design tokens (fonts as constants — avoids repeating the fallback stack) ──
 
 const SERIF = "'Source Serif 4', Georgia, serif"
@@ -157,7 +167,7 @@ export default function Dashboard() {
     queryFn: fetchJobs,
     refetchInterval: 3000,
   })
-  const jobs = data ?? []
+  const jobs = (data ?? []) as JobEntry[]
   const loadFailed    = isError && data === undefined   // never loaded
   const refreshFailed = isError && data !== undefined   // showing an older list
 
@@ -502,7 +512,7 @@ export default function Dashboard() {
                     setActiveJobId(job.id)
                     setActiveFilename(job.original_filename)
                   }}
-                  onDelete={canImport ? () => deleteMutation.mutate(job.id) : undefined}
+                  onDelete={mayDelete(canImport, job) ? () => deleteMutation.mutate(job.id) : undefined}
                   onCancel={canImport ? () => handleCancel(job) : undefined}
                   onRerun={canImport ? () => rerunMutation.mutate(job.id) : undefined}
                 />
@@ -651,7 +661,7 @@ export default function Dashboard() {
                           }
                           onAnalyse={() => handleAnalyse(job)}
                           opening={openingId === job.id}
-                          onDelete={canImport ? () => deleteMutation.mutate(job.id) : undefined}
+                          onDelete={mayDelete(canImport, job) ? () => deleteMutation.mutate(job.id) : undefined}
                           onDownload={() => handleDownload(job)}
                           onGraph={() => navigate(`/graph/${job.id}`)}
                           onCoverage={() => navigate(`/coverage/${job.id}`)}
