@@ -1578,6 +1578,19 @@ class _Run:
         log_lock = threading.Lock()
         doubled = 0
 
+        def is_control_exception(exc: BaseException) -> bool:
+            """True when `exc` must stop the whole run even though it was raised inside
+            one chunk's call (#1236): check_timeout's TimeoutError, the worker's
+            JobCancelled (#1150) and a hook's RunAborted.  KeyboardInterrupt is a
+            BaseException — the `except Exception` handlers below never catch it."""
+            if isinstance(exc, (TimeoutError, RunAborted)):
+                return True
+            try:
+                from api.worker import JobCancelled  # lazy: api.worker imports this module
+            except ImportError:                        # the pipeline running without the worker module
+                return False
+            return isinstance(exc, JobCancelled)
+
         def process(idx: int, chunk: str, ents: list) -> tuple[int, LLMEnrichmentResult, bool, str | None]:
             # The last element is None when the model's answer was read, else why it was not (#969).
             with log_lock:
@@ -1603,26 +1616,37 @@ class _Run:
                     rel_mode=rel_mode,
                 )
 
-            llm_stats.reset_last_call()
-            res = call()
-            # Read before the consensus call, which overwrites this thread's state.
-            answered = last_chunk_answered()
-            failure = None if answered else (
-                "provider request failed" if llm_stats.last_call_failed() else "no usable answer")
-            # Stage 3e — cross-model consensus, only on chunks that produced
-            # relationships (the highest hallucination-risk output).
-            second_run = False
-            if answered and res.relationships and consensus:
-                second = call(consensus_provider())
-                if last_chunk_answered():
-                    res = reconcile(res, second)
-                else:
-                    # Fail open: no answer is not a disagreement (#323).
-                    llm_stats.bump("consensus_unanswered")
-                    with log_lock:
-                        logger.warning(f"[Stage 3e] chunk {idx}/{total} — {consensus_provider()} "
-                                       "gave no usable answer; the primary result is kept as is")
-                second_run = True
+            try:
+                llm_stats.reset_last_call()
+                res = call()
+                # Read before the consensus call, which overwrites this thread's state.
+                answered = last_chunk_answered()
+                failure = None if answered else (
+                    "provider request failed" if llm_stats.last_call_failed() else "no usable answer")
+                # Stage 3e — cross-model consensus, only on chunks that produced
+                # relationships (the highest hallucination-risk output).
+                second_run = False
+                if answered and res.relationships and consensus:
+                    second = call(consensus_provider())
+                    if last_chunk_answered():
+                        res = reconcile(res, second)
+                    else:
+                        # Fail open: no answer is not a disagreement (#323).
+                        llm_stats.bump("consensus_unanswered")
+                        with log_lock:
+                            logger.warning(f"[Stage 3e] chunk {idx}/{total} — {consensus_provider()} "
+                                           "gave no usable answer; the primary result is kept as is")
+                    second_run = True
+            except Exception as exc:
+                # #1236: an unexpected exception while enriching one chunk makes that
+                # chunk a failed chunk (#969: second try below, then a note in
+                # failed_chunks), not a failed run.  Control flow still stops the run.
+                if is_control_exception(exc):
+                    raise
+                with log_lock:
+                    logger.exception(f"[Stage 3] chunk {idx}/{total} — {type(exc).__name__} "
+                                     f"after {time.monotonic() - t_chunk:.1f}s")
+                return idx, LLMEnrichmentResult(), False, f"exception: {type(exc).__name__}"
             parts = [f"{n} {label}" for n, label in (
                 (len(res.malware_families), "malware"), (len(res.threat_actors), "actors"),
                 (len(res.tools), "tools"), (len(res.relationships), "rels")) if n]
@@ -1637,12 +1661,26 @@ class _Run:
 
         def selection_only(idx: int, chunk: str) -> tuple[int, LLMEnrichmentResult, bool, str | None]:
             from pipeline.stage3_llm import select_chunk_ttps
-            return idx, select_chunk_ttps(chunk, r.ttp_candidates[idx - 1]), False, None
+            try:
+                return idx, select_chunk_ttps(chunk, r.ttp_candidates[idx - 1]), False, None
+            except Exception as exc:
+                # #1236: same as in process() — a crash in one chunk is a failed chunk,
+                # not a failed run; control flow is re-raised.
+                if is_control_exception(exc):
+                    raise
+                with log_lock:
+                    logger.exception(f"[Stage 3] chunk {idx}/{total} — selection only, "
+                                     f"{type(exc).__name__}")
+                return idx, LLMEnrichmentResult(), False, f"exception: {type(exc).__name__}"
 
         # #969: a chunk whose answer was not read is not an empty result: it stays out of
         # chunk_results (so out of the checkpoint) until its second try, below.
         chunk_of = {i: (c, e) for i, c, e in work}
+        select_of = dict(select_only)
         failed_work: dict[int, tuple[str, list]] = {}
+        # #1236: a selection-only chunk that crashed has no extraction to retry: its
+        # note goes straight to failed_chunks.
+        failed_chunks: list[dict] = []
         with ThreadPoolExecutor(max_workers=parallelism) as executor:
             futures = [executor.submit(process, i, c, e) for i, c, e in work]
             futures += [executor.submit(selection_only, i, c) for i, c in select_only]
@@ -1661,7 +1699,15 @@ class _Run:
                         totals["tools"] += len(res.tools)
                         totals["relationships"] += len(res.relationships)
                     else:
-                        failed_work[idx] = chunk_of[idx]
+                        if idx in chunk_of:
+                            failed_work[idx] = chunk_of[idx]
+                        else:
+                            # A selection-only chunk (#1236): no extraction to retry.
+                            chunk = select_of[idx]
+                            start = r.text.find(chunk[:200])
+                            failed_chunks.append({"chunk": idx, "chars": len(chunk),
+                                                  "start": start if start >= 0 else None,
+                                                  "reason": failure})
 
                     if checkpoint is not None and since_ckpt >= self.opts.checkpoint_every:
                         checkpoint.save(fingerprint, total, chunk_results)
@@ -1679,7 +1725,6 @@ class _Run:
                 raise
 
         # #969: one second try, one chunk at a time, for each chunk whose answer was not read.
-        failed_chunks: list[dict] = []
         retried = recovered = 0
         provider_down = False
         for idx in sorted(failed_work):
