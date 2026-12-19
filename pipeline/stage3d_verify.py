@@ -642,6 +642,7 @@ def verify_relationships(
     # of the claims refuted. The lists are joined in input order.
     for start in range(0, len(rels), bs):
         chunk = rels[start:start + bs]
+        lot_kept = lot_held = lot_removed = 0
         if pf:
             # Issue #962, variante 5: the paragraph of the extraction's citation
             # first; widen to the whole text only for the claims nothing was
@@ -652,16 +653,25 @@ def verify_relationships(
                                       max_prompt_chars, quote_cap, hold_ns,
                                       cite_first=cf, blind=bl, multiclass=mc)
                 verified_rels.extend(first.kept)
-                kept_keys = {(r.source_value, r.relationship_type, r.target_value) for r in first.kept}
-                rest = [r for r in chunk
-                        if (r.source_value, r.relationship_type, r.target_value) not in kept_keys]
+                lot_kept += len(first.kept)
+                # Issue #1243 — a kept claim is identified by its INDEX in the
+                # lot, never by its triple's value: two claims with the same
+                # (source, type, target) are two claims, and the one not kept
+                # on the paragraph must still be widened to the whole text
+                # (filtering by value made it vanish without a trace).
+                kept_idx = set(first.kept_idx)
+                rest = [r for i, r in enumerate(chunk) if i not in kept_idx]
                 if rest:
                     widened = _verify_batch(text, text_words, rest, llm_fn, system,
                                             max_prompt_chars, quote_cap, hold_ns,
                                             cite_first=cf, blind=bl, multiclass=mc)
                     verified_rels.extend(widened.kept)
                     held.extend(widened.held)
-                    removed += widened.removed
+                    lot_kept += len(widened.kept)
+                    lot_held += len(widened.held)
+                    lot_removed += widened.removed
+                removed += lot_removed
+                _audit_lot(len(chunk), lot_kept, lot_held, lot_removed)
                 continue
         batch = _verify_batch(text, text_words, chunk, llm_fn,
                               system, max_prompt_chars, quote_cap, hold_ns,
@@ -669,6 +679,7 @@ def verify_relationships(
         verified_rels.extend(batch.kept)
         held.extend(batch.held)
         removed += batch.removed
+        _audit_lot(len(chunk), len(batch.kept), len(batch.held), batch.removed)
 
     # Held claims are counted in the LLM statistics so the run report shows them.
     if held:
@@ -687,6 +698,28 @@ class _Batch:
     kept: list = field(default_factory=list)
     held: list = field(default_factory=list)
     removed: int = 0
+    # Issue #1243 — the index of each kept claim in the batch's input list.
+    # The paragraph_first pass needs the IDENTITY of the kept claims, not their
+    # triple's value: two claims may share a triple and only one of them be kept.
+    kept_idx: list = field(default_factory=list)
+
+
+def _audit_lot(lot_size: int, kept: int, held: int, removed: int) -> None:
+    """Issue #1243 — per-lot control counter: every claim of a lot must end up
+    kept, held or refuted (kept + held + removed == lot size).  A claim in none
+    of the three disappeared silently — the paragraph_first pass used to drop
+    a claim whose triple matched a kept claim's.  Count the loss in llm_stats
+    and log it, so the run report shows it instead of the total silently
+    falling short of the lot size."""
+    total = kept + held + removed
+    if total != lot_size:
+        from pipeline import llm_stats
+        llm_stats.bump("rel_verification_lost", lot_size - total)
+        logger.warning(
+            f"Verification lot control: {total}/{lot_size} claims accounted for "
+            f"({kept} kept, {held} held, {removed} refuted) — "
+            f"{lot_size - total} claim(s) lost"
+        )
 
 
 def _verdict(v: dict) -> bool | None:
@@ -932,6 +965,7 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
             out.kept.append(rel.model_copy(update={"evidence_text": _cut_quote(quote, quote_cap),
                                                    "evidence_label": label,
                                                    "assertion": assertion}))
+            out.kept_idx.append(i)   # issue #1243: identity of the kept claim
     return out
 
 
