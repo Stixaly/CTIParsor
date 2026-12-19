@@ -1932,14 +1932,18 @@ def _fold_outside_literals(text: str, *, regex: bool = False) -> str:
     return "".join(out)
 
 
-def _remap_target(obj: object, entry: Entry, kept: AbstractSet[str]) -> str | None:
+def _remap_target(obj: object, entry: Entry, kept: AbstractSet[str], baseline: BaselineBuild) -> str | None:
     """The kept baseline id `obj` becomes, within the entry it matched: the Indicator
     for an Indicator, the observable for an observable of the entry's type, the
     entry's own object otherwise.  None when that object is not kept, and for an
-    observable the entry holds no observable of (its id would name an Indicator)."""
+    observable the entry holds no observable of (its id would name an Indicator).
+    An Indicator becomes the first kept one of the entry that states the same single
+    comparison (#484), not merely the first kept one: a compound Indicator listed
+    before the exact one must not hide it, or the exact one ships twice (#1270)."""
     stix_type = field(obj, "type")
     if stix_type == "indicator":
-        target = next((i for i in entry.indicator_ids if i in kept), None)
+        target = next((i for i in entry.indicator_ids
+                       if i in kept and _same_indicator(obj, baseline.objects[i])), None)
     elif stix_type == entry.stix_type and entry.sco_id:
         target = entry.sco_id
     elif stix_type in _SCO_VALUE_FIELD or stix_type == "file":
@@ -2022,9 +2026,10 @@ def merge_baseline(stix_objects: list, baseline: BaselineBuild) -> MergeResult:
             continue
         if not isinstance(entry, Entry):
             continue
-        target = _remap_target(o, entry, kept)
-        if target is not None and stix_type == "indicator" and not _same_indicator(o, baseline.objects[target]):
-            continue                       # a different pattern: both ship (#484)
+        # For an Indicator, _remap_target returns only a kept entry Indicator stating
+        # the same single comparison; a different pattern means no target and both
+        # ship (#484).
+        target = _remap_target(o, entry, kept, baseline)
         if target is not None and target != oid:
             remap[oid] = target
 
