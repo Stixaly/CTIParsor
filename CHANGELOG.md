@@ -36,29 +36,19 @@ theme.
   stable `vX.Y.Z` tags via `mike` and a `$GH_TOKEN` `credential.helper`, with strict `git ls-remote` probing.
   Manual maintainer setup after merge: enable GitHub Pages on `gh-pages` and set the repository `homepage` to
   `https://stixaly.github.io/CTIParsor/`.
-- **A database down during a rerun failure no longer answers 500 (#1199, suite de #1115).** The error path of
-  `POST /api/jobs/{id}/rerun` wraps the status re-read and the child discard: if PostgreSQL stays unreachable
-  the route answers 503 and deletes the child job's files instead of leaving them on disk.
-- **An unreadable `entity_overrides` store now refuses the bundle build (#1198, suite de #1128).** Finalize,
-  rebuild and on-demand export raise before anything is stored or exported when the overrides read failed: no
-  bundle is written with a name the analyst denied, the rebuild row lands in `failed` with a retryable
-  reason, and `/metrics` exposes the counter `ctiparsor_overrides_read_failures_total`.
-- **Role classification no longer drops Indicators on `targeted` sentences (#1196, ADR-0116).** A `target*` verb
-  governing another noun of the sentence now yields `undetermined` (review) instead of `victim`, and the
-  malicious cues gained `beacon(ed|ing)?`, `lured to`, `redirected to` and bare `phishing`, so a phishing page
-  or a C2 beacon keeps its Indicator. Bundle-affecting (BUNDLE_AFFECTING): indicators can be regained where a
-  malicious cue co-occurs with `target*`.
-
-- **A relationship's assertion status survives the whole worker path (#1194, ADR-0119).** The worker INSERT
-  now writes `relationships.assertion_json` and the finalize rebuild reloads it, so a relation marked
-  `denied`/`hypothetical`/`past`/`named_third_party` by stages 3/3d — or patched by an analyst — ships in the
-  bundle with that status (`x_assertion_polarity`) instead of being rebuilt as `affirmed`, and the value
-  pushed to OpenCTI/TAXII matches the bundle. Bundle-affecting for jobs already stored (BUNDLE_AFFECTING).
-
 - **Review page keeps its export actions after a reload of a completed report (#1257).**
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+=======
+- **Authentication posture hardened (#1216, ADR-0097).** Startup beyond loopback now requires a declared TLS
+  proxy (`FORWARDED_ALLOW_IPS` + `X-Forwarded-Proto: https`) or the explicit `ALLOW_PLAINTEXT_HTTP=1` (added to
+  `.env.example` and `contract/config.json`); a wildcard `FORWARDED_ALLOW_IPS` on a published port is refused
+  (forgeable `X-Forwarded-For`). Account lockout counts failures per (username, client address) and ignores
+  requests already holding a valid session of that account, so a known username can no longer be locked for
+  everyone. `_mask_url` also masks a token placed in the URL userinfo. Additive contract: new `env
+  ALLOW_PLAINTEXT_HTTP` entry.
+>>>>>>> 9a86aa4f (chore(registers): CHANGELOG, .env.example and contract/config.json entries for #1216)
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
