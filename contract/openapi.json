@@ -1230,6 +1230,7 @@
     },
     "GET /api/jobs response:200[].status": {
       "enum": [
+        "cancelled",
         "completed",
         "failed",
         "for_review",
@@ -1606,6 +1607,7 @@
     },
     "GET /api/jobs/{} response:200.status": {
       "enum": [
+        "cancelled",
         "completed",
         "failed",
         "for_review",
@@ -2406,6 +2408,7 @@
     },
     "GET /api/jobs/{}/compare/{} response:200.job_a.status": {
       "enum": [
+        "cancelled",
         "completed",
         "failed",
         "for_review",
@@ -2447,6 +2450,7 @@
     },
     "GET /api/jobs/{}/compare/{} response:200.job_b.status": {
       "enum": [
+        "cancelled",
         "completed",
         "failed",
         "for_review",
@@ -8554,6 +8558,44 @@
     "POST /api/ingest/url response:503": {
       "media": []
     },
+    "POST /api/jobs/{}/cancel": {
+      "deprecated": false
+    },
+    "POST /api/jobs/{}/cancel param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/cancel response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/cancel response:200.job_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/cancel response:200.status": {
+      "enum": [
+        "cancelled"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/cancel response:404": {
+      "media": []
+    },
+    "POST /api/jobs/{}/cancel response:409": {
+      "media": []
+    },
     "POST /api/jobs/{}/detections/export": {
       "deprecated": false
     },
@@ -9204,6 +9246,7 @@
     },
     "POST /api/jobs/{}/finalize response:200.status": {
       "enum": [
+        "cancelled",
         "completed",
         "failed",
         "for_review",
@@ -9252,6 +9295,7 @@
     },
     "POST /api/jobs/{}/finalize response:202.status": {
       "enum": [
+        "cancelled",
         "completed",
         "failed",
         "for_review",
@@ -10139,6 +10183,7 @@
     },
     "POST /api/jobs/{}/rerun response:200.status": {
       "enum": [
+        "cancelled",
         "completed",
         "failed",
         "for_review",

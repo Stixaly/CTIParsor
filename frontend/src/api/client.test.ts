@@ -3,6 +3,7 @@ import {
   BundleRefusedError, bulkUpdateEntities, bulkUpdateRelationships,
   createEntity, createRelationship, acceptAllPendingEntities,
   deleteEntity, deleteJob, deleteRelationship, detectionsExportUrl, downloadExportSelection, errorDetail, fetchAttackIndex,
+  cancelJob,
   fetchBaselineIntake, fetchBaselineStatus, fetchBundle, fetchBundleLedger, fetchCoverage, fetchCoverageReportRules,
   fetchCoverageRules, fetchDetectionProposals, fetchEntities, fetchJob, fetchRelationships, finalizeJob, finalizeJobQuick,
   fetchBundleStatus, waitForBundleCurrent, compareJobs, rerunJob,
@@ -237,6 +238,7 @@ describe('path segments are encoded (#551)', () => {
     ['finalizeJobQuick', () => finalizeJobQuick(SLASHED), `/api/jobs/${ENC}/finalize?quick=true`],
     ['fetchBundleStatus', () => fetchBundleStatus(SLASHED), `/api/jobs/${ENC}/bundle/status`],
     ['deleteJob', () => deleteJob(SLASHED), `/api/jobs/${ENC}`],
+    ['cancelJob', () => cancelJob(SLASHED), `/api/jobs/${ENC}/cancel`],
     ['fetchBundle', () => fetchBundle(SLASHED), `/api/jobs/${ENC}/bundle`],
     ['fetchBundleLedger', () => fetchBundleLedger(SLASHED), `/api/jobs/${ENC}/bundle/ledger`],
     ['fetchBaselineIntake', () => fetchBaselineIntake(SLASHED), `/api/jobs/${ENC}/baseline/intake`],
@@ -267,6 +269,29 @@ describe('path segments are encoded (#551)', () => {
   it('builds the source and the detection export links the same way', () => {
     expect(sourceUrl(SLASHED)).toBe(`/api/jobs/${ENC}/source`)
     expect(detectionsExportUrl(SLASHED)).toBe(`/api/jobs/${ENC}/detections/export`)
+  })
+})
+
+// #1150: stopping a queued or processing run.  A POST like the other writes, and
+// the server's 409 (the job is not queued or processing) throws like any other.
+describe('cancelJob (#1150)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('posts to the job\'s cancel route and answers with the cancelled state', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+      ok: true, status: 200, headers: new Headers(),
+      json: () => Promise.resolve({ job_id: 'j1', status: 'cancelled' }), text: () => Promise.resolve(''),
+    })))
+    expect(await cancelJob('j1')).toEqual({ job_id: 'j1', status: 'cancelled' })
+    const call = vi.mocked(fetch).mock.calls[0]
+    expect(call?.[0]).toBe('/api/jobs/j1/cancel')
+    expect(call?.[1]?.method).toBe('POST')
+  })
+
+  it('throws the server refusal like every other write', async () => {
+    answer(409, '{"detail":"the job is not queued or processing (status: for_review)"}')
+    const err = await failure(cancelJob('j1'))
+    expect(err.message).toContain('409')
   })
 })
 

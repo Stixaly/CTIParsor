@@ -42,7 +42,6 @@ from api.db import (
     emit_progress,
     get_conn,
     now_iso,
-    set_job_status,
     transaction,
 )
 from api.db_backend import backend_from_url
@@ -54,6 +53,11 @@ logger = get_logger(__name__)
 
 HEARTBEAT_S = env_int("WORKER_HEARTBEAT_S", default=30)
 LEASE_TIMEOUT_S = env_int("WORKER_LEASE_TIMEOUT_S", default=180)
+# How often the loop re-reads the status of the jobs it runs, to stop the subprocesses of the
+# ones cancelled meanwhile (#1150), and how long it waits for a terminated subprocess before
+# killing it.
+STOP_CHECK_S = 5.0
+STOP_JOIN_S = 5.0
 # A job whose lease expired is requeued while it has been claimed fewer times than this (ADR-0097 item 20).
 JOB_MAX_ATTEMPTS = env_int("JOB_MAX_ATTEMPTS", default=3)
 # A rebuild whose lease expired is requeued while it has been claimed fewer times than this (#1063).
@@ -258,6 +262,27 @@ _CLAIM_REBUILD_SQL = (
 )
 
 
+def _fail_job_if_still_processing(job_id: str, error: str) -> bool:
+    """Mark a job as failed, but only while its row still says processing (#1150).
+
+    The claim put the job in `processing`; a cancel committed between that and this write keeps
+    its cancelled status and its done event -- the failure path must not resurrect the job as
+    failed over a cancel.  Returns whether the failure was written."""
+    with _lock:
+        with get_conn() as conn:
+            with transaction(conn):
+                cur = conn.execute(
+                    "UPDATE jobs SET status='failed', updated_at=? WHERE id=? AND status='processing'",
+                    (now_iso(), job_id),
+                )
+                if (cur.rowcount or 0) == 1:
+                    _insert_progress_event(conn, job_id, EVENT_DONE, {"status": "failed", "error": error})
+                    return True
+    logger.info(f"[cancel] job {one_line(job_id)}: no longer processing - the failure was not written "
+                "(cancelled #1150, deleted, or reclaimed)")
+    return False
+
+
 def claim_next_queued(worker_id: str = WORKER_ID) -> tuple[str, str, str] | None:
     """Claim the oldest queued job for *worker_id*: (job_id, file_path, original_filename), or None.
 
@@ -279,7 +304,7 @@ def claim_next_queued(worker_id: str = WORKER_ID) -> tuple[str, str, str] | None
 
             file_path = _upload_path_for(job_id)
             if file_path is None:
-                set_job_status(job_id, "failed", done={"status": "failed", "error": "uploaded file is missing"})
+                _fail_job_if_still_processing(job_id, "uploaded file is missing")
                 continue
 
             # Every other status transition in this module pairs a DB write
@@ -667,6 +692,8 @@ class WorkerLoop:
         self._last_heartbeat = float("-inf")
         self._stamp_ok = True               # did the last stamp reach the database? (run_once)
         self._last_sweep = 0.0
+        # -inf: the first stop_cancelled_if_due of a loop always reads the running jobs' statuses (#1150).
+        self._last_stop_check = float("-inf")
         self._spawn = spawn
         # The rebuild runner; resolved at call time so tests can replace the module's run_rebuild.
         self._rebuild_runner = None
@@ -736,9 +763,8 @@ class WorkerLoop:
                 with self._lock:
                     self._handles.pop(job_id, None)
                 safe_exc = _safe_error(exc)
-                set_job_status(job_id, "failed", done={
-                    "status": "failed", "error": f"could not start the pipeline process: {safe_exc}",
-                })
+                _fail_job_if_still_processing(
+                    job_id, f"could not start the pipeline process: {safe_exc}")
                 logger.error("Failed to start job %s: %s", one_line(job_id), safe_exc)
                 continue
             finally:
@@ -828,6 +854,59 @@ class WorkerLoop:
             return True
         return False
 
+    def stop_cancelled_if_due(self, now: float | None = None) -> int:
+        """Stop the subprocesses of the jobs this loop runs that are no longer its to run; return how many.
+
+        The safety net of the cancel (#1150): the subprocess's own hooks notice a cancel within
+        their check period, but a process wedged before its first hook call, or running a stage
+        that never checks, cannot hear one -- and neither can a job whose lease was reclaimed
+        (an expired heartbeat requeued it, another loop may own it now), nor one whose report was
+        deleted while it ran (tour 1, D1: DELETE accepts a cancelled job, and nothing may go on
+        running for a report that no longer exists).  At most once per STOP_CHECK_S seconds:
+        each pass reads the status of the jobs in `running_ids`.
+
+        Such a subprocess is terminated, joined for at most STOP_JOIN_S seconds and killed if it
+        survives.  Nothing is written -- the cancel route owns the terminal state, and a
+        reclaimed job's status belongs to whoever holds it -- and the slot is freed here: the
+        watcher's exit report frees it too, and both are idempotent."""
+        now = now or time.monotonic()
+        if now - self._last_stop_check < STOP_CHECK_S:
+            return 0
+        self._last_stop_check = now
+        stopped = 0
+        for job_id in self.running_ids:
+            try:
+                with get_conn() as conn:
+                    row = conn.execute("SELECT status, worker_id FROM jobs WHERE id=?", (job_id,)).fetchone()
+            except Exception as exc:
+                logger.error("Could not read the status of job %s: %s", one_line(job_id), _safe_error(exc))
+                continue
+            # A gone row stops the subprocess too (D1): the report was deleted, so whatever
+            # the watcher would eventually report, this run is over as far as anyone cares.
+            if row is not None and row["status"] != "cancelled" and row["worker_id"] == self.worker_id:
+                continue                       # still ours and still running
+            with self._lock:
+                handle = self._handles.pop(job_id, None)
+            stopped += 1
+            if row is None:
+                reason = "deleted"
+            elif row["status"] == "cancelled":
+                reason = "cancelled"
+            else:
+                reason = f"reclaimed ({row['status']})"
+            logger.info(f"[cancel] stopping the subprocess of job {one_line(job_id)}: {reason}")
+            if handle is not None:
+                try:
+                    handle.terminate()
+                    handle.join(timeout=STOP_JOIN_S)
+                    if handle.is_alive():
+                        logger.warning(f"[cancel] job {one_line(job_id)} ignored SIGTERM; killing it")
+                        handle.kill()
+                except Exception as exc:
+                    logger.error(f"[cancel] could not terminate the subprocess of {one_line(job_id)}: {exc}")
+            self._on_exit(job_id)
+        return stopped
+
     def sweep_if_due(self, now: float | None = None) -> int:
         """Run orphan export temp sweep and job-retention sweep at most once per RETENTION_SWEEP_S.
 
@@ -881,6 +960,12 @@ class WorkerLoop:
         except Exception as exc:
             logger.error("Exception in run_once heartbeat_if_due: %s", _safe_error(exc))
             db_ok = False
+        try:
+            # Housekeeping beside the heartbeat (#1150): throttled inside, so most passes
+            # return at once; its own per-job errors are logged there.
+            self.stop_cancelled_if_due()
+        except Exception as exc:
+            logger.error("Exception in run_once stop_cancelled_if_due: %s", _safe_error(exc))
         if not self._stamp_ok:
             db_ok = False
         # Housekeeping, not liveness: a sweep failure is logged (inside

@@ -1,4 +1,4 @@
-import { Loader2, AlertTriangle, X } from 'lucide-react'
+import { Loader2, AlertTriangle, Ban, X } from 'lucide-react'
 import { useSSE } from '../../hooks/useSSE'
 import type { Job } from '../../types'
 import { stageOrder } from '../../types'
@@ -32,10 +32,35 @@ interface Props {
   onViewProgress: () => void
   /** Without it the card has no remove button (a reader cannot delete). */
   onDelete?: () => void
+  /** Stop a queued or processing run (#1150).  Without it there is no Cancel
+   *  button (a reader cannot cancel); the card offers one only while the job
+   *  is still queued or processing. */
+  onCancel?: () => void
+  /** Run a cancelled report again (#1150): POST /api/jobs/{id}/rerun creates a
+   *  child job from the kept source.  Without it the cancelled card has no
+   *  "Run again" button. */
+  onRerun?: () => void
 }
 
-export default function ActivityCard({ job, relTime, onViewProgress, onDelete }: Props) {
+/** The small action buttons of the card's bottom row (Cancel, Run again). */
+const ghostBtn: React.CSSProperties = {
+  padding: '2px 9px',
+  fontSize: 11,
+  borderRadius: 6,
+  border: '1px solid var(--rule)',
+  background: 'none',
+  color: 'var(--ink-2)',
+  cursor: 'pointer',
+  flexShrink: 0,
+}
+
+export default function ActivityCard({ job, relTime, onViewProgress, onDelete, onCancel, onRerun }: Props) {
   const isFailed = job.status === 'failed'
+  const isCancelled = job.status === 'cancelled'
+  // The run can still be stopped: queued or processing, and the page gave a handler.
+  const cancellable = onCancel !== undefined && (job.status === 'queued' || job.status === 'processing')
+  // A finished run (failed or cancelled) has no rail to follow anymore.
+  const showRail = !isFailed && !isCancelled
 
   return (
     <div
@@ -52,6 +77,8 @@ export default function ActivityCard({ job, relTime, onViewProgress, onDelete }:
       <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
         {isFailed ? (
           <AlertTriangle size={14} style={{ color: 'var(--no)', flexShrink: 0 }} />
+        ) : isCancelled ? (
+          <Ban size={14} style={{ color: 'var(--ink-3)', flexShrink: 0 }} aria-label="Cancelled" />
         ) : (
           <Loader2 size={14} className="animate-spin" style={{ color: 'var(--accent)', flexShrink: 0 }} />
         )}
@@ -88,29 +115,57 @@ export default function ActivityCard({ job, relTime, onViewProgress, onDelete }:
         )}
       </div>
 
-      {!isFailed && <ProgressRail jobId={job.id} />}
+      {showRail && <ProgressRail jobId={job.id} />}
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        {!isFailed ? (
-          <button
-            onClick={onViewProgress}
-            style={{
-              background: 'none',
-              border: 'none',
-              padding: 0,
-              cursor: 'pointer',
-              fontSize: 11,
-              color: 'var(--accent)',
-              textAlign: 'left',
-              textDecoration: 'underline',
-            }}
-          >
-            View progress →
-          </button>
-        ) : (
+        {isFailed ? (
           <span style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>
             Pipeline failed · {relTime(job.updated_at)}
           </span>
+        ) : isCancelled ? (
+          <>
+            <span style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>
+              Cancelled · {relTime(job.updated_at)}
+            </span>
+            {onRerun && (
+              <button
+                onClick={onRerun}
+                title="Run the report again as a new job — the source document is kept"
+                aria-label={`Run ${job.original_filename} again`}
+                style={ghostBtn}
+              >
+                Run again
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <button
+              onClick={onViewProgress}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                cursor: 'pointer',
+                fontSize: 11,
+                color: 'var(--accent)',
+                textAlign: 'left',
+                textDecoration: 'underline',
+              }}
+            >
+              View progress →
+            </button>
+            {cancellable && (
+              <button
+                onClick={onCancel}
+                title="Stop this run — the source document is kept"
+                aria-label={`Cancel ${job.original_filename}`}
+                style={ghostBtn}
+              >
+                Cancel
+              </button>
+            )}
+          </>
         )}
 
         <div style={{ flex: 1 }} />

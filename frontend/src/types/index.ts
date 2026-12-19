@@ -6,11 +6,13 @@
 
 export type JobStatus =
   | 'uploaded'
+  | 'queued'
   | 'processing'
   | 'for_review'
   | 'reviewing'
   | 'completed'
   | 'failed'
+  | 'cancelled'
 
 export interface Job {
   id: string
@@ -684,6 +686,13 @@ export interface BundleStatus {
 /** The 202 answer of POST /api/jobs/{id}/finalize (#1063): the rebuild is queued. */
 export interface FinalizeAccepted extends BundleStatus {
   status: JobStatus
+}
+/** The 200 answer of POST /api/jobs/{id}/cancel (#1150): a queued or processing job
+ *  was cancelled — its run stops, the source document is kept, and POST /rerun runs
+ *  the report again. */
+export interface CancelResult {
+  job_id: string
+  status: 'cancelled'
 }
 /** The data of the `bundle_building` / `bundle_ready` SSE events (#1063). */
 export interface BundleBuildEvent {

@@ -6,7 +6,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Loader2, AlertTriangle, RotateCw } from 'lucide-react'
-import { fetchJobs, updateJobStatus, deleteJob, errorDetail, BundleRefusedError, fetchLlmDiagnostic } from '../api/client'
+import { fetchJobs, updateJobStatus, deleteJob, cancelJob, rerunJob, errorDetail, BundleRefusedError, fetchLlmDiagnostic } from '../api/client'
 import type { Job, JobStatus } from '../types'
 import { JOB_STATUS_LABEL } from '../components/jobStatus'
 import ProgressModal from '../components/ProgressModal'
@@ -176,6 +176,20 @@ export default function Dashboard() {
     onError:   () => alert('Could not delete job — check server logs'),
   })
 
+  // #1150: stopping a queued or processing run, and running a cancelled report
+  // again (its source document was kept).  Both are writer actions; the cards
+  // only get their handlers when the page may write.
+  const cancelMutation = useMutation({
+    mutationFn: (id: string) => cancelJob(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
+    onError:   () => alert('Could not cancel the job — check server logs'),
+  })
+  const rerunMutation = useMutation({
+    mutationFn: (id: string) => rerunJob(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
+    onError:   () => alert('Could not run the report again — check server logs'),
+  })
+
   // ── Handlers (existing logic, unchanged) ─────────────────────────────────
 
   const openModal = useCallback((file?: File | null, bundle?: File | null, ignored?: IgnoredFile[]) => {
@@ -268,11 +282,22 @@ export default function Dashboard() {
     }
   }
 
+  // #1150: cancelling stops the run and keeps the source document — the analyst
+  // confirms first, like every irreversible action here (Review.tsx's download
+  // guard does the same).  A declined confirm sends nothing.
+  const handleCancel = (job: Job) => {
+    if (!window.confirm(`Cancel the processing of ${job.original_filename}? The source document is kept.`)) return
+    cancelMutation.mutate(job.id)
+  }
+
   // ── Derived data ─────────────────────────────────────────────────────────
 
-  // Activity strip: jobs that are not yet actionable in the kanban
+  // Activity strip: jobs that are not yet actionable in the kanban — running,
+  // queued, failed, or cancelled (#1150: a cancelled report stays here with its
+  // "Run again", it is never silently gone)
   const activityJobs = jobs.filter(j =>
-    j.status === 'processing' || j.status === 'uploaded' || j.status === 'failed'
+    j.status === 'processing' || j.status === 'uploaded' || j.status === 'failed' ||
+    j.status === 'queued' || j.status === 'cancelled'
   )
   // Kanban: jobs that are fully extracted and ready for review
   const kanbanJobs = (col: JobStatus) => jobs.filter(j => j.status === col)
@@ -478,6 +503,8 @@ export default function Dashboard() {
                     setActiveFilename(job.original_filename)
                   }}
                   onDelete={canImport ? () => deleteMutation.mutate(job.id) : undefined}
+                  onCancel={canImport ? () => handleCancel(job) : undefined}
+                  onRerun={canImport ? () => rerunMutation.mutate(job.id) : undefined}
                 />
               ))}
             </div>
