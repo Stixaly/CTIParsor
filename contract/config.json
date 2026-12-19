@@ -819,6 +819,12 @@
         "auto"
       ]
     },
+    "env OCR_MAX_PAGES": {
+      "set": false,
+      "values": [
+        "500"
+      ]
+    },
     "env OIDC_CLIENT_ID": {
       "set": false,
       "values": [
