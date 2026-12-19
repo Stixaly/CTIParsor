@@ -1263,6 +1263,30 @@
         "1"
       ]
     },
+    "env TWO_PASS_CONTEXT_CAP": {
+      "set": false,
+      "values": [
+        "1500"
+      ]
+    },
+    "env TWO_PASS_GROUP_SIZE": {
+      "set": false,
+      "values": [
+        "8"
+      ]
+    },
+    "env TWO_PASS_PAIR_CAP": {
+      "set": false,
+      "values": [
+        "24"
+      ]
+    },
+    "env TWO_PASS_RELATIONS": {
+      "set": false,
+      "values": [
+        "false"
+      ]
+    },
     "env UPLOAD_MIN_FREE_MB": {
       "set": false,
       "values": [
