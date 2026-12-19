@@ -462,8 +462,6 @@ export const updateEntity = (jobId: string, entityId: string, patch: object) =>
   req<Entity>(`/jobs/${encodeURIComponent(jobId)}/entities/${encodeURIComponent(entityId)}`, {
     method: 'PATCH', body: JSON.stringify(patch),
   })
-export const deleteEntity = (jobId: string, entityId: string) =>
-  req<{ deleted: string }>(`/jobs/${encodeURIComponent(jobId)}/entities/${encodeURIComponent(entityId)}`, { method: 'DELETE' })
 export const createEntity = (jobId: string, body: {
   value: string; entity_type: string; context?: string; confidence?: number; source?: string; mitre_id?: string | null
 }) =>

@@ -1,10 +1,10 @@
-// Popover to edit one entity: its value and its type. Types with a strict,
-// machine-readable format (IoCs) are checked by validateIoC; named types accept any
-// text. A defanged value (hxxp, [.]) is refanged before it is checked.
+// Popover to add the selected text as a new entity of some type. Types with a
+// strict, machine-readable format (IoCs) are checked by validateIoC; named types
+// accept any text. A defanged value (hxxp, [.]) is refanged before it is checked.
+// (There is no edit mode: Review only ever opens this popover to create, #1254.)
 
 import { useEffect, useRef, useState, useMemo } from 'react'
-import { Check, X, Trash2, Search, AlertTriangle } from 'lucide-react'
-import type { Entity } from '../types'
+import { Search, AlertTriangle } from 'lucide-react'
 import { ENTITY_TYPE_LABELS } from '../types'
 import { TYPE_GROUPS, typeSoft, typeInk } from './review/tokens'
 
@@ -15,7 +15,6 @@ const BODY_MAX_H = 360
 const MONO       = "'JetBrains Mono', ui-monospace, monospace"
 
 const APPROX_H_CREATE = 68  + 48 + BODY_MAX_H + 8
-const APPROX_H_EDIT   = 110 + 48 + BODY_MAX_H + 8
 
 // ── IoC format validators ─────────────────────────────────────────────────────
 // Only covers types that have a strict machine-readable format.
@@ -134,27 +133,22 @@ function validateIoC(text: string, type: string): ValidationResult | null {
 // ── types ─────────────────────────────────────────────────────────────────────
 
 export interface PopoverState {
-  mode: 'create' | 'edit'
+  mode: 'create'
   x: number
   y: number
-  text?: string
-  entity?: Entity
+  text: string
 }
 
 interface Props {
   state: PopoverState
   onClose: () => void
   onCreate?: (value: string, entityType: string, mitreId?: string) => void
-  onChangeType?: (entityId: string, entityType: string) => void
-  onAccept?: (entityId: string) => void
-  onReject?: (entityId: string) => void
-  onDelete?: (entityId: string) => void
 }
 
 // ── component ─────────────────────────────────────────────────────────────────
 
 export default function EntityPopover({
-  state, onClose, onCreate, onChangeType, onAccept, onReject, onDelete,
+  state, onClose, onCreate,
 }: Props) {
   const [query,          setQuery]          = useState('')
   const [pendingConfirm, setPendingConfirm] = useState<{
@@ -165,10 +159,8 @@ export default function EntityPopover({
   const inputRef = useRef<HTMLInputElement>(null)
   const bodyRef  = useRef<HTMLDivElement>(null)
 
-  // The text value to validate against (create = selected text, edit = entity value)
-  const textToValidate = state.mode === 'create'
-    ? (state.text ?? '')
-    : (state.entity?.value ?? '')
+  // The selected text the new entity's value comes from; IoC formats check it.
+  const textToValidate = state.text
 
   // Reset state every time the popover opens
   useEffect(() => {
@@ -211,11 +203,7 @@ export default function EntityPopover({
   }
 
   const confirmPick = (type: string) => {
-    if (state.mode === 'create' && state.text) {
-      onCreate?.(state.text, type)
-    } else if (state.mode === 'edit' && state.entity) {
-      onChangeType?.(state.entity.id, type)
-    }
+    onCreate?.(state.text, type)
     onClose()
   }
 
@@ -242,10 +230,7 @@ export default function EntityPopover({
   // Never more than the window: the popover is capped at its height (the type
   // list scrolls), where it used to reach ~480 px and lose its end below a
   // low window.
-  const approxH = Math.min(
-    state.mode === 'create' ? APPROX_H_CREATE : APPROX_H_EDIT,
-    window.innerHeight - 16,
-  )
+  const approxH = Math.min(APPROX_H_CREATE, window.innerHeight - 16)
   const left    = Math.max(8, Math.min(state.x - POP_W / 2, window.innerWidth  - POP_W - 8))
   const top     = Math.max(8, Math.min(state.y + 12,        window.innerHeight - approxH - 8))
 
@@ -291,7 +276,7 @@ export default function EntityPopover({
       >
 
         {/* ── CREATE header ─────────────────────────────────────────────── */}
-        {state.mode === 'create' && state.text && (
+        {state.text && (
           <div style={divider}>
             <p style={{
               fontSize: 10, fontWeight: 600, letterSpacing: '0.1em',
@@ -311,72 +296,6 @@ export default function EntityPopover({
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             }}>
               &ldquo;{state.text}&rdquo;
-            </p>
-          </div>
-        )}
-
-        {/* ── EDIT header ───────────────────────────────────────────────── */}
-        {state.mode === 'edit' && state.entity && (
-          <div style={divider}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, marginBottom: 4 }}>
-              <span style={{
-                padding: '2px 7px', borderRadius: 6, flexShrink: 0, fontSize: 11,
-                background: typeSoft(state.entity.entity_type),
-                color: typeInk(state.entity.entity_type),
-              }}>
-                {ENTITY_TYPE_LABELS[state.entity.entity_type] ?? state.entity.entity_type}
-              </span>
-              <span style={{
-                fontFamily: MONO, fontSize: 11, color: 'var(--ink)',
-                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-              }}>
-                {state.entity.value}
-              </span>
-            </div>
-
-            {state.entity.mitre_id && (
-              <p style={{ margin: '0 0 8px', fontFamily: MONO, fontSize: 10.5, color: 'var(--ink-3)' }}>
-                {state.entity.mitre_id}
-              </p>
-            )}
-
-            <div style={{ display: 'flex', gap: 5, marginBottom: 8 }}>
-              <button
-                onClick={() => { onAccept?.(state.entity!.id); onClose() }}
-                style={{
-                  flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4,
-                  padding: '4px 8px', borderRadius: 6, fontSize: 11, cursor: 'pointer', border: 'none',
-                  background: 'color-mix(in oklab, var(--ok) 14%, var(--bg-soft))', color: 'var(--ok)',
-                }}
-              >
-                <Check size={10} /> Accept
-              </button>
-              <button
-                onClick={() => { onReject?.(state.entity!.id); onClose() }}
-                style={{
-                  flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4,
-                  padding: '4px 8px', borderRadius: 6, fontSize: 11, cursor: 'pointer', border: 'none',
-                  background: 'color-mix(in oklab, var(--no) 12%, var(--bg-soft))', color: 'var(--no)',
-                }}
-              >
-                <X size={10} /> Reject
-              </button>
-              <button
-                onClick={() => { onDelete?.(state.entity!.id); onClose() }}
-                title="Delete entity"
-                style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  padding: '4px 8px', borderRadius: 6, fontSize: 11, cursor: 'pointer', border: 'none',
-                  background: 'var(--bg-soft)', color: 'var(--ink-3)',
-                }}
-              >
-                <Trash2 size={10} />
-              </button>
-            </div>
-
-            <p style={{ margin: 0, fontSize: 10, fontWeight: 600, letterSpacing: '0.1em',
-                        textTransform: 'uppercase', color: 'var(--ink-3)' }}>
-              Change type
             </p>
           </div>
         )}
@@ -499,19 +418,15 @@ export default function EntityPopover({
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
                   {grp.types.map(t => {
                     const isFirst  = t === firstMatch && !!query
-                    const disabled = state.mode === 'edit' && t === state.entity?.entity_type
 
-                    // Run validator for visual feedback (only in create mode)
-                    const validation = state.mode === 'create'
-                      ? validateIoC(textToValidate, t)
-                      : null
+                    // Run the validator for visual feedback on IoC types
+                    const validation = validateIoC(textToValidate, t)
                     const hasBadFormat = validation !== null && !validation.valid
 
                     return (
                       <button
                         key={t}
-                        onClick={() => !disabled && pick(t)}
-                        disabled={disabled}
+                        onClick={() => pick(t)}
                         title={hasBadFormat ? `⚠ Format mismatch — ${validation.hint}` : undefined}
                         style={{
                           background: typeSoft(t),
@@ -526,8 +441,7 @@ export default function EntityPopover({
                             : hasBadFormat
                               ? '1px solid color-mix(in oklab, var(--warn) 35%, transparent)'
                               : '1px solid transparent',
-                          cursor: disabled ? 'not-allowed' : 'pointer',
-                          opacity: disabled ? 0.3 : 1,
+                          cursor: 'pointer',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
@@ -535,7 +449,7 @@ export default function EntityPopover({
                           display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4,
                         }}
                         onMouseEnter={e => {
-                          if (!disabled) (e.currentTarget as HTMLButtonElement).style.filter = 'brightness(0.93)'
+                          (e.currentTarget as HTMLButtonElement).style.filter = 'brightness(0.93)'
                         }}
                         onMouseLeave={e => {
                           (e.currentTarget as HTMLButtonElement).style.filter = ''
@@ -544,7 +458,7 @@ export default function EntityPopover({
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>
                           {ENTITY_TYPE_LABELS[t] ?? t}
                         </span>
-                        {/* Validation badge — only for IoC types in create mode */}
+                        {/* Validation badge — only for IoC types */}
                         {hasBadFormat && (
                           <span
                             style={{
