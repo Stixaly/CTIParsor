@@ -1445,7 +1445,10 @@ def _read_pptx(path: Path) -> str:
             if text:
                 parts.append(text)
         if slide.has_notes_slide:
-            notes = slide.notes_slide.notes_text_frame.text.strip()
+            # notes_text_frame is None when the notes slide has no BODY
+            # placeholder — a valid .pptx, not a corrupt one (#1265).
+            notes_tf = slide.notes_slide.notes_text_frame
+            notes = notes_tf.text.strip() if notes_tf is not None else ""
             if notes:
                 parts.append(f"[Notes de la diapositive {index}]\n{notes}")
         blocks.append("\n".join(parts))
