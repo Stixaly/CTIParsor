@@ -2906,6 +2906,55 @@ def _bounds_index(bounds: list[tuple[int, int]], pos: int) -> int | None:
     return None
 
 
+def _mention_spans_in_text(text: str, e: RawEntity) -> list[tuple[int, int]]:
+    """#1267 — the mention spans of `e` that are positions in `text` (one chunk).
+
+    The orchestrator fills `e.mentions` with DOCUMENT-level offsets
+    (`locate_mentions` on the full report) and then passes the same RawEntity
+    objects to every chunk's enrich_chunk, so a span can point outside the
+    chunk (pair silently lost) or at unrelated text inside it (false pair).
+    A mention is kept only when it is in bounds AND `text[start:end]` is the
+    entity as written: the value, its `written` spelling, any defanged variant
+    of either (the same needle patterns the MentionIndex scans with), or the
+    cited evidence quote (#966 quote fallback).  Spans in another coordinate
+    space are dropped; when none survive, the caller re-locates the value in
+    the chunk itself.
+    """
+    from pipeline.object_mentions import _needle_pattern
+    from pipeline.regex_safety import compile_pattern
+
+    spans: list[tuple[int, int]] = []
+    if not e.mentions:
+        return spans
+    n = len(text)
+    needles = []
+    seen: set[str] = set()
+    for spelling in (e.value, e.written or ""):
+        spelling = spelling.strip()
+        if spelling and spelling.lower() not in seen:
+            seen.add(spelling.lower())
+            needles.append(compile_pattern(_needle_pattern(spelling), re.IGNORECASE))
+    quote = " ".join((e.evidence_text or "").split()).casefold()
+    for m in e.mentions:
+        if not m.mapped or m.start is None or m.end is None:
+            continue
+        s, t = m.start, m.end
+        if not (0 <= s <= t <= n):
+            continue
+        surface = text[s:t]
+        ok = False
+        for pat in needles:
+            match = pat.match(surface)
+            if match is not None and match.end() == len(surface):
+                ok = True
+                break
+        if not ok and quote and " ".join(surface.split()).casefold() == quote:
+            ok = True   # a #966 quote-located mention: the span is the citation
+        if ok:
+            spans.append((s, t))
+    return spans
+
+
 def candidate_relationship_pairs(
     text: str,
     entities: list[RawEntity],
@@ -2944,11 +2993,14 @@ def candidate_relationship_pairs(
     occ: dict[tuple[str, str], list[tuple[int, int]]] = {}
     for e in ents:
         key = (e.value.strip().lower(), e.entity_type.value)
-        spans = [(m.start, m.end) for m in e.mentions
-                 if m.mapped and m.start is not None and m.end is not None]
+        # #1267: mentions may carry document-level offsets while `text` is one
+        # chunk — keep only the spans that validate against `text`, and when
+        # none do, re-locate the value in the chunk itself.
+        spans = _mention_spans_in_text(text, e)
         if not spans:
             try:
-                spans = [(s[0], s[1]) for s in index.spans(e.value, entity_type=e.entity_type.value)]
+                spans = [(s[0], s[1]) for s in index.spans(
+                    e.value, entity_type=e.entity_type.value, written=e.written)]
             except Exception as exc:   # locating must never fail the chunk
                 logger.warning("[two-pass] mention scan failed for %r: %s", e.value, exc)
                 spans = []
