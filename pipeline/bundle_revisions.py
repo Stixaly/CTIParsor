@@ -316,6 +316,9 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "A relationship's assertion status (ADR-0119) survives the worker INSERT and the finalize rebuild: a "
      "relation denied by its own citation ships with x_assertion_polarity=denied instead of affirmed, and an "
      "analyst PATCH survives finalize (#1194)",
+    ("792e7c61", "2026-12-19",
+     "A domain-with-path LIKE pattern escapes the path's _ and % (STIX 2.1 §9.6), so an Indicator pattern "
+     "no longer matches any character at an underscore or any suffix at a percent (#1200)",
      "mapping"),
 )
 

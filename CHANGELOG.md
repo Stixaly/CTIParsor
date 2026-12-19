@@ -59,6 +59,11 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Four small defects from the 19-day PR review (#1200).** (1) A domain-with-path `LIKE` pattern now escapes the
+  path's `_` and `%` wildcards (STIX 2.1 §9.6) — bundle-affecting, see `BUNDLE_AFFECTING`. (2) The triage table's
+  defang keeps `https://` → `hxxps://`. (3) Bundle lint L02 now fires only on duplicate names of named SDOs, not
+  on two `file` objects with the same name and different hashes. (4) The opt-in blind 3d form
+  (`STIX_VERIFY_BLIND`) is documented as not rendering assertion polarity (incompatible with ADR-0119).
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
