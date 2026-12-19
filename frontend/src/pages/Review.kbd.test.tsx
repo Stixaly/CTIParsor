@@ -182,7 +182,7 @@ describe('Review — a double press of a/r/u sends one PATCH and moves on (#1248
     ['r', { accepted: false, decision_origin: 'human' }],
     ['u', { accepted: null, decision_origin: 'human' }],
   ])('two keydown %s in the same tick send a single PATCH on the focused entity', async (key, patch) => {
-    const { container } = renderReview()
+    renderReview()
     await opened()
 
     fireEvent.keyDown(window, { key: 'j' })           // focus the first pending entity
@@ -194,7 +194,7 @@ describe('Review — a double press of a/r/u sends one PATCH and moves on (#1248
   }, 20_000)
 
   it('two rapid a presses accept only the focused entity, then focus the next pending one', async () => {
-    const { container } = renderReview()
+    renderReview()
     await opened()
 
     fireEvent.keyDown(window, { key: 'j' })
