@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Role-gated UI controls are hidden from unauthorized users (#1273).**
+  The coverage ZIP export requires write access, Revalidate is not offered in read-only mode, and the dashboard Delete
+  button only appears when the API's `can_delete` (now exposed per job in `GET /api/jobs`, additive) allows it —
+  readers and other analysts' reports no longer trigger 403s. Covered by `tests/test_issue_1273.py` and vitest suites.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
