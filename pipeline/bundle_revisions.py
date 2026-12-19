@@ -37,6 +37,11 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
+    ("9ca730ea", "2026-12-19",
+     "Two-pass candidate pairs validate mention offsets against the chunk text: pairs whose entities live outside "
+     "the current chunk are now produced instead of dropped, and inter-chunk offset collisions no longer create false "
+     "pairs; only affects TWO_PASS_RELATIONS=true multi-chunk reports (#1267)",
+     "extraction"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),

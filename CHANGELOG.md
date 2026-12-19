@@ -59,6 +59,11 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Two-pass relation extraction no longer drops pairs on multi-chunk reports (#1267).**
+  `candidate_relationship_pairs` validates mention offsets against the chunk text (falling back to a chunk-local span
+  scan), so document-level offsets past the chunk no longer lose pairs and offset collisions no longer create false
+  ones. Only affects `TWO_PASS_RELATIONS=true` multi-chunk reports (BUNDLE_AFFECTING). Covered by
+  `tests/test_issue_1267.py`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
