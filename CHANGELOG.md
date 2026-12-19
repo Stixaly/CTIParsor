@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Coreference resolution is span-filtered and its chain ships as `x_coref_chain` (#1268, migration v0033).**
+  `CorefResolution.attach` filters anaphors by the evidence span, duplicate claims merge into one note with all
+  candidates, and the chain is persisted (`relationships.coref_chain_json`) and emitted on SROs. Default off
+  (`COREF_RESOLUTION=off`): bundles unchanged (BUNDLE_AFFECTING). Covered by `tests/test_issue_1268.py`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
