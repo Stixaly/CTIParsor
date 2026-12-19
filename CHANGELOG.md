@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Queue/export/graph races fixed (#1271).**
+  A superseded rebuild that succeeded (`published`) is re-queued instead of marked `failed` at max attempts;
+  `export_opencti` answers 409 on `UniqueViolation` (was 500); merge/split take the revision lock before reading
+  entities. Covered by `tests/test_issue_1271.py`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
