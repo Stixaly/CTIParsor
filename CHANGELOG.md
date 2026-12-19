@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Two-image releases now publish and pin both digests (#1207, ADR-0133).** The README/upgrading install and
+  upgrade blocks write `CTI_IMAGE` and `CTI_WORKER_IMAGE`; `scripts/release_files.sh` resolves, attests and
+  publishes both images (two SBOMs, both digests in the Release notes via `release.py notes --worker-image`);
+  `release.yml` tags both packages; `check_clean_install.sh` requires and verifies both.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
