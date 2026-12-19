@@ -112,11 +112,13 @@ and how a fork changes them.
     `STIX_ENRICHMENT_ENABLED=false`.
   - `GET /api/health`: 200, or 503 when the database does not answer.
   - The job statuses `uploaded`, `queued`, `processing`, `for_review`,
-    `reviewing`, `completed` and `failed`.
+    `reviewing`, `completed` and `failed`, plus `cancelled` (additive,
+    #1150/#1203).
   - The layout of the detection export archive:
     `rules/{format}/{corpus}__{slug}.{ext}`, `MANIFEST.json`, `README.txt`.
 - **Progress (SSE),** `GET /api/jobs/{id}/progress`: the event names
-  `connected`, `queued`, `stage`, `partial_graph` and `done`. The events
+  `connected`, `queued`, `stage`, `partial_graph`, `bundle_building`,
+  `bundle_ready` and `done`. The events
   recorded for the job carry an `id`, and a client that reconnects with
   `Last-Event-ID` resumes after it. `done` carries `status`, and `error` when
   the job failed or the stream timed out.
