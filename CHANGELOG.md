@@ -59,6 +59,11 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Seven small confirmed defects fixed (#1275).**
+  Detection artifact matching is whole-word (CamelCase aware) instead of substring, `license: null` no longer crashes
+  rule building, the progress SSE stream accepts `cancelled`, an empty upload answers 400 (was 500), the CLI exits
+  non-zero when the TAXII push had failures, `/graph/:jobId` is keyed by job, the debounced-finalize timer is nulled
+  on cleanup, and SECURITY.md names CIRCL (not NVD) for the stage 2f lookup. Covered by `tests/test_issue_1275.py`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
