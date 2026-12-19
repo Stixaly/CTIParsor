@@ -801,6 +801,18 @@
         "true"
       ]
     },
+    "env OBJECT_PROPERTIES": {
+      "set": false,
+      "values": [
+        "true"
+      ]
+    },
+    "env OBJECT_PROPERTY_MALWARE_TYPES": {
+      "set": false,
+      "values": [
+        "false"
+      ]
+    },
     "env OCR_LANG": {
       "set": false,
       "values": [

@@ -50,6 +50,7 @@ _CAPTURED_ENV = (
     "LLM_MAX_PROMPT_LENGTH", "LLM_DOC_MAX_PROMPT_LENGTH", "LLM_MAX_RESPONSE_LENGTH",
     "LLM_MAX_OUTPUT_TOKENS", "LLM_TIMEOUT", "LLM_JSON_SCHEMA",
     "STIX_VERIFY_MIN_RELS", "STIX_VERIFY_BATCH_SIZE", "STIX_VERIFY_HOLD_NON_STATEMENT", "TTP_VERIFY_MIN",
+    "OBJECT_PROPERTIES",
     "STIX_VERIFY_CITE_FIRST", "STIX_VERIFY_BLIND", "STIX_VERIFY_MULTICLASS",
     "STIX_VERIFY_PARAGRAPH_FIRST", "CONSENSUS_DISAGREE_REVIEW",
     "COREF_RESOLUTION", "COREF_CHUNK_NOTES",
@@ -237,6 +238,9 @@ def captured_env() -> dict[str, str]:
     env["LLM_JSON_SCHEMA"] = "true" if env_bool("LLM_JSON_SCHEMA", default=True) else "false"
     # Off by default; when on, claims without a factual statement are held (#670).
     env["STIX_VERIFY_HOLD_NON_STATEMENT"] = "true" if env_bool("STIX_VERIFY_HOLD_NON_STATEMENT") else "false"
+    # #975: rich object properties, on by default but only ever cited values.
+    from pipeline.object_properties import properties_enabled
+    env["OBJECT_PROPERTIES"] = "true" if properties_enabled() else "false"
     # The Stage 3f select knobs (#935/#981), recorded with their effective value
     # (false / 180 / 160 by default), so the record says which variant the run
     # used whether or not the variable was set.

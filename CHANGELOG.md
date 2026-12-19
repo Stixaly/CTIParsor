@@ -9,6 +9,14 @@ theme.
 
 ## [Unreleased]
 
+- **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
+  `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
+  come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
+  entity, each value carrying its localized citation (`x_ctiparsor_citations`, covered by the mapping ledger) and
+  pinned to the STIX 2.1 vocabulary plus documented extensions; out-of-vocab values are refused and counted.
+  Aliases stay under ADR-0132 (ATT&CK spellings only — no unwanted OpenCTI merge on import). The review UI shows and
+  cites each value on the entity card. Kill switches `OBJECT_PROPERTIES` / `OBJECT_PROPERTY_<NAME>` (not
+  rerun-overridable). Contract and stage 4 reference fixtures regenerated.
 - **A long extension name no longer stalls STIX validation.** stix2validator 3.3.1's schemas name a custom
   extension with `^([a-z][a-z0-9]*)+(-[a-z0-9]+)*\-ext$`, which backtracks exponentially on a run of letters
   that does not end in `-ext` (22 letters inside an observed-data object: 10 s; the baseline intake fuzzer timed
