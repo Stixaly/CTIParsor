@@ -59,6 +59,11 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Numeric settings now have finiteness and range bounds (#1246).**
+  A single bounds table (`ENV_NUMBER_BOUNDS` in `pipeline/env_flags.py`) is applied at read time and at rerun-override
+  validation: `nan`/`inf`/out-of-range values warn and fall back to the default, rerun overrides outside the range are
+  rejected with 400 naming the key and range, and a stage 2d/2e that reads zero chunks of a non-empty text fails
+  explicitly instead of silently succeeding.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
