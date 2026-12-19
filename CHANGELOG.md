@@ -123,6 +123,16 @@ theme.
   bundle (RLock-guarded) keeps a single version of the list for the whole bundle; the gazetteer rebuilds from
   the same snapshot; an unreadable list is flagged in the Stage 2b report; secrets are redacted from error
   messages. Measured cost: ~5 ms per re-read for 5 000 active rows.
+- **Cancel a queued or running job (#1150).** `POST /api/jobs/{id}/cancel` (analyst, 10/minute) gives a queued or
+  processing job the final status `cancelled`, with its `done` event, in one transaction; any other status answers
+  409. Any analyst may cancel any report (shared team space, ADR-0097); the audit log keeps who did. A queued job is
+  never claimed again. A running one stops: its subprocess re-reads the job at most every 5 seconds (measured
+  6–8 s from the cancel), and the queue loop terminates what is left (terminate, 5 s, then kill), also when the
+  report was deleted after its cancel. A result that arrives late writes nothing over the cancel, and crash
+  recovery never requeues a cancelled job. The source document is kept (only the LLM checkpoint is removed): a
+  cancelled report can be run again or deleted, not edited or finalized. The dashboard has *Cancel* (with a
+  confirmation) on queued and running reports and *Run again* on cancelled ones; the progress dialog says
+  *Cancelled*. No migration.
 - **Export to OpenCTI from the review page (#1142).** An analyst opens *Export to OpenCTI* next to *Download
   STIX* (hidden for a reader, disabled with its reason when the bundle is not validated), picks an administered
   destination, previews it, then confirms. The export sends the previewed bundle's SHA-256 and answers 409 if the
