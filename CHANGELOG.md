@@ -43,6 +43,10 @@ theme.
   bundle with that status (`x_assertion_polarity`) instead of being rebuilt as `affirmed`, and the value
   pushed to OpenCTI/TAXII matches the bundle. Bundle-affecting for jobs already stored (BUNDLE_AFFECTING).
 
+- **Stage 3f: a `selected` list of raw id strings is no longer read as an abstention (#1241).**
+  `{"selected": ["T1059"]}` now falls through to UNPARSED (all candidates go to review) instead of selecting nothing
+  silently, and when no ATT&CK index is available LLM proposals are counted as `no_id` instead of being accepted on
+  regex shape alone. Covered by `tests/test_issue_1241.py`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
