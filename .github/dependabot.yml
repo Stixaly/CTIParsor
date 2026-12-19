@@ -39,10 +39,17 @@ updates:
       - dependency-name: python
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
 
+  # Not a new PostgreSQL major: its image starts a new, empty cluster beside the
+  # old one in the data volume, so a major is a data move (`make db-upgrade`,
+  # docs/upgrading.md), tested and announced as its own change (ADR-0076), never
+  # a routine bump.  Minors and new digests of the same major still arrive here.
   - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
 
   # The throwaway OpenCTI test stack (#937): its images are pinned by digest
   # (name:tag@sha256:...), and Dependabot proposes the new tag and digest as a
