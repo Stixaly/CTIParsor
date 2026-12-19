@@ -59,6 +59,11 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Review/Graph messages are no longer misleading (#1251).**
+  The undo auto-accept tally counts only the latest failed writes (superseded ones are reported separately), the split
+  panel announces when the value already exists on an entity of the same type (and refuses a type collision up front),
+  and graph nodes sharing a value across different types are flagged. Covered by `rowWrites.issue1251.test.ts`,
+  `SplitPanel.issue1251.test.tsx`, `buildGraphData.issue1251.test.ts`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
