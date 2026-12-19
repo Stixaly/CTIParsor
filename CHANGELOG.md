@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Stage 4 strips CVE and ATT&CK ids before dedup (#1264).**
+  A whitespace-padded value (`CVE-2024-1234 `) now yields a single `vulnerability` with clean `name`/`external_id`/NVD
+  URL and a `validated` bundle, instead of a duplicate object pair failing Stage 5. Bundle-affecting (BUNDLE_AFFECTING).
+  Covered by `tests/test_issue_1264.py`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
