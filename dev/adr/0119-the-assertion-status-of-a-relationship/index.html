@@ -7533,6 +7533,18 @@ in the text itself:</p>
    insert is the one-line follow-up when worker.py is next touched.</p>
 </li>
 </ol>
+<p><em>Amendment 2026-12-19 (#1194): the limit is lifted.</em> The worker's
+   relationships <code>INSERT</code> now lists <code>assertion_json</code> (written from
+   <code>rel.assertion</code> via <code>assertion_to_json</code>, for <code>relationships</code> and
+   <code>rel_review</code> rows alike), and the finalize (<code>re_run_final_stages</code>) re-reads
+   it with <code>assertion_from_json</code> when it rebuilds <code>RelationshipExtracted</code> from
+   the stored rows — so a denied/hypothetical/past/named_third_party status
+   survives the run → store → rebuild round trip into the bundle's
+   <code>x_assertion_*</code> properties, and an analyst PATCH of the assertion is no
+   longer reset to the default at finalize. The Stage 3r baseline rewrite
+   (<code>_stage3r_relation</code>) keeps the column on MATCHED rows; baseline-imported
+   rows still store NULL (the baseline intake does not read <code>x_assertion_*</code>,
+   a separate open point). The decision itself is unchanged.</p>
 <h2 id="consequences">Consequences<a class="headerlink" href="#consequences" title="Permanent link">&para;</a></h2>
 <ul>
 <li>The evaluation gold's <code>negatives</code> (36 cases, 12 of them relations) must be
