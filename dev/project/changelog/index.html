@@ -7848,6 +7848,15 @@
 theme.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <ul>
+<li><strong>PostgreSQL back to 18 (#1204).</strong> A Dependabot bump (<code>5924a8d8</code>, 2026-11-28) had moved the <code>postgres</code>,
+  <code>backup</code> and <code>backup-init</code> images to <code>postgres:19-alpine</code> without a data move, while CI, the docs and
+  <code>scripts/db_upgrade.sh</code> stayed on 18: an existing stack stopped at its next start (the 19 image starts an
+  empty cluster beside the 18 one in <code>pg-data-18</code>). The three images are back on <code>postgres:18-alpine</code> at the
+  digest <code>scripts/db_upgrade.sh</code> pins, and Dependabot no longer proposes a new PostgreSQL major: a major is a
+  data move, tested and announced as its own change (ADR-0076). <strong>If you started a new install from <code>main</code>
+  between 2026-12-15 and this change</strong>, its data is in a PostgreSQL 19 cluster that 18 cannot read: before
+  pulling, <code>pg_dump</code> it with the 19 image, then restore it into 18 (docs/upgrading.md), or keep your local
+  <code>compose.yaml</code> on 19 until a tested 18 → 19 move ships.</li>
 <li><strong>Versioned documentation site on GitHub Pages (#943, ADR-0141).</strong> Built with MkDocs, Material for MkDocs
   (<code>theme.font: false</code>, light/dark palette, built-in search), and <code>mike</code> (<code>mkdocs.yml</code>, <code>strict: true</code>,
   <code>docs/index.md</code>) under seven audience sections with dynamically populated ADR, evaluation, and release
