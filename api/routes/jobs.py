@@ -255,7 +255,25 @@ def _extraction_scope(raw: str | None) -> dict | None:
         return None
 
 
-def _summary(row) -> dict:
+def _counts_by_job(conn, job_ids: list[str]) -> dict[str, dict[str, int]]:
+    """The entity/relationship row counts of each given job, one grouped COUNT per table restricted to
+    those ids (#1272): GET /api/jobs reports the same counts as GET /api/jobs/{id}, without one query
+    per job.  A job with no rows is simply absent here and reports 0."""
+    if not job_ids:
+        return {}
+    placeholders = ",".join("?" * len(job_ids))
+    counts: dict[str, dict[str, int]] = {}
+    for table, field in (("entities", "entity_count"), ("relationships", "relationship_count")):
+        for row in conn.execute(
+            f"SELECT job_id, COUNT(*) AS n FROM {table} WHERE job_id IN ({placeholders}) GROUP BY job_id",
+            tuple(job_ids),
+        ).fetchall():
+            counts.setdefault(row["job_id"], {})[field] = row["n"]
+    return counts
+
+
+def _summary(row, counts: dict | None = None) -> dict:
+    counts = counts or {}
     return {
         "id": row["id"],
         "original_filename": row["original_filename"],
@@ -266,6 +284,9 @@ def _summary(row) -> dict:
         "extraction_scope": _extraction_scope(row["extraction_scope_json"]),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
+        # Additive fields (#1272), same values as GET /api/jobs/{id}; 0 until the job has rows.
+        "entity_count": counts.get("entity_count", 0),
+        "relationship_count": counts.get("relationship_count", 0),
     }
 
 
@@ -301,13 +322,15 @@ def list_jobs(
 ):
     """Every job, newest first.  Without `limit` the whole list, as before.  With `limit`, one page of at
     most `limit` jobs, ordered by created_at DESC then id DESC; when more jobs follow, the response
-    header X-Next-Cursor holds the cursor of the next page (keyset pagination, no OFFSET)."""
+    header X-Next-Cursor holds the cursor of the next page (keyset pagination, no OFFSET).  Every entry
+    also carries entity_count and relationship_count, the same values GET /api/jobs/{id} returns (#1272)."""
     if limit is None:
         if cursor is not None:
             raise HTTPException(400, "cursor needs limit")
         with get_conn() as conn:
             rows = conn.execute(_JOB_SUMMARY_COLUMNS + " ORDER BY created_at DESC").fetchall()
-        return [_summary(row) for row in rows]
+            counts = _counts_by_job(conn, [row["id"] for row in rows])
+        return [_summary(row, counts.get(row["id"])) for row in rows]
 
     sql = _JOB_SUMMARY_COLUMNS
     params: list[Any] = []
@@ -320,11 +343,13 @@ def list_jobs(
     params.append(limit + 1)
     with get_conn() as conn:
         rows = conn.execute(sql, tuple(params)).fetchall()
-    page = rows[:limit]
+        page = rows[:limit]
+        # Counts of the page's jobs only — not of the extra row fetched to detect the next page.
+        counts = _counts_by_job(conn, [row["id"] for row in page])
     if len(rows) > limit:
         last = page[-1]
         response.headers["X-Next-Cursor"] = _encode_cursor(last["created_at"], last["id"])
-    return [_summary(row) for row in page]
+    return [_summary(row, counts.get(row["id"])) for row in page]
 
 
 def _enrichment(conn, job_id: str) -> dict:
