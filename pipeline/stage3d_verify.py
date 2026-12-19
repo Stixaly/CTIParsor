@@ -78,6 +78,7 @@ Design note — circular import avoidance:
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -796,6 +797,9 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
         llm_stats.bump("rel_verification_failed")
         return _Batch(held=[hold(r, "verification call failed") for r in rels])
 
+    # Issue #1244: claim numbers the answer gave more than one verdict for
+    # (empty in the blind form, which never numbers claims).
+    conflicts: set[int] = set()
     if blind:
         answers = parse_blind_answers(raw, len(questions))
         if answers is None:
@@ -821,16 +825,28 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
             else:
                 llm_stats.bump("rel_blind_not_retrieved")
     else:
-        parsed = parse_numbered_claims(raw, len(rels))
+        # Issue #1244: a duplicated `n` is collected in `conflicts` — the
+        # first verdict is kept by the parser, and the claim is held below,
+        # never decided by the second (contradictory) verdict.
+        parsed = parse_numbered_claims(raw, len(rels), conflicts=conflicts)
         if parsed is None:
             logger.warning(f"Could not parse verification response — {len(rels)} relationships held for review")
             llm_stats.bump("rel_verification_unparsed")
             return _Batch(held=[hold(r, "verification answer unparseable") for r in rels])
         verifications = parsed
+        if conflicts:
+            llm_stats.bump("rel_verification_duplicate_n", len(conflicts))
         llm_stats.bump("rel_verification_ok")
 
     out = _Batch()
     for i, rel in enumerate(rels):
+        if (i + 1) in conflicts:
+            # Issue #1244: the answer gave two verdicts for this claim.  With
+            # contradictory verdicts there is no single trustworthy true/false
+            # one: the claim goes to review (ADR-0082), it is not verified by
+            # the last verdict.
+            out.held.append(hold(rel, "verification gave no true/false verdict"))
+            continue
         v = verifications.get(i + 1)
         if v is None:
             out.held.append(hold(rel, "verification answer silent on this claim"))
@@ -923,7 +939,12 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
                         continue
             if assertion.modality != AssertionModality.CERTAIN:
                 word = (assertion.modality_word or "").strip().lower()
-                if not word or word not in quote.lower():
+                # Issue #1244: the founding word must appear as a WHOLE word in
+                # the quote — a substring test let "may" match "mayhem" and
+                # "might" match "mighty".  A word shorter than two letters
+                # proves nothing ("a" is a word of almost any sentence), so it
+                # is refused outright.
+                if len(word) < 2 or re.search(rf"\b{re.escape(word)}\b", quote.lower()) is None:
                     out.held.append(hold(rel.model_copy(update={"evidence_text": _cut_quote(quote, quote_cap)}),
                                          "modality word missing from the quote"))
                     continue
