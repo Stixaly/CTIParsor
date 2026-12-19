@@ -2,7 +2,7 @@
 // stream fills in. The data comes from useSSE, which follows the job's progress
 // stream. Tab focus stays inside the dialog, and returns to returnFocusTo on close.
 
-import { X, Loader2, CheckCircle2, AlertCircle } from 'lucide-react'
+import { X, Loader2, CheckCircle2, AlertCircle, Ban } from 'lucide-react'
 import { useSSE } from '../hooks/useSSE'
 import { useEffect, useId, useMemo, useRef, type RefObject } from 'react'
 import GraphCanvas, { type GraphCanvasHandle } from './graph/GraphCanvas'
@@ -125,6 +125,9 @@ export default function ProgressModal({ jobId, filename, onClose, returnFocusTo 
   const completedStages = new Set(events.filter(e => e.stage).map(e => stageOrder(e.stage!)))
   const latest = events.filter(e => e.stage !== undefined).slice(-1)[0]
   const failed = events.some(e => e.status === 'failed')
+  // #1150: the cancel route stores its done event as {"status": "cancelled"} — the
+  // dialog must say so, never "Pipeline failed", and tick nothing green.
+  const cancelled = events.some(e => e.status === 'cancelled')
   const currentStageN = stageOrder(latest?.stage ?? 0)
 
   // Latest event for a given stage (used for completed detail lines)
@@ -238,9 +241,9 @@ export default function ProgressModal({ jobId, filename, onClose, returnFocusTo 
           {/* Stage list */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, overflowY: 'auto' }}>
             {STAGES.map(stage => {
-              // Finished only on success: the stage a failed (or lost) run was in
-              // did not complete, and must not be ticked green (#347, #293).
-              const finished = done && !failed && !lost
+              // Finished only on success: the stage a failed, lost or cancelled (#1150)
+              // run was in did not complete, and must not be ticked green (#347, #293).
+              const finished = done && !failed && !cancelled && !lost
               const isComplete = completedStages.has(stage.n) && (finished || currentStageN > stage.n)
               const isActive   = !done && currentStageN === stage.n
               const detail = getStageDetail(stage.n)
@@ -291,6 +294,11 @@ export default function ProgressModal({ jobId, filename, onClose, returnFocusTo 
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--no)' }}>
                 <AlertCircle size={15} />
                 Pipeline failed — check server logs
+              </div>
+            ) : cancelled ? (
+              <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--ink-2)' }}>
+                <Ban size={15} />
+                Cancelled — the run stopped, the source document is kept
               </div>
             ) : lost ? (
               <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--warn)' }}>

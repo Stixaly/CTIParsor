@@ -44,3 +44,55 @@ describe('ActivityCard — the rail of a sub-stage (#882)', () => {
     expect(railWidth(container)).toBe('40%')
   })
 })
+
+// #1150: a queued or processing run can be stopped; a cancelled report stays on
+// the board with its "Run again".  The handlers are the page's gate (a reader
+// gets none); the card itself only offers them while they fit the status.
+describe('ActivityCard — cancelling and running again (#1150)', () => {
+  it('offers Cancel while the job runs, and calls it', () => {
+    const onCancel = vi.fn()
+    const { rerender } = render(
+      <ActivityCard job={JOB} relTime={relTime} onViewProgress={() => {}} onCancel={onCancel} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel apt29.pdf' }))
+    expect(onCancel).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <ActivityCard job={{ ...JOB, status: 'queued' }} relTime={relTime} onViewProgress={() => {}} onCancel={onCancel} />,
+    )
+    expect(screen.getByRole('button', { name: 'Cancel apt29.pdf' })).toBeInTheDocument()
+  })
+
+  it('has no Cancel button without a handler (a reader)', () => {
+    render(<ActivityCard job={JOB} relTime={relTime} onViewProgress={() => {}} />)
+    expect(screen.queryByRole('button', { name: /Cancel/ })).not.toBeInTheDocument()
+  })
+
+  it('offers no Cancel once the run has ended (failed or cancelled)', () => {
+    const onCancel = vi.fn()
+    const { rerender } = render(
+      <ActivityCard job={{ ...JOB, status: 'failed' }} relTime={relTime} onViewProgress={() => {}} onCancel={onCancel} />,
+    )
+    expect(screen.queryByRole('button', { name: /Cancel/ })).not.toBeInTheDocument()
+
+    rerender(
+      <ActivityCard job={{ ...JOB, status: 'cancelled' }} relTime={relTime} onViewProgress={() => {}} onCancel={onCancel} />,
+    )
+    expect(screen.queryByRole('button', { name: /Cancel/ })).not.toBeInTheDocument()
+  })
+
+  it('shows a cancelled job as Cancelled, and offers Run again when one is given', () => {
+    const onRerun = vi.fn()
+    render(
+      <ActivityCard job={{ ...JOB, status: 'cancelled' }} relTime={relTime} onViewProgress={() => {}} onRerun={onRerun} />,
+    )
+    expect(screen.getByText(/Cancelled ·/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Run apt29.pdf again' }))
+    expect(onRerun).toHaveBeenCalledTimes(1)
+  })
+
+  it('has no Run again button without a handler', () => {
+    render(<ActivityCard job={{ ...JOB, status: 'cancelled' }} relTime={relTime} onViewProgress={() => {}} />)
+    expect(screen.queryByRole('button', { name: /Run again/ })).not.toBeInTheDocument()
+  })
+})

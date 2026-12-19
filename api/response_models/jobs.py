@@ -13,8 +13,10 @@ from pydantic import Field, JsonValue
 from api.response_models import Response as ApiResponse
 
 # Every status a job row holds: the values the code writes to `jobs.status` (set_job_status, _finalize_job,
-# the queue loop and the worker). The metrics route emits one series per value (api/routes/metrics.py).
-JobStatus = Literal["uploaded", "queued", "processing", "for_review", "reviewing", "completed", "failed"]
+# the queue loop and the worker, the cancel route). The metrics route emits one series per value
+# (api/routes/metrics.py).
+JobStatus = Literal["uploaded", "queued", "processing", "for_review", "reviewing", "completed", "failed",
+                    "cancelled"]
 
 
 class ExtractionScope(ApiResponse):
@@ -32,7 +34,8 @@ class JobSummary(ApiResponse):
 
     id: str
     original_filename: str
-    status: JobStatus = Field(description="uploaded, queued, processing, for_review, reviewing, completed or failed.")
+    status: JobStatus = Field(description="uploaded, queued, processing, for_review, reviewing, completed, failed "
+                                         "or cancelled.")
     tlp_level: str | None
     pap_level: str | None
     pipeline_mode: str = Field(description="full, or enrich when the job was created from a baseline (ADR-0090).")
@@ -185,6 +188,16 @@ class DeleteResult(ApiResponse):
         description="Present only when files of the deleted job are still on disk after the DELETE: how many. "
                     "They are retried at start-up, on each retention sweep and by a DELETE of the same id.",
     )
+
+
+class CancelResult(ApiResponse):
+    """POST /api/jobs/{id}/cancel answered 200 (#1150): a queued or processing job was
+    cancelled — its run stops, the source document is kept, and the job can be run
+    again (POST /api/jobs/{id}/rerun)."""
+
+    job_id: str = Field(description="The id of the cancelled job.")
+    status: Literal["cancelled"] = Field(description="Always 'cancelled': the job's status when the answer "
+                                                     "was written.")
 
 
 # The ledger is stored inside each bundle, written by every release since

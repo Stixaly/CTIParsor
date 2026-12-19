@@ -9,6 +9,16 @@ import { AuthContext } from '../context/AuthContext'
 // A server that does not answer must not look like an empty Dashboard, and a
 // report that cannot be opened must say so.
 
+// The running card's rail follows the progress stream (#882); jsdom has no
+// EventSource, so the hook is stubbed as the card's own tests stub it — with
+// the full shape, in case a test ever opens the progress dialog.
+const sse = vi.hoisted(() => ({ latestStage: undefined as { stage?: number | string } | undefined }))
+vi.mock('../hooks/useSSE', () => ({
+  useSSE: () => ({
+    latestStage: sse.latestStage, events: [], done: false, lost: false, partialGraphEvents: [],
+  }),
+}))
+
 const JOB: Job = {
   id: 'job-1', original_filename: 'apt29.pdf', status: 'for_review',
   created_at: '2026-09-28T08:00:00Z', updated_at: '2026-09-28T08:00:00Z',
@@ -30,6 +40,8 @@ const api = vi.hoisted(() => ({
   inspectBaseline: vi.fn(),
   fetchBundleWithVerdict: vi.fn(),
   fetchLlmDiagnostic: vi.fn(),
+  cancelJob: vi.fn(),
+  rerunJob: vi.fn(),
 }))
 
 vi.mock('../api/client', async importOriginal => ({
@@ -40,6 +52,8 @@ vi.mock('../api/client', async importOriginal => ({
   inspectBaseline: api.inspectBaseline,
   fetchBundleWithVerdict: api.fetchBundleWithVerdict,
   fetchLlmDiagnostic: api.fetchLlmDiagnostic,
+  cancelJob: api.cancelJob,
+  rerunJob: api.rerunJob,
 }))
 
 /** A diagnostic answer: `wouldRun=false` is a fresh install with no LLM configured. */
@@ -83,6 +97,8 @@ beforeEach(() => {
   api.inspectBaseline.mockReset()
   api.fetchLlmDiagnostic.mockReset().mockResolvedValue(diag(true))
   api.fetchBundleWithVerdict.mockReset()
+  api.cancelJob.mockReset()
+  api.rerunJob.mockReset()
 })
 
 describe('Dashboard — a failed load is not an empty list', () => {
@@ -279,5 +295,67 @@ describe('Dashboard — the bundle download (#881)', () => {
 
     await waitFor(() => expect(names).toEqual([expected]))
     click.mockRestore()
+  })
+})
+
+// #1150: stopping a run from the activity strip, and running a cancelled report
+// again.  Both are writer actions: the page gates them on what the session may
+// do, the cards on the status, and cancelling waits for its confirmation.
+describe('Dashboard — cancelling a run and running again (#1150)', () => {
+  const RUNNING: Job = { ...JOB, id: 'job-run', original_filename: 'lazarus.pdf', status: 'processing' }
+  const CANCELLED: Job = { ...JOB, id: 'job-dead', original_filename: 'apt41.pdf', status: 'cancelled' }
+
+  function renderAs(role: 'reader' | 'analyst', listed: Job[]) {
+    api.fetchJobs.mockResolvedValue(listed)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={{
+          status: 'signed-in' as const,
+          me: { auth_mode: 'local' as const, username: 'u', display_name: 'U', role, auth_source: 'local' as const, csrf_token: 'c' },
+          can: (minimum: 'reader' | 'analyst' | 'admin') => minimum === 'reader' || role === 'analyst',
+          setMe: () => undefined, signOut: () => Promise.resolve(), refresh: () => Promise.resolve(),
+        }}>
+          <MemoryRouter initialEntries={['/dashboard']}>
+            <Routes><Route path="/dashboard" element={<Dashboard />} /></Routes>
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    )
+  }
+
+  it('cancels only once the confirmation is accepted, and sends nothing when it is declined', async () => {
+    api.cancelJob.mockResolvedValue({ job_id: 'job-run', status: 'cancelled' })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderAs('analyst', [RUNNING])
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel lazarus.pdf' }))
+    expect(confirm).toHaveBeenCalledWith('Cancel the processing of lazarus.pdf? The source document is kept.')
+    expect(api.cancelJob).not.toHaveBeenCalled()
+
+    confirm.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel lazarus.pdf' }))
+    await waitFor(() => expect(api.cancelJob).toHaveBeenCalledWith('job-run'))
+    confirm.mockRestore()
+  })
+
+  it('runs a cancelled report again from its card', async () => {
+    api.rerunJob.mockResolvedValue({
+      job_id: 'child-1', parent_job_id: 'job-dead', run_label: null, status: 'queued',
+      inherit_decisions: false, overrides: [],
+    })
+    renderAs('analyst', [CANCELLED])
+
+    expect(await screen.findByText(/Cancelled ·/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Run apt41.pdf again' }))
+    await waitFor(() => expect(api.rerunJob).toHaveBeenCalledWith('job-dead'))
+  })
+
+  it('gives a reader neither button', async () => {
+    renderAs('reader', [RUNNING, CANCELLED])
+
+    expect(await screen.findByText('lazarus.pdf')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Cancel/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Run again/ })).not.toBeInTheDocument()
   })
 })

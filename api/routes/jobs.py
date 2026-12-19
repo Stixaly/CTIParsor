@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from api.auth.deps import current_user
 from api.auth.store import User
 from api.baseline_store import EXCLUDED_LISTED
-from api.db import _lock, get_conn, now_iso, transaction
+from api.db import EVENT_DONE, EVENT_STAGE, _insert_progress_event, _lock, get_conn, now_iso, transaction
 from api.logging_config import get_logger, one_line
 from api.paths import output_dir, uploads_dir
 from api.rate_limit import limiter
@@ -29,6 +29,7 @@ from api.response_models.jobs import (
     BundleLint,
     BundleMeta,
     BundleStatus,
+    CancelResult,
     DeleteResult,
     FinalizeAccepted,
     FinalizeResult,
@@ -470,12 +471,14 @@ def get_baseline_intake(job_id: str):
 @router.patch("/{job_id}", response_model=StatusResult, response_model_exclude_unset=True,
                responses=_BUNDLE_REFUSED)
 def update_job_status(job_id: str, patch: StatusPatch):
-    """Set a job's status.  409 while a worker runs the job (#385, as DELETE does), and
+    """Set a job's status.  409 while a worker runs the job (#385, as DELETE does), 409 for a
+    cancelled job -- its terminal state stands until it is run again (#1150) -- and
     409 for `completed` while the stored bundle is one the STIX schemas refused (see finalize)."""
     valid = {"for_review", "reviewing", "completed", "failed"}
     if patch.status not in valid:
         raise HTTPException(400, f"Invalid status. Valid: {valid}")
     running = False
+    cancelled = False
     refused: list[str] | None = None
     conflict: str | None = None
     rowcount = 0
@@ -492,6 +495,10 @@ def update_job_status(job_id: str, patch: StatusPatch):
                 # would leave the job unleased, and requeue_orphans would never
                 # take it back.
                 running = True
+            elif row and row["status"] == "cancelled":
+                # A cancel is terminal like any other (#1150): the job is run again
+                # (POST /api/jobs/{id}/rerun) rather than moved by hand.
+                cancelled = True
             elif patch.status == "completed":
                 if row and row["bundle_validation"] == "invalid":
                     refused = _stored_errors(row["bundle_validation_errors"])
@@ -500,22 +507,24 @@ def update_job_status(job_id: str, patch: StatusPatch):
                     # A job still in a worker-execution state, or without a
                     # built bundle, must not be marked completed.
                     conflict = (f"job is {row['status']!r} with no STIX bundle yet")
-            if not running and refused is None and conflict is None:
+            if not running and not cancelled and refused is None and conflict is None:
                 if patch.status == "completed":
                     # The guard is repeated in the UPDATE's WHERE so a worker
                     # writing concurrently cannot slip between the SELECT and
-                    # the UPDATE.
+                    # the UPDATE -- nor a cancel (#1150).
                     result = conn.execute(
                         "UPDATE jobs SET status=?, updated_at=? WHERE id=? "
                         "AND bundle_json IS NOT NULL "
                         "AND bundle_validation IS DISTINCT FROM 'invalid' "
-                        "AND status NOT IN ('uploaded','queued','processing')",
+                        "AND status NOT IN ('uploaded','queued','processing','cancelled')",
                         (patch.status, now_iso(), job_id),
                     )
                 else:
-                    # Same guard as DELETE's: a worker may claim the job after the SELECT.
+                    # Same guard as DELETE's: a worker may claim the job after the SELECT,
+                    # and a cancel may commit between the two statements (#1150).
                     result = conn.execute(
-                        "UPDATE jobs SET status=?, updated_at=? WHERE id=? AND status <> 'processing'",
+                        "UPDATE jobs SET status=?, updated_at=? WHERE id=? "
+                        "AND status NOT IN ('processing','cancelled')",
                         (patch.status, now_iso(), job_id),
                     )
                 conn.commit()
@@ -523,12 +532,15 @@ def update_job_status(job_id: str, patch: StatusPatch):
                 if rowcount == 0 and row is not None:
                     again = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
                     running = again is not None and again["status"] == "processing"
+                    cancelled = again is not None and again["status"] == "cancelled"
                     if again is None:
                         # Deleted between the SELECT and the UPDATE: a 404, not the 409 of a job still running (#765).
                         row = None
     # Raise outside the lock so the lock is always released cleanly
     if running:
         raise HTTPException(409, _PROCESSING_DETAIL)
+    if cancelled:
+        raise HTTPException(409, "Cannot change the status of a cancelled job: run it again instead")
     if refused is not None:
         raise _bundle_refused(refused)
     if conflict is not None:
@@ -540,6 +552,72 @@ def update_job_status(job_id: str, patch: StatusPatch):
     return {"status": patch.status}
 
 
+_CANCEL_RESPONSES: dict[int | str, dict[str, Any]] = {
+    404: {"description": "No such job."},
+    409: {"description": "The job is not queued or processing (`detail` names its status)."},
+}
+
+
+@router.post("/{job_id}/cancel", response_model=CancelResult, response_model_exclude_unset=True,
+             responses=_CANCEL_RESPONSES)
+@limiter.limit("10/minute")
+def cancel_job(request: Request, job_id: str, user: User | None = Depends(current_user)):
+    """Stop a queued or processing job (#1150).
+
+    The job's status becomes `cancelled` in one transaction that also stores its `done` event
+    ({"status": "cancelled"}), so the SSE stream and every reader see one terminal state.  A
+    queued job is never claimed again; a processing one stops through two mechanisms: the
+    subprocess notices the cancel within the hooks' check period, and the queue loop's safety
+    net terminates what is left of it.  A finalize whose result arrives afterwards writes
+    nothing over the cancel (_finalize_job's status guard).
+
+    Only the LLM checkpoint of the job is cleaned up, after the commit and through the same
+    intent records as a DELETE (#724).  The source document is kept: a cancelled report is run
+    again (POST /api/jobs/{id}/rerun) from the same upload.
+
+    409 when the job is not queued or processing (`detail` names its status); 404 when it does
+    not exist.  Limited to 10 requests per minute."""
+    by = user.username if user is not None else None
+    with _lock:
+        with get_conn() as conn:
+            with transaction(conn):
+                # FOR UPDATE (#1150): orders this transaction against the other writers of the
+                # same row -- DELETE locks it too (_delete_job), as do a concurrent claim and
+                # cancel.  Without the lock the conditional UPDATE below would still leave a
+                # correct terminal state (its status test and the rollback refuse a stale
+                # write); the lock is kept so that two concurrent cancels answer with the exact
+                # 409 above instead of racing, and a DELETE arriving mid-cancel waits for it.
+                # No test covers that race -- this is defence the fiche asked for, not a
+                # behaviour a test proves (bugs audit, mutant d).
+                row = conn.execute("SELECT status FROM jobs WHERE id=? FOR UPDATE", (job_id,)).fetchone()
+                if row is None:
+                    raise HTTPException(404, "Job not found")
+                if row["status"] not in ("queued", "processing"):
+                    raise HTTPException(409, f"the job is not queued or processing (status: {row['status']})")
+                cur = conn.execute(
+                    "UPDATE jobs SET status='cancelled', worker_id=NULL, heartbeat_at=NULL, updated_at=? "
+                    "WHERE id=? AND status IN ('queued','processing')",
+                    (now_iso(), job_id),
+                )
+                if (cur.rowcount or 0) != 1:
+                    # Unreachable under FOR UPDATE (the row is locked until this commits);
+                    # the status test is repeated here for the same reason as PATCH's.
+                    raise HTTPException(409, f"the job is not queued or processing (status: {row['status']})")
+                # Fixed label: the progress stream is read by readers, so it never carries the
+                # name of whoever cancelled (tour 1 decision).  The audit log below keeps it.
+                _insert_progress_event(conn, job_id, EVENT_STAGE, {"label": "Cancelled"})
+                _insert_progress_event(conn, job_id, EVENT_DONE, {"status": "cancelled"})
+                # Only the checkpoint (#1150): the source stays for the rerun.  The intent to
+                # remove commits with the status change (#724); the removal runs after it.
+                checkpoints = [path for path in (output_dir() / f"{job_id}_stage3.ckpt.json",
+                                                 output_dir() / f"{job_id}_stage3.ckpt.tmp")
+                               if path.exists()]
+                _record_file_cleanups(conn, job_id, checkpoints)
+    logger.info(f"[cancel] job {one_line(job_id)} cancelled" + (f" by {by}" if by else ""))
+    _run_file_cleanups(job_id)
+    return {"job_id": job_id, "status": "cancelled"}
+
+
 _FINALIZE_RESPONSES: dict[int | str, dict[str, Any]] = {
     202: {"model": FinalizeAccepted, "description": "Queued (the default, #1063): the rebuild is recorded in "
         "`rebuild_jobs` and a worker runs it, not this request.  The body carries the job's revisions and whether "
@@ -549,7 +627,8 @@ _FINALIZE_RESPONSES: dict[int | str, dict[str, Any]] = {
     409: {"description": "Stage 5's STIX 2.1 schemas refused the bundle (`detail` is "
                          "{\"validation\": \"invalid\", \"errors\": [...]}) — only with `sync=1`, the rebuild "
                          "ran in the request; or the job is uploaded, queued "
-                         "or processing (`detail` is a text: finalize waits for the worker)."},
+                         "or processing (`detail` is a text: finalize waits for the worker) or cancelled "
+                         "(#1150: run it again instead)."},
 }
 
 
@@ -686,9 +765,9 @@ def finalize_job(job_id: str, quick: bool = False, sync: bool = False,
     bundle's `validation`: validated, unverified (schemas missing) or unknown,
     and its `export_mode`.
 
-    409 too for a job that is uploaded, queued or processing (#757), in both
-    modes: the worker owns it, so nothing is rebuilt, published or written.
-    404 when the job does not exist (also when it is deleted while it is
+    409 too for a job that is uploaded, queued, processing (#757) or cancelled (#1150), in both
+    modes: the worker owns the former, the cancel the latter, so nothing is rebuilt, published
+    or written.  404 when the job does not exist (also when it is deleted while it is
     rebuilt, sync mode); 500 is a rebuild that failed while the job exists
     (sync mode).
     """
@@ -699,6 +778,11 @@ def finalize_job(job_id: str, quick: bool = False, sync: bool = False,
         row = conn.execute(
             "SELECT status, review_revision, bundle_review_revision FROM jobs WHERE id=?", (job_id,)
         ).fetchone()
+
+    if row is not None and row["status"] == "cancelled":
+        # A cancel is terminal like any other (#1150): neither mode rebuilds or publishes
+        # over it -- the job is run again (POST /api/jobs/{id}/rerun) instead.
+        raise HTTPException(409, "Cannot finalize a cancelled job: run it again instead")
 
     if not sync:
         return _enqueue_rebuild(job_id, quick, mode, row)

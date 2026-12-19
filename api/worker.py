@@ -34,7 +34,6 @@ from api.db import (
     emit_progress,
     get_conn,
     now_iso,
-    set_job_status,
     transaction,
 )
 from api.paths import output_dir, uploads_dir
@@ -114,6 +113,11 @@ def _validation_errors_json(errors: list[str] | None) -> str | None:
 # neither reads its rows for a bundle nor publishes one.
 FINALIZE_REFUSED_STATUSES = ("uploaded", "queued", "processing")
 
+# How often a running subprocess re-reads its job's status to notice a cancel (#1150):
+# reading it on every hook call would put a database round trip in the hot path of every
+# stage, and a cancel must be noticed within this period.
+_CANCEL_CHECK_S = 5.0
+
 
 class FinalizeOvertaken(RuntimeError):
     """Review decisions kept landing while `re_run_final_stages` built (#499): every
@@ -144,6 +148,15 @@ class BundleInvalidError(RuntimeError):
                          + (f": {self.errors[0]}" if self.errors else ""))
 
 
+class JobCancelled(RuntimeError):
+    """The job was cancelled while this subprocess ran (#1150).
+
+    Raised by the hooks' cancel check and by `_run_pipeline`'s own pre-run check.
+    Like RunAborted, it ends the run silently: the cancel route already stored
+    the terminal status and the job's done event, so nothing is written here --
+    no failure, no result, no event."""
+
+
 def _finalize_job(
     job_id: str, status: str, owner_worker_id: str | None, *, bundle_json: str | None = None,
     ledger_json: str | None = None, validation: str | None = None,
@@ -152,7 +165,10 @@ def _finalize_job(
 ) -> bool:
     """Set a job's terminal status, but only if `owner_worker_id` still owns it.
 
-    A job's lease can be reclaimed by another worker (api/queue_loop.py's
+    The owner-checked form also refuses a `cancelled` row (#1150): a finalize that arrives
+    after a cancel writes nothing over the `cancelled` status its done event already
+    carries.  Every other status stands as before.  A job's lease can be reclaimed by
+    another worker (api/queue_loop.py's
     lease-based requeue_orphans) while this subprocess is still running --
     CPU starvation on a loaded host can delay the parent's heartbeat past
     WORKER_LEASE_TIMEOUT_S even though this subprocess is alive and about to
@@ -206,13 +222,14 @@ def _finalize_job(
                             "UPDATE jobs SET bundle_json=?, bundle_ledger_json=?, bundle_validation=?, "
                             "bundle_validation_errors=?, bundle_build_json=?, "
                             "bundle_review_revision=review_revision, status=?, updated_at=? "
-                            "WHERE id=? AND worker_id=?",
+                            "WHERE id=? AND worker_id=? AND status<>'cancelled'",
                             (bundle_json, ledger_json, validation, errors_json, build_json, status, now_iso(),
                              job_id, owner_worker_id),
                         )
                     else:
                         cur = conn.execute(
-                            "UPDATE jobs SET status=?, updated_at=? WHERE id=? AND worker_id=?",
+                            "UPDATE jobs SET status=?, updated_at=? WHERE id=? AND worker_id=? "
+                            "AND status<>'cancelled'",
                             (status, now_iso(), job_id, owner_worker_id),
                         )
                     updated = (cur.rowcount or 0) > 0
@@ -220,11 +237,18 @@ def _finalize_job(
                     _insert_progress_event(conn, job_id, EVENT_DONE, done)
     if updated:
         return True
-    logger.warning(
-        f"[Worker] job {job_id} was reclaimed by another worker before this "
-        f"subprocess (worker_id={owner_worker_id}) could finalize "
-        f"status={status!r} - discarding this result"
-    )
+    # Why the update matched nothing: read once more, only on this discarded path --
+    # a cancel (#1150) gets its own log tag, a reclaimed lease keeps the old warning.
+    with get_conn() as conn:
+        row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if row is not None and row["status"] == "cancelled":
+        logger.info(f"[cancel] job {job_id}: a {status!r} result arrived after the cancel - discarded")
+    else:
+        logger.warning(
+            f"[Worker] job {job_id} was reclaimed by another worker before this "
+            f"subprocess (worker_id={owner_worker_id}) could finalize "
+            f"status={status!r} - discarding this result"
+        )
     return False
 
 
@@ -783,6 +807,8 @@ class _WorkerHooks(Hooks):
         self.reconciliation: Reconciliation | None = None
         # Stage 2's type-conflict losers, stored for the finalize ledger (#397).
         self.resolved_away: list[RawEntity] = []
+        # -inf: the first check_timeout of a run always reads the job's status (#1150).
+        self._cancel_checked_at = float("-inf")
 
     def progress(self, event: str, data: dict) -> None:
         """Record one progress event of the job."""
@@ -790,10 +816,35 @@ class _WorkerHooks(Hooks):
 
     def check_timeout(self) -> None:
         """Raise TimeoutError when the job has run longer than the job timeout. A timeout of 0 or less means no
-        limit."""
+        limit.  Raise JobCancelled when this run is no longer its job's (#1150): the row is read at most
+        every _CANCEL_CHECK_S seconds, so the notice arrives within that period.  The run is no longer its
+        job's when the row is gone (the report was deleted -- tour 1, D1), the job was cancelled, or
+        another worker holds the lease (fiche decision 4a: `worker_id` different from this worker's)."""
         elapsed = time.monotonic() - self.started
         if _MAX_JOB_TIMEOUT > 0 and elapsed > _MAX_JOB_TIMEOUT:
             raise TimeoutError(f"Job timeout exceeded: {elapsed:.0f}s > {_MAX_JOB_TIMEOUT}s")
+        now = time.monotonic()
+        if now - self._cancel_checked_at >= _CANCEL_CHECK_S:
+            self._cancel_checked_at = now
+            try:
+                with get_conn() as conn:
+                    row = conn.execute("SELECT status, worker_id FROM jobs WHERE id=?", (self.job_id,)).fetchone()
+            except Exception as exc:
+                # A store that does not answer reads as "not cancelled": the run's next write
+                # fails on it anyway, and this check must not invent failures.
+                logger.warning(f"[cancel] job {self.job_id}: status not read ({exc})")
+                return
+            # Three signals, deliberately not the fiche's literal "status <> 'processing'":
+            # in production _run_pipeline stamps `processing` before the run starts, and every
+            # move away from it while the run lives is a cancel or a reclaimed lease -- both
+            # caught below.  A broader test would stop callers that run the document directly
+            # on a job that is not `processing` (proved on tests/test_alias_wiring_975.py, whose
+            # jobs sit in `reviewing`: preuve 38-hook-literal-voisin.txt).  An owner-less hook
+            # checks the status alone: it has no identity to lose.
+            if (row is None or row["status"] == "cancelled"
+                    or (self.owner is not None and row["worker_id"] != self.owner)):
+                logger.info(f"[cancel] job {self.job_id}: the run stops, nothing more is written")
+                raise JobCancelled
 
     def text_ready(self, text: str, figure_spans: list, figure_provider: str) -> None:
         """Store the report text of the job, then record its figure spans when there are any. The spans are recorded
@@ -962,7 +1013,20 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
         # and fails the job through the generic handler below.
         _apply_run_overrides(job_id)
 
-        set_job_status(job_id, "processing")
+        # Anti-resurrection (#1150): a cancel committed between the claim and this stamp
+        # keeps the job cancelled -- the conditional UPDATE below never turns a `cancelled`
+        # row back into `processing`, and this subprocess leaves without writing anything,
+        # exactly as for a run aborted by RunAborted.
+        with _lock:
+            with get_conn() as conn:
+                cur = conn.execute(
+                    "UPDATE jobs SET status='processing', updated_at=? WHERE id=? AND status <> 'cancelled'",
+                    (now_iso(), job_id),
+                )
+                conn.commit()
+        if (cur.rowcount or 0) == 0:
+            logger.info(f"[cancel] job {job_id}: cancelled before the run could start - leaving without writing")
+            raise JobCancelled
         _owner_worker_id = owner_worker_id if owner_worker_id is not None else _current_owner(job_id)
 
         # A baseline (ADR-0090) was read without the JSON schemas, which take
@@ -1022,6 +1086,12 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
                              done={"status": "for_review"}):
             return
 
+    except JobCancelled:
+        # Cancelled meanwhile (#1150): the cancel route stored the terminal status and its
+        # done event in its own transaction; this run leaves without writing anything, as for
+        # RunAborted -- no failure, no result, no event.
+        logger.info(f"[cancel] job {job_id}: the run stopped on the cancel - nothing was written")
+        return
     except RunAborted:
         return
     except BaselineError as exc:

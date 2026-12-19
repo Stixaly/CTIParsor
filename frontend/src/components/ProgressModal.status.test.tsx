@@ -37,6 +37,20 @@ describe('ProgressModal — the outcome', () => {
       .toBe(0)
   })
 
+  it('says Cancelled when the final event carries cancelled, never failed (#1150)', () => {
+    sse.value = {
+      events: [{ stage: 1, chars: 10, chunks: 1 }, { status: 'cancelled' }],
+      done: true, lost: false, partialGraphEvents: [],
+    }
+    const { container } = render(<ProgressModal jobId="j" filename="a.txt" onClose={() => {}} />)
+    expect(screen.getByText(/Cancelled — the run stopped/)).toBeInTheDocument()
+    expect(screen.queryByText(/Pipeline failed/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Complete — ready for review/)).not.toBeInTheDocument()
+    // The stage the cancel stopped in did not complete.
+    expect(container.querySelectorAll('.lucide-circle-check-big, .lucide-check-circle-2, .lucide-circle-check').length)
+      .toBe(0)
+  })
+
   it('ticks every stage that ran once the run succeeded', () => {
     sse.value = {
       events: [{ stage: 1, chars: 10, chunks: 1 }, { stage: 2, entities: 3 }, { status: 'completed' }],
