@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **VLM: model-server responses are read with a size cap (#1234).** `_http_json`/`_http_get_json` read in
+  64 KiB chunks up to a cap (default 10 MiB, `VISION_MAX_RESPONSE_BYTES`) and raise an explicit
+  `_ResponseTooLarge` beyond it (early refusal on a declared `Content-Length`): a misconfigured or
+  compromised model server can no longer OOM the worker.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
