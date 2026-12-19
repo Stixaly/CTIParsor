@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Blind 3d verification keys by verb, keeps quotes, and the verification flags join the stage 3 fingerprint (#1269).**
+  Blind items are keyed by (source, verb), an earlier non-empty quote is no longer overwritten, `context` is emitted,
+  blind+hold_non_statement no longer holds 100% of claims, flags are read at call time and `stage3_settings` carries
+  them. Default flags off: default bundles unchanged (BUNDLE_AFFECTING). Covered by `tests/test_issue_1269.py`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per

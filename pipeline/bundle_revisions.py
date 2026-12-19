@@ -37,6 +37,11 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
+    ("08e6c1ac", "2026-12-19",
+     "Stage 3d blind verification keys by (source, verb), keeps earlier non-empty quotes and no longer holds every "
+     "claim under blind+hold_non_statement; stage3_settings gains the verification flags so the stage 3 checkpoint "
+     "fingerprint moves with them. Default flags off: default bundles unchanged (#1269)",
+     "extraction"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),
