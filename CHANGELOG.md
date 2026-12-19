@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Queue loop fixes (#1227, #1230).** A loop returning from a DB outage no longer re-queues and re-claims its own
+  running job (two subprocesses on one job with `WORKER_MAX_CONCURRENT >= 2`): `requeue_orphans` excludes the
+  loop's running ids and `_kick_locked` refuses to re-claim one. And a failed `thread.start()` no longer leaves a
+  rebuild `running` forever: the row goes back to `pending` and the next `kick()` picks it up.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
