@@ -35,6 +35,9 @@ theme.
   stable `vX.Y.Z` tags via `mike` and a `$GH_TOKEN` `credential.helper`, with strict `git ls-remote` probing.
   Manual maintainer setup after merge: enable GitHub Pages on `gh-pages` and set the repository `homepage` to
   `https://stixaly.github.io/CTIParsor/`.
+- **A database down during a rerun failure no longer answers 500 (#1199, suite de #1115).** The error path of
+  `POST /api/jobs/{id}/rerun` wraps the status re-read and the child discard: if PostgreSQL stays unreachable
+  the route answers 503 and deletes the child job's files instead of leaving them on disk.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
