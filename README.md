@@ -139,13 +139,16 @@ Docker is the only supported way to install, develop and run CTIParsor
 **Install a release.** Each release on the
 [Releases page](https://github.com/Stixaly/CTIParsor/releases) has an archive
 of the repository at its tag (`compose.yaml`, `docker/`, `setup.sh`,
-`.env.example`: what Compose needs beside the image) and, in its notes, the
-digest of its image. The first line names 1.0.0, the latest release when this
-was written; for a newer one, take both values from its notes.
+`.env.example`: what Compose needs beside the images) and, in its notes, the
+digests of its images. The first two lines name 1.0.0, the latest release when
+this was written; for a newer one, take the three values from its notes.
+(1.0.0 predates the second image, #1067: it shipped one, so both lines carry
+the same digest and its `compose.yaml` reads no `CTI_WORKER_IMAGE`.)
 
 <!-- scripts/check_clean_install.sh: INSTALL_FILES -->
 ```bash
 version=1.0.0 digest=sha256:93fc081530d1f7f014221935ffb05ba2ecf3fa166e4de6af483806c5621af28d
+worker_digest=sha256:93fc081530d1f7f014221935ffb05ba2ecf3fa166e4de6af483806c5621af28d
 curl -fsSLO https://github.com/Stixaly/CTIParsor/releases/download/v$version/ctiparsor-$version.tar.gz
 curl -fsSLO https://github.com/Stixaly/CTIParsor/releases/download/v$version/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
@@ -153,6 +156,7 @@ tar xzf ctiparsor-$version.tar.gz
 cd ctiparsor-$version
 bash setup.sh
 echo "CTI_IMAGE=ghcr.io/stixaly/ctiparsor@$digest" >> .env
+echo "CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@$worker_digest" >> .env
 ```
 
 `sha256sum` must print `ctiparsor-1.0.0.tar.gz: OK` (with your version).
@@ -181,9 +185,10 @@ docker compose up -d
 docker compose --profile bootstrap run --rm bootstrap
 ```
 
-`pull` fetches the image by its digest (1.2 GB to download, 4.1 GB on disk)
-and those of PostgreSQL and the capture proxy. Pinned by digest, the image is
-never built instead: if the pull fails, `up` stops with `build tag cannot
+`pull` fetches the two images by their digests (about 1.4 GB to download,
+5.6 GB on disk, [docs/docker.md](docs/docker.md#prerequisites)) and those of
+PostgreSQL and the capture proxy. Pinned by digest, an image is never built
+instead: if the pull fails, `up` stops with `build tag cannot
 contain a digest`. `up -d` starts `app`, `worker`, `postgres` and
 `capture-proxy`; the web UI is at <http://127.0.0.1:8000>. `bootstrap`, once,
 downloads the models (2.6 GB) into the `cti-cache` volume, clones the
@@ -198,8 +203,9 @@ release and backing up are in
 [docs/upgrading.md](docs/upgrading.md#from-one-release-to-the-next).
 
 **Build from source instead** (to change the code, or for a commit that is not
-a release): a clone at a release tag, with no `CTI_IMAGE` in `.env`, builds
-the image `ctiparsor:local`.
+a release): a clone at a release tag, with no `CTI_IMAGE` or
+`CTI_WORKER_IMAGE` in `.env`, builds the images `ctiparsor:local` and
+`ctiparsor:worker`.
 
 ```bash
 git clone https://github.com/Stixaly/CTIParsor.git && cd CTIParsor
