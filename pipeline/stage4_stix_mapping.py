@@ -828,6 +828,26 @@ def _key(value: str) -> str:
     return value.strip().lower()
 
 
+def _coref_chain_prop(rel: Any) -> list[dict[str, Any]] | None:
+    """#1268 — the `x_coref_chain` custom property of a relationship SRO: the
+    relationship's resolved coreference chain (its `coref_chain` field, filled
+    by Stage 3's `_attach_coref`) as plain dicts, or None when the quote
+    carries no resolved anaphor.  `pipeline/edge_justification.py` reads this
+    key to render why an anaphor in the quote (« the group ») was read as the
+    named entity.  The worker persists the same chain as
+    `relationships.coref_chain_json` (migration v0033), so a bundle rebuilt
+    from the DB rows carries it too; until that column lands, a rebuilt SRO
+    simply has no chain."""
+    chain = getattr(rel, "coref_chain", None)
+    if not chain:
+        return None
+    out: list[dict[str, Any]] = []
+    for note in chain:
+        dump = getattr(note, "model_dump", None)
+        out.append(dump(mode="json") if callable(dump) else dict(note))
+    return out or None
+
+
 def build_stix_bundle(
     raw_entities: list[RawEntity],
     llm_result: LLMEnrichmentResult,
@@ -2188,6 +2208,12 @@ def build_stix_bundle(
             # is stamped, and it quotes this sentence (ADR-0093).
             if getattr(rel, "evidence_text", None):
                 _rel_kwargs["x_evidence_text"] = rel.evidence_text
+            # #1268 (#951 chain): the resolved coreference chain of the quote,
+            # emitted as `x_coref_chain` — the key pipeline/edge_justification.py
+            # reads to justify the anaphors of the quoted sentence.
+            _chain = _coref_chain_prop(rel)
+            if _chain:
+                _rel_kwargs["x_coref_chain"] = _chain
             # start_time / stop_time and x_temporal_assertions are set after
             # the loop, from the union of every row on this edge (ADR-0063).
             relationship = stix2.Relationship(**_rel_kwargs)
