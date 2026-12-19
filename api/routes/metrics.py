@@ -36,6 +36,7 @@ from api.logging_config import get_logger
 from api.paths import state_dir
 from api.response_models.jobs import JobStatus
 from api.routes.queue import _seconds_since, load_workers
+from pipeline import overrides as pipeline_overrides
 from pipeline.orchestrator import STAGES
 
 router = APIRouter(tags=["metrics"])
@@ -295,6 +296,19 @@ def _backup_families() -> list[Family]:
     return families
 
 
+def _overrides_families() -> list[Family]:
+    """#1198: reads of the entity_overrides list that failed on a configured store,
+    counted in this process (fail-soft made no deny row act).  Process-local like
+    every counter, so it needs no database and is emitted even when the store is down."""
+    failures = Family(
+        "ctiparsor_overrides_read_failures_total",
+        "Reads of the entity_overrides list that failed on a configured store, this process (#1198).",
+        kind="counter",
+    )
+    failures.add(pipeline_overrides.read_failure_count())
+    return [failures]
+
+
 def _collect() -> list[Family]:
     families: list[Family] = []
     database = Family("ctiparsor_database_up", "1 when PostgreSQL answers SELECT 1, 0 when it does not.")
@@ -308,6 +322,7 @@ def _collect() -> list[Family]:
         logger.warning(f"[metrics] job store unreachable: {exc}")
         database.add(0)
     families.insert(0, database)
+    families.extend(_overrides_families())
     families.extend(_disk_families())
     families.extend(_backup_families())
     return families

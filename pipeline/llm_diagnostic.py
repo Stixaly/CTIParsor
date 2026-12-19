@@ -9,9 +9,12 @@ host (the egress record of `GET /api/llm/egress` already exposes it), booleans,
 and the NAMES of the missing variables.  Only local providers are probed (a
 loopback or private host, per `pipeline.egress.is_local`): a diagnostic route
 never opens a connection to a hosted API, and its probes carry metadata only,
-never report content.  Answers are cached for `_CACHE_TTL_S` seconds, keyed on
-the settings that produce them, so a page that polls does not hammer a local
-server.
+never report content.  A probe never follows a redirect either: the opener it
+uses has no `HTTPRedirectHandler` (`pipeline.vlm._OPENER`), so a 3xx answer is
+reported as a refused redirect and the `Authorization` header it carries is
+never recopied to the Location's host (#1195).  Answers are cached for
+`_CACHE_TTL_S` seconds, keyed on the settings that produce them, so a page that
+polls does not hammer a local server.
 """
 from __future__ import annotations
 
@@ -82,13 +85,15 @@ def _env_key() -> str:
 def _served_models(base_url: str, auth_header: str | None, timeout: float) -> list[str]:
     """The model ids a local server lists at `/v1/models` (vLLM, Ollama and LM
     Studio all serve it).  The URL is never returned nor logged: an operator's
-    base URL may carry credentials."""
-    from pipeline.vlm import _web_url
+    base URL may carry credentials.  The request goes through `vlm._open`: a
+    3xx is refused, never followed — the default redirect handler would recopy
+    the Authorization header to the Location's host (#1195)."""
+    from pipeline.vlm import _open, _web_url
 
     req = urllib.request.Request(_web_url(f"{base_url.rstrip('/')}/v1/models"), method="GET")  # noqa: S310 — http(s) only, _web_url
     if auth_header:
         req.add_header("Authorization", f"Bearer {auth_header}")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 — http(s), _web_url
+    with _open(req, timeout=timeout) as resp:  # noqa: S310 — http(s), _web_url, no redirect followed (#1195)
         data = json.loads(resp.read().decode("utf-8"))
     return [str(m["id"]) for m in data.get("data", []) if isinstance(m, dict) and m.get("id")]
 
@@ -100,7 +105,7 @@ def _api_key_of(provider: str) -> str:
 def _model_probe(prov: str, model: str, configured: bool, missing: list[str]) -> dict[str, Any]:
     """Is the configured model reachable?  Probed only when the provider is
     configured and its host is local — a hosted API is never called from here."""
-    from pipeline import egress, stage3_llm  # noqa: F401 — stage3_llm for _PROVIDER in the key
+    from pipeline import egress, stage3_llm, vlm  # noqa: F401 — stage3_llm for _PROVIDER in the key
 
     host = egress.provider_host(prov)
     if not configured:
@@ -113,6 +118,12 @@ def _model_probe(prov: str, model: str, configured: bool, missing: list[str]) ->
         base = os.environ.get(var, default).strip() or default
         try:
             served = _served_models(base, _api_key_of(prov) or None, _MODEL_PROBE_TIMEOUT_S)
+        except vlm.RedirectRefused as exc:
+            # The local server answered 3xx: the probe does not follow it, so
+            # the Authorization header never reaches the Location's host (#1195).
+            return {"probed": True, "reachable": False,
+                    "detail": f"unreachable: redirect refused (HTTP {exc.code}) — "
+                              "the probe never follows a Location header"}
         except urllib.error.HTTPError as exc:
             # The error's message embeds the URL: report the code only.
             return {"probed": True, "reachable": False, "detail": f"HTTP {exc.code} on /v1/models"}

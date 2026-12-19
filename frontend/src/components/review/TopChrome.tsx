@@ -122,8 +122,10 @@ interface Props {
   sigmaRuleCount: number
   /** True while the archive is being built/streamed — shows a spinner. */
   sigmaDownloading: boolean
-  /** True after a successful finalize, until the next mutation. When true the
-   *  primary button is "Download STIX"; otherwise it is "Complete Review". */
+  /** True when the review is completed and the bundle is current — derived by
+   *  the caller from (finalize in this session || job.status === 'completed')
+   *  && !bundleStale (#1257), so a reloaded completed report keeps the buttons.
+   *  When true the primary button is "Download STIX"; otherwise "Complete Review". */
   reviewCompleted: boolean
   /** True while any entity/relationship mutation has fired but the bundle
    *  has not yet been regenerated. */
