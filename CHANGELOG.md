@@ -35,6 +35,11 @@ theme.
   stable `vX.Y.Z` tags via `mike` and a `$GH_TOKEN` `credential.helper`, with strict `git ls-remote` probing.
   Manual maintainer setup after merge: enable GitHub Pages on `gh-pages` and set the repository `homepage` to
   `https://stixaly.github.io/CTIParsor/`.
+- **Probes that carry an API key no longer follow redirects (#1195, ADR-0112).** The LLM diagnostic and the vision
+  calls open their requests with an opener built without `HTTPRedirectHandler`: a 3xx raises
+  `RedirectRefused`, the redirect's host is never contacted, and the diagnostic reports
+  `unreachable: redirect refused (HTTP <code>)`. Before, `urlopen` recopied the `Authorization: Bearer` header to
+  whatever host a local server's `Location` named. Noted in `docs/security.md`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
