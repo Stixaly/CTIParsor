@@ -59,6 +59,9 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Docs/CI hygiene (#1213).** Fuzz counts read 7 targets / 7 in the matrix (#1218), `.env.example`'s TOC
+  lists sections 15-16, ADR-0054 has a dated amendment for the node 24→26 bump, `.dockerignore` names the real
+  offline `*_docker.sh` scripts, and the `policy.py` comment matches the `alias` default off.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
