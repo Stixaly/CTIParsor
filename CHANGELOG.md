@@ -35,6 +35,11 @@ theme.
   stable `vX.Y.Z` tags via `mike` and a `$GH_TOKEN` `credential.helper`, with strict `git ls-remote` probing.
   Manual maintainer setup after merge: enable GitHub Pages on `gh-pages` and set the repository `homepage` to
   `https://stixaly.github.io/CTIParsor/`.
+- **Role classification no longer drops Indicators on `targeted` sentences (#1196, ADR-0116).** A `target*` verb
+  governing another noun of the sentence now yields `undetermined` (review) instead of `victim`, and the
+  malicious cues gained `beacon(ed|ing)?`, `lured to`, `redirected to` and bare `phishing`, so a phishing page
+  or a C2 beacon keeps its Indicator. Bundle-affecting (BUNDLE_AFFECTING): indicators can be regained where a
+  malicious cue co-occurs with `target*`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
