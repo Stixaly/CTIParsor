@@ -57,7 +57,15 @@ on the verifier bench with a neutral witness (evaluation/verify3d_forms.py):
                                        the passage says it uses, with the
                                        sentence; the code compares the answer
                                        to the claim, and a claim the blind
-                                       answer does not retrieve goes to review
+                                       answer does not retrieve goes to review.
+                                       ADR-0119 (#1200): the blind answer
+                                       carries no polarity and no assertion,
+                                       so a retrieved claim keeps the
+                                       extraction's status — a relation the
+                                       text denies can ship AFFIRMED.  The
+                                       form is INCOMPATIBLE with ADR-0119's
+                                       "denied is kept and marked" guarantee;
+                                       see BLIND_FORM_RENDERS_ASSERTION below.
   STIX_VERIFY_MULTICLASS=false       — the verdict is one of "supported" |
                                        "denied" | "hypothetical" | "unsupported"
                                        instead of a boolean
@@ -131,6 +139,17 @@ _VERIFY_CITE_FIRST = env_bool("STIX_VERIFY_CITE_FIRST", default=False)
 _VERIFY_BLIND = env_bool("STIX_VERIFY_BLIND", default=False)
 _VERIFY_MULTICLASS = env_bool("STIX_VERIFY_MULTICLASS", default=False)
 _VERIFY_PARAGRAPH_FIRST = env_bool("STIX_VERIFY_PARAGRAPH_FIRST", default=False)
+
+# #1200 — ADR-0119: the blind answer schema is {q, target, quote} (locked by
+# tests/test_issue_962.py and measured per ADR-0138, so no field may be added
+# without a new bench run), and this module never decides negation from a regex
+# on the quote.  The blind form therefore renders NO assertion status: a
+# retrieved claim keeps the extraction's (`_claim_assertion`), so a relation the
+# text denies ("X did not use Y") but the extraction defaulted to affirmed
+# ships AFFIRMED.  The mode — off by default — is documented as INCOMPATIBLE with
+# ADR-0119's "denied is kept and marked" guarantee (a denied claim is still never
+# dropped: it is kept, only possibly under the wrong polarity).
+BLIND_FORM_RENDERS_ASSERTION = False
 
 # Ce que la sentence citée EST, rendu par le vérifieur dans `context` (#670).
 # La décision ne vient jamais d'une regex sur « not »/« should » dans le code :
@@ -596,6 +615,12 @@ def verify_relationships(
     `paragraph_first` verifies against the paragraph of each claim's
     extraction citation first, widening to the whole text only for the claims
     nothing was found for there.
+
+    Issue #1200 / ADR-0119: the `blind` form's answer renders no assertion status
+    (BLIND_FORM_RENDERS_ASSERTION is False), so a claim it retrieves keeps the
+    extraction's — a relation the text denies can ship affirmed.  The mode is
+    off by default and documented as incompatible with ADR-0119's denied-
+    marking guarantee.
     """
     if not (_VERIFY_ENABLED if enabled is None else enabled):
         return result
@@ -807,6 +832,11 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
         # The code-side comparison: (actor, tool/malware) pairs the blind answer
         # states, with their sentence.  A claim whose pair is not there is not
         # retrieved — it goes to review ("silent on this claim"), never ships.
+        # #1200 / ADR-0119: the blind row carries no polarity, so a retrieved
+        # claim's assertion stays the extraction's (BLIND_FORM_RENDERS_ASSERTION
+        # is False) — a denying citation retrieved here keeps the claim, but
+        # possibly under an affirmed polarity.  Documented incompatibility, not
+        # fixed here: the schema is locked and measured (ADR-0138).
         retrieved: dict[str, dict[str, str]] = {}
         for q, src in enumerate(questions, start=1):
             for row in answers.get(q, []):

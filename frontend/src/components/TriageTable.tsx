@@ -28,12 +28,14 @@ export type TriageState = 'pending' | 'accepted' | 'rejected'
 const DEFANGABLE_TYPES = new Set(['domain', 'url', 'email', 'ipv4', 'ipv6'])
 
 /** The display/copy form of an IoC value: `evil.com` → `evil[.]com`,
- *  `http://x/` → `hxxp://x/`, `a@b.c` → `a[@]b[.]c`.  Purely presentational:
- *  the returned string is never stored and never sent to the API. */
+ *  `http://x/` → `hxxp://x/`, `https://x/` → `hxxps://x/` (#1200: the scheme's
+ *  `s` is kept, as the Python twins and generateDefangedVariants do),
+ *  `a@b.c` → `a[@]b[.]c`.  Purely presentational: the returned string is never
+ *  stored and never sent to the API. */
 export function defangDisplay(value: string, entityType?: string): string {
   if (!entityType || !DEFANGABLE_TYPES.has(entityType)) return value
   let v = value
-  if (/^https?:\/\//i.test(v)) v = 'hxxp' + v.slice(v.indexOf(':'))
+  if (/^https?:\/\//i.test(v)) v = v.replace(/^http(s?):/i, 'hxxp$1:')
   if (v.includes('.')) v = v.split('.').join('[.]')
   if (v.includes('@')) v = v.replace('@', '[@]')
   return v

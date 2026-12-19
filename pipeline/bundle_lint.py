@@ -175,17 +175,24 @@ def _check_name(found: _Findings, names: dict[str, dict[str, str]], oid: str, ki
         return
     types = names.setdefault(normalized, {})
     if kind in types:
-        found.add("L02", "warning", f"Duplicate {_excerpt(kind)} name {_excerpt(name)}.", types[kind], oid)
-        return
-    # Count distinct type pairs exactly, while only enumerating pairs that can
-    # still be returned. Untrusted input can invent arbitrarily many types.
-    remaining = max(0, _MAX_FINDINGS_PER_RULE - found.counts["L03"])
-    for other_kind, other_id in islice(types.items(), remaining):
-        severity: Severity = "info" if {kind, other_kind} == {"malware", "tool"} else "warning"
-        found.add("L03", severity,
-                  f"Name {_excerpt(name)} is shared by {_excerpt(other_kind)} and {_excerpt(kind)}.",
-                  other_id, oid)
-    found.counts["L03"] += max(0, len(types) - remaining)
+        # #1200: L02 flags duplicate names of NAMED SDOs only (SDO_TYPES).  Two
+        # `file` SCOs with the same `name` but different hashes are distinct
+        # observables — the hash names the content — not a duplicate; SCOs with
+        # a name (file, mutex, software…) never raise L02.  They still feed
+        # L03 across types below.
+        if kind in SDO_TYPES:
+            found.add("L02", "warning", f"Duplicate {_excerpt(kind)} name {_excerpt(name)}.", types[kind], oid)
+            return
+    else:
+        # Count distinct type pairs exactly, while only enumerating pairs that can
+        # still be returned. Untrusted input can invent arbitrarily many types.
+        remaining = max(0, _MAX_FINDINGS_PER_RULE - found.counts["L03"])
+        for other_kind, other_id in islice(types.items(), remaining):
+            severity: Severity = "info" if {kind, other_kind} == {"malware", "tool"} else "warning"
+            found.add("L03", severity,
+                      f"Name {_excerpt(name)} is shared by {_excerpt(other_kind)} and {_excerpt(kind)}.",
+                      other_id, oid)
+        found.counts["L03"] += max(0, len(types) - remaining)
     types[kind] = oid
 
 
