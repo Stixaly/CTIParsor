@@ -37,6 +37,10 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
+    ("6a690b55", "2026-12-19",
+     "stated_in folds ligatures and Unicode normalization (NFKC) in words(): citations containing ligatures or "
+     "decomposed accents now match PDF text, so 3d/3f/4c evidence that was 'quote not found' can verify (#1252)",
+     "extraction"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),
