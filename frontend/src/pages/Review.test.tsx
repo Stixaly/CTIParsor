@@ -651,6 +651,9 @@ describe('Review — changing job (#450)', () => {
 
   it('shows Complete Review again on another job after this one was completed', async () => {
     api.finalizeJob.mockResolvedValue({})
+    // #1256: handleFinalize re-reads the job and only shows the export actions
+    // when the server confirms status 'completed'.
+    api.fetchJob.mockImplementation(() => Promise.resolve({ ...JOB, status: 'completed' }))
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={qc}>

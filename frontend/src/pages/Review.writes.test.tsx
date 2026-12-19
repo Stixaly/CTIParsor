@@ -69,6 +69,8 @@ const api = vi.hoisted(() => ({
   fetchRelationships: vi.fn(),
   finalizeJob: vi.fn(),
   finalizeJobQuick: vi.fn(),
+  waitForBundleCurrent: vi.fn(),
+  fetchBundleWithVerdict: vi.fn(),
   createRelationship: vi.fn(),
   fetchCoverageReportRules: vi.fn(),
 }))
@@ -86,8 +88,8 @@ vi.mock('../api/client', async () => ({
   bulkUpdateRelationships: api.bulkUpdateRelationships,
   createEntity: vi.fn(), createRelationship: api.createRelationship,
   finalizeJob: api.finalizeJob, finalizeJobQuick: api.finalizeJobQuick,
-  waitForBundleCurrent: vi.fn(() => Promise.resolve(true)),
-  fetchBundleWithVerdict: vi.fn(() => Promise.resolve({ bundle: {}, validation: 'validated', exportMode: 'all' })),
+  waitForBundleCurrent: api.waitForBundleCurrent,
+  fetchBundleWithVerdict: api.fetchBundleWithVerdict,
   sourceUrl: (id: string) => `/api/jobs/${id}/source`,
   detectionsExportUrl: (id: string) => `/api/jobs/${id}/detections/export`,
   errorDetail: (e: unknown) => String(e),
@@ -145,6 +147,9 @@ beforeEach(() => {
   api.fetchCoverageReportRules.mockReset().mockImplementation(() => Promise.resolve(NO_BASE_RULES))
   api.finalizeJob.mockReset()
   api.finalizeJobQuick.mockReset().mockImplementation(() => Promise.resolve({}))
+  // The rebuild is async (#1063): the mocked wait says "current" by default.
+  api.waitForBundleCurrent.mockReset().mockResolvedValue(true)
+  api.fetchBundleWithVerdict.mockReset().mockResolvedValue({ bundle: {}, validation: 'validated', exportMode: 'all' })
   api.createRelationship.mockReset()
   localStorage.clear()
 })
@@ -304,6 +309,66 @@ describe('Review — an edit made while the bundle is being finalized (#809)', (
   }, 20_000)
 })
 
+describe('Review — a finalize whose rebuild did not publish (#1256)', () => {
+  it('a timeout of waitForBundleCurrent keeps the bundle outdated: no Download STIX, an error is shown', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    api.waitForBundleCurrent.mockResolvedValue(false)   // the 120 s poll timed out
+    renderReview()
+    await opened()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Complete Review/ }))
+    await waitFor(() => expect(api.finalizeJob).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('did not finish in time')))
+    expect(screen.queryByRole('button', { name: 'Download STIX' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Complete Review/ })).toBeInTheDocument()
+    expect(screen.getByText(/Bundle outdated/)).toBeInTheDocument()
+    // the job cache was not flipped to completed behind the server's back
+    expect(api.fetchJob).toHaveBeenCalled()
+  }, 20_000)
+
+  it('a failed bundle-status poll (500) is not swallowed into a completion', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    api.waitForBundleCurrent.mockRejectedValue(new Error('500: database unavailable'))
+    renderReview()
+    await opened()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Complete Review/ }))
+    await waitFor(() => expect(api.finalizeJob).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(alert).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: 'Download STIX' })).not.toBeInTheDocument()
+    expect(screen.getByText(/Bundle outdated/)).toBeInTheDocument()
+  }, 20_000)
+
+  it('a 500 reading the bundle itself is a failure, not a completion', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    api.waitForBundleCurrent.mockResolvedValue(true)
+    api.fetchBundleWithVerdict.mockRejectedValue(new Error('500: database unavailable'))
+    renderReview()
+    await opened()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Complete Review/ }))
+    await waitFor(() => expect(api.fetchBundleWithVerdict).toHaveBeenCalled())
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Finalize failed — check server logs'))
+    expect(screen.queryByRole('button', { name: 'Download STIX' })).not.toBeInTheDocument()
+    expect(screen.getByText(/Bundle outdated/)).toBeInTheDocument()
+  }, 20_000)
+
+  it('does not mark Completed when the job re-read from the server is not completed', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    api.waitForBundleCurrent.mockResolvedValue(true)
+    // fetchJob keeps answering 'for_review' (the default mock): the rebuild published
+    // a bundle but the server did not complete the report.
+    renderReview()
+    await opened()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Complete Review/ }))
+    await waitFor(() => expect(api.finalizeJob).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('Report not completed')))
+    expect(screen.queryByRole('button', { name: 'Download STIX' })).not.toBeInTheDocument()
+    expect(screen.getByText(/Bundle outdated/)).toBeInTheDocument()
+  }, 20_000)
+})
+
 describe('Review — Complete Review pressed while an edit is still being saved', () => {
   it('finalizes only once the edit is saved, then offers the download', async () => {
     const events: string[] = []
@@ -313,6 +378,8 @@ describe('Review — Complete Review pressed while an edit is still being saved'
       return new Promise(resolve => { answerPatch = () => { events.push('patch saved'); resolve({}) } })
     })
     api.finalizeJob.mockImplementation(() => { events.push('finalize'); return Promise.resolve({}) })
+    // #1256: the page re-reads the job and only a 'completed' status confirms.
+    api.fetchJob.mockImplementation(() => Promise.resolve({ ...JOB, status: events.includes('finalize') ? 'completed' : 'for_review' }))
     renderReview()
     await opened()
 
@@ -393,6 +460,8 @@ describe('Review — a drag ended by the page or by the browser (#816)', () => {
 
   it('does not leave the "finalized" toast timer running after the page unmounts', async () => {
     api.finalizeJob.mockResolvedValue({})
+    // #1256: the completion is confirmed by re-reading the job as 'completed'.
+    api.fetchJob.mockResolvedValue({ ...JOB, status: 'completed' })
     const setT = vi.spyOn(globalThis, 'setTimeout')
     const clearT = vi.spyOn(globalThis, 'clearTimeout')
     const { unmount } = renderReview()

@@ -105,6 +105,26 @@ async function waitWhile(busy: () => boolean, capMs = 10_000, stepMs = 50): Prom
   }
 }
 
+/** #1256: what a finished manual finalize means for the page.
+ *  `bundleCurrent` is waitForBundleCurrent's answer — false on timeout, and the
+ *  call sites turn a failed status poll into false too: it must NOT be read as a
+ *  success, or the page would show "Completed"/"Download STIX" for a rebuild that
+ *  failed or never published (the server keeps `_bundle_stale` true in that case).
+ *  Even a current bundle is not enough: the job is re-read from the server and
+ *  only a 'completed' status confirms the completion.  A 409 refusal always wins. */
+export function decideFinalizeOutcome(o: {
+  bundleCurrent: boolean
+  /** The 409 refusal's summary, null when the bundle read was not a refusal. */
+  refused: string | null
+  /** The job's status re-read from the server; null when the re-read failed. */
+  serverStatus: string | null
+}): 'completed' | 'refused' | 'not-current' | 'not-confirmed' {
+  if (o.refused) return 'refused'
+  if (!o.bundleCurrent) return 'not-current'
+  if (o.serverStatus !== 'completed') return 'not-confirmed'
+  return 'completed'
+}
+
 /** The server's copy of an entity, as the page shows it when nothing is pending. */
 const toClientEntity = (e: Entity): ClientEntity => ({
   ...e,
@@ -857,8 +877,10 @@ export default function Review() {
       const seq = editSeqRef.current
       await finalizeJob(jobId)   // 202 (#1063): the rebuild is queued, the request does not run it
       // Wait for the worker's rebuild to publish (or refuse) the bundle before
-      // reading the outcome.
-      await waitForBundleCurrent(jobId).catch(() => false)
+      // reading the outcome.  #1256: the answer is checked, never swallowed — a
+      // timeout (false) or a failed status poll means the rebuild did not publish,
+      // and the page must not claim a completion the server never made.
+      const cur = await waitForBundleCurrent(jobId).catch(() => false)
       qc.invalidateQueries({ queryKey: ['jobs'] })
       qc.invalidateQueries({ queryKey: ['bundle', jobId] })
       qc.invalidateQueries({ queryKey: ['bundle-ledger', jobId] })
@@ -868,33 +890,62 @@ export default function Review() {
         await fetchBundleWithVerdict(jobId)
       } catch (e) {
         if (e instanceof BundleRefusedError) refused = e
+        else throw e   // a 500 reading the bundle is a failure, not a completion (#1256)
       }
-      if (refused) {
-        // The server did not complete the report (one it had completed is back
-        // in review); the refused bundle is stored but not served.
-        qc.invalidateQueries({ queryKey: ['job', jobId] })
-        alert(`Report not completed. ${refused.summary()}`)
-      } else {
-        // The server marks the report completed; the breadcrumb follows without
-        // refetching the whole report text.
-        qc.setQueryData<Job>(['job', jobId], j => j && { ...j, status: 'completed' })
-        // An edit made while the finalize was in flight is not in this bundle (#809):
-        // the page stays outdated and keeps "Complete Review" until the next rebuild.
-        if (editSeqRef.current === seq) {
-          setBundleStale(false)      // bundle is now definitively current
-          setReviewCompleted(true)   // flips the primary button to "Download STIX"
+      // Confirm the outcome on the server: re-read the job, only a 'completed'
+      // status counts (#1256).
+      let serverStatus: string | null = null
+      try { serverStatus = (await fetchJob(jobId)).status } catch { serverStatus = null }
+      switch (decideFinalizeOutcome({ bundleCurrent: cur, refused: refused?.summary() ?? null, serverStatus })) {
+        case 'refused':
+          // The server did not complete the report (one it had completed is back
+          // in review); the refused bundle is stored but not served.
+          qc.invalidateQueries({ queryKey: ['job', jobId] })
+          setBundleStale(true)
+          alert(`Report not completed. ${refused!.summary()}`)
+          break
+        case 'not-current':
+          // The rebuild did not publish in time (timeout) or the status poll
+          // failed: the stored bundle may be the old one — keep the page
+          // outdated and say so instead of showing "Completed".
+          qc.invalidateQueries({ queryKey: ['job', jobId] })
+          setBundleStale(true)
+          alert('The rebuild did not finish in time — the bundle is still outdated. Run Finalize again once the server has caught up.')
+          break
+        case 'not-confirmed':
+          // The bundle is current but the server did not report the job completed
+          // (or its status could not be re-read): no "Completed", no download.
+          qc.invalidateQueries({ queryKey: ['job', jobId] })
+          setBundleStale(true)
+          alert(serverStatus
+            ? `Report not completed (server status: ${serverStatus}).`
+            : 'Could not confirm the report status on the server — not marked completed.')
+          break
+        case 'completed': {
+          // The server marks the report completed; the breadcrumb follows without
+          // refetching the whole report text.
+          qc.setQueryData<Job>(['job', jobId], j => j && { ...j, status: 'completed' })
+          // An edit made while the finalize was in flight is not in this bundle (#809):
+          // the page stays outdated and keeps "Complete Review" until the next rebuild.
+          if (editSeqRef.current === seq) {
+            setBundleStale(false)      // bundle is now definitively current
+            setReviewCompleted(true)   // flips the primary button to "Download STIX"
+          }
+          // Stay on the page — the bundle is downloadable in place. A brief toast
+          // confirms completion. The report is marked "Completed" server-side and
+          // will appear in the Completed column when the user returns to the dashboard.
+          setFinalized(true)
+          if (finalizedTimer.current) clearTimeout(finalizedTimer.current)
+          finalizedTimer.current = setTimeout(() => {
+            finalizedTimer.current = null
+            setFinalized(false)
+          }, 2600)
+          break
         }
-        // Stay on the page — the bundle is downloadable in place. A brief toast
-        // confirms completion. The report is marked "Completed" server-side and
-        // will appear in the Completed column when the user returns to the dashboard.
-        setFinalized(true)
-        if (finalizedTimer.current) clearTimeout(finalizedTimer.current)
-        finalizedTimer.current = setTimeout(() => {
-          finalizedTimer.current = null
-          setFinalized(false)
-        }, 2600)
       }
     } catch (e) {
+      // #1256: a failed finalize never leaves the page claiming a current bundle.
+      setBundleStale(true)
       if (e instanceof BundleRefusedError) {
         // The server did not complete the report (one it had completed is back
         // in review); the refused bundle is stored but not served.
@@ -949,12 +1000,19 @@ export default function Review() {
     setRevalidating(true)
     try {
       await finalizeJobQuick(jobId)   // 202 (#1063)
-      await waitForBundleCurrent(jobId).catch(() => false)
+      // #1256: check the wait's answer — a timeout (false) means the rebuild did
+      // not publish; the stored bundle stays outdated and the analyst is told.
+      const cur = await waitForBundleCurrent(jobId).catch(() => false)
       qc.invalidateQueries({ queryKey: ['bundleMeta', jobId] })
       qc.invalidateQueries({ queryKey: ['bundle', jobId] })
       qc.invalidateQueries({ queryKey: ['jobs'] })
       qc.invalidateQueries({ queryKey: ['job', jobId] })
+      if (!cur) {
+        setBundleStale(true)
+        alert('The rebuild did not finish in time — the bundle may be outdated. Run Finalize again once the server has caught up.')
+      }
     } catch {
+      setBundleStale(true)
       alert('Revalidation failed — check server logs')
     } finally {
       setRevalidating(false)
@@ -1094,13 +1152,16 @@ export default function Review() {
     try {
       await finalizeJobQuick(jobId)   // 202 (#1063): the rebuild is queued
       // Wait until the worker published the bundle, then refresh what reads it.
-      await waitForBundleCurrent(jobId).catch(() => false)
+      // #1256: the answer is checked — a timeout (false) or a failed poll means
+      // the rebuild did not publish, so the bundle stays outdated.
+      const cur = await waitForBundleCurrent(jobId).catch(() => false)
       qc.invalidateQueries({ queryKey: ['jobs'] })
       qc.invalidateQueries({ queryKey: ['bundle', jobId] })
       qc.invalidateQueries({ queryKey: ['bundle-ledger', jobId] })
       // An edit during the rebuild has its own debounce timer, so the bundle is
-      // rebuilt again; until then it stays outdated (#809).
-      if (editSeqRef.current === seq) setBundleStale(false)
+      // rebuilt again; until then it stays outdated (#809).  Neither does a
+      // rebuild that did not publish (#1256): bundleStale is not cleared.
+      if (cur && editSeqRef.current === seq) setBundleStale(false)
     } catch {
       // Non-blocking — keep stale=true so the user knows the bundle is outdated.
       // They can always click the manual Finalize button.

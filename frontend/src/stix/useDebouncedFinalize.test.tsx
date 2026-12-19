@@ -84,4 +84,39 @@ describe('useDebouncedFinalize', () => {
     }
     expect(api.finalizeJobQuick).toHaveBeenCalledTimes(4)
   })
+
+  // #1256: the wait's answer is checked — a timeout (false) or a failed status
+  // poll keeps the bundle pending and flags the rebuild failed, so the Graph
+  // page never announces a bundle that was not rebuilt.
+  it('a timed-out wait keeps the rebuild pending and failed (#1256)', async () => {
+    api.waitForBundleCurrent.mockResolvedValue(false)
+    const { result } = renderHook(() => useDebouncedFinalize('job-1'), { wrapper })
+    act(() => result.current.markDirty())
+    await act(async () => { vi.advanceTimersByTime(FINALIZE_DEBOUNCE_MS) })
+    await act(async () => { await Promise.resolve() })
+    expect(api.finalizeJobQuick).toHaveBeenCalledTimes(1)
+    expect(result.current.pending).toBe(true)
+    expect(result.current.failed).toBe(true)
+  })
+
+  it('a failed bundle-status poll (500) is pending and failed too (#1256)', async () => {
+    api.waitForBundleCurrent.mockRejectedValue(new Error('500: database unavailable'))
+    const { result } = renderHook(() => useDebouncedFinalize('job-1'), { wrapper })
+    act(() => result.current.markDirty())
+    await act(async () => { vi.advanceTimersByTime(FINALIZE_DEBOUNCE_MS) })
+    await act(async () => { await Promise.resolve() })
+    expect(api.finalizeJobQuick).toHaveBeenCalledTimes(1)
+    expect(result.current.pending).toBe(true)
+    expect(result.current.failed).toBe(true)
+  })
+
+  it('a current bundle with no edit since the rebuild clears pending and failed (#1256)', async () => {
+    api.waitForBundleCurrent.mockResolvedValue(true)
+    const { result } = renderHook(() => useDebouncedFinalize('job-1'), { wrapper })
+    act(() => result.current.markDirty())
+    await act(async () => { vi.advanceTimersByTime(FINALIZE_DEBOUNCE_MS) })
+    await act(async () => { await Promise.resolve() })
+    expect(result.current.pending).toBe(false)
+    expect(result.current.failed).toBe(false)
+  })
 })
