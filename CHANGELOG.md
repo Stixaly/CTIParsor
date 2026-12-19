@@ -60,6 +60,8 @@ theme.
   exist in the STIX 2.1 intrusion-set schema; they are removed (ADR-0139 amended) and a guard test now asserts every
   governed property exists in its `stix2.v21` class and embedded schema, so a bundle stays `validated` without
   out-of-schema keys. Covered by `tests/test_issue_1255.py`.
+- **Release notes past 100,000 characters list bold-titled bullets too.** `scripts/release.py notes` took
+  them for the opening text, kept them whole and refused the release.
 - **Review page keeps its export actions after a reload of a completed report (#1257).**
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a

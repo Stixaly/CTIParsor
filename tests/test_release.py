@@ -169,13 +169,14 @@ def test_the_next_minor_version_can_be_prepared_checked_and_noted_from_the_real_
     assert len(notes) <= DEFAULT_MAX_CHARS
 
     body = unreleased.body
-    if len(body) < DEFAULT_MAX_CHARS - 1000:
+    if len(body) + 1 <= DEFAULT_MAX_CHARS:  # the notes are the body and a newline
         assert notes == body + "\n"
     else:
         assert notes.startswith(f"The notes for {version} are longer than a GitHub release allows.")
         titles = [line[5:] for line in body.split("\n") if line.startswith("#### ")]
-        assert titles and all(f"- {title}\n" in notes for title in titles)
+        assert all(f"- {title}\n" in notes for title in titles)
         assert "#### " not in notes
+        assert notes.count("\n- ") >= len(titles) + body.count("\n- **")
         ordinary = "The ordinary-word policy recognises naming constructions, 2026-10-12"
         if f"#### {ordinary}\n" in body:  # the entry the file holds before the first release
             assert f"- {ordinary}\n" in notes
@@ -739,6 +740,47 @@ def test_a_body_past_the_limit_becomes_the_list_of_its_entries(tmp_path, cli):
         "### Security\n"
         "\n"
         "- Third, 2026-10-04\n")
+
+
+def test_bullets_with_a_bold_title_are_entries_of_the_list(tmp_path):
+    # [Unreleased] is written that way since 1.0.0: taken as the opening text, the bullets were kept whole
+    # and `notes` refused the release.
+    filler = "Words. " * 100
+    changelog = (
+        "## [Unreleased]\n\n## [0.3.0] - 2026-10-17\n\nThe opening summary.\n\n"
+        f"- **One line (#1).** {filler}\n"
+        f"- **`GET /x` over\n  two lines (#2).** {filler}\n  - **Nested, not an entry.** Text.\n"
+        f"- Plain, no title. {filler}\n"
+        "\n```\n- **In a code block**\n```\n\n"
+        f"### Fixed\n\n- **Third (#3).** {filler}\n- **Never closed\n\n"
+        f"#### Fourth, 2026-10-05\n\n{filler}\n"
+    )
+    make_tree(tmp_path, "0.3.0", changelog=changelog)
+    notes = release_notes(tmp_path, "0.3.0", repo="x/y", max_chars=500)
+    assert notes == (
+        "The opening summary.\n\n"
+        "The notes for 0.3.0 are longer than a GitHub release allows. Every change is described in "
+        "[CHANGELOG.md](https://github.com/x/y/blob/v0.3.0/CHANGELOG.md); its entries:\n\n"
+        "- One line (#1).\n- `GET /x` over two lines (#2).\n\n"
+        "### Fixed\n\n- Third (#3).\n- Fourth, 2026-10-05\n")
+
+
+def test_the_real_unreleased_entries_still_make_notes_past_the_limit(tmp_path, cli):
+    # The real section is near the limit: the release must not be the first time the list is made from it.
+    for rel in FILES:
+        put(tmp_path / rel, (ROOT / rel).read_text(encoding="utf-8"))
+    body = changelog_sections(tmp_path)[0].body
+    if not body:
+        pytest.skip("[Unreleased] is empty: right after a release there is nothing to list")
+    padded = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").replace(
+        body, body + "\n- **Padding (#0).** " + "Words. " * (DEFAULT_MAX_CHARS // 7), 1)
+    put(tmp_path / "CHANGELOG.md", padded)
+    version = next_version(read_version(tmp_path), "minor")
+    assert cli(tmp_path, "prepare", version, "--date", "2026-10-17")[0] == 0
+    code, notes, err = cli(tmp_path, "notes", version)
+    assert (code, err) == (0, "")
+    assert "\n- Padding (#0).\n" in notes
+    assert len(notes) < DEFAULT_MAX_CHARS // 2
 
 
 def test_the_body_is_kept_when_it_fits_the_limit(tmp_path):
