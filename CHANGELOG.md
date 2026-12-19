@@ -59,6 +59,9 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **API list endpoints are bounded (#1233).** `GET /api/jobs` without `limit` now returns the first page of
+  500 with `X-Next-Cursor` (non-breaking; `limit` stays optional); `GET /api/jobs/{id}/entities` and
+  `/relationships` cap at 5000 rows with `X-Truncated: true`. No contract change.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
