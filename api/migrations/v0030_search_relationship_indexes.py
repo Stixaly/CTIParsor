@@ -52,9 +52,11 @@ Not `CONCURRENTLY`: ADR-0077 applies each version in ONE transaction (rollback o
 any failure, checksum of the statements), and PostgreSQL refuses `CREATE INDEX
 CONCURRENTLY` inside a transaction block, so the framework has no out-of-transaction
 statement slot to offer.  `CREATE INDEX` takes a SHARE lock on its table (reads
-continue, writes wait); `DB_MIGRATION_LOCK_TIMEOUT_S` bounds only the wait for the
-migration advisory lock (api/migrate.py), not the statements, so the build waits
-for any open writer on the table.  `DROP INDEX idx_entities_value_lower` takes an
+continue, writes wait); since #1085 (PR #1101) `api/migrate.py` keeps
+`lock_timeout = DB_MIGRATION_LOCK_TIMEOUT_S` in force across every migration
+statement, so the build's wait for an open writer is bounded too — past the
+timeout the statement fails with `LockNotAvailable` and this version rolls
+back instead of waiting forever.  `DROP INDEX idx_entities_value_lower` takes an
 ACCESS EXCLUSIVE lock on `entities`: reads AND writes of that table wait until the
 version's transaction commits — the DROP and the hash rebuild are in the same
 transaction.
