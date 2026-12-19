@@ -1,6 +1,6 @@
 # ADR-0139: STIX object properties are set only when the report states them, each value with its citation
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-19 — delivered on main: `pipeline/object_properties.py`, `x_ctiparsor_citations`, `OBJECT_PROPERTY_*` kill switches, `tests/test_issue_975.py`; the LLM inferer `object_property_infer` is accepted by `build_stix_bundle` but not wired by the orchestrator — tracked in `docs/eval/follow-ups-2026-12-19.md`)
 **Date:** 2026-12-18
 **Relates to:** issue #975 (lot 2), [ADR-0132](0132-object-aliases-come-from-attack-spellings-the-report-writes.md) (lot 1: aliases), [ADR-0093](0093-context-in-stix-descriptions.md) (the mention sentences), ADR-0028 (evidence quotes), ADR-0061 (mapping ledger), ADR-0095/#958 (the observable's role), issue #955 (constrained LLM answer schemas), issue #966 (mentions), issue #933 (the annotated sample), `docs/support-policy.md` (OpenCTI merges by name/alias)
 

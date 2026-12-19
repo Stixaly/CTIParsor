@@ -1,6 +1,6 @@
 # ADR-0137: TAXII 2.1 push client
 
-**Status:** Proposed (2026-12-18)
+**Status:** Accepted (2026-12-19; proposed 2026-12-18 — delivered on main: `api/taxii_client.py`, `POST /api/jobs/{job_id}/push/taxii`, `main.py --push-taxii`, `tests/test_taxii_client.py`, `tests/test_taxii_api_and_cli.py`)
 **Date:** 2026-12-18
 **Deciders:** maintainer
 **Relates to:** [ADR-0066](0066-stix-ids-are-opencti-standard-ids.md) (deterministic STIX IDs), [ADR-0084](0084-a-bundle-stage-5-refuses-is-not-served.md) (only a validated bundle leaves), [ADR-0090](0090-enriching-an-existing-stix-bundle.md) (enriching an existing STIX bundle), [ADR-0097](0097-1-0-is-a-shared-service-for-one-team.md) (roles, audit, network posture), [ADR-0118](0118-export-a-validated-bundle-to-opencti.md) (OpenCTI export and pinned-socket SSRF transport), issue #1023, issue #701 (TAXII 2.1 server/pull/channels, out of scope).
