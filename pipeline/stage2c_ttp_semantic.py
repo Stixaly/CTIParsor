@@ -52,7 +52,13 @@ from pathlib import Path
 
 from models.schemas import EntityType, RawEntity
 from pipeline import attack_data
-from pipeline.env_flags import env_bool, env_float, env_int
+from pipeline.env_flags import (
+    bounded_number,
+    env_bool,
+    env_bounded_float,
+    env_bounded_int,
+    number_bound_problem,
+)
 from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.regex_safety import PY_WHITESPACE, compile_pattern
 
@@ -95,7 +101,7 @@ _DEFAULT_THRESHOLDS = (0.62, 0.48)
 # when the two are within this cosine margin of each other.  Beyond the margin
 # the 2nd match is a weaker neighbour dragged in by the embedding and is dropped
 # — this is the single biggest semantic false-positive source (ADR precision §2).
-_TOP2_MARGIN = env_float("TTP_TOP2_MARGIN", default=0.05)
+_TOP2_MARGIN = env_bounded_float("TTP_TOP2_MARGIN", default=0.05)
 
 
 def _base_thresholds() -> tuple[float, float]:
@@ -121,17 +127,21 @@ def _base_thresholds() -> tuple[float, float]:
     return high, medium
 
 
+_THRESHOLD_ENV = ("TTP_HIGH_THRESHOLD", "TTP_MEDIUM_THRESHOLD")
+
+
 def _threshold_problems(default: tuple[float, float]) -> list[str]:
     """One sentence per TTP_HIGH_THRESHOLD / TTP_MEDIUM_THRESHOLD set to a value
-    that is not a number: the default it leaves in place is the one named."""
+    that is not a finite number in [0, 1] (#1246 — `float("nan")` used to succeed,
+    and `score < nan` is always false, so every sentence emitted its best
+    candidate): the default it leaves in place is the one named."""
     problems = []
-    for name, applied in zip(("TTP_HIGH_THRESHOLD", "TTP_MEDIUM_THRESHOLD"), default, strict=True):
+    for name, applied in zip(_THRESHOLD_ENV, default, strict=True):
         raw = os.getenv(name)
-        if raw:
-            try:
-                float(raw)
-            except ValueError:
-                problems.append(f"{name}={raw!r} is not a number, the default {applied} applies")
+        if raw and raw.strip():
+            problem = number_bound_problem(name, raw)
+            if problem:
+                problems.append(f"{name}={raw!r} {problem}, the default {applied} applies")
     return problems
 
 
@@ -154,7 +164,8 @@ def _thresholds() -> tuple[float, float]:
       2. thresholds recorded in the embedding manifest (written by build_indexes
          for the model the cache was actually built/calibrated with)
       3. TTP_HIGH_THRESHOLD / TTP_MEDIUM_THRESHOLD env overrides (operator tuning)
-    A non-numeric override is ignored, with one warning per process (#996).
+    A non-numeric override is ignored, with one warning per process (#996); so
+    is one that is not finite or outside [0, 1] — "nan" included (#1246).
     """
     base = _base_thresholds()
     for sentence in _threshold_problems(base):
@@ -163,18 +174,16 @@ def _thresholds() -> tuple[float, float]:
             logger.warning(f"[Stage 2c] {sentence}")
 
     high, medium = base
-    hi_env = os.getenv("TTP_HIGH_THRESHOLD")
-    md_env = os.getenv("TTP_MEDIUM_THRESHOLD")
-    if hi_env:
-        try:
-            high = float(hi_env)
-        except ValueError:
-            pass    # not a number: _threshold_problems has named it above
-    if md_env:
-        try:
-            medium = float(md_env)
-        except ValueError:
-            pass    # not a number: _threshold_problems has named it above
+    for index, name in enumerate(_THRESHOLD_ENV):
+        raw = os.getenv(name)
+        if raw and raw.strip():
+            value, problem = bounded_number(name, raw.strip())
+            if problem is None:
+                if index == 0:
+                    high = float(value)
+                else:
+                    medium = float(value)
+            # else: _threshold_problems has named it above (warned once)
     return high, medium
 
 
@@ -211,7 +220,7 @@ def _enabled_domains() -> set[str] | None:
 # minimal recall loss (the marginal 201st candidate scores below threshold).
 # Strided sampling (every Kth sentence) ensures coverage across the full doc.
 # Override via TTP_MAX_CANDIDATES= in .env.
-_MAX_CANDIDATES = env_int("TTP_MAX_CANDIDATES", default=200)
+_MAX_CANDIDATES = env_bounded_int("TTP_MAX_CANDIDATES", default=200)
 
 # What the last _apply_candidate_cap() call read under that cap: a PartialRead
 # when the cap cut, None when every candidate was kept (#940, ADR-0110).

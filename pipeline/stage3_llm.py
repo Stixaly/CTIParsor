@@ -33,7 +33,7 @@ from models.schemas import AssertionStatus, EntityType, EvidenceLabel, RawEntity
 from pipeline import attack_data
 from pipeline.coref import CorefNote, chunk_notes_enabled, coref_enabled, coref_setting
 from pipeline.coref import resolve as resolve_coref
-from pipeline.env_flags import env_bool, env_int
+from pipeline.env_flags import env_bool, env_bounded_int, env_int
 from pipeline.llm_parse import (
     SPOTLIGHT_RULE,
     JsonScan,
@@ -85,8 +85,10 @@ _RETRY_WAIT = wait_exponential(multiplier=1, min=2, max=10)
 # once an attempt has failed, so a fixed bound below LLM_TIMEOUT would forbid
 # any retry after a timeout: the default scales with LLM_TIMEOUT (whose own
 # default, 120, is read again here because _LLM_TIMEOUT is defined further down).
-_RETRY_MAX_DELAY = env_int("LLM_RETRY_MAX_DELAY",
-                           default=_MAX_RETRIES * env_int("LLM_TIMEOUT", default=120))
+# Both reads are bounded (#1246): a 0/negative delay or a timeout outside [10, 600]
+# warns and falls back to the default instead of being applied silently.
+_RETRY_MAX_DELAY = env_bounded_int("LLM_RETRY_MAX_DELAY",
+                                  default=_MAX_RETRIES * env_bounded_int("LLM_TIMEOUT", default=120))
 _RETRY_STOP = stop_after_attempt(_MAX_RETRIES) | stop_after_delay(_RETRY_MAX_DELAY)
 # A Retry-After header is obeyed, but never for longer than this (seconds).
 _RETRY_AFTER_CAP = 30
@@ -157,8 +159,10 @@ def _count_retry(retry_state) -> None:
 # ---------------------------------------------------------------------------
 # Input/Output length limits for LLM calls
 # ---------------------------------------------------------------------------
-# Maximum prompt length (characters) to prevent overly large requests
-_MAX_PROMPT_LENGTH = env_int("LLM_MAX_PROMPT_LENGTH", default=32000)
+# Maximum prompt length (characters) to prevent overly large requests.
+# Bounded (#1246): a negative or zero LLM_MAX_PROMPT_LENGTH would cut the END of
+# the prompt (`text[:max_length]`), so it warns and keeps the default instead.
+_MAX_PROMPT_LENGTH = env_bounded_int("LLM_MAX_PROMPT_LENGTH", default=32000)
 # Separate, much larger ceiling for the document-level relation pass (ADR-0057)
 # — that call reads the WHOLE report, not a ~3000-char chunk, and 32000 chars
 # would truncate away most of a typical report before the model even sees the
@@ -169,7 +173,7 @@ _MAX_PROMPT_LENGTH = env_int("LLM_MAX_PROMPT_LENGTH", default=32000)
 # (a local Ollama model, say) should lower this via LLM_DOC_MAX_PROMPT_LENGTH
 # rather than rely on the default — this feature was validated against
 # Anthropic only.
-_DOC_MAX_PROMPT_LENGTH = env_int("LLM_DOC_MAX_PROMPT_LENGTH", default=300000)
+_DOC_MAX_PROMPT_LENGTH = env_bounded_int("LLM_DOC_MAX_PROMPT_LENGTH", default=300000)
 
 # What the last enrich_document_relations() call read under that ceiling: a
 # PartialRead when the ceiling cut the report, None when the whole report fit.
@@ -188,14 +192,14 @@ def document_partial_read() -> PartialRead | None:
 # valid characters and this guard cut them to 16,000.  It must therefore stay
 # above `_MAX_OUTPUT_TOKENS` x ~4 characters per token; the two are raised
 # together or not at all.
-_MAX_RESPONSE_LENGTH = env_int("LLM_MAX_RESPONSE_LENGTH", default=48000)
+_MAX_RESPONSE_LENGTH = env_bounded_int("LLM_MAX_RESPONSE_LENGTH", default=48000)
 # Output token ceiling.  ADR-0028 gave every TTP a verbatim `evidence_text`
 # sentence, which roughly doubles the size of a TTP-heavy response: measured on
 # GREYVIBE, the reply hit the previous 4096 ceiling at 14,812 characters and was
 # cut off mid-object, losing the WHOLE chunk — TTPs, relationships and malware
 # families alike, because a truncated JSON body salvages poorly.  Raised in
 # proportion to the payload the new contract adds.
-_MAX_OUTPUT_TOKENS = env_int("LLM_MAX_OUTPUT_TOKENS", default=8192)
+_MAX_OUTPUT_TOKENS = env_bounded_int("LLM_MAX_OUTPUT_TOKENS", default=8192)
 
 # Minimum prompt length to ensure meaningful input
 _MIN_PROMPT_LENGTH = 100
@@ -1068,7 +1072,9 @@ Return ONLY this JSON shape:
 # Per-request timeout in seconds.  Prevents the pipeline from hanging forever
 # if the LLM server stops responding.  Override with LLM_TIMEOUT= in .env.
 # Ollama users on slower hardware may need to raise this (e.g. LLM_TIMEOUT=300).
-_LLM_TIMEOUT = env_int("LLM_TIMEOUT", default=120)
+# Bounded to [10, 600] (#1246): 0 used to mean immediate retry delays and a huge
+# value could hold a worker past WORKER_JOB_TIMEOUT — now warning + default.
+_LLM_TIMEOUT = env_bounded_int("LLM_TIMEOUT", default=120)
 
 
 class _ProviderNotConfigured(Exception):
@@ -1414,13 +1420,15 @@ def sampling_options(seed_ok: bool = True) -> dict:
     two runs of one report can differ.  An evaluation that compares two
     configurations needs them fixed, or has to measure that spread.
     """
-    from pipeline.env_flags import env_float, env_int
+    from pipeline.env_flags import env_bounded_float, env_bounded_int
 
     opts: dict = {}
     if os.getenv("LLM_TEMPERATURE", "").strip():
-        opts["temperature"] = env_float("LLM_TEMPERATURE", default=0.0)
+        # bounded to [0, 2] (#1246): a temperature the provider refuses at every
+        # call warns and keeps the default instead of being applied
+        opts["temperature"] = env_bounded_float("LLM_TEMPERATURE", default=0.0)
     if seed_ok and os.getenv("LLM_SEED", "").strip():
-        opts["seed"] = env_int("LLM_SEED", default=0)
+        opts["seed"] = env_bounded_int("LLM_SEED", default=0)
     return opts
 
 
@@ -1537,7 +1545,7 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
     return {
         "ttp_mode": ttp_mode,
         "ttp_select": ({**retrieval_settings(),
-                        "min_quote_words": env_int("TTP_SELECT_MIN_QUOTE_WORDS", default=3),
+                        "min_quote_words": env_bounded_int("TTP_SELECT_MIN_QUOTE_WORDS", default=3),
                         "skipped_chunks": os.getenv("TTP_SELECT_SKIPPED_CHUNKS", ""),
                         "max_output_tokens": selection_max_output_tokens(),
                         # #935/#981: the prompt's clip lengths and the parent
@@ -1580,7 +1588,7 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
             "blind": env_bool("STIX_VERIFY_BLIND", default=False),
             "multiclass": env_bool("STIX_VERIFY_MULTICLASS", default=False),
             "paragraph_first": env_bool("STIX_VERIFY_PARAGRAPH_FIRST", default=False),
-            "batch_size": env_int("STIX_VERIFY_BATCH_SIZE", default=40),
+            "batch_size": env_bounded_int("STIX_VERIFY_BATCH_SIZE", default=40),
             "consensus_disagree_review": env_bool("CONSENSUS_DISAGREE_REVIEW", default=False),
         },
         # #949: Stage 3t changes the named lists, so its switch belongs to the

@@ -36,7 +36,7 @@ from api.logging_config import get_logger
 from models.schemas import EntityType, RawEntity
 from pipeline import attack_data, egress
 from pipeline.egress import EgressDecision
-from pipeline.env_flags import env_bool, env_int
+from pipeline.env_flags import ENV_NUMBER_BOUNDS, env_bool, env_bounded_int
 from pipeline.extraction_scope import REASON as SCOPE_REASON
 from pipeline.partial_reads import PartialRead, merge_into
 from pipeline.temporal import DocumentTime
@@ -165,8 +165,8 @@ class RunOptions:
             "verify_types": entity_type_verification_enabled(),
             "two_pass_relations": two_pass_relations_enabled(),
             "ttp_mode": ttp_mode(),
-            "llm_parallelism": env_int("LLM_PARALLELISM", default=3),
-            "checkpoint_every": env_int("CHECKPOINT_EVERY", default=5),
+            "llm_parallelism": env_bounded_int("LLM_PARALLELISM", default=3),
+            "checkpoint_every": env_bounded_int("CHECKPOINT_EVERY", default=5),
         }
         values.update(overrides)
         env_disabled = {s.strip() for s in os.getenv("PIPELINE_DISABLED_STAGES", "").split(",")
@@ -175,6 +175,12 @@ class RunOptions:
                    **values)
 
     def __post_init__(self) -> None:
+        # #1246: LLM_PARALLELISM has a ceiling — no path (env read, rerun
+        # override, direct construction) may open more parallel provider calls
+        # than ENV_NUMBER_BOUNDS allows.
+        parallelism_bound = ENV_NUMBER_BOUNDS["LLM_PARALLELISM"]
+        self.llm_parallelism = int(max(parallelism_bound.lo,
+                                       min(parallelism_bound.hi, self.llm_parallelism)))
         unknown = (set(self.disabled) | set(self.required)) - set(STAGES)
         if unknown:
             raise ValueError(f"unknown stage id(s): {', '.join(sorted(unknown))}; "
@@ -1571,7 +1577,8 @@ class _Run:
 
         t0 = time.monotonic()
         stats_before = llm_stats.snapshot()
-        parallelism = max(1, self.opts.llm_parallelism)
+        parallelism = max(1, min(int(ENV_NUMBER_BOUNDS["LLM_PARALLELISM"].hi),
+                                 self.opts.llm_parallelism))   # ceiling #1246
         logger.info(f"[Stage 3] {len(work)} chunks → LLM ({skipped} skipped, "
                     f"{len(select_only)} technique selection only, "
                     f"{len(chunk_results)} from checkpoint, parallelism={parallelism})")
