@@ -8,6 +8,7 @@ from psycopg.errors import ForeignKeyViolation
 from pydantic import BaseModel, Field, field_validator
 
 from api.db import _lock, get_conn, now_iso, transaction
+from api.logging_config import get_logger
 from api.response_models.relationships import (
     RelationshipBulkResult,
     RelationshipDeleted,
@@ -28,6 +29,8 @@ from pipeline.temporal import (
 )
 
 router = APIRouter(prefix="/api/jobs/{job_id}/relationships", tags=["relationships"])
+
+logger = get_logger(__name__)
 
 _IMPORTED_ROW: dict[int | str, dict[str, Any]] = {409: {
     "description": "A row imported from the analyst's STIX bundle (ADR-0090) cannot be edited or deleted: accept "
@@ -605,8 +608,21 @@ def _revision_for_update(conn, job_id: str) -> int:
 
 
 def _require_revision(conn, job_id: str, expected: int | None) -> None:
+    # The signature is historic: tests wrap this helper and call it with exactly
+    # (conn, job_id, expected) (tests/test_graph_op_deleted_report_issue_1138.py).
     current = _revision_for_update(conn, job_id)
-    if expected is not None and expected != current:
+    if expected is None:
+        # #1239: the client sent no CAS token (its bundle-status request failed), so this
+        # merge/split runs without a conflict check and could overwrite another analyst's
+        # changes silently.  The contract keeps expected_revision optional — other API
+        # clients rely on it — so the write is still allowed, but it must not pass
+        # silently: it is logged.  The graph UI refuses to send a tokenless merge/split.
+        logger.warning(
+            "merge/split on job %s without expected_revision (current revision %s): applied "
+            "without a conflict check (#1239)",
+            job_id, current,
+        )
+    elif expected != current:
         raise HTTPException(
             409,
             f"conflict: another session changed this report's review rows since you loaded them "
