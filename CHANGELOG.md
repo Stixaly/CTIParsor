@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Graph rendering no longer re-renders React on every simulation tick (#1247).**
+  Node/edge positions are written straight to the DOM while the force simulation runs (React re-renders only on data
+  or layout change and at `end`), markers are precomputed per color, and the radial BFS uses a head index (O(n+m)
+  instead of O(n²)); large bundles no longer freeze. Covered by `graphLayout.test.ts` and `GraphCanvas.ticks.test.tsx`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
