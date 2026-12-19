@@ -105,6 +105,7 @@ first URL-capture request to fail; `/api/ingest/url` responds 503 until then.
 | `requirements-audit.txt` / `.lock.txt` | pip-audit, pinned, and its hashed lock | When you upgrade pip-audit on purpose |
 | `requirements-uv.lock.txt` | **Machine-generated** — the uv `make lock` installs, by hash, to resolve the other locks | Never by hand — `make lock` keeps it, `make update-deps` upgrades it |
 | `requirements-opencti.txt` / `.lock.txt` | pycti, pinned to the OpenCTI of `docker/opencti-test/compose.yaml`, and its hashed lock (`make lock`): the venv of the OpenCTI check (TESTING.md), never the image or CI | When the check moves to another OpenCTI version: the pin, the lock and the compose file together |
+| `requirements-docs.txt` / `.lock.txt` | **Human-managed** ranges for MkDocs, MkDocs Material and `mike`, and their hashed lock (`make lock`, ADR-0141): `.github/workflows/docs.yml`, never the image or CI | When bumping the documentation toolchain or raising a floor after an OSV advisory |
 | `frontend/package.json` | npm semver ranges (`^`) | When you want to allow a new major version |
 | `frontend/package-lock.json` | npm lock file | Never by hand — run `make npm-update` to update it |
 
@@ -161,7 +162,7 @@ make audit
 # 2. Upgrade Python packages within the capped ranges, re-run tests, re-lock
 make update-deps
 
-# 3. Review what changed: make update-deps rewrites all six Python locks
+# 3. Review what changed: make update-deps rewrites all eight Python locks
 git diff --stat -- requirements/
 git diff requirements/requirements.lock.txt
 
@@ -184,7 +185,7 @@ python3 scripts/check_requirement_floors.py
 checks them. Scorecard's scanner, OSV-Scanner, may instead read a range such
 as `python-multipart>=0.0.9` as version 0.0.9: in October 2026 that gave
 eight advisories on python-multipart, whose locks pinned 0.0.32.
-`scripts/check_requirement_floors.py` asks OSV about every floor in the four
+`scripts/check_requirement_floors.py` asks OSV about every floor in the five
 lists and exits 1 when one is affected, naming the fixing releases. Raise
 the floor to the last fix, with a comment saying so, as `python-dotenv` and
 `pytest` do; the locks pin newer versions already, so `make lock` changes
