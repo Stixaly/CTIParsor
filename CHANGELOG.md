@@ -36,6 +36,9 @@ theme.
   stable `vX.Y.Z` tags via `mike` and a `$GH_TOKEN` `credential.helper`, with strict `git ls-remote` probing.
   Manual maintainer setup after merge: enable GitHub Pages on `gh-pages` and set the repository `homepage` to
   `https://stixaly.github.io/CTIParsor/`.
+- **A database down during a rerun failure no longer answers 500 (#1199, suite de #1115).** The error path of
+  `POST /api/jobs/{id}/rerun` wraps the status re-read and the child discard: if PostgreSQL stays unreachable
+  the route answers 503 and deletes the child job's files instead of leaving them on disk.
 - **An unreadable `entity_overrides` store now refuses the bundle build (#1198, suite de #1128).** Finalize,
   rebuild and on-demand export raise before anything is stored or exported when the overrides read failed: no
   bundle is written with a name the analyst denied, the rebuild row lands in `failed` with a retryable
