@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **OpenCTI client reads the STIX 2.1 plural `threat_actor_types` (#1262).**
+  Preview and mutation building no longer read the non-existent singular `threat_actor_type` (kept only as a legacy
+  fallback), so a threat actor with `threat_actor_types: ["individual"]` previews as Threat-Actor-Individual and the
+  mutation input carries `threat_actor_types`. Covered by `tests/test_issue_1262.py`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
