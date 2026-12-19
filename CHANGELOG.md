@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Non-canonical IPv4 with leading-zero octets are rejected (#1226).** `010.20.30.40`-style values (octal-ambiguous
+  for `inet_aton`, refused by `ipaddress`, dedup-breaking) no longer reach the bundle: stage 2 discards them with
+  `leading_zero_octet` and stage 4 guards `_entity_to_sco` for LLM/baseline entities. Bundle-affecting for
+  existing extractions containing such values.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
