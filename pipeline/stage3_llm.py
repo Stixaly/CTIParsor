@@ -2665,10 +2665,17 @@ def type_verify_response_schema() -> dict:
 def _entity_type_call(system: str, user: str) -> str:
     """Stage 3t's LLM call (issue #949).  This is a new path to _call_llm: it is
     registered in tests/test_egress.py::_GATED_CALL_LLM and runs only inside
-    Stage 3, after the orchestrator's TLP egress decision (ADR-0097)."""
+    Stage 3, after the orchestrator's TLP egress decision (ADR-0097).
+
+    The prompt is document-level — the whole report plus the entity list and
+    answer format appended after it (the orchestrator fits it to
+    _DOC_MAX_PROMPT_LENGTH, orchestrator.py) — so it is cut at
+    _DOC_MAX_PROMPT_LENGTH like every other document pass (#1266), not at the
+    32 000-char _MAX_PROMPT_LENGTH default that would slice off the entity
+    list and answer format."""
     token = response_schema_ctx.set(type_verify_response_schema())
     try:
-        return _call_llm(system, user)
+        return _call_llm(system, user, max_prompt_length=_DOC_MAX_PROMPT_LENGTH)
     finally:
         response_schema_ctx.reset(token)
 
