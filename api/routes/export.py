@@ -51,6 +51,7 @@ from api.opencti_client import (
 )
 from api.rate_limit import limiter
 from api.response_models.export import (
+    DestinationChoice,
     DestinationRecord,
     ExportPreview,
     ExportPreviewCounts,
@@ -127,9 +128,30 @@ class DestinationIn(BaseModel):
 class ExportRequest(BaseModel):
     """Body of the OpenCTI export and preview: the NAME of an administered
     destination.  A URL is refused with 400 in the handler: destinations are
-    administered by an admin, not typed per request (that is the SSRF boundary)."""
+    administered by an admin, not typed per request (that is the SSRF boundary).
+
+    `bundle_sha256` is the SHA-256 of the exact stored bundle bytes as previewed.
+    When provided and it differs from the stored bundle's SHA-256, the push is
+    refused with 409 before any network call and without writing an export_jobs
+    row.  Absent: no check, backwards compatible.
+    """
 
     destination: str = Field(min_length=1, max_length=255)
+    bundle_sha256: str | None = Field(
+        None,
+        description="SHA-256 of the exact stored bundle bytes as previewed; refused "
+        "with 409 when it differs from the stored bundle's SHA-256.  Absent: no "
+        "check (backwards compatible).",
+    )
+
+    @field_validator("bundle_sha256")
+    @classmethod
+    def _valid_sha256(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        if len(v) != 64 or not all(c in "0123456789abcdef" for c in v):
+            raise ValueError("bundle_sha256 must be 64 lowercase hexadecimal characters")
+        return v
 
     @field_validator("destination")
     @classmethod
@@ -212,6 +234,19 @@ def delete_destination(name: str):
                 if cur.rowcount == 0:
                     raise HTTPException(404, "No destination with this name")
     return {"deleted": name}
+
+
+# ── The short destination list an analyst may choose from ─────────────────────
+
+@router.get("/export/opencti-destinations", response_model=list[DestinationChoice], response_model_exclude_unset=True)
+def list_opencti_destinations():
+    """The administered OpenCTI destinations an analyst may export to: name and
+    max_tlp only, sorted by name.  The API token is never part of it."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT name, max_tlp FROM export_destinations ORDER BY name"
+        ).fetchall()
+    return [{"name": r["name"], "max_tlp": r["max_tlp"]} for r in rows]
 
 
 # ── The export itself (analyst) ──────────────────────────────────────────────
@@ -473,6 +508,15 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
     the bounded result.  A second call with the same bundle and destination answers
     the delivered record without pushing again."""
     dest, bundle = _export_input(job_id, body.destination)
+
+    # Refuse a push whose bundle changed since the preview: 409 before any
+    # network call and without writing an export_jobs row.  Absent: no check,
+    # backwards compatible.
+    if body.bundle_sha256 is not None:
+        actual = hashlib.sha256(bundle).hexdigest()
+        if body.bundle_sha256 != actual:
+            raise HTTPException(409, "the bundle changed since the preview; preview again")
+
     idempotency_key = hashlib.sha256(bundle).hexdigest()
     token = _read_export_token()
 

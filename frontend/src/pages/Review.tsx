@@ -234,7 +234,7 @@ export default function Review() {
     enabled: !!jobId,
   })
 
-  // #975 lot 2 (ADR-0137): the stored bundle's mapping ledger, which carries each
+  // #975 lot 2 (ADR-0139): the stored bundle's mapping ledger, which carries each
   // governed STIX property value with its citation and the emitted aliases.
   const { data: bundleLedger } = useQuery({
     queryKey: ['bundle-ledger', jobId],
@@ -403,7 +403,7 @@ export default function Review() {
 
   const autoAcceptedCount = localEntities.filter(e => e.autoAccepted && e.accepted === true).length
 
-  // ── #975 lot 2 (ADR-0137) — the focused entity's governed STIX properties ──
+  // ── #975 lot 2 (ADR-0139) — the focused entity's governed STIX properties ──
   // Read from the bundle ledger: the row that produced the entity's STIX object,
   // the `properties` the mapping annotated on it ({property: {value: citation}}),
   // and the aliases ADR-0132 emitted for it.  Each value is shown with the
@@ -423,7 +423,7 @@ export default function Review() {
       en.stix_id && en.outcome !== 'dropped' && en.value.toLowerCase() === entity.value.toLowerCase())
     if (!row?.stix_id) return null
     // LedgerObjectInfo carries an index signature, so `properties` (annotated by
-    // ADR-0137) reads as unknown and is narrowed here.
+    // ADR-0139) reads as unknown and is narrowed here.
     const info = bundleLedger.objects[row.stix_id] as { properties?: unknown } | undefined
     const properties = (info?.properties ?? {}) as Record<string, Record<string, string>>
     const aliasRows = (bundleLedger as unknown as {
@@ -1392,7 +1392,7 @@ export default function Review() {
               )
             })()}
 
-            {/* #975 lot 2 (ADR-0137) — the focused entity's governed STIX
+            {/* #975 lot 2 (ADR-0139) — the focused entity's governed STIX
                 properties, each value with the report sentence that states it
                 (the bundle ledger's `properties` annotation), plus its aliases. */}
             {focusedStix && (
@@ -1407,7 +1407,7 @@ export default function Review() {
               >
                 <div style={{ color: 'var(--ink-3)', marginBottom: 4 }}>
                   STIX object {focusedStix.stixType} · <code>{focusedStix.stixId}</code>
-                  {' '}— every value below is stated by the quoted sentence (ADR-0137)
+                  {' '}— every value below is stated by the quoted sentence (ADR-0139)
                 </div>
                 {focusedStix.aliases.length > 0 && (
                   <div style={{ marginBottom: 4 }}>

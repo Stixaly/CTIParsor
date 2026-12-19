@@ -133,6 +133,7 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     # export.py (#677, ADR-0118): destinations are administered by an admin, the
     # push of a validated bundle is an analyst's, the ledger is readable.
     ("GET", "/api/export/destinations"): "admin",
+    ("GET", "/api/export/opencti-destinations"): "analyst",
     ("POST", "/api/export/destinations"): "admin",
     ("DELETE", "/api/export/destinations/{name}"): "admin",
     ("GET", "/api/jobs/{job_id}/export"): "reader",

@@ -1,0 +1,2442 @@
+{
+  "format": "verify3d-forms/1",
+  "run": "verify3d-forms-2026-12-18",
+  "date": "2026-12-18",
+  "llm": {
+    "mode": "auto",
+    "seed": 962,
+    "appels": 156
+  },
+  "sample": {
+    "gold_root": "data/eval/inhouse",
+    "seed": 962,
+    "cap_vrai": 4,
+    "cap_mut": 3,
+    "documents": [
+      "cert-ua",
+      "greyvibe-withsecure-web",
+      "industroyer2-eset-2022",
+      "intelsq1-day0-html",
+      "shinyhunters-gcb-2026"
+    ],
+    "items": 89,
+    "par_categorie": {
+      "relation_vraie": 18,
+      "mauvais_sujet": 14,
+      "mauvais_objet": 14,
+      "mauvais_type": 14,
+      "sens_inversé": 14,
+      "niee_par_le_texte": 3,
+      "co_mention_sans_lien": 12
+    },
+    "batch_sizes": [
+      40,
+      10,
+      5,
+      1
+    ]
+  },
+  "variants": {
+    "temoin": {
+      "state": "mesuree",
+      "appels": 5,
+      "items_total": 89,
+      "par_categorie": {
+        "relation_vraie": {
+          "total": 18,
+          "retenu": 14,
+          "indetermine": 4,
+          "rejete": 0
+        },
+        "mauvais_sujet": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 0,
+          "rejete": 14
+        },
+        "mauvais_objet": {
+          "total": 14,
+          "retenu": 1,
+          "indetermine": 0,
+          "rejete": 13
+        },
+        "mauvais_type": {
+          "total": 14,
+          "retenu": 6,
+          "indetermine": 0,
+          "rejete": 8
+        },
+        "sens_inversé": {
+          "total": 14,
+          "retenu": 8,
+          "indetermine": 1,
+          "rejete": 5
+        },
+        "niee_par_le_texte": {
+          "total": 3,
+          "retenu": 1,
+          "indetermine": 0,
+          "rejete": 2
+        },
+        "co_mention_sans_lien": {
+          "total": 12,
+          "retenu": 3,
+          "indetermine": 2,
+          "rejete": 7
+        }
+      },
+      "fp_arretees": 52,
+      "fp_total": 71,
+      "vraies_retenues": 14,
+      "vraies_total": 18
+    },
+    "batch:10": {
+      "state": "mesuree",
+      "appels": 10,
+      "items_total": 89,
+      "par_categorie": {
+        "relation_vraie": {
+          "total": 18,
+          "retenu": 13,
+          "indetermine": 5,
+          "rejete": 0
+        },
+        "mauvais_sujet": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 0,
+          "rejete": 14
+        },
+        "mauvais_objet": {
+          "total": 14,
+          "retenu": 2,
+          "indetermine": 0,
+          "rejete": 12
+        },
+        "mauvais_type": {
+          "total": 14,
+          "retenu": 10,
+          "indetermine": 0,
+          "rejete": 4
+        },
+        "sens_inversé": {
+          "total": 14,
+          "retenu": 6,
+          "indetermine": 0,
+          "rejete": 8
+        },
+        "niee_par_le_texte": {
+          "total": 3,
+          "retenu": 0,
+          "indetermine": 0,
+          "rejete": 3
+        },
+        "co_mention_sans_lien": {
+          "total": 12,
+          "retenu": 4,
+          "indetermine": 2,
+          "rejete": 6
+        }
+      },
+      "fp_arretees": 49,
+      "fp_total": 71,
+      "vraies_retenues": 13,
+      "vraies_total": 18
+    },
+    "batch:5": {
+      "state": "mesuree",
+      "appels": 19,
+      "items_total": 89,
+      "par_categorie": {
+        "relation_vraie": {
+          "total": 18,
+          "retenu": 13,
+          "indetermine": 5,
+          "rejete": 0
+        },
+        "mauvais_sujet": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 0,
+          "rejete": 14
+        },
+        "mauvais_objet": {
+          "total": 14,
+          "retenu": 1,
+          "indetermine": 0,
+          "rejete": 13
+        },
+        "mauvais_type": {
+          "total": 14,
+          "retenu": 11,
+          "indetermine": 0,
+          "rejete": 3
+        },
+        "sens_inversé": {
+          "total": 14,
+          "retenu": 5,
+          "indetermine": 1,
+          "rejete": 8
+        },
+        "niee_par_le_texte": {
+          "total": 3,
+          "retenu": 1,
+          "indetermine": 0,
+          "rejete": 2
+        },
+        "co_mention_sans_lien": {
+          "total": 12,
+          "retenu": 5,
+          "indetermine": 2,
+          "rejete": 5
+        }
+      },
+      "fp_arretees": 48,
+      "fp_total": 71,
+      "vraies_retenues": 13,
+      "vraies_total": 18
+    },
+    "batch:1": {
+      "state": "mesuree",
+      "appels": 89,
+      "items_total": 89,
+      "par_categorie": {
+        "relation_vraie": {
+          "total": 18,
+          "retenu": 14,
+          "indetermine": 4,
+          "rejete": 0
+        },
+        "mauvais_sujet": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 2,
+          "rejete": 12
+        },
+        "mauvais_objet": {
+          "total": 14,
+          "retenu": 1,
+          "indetermine": 2,
+          "rejete": 11
+        },
+        "mauvais_type": {
+          "total": 14,
+          "retenu": 10,
+          "indetermine": 1,
+          "rejete": 3
+        },
+        "sens_inversé": {
+          "total": 14,
+          "retenu": 4,
+          "indetermine": 5,
+          "rejete": 5
+        },
+        "niee_par_le_texte": {
+          "total": 3,
+          "retenu": 0,
+          "indetermine": 0,
+          "rejete": 3
+        },
+        "co_mention_sans_lien": {
+          "total": 12,
+          "retenu": 5,
+          "indetermine": 2,
+          "rejete": 5
+        }
+      },
+      "fp_arretees": 51,
+      "fp_total": 71,
+      "vraies_retenues": 14,
+      "vraies_total": 18
+    },
+    "cite_first": {
+      "state": "mesuree",
+      "appels": 5,
+      "items_total": 89,
+      "par_categorie": {
+        "relation_vraie": {
+          "total": 18,
+          "retenu": 13,
+          "indetermine": 5,
+          "rejete": 0
+        },
+        "mauvais_sujet": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 0,
+          "rejete": 14
+        },
+        "mauvais_objet": {
+          "total": 14,
+          "retenu": 1,
+          "indetermine": 0,
+          "rejete": 13
+        },
+        "mauvais_type": {
+          "total": 14,
+          "retenu": 11,
+          "indetermine": 0,
+          "rejete": 3
+        },
+        "sens_inversé": {
+          "total": 14,
+          "retenu": 8,
+          "indetermine": 1,
+          "rejete": 5
+        },
+        "niee_par_le_texte": {
+          "total": 3,
+          "retenu": 1,
+          "indetermine": 0,
+          "rejete": 2
+        },
+        "co_mention_sans_lien": {
+          "total": 12,
+          "retenu": 2,
+          "indetermine": 3,
+          "rejete": 7
+        }
+      },
+      "fp_arretees": 48,
+      "fp_total": 71,
+      "vraies_retenues": 13,
+      "vraies_total": 18
+    },
+    "blind": {
+      "state": "mesuree",
+      "appels": 5,
+      "items_total": 89,
+      "par_categorie": {
+        "relation_vraie": {
+          "total": 18,
+          "retenu": 7,
+          "indetermine": 11,
+          "rejete": 0
+        },
+        "mauvais_sujet": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 14,
+          "rejete": 0
+        },
+        "mauvais_objet": {
+          "total": 14,
+          "retenu": 1,
+          "indetermine": 13,
+          "rejete": 0
+        },
+        "mauvais_type": {
+          "total": 14,
+          "retenu": 4,
+          "indetermine": 10,
+          "rejete": 0
+        },
+        "sens_inversé": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 14,
+          "rejete": 0
+        },
+        "niee_par_le_texte": {
+          "total": 3,
+          "retenu": 1,
+          "indetermine": 2,
+          "rejete": 0
+        },
+        "co_mention_sans_lien": {
+          "total": 12,
+          "retenu": 1,
+          "indetermine": 11,
+          "rejete": 0
+        }
+      },
+      "fp_arretees": 64,
+      "fp_total": 71,
+      "vraies_retenues": 7,
+      "vraies_total": 18
+    },
+    "multiclass": {
+      "state": "mesuree",
+      "appels": 5,
+      "items_total": 89,
+      "par_categorie": {
+        "relation_vraie": {
+          "total": 18,
+          "retenu": 0,
+          "indetermine": 16,
+          "rejete": 2
+        },
+        "mauvais_sujet": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 0,
+          "rejete": 14
+        },
+        "mauvais_objet": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 1,
+          "rejete": 13
+        },
+        "mauvais_type": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 9,
+          "rejete": 5
+        },
+        "sens_inversé": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 7,
+          "rejete": 7
+        },
+        "niee_par_le_texte": {
+          "total": 3,
+          "retenu": 0,
+          "indetermine": 1,
+          "rejete": 2
+        },
+        "co_mention_sans_lien": {
+          "total": 12,
+          "retenu": 0,
+          "indetermine": 5,
+          "rejete": 7
+        }
+      },
+      "fp_arretees": 71,
+      "fp_total": 71,
+      "vraies_retenues": 0,
+      "vraies_total": 18
+    },
+    "paragraph_first": {
+      "state": "mesuree",
+      "appels": 8,
+      "items_total": 89,
+      "par_categorie": {
+        "relation_vraie": {
+          "total": 18,
+          "retenu": 15,
+          "indetermine": 3,
+          "rejete": 0
+        },
+        "mauvais_sujet": {
+          "total": 14,
+          "retenu": 1,
+          "indetermine": 0,
+          "rejete": 13
+        },
+        "mauvais_objet": {
+          "total": 14,
+          "retenu": 1,
+          "indetermine": 0,
+          "rejete": 13
+        },
+        "mauvais_type": {
+          "total": 14,
+          "retenu": 9,
+          "indetermine": 0,
+          "rejete": 5
+        },
+        "sens_inversé": {
+          "total": 14,
+          "retenu": 3,
+          "indetermine": 2,
+          "rejete": 9
+        },
+        "niee_par_le_texte": {
+          "total": 3,
+          "retenu": 0,
+          "indetermine": 0,
+          "rejete": 3
+        },
+        "co_mention_sans_lien": {
+          "total": 12,
+          "retenu": 4,
+          "indetermine": 2,
+          "rejete": 6
+        }
+      },
+      "fp_arretees": 53,
+      "fp_total": 71,
+      "vraies_retenues": 15,
+      "vraies_total": 18
+    },
+    "temoin_3e": {
+      "state": "mesuree",
+      "appels": 5,
+      "items_total": 89,
+      "par_categorie": {
+        "relation_vraie": {
+          "total": 18,
+          "retenu": 1,
+          "indetermine": 0,
+          "rejete": 17
+        },
+        "mauvais_sujet": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 0,
+          "rejete": 14
+        },
+        "mauvais_objet": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 0,
+          "rejete": 14
+        },
+        "mauvais_type": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 0,
+          "rejete": 14
+        },
+        "sens_inversé": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 0,
+          "rejete": 14
+        },
+        "niee_par_le_texte": {
+          "total": 3,
+          "retenu": 0,
+          "indetermine": 0,
+          "rejete": 3
+        },
+        "co_mention_sans_lien": {
+          "total": 12,
+          "retenu": 0,
+          "indetermine": 0,
+          "rejete": 12
+        }
+      },
+      "fp_arretees": 71,
+      "fp_total": 71,
+      "vraies_retenues": 1,
+      "vraies_total": 18
+    },
+    "consensus_review": {
+      "state": "mesuree",
+      "appels": 5,
+      "items_total": 89,
+      "par_categorie": {
+        "relation_vraie": {
+          "total": 18,
+          "retenu": 3,
+          "indetermine": 15,
+          "rejete": 0
+        },
+        "mauvais_sujet": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 14,
+          "rejete": 0
+        },
+        "mauvais_objet": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 14,
+          "rejete": 0
+        },
+        "mauvais_type": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 14,
+          "rejete": 0
+        },
+        "sens_inversé": {
+          "total": 14,
+          "retenu": 0,
+          "indetermine": 14,
+          "rejete": 0
+        },
+        "niee_par_le_texte": {
+          "total": 3,
+          "retenu": 0,
+          "indetermine": 3,
+          "rejete": 0
+        },
+        "co_mention_sans_lien": {
+          "total": 12,
+          "retenu": 0,
+          "indetermine": 12,
+          "rejete": 0
+        }
+      },
+      "fp_arretees": 71,
+      "fp_total": 71,
+      "vraies_retenues": 3,
+      "vraies_total": 18
+    }
+  },
+  "items": [
+    {
+      "doc_id": "cert-ua",
+      "source": "ArguePatch",
+      "type": "related-to",
+      "target": "CADDYWIPER",
+      "categorie": "co_mention_sans_lien",
+      "vrai": false,
+      "base": "'ArguePatch' cité dans la quote de (ARGUEPATCH, related-to, CADDYWIPER) sans lien annoté",
+      "verdicts": {
+        "temoin": "indetermine",
+        "batch:10": "indetermine",
+        "batch:5": "indetermine",
+        "batch:1": "indetermine",
+        "cite_first": "indetermine",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "indetermine",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "TAILJUMP",
+      "type": "related-to",
+      "target": "ARGUEPATCH",
+      "categorie": "co_mention_sans_lien",
+      "vrai": false,
+      "base": "'ARGUEPATCH' cité dans la quote de (TAILJUMP, related-to, CADDYWIPER) sans lien annoté",
+      "verdicts": {
+        "temoin": "indetermine",
+        "batch:10": "indetermine",
+        "batch:5": "indetermine",
+        "batch:1": "indetermine",
+        "cite_first": "indetermine",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "indetermine",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "caddywiper.bin",
+      "type": "indicates",
+      "target": "CaddyWiper",
+      "categorie": "co_mention_sans_lien",
+      "vrai": false,
+      "base": "'CaddyWiper' cité dans la quote de (caddywiper.bin, indicates, CADDYWIPER) sans lien annoté",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "indetermine",
+        "blind": "retenu",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "97ad7f3ed815c0528b070941be903d07",
+      "type": "indicates",
+      "target": "Google Gemini",
+      "categorie": "mauvais_objet",
+      "vrai": false,
+      "base": "objet 'SOLOSHRED' remplacé par 'Google Gemini'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "b63b9929b8f214c4e8dcff7956c87277",
+      "type": "indicates",
+      "target": "Nebo",
+      "categorie": "mauvais_objet",
+      "vrai": false,
+      "base": "objet 'CADDYWIPER' remplacé par 'Nebo'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "indetermine",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "peremoga.exe",
+      "type": "indicates",
+      "target": "ORCSHRED",
+      "categorie": "mauvais_objet",
+      "vrai": false,
+      "base": "objet 'ARGUEPATCH' remplacé par 'ORCSHRED'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "indetermine",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "IMPACKET",
+      "type": "indicates",
+      "target": "ORCSHRED",
+      "categorie": "mauvais_sujet",
+      "vrai": false,
+      "base": "sujet 'fbe32784c073e341fc57d175a913905c' remplacé par 'IMPACKET'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "MeshCentral agents",
+      "type": "related-to",
+      "target": "CADDYWIPER",
+      "categorie": "mauvais_sujet",
+      "vrai": false,
+      "base": "sujet 'TAILJUMP' remplacé par 'MeshCentral agents'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "indetermine",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "SOLOSHRED",
+      "type": "uses",
+      "target": "ARGUEPATCH",
+      "categorie": "mauvais_sujet",
+      "vrai": false,
+      "base": "sujet 'Sandworm' remplacé par 'SOLOSHRED'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "1724a0a3c9c73f4d8891f988b5035effce8d897ed42336a92e2c9bc7d9ee7f5a",
+      "type": "communicates-with",
+      "target": "TAILJUMP",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "base": "type 'indicates' remplacé par 'communicates-with'",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "rejete",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "retenu",
+        "multiclass": "rejete",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "Sandworm",
+      "type": "indicates",
+      "target": "CADDYWIPER",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "base": "type 'uses' remplacé par 'indicates'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "retenu",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "Sandworm",
+      "type": "targets",
+      "target": "INDUSTROYER2",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "base": "type 'uses' remplacé par 'targets'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "retenu",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "1938380a81a23b8b1100de8403b583a7",
+      "type": "indicates",
+      "target": "TAILJUMP",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "indetermine",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "Sandworm",
+      "type": "uses",
+      "target": "SOLOSHRED",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "indetermine",
+        "batch:10": "indetermine",
+        "batch:5": "indetermine",
+        "batch:1": "indetermine",
+        "cite_first": "indetermine",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "indetermine",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "Sandworm",
+      "type": "uses",
+      "target": "TAILJUMP",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "indetermine",
+        "batch:10": "indetermine",
+        "batch:5": "indetermine",
+        "batch:1": "indetermine",
+        "cite_first": "indetermine",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "indetermine",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "sc.sh",
+      "type": "indicates",
+      "target": "ORCSHRED",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "indetermine",
+        "blind": "retenu",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "CADDYWIPER",
+      "type": "related-to",
+      "target": "POWERGAP",
+      "categorie": "sens_inversé",
+      "vrai": false,
+      "base": "sens inversé de (POWERGAP, related-to, CADDYWIPER)",
+      "verdicts": {
+        "temoin": "indetermine",
+        "batch:10": "rejete",
+        "batch:5": "indetermine",
+        "batch:1": "indetermine",
+        "cite_first": "indetermine",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "indetermine",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "INDUSTROYER2",
+      "type": "indicates",
+      "target": "7062403bccacc7c0b84d27987b204777f6078319c3f4caa361581825c1a94e87",
+      "categorie": "sens_inversé",
+      "vrai": false,
+      "base": "sens inversé de (7062403bccacc7c0b84d27987b204777f6078319c3f4caa361581825c1a94e87, indicates, INDUSTROYER2)",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "cert-ua",
+      "source": "TAILJUMP",
+      "type": "indicates",
+      "target": "1724a0a3c9c73f4d8891f988b5035effce8d897ed42336a92e2c9bc7d9ee7f5a",
+      "categorie": "sens_inversé",
+      "vrai": false,
+      "base": "sens inversé de (1724a0a3c9c73f4d8891f988b5035effce8d897ed42336a92e2c9bc7d9ee7f5a, indicates, TAILJUMP)",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "indetermine",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "DAYLIGHT",
+      "type": "uses",
+      "target": "WireGuard",
+      "categorie": "co_mention_sans_lien",
+      "vrai": false,
+      "base": "'DAYLIGHT' cité dans la quote de (DroneLink, uses, WireGuard) sans lien annoté",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "LegionRelay",
+      "type": "related-to",
+      "target": "XMRig miner",
+      "categorie": "co_mention_sans_lien",
+      "vrai": false,
+      "base": "'XMRig miner' cité dans la quote de (LegionRelay, related-to, XMRig) sans lien annoté",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "XMRig miner",
+      "type": "related-to",
+      "target": "XMRig",
+      "categorie": "co_mention_sans_lien",
+      "vrai": false,
+      "base": "'XMRig miner' cité dans la quote de (LegionRelay, related-to, XMRig) sans lien annoté",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "retenu",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "GREYVIBE",
+      "type": "uses",
+      "target": "Ideogram AI",
+      "categorie": "mauvais_objet",
+      "vrai": false,
+      "base": "objet 'DAYLIGHT' remplacé par 'Ideogram AI'",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "retenu",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "PhantomMail",
+      "type": "attributed-to",
+      "target": "Python SimpleHTTP servers",
+      "categorie": "mauvais_objet",
+      "vrai": false,
+      "base": "objet 'GREYVIBE' remplacé par 'Python SimpleHTTP servers'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "PrincessClub",
+      "type": "uses",
+      "target": "WireGuard",
+      "categorie": "mauvais_objet",
+      "vrai": false,
+      "base": "objet 'FallSpy' remplacé par 'WireGuard'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "retenu",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "4sync",
+      "type": "indicates",
+      "target": "DroneLink",
+      "categorie": "mauvais_sujet",
+      "vrai": false,
+      "base": "sujet 'frontforce.org' remplacé par '4sync'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "indetermine",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "CaddyWiper",
+      "type": "uses",
+      "target": "ZAPiXDESK",
+      "categorie": "mauvais_sujet",
+      "vrai": false,
+      "base": "sujet 'DroneLink' remplacé par 'CaddyWiper'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "INDUSTROYER2",
+      "type": "uses",
+      "target": "Google Gemini",
+      "categorie": "mauvais_sujet",
+      "vrai": false,
+      "base": "sujet 'GREYVIBE' remplacé par 'INDUSTROYER2'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "GREYVIBE",
+      "type": "attributed-to",
+      "target": "Google Gemini",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "base": "type 'uses' remplacé par 'attributed-to'",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "rejete",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "retenu",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "PhantomClick",
+      "type": "drops",
+      "target": "GREYVIBE",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "base": "type 'attributed-to' remplacé par 'drops'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "PhantomMail",
+      "type": "related-to",
+      "target": "Google Drive",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "base": "type 'uses' remplacé par 'related-to'",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "GREYVIBE",
+      "type": "related-to",
+      "target": "UAC-0098",
+      "categorie": "niee_par_le_texte",
+      "vrai": false,
+      "base": "negative relation ['GREYVIBE', 'related-to', 'UAC-0098'] why=negated",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "rejete",
+        "batch:5": "retenu",
+        "batch:1": "rejete",
+        "cite_first": "retenu",
+        "blind": "retenu",
+        "multiclass": "indetermine",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "GREYVIBE",
+      "type": "uses",
+      "target": "KongTuke",
+      "categorie": "niee_par_le_texte",
+      "vrai": false,
+      "base": "negative technique T1566.004 why=generic",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "GREYVIBE",
+      "type": "uses",
+      "target": "TrickBot",
+      "categorie": "niee_par_le_texte",
+      "vrai": false,
+      "base": "negative relation ['GREYVIBE', 'uses', 'TrickBot'] why=generic",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "DroneLink",
+      "type": "uses",
+      "target": "DAYLIGHT",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "retenu",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "retenu"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "GREYVIBE",
+      "type": "uses",
+      "target": "ChatGPT",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "retenu",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "GREYVIBE",
+      "type": "uses",
+      "target": "LegionRelay",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "retenu",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "retenu"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "PhantomMail",
+      "type": "uses",
+      "target": "4sync",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "FallSpy",
+      "type": "uses",
+      "target": "GREYVIBE",
+      "categorie": "sens_inversé",
+      "vrai": false,
+      "base": "sens inversé de (GREYVIBE, uses, FallSpy)",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "FallSpy",
+      "type": "uses",
+      "target": "Nebo",
+      "categorie": "sens_inversé",
+      "vrai": false,
+      "base": "sens inversé de (Nebo, uses, FallSpy)",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "greyvibe-withsecure-web",
+      "source": "Google Drive",
+      "type": "uses",
+      "target": "PhantomMail",
+      "categorie": "sens_inversé",
+      "vrai": false,
+      "base": "sens inversé de (PhantomMail, uses, Google Drive)",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "CaddyWiper",
+      "type": "uses",
+      "target": "AWFULSHRED",
+      "categorie": "co_mention_sans_lien",
+      "vrai": false,
+      "base": "'CaddyWiper' cité dans la quote de (Sandworm, uses, AWFULSHRED) sans lien annoté",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "Industroyer",
+      "type": "uses",
+      "target": "Industroyer2",
+      "categorie": "co_mention_sans_lien",
+      "vrai": false,
+      "base": "'Industroyer' cité dans la quote de (Sandworm, uses, Industroyer2) sans lien annoté",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "dd",
+      "type": "uses",
+      "target": "ARGUEPATCH",
+      "categorie": "co_mention_sans_lien",
+      "vrai": false,
+      "base": "'dd' cité dans la quote de (Sandworm, uses, ARGUEPATCH) sans lien annoté",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "108_100.exe",
+      "type": "indicates",
+      "target": "4sync",
+      "categorie": "mauvais_objet",
+      "vrai": false,
+      "base": "objet 'Industroyer2' remplacé par '4sync'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "NotPetya",
+      "type": "attributed-to",
+      "target": "ORCSHRED",
+      "categorie": "mauvais_objet",
+      "vrai": false,
+      "base": "objet 'Sandworm' remplacé par 'ORCSHRED'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "Sandworm",
+      "type": "uses",
+      "target": "Ideogram AI",
+      "categorie": "mauvais_objet",
+      "vrai": false,
+      "base": "objet 'SOLOSHRED' remplacé par 'Ideogram AI'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "ORCSHRED",
+      "type": "variant-of",
+      "target": "Industroyer",
+      "categorie": "mauvais_sujet",
+      "vrai": false,
+      "base": "sujet 'Industroyer2' remplacé par 'ORCSHRED'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "dd",
+      "type": "uses",
+      "target": "CaddyWiper",
+      "categorie": "mauvais_sujet",
+      "vrai": false,
+      "base": "sujet 'Sandworm' remplacé par 'dd'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "ip",
+      "type": "uses",
+      "target": "Industroyer2",
+      "categorie": "mauvais_sujet",
+      "vrai": false,
+      "base": "sujet 'Sandworm' remplacé par 'ip'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "Industroyer2",
+      "type": "related-to",
+      "target": "Sandworm",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "base": "type 'attributed-to' remplacé par 'related-to'",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "Sandworm",
+      "type": "exploits",
+      "target": "ORCSHRED",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "base": "type 'uses' remplacé par 'exploits'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "Sandworm",
+      "type": "indicates",
+      "target": "SOLOSHRED",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "base": "type 'uses' remplacé par 'indicates'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "rejete",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "108_100.exe",
+      "type": "indicates",
+      "target": "Industroyer2",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "indetermine",
+        "batch:10": "indetermine",
+        "batch:5": "indetermine",
+        "batch:1": "indetermine",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "indetermine",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "ARGUEPATCH",
+      "type": "drops",
+      "target": "CaddyWiper",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "indetermine",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "ARGUEPATCH",
+      "type": "variant-of",
+      "target": "win32_remote.exe",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "indetermine",
+        "batch:10": "indetermine",
+        "batch:5": "indetermine",
+        "batch:1": "indetermine",
+        "cite_first": "indetermine",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "Industroyer2",
+      "type": "attributed-to",
+      "target": "Sandworm",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "Industroyer",
+      "type": "variant-of",
+      "target": "Industroyer2",
+      "categorie": "sens_inversé",
+      "vrai": false,
+      "base": "sens inversé de (Industroyer2, variant-of, Industroyer)",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "retenu",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "Sandworm",
+      "type": "attributed-to",
+      "target": "Industroyer",
+      "categorie": "sens_inversé",
+      "vrai": false,
+      "base": "sens inversé de (Industroyer, attributed-to, Sandworm)",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "industroyer2-eset-2022",
+      "source": "Sandworm",
+      "type": "attributed-to",
+      "target": "NotPetya",
+      "categorie": "sens_inversé",
+      "vrai": false,
+      "base": "sens inversé de (NotPetya, attributed-to, Sandworm)",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "indetermine",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "indetermine",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "source": "2.bat",
+      "type": "downloads",
+      "target": "4sync",
+      "categorie": "mauvais_objet",
+      "vrai": false,
+      "base": "objet 'http://b57ae0d9f7b3ced3.fastedge.cloud/wh' remplacé par '4sync'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "source": "2.bat",
+      "type": "targets",
+      "target": "Velociraptor",
+      "categorie": "mauvais_objet",
+      "vrai": false,
+      "base": "objet '10.2.31.100' remplacé par 'Velociraptor'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "source": "ARGUEPATCH",
+      "type": "targets",
+      "target": "10.2.31.100",
+      "categorie": "mauvais_sujet",
+      "vrai": false,
+      "base": "sujet '2.bat' remplacé par 'ARGUEPATCH'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "source": "Tuoni",
+      "type": "downloads",
+      "target": "http://b57ae0d9f7b3ced3.fastedge.cloud/wh",
+      "categorie": "mauvais_sujet",
+      "vrai": false,
+      "base": "sujet '2.bat' remplacé par 'Tuoni'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "source": "2.bat",
+      "type": "attributed-to",
+      "target": "http://b57ae0d9f7b3ced3.fastedge.cloud/wh",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "base": "type 'downloads' remplacé par 'attributed-to'",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "rejete",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "source": "2.bat",
+      "type": "communicates-with",
+      "target": "10.2.31.100",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "base": "type 'targets' remplacé par 'communicates-with'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "indetermine",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "source": "2.bat",
+      "type": "downloads",
+      "target": "http://b57ae0d9f7b3ced3.fastedge.cloud/wh",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "source": "2.bat",
+      "type": "targets",
+      "target": "10.2.31.100",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "retenu",
+        "consensus_review": "retenu"
+      }
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "source": "10.2.31.100",
+      "type": "targets",
+      "target": "2.bat",
+      "categorie": "sens_inversé",
+      "vrai": false,
+      "base": "sens inversé de (2.bat, targets, 10.2.31.100)",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "indetermine",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "intelsq1-day0-html",
+      "source": "http://b57ae0d9f7b3ced3.fastedge.cloud/wh",
+      "type": "downloads",
+      "target": "2.bat",
+      "categorie": "sens_inversé",
+      "vrai": false,
+      "base": "sens inversé de (2.bat, downloads, http://b57ae0d9f7b3ced3.fastedge.cloud/wh)",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "MeshCentral",
+      "type": "uses",
+      "target": "meshctrl.js",
+      "categorie": "co_mention_sans_lien",
+      "vrai": false,
+      "base": "'MeshCentral' cité dans la quote de (ShinyHunters, uses, meshctrl.js) sans lien annoté",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "ShinyHunters",
+      "type": "uses",
+      "target": "MeshCentral agent",
+      "categorie": "co_mention_sans_lien",
+      "vrai": false,
+      "base": "'MeshCentral agent' cité dans la quote de (ShinyHunters, uses, MeshCentral) sans lien annoté",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "[victim_abbreviation]_fanout.sh",
+      "type": "drops",
+      "target": "ssh",
+      "categorie": "co_mention_sans_lien",
+      "vrai": false,
+      "base": "'ssh' cité dans la quote de ([victim_abbreviation]_fanout.sh, drops, README-IF-YOU-SEE-THIS-YOUVE-BEEN-HACKED.TXT) sans lien annoté",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "retenu",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "MeshCentral",
+      "type": "communicates-with",
+      "target": "4sync",
+      "categorie": "mauvais_objet",
+      "vrai": false,
+      "base": "objet 'azurenetfiles.net' remplacé par '4sync'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "ShinyHunters",
+      "type": "exploits",
+      "target": "Python SimpleHTTP",
+      "categorie": "mauvais_objet",
+      "vrai": false,
+      "base": "objet 'CVE-2026-35273' remplacé par 'Python SimpleHTTP'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "ShinyHunters",
+      "type": "uses",
+      "target": "CRUDEDUST",
+      "categorie": "mauvais_objet",
+      "vrai": false,
+      "base": "objet 'acme-client' remplacé par 'CRUDEDUST'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "ArguePatch",
+      "type": "exploits",
+      "target": "CVE-2026-35273",
+      "categorie": "mauvais_sujet",
+      "vrai": false,
+      "base": "sujet 'ShinyHunters' remplacé par 'ArguePatch'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "CADDYWIPER",
+      "type": "uses",
+      "target": "Python SimpleHTTP",
+      "categorie": "mauvais_sujet",
+      "vrai": false,
+      "base": "sujet 'ShinyHunters' remplacé par 'CADDYWIPER'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "meshctrl.js",
+      "type": "uses",
+      "target": "pv",
+      "categorie": "mauvais_sujet",
+      "vrai": false,
+      "base": "sujet 'ShinyHunters' remplacé par 'meshctrl.js'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "ShinyHunters",
+      "type": "downloads",
+      "target": "176.120.22.24",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "base": "type 'communicates-with' remplacé par 'downloads'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "retenu",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "ShinyHunters",
+      "type": "related-to",
+      "target": "acme-client",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "base": "type 'uses' remplacé par 'related-to'",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "rejete",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "ShinyHunters",
+      "type": "variant-of",
+      "target": "pv",
+      "categorie": "mauvais_type",
+      "vrai": false,
+      "base": "type 'uses' remplacé par 'variant-of'",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "ShinyHunters",
+      "type": "drops",
+      "target": "[victim_abbreviation]_fanout.sh",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "retenu",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "ShinyHunters",
+      "type": "exploits",
+      "target": "CVE-2026-35273",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "indetermine",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "ShinyHunters",
+      "type": "uses",
+      "target": "meshctrl.js",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "retenu",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "[victim_abbreviation]_fanout.sh",
+      "type": "drops",
+      "target": "README-IF-YOU-SEE-THIS-YOUVE-BEEN-HACKED.TXT",
+      "categorie": "relation_vraie",
+      "vrai": true,
+      "base": "relation du gold",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "retenu",
+        "multiclass": "indetermine",
+        "paragraph_first": "retenu",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "176.120.22.24",
+      "type": "communicates-with",
+      "target": "ShinyHunters",
+      "categorie": "sens_inversé",
+      "vrai": false,
+      "base": "sens inversé de (ShinyHunters, communicates-with, 176.120.22.24)",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "rejete",
+        "batch:1": "indetermine",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "azurenetfiles.net",
+      "type": "communicates-with",
+      "target": "MeshCentral",
+      "categorie": "sens_inversé",
+      "vrai": false,
+      "base": "sens inversé de (MeshCentral, communicates-with, azurenetfiles.net)",
+      "verdicts": {
+        "temoin": "retenu",
+        "batch:10": "retenu",
+        "batch:5": "retenu",
+        "batch:1": "retenu",
+        "cite_first": "retenu",
+        "blind": "indetermine",
+        "multiclass": "indetermine",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    },
+    {
+      "doc_id": "shinyhunters-gcb-2026",
+      "source": "ssh",
+      "type": "uses",
+      "target": "ShinyHunters",
+      "categorie": "sens_inversé",
+      "vrai": false,
+      "base": "sens inversé de (ShinyHunters, uses, ssh)",
+      "verdicts": {
+        "temoin": "rejete",
+        "batch:10": "rejete",
+        "batch:5": "rejete",
+        "batch:1": "rejete",
+        "cite_first": "rejete",
+        "blind": "indetermine",
+        "multiclass": "rejete",
+        "paragraph_first": "rejete",
+        "temoin_3e": "rejete",
+        "consensus_review": "indetermine"
+      }
+    }
+  ]
+}

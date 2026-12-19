@@ -51,6 +51,8 @@ _CAPTURED_ENV = (
     "LLM_MAX_OUTPUT_TOKENS", "LLM_TIMEOUT", "LLM_JSON_SCHEMA",
     "STIX_VERIFY_MIN_RELS", "STIX_VERIFY_BATCH_SIZE", "STIX_VERIFY_HOLD_NON_STATEMENT", "TTP_VERIFY_MIN",
     "OBJECT_PROPERTIES",
+    "STIX_VERIFY_CITE_FIRST", "STIX_VERIFY_BLIND", "STIX_VERIFY_MULTICLASS",
+    "STIX_VERIFY_PARAGRAPH_FIRST", "CONSENSUS_DISAGREE_REVIEW",
     "COREF_RESOLUTION", "COREF_CHUNK_NOTES",
     # Vision provider (figures).
     "VISION_PROVIDER", "VISION_MODEL", "VISION_ASSUME_CAPABLE", "VISION_TIMEOUT_S",
@@ -243,6 +245,14 @@ def captured_env() -> dict[str, str]:
     env["TTP_PARENT_FALLBACK"] = "true" if parent_fallback() else "false"
     env["TTP_DEFINITION_CHARS"] = str(definition_chars())
     env["TTP_HINT_CHARS"] = str(hint_chars())
+    # #962: the 3d form variants and the consensus policy, recorded with their
+    # effective value (all off by default; batch size stays 40, justified by
+    # the published measurement in docs/eval/verify3d-forms-2026-12-18.md).
+    env["STIX_VERIFY_CITE_FIRST"] = "true" if env_bool("STIX_VERIFY_CITE_FIRST") else "false"
+    env["STIX_VERIFY_BLIND"] = "true" if env_bool("STIX_VERIFY_BLIND") else "false"
+    env["STIX_VERIFY_MULTICLASS"] = "true" if env_bool("STIX_VERIFY_MULTICLASS") else "false"
+    env["STIX_VERIFY_PARAGRAPH_FIRST"] = "true" if env_bool("STIX_VERIFY_PARAGRAPH_FIRST") else "false"
+    env["CONSENSUS_DISAGREE_REVIEW"] = "true" if env_bool("CONSENSUS_DISAGREE_REVIEW") else "false"
     # Coreference resolution (#951): off by default, recorded with its effective value.
     from pipeline import coref as _coref
     env["COREF_RESOLUTION"] = _coref.coref_setting()

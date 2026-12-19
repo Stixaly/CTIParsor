@@ -358,7 +358,7 @@ def _stamp_objects(stix_objects: list, author_id: str, marking_refs: list[str],
     costs that object its description, never the object, and the ledger
     records it on the object as `stamp_failed` (#997).
 
-    `object_properties` (#975 lot 2, ADR-0137) maps an object id to
+    `object_properties` (#975 lot 2, ADR-0139) maps an object id to
     {property: {value: citation}}; each governed property is written with its
     values and every value's citation goes to `x_ctiparsor_citations`.  A
     value without a citation is never written (collect_object_properties
@@ -945,7 +945,7 @@ def build_stix_bundle(
       (scripts, the replay) pass None.
 
     object_property_infer — optional callable (name, stix_type, passages) ->
-      raw JSON, the closed question of #975 lot 2 (ADR-0137): one question per
+      raw JSON, the closed question of #975 lot 2 (ADR-0139): one question per
       named object over its mention sentences, answered with cited values in
       the STIX 2.1 open vocabularies.  None (the default) keeps the pass
       deterministic: only the lexicon on the mention sentences runs, and the
@@ -2715,7 +2715,7 @@ def build_stix_bundle(
         [baseline.objects[oid] for oid in sorted(baseline.index.imported_ids) if oid in baseline.objects],
     )
 
-    # ── #975 lot 2 — governed object properties with citations (ADR-0137) ──
+    # ── #975 lot 2 — governed object properties with citations (ADR-0139) ──
     # The mention sentences of every object the pass governs (named objects and
     # Indicators: an Indicator also reads as the IoC value it carries).  A
     # value is written only with the sentence that states it; Indicators get

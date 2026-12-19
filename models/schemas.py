@@ -276,7 +276,7 @@ class RawEntity(BaseModel):
     mentions: list[Mention] = []
 
 
-# ── STIX 2.1 open vocabularies for the governed object properties (ADR-0137, #975) ──
+# ── STIX 2.1 open vocabularies for the governed object properties (ADR-0139, #975) ──
 #
 # The allowed values are the STIX 2.1 open vocabularies exactly as the stix2
 # library ships them (`stix2.v21.vocab`), plus the producer extensions in
@@ -361,7 +361,7 @@ _KILL_CHAIN_PHASE_OV = frozenset({
     "collection", "command-and-control", "exfiltration", "impact",
 })
 
-#: Producer extensions to the STIX 2.1 open vocabularies (ADR-0137 point 6):
+#: Producer extensions to the STIX 2.1 open vocabularies (ADR-0139 point 6):
 #: the only values the pipeline may write outside `stix2.v21.vocab`.
 STIX_OV_EXTENSIONS: dict[str, frozenset[str]] = {
     "primary_motivation": frozenset({"financial-gain", "espionage"}),
@@ -390,7 +390,7 @@ PROPERTY_VOCAB: dict[str, frozenset[str]] = {
     "kill_chain_phases": frozenset(f"mitre-attack/{p}" for p in _KILL_CHAIN_PHASE_OV),
 }
 
-#: The properties each STIX type may carry (ADR-0137 point 2).  `aliases` is
+#: The properties each STIX type may carry (ADR-0139 point 2).  `aliases` is
 #: deliberately absent: it stays governed by ADR-0132 alone.
 PROPERTIES_BY_STIX_TYPE: dict[str, tuple[str, ...]] = {
     "malware": ("malware_types", "capabilities", "implementation_languages",
@@ -410,7 +410,7 @@ GOVERNED_PROPERTIES: frozenset[str] = frozenset(
 
 
 class CitedValue(BaseModel):
-    """One property value as the closed question answers it (ADR-0137):
+    """One property value as the closed question answers it (ADR-0139):
     the value in the property's open vocabulary, and the report's sentence
     that states it — `citation` is required, never empty.  Extra keys are
     kept (`extra="allow"`) so the caller can count them instead of dropping
@@ -430,7 +430,7 @@ class CitedValue(BaseModel):
 
 
 class ObjectPropertiesAnswer(BaseModel):
-    """The closed question's answer for ONE named object (ADR-0137, #955):
+    """The closed question's answer for ONE named object (ADR-0139, #955):
     each governed property as a list of cited values (a scalar STIX property
     answers with at most one).  A property the report does not state is simply
     absent/empty — "non précisé" writes nothing.  `extra="allow"`: every field
@@ -460,7 +460,7 @@ class ObjectPropertiesAnswer(BaseModel):
 
 def ignored_fields(answer: BaseModel) -> dict[str, int]:
     """{extra field name: occurrences} over a model parsed with extra="allow",
-    recursing into nested models and lists.  ADR-0137 point 7: what the model
+    recursing into nested models and lists.  ADR-0139 point 7: what the model
     rendered and the schema does not read is counted here, so the pipeline can
     bump llm_stats with it instead of dropping it silently."""
     counts: dict[str, int] = {}

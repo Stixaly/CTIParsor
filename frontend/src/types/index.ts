@@ -1151,3 +1151,52 @@ export interface SearchPage {
   hits: SearchHit[]
   nextCursor: string | null
 }
+
+// ── OpenCTI export (issue #1142, lot 2) ──────────────────────────────────────
+// GET /api/export/opencti-destinations: the short list an analyst may choose
+// from.  POST /api/jobs/{id}/export/opencti and its preview share the body
+// `{"destination": "opencti"}`; the preview adds `bundle_sha256` and the push
+// may repeat it to refuse a bundle that changed since the preview.
+
+export interface DestinationChoice {
+  name: string
+  max_tlp: string
+}
+
+export type PreviewState = 'new' | 'joins' | 'ambiguous' | 'unverified'
+
+export interface ExportPreviewObject {
+  stix_id: string
+  type: string
+  name: string
+  state: PreviewState
+  opencti_id: string | null
+  opencti_name: string | null
+  reason: string | null
+}
+
+export interface ExportPreviewCounts {
+  new: number
+  joins: number
+  ambiguous: number
+  unverified: number
+}
+
+export interface ExportPreview {
+  destination: string
+  bundle_sha256: string
+  checked_at: string
+  objects: ExportPreviewObject[]
+  counts: ExportPreviewCounts
+}
+
+/** The ledger row of a push: what the analyst sees after an export. */
+export interface ExportResult {
+  job_id: string
+  destination: string
+  status: 'pending' | 'sending' | 'delivered' | 'failed'
+  idempotency_key: string
+  attempts: number
+  result: unknown | null
+  error: string | null
+}
