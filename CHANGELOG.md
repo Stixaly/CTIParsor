@@ -59,6 +59,9 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Review keyboard shortcuts f/a/r/u are guarded against double presses (#1248).**
+  `handleFinalize` is protected by an in-flight ref and a/r/u are ignored when repeated on the same entity, so a
+  double key press no longer sends two finalize/PATCH calls. Covered by `frontend/src/pages/Review.kbd.test.tsx`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
