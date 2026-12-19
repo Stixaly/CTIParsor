@@ -59,6 +59,12 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Four bundle/extraction defects from the code audit (#1219).** (1) Indicators of embedded rules carry the
+  report's publication date as `valid_from` (bundle-affecting, `BUNDLE_AFFECTING`): a finalize rebuilds the
+  same bundle for the same content. (2) Stage 5's "objects is a list" (#785) and extension-key checks run
+  before the schemas-installed test: a malformed bundle is `invalid` even without schemas. (3) 3f
+  `salvage_selection` also recovers a truncated bare-list answer. (4) Deleting a job no longer deletes
+  another same-named job's legacy bundle file.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
