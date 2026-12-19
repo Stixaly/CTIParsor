@@ -409,9 +409,22 @@ def create_corpus(body: CorpusIn):
 
 @router.delete("/corpora/{name}", response_model=CorporaResult, response_model_exclude_unset=True)
 def delete_corpus(name: str):
-    """Remove a corpus from the local overlay."""
-    if not any(c.get("name") == name for c in merged_corpora(_CONFIG)):
+    """Remove a corpus from the local overlay.
+
+    Restricted to PUBLIC corpora, like the sync route below: a private corpus is
+    CLI-managed end to end (ADR-0006), and the Settings page says private corpora
+    "cannot be added or removed from this panel" — so removing its registration here
+    is refused and the overlay entry is left untouched (#1209).
+    """
+    corpus = next((c for c in merged_corpora(_CONFIG) if c.get("name") == name), None)
+    if corpus is None:
         raise HTTPException(404, f"unknown corpus '{name}'")
+    if corpus.get("private"):
+        raise HTTPException(
+            415,
+            f"'{name}' is private — private corpora are managed from the CLI: remove the "
+            "entry by hand in detection_corpora.local.yaml (ADR-0006)",
+        )
     remove_corpus(_CONFIG, name)
     return {"ok": True, "corpora": _with_counts()}
 
