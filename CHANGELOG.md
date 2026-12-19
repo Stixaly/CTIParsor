@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Install/upgrade scripts hardened (#1217).** `setup.sh` strips quotes from `CTI_DB_PASSWORD` exactly like
+  the Makefile; `db_upgrade.sh FORCE=1` now `pg_dump`s the target database into `backups/` before any
+  `--clean`, and the script runs under `umask 077`; `.secrets/db_password` is `chmod 600`; `alpine:latest`
+  in the offline packaging scripts is pinned by digest.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
