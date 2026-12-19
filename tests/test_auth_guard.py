@@ -68,7 +68,8 @@ def oidc_env(monkeypatch, tmp_path):
 @pytest.mark.parametrize("mode", ["oidc", "both"])
 def test_oidc_modes_start_with_every_setting(monkeypatch, mode, oidc_env):
     monkeypatch.setenv("AUTH_MODE", mode)
-    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "203.0.113.9")  # 0.0.0.0 beyond loopback needs a declared TLS proxy (#1216)
+    # 0.0.0.0 beyond loopback needs a declared TLS proxy (#1216)
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "203.0.113.9")
     config.check_startup("0.0.0.0")
     settings = config.oidc_settings()
     assert settings.scopes == ("openid", "profile", "email") and settings.groups_claim == "groups"
