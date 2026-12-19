@@ -43,6 +43,11 @@ theme.
   bundle with that status (`x_assertion_polarity`) instead of being rebuilt as `affirmed`, and the value
   pushed to OpenCTI/TAXII matches the bundle. Bundle-affecting for jobs already stored (BUNDLE_AFFECTING).
 
+- **Intrusion sets no longer receive threat-actor-only STIX properties (#1255).**
+  `PROPERTIES_BY_STIX_TYPE["intrusion-set"]` listed `threat_actor_types`, `sophistication` and `roles`, which do not
+  exist in the STIX 2.1 intrusion-set schema; they are removed (ADR-0139 amended) and a guard test now asserts every
+  governed property exists in its `stix2.v21` class and embedded schema, so a bundle stays `validated` without
+  out-of-schema keys. Covered by `tests/test_issue_1255.py`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
