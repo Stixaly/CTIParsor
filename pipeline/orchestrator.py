@@ -131,6 +131,9 @@ class RunOptions:
     verify_relationships: bool | None = None     # Stage 3d
     verify_ttps: bool | None = None              # Stage 3f
     verify_types: bool | None = None             # Stage 3t (#949)
+    # Issue #964: "two_pass" moves the chunk relationships out of the
+    # extraction call into the per-pair closed questions (steps B/C).
+    two_pass_relations: bool | None = None
     # ADR-0072 — "select" (default since the 2026-10-03 dev run,
     # docs/eval/baseline-2026-10.md): 2c only retrieves candidates and 3f
     # selects among them, so nothing ships without a quote; "verify": 2c emits
@@ -144,7 +147,11 @@ class RunOptions:
         """`PIPELINE_DISABLED_STAGES` (comma-separated ids, e.g. "2d,2e") turns
         stages off for every run of this process — an ablation through the API
         path itself.  `disabled` adds to it.  `MANDATORY_STAGES` are refused."""
-        from pipeline.stage3_llm import document_level_relations_enabled, entity_type_verification_enabled
+        from pipeline.stage3_llm import (
+            document_level_relations_enabled,
+            entity_type_verification_enabled,
+            two_pass_relations_enabled,
+        )
         from pipeline.stage3d_verify import verify_enabled as rel_verify_enabled
         from pipeline.stage3e_consensus import consensus_enabled
         from pipeline.stage3f_ttp_select import ttp_mode
@@ -156,6 +163,7 @@ class RunOptions:
             "verify_relationships": rel_verify_enabled(),
             "verify_ttps": ttp_verify_enabled(),
             "verify_types": entity_type_verification_enabled(),
+            "two_pass_relations": two_pass_relations_enabled(),
             "ttp_mode": ttp_mode(),
             "llm_parallelism": env_int("LLM_PARALLELISM", default=3),
             "checkpoint_every": env_int("CHECKPOINT_EVERY", default=5),
@@ -1471,7 +1479,13 @@ class _Run:
 
     def _chunks_to_llm(self) -> list[LLMEnrichmentResult]:
         from pipeline import llm_stats
-        from pipeline.stage3_llm import LLMEnrichmentResult, enrich_chunk, last_chunk_answered, stage3_settings
+        from pipeline.stage3_llm import (
+            LLMEnrichmentResult,
+            enrich_chunk,
+            last_chunk_answered,
+            stage3_settings,
+            two_pass_relations_enabled,
+        )
         from pipeline.stage3d_verify import verify_enabled as rel_verify_enabled
         from pipeline.stage3e_consensus import (
             consensus_disabled_reason,
@@ -1494,6 +1508,10 @@ class _Run:
         # ADR-0117: without `attack-pattern` the selection call is not made.
         scope_off_3f = "3f" in self.scope_skips and "3f" not in opts.disabled
         verify_ttps = False if scope_off_3f else opts.switch("3f", opts.verify_ttps, ttp_verify_enabled)
+        # Issue #964: chunk relationships from the per-pair closed questions
+        # (steps B/C) instead of the extraction call.
+        rel_mode = ("two_pass" if opts.switch("3", opts.two_pass_relations,
+                                              two_pass_relations_enabled) else "free")
 
         known_values = {e.value.lower()
                         for e in r.gazetteer + r.cyner + r.semantic_ttps + r.gliner}
@@ -1504,7 +1522,7 @@ class _Run:
 
         fingerprint = stage3_fingerprint(
             stage3_settings(consensus=consensus, verify_rels=verify_rels, verify_ttps=verify_ttps,
-                            ttp_mode=opts.ttp_mode),
+                            ttp_mode=opts.ttp_mode, rel_mode=rel_mode),
             {"chunks": chunks,
              "ttp_candidates": [[c.attack_id for c in cs] for cs in r.ttp_candidates],
              "entities_per_chunk": [_entities_key(e) for e in r.entities_per_chunk],
@@ -1582,6 +1600,7 @@ class _Run:
                     document_time=self._document_time,
                     ttp_mode=opts.ttp_mode,
                     ttp_candidates=cands,
+                    rel_mode=rel_mode,
                 )
 
             llm_stats.reset_last_call()
@@ -1721,6 +1740,14 @@ class _Run:
         from pipeline import stage3b_validate
         details = {"egress": self.text_decision.record(), "failed_chunks": failed_chunks,
                    "dropped_by_3b": stage3b_validate.dropped_trace()}
+        # Issue #964: the two-pass pair statistics (zeros in free mode).
+        details["two_pass"] = {"rel_mode": rel_mode,
+                               **{k: d.get(k, 0) for k in (
+                                   "pair_candidates", "pair_calls", "pair_pairs",
+                                   "pair_call_ok", "pair_call_unparsed", "pair_call_failed",
+                                   "pair_call_empty", "pair_verdict_not_allowed",
+                                   "pair_verdict_quote_not_in_text",
+                                   "pair_relations")}}
         if attempted and unusable == attempted:
             # No usable answer at all (wrong model name, server down, a model
             # that answers nothing or no JSON): the empty result is not

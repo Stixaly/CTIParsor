@@ -14,7 +14,9 @@ import os
 import re
 import threading
 import time
+from collections.abc import Callable
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
 from typing import Any, cast
@@ -27,7 +29,7 @@ from tenacity.wait import wait_base
 
 # Initialize logging
 from api.logging_config import get_logger
-from models.schemas import AssertionStatus, EvidenceLabel, RawEntity, coerce_assertion
+from models.schemas import AssertionStatus, EntityType, EvidenceLabel, RawEntity, coerce_assertion
 from pipeline import attack_data
 from pipeline.coref import CorefNote, chunk_notes_enabled, coref_enabled, coref_setting
 from pipeline.coref import resolve as resolve_coref
@@ -42,13 +44,19 @@ from pipeline.llm_parse import (
     json_constraint_enabled,
     json_constraint_path,
     model_response_schema,
+    parse_numbered_claims,
     provider_json_constraint,
     response_schema_ctx,
     strip_reasoning,
 )
 from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.stage3f_ttp_select import TtpReview
-from pipeline.stix_rel_spec import all_relationship_verbs
+from pipeline.stix_rel_spec import (
+    all_relationship_verbs,
+    allowed_verbs_between,
+    specific_verbs_between,
+    stix_type_for_entity_type,
+)
 from pipeline.temporal import (
     ROLES as _TIME_ROLES,
 )
@@ -685,6 +693,21 @@ def doc_relations_response_schema() -> dict:
     return schema
 
 
+@lru_cache(maxsize=1)
+def extraction_response_schema_no_rels() -> dict:
+    """Issue #964, two-pass mode: the chunk-extraction answer WITHOUT
+    `relationships` / `rel_review` — step C (the per-pair closed question
+    below) decides them, so the free-form lists leave the wire schema too and
+    the model cannot emit them (additionalProperties stays False)."""
+    schema = model_response_schema(LLMEnrichmentResult, name="extraction_no_rels")
+    for field in ("relationships", "rel_review"):
+        schema["properties"].pop(field, None)
+    required = schema.get("required")
+    if isinstance(required, list):
+        schema["required"] = [r for r in required if r not in ("relationships", "rel_review")]
+    return schema
+
+
 # --- Prompts ---
 
 # ADR-0063 — the model NAMES and PLACES a date; the code reads, resolves and
@@ -740,6 +763,14 @@ _ASSERTION_RULE = """- Every relationship also carries an "assertion" object —
   Omit "assertion" only when nothing in the text qualifies it; the pipeline
   then records the explicit default (affirmed/certain/current/report).
 """
+
+# Issue #964 — the two-pass variant of the extraction prompt keeps step A
+# (entities, TTPs, campaign, IoCs) and drops only the free-form relationships:
+# step C below decides them pair by pair.  The bullet lines are named so the
+# variant is derived by replacement, never by retyping the prompt.
+_SYS_JOB_RELS = "  1. Discover RELATIONSHIPS between the already-detected entities.\n"
+_SYS_JOB_NO_RELS = ("  1. Relationships are decided by a separate pass — do NOT return any "
+                    "\"relationships\" here.\n")
 
 _SYSTEM_PROMPT = """You are a Cyber Threat Intelligence (CTI) expert.
 You analyze security report excerpts and extract structured threat intelligence.
@@ -901,6 +932,23 @@ related-to|...",
   "campaign_name": "campaign name or null",
   "course_of_action": ["concrete remediation step 1", "concrete remediation step 2"]
 }}"""
+
+
+# Issue #964 — the two-pass variants of the extraction prompts, derived from
+# the literals above by replacement so the two can never drift apart.
+_SYSTEM_PROMPT_TWO_PASS = _SYSTEM_PROMPT.replace(_SYS_JOB_RELS, _SYS_JOB_NO_RELS)
+
+
+def _without_relationships_example(template: str) -> str:
+    """The user template minus the `"relationships"` block of its JSON example —
+    byte-exact: everything before `  "relationships": [` and from the `  ],`
+    that closes it on."""
+    start = template.index('  "relationships": [')
+    end = template.index('  ],\n  "ioc_associations": [')
+    return template[:start] + template[end + len('  ],\n'):]
+
+
+_USER_PROMPT_NO_RELS_TEMPLATE = _without_relationships_example(_USER_PROMPT_TEMPLATE)
 
 
 # --- Document-level relation extraction (ADR-0057) ------------------------
@@ -1458,6 +1506,8 @@ def all_prompts_fingerprint() -> str:
     from pipeline import coref as _coref
     from pipeline import stage3d_verify, stage3f_ttp_select, stage3f_ttp_verify
     parts = [_SYSTEM_PROMPT, _USER_PROMPT_TEMPLATE,
+             _SYSTEM_PROMPT_TWO_PASS, _USER_PROMPT_NO_RELS_TEMPLATE,
+             _PAIR_SYSTEM, _PAIR_USER_TEMPLATE,
              _DOC_RELATIONS_SYSTEM_PROMPT, _DOC_RELATIONS_USER_PROMPT_TEMPLATE,
              stage3d_verify._VERIFY_SYSTEM, stage3d_verify._VERIFY_USER_TEMPLATE,
              stage3f_ttp_verify._VERIFY_SYSTEM, stage3f_ttp_verify._VERIFY_USER_TEMPLATE,
@@ -1469,7 +1519,8 @@ def all_prompts_fingerprint() -> str:
 
 
 def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
-                    ttp_mode: str = "verify", verify_types: bool | None = None) -> dict:
+                    ttp_mode: str = "verify", verify_types: bool | None = None,
+                    rel_mode: str = "free") -> dict:
     """Every setting that changes what Stage 3 returns for a given input — the
     Stage 3 checkpoint must not resume across a change in any of them."""
     from pipeline.stage3e_consensus import consensus_provider
@@ -1510,8 +1561,15 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
             "enabled": json_constraint_enabled(),
             "path": json_constraint_path(_PROVIDER),
             "consensus_path": json_constraint_path(second) if second else "",
-            "calls": ["extraction", "doc_relations", "verify_3d", "select_3f", "type_3t"],
+            "calls": (["extraction", "doc_relations", "verify_3d", "select_3f", "type_3t"]
+                      + (["extraction_no_rels", "pair_verdict"] if rel_mode == "two_pass" else [])),
         },
+        # Issue #964: the two-pass relation mode changes what Stage 3 returns
+        # for the same input (relationships come from the per-pair questions),
+        # so it belongs to the checkpoint fingerprint.
+        "rel_mode": rel_mode,
+        "two_pass": ({"pair_cap": _pair_cap(), "group_size": _pair_group_size()}
+                     if rel_mode == "two_pass" else {}),
         "verify_relationships": verify_rels,
         "verify_ttps": verify_ttps,
         # #962: the 3d form variants and the consensus disagreement policy
@@ -2226,6 +2284,7 @@ def enrich_chunk(
     document_time: DocumentTime | None = None,
     ttp_mode: str = "verify",
     ttp_candidates: list | None = None,
+    rel_mode: str = "free",
 ) -> LLMEnrichmentResult:
     """
     Enrich a text chunk with LLM intelligence.
@@ -2235,6 +2294,11 @@ def enrich_chunk(
     `ttp_mode="select"` makes 3f choose among `ttp_candidates` (this chunk's
     retrieved techniques) and the LLM's own proposals instead of verifying the
     latter (ADR-0072).
+    `rel_mode="two_pass"` (issue #964) removes relationships from this call
+    (step A: entities/TTPs/campaign/IoCs only) and produces them afterwards
+    from the per-pair closed questions (steps B and C), still verified by
+    Stage 3d like any other claim.  "free" (default) is the current
+    architecture: the same call also extracts relationships.
 
     Args:
         text:                   The raw CTI text chunk.
@@ -2317,9 +2381,18 @@ def enrich_chunk(
                                      cyner_entities, semantic_ttp_entities)
     coref_notes = coref_res.render() if coref_res is not None else "None."
 
+    # Issue #964: two-pass mode runs step A only — the relationships leave this
+    # call's prompt and wire schema, step C below decides them per pair.
+    two_pass = rel_mode == "two_pass"
+    if rel_mode not in ("free", "two_pass"):
+        raise ValueError(f"rel_mode must be 'free' or 'two_pass', not {rel_mode!r}")
+    system_prompt = _SYSTEM_PROMPT_TWO_PASS if two_pass else _SYSTEM_PROMPT
+    user_template = _USER_PROMPT_NO_RELS_TEMPLATE if two_pass else _USER_PROMPT_TEMPLATE
+    answer_schema = extraction_response_schema_no_rels() if two_pass else extraction_response_schema()
+
     # Past the ceiling the CHUNK is cut, never the lists and answer format after it.
     prompt, spotlight = fit_report(
-        _USER_PROMPT_TEMPLATE, text, _MAX_PROMPT_LENGTH,
+        user_template, text, _MAX_PROMPT_LENGTH,
         doc_context=ctx_summary,
         detected_ioc_entities=ioc_summary,
         detected_gazetteer_entities=gaz_summary,
@@ -2339,9 +2412,9 @@ def enrich_chunk(
     llm_stats.reset_last_call()
     # Issue #955: the extraction schema travels in the context var, so the
     # _call_llm / llm_fn call signature is unchanged (tests inject fakes).
-    token = response_schema_ctx.set(extraction_response_schema())
+    token = response_schema_ctx.set(answer_schema)
     try:
-        raw_text = _call_llm(f"{_SYSTEM_PROMPT}\n\n{spotlight}", prompt, provider=provider)
+        raw_text = _call_llm(f"{system_prompt}\n\n{spotlight}", prompt, provider=provider)
     finally:
         response_schema_ctx.reset(token)
     if not raw_text:
@@ -2392,6 +2465,20 @@ def enrich_chunk(
     # right occurrence) but never touches `times`.
     result = check_relationship_times(result, text, document_time)
 
+    # One gated call path for this chunk's LLM calls (the closure's name is
+    # the one registered in tests/test_egress.py::_GATED_CALL_LLM): the pair
+    # questions (#964) and the Stage 3d verification below both go through it.
+    def _verify_call(s, u):
+        return _call_llm(s, u, provider=provider)
+
+    # Issue #964 — two-pass mode: relationships come from the per-pair closed
+    # questions (steps B and C below), appended BEFORE Stage 3d so the
+    # verifier judges them exactly like the free-form ones.
+    if two_pass:
+        result = _two_pass_chunk_relations(
+            result, text, detected_entities, gazetteer_entities,
+            cyner_entities, semantic_ttp_entities, _verify_call)
+
     # Stage 3d — self-verification of relationship claims (ADR-004 P3-A)
     # Sends a second LLM call to find the supporting sentence for each relationship.
     # Relationships without textual support are removed (reduces hallucination ~27%→8%).
@@ -2401,10 +2488,10 @@ def enrich_chunk(
         if verify_enabled() if verify_rels is None else verify_rels:
             # verify_relationships() returns `object` to avoid a circular
             # import with LLMEnrichmentResult (defined in this module); it's
-            # always an LLMEnrichmentResult at runtime.  Bind the same provider
-            # override so verification runs on the model that produced the claims.
-            def _verify_call(s, u):
-                return _call_llm(s, u, provider=provider)
+            # always an LLMEnrichmentResult at runtime.  The call goes through
+            # the same gated closure as the pair questions above, bound to the
+            # same provider override, so verification runs on the model that
+            # produced the claims.
             result = cast(LLMEnrichmentResult,
                           verify_relationships(text, result, _verify_call, enabled=True,
                                                max_prompt_chars=_MAX_PROMPT_LENGTH))
@@ -2731,6 +2818,413 @@ def enrich_document_relations(
     result = _attach_coref(result, coref_res)
 
     return result
+
+
+# ---------------------------------------------------------------------------
+# Issue #964 — relationship extraction in two passes (ADR-0140 evaluates it)
+# ---------------------------------------------------------------------------
+# Step A is enrich_chunk above (unchanged): entities, TTPs, campaign, IoCs —
+# with rel_mode="two_pass" the free-form `relationships` leave that call.
+#
+# Step B, `candidate_relationship_pairs()`: the pairs of entities that are
+# co-present in the same sentence or paragraph of the chunk, filtered by what
+# STIX 2.1 permits between their types (stix_rel_spec), capped per chunk —
+# the number of pairs IS the added call cost.
+#
+# Step C, `classify_relationship_pairs()`: one closed question per pair (in
+# small groups): which verb among the ones allowed for THAT pair — an
+# enumeration per pair of types, schema-constrained like every other call
+# (#955) — or "aucun", with the verbatim citation.  "aucun" is a normal,
+# expected answer.  The verdicts come back as ordinary RelationshipExtracted
+# in the same LLMEnrichmentResult, and Stage 3d verifies them afterwards like
+# any other claim.  The document-level pass (3doc) is untouched: it stays for
+# the long-distance relations no chunk pair can see.
+
+PAIR_NONE = TYPE_NONE            # "aucun" — reuse the 3t closed-list marker
+DIRECTION_FORWARD = "forward"
+DIRECTION_BACKWARD = "backward"
+# §3.7 verbs that hold in both directions, so "direction" is meaningless for them.
+_SYMMETRIC_VERBS = frozenset({"related-to", "duplicate-of", "derived-from"})
+
+
+def two_pass_relations_enabled() -> bool:
+    """True when chunk relationships come from the two-pass questions (steps
+    B/C) instead of the free-form extraction call.  Off by default: ADR-0140
+    decides adoption from the published measurement; TWO_PASS_RELATIONS=true
+    turns it on."""
+    from pipeline.env_flags import env_bool
+    return env_bool("TWO_PASS_RELATIONS", default=False)
+
+
+def _pair_cap() -> int:
+    """Ceiling on candidate pairs per chunk — the cost bound (with the group
+    size, it bounds the added LLM calls per chunk).  A value that is not an
+    integer falls back to the default (env_int); a negative cap means NO
+    candidate pairs at all — it is clamped to 0 by the caller, never left to
+    act as a negative slice."""
+    return env_int("TWO_PASS_PAIR_CAP", default=24)
+
+
+def _pair_group_size() -> int:
+    """Pairs per classification call (step C asks in small groups, not one
+    call per pair, to keep the per-call overhead down)."""
+    return env_int("TWO_PASS_GROUP_SIZE", default=8)
+
+
+_PAIR_CONTEXT_CAP = env_int("TWO_PASS_CONTEXT_CAP", default=1500)
+
+
+@dataclass
+class PairCandidate:
+    """One step-B pair, in text order (the earlier mention is the source)."""
+    source_value: str
+    source_type: str            # EntityType value, e.g. "threat_actor"
+    target_value: str
+    target_type: str
+    verbs: tuple[str, ...]      # union of both directions + related-to, for the prompt
+    proximity: str             # "sentence" | "paragraph"
+    context: str               # the shared passage, capped
+    position: int              # offset of the first mention, for a stable order
+
+
+def _paragraph_bounds(text: str) -> list[tuple[int, int]]:
+    """(start, end) of each paragraph — the blocks blank lines separate."""
+    bounds: list[tuple[int, int]] = []
+    start = 0
+    for m in re.finditer(r"\n\s*\n", text):
+        bounds.append((start, m.start()))
+        start = m.end()
+    bounds.append((start, len(text)))
+    return bounds
+
+
+def _bounds_index(bounds: list[tuple[int, int]], pos: int) -> int | None:
+    """Index of the bound containing `pos`, or None."""
+    for i, (a, b) in enumerate(bounds):
+        if a <= pos < b:
+            return i
+    return None
+
+
+def candidate_relationship_pairs(
+    text: str,
+    entities: list[RawEntity],
+    *,
+    cap: int | None = None,
+) -> list[PairCandidate]:
+    """Step B: the candidate relationship pairs of one chunk.
+
+    Two entities are candidates when they are co-present in the same sentence
+    (preferred) or at least the same paragraph, AND STIX 2.1 lists at least one
+    *specific* verb between their types in some direction
+    (`specific_verbs_between`) — a pair with only the universal `related-to`
+    is not worth a question.  The result is ordered sentence-pairs first, then
+    by position in the text, and capped at `cap` (TWO_PASS_PAIR_CAP) — the cap
+    is what bounds the number of step-C questions, i.e. the added call cost.
+    """
+    from pipeline.evidence_span import sentence_bounds
+    from pipeline.object_mentions import MentionIndex
+
+    # A cap is a ceiling: <= 0 means no pairs at all.  max(0, ...) keeps a
+    # negative value from becoming a negative slice (candidates[:-3]), which
+    # would silently keep pairs instead of refusing them.
+    limit = max(0, _pair_cap() if cap is None else cap)
+    uniq: dict[tuple[str, str], RawEntity] = {}
+    for e in entities:
+        key = (e.value.strip().lower(), e.entity_type.value)
+        if key[0] and key not in uniq:
+            uniq[key] = e
+    ents = list(uniq.values())
+    if len(ents) < 2 or not text.strip():
+        return []
+
+    sents = sentence_bounds(text)
+    paras = _paragraph_bounds(text)
+    index = MentionIndex(text)
+    occ: dict[tuple[str, str], list[tuple[int, int]]] = {}
+    for e in ents:
+        key = (e.value.strip().lower(), e.entity_type.value)
+        spans = [(m.start, m.end) for m in e.mentions
+                 if m.mapped and m.start is not None and m.end is not None]
+        if not spans:
+            try:
+                spans = [(s[0], s[1]) for s in index.spans(e.value, entity_type=e.entity_type.value)]
+            except Exception as exc:   # locating must never fail the chunk
+                logger.warning("[two-pass] mention scan failed for %r: %s", e.value, exc)
+                spans = []
+        occ[key] = spans
+
+    candidates: list[PairCandidate] = []
+    for i, a in enumerate(ents):
+        for b in ents[i + 1:]:
+            ka = (a.value.strip().lower(), a.entity_type.value)
+            kb = (b.value.strip().lower(), b.entity_type.value)
+            spans_a, spans_b = occ.get(ka, []), occ.get(kb, [])
+            if not spans_a or not spans_b:
+                continue
+            sent_a = {i for i in (_bounds_index(sents, s) for s, _ in spans_a) if i is not None}
+            sent_b = {i for i in (_bounds_index(sents, s) for s, _ in spans_b) if i is not None}
+            shared_sent = sent_a & sent_b
+            para_a = {i for i in (_bounds_index(paras, s) for s, _ in spans_a) if i is not None}
+            para_b = {i for i in (_bounds_index(paras, s) for s, _ in spans_b) if i is not None}
+            shared_para = para_a & para_b
+            if shared_sent:
+                proximity = "sentence"
+                si = min(shared_sent)
+                lo, hi = sents[si]
+                context = text[lo:hi]
+            elif shared_para:
+                proximity = "paragraph"
+                pi = min(shared_para)
+                lo, hi = paras[pi]
+                context = text[lo:hi]
+            else:
+                continue
+            sa = stix_type_for_entity_type(a.entity_type.value)
+            sb = stix_type_for_entity_type(b.entity_type.value)
+            if not sa or not sb:
+                continue
+            fwd = specific_verbs_between(sa, sb)
+            bwd = specific_verbs_between(sb, sa)
+            if not fwd and not bwd:
+                continue    # STIX permits nothing specific between these types
+            verbs = fwd | bwd | {"related-to"}
+            if sa == sb:
+                verbs |= {"duplicate-of", "derived-from"}
+            first_a, first_b = min(s for s, _ in spans_a), min(s for s, _ in spans_b)
+            if first_a <= first_b:
+                src, tgt = a, b
+            else:
+                src, tgt = b, a
+            candidates.append(PairCandidate(
+                source_value=src.value, source_type=src.entity_type.value,
+                target_value=tgt.value, target_type=tgt.entity_type.value,
+                verbs=tuple(sorted(verbs)), proximity=proximity,
+                context=context[:_PAIR_CONTEXT_CAP], position=min(first_a, first_b)))
+    # Sentence co-presence first (the sharper signal), then text order; the cap
+    # is applied in this order, so a crowded chunk keeps its sharpest pairs.
+    candidates.sort(key=lambda c: (0 if c.proximity == "sentence" else 1, c.position))
+    return candidates[:limit]
+
+
+_PAIR_SYSTEM = """You are a strict CTI fact-checker.
+You are given NUMBERED PAIRS of entities that appear in the same passage of a
+CTI report excerpt. For each pair, decide whether the text states a
+relationship between the two entities, and which one.
+
+Rules:
+- "verb" must be one of the verbs listed for THAT pair, or "aucun" when the
+  text states no relationship between the two entities.  "aucun" is a normal,
+  expected answer — most pairs have none.
+- "direction" is "forward" when the relationship goes from the FIRST entity to
+  the SECOND as listed, "backward" when it goes from the second to the first.
+  The symmetric verbs ("related-to", "duplicate-of", "derived-from") are always
+  "forward".
+- "quote" is the exact sentence of the text that states the relationship,
+  COPIED CHARACTER FOR CHARACTER — not a paraphrase, not a merge of sentences.
+  For "aucun", quote is null.
+- Never invent a verb or a quote. When the passage does not state a
+  relationship between the two entities, answer "aucun".
+- "evidence_label" grades how well the text supports the relationship:
+    observed = directly shown in telemetry/sample/log/screenshot
+    reported = the source states it
+    assessed = the source's analytical judgment
+    inferred = your conclusion combining several facts of the passage
+    gap      = implied but not explicitly stated
+  Never upgrade the label.
+- Return ONLY a valid JSON array, one object per pair, with its number in "n".
+"""
+
+_PAIR_USER_TEMPLATE = """CTI report excerpt:
+
+---
+{text}
+---
+
+Candidate pairs — both entities of each pair appear in the same passage above:
+{pairs}
+
+For each number, decide the relationship the text states between the two
+entities (one of that pair's allowed verbs, or "aucun"), its direction, and
+the exact sentence that states it:
+[
+  {{"n": 1, "verb": "uses", "direction": "forward",
+    "quote": "exact sentence from the text", "evidence_label": "reported"}},
+  {{"n": 2, "verb": "aucun", "direction": "forward", "quote": null, "evidence_label": "reported"}}
+]"""
+
+
+def pair_verdict_response_schema(pairs: list[PairCandidate]) -> dict:
+    """The step-C answer: an array of numbered verdicts whose `verb` enum is
+    THAT pair's allowed verbs (per direction) plus "aucun" — the #955 closed
+    list, as an enumeration per pair of types.  One anyOf branch per
+    (pair, direction) keeps the schema closed without a conditional."""
+    branches: list[dict] = []
+    for i, p in enumerate(pairs, 1):
+        s = stix_type_for_entity_type(p.source_type) or ""
+        t = stix_type_for_entity_type(p.target_type) or ""
+        for direction, (a, b) in ((DIRECTION_FORWARD, (s, t)), (DIRECTION_BACKWARD, (t, s))):
+            verbs = sorted(allowed_verbs_between(a, b) | {PAIR_NONE})
+            branches.append({
+                "type": "object",
+                "properties": {
+                    "n": {"const": i},
+                    "verb": {"type": "string", "enum": verbs},
+                    "direction": {"const": direction},
+                    "quote": {"type": ["string", "null"]},
+                    "evidence_label": {"type": "string",
+                                       "enum": [e.value for e in EvidenceLabel]},
+                },
+                "required": ["n", "verb", "direction"],
+                "additionalProperties": False,
+            })
+    return {"type": "array", "title": "pair_verdicts", "items": {"anyOf": branches}}
+
+
+def classify_relationship_pairs(
+    text: str,
+    pairs: list[PairCandidate],
+    llm_fn: Callable[[str, str], str],
+    *,
+    group_size: int | None = None,
+    max_prompt_chars: int | None = None,
+) -> list[RelationshipExtracted]:
+    """Step C: ask the closed question for each candidate pair, in groups of
+    `group_size` pairs per call (TWO_PASS_GROUP_SIZE by default), and return the
+    verdicts as ordinary RelationshipExtracted — same structure as the
+    free-form extraction, so Stage 3d and the merge treat them identically.
+
+    A pair answered "aucun" yields nothing.  A verdict outside the schema's
+    enumeration — a verb not allowed in the chosen direction, a direction or
+    an evidence_label the enum does not list — is dropped and counted, never
+    repaired.  So is a verdict whose quote cannot be located in the text
+    (`stated_in`, the same word-level check Stage 3d uses on verifier quotes):
+    a hallucinated citation produces nothing.
+    """
+    from pipeline import llm_stats
+    from pipeline.evidence_span import stated_in, words
+
+    if not pairs:
+        return []
+    gs = max(1, _pair_group_size() if group_size is None else group_size)
+    max_chars = _MAX_PROMPT_LENGTH if max_prompt_chars is None else max_prompt_chars
+    text_words = words(text)
+    rels: list[RelationshipExtracted] = []
+    for g0 in range(0, len(pairs), gs):
+        group = pairs[g0:g0 + gs]
+        lines = []
+        for n, p in enumerate(group, 1):
+            verbs = ", ".join([*p.verbs, PAIR_NONE])
+            lines.append(f'{n}. "{p.source_value}" [{p.source_type}] / '
+                         f'"{p.target_value}" [{p.target_type}] — allowed verbs: {verbs}')
+        # Past the ceiling the TEXT is cut, never the pair list and answer
+        # format after it: without them the questions cannot be answered.
+        prompt, spotlight = fit_report(_PAIR_USER_TEMPLATE, text, max_chars,
+                                       pairs="\n".join(lines))
+        llm_stats.bump("pair_calls", 1)
+        llm_stats.bump("pair_pairs", len(group))
+        token = response_schema_ctx.set(pair_verdict_response_schema(group))
+        try:
+            raw = llm_fn(f"{_PAIR_SYSTEM}\n\n{spotlight}", prompt)
+        finally:
+            response_schema_ctx.reset(token)
+        if not raw:
+            llm_stats.bump("pair_call_failed" if llm_stats.last_call_failed() else "pair_call_empty")
+            continue
+        answers = parse_numbered_claims(raw, len(group))
+        if answers is None:
+            llm_stats.bump("pair_call_unparsed", 1)
+            continue
+        llm_stats.bump("pair_call_ok", 1)
+        for n, item in answers.items():
+            if not 1 <= n <= len(group):
+                continue
+            p = group[n - 1]
+            verb = str(item.get("verb", "")).strip().lower()
+            if not verb or verb == PAIR_NONE:
+                continue
+            direction = str(item.get("direction", DIRECTION_FORWARD)).strip().lower()
+            if direction not in (DIRECTION_FORWARD, DIRECTION_BACKWARD):
+                # hors énumération: dropped, never repaired to "forward"
+                llm_stats.bump("pair_verdict_not_allowed", 1)
+                continue
+            if direction == DIRECTION_BACKWARD and verb not in _SYMMETRIC_VERBS:
+                src, src_t, tgt, tgt_t = p.target_value, p.target_type, p.source_value, p.source_type
+            else:
+                src, src_t, tgt, tgt_t = p.source_value, p.source_type, p.target_value, p.target_type
+            s_stix = stix_type_for_entity_type(src_t)
+            t_stix = stix_type_for_entity_type(tgt_t)
+            if not s_stix or not t_stix or verb not in allowed_verbs_between(s_stix, t_stix):
+                llm_stats.bump("pair_verdict_not_allowed", 1)
+                continue
+            quote = item.get("quote")
+            quote = quote.strip() if isinstance(quote, str) and quote.strip() else None
+            if quote is not None and not stated_in(quote, text_words):
+                # a citation the text does not contain is a hallucinated quote:
+                # the verdict produces nothing, it is not kept with the fake one
+                llm_stats.bump("pair_verdict_quote_not_in_text", 1)
+                continue
+            label_raw = item.get("evidence_label")
+            label = EvidenceLabel.REPORTED
+            if label_raw is not None:
+                try:
+                    label = EvidenceLabel(str(label_raw).strip().lower())
+                except ValueError:
+                    # hors énumération: dropped, never repaired to REPORTED
+                    llm_stats.bump("pair_verdict_not_allowed", 1)
+                    continue
+            rels.append(RelationshipExtracted(
+                source_value=src, relationship_type=verb, target_value=tgt,
+                confidence=0.8, evidence_text=quote, evidence_label=label))
+    llm_stats.bump("pair_relations", len(rels))
+    return rels
+
+
+def _two_pass_chunk_relations(
+    result: "LLMEnrichmentResult",
+    text: str,
+    detected_entities: list[RawEntity],
+    gazetteer_entities: list[RawEntity] | None,
+    cyner_entities: list[RawEntity] | None,
+    semantic_ttp_entities: list[RawEntity] | None,
+    llm_fn: Callable[[str, str], str],
+) -> "LLMEnrichmentResult":
+    """Steps B+C of one chunk (issue #964), called by enrich_chunk in
+    rel_mode="two_pass" after validation and BEFORE Stage 3d, so the pair
+    claims are verified like any other.  The pair universe is every entity of
+    the chunk — regex IoCs, gazetteer, CyNER, semantic TTPs — plus the novel
+    named entities this very call just extracted (located through their
+    #966 citation when the name itself is not in the chunk)."""
+    from pipeline import llm_stats
+    from pipeline.object_mentions import entity_mentions
+
+    ents = (list(detected_entities or []) + list(gazetteer_entities or [])
+            + list(cyner_entities or []) + list(semantic_ttp_entities or []))
+    known = {(e.value.lower(), e.entity_type) for e in ents}
+    quotes = {q.name.lower(): (q.evidence_text or "").strip()
+              for q in result.entity_quotes if q.name}
+    novel = ([(n, EntityType.THREAT_ACTOR) for n in result.threat_actors]
+             + [(n, EntityType.MALWARE) for n in result.malware_families]
+             + [(n, EntityType.TOOL) for n in result.tools]
+             + ([(result.campaign_name, EntityType.CAMPAIGN)] if result.campaign_name else []))
+    for name, etype in novel:
+        if not name or (name.lower(), etype) in known:
+            continue
+        quote = quotes.get(name.lower()) or None
+        e = RawEntity(value=name, entity_type=etype, source="llm", evidence_text=quote)
+        e.mentions = entity_mentions(text, name, entity_type=etype.value, quote=quote)
+        ents.append(e)
+        known.add((name.lower(), etype))
+
+    pairs = candidate_relationship_pairs(text, ents)
+    llm_stats.bump("pair_candidates", len(pairs))
+    if not pairs:
+        return result
+
+    rels = classify_relationship_pairs(text, pairs, llm_fn)
+    if not rels:
+        return result
+    return result.model_copy(update={"relationships": [*result.relationships, *rels]})
 
 
 def _dedup_names(names: list[str], blacklist: set[str] | None = None) -> list[str]:

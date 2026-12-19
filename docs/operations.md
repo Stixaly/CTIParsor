@@ -355,6 +355,7 @@ The examples are the messages as the code writes them; `<...>` stands for a valu
 | `[capture]` | `pipeline/web_capture.py` | Playwright is installed but does not load, so URL capture is off (`warning`); the other lines are `DEBUG`. | `[capture] Playwright is installed but does not load, URL capture is off: <error>` | The `warning`: URL sources cannot be captured until it is fixed. |
 | `[anchor]` | `pipeline/stage1_ingestion.py` | Capture or HTML metadata that cannot be read for a source. `DEBUG` only. | `[anchor] HTML metadata unreadable for <file>: <error>` | Not normally: the anchor is still looked for in the other sources. |
 | `[coref]` | `pipeline/coref.py` | The document-level coreference pass (#951, `COREF_RESOLUTION=llm`): a failed, empty, unparseable or off-schema LLM answer means no chain is resolved and the run continues without it (`warning`). | `[coref] answer unparseable — no chain resolved` | Any line: the document-level anaphors of that report are not resolved; chunk-level extraction is unaffected. |
+| `[two-pass]` | `pipeline/stage3_llm.py` | The step-B candidate-pair scan of the two-pass relation mode (#964, `TWO_PASS_RELATIONS=true`, off by default): an entity whose mentions cannot be located in the report text is scanned with no spans, so it proposes no pair (`warning`). | `[two-pass] mention scan failed for '<value>': <error>` | Any line: that entity takes part in no candidate pair, so no two-pass relationship is proposed for it; free-form extraction (step A) is unaffected when the mode is off. |
 
 ## Audit trail
 
