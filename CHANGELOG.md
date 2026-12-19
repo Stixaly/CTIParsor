@@ -59,6 +59,12 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Coverage export streams the ZIP instead of buffering it in memory, and sanitizes the rule format path (#1249).**
+  The export ZIP is written to a `SpooledTemporaryFile` and returned as a `StreamingResponse` (no more 268 MB
+  `BytesIO`/`getvalue()`), the `format` column value goes through `_safe_slug` before entering a zip entry path (no
+  `..` segment), and the UI disables the download link while a request is pending and shows the server's error message
+  (e.g. the 413 promotion cap) instead of a generic one. Covered by `tests/test_issue_1249.py` and
+  `CoverageExportPanel.issue1249.test.tsx`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
