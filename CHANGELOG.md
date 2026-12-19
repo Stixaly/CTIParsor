@@ -9,6 +9,11 @@ theme.
 
 ## [Unreleased]
 
+- **A long extension name no longer stalls STIX validation.** stix2validator 3.3.1's schemas name a custom
+  extension with `^([a-z][a-z0-9]*)+(-[a-z0-9]+)*\-ext$`, which backtracks exponentially on a run of letters
+  that does not end in `-ext` (22 letters inside an observed-data object: 10 s; the baseline intake fuzzer timed
+  out on 67). Stage 5 now refuses such a key before the schemas, with an equivalent pattern that cannot
+  backtrack: the verdict is the one the schemas give (`additionalProperties: false`), reached at once.
 - **Six opt-in form variants for the 3d verification, measured (#962, ADR-0138).** New bench
   `evaluation/verify3d_forms.py` with published tables (`docs/eval/verify3d-forms-2026-12-18.md`, 89 items, neutral
   witness, seed 962): batch 40 stays the default — batch 1 costs 18× calls for the same stopped FPs. Retained
