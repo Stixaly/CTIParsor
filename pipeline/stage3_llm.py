@@ -665,6 +665,25 @@ def _strip_coref_from_rel_schema(rel_items: dict) -> None:
         required.remove("coref_chain")
 
 
+#: Internal review-queue fields (#1274): Stage 3d/3f/3t fill them AFTER the
+#: answer, never the model — they leave the wire schemas (like `coref_chain`,
+#: #951) and are ignored when an answer carries them anyway.
+_REVIEW_FIELDS = ("ttp_review", "rel_review", "entity_review")
+
+
+def _strip_review_fields(schema: dict) -> None:
+    """#1274: pop the internal `*_review` fields from a wire schema (properties
+    and required), so the model is never asked for them and a constrained
+    provider cannot be talked into emitting them."""
+    props = schema.get("properties")
+    if isinstance(props, dict):
+        for field_name in _REVIEW_FIELDS:
+            props.pop(field_name, None)
+    required = schema.get("required")
+    if isinstance(required, list):
+        schema["required"] = [r for r in required if r not in _REVIEW_FIELDS]
+
+
 @lru_cache(maxsize=1)
 def extraction_response_schema() -> dict:
     """The chunk-extraction answer: LLMEnrichmentResult, with the closed lists."""
@@ -672,11 +691,9 @@ def extraction_response_schema() -> dict:
     rel_items = schema["properties"]["relationships"]["items"]
     _apply_relationship_closed_lists(rel_items)
     _strip_coref_from_rel_schema(rel_items)
-    # held relations (rel_review) inherit the field too — stripped as well, so
-    # the model cannot emit a chain there either.
-    review_items = schema["properties"].get("rel_review", {}).get("items")
-    if isinstance(review_items, dict):
-        _strip_coref_from_rel_schema(review_items)
+    # #1274: the internal review-queue fields are filled by the code after the
+    # answer — they leave the wire schema too.
+    _strip_review_fields(schema)
     return schema
 
 
@@ -700,11 +717,13 @@ def extraction_response_schema_no_rels() -> dict:
     below) decides them, so the free-form lists leave the wire schema too and
     the model cannot emit them (additionalProperties stays False)."""
     schema = model_response_schema(LLMEnrichmentResult, name="extraction_no_rels")
-    for field in ("relationships", "rel_review"):
-        schema["properties"].pop(field, None)
+    schema["properties"].pop("relationships", None)
     required = schema.get("required")
     if isinstance(required, list):
-        schema["required"] = [r for r in required if r not in ("relationships", "rel_review")]
+        schema["required"] = [r for r in required if r != "relationships"]
+    # #1274: rel_review leaves with relationships; ttp_review / entity_review
+    # are internal review-queue fields, not answer fields.
+    _strip_review_fields(schema)
     return schema
 
 
@@ -2140,6 +2159,12 @@ def _parse_llm_response(raw_text: str) -> LLMEnrichmentResult | None:
     # expected.  Discarding the whole result on a field-name mismatch would lose
     # all real intelligence from the chunk.  Normalise instead, then validate.
     normalized_json = _normalize_llm_json(parsed_json)
+    # #1274: the internal review-queue fields left the wire schema; an answer
+    # that still carries them has them ignored here, not accepted (the Stage
+    # 3d/3f/3t code fills them itself, after the answer).
+    if isinstance(normalized_json, dict):
+        for field_name in _REVIEW_FIELDS:
+            normalized_json.pop(field_name, None)
     dropped = 0
     for _ in range(5):
         try:

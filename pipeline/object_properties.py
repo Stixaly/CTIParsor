@@ -492,11 +492,15 @@ def collect_object_properties(
                         merged.setdefault(v, c)      # deterministic source wins
                     props[prop] = merged
 
-        # a motivation already primary is not repeated as secondary
+        # a motivation already primary is not repeated as secondary — only the
+        # WINNING primary value (the first, the one apply_to_object writes) is
+        # excluded (#1274): the other primary candidates stay as secondaries,
+        # with their citations.
         primary = props.get("primary_motivation")
         if primary and props.get("secondary_motivations"):
+            winning_primary = next(iter(primary))
             props["secondary_motivations"] = {
-                v: c for v, c in props["secondary_motivations"].items() if v not in primary
+                v: c for v, c in props["secondary_motivations"].items() if v != winning_primary
             }
             if not props["secondary_motivations"]:
                 del props["secondary_motivations"]
