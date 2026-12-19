@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Tracking debt triaged (#1220, ADR-0060).** The 11 ADRs whose code shipped while still `Proposed`
+  (0115, 0117, 0118, 0119, 0121, 0133, 0136, 0137, 0138, 0139, 0140) are now `Accepted (2026-12-19)` with the
+  code evidence cited; ADR-0119 records why #1047's alternative was not retained. Promised measurements and
+  announced-but-undelivered functions are registered in `docs/eval/follow-ups-2026-12-19.md`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
