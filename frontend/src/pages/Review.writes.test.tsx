@@ -459,9 +459,11 @@ describe('Review — a drag ended by the page or by the browser (#816)', () => {
   }, 20_000)
 
   it('does not leave the "finalized" toast timer running after the page unmounts', async () => {
-    api.finalizeJob.mockResolvedValue({})
-    // #1256: the completion is confirmed by re-reading the job as 'completed'.
-    api.fetchJob.mockResolvedValue({ ...JOB, status: 'completed' })
+    // #1256: the completion is confirmed by re-reading the job as 'completed',
+    // but only after the finalize call (the initial render must stay for_review).
+    let finalized = false
+    api.finalizeJob.mockImplementation(() => { finalized = true; return Promise.resolve({}) })
+    api.fetchJob.mockImplementation(() => Promise.resolve(finalized ? { ...JOB, status: 'completed' } : JOB))
     const setT = vi.spyOn(globalThis, 'setTimeout')
     const clearT = vi.spyOn(globalThis, 'clearTimeout')
     const { unmount } = renderReview()
