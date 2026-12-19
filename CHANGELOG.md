@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **One unstorable detection rule no longer aborts the whole corpus rebuild (#1210).** A rule field with a NUL
+  byte or a lone UTF-16 surrogate is skipped with its reason in `file_errors` (same rule as the API boundary's
+  `storable_text`); the rebuild/sync routes answer their summary instead of a bare 500, and corpora after the
+  failing one are ingested normally.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
