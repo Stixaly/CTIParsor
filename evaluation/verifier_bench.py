@@ -128,7 +128,10 @@ def build_items(docs: list[inhouse.InhouseDoc]) -> list[Item]:
     """The bench population: for every report, its true gold relations plus the
     false relations the deterministic rules fabricate from them and from the
     gold's `negatives`.  Pure functions of the gold strings; same gold, same
-    items, in a stable order."""
+    items, in a stable order.  No fabricated false relation ever equals a true
+    gold triple (issue #1197): every mutation rule skips a candidate that is
+    already in the gold's `triples`, as sens_inversé and co_mention_sans_lien
+    already did."""
     noms_par_doc = {d.doc_id: _noms_entites(d.gold) for d in docs}
     noms_tous = sorted(set().union(*noms_par_doc.values())) if docs else []
     types_tous = sorted({r.get("type", "") for d in docs for r in d.gold.get("relations", [])} - {""})
@@ -165,14 +168,21 @@ def build_items(docs: list[inhouse.InhouseDoc]) -> list[Item]:
                 if not pool:
                     continue
                 rep = pool[i % len(pool)]
+                cand = (rep, t, o) if endpoint == "source" else (s, t, rep)
+                if cand in triples:
+                    # issue #1197 : la mutation retomberait sur une relation
+                    # vraie du gold — on ne la fabrique pas (comme sens_inversé
+                    # et co_mention_sans_lien ci-dessous).
+                    continue
                 if endpoint == "source":
                     add(d.doc_id, rep, t, o, categorie, False, f"sujet {s!r} remplacé par {rep!r}")
                 else:
                     add(d.doc_id, s, t, rep, categorie, False, f"objet {o!r} remplacé par {rep!r}")
             autres_types = [ty for ty in types_tous if ty != t] or ["related-to"]
             nouveau_type = autres_types[i % len(autres_types)]
-            add(d.doc_id, s, nouveau_type, o, "mauvais_type", False,
-                f"type {t!r} remplacé par {nouveau_type!r}")
+            if (s, nouveau_type, o) not in triples:  # issue #1197 : idem pour le type
+                add(d.doc_id, s, nouveau_type, o, "mauvais_type", False,
+                    f"type {t!r} remplacé par {nouveau_type!r}")
             if (o, t, s) not in triples:
                 add(d.doc_id, o, t, s, "sens_inversé", False, f"sens inversé de ({s}, {t}, {o})")
             # co_mention_sans_lien : an entity of the report co-mentioned in the
