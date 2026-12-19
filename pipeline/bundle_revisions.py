@@ -37,6 +37,11 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
+    ("c70ac78a", "2026-12-19",
+     "Multiple primary motivations are kept (secondary_motivations no longer wiped), internal *_review fields leave "
+     "the LLM wire schema, and observables of figures split across chunks (plus figure-only host entities) are "
+     "re-qualified source=figure:N confidence 0.85 on the full report text (#1274)",
+     "extraction"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),
