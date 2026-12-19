@@ -237,17 +237,32 @@ def rerun_job(request: Request, job_id: str, body: RerunRequest):
         logger.error("[rerun] could not start child job %s of %s: %s (SQLSTATE %s)",
                      one_line(child_id), one_line(parent_id), type(exc).__name__,
                      getattr(exc, "sqlstate", None))
-        with get_conn() as conn:
-            row = conn.execute("SELECT status FROM jobs WHERE id=?", (child_id,)).fetchone()
-        if row is not None and row["status"] in ("queued", "processing"):
-            logger.error("[rerun] job %s is %s although its start raised: %s (SQLSTATE %s)",
-                         one_line(child_id), row["status"], type(exc).__name__,
-                         getattr(exc, "sqlstate", None))
-            outcome = "queued" if row["status"] == "queued" else "started"
-        else:
-            with _lock:
-                with get_conn() as conn:
-                    _discard_child(conn, child_id, files)
+        try:
+            with get_conn() as conn:
+                row = conn.execute("SELECT status FROM jobs WHERE id=?", (child_id,)).fetchone()
+            if row is not None and row["status"] in ("queued", "processing"):
+                logger.error("[rerun] job %s is %s although its start raised: %s (SQLSTATE %s)",
+                             one_line(child_id), row["status"], type(exc).__name__,
+                             getattr(exc, "sqlstate", None))
+                outcome = "queued" if row["status"] == "queued" else "started"
+            else:
+                with _lock:
+                    with get_conn() as conn:
+                        _discard_child(conn, child_id, files)
+                raise HTTPException(503, "The rerun could not be started — try again in a few minutes.") from exc
+        except HTTPException:
+            raise
+        except Exception as db_exc:
+            # The start failed BECAUSE the database is unreachable (lost
+            # connection, ...): this re-read raises too, so the child's rows
+            # cannot be rolled back now — but its files must not stay on disk,
+            # and the answer stays 503, never a bare 500 (#1199).  Never
+            # str(db_exc): same DETAIL/multi-line hazard as above.
+            logger.error("[rerun] could not re-read child job %s of %s after the failed start: %s (SQLSTATE %s)",
+                         one_line(child_id), one_line(parent_id), type(db_exc).__name__,
+                         getattr(db_exc, "sqlstate", None))
+            for path in files:
+                path.unlink(missing_ok=True)
             raise HTTPException(503, "The rerun could not be started — try again in a few minutes.") from exc
     if outcome == "rejected":
         # The queue is full: the child never runs, so its row and files go (#439).
