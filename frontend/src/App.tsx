@@ -1,8 +1,8 @@
 // Route table. The pages with the sidebar (Dashboard, Policy, Settings, Access,
 // Account) sit in Layout. Review, Graph and Coverage are full-window and outside it.
 // Role gates are the RequireRole and RequireSession wrappers (RequireAuth.tsx);
-// /login is open. The review route is keyed by job id (ReviewForJob), so a new job
-// starts from a fresh page.
+// /login is open. The review and graph routes are keyed by job id (ReviewForJob,
+// GraphForJob), so a new job starts from a fresh page.
 
 import { Routes, Route, Navigate, useParams } from 'react-router-dom'
 import { ThemeProvider } from './context/ThemeContext'
@@ -36,6 +36,13 @@ function CoverageForJob() {
   return <Coverage key={jobId} />
 }
 
+// Keyed by job as well: /graph/A → /graph/B remounts the graph, so no state of
+// the previous job (selection, filters, pending edits) carries over (#1275).
+function GraphForJob() {
+  const { jobId } = useParams<{ jobId: string }>()
+  return <Graph key={jobId} />
+}
+
 export default function App() {
   return (
     <ThemeProvider>
@@ -66,7 +73,7 @@ export default function App() {
             {/* ── Full-screen — Review + Graph (no sidebar) ── */}
             <Route path="/review/:jobId" element={<ReviewForJob />} />
             <Route path="/related/:jobId" element={<Related />} />
-            <Route path="/graph/:jobId"  element={<Graph />} />
+            <Route path="/graph/:jobId"  element={<GraphForJob />} />
             <Route path="/coverage/:jobId" element={<CoverageForJob />} />
           </Route>
         </Routes>

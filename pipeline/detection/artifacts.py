@@ -22,7 +22,13 @@ from typing import TYPE_CHECKING
 from pipeline.detection.coverage import job_technique_ids
 from pipeline.detection.observables import Observable, observables_from_entities
 from pipeline.detection.phases import phase_band
-from pipeline.detection.relevance import MATCHABLE, NAME_TITLE_MAX_RULES, job_observable_rows
+from pipeline.detection.relevance import (
+    MATCHABLE,
+    NAME_TITLE_MAX_RULES,
+    _name_pattern,
+    _names,
+    job_observable_rows,
+)
 from pipeline.detection.store import (
     atom_document_frequency,
     atom_hits,
@@ -213,15 +219,19 @@ def _exact_evidence(
     return result
 
 
-def _contains(obs_class: str, needle: str, text: str) -> bool:
-    """Substring test; a CVE id must match as a whole id (same rule as relevance).
+def _contains(obs_class: str, needle: str, text: str, raw: str = "") -> bool:
+    """Whole-word test, the same rules as relevance: a CVE id must match as a whole
+    id, and a name as a whole word / CamelCase boundary (#1004) — "play" inside
+    "display" is not a name match.
 
-    Its separators may also be underscores, as a title writes `CVE_2024_3400` (#902).
+    A CVE's separators may also be underscores, as a title writes `CVE_2024_3400`
+    (#902).  `raw` is `text` before lower(), used only when the two are the same
+    length (CamelCase boundaries).
     """
-    if obs_class != "cve":
-        return needle in text
-    return re.search(r"(?<![a-z0-9-])" + re.escape(needle).replace(r"\-", "[-_]")
-                     + r"(?![0-9])", text) is not None
+    if obs_class == "cve":
+        return re.search(r"(?<![a-z0-9-])" + re.escape(needle).replace(r"\-", "[-_]")
+                         + r"(?![0-9])", text) is not None
+    return _names(_name_pattern(needle), text, raw)
 
 
 def _title_evidence(
@@ -264,7 +274,7 @@ def _title_evidence(
 
         for obs_class, value, value_lower in search_terms:
             # Title match takes precedence over description
-            if _contains(obs_class, value_lower, title_lower):
+            if _contains(obs_class, value_lower, title_lower, title or ""):
                 key = (obs_class, value)
                 if key not in result:
                     result[key] = []
@@ -280,7 +290,7 @@ def _title_evidence(
                 # Track name matches for discrimination guard
                 if obs_class == "name":
                     name_match_counts[value] = name_match_counts.get(value, 0) + 1
-            elif _contains(obs_class, value_lower, desc_lower):
+            elif _contains(obs_class, value_lower, desc_lower, description or ""):
                 key = (obs_class, value)
                 if key not in result:
                     result[key] = []

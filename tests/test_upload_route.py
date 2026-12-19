@@ -173,5 +173,5 @@ def test_fallback_accepts_a_real_pdf(client, no_libmagic):
 
 def test_an_empty_file_is_refused(client, no_libmagic, uploads):
     resp = _upload(client, "r.txt", b"")
-    assert resp.status_code == 500 and "empty file" in resp.json()["detail"]
+    assert resp.status_code == 400 and "empty file" in resp.json()["detail"]  # 400 since #1275 (was 500)
     assert list(uploads.iterdir()) == []

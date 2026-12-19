@@ -240,6 +240,14 @@ def run_pipeline(input_file: str, output_file: str, options: RunOptions | None =
             f"      TAXII 2.1 : {push_res.objects_sent} objets en {push_res.batches} lot(s) "
             f"— statut {push_res.status} (clé {push_res.idempotency_key[:12]})"
         )
+        if push_res.failure_count:
+            # The server accepted the push but reported failures: the run is not
+            # a success, and the count is printed, not swallowed (#1275).
+            print(
+                f"      [ERREUR] Push TAXII : {push_res.failure_count} objet(s) en échec "
+                f"(failure_count={push_res.failure_count})"
+            )
+            return RunOutcome(False, written)
     return RunOutcome(valid, written)
 
 

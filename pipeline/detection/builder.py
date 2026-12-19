@@ -124,7 +124,7 @@ def rebuild_store(
             rules = list(adapter.parse(
                 root,
                 corpus=name,
-                license=corpus.get("license", "unknown"),
+                license=corpus.get("license") or "unknown",  # `license: null` is None, not "unknown" (#1275)
                 on_file_error=_collect_file_errors(errors, root),
             ))
             written[name] = replace_corpus_rules(conn, name, rules)

@@ -254,10 +254,10 @@ def upload_file(
                 f.write(chunk)
                 fingerprint.update(chunk)
         if dest.stat().st_size == 0:
-            raise HTTPException(500, "File upload failed — empty file")
+            raise HTTPException(400, "File upload failed — empty file")  # client error, not a server one (#1275)
     except HTTPException:
         dest.unlink(missing_ok=True)
-        raise  # re-raise 413 as-is
+        raise  # re-raise as-is (400 empty file, 413 too large)
     except OSError as exc:
         dest.unlink(missing_ok=True)
         raise HTTPException(
