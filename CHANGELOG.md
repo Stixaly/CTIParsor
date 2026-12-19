@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Baseline remap covers duplicate exact indicators; worker pass 2 stamps export props with the ledger (#1270).**
+  `_remap_target` tries every kept indicator matching the object (not just the first), and the second worker pass passes
+  `ledger=` like the first, so kept baseline reports keep their `x_ctiparsor_export_mode`/`x_ctiparsor_validation`.
+  Bundle-affecting (BUNDLE_AFFECTING). Covered by `tests/test_issue_1270.py`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
