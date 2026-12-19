@@ -2047,6 +2047,7 @@ def build_stix_bundle(
             stix_objects, name_to_stix, seen_embedded_rule_ids,
             pattern_type="yara", pattern=_prepared.pattern, title=_rule.name,
             llm_result=llm_result, pol_index=_pol_index, seen_rel_keys=seen_rel_keys,
+            valid_from=publication_time, valid_from_basis=publication_basis,
             ledger=led, ledger_info=_prepared.ledger_info(),
         )
 
@@ -2061,6 +2062,7 @@ def build_stix_bundle(
             stix_objects, name_to_stix, seen_embedded_rule_ids,
             pattern_type=_ptype, pattern=_pattern, title=_title,
             llm_result=llm_result, pol_index=_pol_index, seen_rel_keys=seen_rel_keys,
+            valid_from=publication_time, valid_from_basis=publication_basis,
             ledger=led, ledger_info=pattern_ledger_info(_status, _retyped),
         )
 
@@ -2078,6 +2080,7 @@ def build_stix_bundle(
             stix_objects, name_to_stix, seen_embedded_rule_ids,
             pattern_type="sigma", pattern=_yaml_text, title=str(_doc.get("title", "")),
             llm_result=llm_result, pol_index=_pol_index, seen_rel_keys=seen_rel_keys,
+            valid_from=publication_time, valid_from_basis=publication_basis,
             ledger=led, ledger_info=pattern_ledger_info(_status),
         )
 
@@ -3445,6 +3448,8 @@ def _add_embedded_rule_indicator(
     llm_result,
     pol_index,
     seen_rel_keys: set,
+    valid_from: datetime | None = None,
+    valid_from_basis: str | None = None,
     ledger: MappingLedger | None = None,
     ledger_info: dict | None = None,
 ) -> None:
@@ -3456,7 +3461,10 @@ def _add_embedded_rule_indicator(
     Shared by all four embedded-rule formats (yara, suricata, snort, sigma) so
     the "create the Indicator, then auto-link it" logic exists once.
     `ledger_info` says how the shipped pattern differs from the quoted one
-    (ADR-0067).
+    (ADR-0067).  `valid_from` is the report's publication time — the same one
+    the IoC Indicators carry (build time as the fallback, `_publication_time`),
+    so a finalize of the same content produces the same bundle (#1219); None
+    falls back to the wall clock of this call, for direct callers only.
     """
     rule_id = stix_ids.indicator_id(pattern)
     if rule_id in seen_ids:
@@ -3467,7 +3475,7 @@ def _add_embedded_rule_indicator(
             name=f"{pattern_type.capitalize()} rule: {title}",
             pattern=pattern,
             pattern_type=pattern_type,
-            valid_from=datetime.now(timezone.utc),
+            valid_from=valid_from or datetime.now(timezone.utc),
             indicator_types=["malicious-activity"],
             id=rule_id,
         )
@@ -3480,7 +3488,7 @@ def _add_embedded_rule_indicator(
         return
     if ledger is not None:
         ledger.object(indicator, "embedded_rule", pattern_type=pattern_type, title=title,
-                      **(ledger_info or {}))
+                      valid_from_basis=valid_from_basis, **(ledger_info or {}))
 
     # A minimum length guard keeps a short tool name (e.g. "RDP", "SMB") from
     # matching a coincidental substring of an unrelated rule title.
