@@ -3,7 +3,7 @@ valid relationship types."""
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from psycopg.errors import ForeignKeyViolation
 from pydantic import BaseModel, Field, field_validator
 
@@ -214,15 +214,24 @@ def _row_to_dict(row) -> dict:
     }
 
 
+#: Ceiling of the relationships list (#1233): the route never loads more rows than this; the
+#: response header X-Truncated is "true" when rows were left out.
+LIST_CAP = 5000
+
+
 @router.get("", response_model=list[RelationshipOut], response_model_exclude_unset=True)
-def list_relationships(job_id: str):
-    """List the relationships of a job, ordered by type. Answer 404 when the job does not exist."""
+def list_relationships(job_id: str, response: Response):
+    """List the relationships of a job, ordered by type, at most LIST_CAP of them (#1233); the
+    header X-Truncated is "true" when more rows exist. Answer 404 when the job does not exist."""
     with get_conn() as conn:
         require_job(conn, job_id)
         rows = conn.execute(
-            "SELECT * FROM relationships WHERE job_id=? ORDER BY relationship_type",
-            (job_id,),
+            "SELECT * FROM relationships WHERE job_id=? ORDER BY relationship_type, id LIMIT ?",
+            (job_id, LIST_CAP + 1),     # one row more: its presence says the list was cut
         ).fetchall()
+    if len(rows) > LIST_CAP:
+        response.headers["X-Truncated"] = "true"
+        rows = rows[:LIST_CAP]
     return [_row_to_dict(r) for r in rows]
 
 
