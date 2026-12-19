@@ -27,7 +27,7 @@ curl -fsS http://127.0.0.1:8000/api/health
 - The image's `HEALTHCHECK` calls it every 30 s: `docker compose ps` shows
   `app` as `healthy` or `unhealthy`. Check the status code, not the body.
 - It does not say whether a worker runs (the queue status does), whether the
-  models are in `cti-cache` (`docker compose run --rm app check`), whether the
+  models are in `cti-cache` (`docker compose run --rm worker check`), whether the
   LLM provider answers, or how much disk is left.
 
 `docker compose ps worker` shows the worker `healthy` while its queue loop

@@ -174,7 +174,7 @@ recorded value; a name added is compatible.
 - **The container commands** of `docker/entrypoint.sh`: `serve` (the default),
   `worker`, `bootstrap` with `--no-models`, `--no-corpora` and `--strict`,
   `cli <arguments>` and `check`. For example
-  `docker compose run --rm app cli /input/report.pdf` ([docker.md](docker.md),
+  `docker compose run --rm worker cli /input/report.pdf` ([docker.md](docker.md),
   *Day-to-day operations*). `bootstrap --strict` exits 1 when a model or a
   corpus is missing.
 - **The arguments of the pipeline CLI** (`main.py`, run through `cli`): a file
