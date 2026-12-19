@@ -1,0 +1,119 @@
+site_name: CTIParsor
+site_url: https://stixaly.github.io/CTIParsor/
+repo_url: https://github.com/Stixaly/CTIParsor
+repo_name: Stixaly/CTIParsor
+edit_uri: edit/main/docs/
+
+docs_dir: docs
+site_dir: site
+strict: true
+
+theme:
+  name: material
+  language: en
+  font: false
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+plugins:
+  - search
+
+extra:
+  version:
+    provider: mike
+    default: latest
+
+hooks:
+  - scripts/mkdocs_hooks.py
+
+exclude_docs: |
+  attack-flow-proposal.md
+  audit-*.md
+  comparaison-*.md
+  extraction-scope-plan.md
+  migration-v2-api.csv
+  plan-*.md
+  stix-enrichment-*.md
+  reports/**
+  design/**
+  monitoring/**
+  eval/*.json
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.details
+
+nav:
+  - Discover:
+      - Overview: index.md
+      - Screenshots: screenshots/README.md
+      - Support Policy & 1.0 Promises: support-policy.md
+      - Roadmap: project/roadmap.md
+      - Changelog: project/changelog.md
+  - Install & Operate:
+      - Docker: docker.md
+      - Deployment: deployment.md
+      - Configuration: configuration.md
+      - Operations & Backups: operations.md
+      - Upgrading: upgrading.md
+      - Maintenance Continuity: maintenance-continuity.md
+      - Security: project/security.md
+  - Use:
+      - Web UI & Enrich Mode: web-ui.md
+      - Review & Triage: review-triage.md
+      - Related Reports: related-reports.md
+      - Detection Coverage: detection-coverage.md
+  - Integrate:
+      - REST API Guide: api.md
+      - OpenAPI Reference: api-openapi.md
+      - API Permissions: api-permissions.md
+      - STIX 2.1 Output & OpenCTI: stix-output.md
+      - Recorded Contracts: contracts.md
+  - Understand:
+      - Architecture: architecture.md
+      - Extraction Pipeline: pipeline.md
+      - Database Schema: database-schema.md
+      - Gazetteer Ordinary Words: gazetteer-ordinary-words.md
+      - STIX Relationships Review (FR): stix-relationships-review.md
+      - Architecture Decision Records: []
+  - Evaluate:
+      - Evaluation Protocol: eval/README.md
+      - Performance Benchmarks: performance.md
+      - Evaluation Reports: []
+      - Release Qualifications: []
+  - Contribute:
+      - Development: development.md
+      - Testing: project/testing.md
+      - Contributing: project/contributing.md
+      - Releasing: releasing.md
+      - Dependencies: dependencies.md
+      - OpenSSF Best Practices: openssf-best-practices.md

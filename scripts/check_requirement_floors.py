@@ -22,7 +22,13 @@ import urllib.request
 from pathlib import Path
 
 OSV = "https://api.osv.dev/v1"
-LISTS = ("requirements.txt", "requirements-full.txt", "requirements-dev.txt", "requirements-audit.txt")
+LISTS = (
+    "requirements.txt",
+    "requirements-full.txt",
+    "requirements-dev.txt",
+    "requirements-audit.txt",
+    "requirements-docs.txt",
+)
 
 
 def floors(directory: Path) -> dict[str, tuple[str, str]]:

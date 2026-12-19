@@ -1,0 +1,7 @@
+# Documentation site toolchain (GitHub Pages via .github/workflows/docs.yml).
+# Never installed in the application Docker image; resolved into
+# requirements-docs.lock.txt by `make lock` (scripts/lock.sh, ADR-0080).
+mkdocs>=1.6.1,<2
+# 9.7.7 fixes two OSV advisories on 9.6 (scripts/check_requirement_floors.py).
+mkdocs-material>=9.7.7
+mike>=2.1.3

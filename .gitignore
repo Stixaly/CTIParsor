@@ -86,3 +86,6 @@ htmlcov/
 
 # Local measurements written by make perf (docs/performance.md)
 /perf.json
+
+# Built MkDocs documentation site (mkdocs build)
+/site/

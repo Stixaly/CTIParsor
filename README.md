@@ -12,6 +12,8 @@
   <a href="https://scorecard.dev/viewer/?uri=github.com/Stixaly/CTIParsor"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/Stixaly/CTIParsor/badge"></a>
 </p>
 
+**Documentation:** [stixaly.github.io/CTIParsor](https://stixaly.github.io/CTIParsor/) (searchable, versioned by release).
+
 CTIParsor reads a threat-intelligence report — a PDF, DOCX, PPTX, XLSX, CSV,
 HTML, TXT or Markdown file, pasted text, or a URL — and produces a valid **STIX 2.1 bundle**
 ready for OpenCTI — qualified per OpenCTI version, see the
@@ -901,6 +903,8 @@ read [CONTRIBUTING.md](CONTRIBUTING.md); the test strategy is in
 ---
 
 ## Documentation
+
+The searchable, versioned documentation site is published at **[https://stixaly.github.io/CTIParsor/](https://stixaly.github.io/CTIParsor/)**.
 
 | Topic | Page |
 |---|---|

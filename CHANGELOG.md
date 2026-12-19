@@ -9,6 +9,23 @@ theme.
 
 ## [Unreleased]
 
+- **Versioned documentation site on GitHub Pages (#943, ADR-0141).** Built with MkDocs, Material for MkDocs
+  (`theme.font: false`, light/dark palette, built-in search), and `mike` (`mkdocs.yml`, `strict: true`,
+  `docs/index.md`) under seven audience sections with dynamically populated ADR, evaluation, and release
+  navigation. Build-time hooks (`scripts/mkdocs_hooks.py`, stdlib-only at import time) filter `docs/` to
+  git-tracked files (`git ls-files -z -- docs/`) while preserving theme assets, virtually mount root project docs
+  (`ROADMAP.md`, `CHANGELOG.md`, `SECURITY.md`, `TESTING.md`, `CONTRIBUTING.md`) under `project/`, render
+  `contract/openapi.json` (1,909 entries across 100 operations) offline to `api-openapi.md` plus downloadable
+  `openapi.json` without importing `api.main` or installing FastAPI, inject GitHub-compatible heading anchors
+  (`github_slugify`), and rewrite repository-relative and `exclude_docs`-tracked links in memory without
+  modifying source files (`docs/gazetteer-ordinary-words.md` `../data/` links become inline code; broken
+  internal `docs/` links still fail strict builds). Dedicated hash-locked toolchain in
+  `requirements/requirements-docs.txt` / `.lock.txt` (`scripts/lock.sh`, `scripts/check_requirement_floors.py`),
+  excluded from the `api` and `worker` Docker images. `.github/workflows/docs.yml` runs `check_doc_links.py` and
+  `mkdocs build --strict` on every PR (no `paths:` filter), deploys `dev` on `main` and `X.Y` / `latest` on
+  stable `vX.Y.Z` tags via `mike` and a `$GH_TOKEN` `credential.helper`, with strict `git ls-remote` probing.
+  Manual maintainer setup after merge: enable GitHub Pages on `gh-pages` and set the repository `homepage` to
+  `https://stixaly.github.io/CTIParsor/`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
