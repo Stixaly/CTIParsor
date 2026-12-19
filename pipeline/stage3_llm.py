@@ -2075,6 +2075,28 @@ def _drop_invalid_entries(data: dict, error: ValidationError) -> int:
 
 # --- Public API ---
 
+# Issue #1242 — the top-level keys an answer object must carry to be read as
+# the LLMEnrichmentResult: its fields plus the aliases _normalize_llm_json
+# maps onto entity_quotes.  Every field has a default, so an object with none
+# of these keys (an example or a note in the prose before the real answer)
+# would otherwise validate as an empty result and count as a read answer.
+_RESULT_KEYS = frozenset(LLMEnrichmentResult.model_fields) | {
+    "entity_evidence", "named_entity_quotes", "quotes", "citations",
+}
+
+
+def _result_key_score(obj: dict) -> tuple[int, int]:
+    """(known keys holding content, known keys) of an answer candidate.
+
+    Ranks the complete objects found in a response (#1242): the one carrying
+    the most known, non-empty fields is the real answer; on a tie the later
+    one wins, since the answer comes after any prologue.
+    """
+    known = _RESULT_KEYS.intersection(obj)
+    filled = sum(1 for k in known if obj[k] not in (None, "", [], {}))
+    return filled, len(known)
+
+
 def _parse_llm_response(raw_text: str) -> LLMEnrichmentResult | None:
     """
     Turn a raw LLM text response into an LLMEnrichmentResult, or None if
@@ -2084,32 +2106,48 @@ def _parse_llm_response(raw_text: str) -> LLMEnrichmentResult | None:
     reuse the exact same truncation-repair and normalise-then-validate path
     instead of a second, drifting copy of it.
     """
-    # Use raw_decode() to find the first syntactically valid JSON object in
-    # the LLM output, ignoring any surrounding prose or markdown fences.
+    # Use raw_decode() to find the syntactically valid JSON objects in the
+    # LLM output, ignoring any surrounding prose or markdown fences.
     scan = JsonScan(raw_text)
     parsed_json: dict | None = None
     first = raw_text.find("{")
-    for i, ch in enumerate(raw_text):
-        if ch == "{":
-            try:
-                obj, _ = scan.decode(i)
-            except json.JSONDecodeError:
-                continue
-            except ScanExhausted:
-                # Too deep, or too costly, to read: stop scanning, as for a
-                # truncated answer, instead of retrying at each later "{" (#617).
-                break
-            if isinstance(obj, dict):
-                # An object nested in an outer one that never closes is one
-                # TTP or relationship of a truncated answer, not the answer:
-                # taking it returned an empty result for the whole chunk.
-                # Repair or salvage the outer object below instead.
-                if i > first and _unclosed_stack(raw_text[first:i])[0]:
-                    break
-                if not obj:
-                    continue
-                parsed_json = obj
-                break
+    best: tuple[tuple[int, int], dict] | None = None
+    i = 0
+    while i < len(raw_text):
+        if raw_text[i] != "{":
+            i += 1
+            continue
+        try:
+            obj, end = scan.decode(i)
+        except json.JSONDecodeError:
+            i += 1
+            continue
+        except ScanExhausted:
+            # Too deep, or too costly, to read: stop scanning, as for a
+            # truncated answer, instead of retrying at each later "{" (#617).
+            break
+        if not isinstance(obj, dict):
+            i = end
+            continue
+        # An object nested in an outer one that never closes is one
+        # TTP or relationship of a truncated answer, not the answer:
+        # taking it returned an empty result for the whole chunk.
+        # Repair or salvage the outer object below instead.
+        if i > first and _unclosed_stack(raw_text[first:i])[0]:
+            break
+        if obj:
+            # Issue #1242: only an object carrying at least one key of
+            # LLMEnrichmentResult can be the answer — any other non-empty
+            # object placed before it (an example, a schema reminder) would
+            # otherwise be taken for an empty result.  When several objects
+            # qualify, keep the strongest one (most known fields with
+            # content, the later one on a tie) instead of the first.
+            score = _result_key_score(obj)
+            if score[1] and (best is None or score >= best[0]):
+                best = (score, obj)
+        i = end
+    if best is not None:
+        parsed_json = best[1]
 
     # Response was likely cut off by max_tokens — try to repair the dangling
     # structure before giving up entirely.  From the first "{": a ```json
@@ -2118,10 +2156,14 @@ def _parse_llm_response(raw_text: str) -> LLMEnrichmentResult | None:
         completed = _try_complete_truncated_json(raw_text[first:])
         if completed is not None:
             try:
-                parsed_json = json.loads(completed)
-                logger.warning("LLM response was truncated — recovered by closing dangling structures")
+                repaired = json.loads(completed)
             except (json.JSONDecodeError, RecursionError):   # too deep: unparsable (#617)
-                parsed_json = None
+                repaired = None
+            # Issue #1242: the repaired object must carry a known key too —
+            # closing a dangling `{"note": "x` must not become an empty result.
+            if isinstance(repaired, dict) and _RESULT_KEYS.intersection(repaired):
+                parsed_json = repaired
+                logger.warning("LLM response was truncated — recovered by closing dangling structures")
 
     # Still nothing — salvage whatever complete array items survived the cut.
     if parsed_json is None:
