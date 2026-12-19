@@ -357,6 +357,11 @@ export default function Review() {
   /** Row writes (entityWrite, relWrite) still unanswered.  They run through trackWrite,
    *  so qc.isMutating() does not count them: finalize waits for both (see handleFinalize). */
   const writesInFlight = useRef(0)
+  /** #1248: a manual finalize already in flight.  A ref rather than the `finalizing`
+   *  state, because the keyboard handler can fire again before the re-render that
+   *  would update the state — a double press of `f` must not send a second
+   *  POST /finalize while one is running. */
+  const finalizeInFlight = useRef(false)
   /** Writes the server did not save, until the analyst retries or dismisses them (#706). */
   const [writeFailures, setWriteFailures] = useState<WriteFailure[]>([])
   const failureKey = useRef(0)
@@ -819,16 +824,39 @@ export default function Review() {
       .map(e => e.id)
   }, [docEntities, job?.report_text])
 
+  // #1248: always-current snapshot of the navigation inputs, so goNextPending can
+  // compute from the latest committed render even when called from a stale handler.
+  const navRef = useRef({ focusedId, orderedEntityIds, docEntities })
+  useEffect(() => { navRef.current = { focusedId, orderedEntityIds, docEntities } },
+    [focusedId, orderedEntityIds, docEntities])
+
   const goNextPending = useCallback((dir: 1 | -1) => {
-    const ids = orderedEntityIds
+    // #1248: read the latest committed state through a ref, so a keyboard handler
+    // installed by an older render still walks from the current focus and list.
+    const { focusedId: fid, orderedEntityIds: ids, docEntities: ents } = navRef.current
     const N = ids.length
-    const startIdx = focusedId ? ids.indexOf(focusedId) : -1
+    const startIdx = fid ? ids.indexOf(fid) : -1
     for (let i = 1; i <= N; i++) {
       const k = ((startIdx + dir * i) % N + N) % N
-      const e = docEntities.find(x => x.id === ids[k])
+      const e = ents.find(x => x.id === ids[k])
       if (e?.accepted === null) { setFocusedId(ids[k]); return }
     }
-  }, [orderedEntityIds, focusedId, docEntities])
+  }, [])
+
+  // #1248: the last (entity, key) pair decided from the keyboard.  A write key
+  // pressed twice before the re-render (same entity, same key) is ignored, so a
+  // double appui sends a single PATCH; a different key on the same entity
+  // (a then u) is a different decision and still goes out.  The ref is read at
+  // event time, so it guards even the handler installed by the previous render.
+  const lastKeyDecision = useRef<{ id: string; key: string } | null>(null)
+  // A new focus re-arms the guard (the entity was left, another one is focused).
+  useEffect(() => { lastKeyDecision.current = null }, [focusedId])
+  const takeKeyDecision = useCallback((key: string, id: string): boolean => {
+    const last = lastKeyDecision.current
+    if (last && last.id === id && last.key === key) return false
+    lastKeyDecision.current = { id, key }
+    return true
+  }, [])
 
   const jumpToValue = (value: string, relId?: string) => {
     const match = localEntities.find(e => e.value === value)
@@ -840,6 +868,10 @@ export default function Review() {
   // Declared before the keyboard effect so the dep array reference is valid.
   const handleFinalize = useCallback(async () => {
     if (!jobId || readOnly) return
+    // #1248: one finalize at a time — a second press (double appui, key held down)
+    // while one is already running is ignored, so no second POST /finalize goes out.
+    if (finalizeInFlight.current) return
+    finalizeInFlight.current = true
     // Cancel any pending auto-finalize — manual takes precedence and, unlike
     // the quick auto-finalize, completes the report.
     if (autoFinalizeTimer.current) clearTimeout(autoFinalizeTimer.current)
@@ -905,6 +937,7 @@ export default function Review() {
         alert('Finalize failed — check server logs')
       }
     } finally {
+      finalizeInFlight.current = false
       setFinalizing(false)
     }
   }, [jobId, qc, readOnly])
@@ -1064,9 +1097,11 @@ export default function Review() {
       else if (e.key === 'j' || e.key === 'ArrowDown') { goNextPending(1); e.preventDefault() }
       else if (e.key === 'k' || e.key === 'ArrowUp')  { goNextPending(-1); e.preventDefault() }
       // The keys that write are not taken by a reader (#707); the others read.
-      else if (!readOnly && focusedId && (e.key === 'a' || e.key === 'A')) { accept(focusedId); goNextPending(1) }
-      else if (!readOnly && focusedId && (e.key === 'r' || e.key === 'R')) { reject(focusedId); goNextPending(1) }
-      else if (!readOnly && focusedId && (e.key === 'u' || e.key === 'U')) { reset(focusedId) }
+      // #1248: a write key repeated on the same entity before the re-render is
+      // ignored (takeKeyDecision) — one PATCH per press, not two.
+      else if (!readOnly && focusedId && (e.key === 'a' || e.key === 'A')) { if (takeKeyDecision('a', focusedId)) { accept(focusedId); goNextPending(1) } }
+      else if (!readOnly && focusedId && (e.key === 'r' || e.key === 'R')) { if (takeKeyDecision('r', focusedId)) { reject(focusedId); goNextPending(1) } }
+      else if (!readOnly && focusedId && (e.key === 'u' || e.key === 'U')) { if (takeKeyDecision('u', focusedId)) { reset(focusedId) } }
       else if (e.key === 'g' || e.key === 'G')        { navigate(`/graph/${jobId}`) }
       else if (e.key === 'c' || e.key === 'C')        { navigate(`/coverage/${jobId}`) }
       else if (e.key === 'f' || e.key === 'F')        { reviewCompletedShown ? handleDownload() : handleFinalize() }
@@ -1074,7 +1109,7 @@ export default function Review() {
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   }, [focusedId, orderedEntityIds, goNextPending, handleFinalize, handleDownload, reviewCompletedShown,
-      accept, reject, reset, navigate, jobId, readOnly])
+      accept, reject, reset, navigate, jobId, readOnly, takeKeyDecision])
 
   // ── auto-finalize (debounced) ─────────────────────────────────────────────
   //
