@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Docs: `docs/api.md` and `docs/web-ui.md` re-synchronized with the shipped contract (#1205, #1206, #1211).**
+  The finalize route documents its 202 default and `?sync=1` (#1063) plus the `bundle/status` polling route; the
+  SSE list names all seven events; the Review page lists its five view modes (#718); the completion table's
+  `reference` default is `false` (ADR-0106, #666).
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
