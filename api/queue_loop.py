@@ -494,7 +494,9 @@ def run_rebuild(job_id: str, requested_revision: int, quick: bool, mode: str | N
     rebuild — `re_run_final_stages`, whose conditional publication (ADR-0086) alone
     decides what is stored — and settles the row: `done` when the build ran, back to
     `pending` when a request that arrived during the build was not covered by it (a
-    higher `requested_revision`, or another quick/mode), `failed` on an error or past
+    higher `requested_revision`, or another quick/mode; a successful build is
+    re-queued whatever the claim count — coalescing is not a crash, #1271), `failed`
+    on an error or, for a retry signal (refused/overtaken), past
     REBUILD_MAX_ATTEMPTS.  A job deleted meanwhile drops its row.
     """
     from api.worker import BundleInvalidError, FinalizeOvertaken, FinalizeRefused
@@ -550,12 +552,18 @@ def run_rebuild(job_id: str, requested_revision: int, quick: bool, mode: str | N
                     return result
                 # A request that arrived while this build ran (a higher requested_revision, or
                 # another quick/mode) is not covered by this build: put the row back to pending
-                # so the loop runs it again — bounded by attempts.
+                # so the loop runs it again.
                 executed = (requested_revision, quick, mode)
                 current = (int(rrow["requested_revision"]), bool(rrow["quick"]), rrow["mode"])
                 changed = current != executed
                 if result.startswith("error:"):
                     status, new_result = "failed", result
+                elif changed and result == "published":
+                    # (#1271) The build succeeded but a newer request is not covered by it:
+                    # re-queue it cleanly, whatever the claim count.  Coalescing is not a
+                    # crash — the REBUILD_MAX_ATTEMPTS bound below counts crash-lease
+                    # retries only and must not settle a success as 'failed'/'published'.
+                    status, new_result = "pending", None
                 elif changed or result in ("refused", "overtaken"):
                     if rrow["attempts"] < REBUILD_MAX_ATTEMPTS:
                         status, new_result = "pending", None
