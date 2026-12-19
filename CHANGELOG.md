@@ -9,6 +9,15 @@ theme.
 
 ## [Unreleased]
 
+- **PostgreSQL back to 18 (#1204).** A Dependabot bump (`5924a8d8`, 2026-11-28) had moved the `postgres`,
+  `backup` and `backup-init` images to `postgres:19-alpine` without a data move, while CI, the docs and
+  `scripts/db_upgrade.sh` stayed on 18: an existing stack stopped at its next start (the 19 image starts an
+  empty cluster beside the 18 one in `pg-data-18`). The three images are back on `postgres:18-alpine` at the
+  digest `scripts/db_upgrade.sh` pins, and Dependabot no longer proposes a new PostgreSQL major: a major is a
+  data move, tested and announced as its own change (ADR-0076). **If you started a new install from `main`
+  between 2026-12-15 and this change**, its data is in a PostgreSQL 19 cluster that 18 cannot read: before
+  pulling, `pg_dump` it with the 19 image, then restore it into 18 (docs/upgrading.md), or keep your local
+  `compose.yaml` on 19 until a tested 18 → 19 move ships.
 - **Versioned documentation site on GitHub Pages (#943, ADR-0141).** Built with MkDocs, Material for MkDocs
   (`theme.font: false`, light/dark palette, built-in search), and `mike` (`mkdocs.yml`, `strict: true`,
   `docs/index.md`) under seven audience sections with dynamically populated ADR, evaluation, and release
