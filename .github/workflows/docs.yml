@@ -1,0 +1,131 @@
+name: Documentation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build documentation (strict)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements/requirements-docs.lock.txt
+
+      - name: Install documentation toolchain (by hash)
+        run: pip install --require-hashes --no-deps -r requirements/requirements-docs.lock.txt
+
+      - name: Resolve documentation git ref
+        id: docs_ref
+        shell: bash
+        env:
+          TARGET_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$TARGET_REF" =~ ^refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            ref="${BASH_REMATCH[1]}"
+          else
+            ref="main"
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Check relative Markdown links
+        run: python scripts/check_doc_links.py
+
+      - name: Build MkDocs site (strict)
+        env:
+          DOCS_GIT_REF: ${{ steps.docs_ref.outputs.ref }}
+        run: mkdocs build --strict
+
+  publish:
+    name: Publish versioned documentation
+    needs: build
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: pages-docs
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements/requirements-docs.lock.txt
+
+      - name: Install documentation toolchain (by hash)
+        run: pip install --require-hashes --no-deps -r requirements/requirements-docs.lock.txt
+
+      - name: Deploy versioned docs with mike and push gh-pages
+        shell: bash
+        env:
+          TARGET_REF: ${{ github.ref }}
+          GH_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          set +e
+          git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1
+          ls_rc=$?
+          set -e
+          if [ "$ls_rc" -eq 0 ]; then
+            git fetch --no-tags origin gh-pages:gh-pages
+          elif [ "$ls_rc" -ne 2 ]; then
+            echo "::error::Failed to query origin/gh-pages (git ls-remote exit $ls_rc)" >&2
+            exit "$ls_rc"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          should_push=false
+          if [[ "$TARGET_REF" =~ ^refs/tags/(v([0-9]+)\.([0-9]+)\.[0-9]+)$ ]]; then
+            tag="${BASH_REMATCH[1]}"
+            minor="${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+            export DOCS_GIT_REF="$tag"
+            mike deploy --branch gh-pages --update-aliases "$minor" latest
+            mike set-default --branch gh-pages latest
+            should_push=true
+          elif [ "$TARGET_REF" = "refs/heads/main" ]; then
+            export DOCS_GIT_REF="main"
+            mike deploy --branch gh-pages dev
+            has_latest=$(git show gh-pages:versions.json 2>/dev/null | python -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          print("yes" if any(v.get("version") == "latest" or "latest" in v.get("aliases", []) for v in data) else "no")
+          ' || echo "no")
+            if [ "$has_latest" != "yes" ]; then
+              mike set-default --branch gh-pages dev
+            fi
+            should_push=true
+          else
+            echo "Ref '$TARGET_REF' is neither refs/heads/main nor a stable vX.Y.Z tag; skipping gh-pages push."
+          fi
+
+          if [ "$should_push" = "true" ]; then
+            git -c credential.helper= \
+              -c 'credential.helper=!f() { [ "$1" = get ] && printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f' \
+              push origin gh-pages
+          fi

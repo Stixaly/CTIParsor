@@ -1,5 +1,5 @@
 #!/bin/sh
-# `make lock`: resolve the requirement ranges into seven hashed locks (ADR-0080),
+# `make lock`: resolve the requirement ranges into eight hashed locks (ADR-0080),
 # all in requirements/:
 #
 #   requirements.lock.txt        every package the worker image installs, from PyPI
@@ -11,6 +11,8 @@
 #   requirements-audit.lock.txt  pip-audit, for the dependency-audit job
 #   requirements-uv.lock.txt     uv, which this script runs
 #   requirements-opencti.lock.txt pycti, for the OpenCTI check's own venv (TESTING.md)
+#   requirements-docs.lock.txt   MkDocs Material + mike, for the documentation site
+#                                (.github/workflows/docs.yml), never the image
 #
 # Installed with `pip install --require-hashes` everywhere: a file whose sha256
 # differs from the one recorded here fails the install.  torch is installed
@@ -74,10 +76,11 @@ common requirements-api.txt -c requirements.lock.txt $NOT_SHIPPED -o requirement
 common requirements.txt requirements-dev.txt -c requirements.lock.txt $NOT_SHIPPED -o requirements-ci.lock.txt
 common requirements-audit.txt -o requirements-audit.lock.txt
 common requirements-opencti.txt -o requirements-opencti.lock.txt
+common requirements-docs.txt -o requirements-docs.lock.txt
 printf "uv\n" > "$WORK/uv.in"
 common "$WORK/uv.in" -o requirements-uv.lock.txt
-$HASHES requirements-api.lock.txt requirements-ci.lock.txt requirements-audit.lock.txt requirements-uv.lock.txt requirements-opencti.lock.txt
+$HASHES requirements-api.lock.txt requirements-ci.lock.txt requirements-audit.lock.txt requirements-uv.lock.txt requirements-opencti.lock.txt requirements-docs.lock.txt
 
-for f in requirements.lock.txt requirements-torch.lock.txt requirements-api.lock.txt requirements-ci.lock.txt requirements-audit.lock.txt requirements-uv.lock.txt requirements-opencti.lock.txt; do
+for f in requirements.lock.txt requirements-torch.lock.txt requirements-api.lock.txt requirements-ci.lock.txt requirements-audit.lock.txt requirements-uv.lock.txt requirements-opencti.lock.txt requirements-docs.lock.txt; do
     echo "Locked $(grep -c '==' "$f") packages -> $f"
 done

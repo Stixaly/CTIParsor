@@ -41,6 +41,8 @@ __pycache__/
 .claude/
 .codex/
 docs/
+mkdocs.yml
+site/
 tests/
 evaluation/
 fuzz/
