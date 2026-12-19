@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **`GET /api/jobs` now exposes `entity_count` and `relationship_count` per job (#1272).**
+  The list computes the same counts as `GET /api/jobs/{id}` with one grouped COUNT per table restricted to the page,
+  so the Dashboard KPI and Kanban cards show real numbers instead of 0 / "awaiting extraction". Additive response
+  fields (no contract break). Covered by `tests/test_issue_1272.py`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
