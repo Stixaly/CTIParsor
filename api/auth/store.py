@@ -283,21 +283,35 @@ def mark_login(user_id: str) -> None:
 
 # ── Lockout ──────────────────────────────────────────────────────────────────
 
-def _failure_key(username: str) -> str:
-    return username.strip().lower()[:256]
+#: Separates the username from the client address in a lockout key.  The unit separator is in no
+#: username (the username pattern allows letters, digits and . _ @ - only), so a key of one
+#: username can never be the prefix of another's.
+_ADDR_SEP = "\x1f"
 
 
-def begin_attempt(username: str) -> datetime | None:
-    """Count a sign-in attempt for `username` BEFORE its password is checked.
+def _failure_key(username: str, address: str | None = None) -> str:
+    """The lockout key: the username, or `username<US>address` when the caller knows the client
+    address.  Counting per couple (name, address) keeps a burst from one address from locking the
+    account for every address — the username alone was a DoS on any known name, the admin's
+    included (#1216)."""
+    key = username.strip().lower()[:256]
+    if address is not None:
+        key = f"{key}{_ADDR_SEP}{address.strip()[:128]}"
+    return key
 
-    Returns when the lockout ends if the username is locked (LOCK_FAILURES attempts
-    within LOCK_WINDOW; the attempt is then refused and not counted), else None after
-    recording the attempt: the caller checks the password, and `clear_failures` on a
-    success.  The count and the insert run in one transaction under a per-username
-    lock, so a burst of parallel requests makes at most LOCK_FAILURES password checks.
+
+def begin_attempt(username: str, address: str | None = None) -> datetime | None:
+    """Count a sign-in attempt for `username` (from `address` when known) BEFORE its password
+    is checked.
+
+    Returns when the lockout of the couple (username, address) ends if it is locked
+    (LOCK_FAILURES attempts within LOCK_WINDOW; the attempt is then refused and not counted),
+    else None after recording the attempt: the caller checks the password, and `clear_failures`
+    on a success.  The count and the insert run in one transaction under a per-key lock, so a
+    burst of parallel requests makes at most LOCK_FAILURES password checks.
     Unknown usernames are counted too, so the lock does not tell which exist.
     """
-    key = _failure_key(username)
+    key = _failure_key(username, address)
     now = _now()
     conn = get_conn()
     with transaction(conn):
@@ -311,19 +325,43 @@ def begin_attempt(username: str) -> datetime | None:
     return until
 
 
-def clear_failures(username: str) -> None:
-    """Forget the failed sign-in attempts recorded for this username."""
-    get_conn().execute("DELETE FROM login_failures WHERE username=?", (_failure_key(username),))
+def clear_failures(username: str, address: str | None = None) -> None:
+    """Forget the failed sign-in attempts recorded for this username: only the couple
+    (username, address) when `address` is given (a successful sign-in from that address),
+    every address when it is None (`set_password` — the admin unlock)."""
+    key = _failure_key(username, address)
+    if address is None:
+        get_conn().execute("DELETE FROM login_failures WHERE username=? OR starts_with(username, ?)",
+                           (key, key + _ADDR_SEP))
+    else:
+        get_conn().execute("DELETE FROM login_failures WHERE username=?", (key,))
 
 
-def locked_until(username: str) -> datetime | None:
-    """When the lockout of `username` ends, or None if it is not locked: LOCK_FAILURES
-    failures within LOCK_WINDOW lock it until LOCK_WINDOW after the last of them.
-    Unknown usernames count too, so the lock does not tell which exist."""
+def locked_until(username: str, address: str | None = None) -> datetime | None:
+    """When the lockout ends, or None if there is none: LOCK_FAILURES failures within
+    LOCK_WINDOW lock until LOCK_WINDOW after the last of them.  With `address`, only the
+    couple (username, address) is judged — another address may still sign in (#1216).  Without
+    it, the username as a whole: locked when any of its couples is.  Unknown usernames count
+    too, so the lock does not tell which exist."""
     now = _now()
+    base = _failure_key(username)
+    if address is None:
+        rows = get_conn().execute(
+            "SELECT username, attempted_at FROM login_failures "
+            "WHERE username=? OR starts_with(username, ?) ORDER BY attempted_at",
+            (base, base + _ADDR_SEP)).fetchall()
+        by_key: dict[str, list[datetime]] = {}
+        for r in rows:
+            by_key.setdefault(r["username"], []).append(_parse(r["attempted_at"]))
+        until = None
+        for times in by_key.values():
+            end = _lock_end(times, now)
+            if end is not None and (until is None or end > until):
+                until = end
+        return until if until is not None and until > now else None
     rows = get_conn().execute(
         "SELECT attempted_at FROM login_failures WHERE username=? AND attempted_at > ? ORDER BY attempted_at",
-        (_failure_key(username), _ts(now - 2 * LOCK_WINDOW))).fetchall()
+        (_failure_key(username, address), _ts(now - 2 * LOCK_WINDOW))).fetchall()
     return _lock_end([_parse(r["attempted_at"]) for r in rows], now)
 
 

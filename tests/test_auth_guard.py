@@ -35,6 +35,8 @@ def test_the_mode_defaults_to_off(monkeypatch):
 @pytest.mark.parametrize("host", ["127.0.0.1", "0.0.0.0", "192.168.1.10", "::"])
 def test_local_accounts_start_on_any_bind(monkeypatch, host):
     monkeypatch.setenv("AUTH_MODE", "local")
+    if host != "127.0.0.1":  # beyond loopback, TLS must be declared (#1216, ADR-0097)
+        monkeypatch.setenv("FORWARDED_ALLOW_IPS", "203.0.113.9")
     config.check_startup(host)
 
 
@@ -66,6 +68,7 @@ def oidc_env(monkeypatch, tmp_path):
 @pytest.mark.parametrize("mode", ["oidc", "both"])
 def test_oidc_modes_start_with_every_setting(monkeypatch, mode, oidc_env):
     monkeypatch.setenv("AUTH_MODE", mode)
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "203.0.113.9")  # 0.0.0.0 beyond loopback needs a declared TLS proxy (#1216)
     config.check_startup("0.0.0.0")
     settings = config.oidc_settings()
     assert settings.scopes == ("openid", "profile", "email") and settings.groups_claim == "groups"
@@ -163,6 +166,8 @@ def test_run_api_starts_when_the_mode_allows_the_bind(monkeypatch, capsys, mode,
     monkeypatch.setenv("DATABASE_URL", "postgresql://u@h/d")
     monkeypatch.setenv("API_HOST", host)
     monkeypatch.setenv("AUTH_MODE", mode)
+    if host != "127.0.0.1":
+        monkeypatch.setenv("FORWARDED_ALLOW_IPS", "203.0.113.9")  # declared TLS proxy (#1216)
     with patch("run_api.uvicorn.run") as serve, patch("run_api.load_dotenv"), \
             patch("run_api.role_banner", return_value=[]):
         assert run_api.main() == 0
@@ -194,6 +199,7 @@ def test_the_app_starts_with_local_accounts_on_any_bind(temp_db, monkeypatch, ca
 
     monkeypatch.setenv("API_HOST", "0.0.0.0")
     monkeypatch.setenv("AUTH_MODE", "local")
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "203.0.113.9")  # declared TLS proxy (#1216)
     with caplog.at_level("INFO"), patch("api.main.init_db"), patch("api.queue_loop.start_embedded"):
         with TestClient(api.main.app) as client:
             assert client.get("/api/health").status_code == 200
@@ -223,6 +229,7 @@ def test_a_published_address_beyond_loopback_is_refused_naming_cti_bind(monkeypa
     with pytest.raises(config.AuthConfigError, match="CTI_BIND"):
         config.check_startup("0.0.0.0")
     monkeypatch.setenv("AUTH_MODE", "local")
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "203.0.113.9")  # declared TLS proxy (#1216)
     config.check_startup("0.0.0.0")
 
 

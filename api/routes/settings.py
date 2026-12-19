@@ -216,10 +216,12 @@ def _looks_like_token(user: str) -> bool:
 def _mask_url(url: str | None) -> str | None:
     """Return `url` with its secret parts replaced by `***`, for responses only.
 
-    Masked: the password of the userinfo (`https://user:***@host`), a lone userinfo
-    name shaped like a token, and the value of each query parameter in
-    `_SECRET_QUERY_PARAMS`. The rest is kept as written. Storage and the fetch keep
-    the real URL. A URL with no secret comes back unchanged.
+    Masked: the password of the userinfo (`https://user:***@host`), a userinfo name
+    shaped like a token — alone (`https://***@host`) or with a password
+    (`https://***:***@host`, the `https://<token>:x-oauth-basic@host` shape of a git
+    remote, #1216) — and the value of each query parameter in `_SECRET_QUERY_PARAMS`.
+    The rest is kept as written. Storage and the fetch keep the real URL. A URL with
+    no secret comes back unchanged.
     """
     if not url:
         return url
@@ -232,7 +234,7 @@ def _mask_url(url: str | None) -> str | None:
         userinfo, _, hostport = netloc.rpartition("@")
         user, colon, password = userinfo.partition(":")
         if colon and password:
-            userinfo = f"{user}:{_MASK}"
+            userinfo = f"{_MASK if _looks_like_token(user) else user}:{_MASK}"
         elif not colon and _looks_like_token(user):
             userinfo = _MASK
         netloc = f"{userinfo}@{hostport}"
