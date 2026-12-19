@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Paragraph-first 3d verification no longer loses a second claim with the same triple (#1243).**
+  The widened pass is filtered by claim identity (index) instead of triple value, and a per-lot audit asserts
+  kept+held+removed == lot size. Only affects `STIX_VERIFY_PARAGRAPH_FIRST=true` (BUNDLE_AFFECTING). Covered by
+  `tests/test_issue_1243.py`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per

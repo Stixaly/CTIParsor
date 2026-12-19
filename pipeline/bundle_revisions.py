@@ -37,6 +37,11 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
+    ("c534e2ad", "2026-12-19",
+     "Stage 3d paragraph_first filters the widened pass by claim identity, not by triple value: a second claim with "
+     "the same triple is re-verified on the whole text instead of disappearing; only affects "
+     "STIX_VERIFY_PARAGRAPH_FIRST=true (#1243)",
+     "extraction"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),
