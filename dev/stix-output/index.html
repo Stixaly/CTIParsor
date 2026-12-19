@@ -1,0 +1,8318 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://stixaly.github.io/CTIParsor/dev/stix-output/">
+      
+      
+        <link rel="prev" href="../api-permissions/">
+      
+      
+        <link rel="next" href="../contracts/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>STIX 2.1 Output & OpenCTI - CTIParsor</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#stix-21-output" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="CTIParsor" class="md-header__button md-logo" aria-label="CTIParsor" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            CTIParsor
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              STIX 2.1 Output & OpenCTI
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Stixaly/CTIParsor" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Stixaly/CTIParsor
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href=".." class="md-tabs__link">
+          
+  
+  
+    
+  
+  Discover
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../docker/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Install & Operate
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../web-ui/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Use
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../api/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Integrate
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../architecture/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Understand
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../eval/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Evaluate
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../development/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Contribute
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="CTIParsor" class="md-nav__button md-logo" aria-label="CTIParsor" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    CTIParsor
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Stixaly/CTIParsor" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Stixaly/CTIParsor
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href=".." class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Discover
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_1" id="__nav_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Discover
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../screenshots/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Screenshots
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../support-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Support Policy & 1.0 Promises
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project/roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project/changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Install & Operate
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Install & Operate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../docker/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Docker
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../operations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operations & Backups
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../maintenance-continuity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Maintenance Continuity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project/security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Use
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../web-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Web UI & Enrich Mode
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../review-triage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review & Triage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../related-reports/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Related Reports
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../detection-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detection Coverage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Integrate
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Integrate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    REST API Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api-openapi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OpenAPI Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api-permissions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Permissions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    STIX 2.1 Output & OpenCTI
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    STIX 2.1 Output & OpenCTI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#stix-objects-produced" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        STIX objects produced
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#names-and-aliases-of-actors-malware-and-tools-975" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Names and aliases of actors, malware, and tools (#975)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#governed-object-properties-each-value-with-its-citation-975-lot-2-adr-0139" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Governed object properties, each value with its citation (#975 lot 2, ADR-0139)
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contracts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recorded Contracts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Understand
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Understand
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Extraction Pipeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../database-schema/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Database Schema
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gazetteer-ordinary-words/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gazetteer Ordinary Words
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stix-relationships-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    STIX Relationships Review (FR)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../adr/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture Decision Records
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_6" id="__nav_5_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture Decision Records
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0002-concurrent-report-ingestion/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0002: Handling Concurrent Ingestion of 10+ CTI Reports
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0004-extraction-quality-enhancements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0004: Extraction Quality Enhancements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0005-ioc-extraction-defang-robustness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0005: IoC Extraction & Defang Robustness
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0006-multi-corpus-detection-ingestion/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0006: Multi-Corpus Detection-Rule Ingestion for Coverage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0007-in-app-configuration-panel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0007: In-App Configuration Panel (LLM keys + detection corpora)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0008-detection-coverage-matrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0008: Per-Report Detection-Coverage Matrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0009-stix-trust-and-provenance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0009: STIX Trust & Provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0010-default-sigma-corpora-and-dedup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0010: Default Multi-Repo Sigma Corpora + Cross-Corpus Deduplication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0011-ttp-extraction-precision/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0011: TTP Extraction Precision
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0012-hallucination-measurement-and-canonicalization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0012 — Hallucination measurement, entity canonicalisation & relationship precision
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0013-graph-completion/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0013: STIX Graph Completion (edge enrichment)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0014-observable-driven-detection-proposals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0014: Observable-Driven Detection Proposals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0015-multi-format-detection-matching/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0015 — Multi-format detection matching (Suricata + YARA)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0016-report-derived-sigma-synthesis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0016 — Report-derived Sigma rule synthesis
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0017-provenance-based-rule-dedup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0017 — Provenance-based rule deduplication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0018-technique-idf-ranking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0018 — Technique-IDF ranking (breaking the score plateau)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0019-multi-format-corpus-management/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0019 — Multi-format corpus management in the settings UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0020-filtered-multi-format-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0020 — Filtered, multi-format detection export
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0021-type-aware-alias-resolution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0021 — Type-aware alias resolution
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0022-per-format-coverage-breakdown/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0022 — Per-format coverage breakdown, and the drill-down query rewrite
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0023-ttp-extraction-measurement-and-retrieval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0023: TTP extraction — fix the ruler, then retrieve-then-validate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0024-edge-synthesis-provenance-and-run-config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0024: Edge-synthesis provenance and run configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0025-evidence-keyed-detection-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0025: Evidence-Keyed Detection Coverage (artifacts score, TTPs locate)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0026-pin-budget-allocation-and-synthesis-stats/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0026: Per-rule budget allocation for policy pins, and a synthesis-stats channel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0027-evidence-gated-pin-materialisation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0027: Evidence-gated pin materialisation, restricted to anchorable types
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0028-ttp-evidence-contract/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0028: TTPs must quote, not describe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0029-pasted-text-and-captured-url-ingestion/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0029: Pasted text and captured URLs as ingestion sources
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0030-evidence-gated-coverage-and-corroboration-scoring/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0030: Evidence-gated coverage, and corroboration scored on adversary-controlled values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0031-brand-evidence-from-campaign-domains/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0031: Brand evidence from campaign domains, and a full-text rule index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0032-figure-derived-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0032: Figures are evidence, and they enter through report_text
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0033-provider-agnostic-vision-calls/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0033: One vision call, three providers — capability-gated, schema-constrained
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0034-negated-selections-are-not-atoms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0034: A negated Sigma selection is not an atom
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0035-bundle-staleness-is-a-first-class-signal/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0035: A stored bundle carries the pipeline that built it, and must say so
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0036-architecture-service-multi-utilisateur/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0036: A layered rewrite is not what makes this multi-user
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0037-scaling-to-30-40-users/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0037: Scaling to 30–40 concurrent users
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0038-link-density-under-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0038: Link density under policy — one default rule set, kept gap edges, per-node fan-out caps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0039-per-stage-observability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0039: Per-stage observability — a job_stages record, one instrumentation point, and stage-attributed failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0040-offline-installation-bundle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0040 — Offline (air-gapped) installation bundle
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0041-observables-route-through-indicators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0041: Observables route through their Indicator, never straight to a threat SDO
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0042-embedded-yara-rules-as-indicators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0042: Embedded detection rules (YARA, Suricata, Snort, Sigma) become Indicator SDOs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0043-self-contained-bundle-embeds-source-pdf/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0043: The STIX bundle embeds the source document (payload_bin)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0044-container-images/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0044 — Container images: one hardened application image, not a database tier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0045-postgresql-for-the-job-store/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0045 — PostgreSQL for the job store, SQLite kept for the rule corpus
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0046-worker-container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0046 — The worker is a container of its own; the jobs table is the queue
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0047-publish-image-to-ghcr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0047 — Publish the image to GHCR; tag by commit and latest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0048-queue-status-endpoint/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0048 — A queue-status endpoint, not a metrics exporter
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0049-redos-guard-actually-wired-in/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0049 — The ReDoS guard becomes real: google-re2, and actually called
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0050-cyner-generic-language-filter/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0050 — CyNER's Malware/Threat_group labels get a generic-language filter
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0051-calibrated-ner-thresholds/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0051 — NER confidence cutoffs calibrated from analyst decisions, per source and entity type
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0052-analyst-grown-deny-and-promote-lists/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0052 — Deny and promote lists grown from analyst decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0053-postgresql-only-sqlite-removed/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0053 — PostgreSQL only: the detection-rule corpus moves off SQLite, and SQLite is removed entirely
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0054-full-docker-installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0054 — Full-Docker installation: setup.sh becomes environment prep only
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0055-stage2-precision-and-alias-list-fixes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0055 — Three Stage-2 precision fixes found via a real-corpus mix-vs-LLM comparison
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0056-domain-file-tld-exclusion-sync/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0056 — Sync the domain regex's TLD-exclusion list with the bare-filename extension list
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0057-document-level-relation-extraction/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0057 — Stage 3 document-level relation pass
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0058-decision-provenance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0058 — Record who decided: decision provenance, server-side auto-accept, control sample
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0059-one-pipeline-for-every-entry-point/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0059 — One pipeline for every entry point: pipeline/orchestrator.py
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0060-evaluation-protocol/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0060 — Evaluation protocol: AnnoCTR, an in-house set, paired comparisons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0061-bundle-view-and-mapping-ledger/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0061 — The graph shows the bundle that ships, and Stage 4 says what it did to each row
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0062-observables-keep-their-listed-relationships/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0062: An observable keeps the relationships STIX 2.1 defines for it
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0063-relationship-dates-keep-what-the-source-said/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0063 — A relationship date keeps what the source said: partial values, their own quote, a status the pipeline computes, and native STIX bounds only where the source fixes them
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0064-whole-document-relation-steps-read-the-whole-document/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0064: The whole-document relation steps read the whole document
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0065-review-what-nobody-decided-and-ioc-indicates-technique/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0065: Review shows what nobody decided; an IoC indicates a technique through its Indicator
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0066-stix-ids-are-opencti-standard-ids/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0066: STIX ids are OpenCTI's standard ids
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0067-quoted-yara-rules-ship-only-if-they-compile/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0067: A YARA rule quoted in a report ships only if it compiles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0068-an-indicator-does-not-inherit-its-malwares-techniques/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0068: An Indicator does not inherit its malware's techniques
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0069-the-ui-the-policy-and-stage5-say-what-ships/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0069: The UI, the policy and Stage 5 say what ships
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0070-quoted-sigma-suricata-snort-rules-ship-only-if-opencti-parses-them/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0070: Quoted Sigma, Suricata and Snort rules ship only if OpenCTI parses them
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0071-ci-blocks-on-every-deterministic-check/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0071: CI blocks on every deterministic check, and make ci runs the same
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0072-ttp-retrieve-then-select/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0072: TTPs — retrieve candidates from ATT&CK procedures, ship only what a selector can quote
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0073-tlp-fail-closed-and-amber-strict-as-opencti-defines-it/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0073: A TLP marking is never guessed, and AMBER+STRICT ships as OpenCTI defines it
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0074-report-text-is-delimited-data-not-redacted/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0074: Report text reaches the model as delimited data, and the sanitiser deletes nothing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0075-verifiable-supply-chain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0075: A verifiable supply chain — pinned inputs, a blocking audit, CodeQL, an attested image
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0076-postgresql-18-on-a-new-volume/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0076: PostgreSQL 18, on a new volume, moved by dump and restore
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0077-versioned-database-migrations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0077: The database knows its version; every start brings it up to date
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0078-repository-security-settings-and-workflow-hardening/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0078: Repository security: pinned actions, image and workflow scanning, settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0079-python-3-14/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0079: Python 3.14 for the image and CI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0080-hash-locked-installs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0080: Every pip install checks hashes, and the PyTorch index serves torch alone
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0081-fuzzing-the-attacker-facing-parsers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0081: Fuzzing the code that reads attacker-controlled input
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0082-what-the-model-could-not-decide-waits-for-an-analyst/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0082: What the model could not decide waits for an analyst
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0083-a-hashless-file-keeps-its-path-in-name/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0083: A file named without a hash keeps its path in name, as OpenCTI identifies it
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0084-a-bundle-stage-5-refuses-is-not-served/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0084: A bundle Stage 5 refuses is not served, and never completes a job
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0085-releases-promote-the-image-main-built/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0085: Releases promote the image main built, and sign the files they add
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0086-a-bundle-names-its-build-and-a-slower-build-does-not-overwrite-it/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0086: A bundle names the build that made it, and a slower build does not overwrite a newer one
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0087-an-attack-release-is-a-track-a-run-selects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0087: An ATT&CK release is a track a run selects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0088-cyner-actors-and-spacy-places-must-look-like-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0088: A CyNER threat actor and a spaCy place must look like a name
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0089-the-malware-lead-measured-once-on-test/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0089: The malware lead, registered as one lead and measured once on test
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0090-enriching-an-existing-stix-bundle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0090: Enriching an existing STIX 2.1 bundle
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0091-a-name-that-denotes-several-objects-resolves-by-the-verb/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0091: A name that denotes several objects resolves by the verb
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0092-one-type-per-name-before-stage-4-by-source-rank/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0092: One type per name before Stage 4, by source rank
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0093-context-in-stix-descriptions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0093: Context in STIX descriptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0094-what-1-0-promises/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0094: What 1.0 promises: a stable contract, data that survives, published limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0095-a-legitimate-observable-is-never-an-indicator/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0095: A legitimate observable ships without an Indicator
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0096-score-the-exported-bundle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0096: Score the exported bundle
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0097-1-0-is-a-shared-service-for-one-team/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0097: 1.0 is a shared service for one team
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0098-stage-2e-asks-its-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0098: Stage 2e asks its model, and its report says whether it answered
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0099-cyner-off-by-default/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0099: Stage 2d (CyNER) is off by default
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0100: A local vLLM is the qualified LLM configuration of 1.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0101-the-targets-product-needs-one-actor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0101: The targets product needs one actor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0102-bug-triage-2026-11-14-behaviour-decisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0102: Bug triage of 2026-11-14: behaviour decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0103-bug-triage-2026-11-15-behaviour-decisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0103: Bug triage of 2026-11-15: behaviour decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0104-a-stage-that-could-not-do-its-work-says-so/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0104: A stage that could not do its work says so: the degraded state, and ATT&CK ids written in a report
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0105-a-name-two-attack-entities-share-is-resolved-by-its-context/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0105: A name two ATT&CK entities share is resolved by its context
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0106-attack-reference-edges-are-opt-in-for-the-exported-bundle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0106: ATT&CK reference-grounding edges are opt-in for the exported bundle
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0107-an-exported-technique-carries-its-tactics-and-the-report-sentence-that-justifies-it/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0107: An exported technique carries its tactics and the report sentence that justifies it
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0109-the-funnel-accounts-losses-and-noise-per-stage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0109: The funnel accounts for losses and noise per stage, on the two journals that already exist
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0110-partial-reads-are-said-in-the-stage-report/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0110: A document a stage read only in part is said in the stage report
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0111-reviewed-only-export-and-bundle-verdict/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0111: The reviewed-only export, and the validation verdict that travels with the bundle
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0112-first-run-without-an-llm-is-visible-and-guided/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0112: A first run without an LLM is visible and guided
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0113-office-formats-ingestion/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0113: Ingesting the office formats — PPTX, XLSX, CSV
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0114-readable-summary-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0114: The readable summary export (Markdown + printable HTML)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0115-paginated-search-in-reports/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0115: Paginated search in reports, with effective permissions and safe excerpts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0116-an-observables-role-in-its-citing-sentence-decides-its-indicator/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0116: An observable's role in its citing sentence decides whether it gets an Indicator
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0117-an-analyst-chooses-the-stix-types-a-report-extracts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0117: An analyst chooses the STIX types a report extracts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0118-export-a-validated-bundle-to-opencti/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0118: Export a validated bundle to an administered OpenCTI destination, with a push ledger
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0119-the-assertion-status-of-a-relationship/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0119: The assertion status of a relationship — denied relations stay in the bundle, marked
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0120-report-published-is-the-source-date/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0120: A STIX Report uses the source publication date
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0121-entity-type-verification-is-off-by-default/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0121: Stage 3t, entity type verification with a citation, is off by default
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0122-monitoring-compose-profile-is-experimental/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0122: The monitoring Compose profile is experimental; the dashboard, rules and consistency test are supported
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0123-ingestion-reads-the-document-parts-it-lost/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0123: Ingestion reads the document parts it lost
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0124-mutexes-and-command-lines-are-extracted-on-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0124: Mutexes and command lines are extracted on request
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0125-an-import-can-ask-before-analysing-content-already-imported/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0125: An import can ask before analysing content already imported
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0126-graph-merge-split/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0126: Merge and split of entities from the graph (#704)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0127-triage-table-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0127: The triage table is a tab of the Review page, with the same rows and the same per-row writes; IoC values are defanged for display and copy only
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0131-related-reports-show-the-evidence-they-share/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0131: Related reports are proposed from the bundle values they share, computed on request and never as attribution
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0132-object-aliases-come-from-attack-spellings-the-report-writes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0132: An object's aliases are the ATT&CK spellings the report writes, never a claim of the report
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0133-two-images-one-commit-api-worker-targets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0133: Two images, one commit — api and worker targets of one Dockerfile
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0134-confidence-score-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0134 — The score policy of the bundle's confidence: what a confidence means, and the cap by production mode
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0135-comention-edges-are-identified-inferences/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0135 — Les arêtes de co-mention (acteur × cible) sont des inférences explicitement identifiées
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0136-read-opencti-before-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0136: Read OpenCTI before export
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0137-taxii-21-push-client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0137: TAXII 2.1 push client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0138-verify3d-form/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0138 — La forme de la vérification 3d (lot, citation avant verdict, question à l'aveugle, verdict multi-classes, passage restreint, rôle du consensus)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0139-stix-object-properties-with-citations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0139: STIX object properties are set only when the report states them, each value with its citation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0140-two-pass-relations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0140 — Extraction des relations en deux temps : paires candidates, puis question fermée par paire (issue #964)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0141-versioned-documentation-site/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0141: Versioned documentation site on GitHub Pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../eval/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluate
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Evaluate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_3" id="__nav_6_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation Reports
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Evaluation Reports
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/annotation-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Annotation guide — in-house evaluation set (version 2)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/attack-v20-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ATT&CK v20.0 against 19.2 — AnnoCTR dev, October 2026
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/baseline-2026-09/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Baseline — AnnoCTR dev, 2026-09-27
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/baseline-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Baseline — AnnoCTR, October 2026: the ADR-0072 decision, and test once
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/campaign-fp-936/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostic campagnes à F1 nul et précision basse malware/acteurs — issue #936 (run inhouse-bundle-5aa3e32)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/confidence-calibration-2026-12-17/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Courbe de fiabilité de la confiance (2026-12-17)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/entity-type-citation-2026-12-14-auto/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Banc de mesure — passe 3t, type des entités nommées vérifié avec citation — entity-type-citation-2026-12-14
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/entity-type-citation-2026-12-14-off/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Banc de mesure — passe 3t, type des entités nommées vérifié avec citation — entity-type-citation-2026-12-14
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/funnel-baseline-dev/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Funnel — run baseline-dev (annoctr, split dev)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/funnel-inhouse-bundle-0.6.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Funnel — run inhouse-bundle-0.6.0 (inhouse)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/funnel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The funnel: losses and noise per stage (ADR-0109, issue #967)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/gazetteer-policy-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The gazetteer's ordinary-word policy on AnnoCTR train + dev — October 2026
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/host-artifacts-974/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Host artifact extraction (#974): measure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ingestion-983/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mesure d’ingestion #983 — lot 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/inhouse-bundle-2026-11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    In-house set, November 2026: the exported bundle, 0.6.0 and the 1.0 candidate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/inhouse-bundle-2026-12-13/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    In-house reference re-measure, 2026-12-13: gold v2, run inhouse-ref-20261213-qwen4
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/inhouse-set/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    In-house evaluation set — the reports chosen, and why
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ioc-fp-causes-958/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostic des faux positifs IoC — issue #958 (run qualified-vllm-inhouse-1)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ioc-role-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostic des faux positifs IoC du jeu interne, et mesure du rôle par contexte (issue #958, 2026-12-06)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ner-malware-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Malware precision: one lead, measured once on AnnoCTR test — October 2026
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ner-precision-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Entity precision: CyNER and spaCy filters on AnnoCTR train + dev — October 2026
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ner-swap-2026-11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NER seat, November 2026: CyNER, a candidate model, and no cyber NER
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/object-aliases-975/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    #975 — Object aliases: measurements and checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/related-reports-694/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Related reports (#694): performance and corpus counts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/relation-false-positives-2026-11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Relation false positives of the in-house bundle run (2026-11)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/relation-fp-taxonomy-2026-12-13/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Relation false positives taxonomy, false negatives analysis and improvement plan — reference run 2026-12-13 (gold v2)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/selection-cut-off-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stage 3f selection answers cut off at the token limit — AnnoCTR dev, October 2026
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/selection-loop-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stage 3f selection loop: an output ceiling for the selection call, October 2026
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/selection-once-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stage 3f selection prompt: "write the object once, then stop", October 2026
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ttp-exact-id-935-981/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    #935 + #981 — écart F1 parent vs identifiant exact, diagnostic publié avant tout changement
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/verifier-bench-2026-12-13/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Banc de mesure des barrières anti-hallucination — verifier-bench-2026-12-13
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/verify3d-forms-2026-12-18-r2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Variantes de forme de la vérification 3d — verify3d-forms-2026-12-18-r2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/verify3d-forms-2026-12-18/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Variantes de forme de la vérification 3d — verify3d-forms-2026-12-18
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_4" id="__nav_6_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release Qualifications
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Release Qualifications
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/1.0-failure-recipe/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1.0 failure recipe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/1.0-model-journey/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1.0 model journey
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/1.0-qualification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1.0 qualification of the candidate ee7847f
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/1.0-readiness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1.0 readiness checklist
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/1.0-real-use/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1.0 real use: the freeze and the five reports
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/multi-analyst-qualification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Multi-analyst qualification (#1040)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contribute
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Contribute
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Development
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project/testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project/contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releasing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Releasing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dependencies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dependencies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../openssf-best-practices/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OpenSSF Best Practices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#stix-objects-produced" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        STIX objects produced
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#names-and-aliases-of-actors-malware-and-tools-975" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Names and aliases of actors, malware, and tools (#975)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#governed-object-properties-each-value-with-its-citation-975-lot-2-adr-0139" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Governed object properties, each value with its citation (#975 lot 2, ADR-0139)
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="stix-21-output">STIX 2.1 output<a class="headerlink" href="#stix-21-output" title="Permanent link">&para;</a></h1>
+<p>What ends up in the exported bundle: which STIX object each extracted value
+becomes, which custom properties carry evidence and provenance, and how a
+detection rule quoted in the report itself is represented.</p>
+<h2 id="stix-objects-produced">STIX objects produced<a class="headerlink" href="#stix-objects-produced" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>STIX object</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IPv4 / IPv6, and an IPv4 range (<code>203.0.113.0/24</code>)</td>
+<td><code>ipv4-addr</code> / <code>ipv6-addr</code> SCO; a range keeps its prefix in <code>value</code> and is judged benign by its network address when that is reserved</td>
+</tr>
+<tr>
+<td>Domain</td>
+<td><code>domain-name</code> SCO</td>
+</tr>
+<tr>
+<td>URL</td>
+<td><code>url</code> SCO, only when the value is a valid URI (RFC 3986); otherwise no observable and no Indicator, and the value is not repaired (ledger reason <code>not_a_uri</code>)</td>
+</tr>
+<tr>
+<td>Email</td>
+<td><code>email-addr</code> SCO</td>
+</tr>
+<tr>
+<td>A value the report names without accusing it: a non-routable address, a big public DNS resolver, a security vendor's or sandbox's site, one of the 10,000 most popular domains</td>
+<td>its SCO, <strong>without</strong> an Indicator; the ledger says why (<code>no_indicator: benign</code>, <code>benign: &lt;reason&gt;</code>)</td>
+</tr>
+<tr>
+<td>A value whose role in its citing sentence is not malicious — the victim's own address, a sinkholed/seized domain, a reference link, a legitimate service abused (ADR-0116, #958)</td>
+<td>its SCO, <strong>without</strong> an Indicator; the ledger says why (<code>no_indicator: "role:&lt;role&gt;"</code>, <code>role</code>, <code>role_reason</code>, <code>role_section</code>, <code>role_sentence</code>; a dropped IoC association carries <code>reason: "role:&lt;role&gt;"</code>, a dropped edge <code>role_observable</code>)</td>
+</tr>
+<tr>
+<td>A legitimate observable: a Windows system file bare or in its own directory (<code>rundll32.exe</code>, <code>C:\Windows\System32\comsvcs.dll</code>), a standard Unix file (<code>.bash_history</code>), a standard registry key exactly (<code>...\CurrentVersion\Run</code>, not a subkey); or a value no IoC type fits: a GUID, a device name (<code>\\.\EPMNTDRV</code>), a messenger handle (<code>@name</code>)</td>
+<td>its SCO, <strong>without</strong> an Indicator, the same way (<code>benign: legitimate_file:windows</code>, <code>legitimate_file:unix</code>, <code>legitimate_registry_key</code>, <code>no_ioc_type:guid</code>, <code>no_ioc_type:device</code>, <code>no_ioc_type:messenger_handle</code>). A system name elsewhere (<code>C:\Users\Public\svchost.exe</code>), a file with a hash, a mutex and the SAM, SECURITY and SYSTEM hives keep their Indicator (<a href="../adr/0095-a-legitimate-observable-is-never-an-indicator/">ADR-0095</a>, list in <code>pipeline/data/legitimate_observables.json</code>)</td>
+</tr>
+<tr>
+<td>File hash (MD5 / SHA-1 / SHA-256 / SHA-512)</td>
+<td><code>file</code> SCO (<code>hashes.'SHA-512'</code> for SHA-512)</td>
+</tr>
+<tr>
+<td>MAC address</td>
+<td><code>mac-addr</code> SCO</td>
+</tr>
+<tr>
+<td>ASN</td>
+<td><code>autonomous-system</code> SCO</td>
+</tr>
+<tr>
+<td>File path (Windows/Unix) + bare filename</td>
+<td><code>file</code> SCO, the value as written in <code>name</code>, path included: no <code>directory</code> / <code>parent_directory_ref</code>, because OpenCTI identifies a hashless file by its name alone and would merge two directories' <code>svchost.exe</code> (ADR-0083)</td>
+</tr>
+<tr>
+<td>Registry key</td>
+<td><code>windows-registry-key</code> SCO</td>
+</tr>
+<tr>
+<td>Mutex (opt-in extraction)</td>
+<td><code>mutex</code> SCO with the original <code>name</code>; detection pattern <code>[mutex:name = '…']</code></td>
+</tr>
+<tr>
+<td>Command line (opt-in extraction; internal type <code>command_line</code>)</td>
+<td><code>process</code> SCO with the original <code>command_line</code>; detection pattern <code>[process:command_line = '…']</code>. The OpenCTI standard ID uses the command line alone, trimmed as JavaScript's <code>trim()</code> does, with case preserved and no invented PID. Stage 5 reports the UUIDv4 check as a warning only when every object of the bundle with that id is such a PID-less process; a second object on the id keeps the error. A strict external STIX validator can still refuse that ID.</td>
+</tr>
+<tr>
+<td>User account †</td>
+<td><code>user-account</code> SCO</td>
+</tr>
+<tr>
+<td>Network traffic †</td>
+<td><code>network-traffic</code> SCO</td>
+</tr>
+<tr>
+<td>CVE</td>
+<td><code>vulnerability</code> SDO</td>
+</tr>
+<tr>
+<td>MITRE ATT&amp;CK TTP (internal type <code>ttp</code>)</td>
+<td><code>attack-pattern</code> SDO. Its <code>external_references</code> holds the ATT&amp;CK id as <code>external_id</code> and its URL (<code>/techniques/…</code>, or <code>/tactics/…</code> for a <code>TA…</code> tactic); a CAPEC id uses source <code>capec</code>. A technique the run's ATT&amp;CK release holds also carries its <code>kill_chain_phases</code> — <strong>all</strong> its tactics, as MITRE's official bundle lists them, <code>kill_chain_name</code> per domain (<code>mitre-attack</code>, <code>mitre-mobile-attack</code>, <code>mitre-ics-attack</code>) — and <code>x_mitre_id</code>, <code>x_mitre_is_subtechnique</code>, <code>x_mitre_domains</code> (plus <code>x_mitre_platforms</code> once the index is rebuilt with them); its <code>description</code> quotes the report (below). A tactic (<code>TA…</code>), a CAPEC id or an unknown id ships with none of these, as before (ADR-0107)</td>
+</tr>
+<tr>
+<td>Malware family</td>
+<td><code>malware</code> SDO (<code>is_family: true</code>)</td>
+</tr>
+<tr>
+<td>Threat actor</td>
+<td><code>threat-actor</code> SDO</td>
+</tr>
+<tr>
+<td>Offensive tool</td>
+<td><code>tool</code> SDO</td>
+</tr>
+<tr>
+<td>Campaign</td>
+<td><code>campaign</code> SDO</td>
+</tr>
+<tr>
+<td>Intrusion set</td>
+<td><code>intrusion-set</code> SDO</td>
+</tr>
+<tr>
+<td>Targeted country</td>
+<td><code>location</code> SDO (ISO 3166-1, 80+ countries)</td>
+</tr>
+<tr>
+<td>Targeted sector</td>
+<td><code>identity</code> SDO (<code>identity_class: class</code>)</td>
+</tr>
+<tr>
+<td>Infrastructure</td>
+<td><code>infrastructure</code> SDO</td>
+</tr>
+<tr>
+<td>Remediation step</td>
+<td><code>course-of-action</code> SDO</td>
+</tr>
+<tr>
+<td>Any accepted IoC</td>
+<td><code>indicator</code> SDO (STIX pattern) + <code>based-on</code> SRO; <code>valid_from</code> is the report's publication date when the document gives one (else the build time), no <code>valid_until</code>: OpenCTI derives it from its decay rule, so an IoC of an old report arrives revoked</td>
+</tr>
+<tr>
+<td>IoC linked to malware</td>
+<td>extra <code>indicates</code> SRO Indicator → Malware; an association that cannot be built is recorded in the ledger, not skipped (see below)</td>
+</tr>
+<tr>
+<td>Relationship between an SDO and an observable (LLM-extracted or policy-pinned)</td>
+<td>kept on the observable when STIX 2.1 defines that verb for the pair (<code>malware communicates-with domain-name</code>, <code>malware drops</code>/<code>downloads file</code>, <code>infrastructure consists-of &lt;any observable&gt;</code>); every other claim — <code>related-to</code> included — goes through the observable's <code>indicator</code> (ADR-0041, ADR-0062)</td>
+</tr>
+<tr>
+<td>Detection rule quoted verbatim in the report (YARA, Suricata, Snort, or Sigma)</td>
+<td><code>indicator</code> SDO with <code>pattern_type</code> set to the format and <code>pattern</code> holding the rule text as-is; auto-linked with <code>indicates</code> to a malware/tool whose name appears in the rule's own title (ADR-0042)</td>
+</tr>
+<tr>
+<td>Source document (PDF, DOCX, …)</td>
+<td><code>artifact</code> SCO — <code>payload_bin</code> (base64) + SHA-256 hash + MIME type, so the bundle carries the original file, not just a pointer to it (ADR-0043). The same file is also on the Report as <code>x_opencti_files</code>, which OpenCTI attaches to the Report on import (ADR-0093); the bundle holds the file twice</td>
+</tr>
+<tr>
+<td>Threat actor → country / sector</td>
+<td><code>targets</code> SRO, built when the report names one threat actor (two spellings that Stage 4b merges are one); with several, only the <code>targets</code> rows the report states (the other pairs are in the ledger <code>refused</code>)</td>
+</tr>
+<tr>
+<td>Semantic relationship</td>
+<td><code>relationship</code> SRO (confidence score). Its <code>description</code> is Markdown that says why the link exists, with the sentence the report quotes above it when there is one (ADR-0093). The confidence is the producer's score, not a calibrated probability, and an inferred edge the report does not state in a quoted sentence never reaches the review UI's auto-accept tier of 0.90 (ADR-0134; the <code>based-on</code> plumbing edge is not a claim and keeps its fixed score)</td>
+</tr>
+<tr>
+<td>Relationship evidence grade</td>
+<td><code>x_evidence_label</code> custom property on each <code>relationship</code> (<code>observed</code> / <code>reported</code> / <code>assessed</code> / <code>inferred</code> / <code>gap</code>), also written in the <code>description</code> (ADR-0093). The quoted sentence of an extracted relationship is in <code>x_evidence_text</code> (ADR-0093)</td>
+</tr>
+<tr>
+<td>Relationship assertion status (ADR-0119, #954)</td>
+<td>four custom properties on each extracted <code>relationship</code>: <code>x_assertion_polarity</code> (<code>affirmed</code> / <code>denied</code> — a relation the text denies stays in the bundle, marked, never silently dropped), <code>x_assertion_modality</code> (<code>certain</code> / <code>probable</code> / <code>hypothetical</code>), <code>x_assertion_epoch</code> (<code>current</code> / <code>past</code>), <code>x_assertion_source</code> (<code>report</code> / <code>named_third_party</code>). The founding word and the named party stay in <code>x_evidence_text</code> and in the row's <code>assertion_json</code>, capped at 200 characters</td>
+</tr>
+<tr>
+<td>Entity mentions (#966)</td>
+<td><code>x_ctiparsor_mentions</code> custom property (array) on every object whose entity recorded spans: each entry is <code>{start, end, sentence, mapped}</code> — the character offsets of one occurrence of the entity in the report's <strong>original</strong> text, the sentence it sits in, and whether the span could be mapped into the document (<code>mapped: false</code> with null offsets when the chunk→document mapping failed; a position is never invented). The same spans are on the entity's <code>entities</code> row (<code>mentions_json</code>), served by the entities API as <code>mentions</code></td>
+</tr>
+<tr>
+<td>TTP evidence (ADR-0028)</td>
+<td>each extracted technique keeps a <strong>verbatim quote</strong> from the report (<code>evidence_text</code>), its <code>evidence_label</code>, and the resolved character offsets (<code>evidence_start</code>, <code>evidence_end</code>) on its <code>entities</code> row in the database, which the entities API reads (<code>api/routes/entities.py</code>). The quote Stage 3f verified also goes into the <code>attack-pattern</code>'s <code>description</code> in the bundle: a blockquote, then the extractor's summary marked <code>**Model summary:**</code> (ADR-0107) — see "Named objects" below. Measured across four reports, quotes locate to a sentence <strong>85.6%</strong> of the time and descriptions <strong>38.9%</strong>. A quote that cannot be located stores a NULL offset and demotes the grade one step; the technique is never dropped. The quote of a relationship is on the relationship (<code>x_evidence_text</code>, above), not the technique's; what the actor did concretely (the procedure) stays on the <code>uses</code> relationship's <code>description</code>, which already carries its own evidence (ADR-0107)</td>
+</tr>
+<tr>
+<td>Completed edge (Stage 4b/4c)</td>
+<td><code>relationship</code> SRO + <code>x_inference_rule</code> (<code>transitive:uses+uses</code>, <code>attack-reference:G0016&gt;S0002</code>, <code>long-distance</code>) and <code>x_inferred_from</code> (premise edge ids); long-distance edges also carry <code>x_evidence_text</code> (the quoted sentence), and are built only when the model answers <code>related: true</code> and that sentence is found in the report text. MITRE's edges are graded <code>x_evidence_label: "external-reference"</code>; they and the transitive ones are in the bundle but not in the Report's <code>object_refs</code>, since the report does not state them (ADR-0013 amendment)</td>
+</tr>
+<tr>
+<td>Policy-materialised edge</td>
+<td><code>relationship</code> SRO + <code>x_evidence_label="assessed"</code> and <code>x_policy_rule</code> (<code>"malware uses attack-pattern"</code>) — the analyst's link model, not a claim the document made, so it fails the review auto-accept gate</td>
+</tr>
+<tr>
+<td>Synthesis accounting</td>
+<td><code>x_synthesis_stats</code> on the <code>report</code> SDO that CTIParsor builds (in a re-issued baseline Report, the same figures sit under <code>x_ctiparsor_enrichment.synthesis</code>) — per-rule <code>candidates / emitted / truncated</code> for the pin pass, plus Stage 4b's completion counters</td>
+</tr>
+<tr>
+<td>Sharing markings</td>
+<td>the job's TLP <code>marking-definition</code> (+ optional PAP statement marking), referenced by <code>object_marking_refs</code> on every object CTIParsor builds (not the markings, the author identity, or the baseline objects it keeps); a <code>full</code> bundle holds exactly one TLP. An enriched bundle (ADR-0090) also ships the baseline's own marking-definitions, which the objects it keeps and the re-issued Report still reference, so it can hold several TLPs: a TLP:GREEN baseline in a TLP:AMBER job ships GREEN on the baseline's objects and AMBER on CTIParsor's. A baseline marking with the job's id and level ships once. The job's TLP is at least as restrictive as every TLP a baseline object carries, since a lower one is refused (D2). CLEAR, GREEN, AMBER and RED are the spec's objects; AMBER+STRICT is OpenCTI's own (<code>definition_type: "TLP"</code>, OpenCTI's extension and static id, two SHOULD warnings accepted by choice). An unknown level is refused, never defaulted (ADR-0073)</td>
+</tr>
+<tr>
+<td>Pipeline authorship</td>
+<td>one authoring <code>identity</code> SDO; <code>created_by_ref</code> on every SDO/SRO CTIParsor builds (the pipeline, <strong>not</strong> the threat actor)</td>
+</tr>
+<tr>
+<td>Report wrapper</td>
+<td><code>report</code> SDO. Its <code>description</code> is Markdown: a Source document block, a table of the objects by STIX type, then the extracted text, escaped to read as written (ADR-0093). <code>x_opencti_files</code> holds the source file</td>
+</tr>
+<tr>
+<td>Review status of an object</td>
+<td><code>x_ctiparsor_review_status</code> on every object CTIParsor builds from a review row: <code>human</code> (an analyst accepted it), <code>automatic</code> (the auto-accept policy, the pipeline's own relationships, a baseline row, or a legacy decision), or <code>unreviewed</code> (pending — it ships in mode <code>all</code> only). Stamped by the export, not by Stage 4 (ADR-0111)</td>
+</tr>
+<tr>
+<td>Export mode, review summary, verdict</td>
+<td>on the <code>report</code> SDO: <code>x_ctiparsor_export_mode</code> (<code>all</code> / <code>reviewed_only</code>), <code>x_ctiparsor_review_summary</code> (<code>entities</code> and <code>relationships</code>, each <code>accepted</code> / <code>rejected</code> / <code>pending</code> / <code>held</code>), and <code>x_ctiparsor_validation</code> (<code>validated</code> / <code>unverified</code> / <code>unknown</code> / <code>invalid</code>). A downloaded file says on its own which export it is and whether it was validated (ADR-0111, #929/#930)</td>
+</tr>
+</tbody>
+</table>
+<p>† <strong>Mappable, but never auto-extracted.</strong> Stage 4 maps user accounts and network
+traffic so an analyst who adds one by hand in Review gets a SCO.</p>
+<p>Mutex and command-line values (opt-in, <code>EXTRACT_HOST_ARTIFACTS</code>) are copied from
+the report text as the pipeline holds it, that is refanged: the whole report is
+refanged before Stage 2, so a defanged <code>hxxp://evil[.]test</code> in the original reads
+<code>http://evil.test</code> in <code>command_line</code>, and its detection pattern uses that value.
+Offsets in <code>x_ctiparsor_mentions</code> point into that same text.</p>
+<p>Direct OpenCTI export sends extracted processes with their STIX ID and literal
+<code>command_line</code>. The review mention spans (<code>x_ctiparsor_mentions</code>) stay in the
+STIX bundle and are not fields of the typed GraphQL mutation.</p>
+<h2 id="names-and-aliases-of-actors-malware-and-tools-975">Names and aliases of actors, malware, and tools (#975)<a class="headerlink" href="#names-and-aliases-of-actors-malware-and-tools-975" title="Permanent link">&para;</a></h2>
+<p>Stage 4 keeps the canonical name and STIX ID of a generated <code>threat-actor</code>,
+<code>malware</code> or <code>tool</code>. It adds as <code>aliases</code> the other ATT&amp;CK spellings of its
+identifier that the report writes as whole words, or that one of its rows
+carries (<code>pipeline/object_aliases.py</code>). The aliases are deduplicated and sorted;
+an object with none has no <code>aliases</code> property. The <code>name</code> and the <code>id</code> do not
+change, and the pass does not change any relationship, description or other
+object.</p>
+<p>A spelling keeps the casing the report writes. A name that only a row carries is
+published without surrounding spaces and with inner runs of spaces collapsed; a
+name carrying an invisible character is refused, not cleaned. When several rows
+share a spelling up to case, the one that passes the guards is kept, whatever the
+order of the rows.</p>
+<p>A spelling is published only when all of these hold:</p>
+<ul>
+<li>it has one ATT&amp;CK identifier across every type: <code>Snake</code> (an actor and a
+  software) is refused;</li>
+<li>it is not the name or an alias of another object of the bundle, baseline
+  objects included. The comparison uses Stage 4b's merge key: case,
+  compatibility forms (NFKC), punctuation, hyphens and spaces are ignored, so
+  <code>Cozy-Bear</code> in the bundle refuses <code>Cozy Bear</code>. It only refuses: it never makes
+  two spellings one ATT&amp;CK form. A name that normalises to nothing matches only
+  an equal name. Two ATT&amp;CK groups whose names differ only by spaces or
+  punctuation block each other's alias when both are in the bundle, which is
+  deliberate: a missing alias is safer than a wrong one. Here <code>Luminous Moth</code> (an
+  alias of G0129, Mustang Panda) is refused while an object <code>LuminousMoth</code>
+  (G1014) is in the bundle; the gazetteer gives G0129 no <code>LuminousMoth</code>, so the
+  collision runs one way;</li>
+<li>the gazetteer policy allows it: a CONTEXT form is never an alias, a CASE
+  form only with an initial capital;</li>
+<li>the report writes it as a whole word, outside any token containing <code>://</code>,
+  and not as part of a longer name of another object (<code>Cozy Bear Loader</code>);
+  a later valid occurrence counts;</li>
+<li>it is in NFKC form (a look-alike such as the Kelvin sign is refused) and
+  not an ATT&amp;CK identifier (<code>G0016</code>) or a rejected or held entity name.</li>
+</ul>
+<p>Only ATT&amp;CK spellings of the object's own identifier are candidates. A
+sentence such as <code>X (aka Y)</code> publishes nothing: the report cannot impose an
+alias. OpenCTI matches objects on import by name and alias, so a wrong alias
+could rename an existing object, which is why only ATT&amp;CK spellings are accepted
+(measured on a throwaway instance, see <code>docs/eval/object-aliases-975.md</code>).</p>
+<p>A spelling that a baseline object carries as its name or an alias is refused as
+an alias of a generated object (<code>other_object_name</code>). Conversely, an object
+generated under a name which a baseline object carries as name or alias merges
+into that baseline object. The baseline objects keep their aliases as received.
+An object holds at most 16 aliases.</p>
+<p>A spelling the report writes has a sentence in the ledger, even when a shipping
+row also carries it; a spelling that only a shipping row carries has none. The
+sentence is the window of at most 300 characters on each side of the spelling,
+marked <code>...</code> where it is cut.</p>
+<p>The pipeline run and the finalize name the spellings that do not ship, and such a
+name keeps no alias: a row the mode leaves out is refused with its reason
+(<code>rejected_by_analyst</code> when the analyst rejected it, <code>held_for_review</code> when it is
+held, <code>not_reviewed</code> when it is pending in <code>reviewed_only</code>); a name held by the
+type verification of a run is <code>held_for_review</code>; an active deny row is <code>denied</code>,
+whether the LLM returned the name or only the text holds it. A name carried by
+several rows keeps the first reason in that order. A name that a shipping row
+carries as well is refused too: the shipping row still ships. Deny rows match the
+name whatever their type, since an alias is a name: a deny row for a malware also
+refuses the same spelling as an actor's alias, which only refuses. Only callers
+outside those two paths pass no names: then a spelling that no shipping row
+carries is refused as <code>not_checked</code>.</p>
+<p>To keep a name out of the aliases, reject its row or add a deny row. A deleted
+row, or a row merged into another, leaves no decision against its name: if the
+report writes it, it can ship as an alias. The deny list is re-read at the
+start of every run and every finalize (once per bundle), so rows activated by
+another process while the API runs are used by the next bundle, without a
+restart.</p>
+<p>The mapping ledger records each spelling considered in <code>object_aliases</code>:
+<code>attack_text</code> (written in the report) or <code>attack_row</code> (carried by a row), its
+sentence when there is one, and the outcome or refusal reason. The reasons are
+<code>ambiguous_attack_name</code>, <code>other_object_name</code>, <code>part_of_other_name</code>, <code>in_url</code>,
+<code>not_nfkc</code>, <code>invisible_characters</code>, <code>generic_or_short</code>, <code>attack_identifier</code>,
+<code>rejected_by_analyst</code>, <code>denied</code>, <code>held_for_review</code>, <code>not_reviewed</code>, <code>not_checked</code>
+and <code>alias_limit</code>.</p>
+<h2 id="governed-object-properties-each-value-with-its-citation-975-lot-2-adr-0139">Governed object properties, each value with its citation (#975 lot 2, ADR-0139)<a class="headerlink" href="#governed-object-properties-each-value-with-its-citation-975-lot-2-adr-0139" title="Permanent link">&para;</a></h2>
+<p>Beyond <code>name</code> and <code>aliases</code>, Stage 4 writes the STIX 2.1 properties the report
+itself states (<code>pipeline/object_properties.py</code>): <code>malware_types</code>,
+<code>capabilities</code>, <code>implementation_languages</code>, <code>architecture_execution_envs</code> and
+<code>is_family</code> on a <code>malware</code>; <code>threat_actor_types</code>, <code>primary_motivation</code>,
+<code>secondary_motivations</code>, <code>sophistication</code>, <code>resource_level</code>, <code>roles</code> and
+<code>goals</code> on a <code>threat-actor</code>/<code>intrusion-set</code>; <code>tool_types</code> on a <code>tool</code>;
+<code>indicator_types</code> and <code>kill_chain_phases</code> on an <code>indicator</code>.</p>
+<p>The common rule: <strong>a value is written only when the report gives it, with the
+sentence that says it, and only in the STIX 2.1 open vocabulary</strong> (the
+<code>stix2.v21.vocab</code> lists plus the producer extensions ADR-0139 records:
+<code>financial-gain</code>/<code>espionage</code> for motivations, <code>rust</code> for implementation
+languages; <code>apply_to_object</code> refuses any value outside the property's
+vocabulary whatever the source). "Non précisé" writes nothing.
+Every written value carries its citation in two places: on the object as
+<code>x_ctiparsor_citations = {property: {value: sentence}}</code> (a custom property —
+OpenCTI drops every <code>x_</code> on import, the citation stays in the bundle file and
+the ledger), and in the mapping ledger as <code>objects[&lt;id&gt;].properties</code>. A test
+(<code>tests/test_issue_975.py::test_no_governed_value_without_a_citation_located_in_the_report</code>)
+walks every built bundle and asserts no governed value lacks a citation located
+in the report text.</p>
+<p>Values come from two sources, in confidence order: a deterministic lexicon
+matched on the object's mention sentences only, then one closed question per
+entity (<code>build_stix_bundle(object_property_infer=...)</code>, injected like Stage
+4c's inferer, <code>None</code> by default so the mapping stays network-free) whose answer
+is constrained by an enumerated JSON schema (<code>models/schemas.py</code>, the #955
+mechanism). A question answer whose citation does not locate verbatim in the
+report is dropped and counted in <code>llm_stats</code>
+(<code>object_property_citation_unlocatable</code>), an out-of-vocabulary value likewise
+(<code>object_property_value_out_of_vocab</code>), and every extra field the model returns
+is counted, not dropped (<code>object_property_ignored_field.&lt;name&gt;</code>).</p>
+<p><code>is_family</code> is required by STIX 2.1 on every <code>malware</code>, so it defaults to
+<code>true</code>; it becomes <code>false</code> only on a cited sentence ("a precise sample of X",
+"this variant", …). <code>indicator_types</code> is no longer hardcoded to
+<code>malicious-activity</code>: the observable's role (#958) maps <code>malicious</code> to it with
+the role's sentence as citation, and an Indicator with no citable value ships
+without the property. <code>kill_chain_phases</code> is set when a mention sentence of the
+indicator names an ATT&amp;CK phase, cited under <code>kill_chain_phases:mitre-attack/&lt;phase&gt;</code>.</p>
+<p>The pass is deterministic by default. <code>OBJECT_PROPERTIES=false</code> disables it
+entirely; <code>OBJECT_PROPERTY_&lt;NAME&gt;=false</code> (e.g.
+<code>OBJECT_PROPERTY_MALWARE_TYPES=false</code>) disables one property — that is how a
+property whose measured precision falls under the threshold stays off.
+Measurement (needs-eval): once the annotated sample of #933 exists, per property
+<code>pipeline/object_properties.precision_report(extracted, gold)</code> gives
+justes/fausses/absentes and the precision; the threshold is fixed in advance at
+<code>PRECISION_MIN = 0.80</code>, a property below it is disabled by its flag. Until the</p>
+<h1 id="933-data-lands-the-executable-measurement-is-the-inline-annotated-sample-of">933 data lands, the executable measurement is the inline annotated sample of<a class="headerlink" href="#933-data-lands-the-executable-measurement-is-the-inline-annotated-sample-of" title="Permanent link">&para;</a></h1>
+<p><code>tests/test_issue_975.py</code>:</p>
+<div class="highlight"><pre><span></span><code>SKIP_HEAVY_MODELS=1 pytest -q tests/test_issue_975.py -k precision
+</code></pre></div>
+<p>In the review UI, the focused entity's properties are shown with their
+citations and its aliases (<code>frontend/src/pages/Review.tsx</code>, panel
+<code>entity-stix-properties</code>, read from the bundle ledger); rejecting the entity's
+row removes the object and its properties from the next bundle.</p>
+<h2 id="context-in-descriptions-adr-0093">Context in descriptions (ADR-0093)<a class="headerlink" href="#context-in-descriptions-adr-0093" title="Permanent link">&para;</a></h2>
+<p>OpenCTI shows a STIX <code>description</code> as GitHub-flavoured Markdown, so the
+descriptions Stage 4 writes are Markdown. The code is in
+<code>pipeline/edge_justification.py</code> (relationships), <code>pipeline/report_markdown.py</code>
+(the Report), <code>pipeline/object_mentions.py</code> (named objects) and
+<code>pipeline/markdown_text.py</code> (escaping).</p>
+<ul>
+<li><strong>Relationships.</strong> A title (the source and target names in bold, the verb in
+  code; no ids, since relationship ids are random), the sentence the report
+  quotes as a blockquote when it states the link, a <code>**Why:**</code> sentence that
+  depends on how CTIParsor built the link, then <code>**Evidence:**</code> (the grade) and
+  <code>**Confidence:**</code> (0–100). A policy rule or a targeted location says that it is
+  CTIParsor's model, not a claim of the report.</li>
+<li><strong>The Report.</strong> <code>## Source document</code> (file name, SHA-256, the document's
+  publication date and source when it has one, and that the original file is
+  attached), <code>## What CTIParsor extracted</code> (the count of each object type), and
+  <code>## Document text</code> (the extracted text, one line at a time, escaped). A
+  Markdown source file (<code>.md</code>) is made literal too, so its links and images do
+  not become live in OpenCTI.</li>
+<li><strong>Named objects.</strong> A malware, threat actor, intrusion set, campaign, tool,
+  infrastructure or attack-pattern without a description of its own gets
+  <code>Mentioned in *&lt;report name&gt;*:</code> and up to three sentences of the report that
+  name it, one of its aliases, or a form ATT&amp;CK knows for it ("Cozy Bear" for
+  APT29). A technique is also searched by its bare ATT&amp;CK id ("T1059.001"). A
+  name the gazetteer policy reviewed as an ordinary word follows its rule: a
+  CONTEXT form ("ping") is not searched, a CASE form ("Silence") needs an
+  initial capital. Names under three characters are ignored, and a sentence is
+  cut at 400 characters. An object kept from a baseline (ADR-0090) keeps its
+  own description.</li>
+<li><strong>Techniques.</strong> An attack-pattern's <code>description</code> always combines the two
+  kinds of text a consumer must not confuse (ADR-0107): the report's sentences
+  that justify the technique — the quote Stage 3f verified first, then the
+  mention sentences above, each a blockquote — followed by the extractor's own
+  summary under <code>**Model summary:**</code>, marked as the model's, not a claim of the
+  report. The summary is escaped, defanged and cut at 400 characters like a
+  quote: the model can copy hostile report content into it (raw HTML, a
+  <code>javascript:</code> link), and the description is rendered as Markdown (security
+  review of #976).</li>
+<li><strong>Escaping.</strong> What GFM would turn into a link is defanged as CTI reports do
+  (<code>hxxp://</code>, <code>www[.]</code>, <code>a[@]b.c</code>): a backslash alone does not stop remark-gfm's
+  autolinks. Every other Markdown character of the report that would act is
+  backslash-escaped, <code>=</code> included (OpenCTI highlights <code>==text==</code>). Observables
+  and indicators keep the live values.</li>
+<li><strong>Upsert.</strong> OpenCTI replaces a stored description when an import of at least
+  the same confidence carries one, so a later report can replace these sentences
+  (ADR-0093, Consequences).</li>
+</ul>
+<h2 id="detection-rules-embedded-in-the-report-itself">Detection rules embedded in the report itself<a class="headerlink" href="#detection-rules-embedded-in-the-report-itself" title="Permanent link">&para;</a></h2>
+<p>CTI reports — especially from Mandiant / Google Threat Intelligence Group —
+often publish a literal YARA, Suricata, Snort, or Sigma rule alongside their
+write-up, not just a description of the malware. These have nothing to do
+with your local rule corpora or the Detections tab's ranking (that's a
+separate feature, see <a href="../detection-coverage/#6-read-the-proposals">Rule proposals</a>)
+— a rule quoted in the report text is extracted and represented
+directly in the exported bundle as its own <code>indicator</code> SDO (<code>pattern_type</code>
+set to the matching format, <code>pattern</code> holding the rule text verbatim — STIX
+2.1's native mechanism for this, no workaround needed), auto-linked to any
+malware or tool already named elsewhere in the report whose name appears in
+the rule's own title.</p>
+<p>Verified on a real Google TIG report that embeds four YARA rules: all four
+came through as indicators, each linking correctly to a malware family the
+same report named elsewhere. YARA and Suricata/Snort extraction reuse this
+project's own corpus parsers unchanged (<code>pipeline/detection/yara_atoms.py</code>,
+<code>suricata_atoms.py</code>); Sigma needed new logic — a grow-then-shrink YAML
+boundary search, since YAML has no delimiter that survives being embedded in
+prose the way YARA's braces do — and is fail-closed: a candidate that doesn't
+parse as a valid rule yields nothing rather than a guess. Design:
+<a href="../adr/0042-embedded-yara-rules-as-indicators/">ADR-0042</a>.</p>
+<p>A YARA rule ships only if it compiles, and only when <code>yara-python</code> is installed.
+OpenCTI refuses a YARA Indicator that <code>yara.compile()</code> rejects, and then every
+edge to it. Without <code>yara-python</code> the rule ships unchecked: the ledger records
+<code>pattern_check: "unverified"</code>, and OpenCTI may refuse it. Before compiling, Stage 4
+repairs two kinds of damage the report's layout causes. It joins back a <code>meta</code>
+string that a wrapped line cut, and it adds an <code>import</code> the report declares
+outside the rule. The compile runs with <code>include</code> disabled, so the server never
+opens a file the report names. A rule that includes a file cannot be checked on
+its own, and it is refused. A rule that still does not compile is left out
+(<code>rule_does_not_compile</code>), and the Graph page lists it with the compiler's
+message (<a href="../adr/0067-quoted-yara-rules-ship-only-if-they-compile/">ADR-0067</a>).
+Sigma, Suricata and Snort rules go through the parsers OpenCTI uses for them,
+when those parsers are installed. Without one, the rule ships unchecked, as a
+YARA rule does.
+A rule typed <code>snort</code> by its context but accepted only by Suricata's parser
+ships as <code>suricata</code>
+(<a href="../adr/0070-quoted-sigma-suricata-snort-rules-ship-only-if-opencti-parses-them/">ADR-0070</a>).</p>
+<h2 id="enriched-bundle-adr-0090">Enriched bundle (ADR-0090)<a class="headerlink" href="#enriched-bundle-adr-0090" title="Permanent link">&para;</a></h2>
+<p>A job in <code>enrich</code> mode is given the analyst's STIX 2.1 bundle with its report
+(on by default; <code>STIX_ENRICHMENT_ENABLED=false</code> turns it off). Its exported bundle is the
+analyst's bundle merged with what CTIParsor extracted, and Stage 4 builds it
+after graph completion (Stage 4b). A <code>full</code> job's bundle is built as before.
+Design: <a href="../adr/0090-enriching-an-existing-stix-bundle/">ADR-0090</a>.</p>
+<h3 id="what-ships">What ships<a class="headerlink" href="#what-ships" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Baseline objects, as received.</strong> Every baseline object the bundle keeps is
+  written as it was received, with its own <code>created_by_ref</code> and
+  <code>object_marking_refs</code>. CTIParsor adds neither its TLP/PAP marking nor its
+  author to them. They are written from their parsed JSON, not through a stix2
+  round trip, which alters foreign objects (invariant I2). The ledger gives each
+  one the origin <code>baseline</code>, with status <code>matched</code> when the document states it
+  and <code>only</code> when it does not.</li>
+<li><strong>CTIParsor objects that match a baseline object are not shipped.</strong> The
+  baseline object stands in for them, and every reference to them is rewritten.
+  A CTIParsor object with the same id as a baseline object is that baseline
+  object. The mapping ledger records the replacement with reason <code>baseline_match</code>.
+  An entity or relationship the alias merge had already merged keeps that merge
+  in <code>merged_via</code> (issue #416).</li>
+<li><strong>Files known by their name only.</strong> A CTIParsor <code>file</code> with no hash of its own
+  is merged into the baseline's file when exactly one baseline file carries
+  that name, and is then not shipped. When two baseline files carry the name,
+  nothing merges and the CTIParsor file ships as its own object beside them. A
+  name that only a name-only Indicator carries (no file object) merges nothing.
+  A file with a hash of its own is never merged on its name. Before this rule
+  (ADR-0090 lot 7) a name-only file never merged.</li>
+<li><strong>Indicators and objects matched by content.</strong> A CTIParsor name-only Indicator
+  <code>[file:name = …]</code> is not shipped when the baseline's file of that name has a
+  kept Indicator stating the same name and no hash; that one stands in for it.
+  A CTIParsor course of action with the same name (case and spacing folded), or a
+  detection-rule Indicator (a <code>pattern_type</code> other than <code>stix</code>) with the same
+  pattern text (whitespace folded), is not shipped when exactly one kept baseline
+  object has that content. With two such baseline objects, nothing merges and the CTIParsor object ships beside them.</li>
+<li><strong>Relationships.</strong> A CTIParsor relationship that becomes a self-loop, or that
+  repeats a baseline relationship's source, verb and target, is dropped. The
+  mapping ledger records it under <code>removed</code>, kind <code>relationship</code>, as
+  <code>self_loop_after_baseline_merge</code> or <code>duplicate_after_baseline_merge</code>; the
+  <code>replaced_by</code> of a duplicate names the edge kept. In the ledger, a removed
+  relationship's <code>source_ref</code> and <code>target_ref</code> follow each end onto the object
+  that replaced it (issue #416).</li>
+<li><strong>Rejected objects.</strong> A baseline object is left out when every row the analyst
+  linked to it is rejected; a pending row keeps it. Whatever references it leaves
+  too. Each one is recorded in the mapping ledger as <code>removed</code>, kind <code>baseline</code>: the
+  object with reason <code>baseline_rejected</code>, and what references it with
+  <code>baseline_refs_closure:&lt;id&gt;</code>, where <code>&lt;id&gt;</code> is the excluded or already dropped
+  object it references.</li>
+<li><strong>CTIParsor copy of a rejected object.</strong> A CTIParsor object whose id the analyst
+  rejected, with no kept baseline object of its value to take its place, is not
+  shipped, and neither are the relationships that name it (reason
+  <code>baseline_rejected</code>, issue #414). A CTIParsor copy of a kept baseline object of the
+  same value merges onto that object instead.</li>
+<li><strong>Report.</strong> With a chosen Report in the baseline, CTIParsor re-issues that one
+  (below) and builds no Report of its own, with two exceptions. If the analyst
+  rejected the chosen Report, it is not re-issued, and CTIParsor builds its own
+  Report instead. If the re-issue would list no reference (none of its references
+  ships and the document adds none), it is not re-issued, and the ledger records
+  <code>baseline_report_empty</code>. In either case CTIParsor builds its own Report only when
+  the document states at least one object of the enriched bundle, since a STIX
+  Report needs one reference. Without a chosen Report, CTIParsor
+  builds its own Report, with <code>x_ctiparsor_enrichment</code> recording the baseline's
+  <code>baseline_sha256</code>, its bundle id, the build time, the counts and the synthesis
+  statistics.</li>
+<li><strong>Scope.</strong> A relationship between two objects in scope is in scope even when
+  the Report does not list it. A CTIParsor bundle given back as its own baseline
+  therefore round-trips with the same ids.</li>
+</ul>
+<h3 id="what-the-intake-leaves-out">What the intake leaves out<a class="headerlink" href="#what-the-intake-leaves-out" title="Permanent link">&para;</a></h3>
+<p>Before the merge, the intake excludes baseline objects
+(<a href="../adr/0090-enriching-an-existing-stix-bundle/">ADR-0090</a>, D3). Each exclusion
+has one reason:</p>
+<ul>
+<li><code>baseline_invalid</code>: the <code>id</code> or <code>type</code> is missing or malformed, or the object
+  fails the STIX 2.1 parser or schema checks. An Indicator whose pattern is too
+  complex to read is refused too.</li>
+<li><code>baseline_older_version</code>: the id has a copy with a later <code>modified</code> in the
+  bundle, and the older copy is excluded.</li>
+<li><code>baseline_rule_refused</code>: a YARA, Sigma, Suricata or Snort Indicator that its
+  checker refuses. A rule whose checker is not installed is kept, with a warning.</li>
+<li><code>baseline_id_collision</code>: an object takes the id of CTIParsor's author identity
+  (with another name or identity class) or of its TLP or PAP marking (with
+  another level).</li>
+<li><code>baseline_refs_closure</code>: an object references an excluded object, directly or
+  through another object excluded this way.</li>
+</ul>
+<p>When the bundle has a chosen Report, only that Report, the objects it references
+and the relationships between them are imported. The other objects are counted,
+not listed. A bundle with no Report keeps every object in scope.</p>
+<h3 id="the-re-issued-report-upsert">The re-issued Report (upsert)<a class="headerlink" href="#the-re-issued-report-upsert" title="Permanent link">&para;</a></h3>
+<p>The chosen Report keeps its <code>id</code>, so OpenCTI's import updates the Report it
+already holds instead of adding a second one. Only these properties change:</p>
+<ul>
+<li><strong><code>object_refs</code></strong>: the references to baseline objects that ship, in their
+  order, then what CTIParsor adds and the document states: its new objects and
+  relationships, and the baseline objects and relationships the Report does not
+  list that the document states (#413). An ATT&amp;CK or composed edge is not stated, and is not
+  added. A reference to an
+  object that does not ship is not carried into this list; the mapping ledger's
+  entry for the Report lists it under <code>removed_refs</code>.</li>
+<li><strong><code>modified</code></strong>: the build time, to the millisecond. When the Report's own
+  <code>modified</code> is not earlier than the build time, it is that value + 1 ms, since
+  OpenCTI discards an update that is not newer than the stored object.</li>
+<li><strong><code>external_references</code></strong>: the Report's own, plus CTIParsor's
+  <code>original_document</code> reference (file name and SHA-256 of the uploaded file),
+  added once.</li>
+<li><strong><code>x_ctiparsor_enrichment</code></strong>: as described above.</li>
+<li><strong><code>x_opencti_files</code></strong>: the source file, as an entry with <code>no_trigger_import:
+  true</code> (ADR-0093), so OpenCTI attaches it to the Report on import. It is added
+  unless the Report as received already holds a file of the same name, and its
+  other entries are kept. This is an addition to the list ADR-0090 §6 gives.</li>
+</ul>
+<p><code>id</code>, <code>created</code>, <code>created_by_ref</code>, <code>confidence</code>, <code>name</code>, <code>description</code>, <code>published</code>
+and the markings are the Report as received. The <code>description</code> is the baseline's,
+not CTIParsor's Source document block (ADR-0093).</p>
+<p>The ledger records the re-issue with origin <code>baseline_report_upsert</code>, with
+<code>added_refs</code> (a count) and <code>removed_refs</code>.</p>
+<h3 id="confidence-and-the-opencti-importer">Confidence and the OpenCTI importer<a class="headerlink" href="#confidence-and-the-opencti-importer" title="Permanent link">&para;</a></h3>
+<p>CTIParsor does not change the Report's <code>confidence</code>. OpenCTI adds the upsert's
+missing references only when the applied confidence, the import's confidence
+capped by the importing user's maximum, is at least the stored object's
+confidence (ADR-0090 §6, from OpenCTI's source). The importing user's ceiling
+must therefore be at least the Report's confidence. Below it, the additions are
+ignored and no error is raised.</p>
+<p>Checked on a running OpenCTI (ADR-0090, check A4, lot 7): OpenCTI
+<strong>7.260930.0</strong>, in a throwaway instance (<code>docker/opencti-test/</code>), <strong>12 of 12
+expectations hold</strong> (the final run, with the final code, on a fresh instance).</p>
+<ul>
+<li>The analyst's bundle, then the enriched one, import as admin with nothing
+  refused. The Report keeps the baseline's id: one Report, holding its 16
+  references, each baseline object
+  present once, and all 23 objects of the bundle present.</li>
+<li>The enriched bundle imports as a user whose maximum confidence is 50, below
+  the Report's 85, with no error. The additions are not made: the Report keeps
+  its 9 original references.</li>
+<li>The rejected bundle (WellMess removed) imports as admin with nothing refused,
+  and the Report still references WellMess: OpenCTI never removes a reference
+  on an upsert.</li>
+</ul>
+<p>A non-admin importer needs, besides knowledge create and update:</p>
+<ul>
+<li><code>SETTINGS_SETMARKINGS</code>: without it, every object carrying a marking is refused
+  (FORBIDDEN_ACCESS, then MISSING_REFERENCE_ERROR);</li>
+<li><code>KNOWLEDGE_KNUPLOAD</code>: the source document artifact;</li>
+<li><code>SETTINGS_SETKILLCHAINPHASES</code>: attack patterns with kill chain phases;</li>
+<li>a maximum confidence at least the Report's confidence.</li>
+</ul>
+<p>OpenCTI gives some objects its own <code>standard_id</code> (an intrusion set's, from its
+name) and keeps the bundle's id in <code>x_opencti_stix_ids</code>, so an id in the bundle
+and the same object's id in OpenCTI can differ. The relationship ids, and the
+attack-pattern ids of techniques the analyst annotated by hand (those no LLM TTP
+already built), are drawn at random and change between two builds of one job. OpenCTI attached the new ids to the
+existing objects as aliases, with no duplicate. Every other attack-pattern id is
+computed: the ATT&amp;CK id when there is one (a CAPEC id does not count), else the
+name.</p>
+<h3 id="what-a-relationships-confidence-means-adr-0134-934">What a relationship's <code>confidence</code> means (ADR-0134, #934)<a class="headerlink" href="#what-a-relationships-confidence-means-adr-0134-934" title="Permanent link">&para;</a></h3>
+<p>The <code>confidence</code> of a <code>relationship</code> is the <strong>score of whatever produced the edge</strong>, not a calibrated
+probability that the link is true. Measured curves, with denominators and ECE, are published in
+<a href="../eval/confidence-calibration-2026-12-17/">docs/eval/confidence-calibration-2026-12-17.md</a> and reproducible
+from an existing run with <code>python -m evaluation calibration</code>. On the in-house jeu the 90-100 tranche of
+relations measures a precision of 0.347 (268 found, 93 correct); the auto-accept tier at 0.90 measures
+0.65-0.68 there, 0.57 on AnnoCTR dev — never 0.90. No precision threshold is promised for any score
+(ADR-0094).</p>
+<p>What the score does decide:</p>
+<ul>
+<li>a relation the report <strong>states in a quoted sentence</strong> (<code>x_evidence_text</code> present, <code>stated</code>) keeps the
+  LLM's own score, which may reach 1.0 — measured over-confident (0.32 in the 90-100 tranche);</li>
+<li>every <strong>inferred</strong> edge — Stage 4b (<code>attack-reference</code>, <code>transitive</code>, <code>long-distance</code>) or a
+  detection-rule title — is capped at 0.89, just below the review UI's auto-accept tier
+  (<code>AUTO_ACCEPT_LEVEL</code>, <code>pipeline/decisions.py</code>); a policy pin or a co-mention <code>targets</code> product
+  ships no confidence at all and an indicator association ships 0.8, so none of them reaches the
+  tier either. Neither the auto-accept nor an OpenCTI rewrite decision therefore treats an inferred
+  edge as near-certain (<code>MODE_CONFIDENCE_CAP</code> in <code>pipeline/calibration.py</code>, ADR-0134).</li>
+</ul>
+<h3 id="a-rejection-in-opencti">A rejection in OpenCTI<a class="headerlink" href="#a-rejection-in-opencti" title="Permanent link">&para;</a></h3>
+<p>Rejecting a baseline object removes it from CTIParsor's bundle and from the
+Report's <code>object_refs</code> in that bundle. OpenCTI never removes a reference on an
+upsert outside a full synchronisation, so a Report OpenCTI already holds keeps
+the reference to the rejected object. Removing it takes an explicit call to
+OpenCTI's API, which CTIParsor does not make.</p>
+<h2 id="what-the-mapping-ledger-records">What the mapping ledger records<a class="headerlink" href="#what-the-mapping-ledger-records" title="Permanent link">&para;</a></h2>
+<p>The mapping ledger (<a href="../adr/0061-bundle-view-and-mapping-ledger/">ADR-0061</a>)
+records what Stage 4 did with each input, and why. The reasons below are the
+ones it gives for what is left out or refused. The enrich-mode reasons are
+listed under <a href="#what-ships">What ships</a>.</p>
+<ul>
+<li><strong><code>not_a_uri</code></strong> (entity, dropped). A URL that is not a valid URI yields no
+  observable and no Indicator. The check is the <code>uri</code> format of RFC 3986, which
+  needs <code>rfc3986-validator</code> installed: without it, every value passes.</li>
+<li><strong><code>outranked_type</code></strong> (entity, dropped). When several sources type one name as
+  malware, threat actor, tool or campaign, the name keeps the type of its
+  best-ranked source. The other types are dropped before Stage 4 (including those
+  Stage 2 already resolved away, #397; not for a job run before migration 15), with
+  <code>sources</code>, <code>kept_types</code> and <code>kept_sources</code>
+  (<a href="../adr/0092-one-type-per-name-before-stage-4-by-source-rank/">ADR-0092</a>).
+  Best rank first: <code>analyst</code>, <code>manual</code> and <code>baseline_stix</code>; then <code>ioc</code> and
+  <code>gazetteer</code>; then <code>semantic</code> and <code>llm</code>; then <code>cyner</code> and <code>gliner</code>; then
+  <code>spacy</code> and <code>alias_list</code>. Any other source ranks last. A campaign ranks after
+  every source except the analyst's. Equal ranks all stay.</li>
+<li><strong><code>ambiguous_name</code></strong> (relationship, dropped). When an end names objects of
+  several types, the row's verb picks the pair
+  (<a href="../adr/0091-a-name-that-denotes-several-objects-resolves-by-the-verb/">ADR-0091</a>).
+  If no pair, or more than one pair, fits the verb, the row does not ship. The
+  ledger row carries <code>source_candidates</code> and <code>target_candidates</code>, the candidate
+  ids.</li>
+<li><strong>IoC association</strong> (a dropped <code>indicator</code> entry, <code>input</code> <code>ioc_association</code>).
+  An association that cannot become an <code>indicates</code> edge is recorded, with one of
+  these reasons:</li>
+<li><code>ioc_not_in_bundle</code>: the value is no observable, and it names no object in
+    the bundle;</li>
+<li><code>malware_not_in_bundle</code>: no object of the malware's name is in the bundle;</li>
+<li><code>no_pattern</code>: the value names an object that is not an observable, or no
+    pattern can be built on it;</li>
+<li><code>ambiguous_name</code>: the malware's name denotes several objects, and not
+    exactly one of them can be indicated by an Indicator.</li>
+</ul>
+<p>An IoC with an observable and a pattern keeps its Indicator, unless it is
+  benign. Only the <code>indicates</code> edge is missing.
+- <strong><code>refused</code></strong> (top-level key). A relationship that an analyst rejected
+  (<code>rejected_by_analyst</code>), or that is held for review (<code>held_for_review</code>,
+  <a href="../adr/0082-what-the-model-could-not-decide-waits-for-an-analyst/">ADR-0082</a>),
+  is not built back by any builder: not the IoC association's <code>indicates</code> edge
+  (origin <code>ioc_association</code>), not the targets product (<code>targeted_location</code>), not
+  a pinned rule (<code>policy_pin</code>), and not graph completion (<code>completion_transitive</code>,
+  <code>completion_reference</code>, <code>completion_long_distance</code>). Each refused triple is
+  listed once, with its <code>origin</code> and <code>reason</code>. The reverse of a <code>related-to</code> or
+  <code>duplicate-of</code> triple is refused too. The key is absent when nothing is
+  refused (<a href="../adr/0013-graph-completion/">ADR-0013</a>, amendment of 2026-10-26).
+  The targets product is built only when the report names one threat actor,
+  counted after the alias merge of graph completion; with two or more, no product edge is built and each pair is listed here with
+  <code>origin</code> <code>targeted_location</code> and <code>reason</code> <code>ambiguous_actor</code>. A <code>targets</code> row
+  the report states ships whatever the number of actors; a pair whose edge
+  the bundle has (a row, a pinned rule, graph completion) is not listed.</p>
+<h2 id="export-modes-and-the-verdict-in-the-bundle-adr-0111-929930">Export modes, and the verdict in the bundle (ADR-0111, #929/#930)<a class="headerlink" href="#export-modes-and-the-verdict-in-the-bundle-adr-0111-929930" title="Permanent link">&para;</a></h2>
+<p>The export (finalize and download) stamps the serialized bundle — Stage 4's own
+output is unchanged, so <code>contract/stix.json</code> does not move:</p>
+<ul>
+<li><code>x_ctiparsor_review_status</code> on every object built from a review row
+  (<code>human</code> / <code>automatic</code> / <code>unreviewed</code>, per the row's <code>accepted</code> +
+  <code>decision_origin</code>);</li>
+<li>on the Report, <code>x_ctiparsor_export_mode</code>, <code>x_ctiparsor_review_summary</code> and
+  <code>x_ctiparsor_validation</code>.</li>
+</ul>
+<p><strong>Two export modes</strong> (<code>pipeline/decisions.py</code>, one predicate family — no reader
+duplicates the SQL):</p>
+<table>
+<thead>
+<tr>
+<th>mode</th>
+<th>ships</th>
+<th>predicate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>all</code> (default)</td>
+<td>accepted rows, and pending rows not held back</td>
+<td><code>SHIPS</code></td>
+</tr>
+<tr>
+<td><code>reviewed_only</code></td>
+<td>only rows with a recorded positive decision (<code>accepted = 1</code>)</td>
+<td><code>REVIEWED_ONLY</code></td>
+</tr>
+</tbody>
+</table>
+<p>The installation default is <code>EXPORT_MODE</code> (<code>all</code> — the historical behaviour,
+<code>.env.example</code> section 8). A report overrides it with
+<code>POST /api/jobs/{id}/finalize?mode=reviewed_only</code> (persisted in the build
+record), and either export is downloadable per report with
+<code>GET /api/jobs/{id}/bundle?mode=…</code> — built on demand from the current rows,
+never stored, answered with the <code>X-Export-Mode</code> header.</p>
+<p>In <code>reviewed_only</code> the unreviewed rows are filtered <strong>before</strong> Stage 4: a
+relationship whose end is not reviewed is not built and its triple is refused
+to every completion engine (ledger reason <code>not_reviewed</code>, beside
+<code>rejected_by_analyst</code> / <code>held_for_review</code>); an Indicator is built only from a
+shipped observable, so one whose observable is not reviewed never exists; and
+a final sweep drops anything that would still reference a missing id (ledger
+reason <code>dangling_ref</code>), so the bundle has <strong>no dangling reference</strong> — no
+relationship with a missing end, no <code>object_refs</code> entry outside the bundle.
+Every row the mode left out is a <code>dropped</code> ledger entry with its reason. The
+ledger of the on-demand export is served by
+<code>GET /api/jobs/{id}/bundle/ledger?mode=…</code>.</p>
+<p><strong>The verdict travels with the file</strong> (option A): the Report carries
+<code>x_ctiparsor_validation</code> — Stage 5's verdict for that very bundle — and the
+HTTP behaviour is unchanged (<code>X-Bundle-Validation</code> header, 409 on <code>invalid</code>;
+an <code>invalid</code> bundle is written with its <code>_invalid</code> suffix, stamped <code>invalid</code>,
+never served). Stage 5 judges the bundle before the property is stamped; an
+<code>x_</code> property cannot change a schema verdict (STIX 2.1 allows custom
+properties). A stored bundle from before ADR-0111 is stamped on the fly at
+download with the stored verdict, or <code>unknown</code>. Option B (409 on
+<code>unverified</code>/<code>unknown</code> without an explicit parameter) is reserved for a major
+version (docs/support-policy.md). <code>/metrics</code> counts stored bundles per verdict
+in <code>ctiparsor_bundles{validation=…}</code>.</p>
+<p>Objects kept from a baseline ship as received (ADR-0090, invariant I2) and are
+not stamped; edges synthesized by Stage 4b/4c or a pinned rule are not review
+rows — their provenance stays <code>x_inference_rule</code> / <code>x_policy_rule</code>.</p>
+<p><strong>Limit of the self-describing file:</strong> in a <code>reviewed_only</code> export where no row
+is reviewed (a 100 % pending job), Stage 4 emits no Report — the vendored OASIS
+STIX 2.1 schemas require a non-empty <code>object_refs</code> on a Report (key absent or
+empty ⇒ <code>invalid</code>), and the bundle-level provenance (author identity,
+markings) stays out of <code>object_refs</code> by design (audit B 8.4.2), so there is
+nothing valid to reference. The downloaded file then carries no
+<code>x_ctiparsor_*</code> property; only the <code>X-Export-Mode</code> / <code>X-Bundle-Validation</code>
+headers say the mode and the verdict (ADR-0111, consequences).</p>
+<h3 id="navigator-layer">Navigator layer<a class="headerlink" href="#navigator-layer" title="Permanent link">&para;</a></h3>
+<p>Review → <strong>Navigator layer</strong> downloads a JSON layer for Enterprise, Mobile or ICS.
+The <a href="../api/">Navigator route</a> uses the same stored or on-demand bundle as the STIX download.
+An attack-pattern's <code>x_mitre_domains</code> identifies its matrices; when the field is
+absent, empty, or not a list, the layer uses the kill chain names in
+<code>kill_chain_phases</code>. Each valid tactic in the
+selected matrix gets a separate entry. Unknown tactic phases are counted in the
+description; a technique with no valid tactic is exported without one. An
+unscored parent is added to expand a sub-technique only if the parent's ID
+exists in the selected matrix's ATT&amp;CK index.</p>
+<p>Score <code>1</code> means the technique ships. Green is analyst reviewed, blue automatically
+reviewed, and amber unreviewed (including objects with no recorded review status).
+The technique's description is exported as a comment of at most 500 characters.
+When patterns share a technique and tactic, one entry keeps the comment and
+colour of the strongest review (analyst reviewed, then automatically reviewed,
+then unreviewed). Its metadata lists up to 10 distinct contributing STIX IDs in
+sorted order, only IDs of the form <code>attack-pattern--&lt;UUID&gt;</code>. <code>Other STIX IDs</code>
+counts any additional distinct IDs, including malformed ones. Patterns with
+no known domain, no valid ATT&amp;CK ID, or conflicting ATT&amp;CK IDs are omitted and
+counted in <code>X-Navigator-Skipped</code> and the layer description. A pattern in the selected
+domain whose ID is absent from that domain's index is counted under
+<code>technique not in the ATT&amp;CK index</code>. Techniques in other matrices are left out.
+<code>X-Navigator-Techniques</code> counts scored entries.</p>
+<p>The UTF-8 JSON file targets Navigator 5.3.2 and layer format 4.5.
+<code>versions.attack</code> is the major version of the stored bundle's recorded ATT&amp;CK
+release or, for an on-demand export, the application's current ATT&amp;CK release.
+The corresponding track's index validates tactics and determines which parents
+can be expanded. If the recorded release is unknown or its track is not shipped,
+a stored export uses the running index and warns with <code>attack-index-mismatch</code>.
+If the release is missing or non-numeric, <code>versions.attack</code> is omitted and the
+route warns with <code>attack-release-unknown</code>. <code>X-Navigator-Warning</code> lists applicable
+warnings separated by commas.</p>
+<p>If the selected index supplies no tactics for the requested domain, the route
+returns 503 (<code>ATT&amp;CK index unavailable</code>). An available matrix with no techniques
+in the bundle still returns an empty layer; Review downloads it and shows a notice.</p>
+<h3 id="bundle-consistency-checks-963">Bundle consistency checks (#963)<a class="headerlink" href="#bundle-consistency-checks-963" title="Permanent link">&para;</a></h3>
+<p>The graph's <strong>Consistency</strong> panel checks the stored bundle on demand.
+The checks are informative and do not change Stage 5's verdict or the bundle.</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Finding</th>
+<th>Severity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L01</td>
+<td>Dangling STIX references in the checked fields; standard TLP markings are exempt</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>L02</td>
+<td>Distinct objects with the same type and full name after case folding and whitespace normalization</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>L03</td>
+<td>Same normalized name across types</td>
+<td>Info for malware/tool, warning for other pairs</td>
+</tr>
+<tr>
+<td>L04</td>
+<td>Relationship verb changed to <code>related-to</code> in the mapping ledger</td>
+<td>Info</td>
+</tr>
+<tr>
+<td>L05</td>
+<td>Duplicate or reverse-direction relationships with the same verb</td>
+<td>Warning for duplicates, info for reverse direction</td>
+</tr>
+<tr>
+<td>L06</td>
+<td><code>pattern_type: stix</code> indicator without a <code>based-on</code> edge to an observable, unreferenced observable, or domain object without a relationship (excluding report, identity and STIX metadata)</td>
+<td>Info</td>
+</tr>
+<tr>
+<td>L07</td>
+<td>End date before start date, or indicator validity ending at its start</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>L08</td>
+<td>Relationship with neither an evidence label nor a known inference origin in the ledger, excluding relationships received in the baseline</td>
+<td>Info</td>
+</tr>
+</tbody>
+</table>
+<p>A bundle without a readable <code>objects</code> array has a <code>bundle_error</code> and no rules
+are evaluated. For a readable array, malformed entries and unparseable dates
+have separate counters. L07 compares only STIX 2.1 timestamps of the form
+<code>YYYY-MM-DDTHH:MM:SS[.fraction]Z</code>; numeric timezone offsets are unparseable.
+For versions sharing a STIX ID, the last usable entry in <code>objects</code> order
+supplies the fields checked by lint, matching the graph's ID lookup. The API
+returns up to 100 findings per rule with exact counts and flags for truncated
+lists. A finding's object ID longer than 256 characters is cut to its first
+256 characters and returned with the number of characters removed.</p>
+<p>L04 and L08 are not evaluated if the ledger is absent, its JSON cannot be
+decoded, or its checked fields are malformed. Lint requires the current integer
+<code>version</code> (no booleans), an <code>objects</code> map whose entries have nonempty string
+<code>origin</code> values, and a <code>relationships</code> list. Each relationship row must have a
+<code>changes</code> list and may have a string or null <code>stix_id</code>. Each change must have a
+nonempty string <code>kind</code>; verb changes also require string <code>from</code>, <code>to</code>, and
+<code>reason</code> values. Other ledger fields are not checked. L04 only sees Stage 4
+verb changes recorded in the ledger; downgrades inside <code>_add_relationship</code> are
+not recorded.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "search.suggest", "search.highlight", "content.code.copy"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

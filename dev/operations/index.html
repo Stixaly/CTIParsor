@@ -1,0 +1,8466 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://stixaly.github.io/CTIParsor/dev/operations/">
+      
+      
+        <link rel="prev" href="../configuration/">
+      
+      
+        <link rel="next" href="../upgrading/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Operations & Backups - CTIParsor</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#operations" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="CTIParsor" class="md-header__button md-logo" aria-label="CTIParsor" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            CTIParsor
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Operations & Backups
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Stixaly/CTIParsor" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Stixaly/CTIParsor
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href=".." class="md-tabs__link">
+          
+  
+  
+    
+  
+  Discover
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../docker/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Install & Operate
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../web-ui/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Use
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../api/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Integrate
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../architecture/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Understand
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../eval/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Evaluate
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../development/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Contribute
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="CTIParsor" class="md-nav__button md-logo" aria-label="CTIParsor" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    CTIParsor
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Stixaly/CTIParsor" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Stixaly/CTIParsor
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href=".." class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Discover
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_1" id="__nav_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Discover
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../screenshots/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Screenshots
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../support-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Support Policy & 1.0 Promises
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project/roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project/changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Install & Operate
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Install & Operate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../docker/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Docker
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operations & Backups
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operations & Backups
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#health" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Health
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-queue-and-its-workers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The queue and its workers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#failed-reports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Failed reports
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#after-a-worker-is-killed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        After a worker is killed
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../maintenance-continuity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Maintenance Continuity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project/security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Use
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../web-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Web UI & Enrich Mode
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../review-triage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review & Triage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../related-reports/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Related Reports
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../detection-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detection Coverage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Integrate
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Integrate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    REST API Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api-openapi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OpenAPI Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api-permissions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Permissions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stix-output/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    STIX 2.1 Output & OpenCTI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contracts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recorded Contracts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Understand
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Understand
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Extraction Pipeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../database-schema/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Database Schema
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gazetteer-ordinary-words/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gazetteer Ordinary Words
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stix-relationships-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    STIX Relationships Review (FR)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../adr/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture Decision Records
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_6" id="__nav_5_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture Decision Records
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0002-concurrent-report-ingestion/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0002: Handling Concurrent Ingestion of 10+ CTI Reports
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0004-extraction-quality-enhancements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0004: Extraction Quality Enhancements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0005-ioc-extraction-defang-robustness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0005: IoC Extraction & Defang Robustness
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0006-multi-corpus-detection-ingestion/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0006: Multi-Corpus Detection-Rule Ingestion for Coverage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0007-in-app-configuration-panel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0007: In-App Configuration Panel (LLM keys + detection corpora)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0008-detection-coverage-matrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0008: Per-Report Detection-Coverage Matrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0009-stix-trust-and-provenance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0009: STIX Trust & Provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0010-default-sigma-corpora-and-dedup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0010: Default Multi-Repo Sigma Corpora + Cross-Corpus Deduplication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0011-ttp-extraction-precision/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0011: TTP Extraction Precision
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0012-hallucination-measurement-and-canonicalization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0012 — Hallucination measurement, entity canonicalisation & relationship precision
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0013-graph-completion/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0013: STIX Graph Completion (edge enrichment)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0014-observable-driven-detection-proposals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0014: Observable-Driven Detection Proposals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0015-multi-format-detection-matching/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0015 — Multi-format detection matching (Suricata + YARA)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0016-report-derived-sigma-synthesis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0016 — Report-derived Sigma rule synthesis
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0017-provenance-based-rule-dedup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0017 — Provenance-based rule deduplication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0018-technique-idf-ranking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0018 — Technique-IDF ranking (breaking the score plateau)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0019-multi-format-corpus-management/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0019 — Multi-format corpus management in the settings UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0020-filtered-multi-format-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0020 — Filtered, multi-format detection export
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0021-type-aware-alias-resolution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0021 — Type-aware alias resolution
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0022-per-format-coverage-breakdown/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0022 — Per-format coverage breakdown, and the drill-down query rewrite
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0023-ttp-extraction-measurement-and-retrieval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0023: TTP extraction — fix the ruler, then retrieve-then-validate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0024-edge-synthesis-provenance-and-run-config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0024: Edge-synthesis provenance and run configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0025-evidence-keyed-detection-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0025: Evidence-Keyed Detection Coverage (artifacts score, TTPs locate)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0026-pin-budget-allocation-and-synthesis-stats/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0026: Per-rule budget allocation for policy pins, and a synthesis-stats channel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0027-evidence-gated-pin-materialisation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0027: Evidence-gated pin materialisation, restricted to anchorable types
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0028-ttp-evidence-contract/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0028: TTPs must quote, not describe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0029-pasted-text-and-captured-url-ingestion/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0029: Pasted text and captured URLs as ingestion sources
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0030-evidence-gated-coverage-and-corroboration-scoring/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0030: Evidence-gated coverage, and corroboration scored on adversary-controlled values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0031-brand-evidence-from-campaign-domains/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0031: Brand evidence from campaign domains, and a full-text rule index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0032-figure-derived-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0032: Figures are evidence, and they enter through report_text
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0033-provider-agnostic-vision-calls/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0033: One vision call, three providers — capability-gated, schema-constrained
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0034-negated-selections-are-not-atoms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0034: A negated Sigma selection is not an atom
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0035-bundle-staleness-is-a-first-class-signal/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0035: A stored bundle carries the pipeline that built it, and must say so
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0036-architecture-service-multi-utilisateur/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0036: A layered rewrite is not what makes this multi-user
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0037-scaling-to-30-40-users/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0037: Scaling to 30–40 concurrent users
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0038-link-density-under-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0038: Link density under policy — one default rule set, kept gap edges, per-node fan-out caps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0039-per-stage-observability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0039: Per-stage observability — a job_stages record, one instrumentation point, and stage-attributed failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0040-offline-installation-bundle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0040 — Offline (air-gapped) installation bundle
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0041-observables-route-through-indicators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0041: Observables route through their Indicator, never straight to a threat SDO
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0042-embedded-yara-rules-as-indicators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0042: Embedded detection rules (YARA, Suricata, Snort, Sigma) become Indicator SDOs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0043-self-contained-bundle-embeds-source-pdf/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0043: The STIX bundle embeds the source document (payload_bin)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0044-container-images/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0044 — Container images: one hardened application image, not a database tier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0045-postgresql-for-the-job-store/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0045 — PostgreSQL for the job store, SQLite kept for the rule corpus
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0046-worker-container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0046 — The worker is a container of its own; the jobs table is the queue
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0047-publish-image-to-ghcr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0047 — Publish the image to GHCR; tag by commit and latest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0048-queue-status-endpoint/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0048 — A queue-status endpoint, not a metrics exporter
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0049-redos-guard-actually-wired-in/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0049 — The ReDoS guard becomes real: google-re2, and actually called
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0050-cyner-generic-language-filter/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0050 — CyNER's Malware/Threat_group labels get a generic-language filter
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0051-calibrated-ner-thresholds/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0051 — NER confidence cutoffs calibrated from analyst decisions, per source and entity type
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0052-analyst-grown-deny-and-promote-lists/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0052 — Deny and promote lists grown from analyst decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0053-postgresql-only-sqlite-removed/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0053 — PostgreSQL only: the detection-rule corpus moves off SQLite, and SQLite is removed entirely
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0054-full-docker-installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0054 — Full-Docker installation: setup.sh becomes environment prep only
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0055-stage2-precision-and-alias-list-fixes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0055 — Three Stage-2 precision fixes found via a real-corpus mix-vs-LLM comparison
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0056-domain-file-tld-exclusion-sync/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0056 — Sync the domain regex's TLD-exclusion list with the bare-filename extension list
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0057-document-level-relation-extraction/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0057 — Stage 3 document-level relation pass
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0058-decision-provenance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0058 — Record who decided: decision provenance, server-side auto-accept, control sample
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0059-one-pipeline-for-every-entry-point/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0059 — One pipeline for every entry point: pipeline/orchestrator.py
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0060-evaluation-protocol/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0060 — Evaluation protocol: AnnoCTR, an in-house set, paired comparisons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0061-bundle-view-and-mapping-ledger/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0061 — The graph shows the bundle that ships, and Stage 4 says what it did to each row
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0062-observables-keep-their-listed-relationships/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0062: An observable keeps the relationships STIX 2.1 defines for it
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0063-relationship-dates-keep-what-the-source-said/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0063 — A relationship date keeps what the source said: partial values, their own quote, a status the pipeline computes, and native STIX bounds only where the source fixes them
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0064-whole-document-relation-steps-read-the-whole-document/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0064: The whole-document relation steps read the whole document
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0065-review-what-nobody-decided-and-ioc-indicates-technique/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0065: Review shows what nobody decided; an IoC indicates a technique through its Indicator
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0066-stix-ids-are-opencti-standard-ids/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0066: STIX ids are OpenCTI's standard ids
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0067-quoted-yara-rules-ship-only-if-they-compile/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0067: A YARA rule quoted in a report ships only if it compiles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0068-an-indicator-does-not-inherit-its-malwares-techniques/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0068: An Indicator does not inherit its malware's techniques
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0069-the-ui-the-policy-and-stage5-say-what-ships/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0069: The UI, the policy and Stage 5 say what ships
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0070-quoted-sigma-suricata-snort-rules-ship-only-if-opencti-parses-them/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0070: Quoted Sigma, Suricata and Snort rules ship only if OpenCTI parses them
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0071-ci-blocks-on-every-deterministic-check/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0071: CI blocks on every deterministic check, and make ci runs the same
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0072-ttp-retrieve-then-select/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0072: TTPs — retrieve candidates from ATT&CK procedures, ship only what a selector can quote
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0073-tlp-fail-closed-and-amber-strict-as-opencti-defines-it/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0073: A TLP marking is never guessed, and AMBER+STRICT ships as OpenCTI defines it
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0074-report-text-is-delimited-data-not-redacted/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0074: Report text reaches the model as delimited data, and the sanitiser deletes nothing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0075-verifiable-supply-chain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0075: A verifiable supply chain — pinned inputs, a blocking audit, CodeQL, an attested image
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0076-postgresql-18-on-a-new-volume/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0076: PostgreSQL 18, on a new volume, moved by dump and restore
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0077-versioned-database-migrations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0077: The database knows its version; every start brings it up to date
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0078-repository-security-settings-and-workflow-hardening/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0078: Repository security: pinned actions, image and workflow scanning, settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0079-python-3-14/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0079: Python 3.14 for the image and CI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0080-hash-locked-installs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0080: Every pip install checks hashes, and the PyTorch index serves torch alone
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0081-fuzzing-the-attacker-facing-parsers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0081: Fuzzing the code that reads attacker-controlled input
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0082-what-the-model-could-not-decide-waits-for-an-analyst/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0082: What the model could not decide waits for an analyst
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0083-a-hashless-file-keeps-its-path-in-name/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0083: A file named without a hash keeps its path in name, as OpenCTI identifies it
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0084-a-bundle-stage-5-refuses-is-not-served/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0084: A bundle Stage 5 refuses is not served, and never completes a job
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0085-releases-promote-the-image-main-built/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0085: Releases promote the image main built, and sign the files they add
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0086-a-bundle-names-its-build-and-a-slower-build-does-not-overwrite-it/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0086: A bundle names the build that made it, and a slower build does not overwrite a newer one
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0087-an-attack-release-is-a-track-a-run-selects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0087: An ATT&CK release is a track a run selects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0088-cyner-actors-and-spacy-places-must-look-like-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0088: A CyNER threat actor and a spaCy place must look like a name
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0089-the-malware-lead-measured-once-on-test/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0089: The malware lead, registered as one lead and measured once on test
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0090-enriching-an-existing-stix-bundle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0090: Enriching an existing STIX 2.1 bundle
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0091-a-name-that-denotes-several-objects-resolves-by-the-verb/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0091: A name that denotes several objects resolves by the verb
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0092-one-type-per-name-before-stage-4-by-source-rank/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0092: One type per name before Stage 4, by source rank
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0093-context-in-stix-descriptions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0093: Context in STIX descriptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0094-what-1-0-promises/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0094: What 1.0 promises: a stable contract, data that survives, published limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0095-a-legitimate-observable-is-never-an-indicator/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0095: A legitimate observable ships without an Indicator
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0096-score-the-exported-bundle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0096: Score the exported bundle
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0097-1-0-is-a-shared-service-for-one-team/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0097: 1.0 is a shared service for one team
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0098-stage-2e-asks-its-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0098: Stage 2e asks its model, and its report says whether it answered
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0099-cyner-off-by-default/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0099: Stage 2d (CyNER) is off by default
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0100: A local vLLM is the qualified LLM configuration of 1.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0101-the-targets-product-needs-one-actor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0101: The targets product needs one actor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0102-bug-triage-2026-11-14-behaviour-decisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0102: Bug triage of 2026-11-14: behaviour decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0103-bug-triage-2026-11-15-behaviour-decisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0103: Bug triage of 2026-11-15: behaviour decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0104-a-stage-that-could-not-do-its-work-says-so/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0104: A stage that could not do its work says so: the degraded state, and ATT&CK ids written in a report
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0105-a-name-two-attack-entities-share-is-resolved-by-its-context/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0105: A name two ATT&CK entities share is resolved by its context
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0106-attack-reference-edges-are-opt-in-for-the-exported-bundle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0106: ATT&CK reference-grounding edges are opt-in for the exported bundle
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0107-an-exported-technique-carries-its-tactics-and-the-report-sentence-that-justifies-it/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0107: An exported technique carries its tactics and the report sentence that justifies it
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0109-the-funnel-accounts-losses-and-noise-per-stage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0109: The funnel accounts for losses and noise per stage, on the two journals that already exist
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0110-partial-reads-are-said-in-the-stage-report/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0110: A document a stage read only in part is said in the stage report
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0111-reviewed-only-export-and-bundle-verdict/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0111: The reviewed-only export, and the validation verdict that travels with the bundle
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0112-first-run-without-an-llm-is-visible-and-guided/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0112: A first run without an LLM is visible and guided
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0113-office-formats-ingestion/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0113: Ingesting the office formats — PPTX, XLSX, CSV
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0114-readable-summary-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0114: The readable summary export (Markdown + printable HTML)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0115-paginated-search-in-reports/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0115: Paginated search in reports, with effective permissions and safe excerpts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0116-an-observables-role-in-its-citing-sentence-decides-its-indicator/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0116: An observable's role in its citing sentence decides whether it gets an Indicator
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0117-an-analyst-chooses-the-stix-types-a-report-extracts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0117: An analyst chooses the STIX types a report extracts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0118-export-a-validated-bundle-to-opencti/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0118: Export a validated bundle to an administered OpenCTI destination, with a push ledger
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0119-the-assertion-status-of-a-relationship/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0119: The assertion status of a relationship — denied relations stay in the bundle, marked
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0120-report-published-is-the-source-date/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0120: A STIX Report uses the source publication date
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0121-entity-type-verification-is-off-by-default/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0121: Stage 3t, entity type verification with a citation, is off by default
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0122-monitoring-compose-profile-is-experimental/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0122: The monitoring Compose profile is experimental; the dashboard, rules and consistency test are supported
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0123-ingestion-reads-the-document-parts-it-lost/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0123: Ingestion reads the document parts it lost
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0124-mutexes-and-command-lines-are-extracted-on-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0124: Mutexes and command lines are extracted on request
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0125-an-import-can-ask-before-analysing-content-already-imported/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0125: An import can ask before analysing content already imported
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0126-graph-merge-split/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0126: Merge and split of entities from the graph (#704)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0127-triage-table-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0127: The triage table is a tab of the Review page, with the same rows and the same per-row writes; IoC values are defanged for display and copy only
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0131-related-reports-show-the-evidence-they-share/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0131: Related reports are proposed from the bundle values they share, computed on request and never as attribution
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0132-object-aliases-come-from-attack-spellings-the-report-writes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0132: An object's aliases are the ATT&CK spellings the report writes, never a claim of the report
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0133-two-images-one-commit-api-worker-targets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0133: Two images, one commit — api and worker targets of one Dockerfile
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0134-confidence-score-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0134 — The score policy of the bundle's confidence: what a confidence means, and the cap by production mode
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0135-comention-edges-are-identified-inferences/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0135 — Les arêtes de co-mention (acteur × cible) sont des inférences explicitement identifiées
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0136-read-opencti-before-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0136: Read OpenCTI before export
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0137-taxii-21-push-client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0137: TAXII 2.1 push client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0138-verify3d-form/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0138 — La forme de la vérification 3d (lot, citation avant verdict, question à l'aveugle, verdict multi-classes, passage restreint, rôle du consensus)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0139-stix-object-properties-with-citations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0139: STIX object properties are set only when the report states them, each value with its citation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0140-two-pass-relations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0140 — Extraction des relations en deux temps : paires candidates, puis question fermée par paire (issue #964)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0141-versioned-documentation-site/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0141: Versioned documentation site on GitHub Pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../eval/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluate
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Evaluate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_3" id="__nav_6_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation Reports
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Evaluation Reports
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/annotation-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Annotation guide — in-house evaluation set (version 2)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/attack-v20-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ATT&CK v20.0 against 19.2 — AnnoCTR dev, October 2026
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/baseline-2026-09/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Baseline — AnnoCTR dev, 2026-09-27
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/baseline-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Baseline — AnnoCTR, October 2026: the ADR-0072 decision, and test once
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/campaign-fp-936/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostic campagnes à F1 nul et précision basse malware/acteurs — issue #936 (run inhouse-bundle-5aa3e32)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/confidence-calibration-2026-12-17/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Courbe de fiabilité de la confiance (2026-12-17)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/entity-type-citation-2026-12-14-auto/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Banc de mesure — passe 3t, type des entités nommées vérifié avec citation — entity-type-citation-2026-12-14
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/entity-type-citation-2026-12-14-off/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Banc de mesure — passe 3t, type des entités nommées vérifié avec citation — entity-type-citation-2026-12-14
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/funnel-baseline-dev/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Funnel — run baseline-dev (annoctr, split dev)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/funnel-inhouse-bundle-0.6.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Funnel — run inhouse-bundle-0.6.0 (inhouse)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/funnel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The funnel: losses and noise per stage (ADR-0109, issue #967)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/gazetteer-policy-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The gazetteer's ordinary-word policy on AnnoCTR train + dev — October 2026
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/host-artifacts-974/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Host artifact extraction (#974): measure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ingestion-983/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mesure d’ingestion #983 — lot 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/inhouse-bundle-2026-11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    In-house set, November 2026: the exported bundle, 0.6.0 and the 1.0 candidate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/inhouse-bundle-2026-12-13/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    In-house reference re-measure, 2026-12-13: gold v2, run inhouse-ref-20261213-qwen4
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/inhouse-set/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    In-house evaluation set — the reports chosen, and why
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ioc-fp-causes-958/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostic des faux positifs IoC — issue #958 (run qualified-vllm-inhouse-1)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ioc-role-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostic des faux positifs IoC du jeu interne, et mesure du rôle par contexte (issue #958, 2026-12-06)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ner-malware-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Malware precision: one lead, measured once on AnnoCTR test — October 2026
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ner-precision-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Entity precision: CyNER and spaCy filters on AnnoCTR train + dev — October 2026
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ner-swap-2026-11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NER seat, November 2026: CyNER, a candidate model, and no cyber NER
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/object-aliases-975/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    #975 — Object aliases: measurements and checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/related-reports-694/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Related reports (#694): performance and corpus counts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/relation-false-positives-2026-11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Relation false positives of the in-house bundle run (2026-11)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/relation-fp-taxonomy-2026-12-13/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Relation false positives taxonomy, false negatives analysis and improvement plan — reference run 2026-12-13 (gold v2)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/selection-cut-off-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stage 3f selection answers cut off at the token limit — AnnoCTR dev, October 2026
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/selection-loop-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stage 3f selection loop: an output ceiling for the selection call, October 2026
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/selection-once-2026-10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stage 3f selection prompt: "write the object once, then stop", October 2026
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ttp-exact-id-935-981/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    #935 + #981 — écart F1 parent vs identifiant exact, diagnostic publié avant tout changement
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/verifier-bench-2026-12-13/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Banc de mesure des barrières anti-hallucination — verifier-bench-2026-12-13
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/verify3d-forms-2026-12-18-r2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Variantes de forme de la vérification 3d — verify3d-forms-2026-12-18-r2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/verify3d-forms-2026-12-18/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Variantes de forme de la vérification 3d — verify3d-forms-2026-12-18
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_4" id="__nav_6_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release Qualifications
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Release Qualifications
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/1.0-failure-recipe/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1.0 failure recipe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/1.0-model-journey/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1.0 model journey
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/1.0-qualification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1.0 qualification of the candidate ee7847f
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/1.0-readiness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1.0 readiness checklist
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/1.0-real-use/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1.0 real use: the freeze and the five reports
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/multi-analyst-qualification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Multi-analyst qualification (#1040)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contribute
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Contribute
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Development
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project/testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project/contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releasing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Releasing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dependencies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dependencies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../openssf-best-practices/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OpenSSF Best Practices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#health" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Health
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-queue-and-its-workers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The queue and its workers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#failed-reports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Failed reports
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#after-a-worker-is-killed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        After a worker is killed
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="operations">Operations<a class="headerlink" href="#operations" title="Permanent link">&para;</a></h1>
+<p>What to watch on a running install, and what each signal does not say. The
+commands are for the Compose stack (<a href="../docker/">docker.md</a>) on its default
+address, <code>127.0.0.1:8000</code>; use your <code>CTI_BIND</code> and <code>CTI_PORT</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Look at</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Does the API answer, and its database?</td>
+<td><code>GET /api/health</code></td>
+</tr>
+<tr>
+<td>Is a worker running, busy or idle? Is the queue backing up?</td>
+<td><code>GET /api/queue/status</code></td>
+</tr>
+<tr>
+<td>Why did a report fail?</td>
+<td>its last progress event, and the worker's log</td>
+</tr>
+<tr>
+<td>What fills the disk?</td>
+<td><code>docker system df -v</code>, <code>du</code> in <code>cti-state</code></td>
+</tr>
+<tr>
+<td>How many reports at once?</td>
+<td><code>WORKER_MAX_CONCURRENT</code>, <code>CTI_WORKER_MEMORY</code></td>
+</tr>
+<tr>
+<td>Should someone be paged?</td>
+<td><code>GET /metrics</code>, and the alert rules of <em>Monitoring and alerts</em></td>
+</tr>
+</tbody>
+</table>
+<h2 id="health">Health<a class="headerlink" href="#health" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>curl<span class="w"> </span>-fsS<span class="w"> </span>http://127.0.0.1:8000/api/health
+</code></pre></div>
+<ul>
+<li><strong>200</strong> <code>{"status": "ok"}</code>: the API answers, and the database answered a
+  <code>SELECT 1</code>. The API serves only once its start has brought the database to
+  the code's schema version (ADR-0077).</li>
+<li><strong>503</strong> <code>{"status": "degraded", "detail": "job store unreachable"}</code>: PostgreSQL
+  does not answer. The app's log says why (<code>[health] job store unreachable:</code>).</li>
+<li>The image's <code>HEALTHCHECK</code> calls it every 30 s: <code>docker compose ps</code> shows
+  <code>app</code> as <code>healthy</code> or <code>unhealthy</code>. Check the status code, not the body.</li>
+<li>It does not say whether a worker runs (the queue status does), whether the
+  models are in <code>cti-cache</code> (<code>docker compose run --rm app check</code>), whether the
+  LLM provider answers, or how much disk is left.</li>
+</ul>
+<p><code>docker compose ps worker</code> shows the worker <code>healthy</code> while its queue loop
+touches its liveness file (<code>WORKER_ALIVE_FILE</code>) at least once every two
+minutes. The loop touches it on every pass (<code>WORKER_POLL_S</code>, 2 s) as long as
+the last write of its row in the database (every <code>WORKER_HEARTBEAT_S</code>, 30 s:
+see below) succeeded. A worker that PostgreSQL does not answer turns
+<code>unhealthy</code> a few minutes later: its next heartbeat fails, the file ages two
+minutes, then three checks 30 s apart fail. Its log says why
+(<code>Exception in stamp_worker: ...</code>, then <code>run_once: not touching the alive
+file</code>). The first heartbeat that reaches the database again makes it
+<code>healthy</code>. A loop that hangs stops touching the file too. It does not say that
+a report would succeed: the models and the LLM are not checked. Docker
+restarts a container that exits, not one that is <code>unhealthy</code>.</p>
+<h2 id="the-queue-and-its-workers">The queue and its workers<a class="headerlink" href="#the-queue-and-its-workers" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>curl<span class="w"> </span>-fsS<span class="w"> </span>http://127.0.0.1:8000/api/queue/status<span class="w"> </span><span class="p">|</span><span class="w"> </span>python3<span class="w"> </span>-m<span class="w"> </span>json.tool
+</code></pre></div>
+<p>With <code>AUTH_MODE</code> set to <code>local</code>, <code>oidc</code> or <code>both</code>, this route needs a signed-in
+reader or a token: add <code>-H "Authorization: Bearer ctp_..."</code> to the <code>curl</code>. Only
+<code>/api/health</code> is open. With the default <code>AUTH_MODE=off</code>, no token is needed.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span><span class="w"> </span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"api"</span><span class="p">,</span><span class="w"> </span><span class="nt">"backend"</span><span class="p">:</span><span class="w"> </span><span class="s2">"postgresql"</span><span class="p">,</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">"counts"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"queued"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"processing"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"failed"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="p">},</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span><span class="nt">"queue"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"depth"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"max_depth"</span><span class="p">:</span><span class="w"> </span><span class="mi">50</span><span class="p">,</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">             </span><span class="nt">"oldest_queued_job_id"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="nt">"oldest_queued_seconds"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="w"> </span><span class="p">},</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span><span class="nt">"workers"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"worker_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"df6e6f3dc69f:7:e49bd3"</span><span class="p">,</span><span class="w"> </span><span class="nt">"state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"idle"</span><span class="p">,</span><span class="w"> </span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"worker"</span><span class="p">,</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">                 </span><span class="nt">"max_concurrent"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"app_version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"0.2.0"</span><span class="p">,</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">                 </span><span class="nt">"started_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-10-31T23:52:06.970369+00:00"</span><span class="p">,</span><span class="w"> </span><span class="nt">"running_jobs"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">                 </span><span class="nt">"heartbeat_seconds_ago"</span><span class="p">:</span><span class="w"> </span><span class="mf">2.3</span><span class="p">,</span><span class="w"> </span><span class="nt">"oldest_heartbeat_seconds_ago"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">                 </span><span class="nt">"stale"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">],</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">  </span><span class="nt">"worker_summary"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"alive"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"busy"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"idle"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"stale"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="w">                      </span><span class="nt">"capacity"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"idle_slots"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span>
+</code></pre></div>
+<ul>
+<li><code>role</code> is this API process's (<code>CTIPARSOR_ROLE</code>). In role <code>api</code>, the
+  Compose default for <code>app</code>, the API runs no queue loop: the workers listed
+  are the <code>worker</code> containers. In role <code>all</code> it runs its own, listed with
+  <code>role: "all"</code>.</li>
+<li><code>counts</code>: the reports by status, read from the database; <code>queued</code>,
+  <code>processing</code> and <code>failed</code> are always there.</li>
+<li><code>queue.depth</code> against <code>queue.max_depth</code> (<code>API_QUEUE_MAX_DEPTH</code>, 50; 0 = no
+  limit). At the limit, an upload, a pasted text or a URL capture is answered
+  503 ("The processing queue is full") and that report is marked failed.
+  <code>oldest_queued_seconds</code>: how long the next report has waited.</li>
+<li><code>workers</code>: one entry per queue loop that runs. Each loop writes its row in
+  the database when it starts and every <code>WORKER_HEARTBEAT_S</code> (30 s), busy or
+  idle, and deletes it when it stops cleanly (<code>docker compose stop</code>, a smaller
+  <code>--scale</code>, the API stopping in role <code>all</code>). <code>state</code> is:</li>
+<li><code>busy</code>: a heartbeat within <code>WORKER_LEASE_TIMEOUT_S</code> (180 s), and
+    <code>running_jobs</code> (counted from the reports in <code>processing</code>) above 0;</li>
+<li><code>idle</code>: a heartbeat within the lease, no report;</li>
+<li><code>stale</code>: no heartbeat for longer than the lease. The process died or
+    hangs: its reports go back to the queue, and its row is deleted an hour
+    after its last heartbeat by any loop that runs.</li>
+</ul>
+<p><code>heartbeat_seconds_ago</code> is the age of the worker's latest heartbeat, that
+  of its row or of one of its reports, and <code>stale</code> is <code>true</code> when it is above
+  the lease. <code>oldest_heartbeat_seconds_ago</code> is the age of the oldest
+  heartbeat of its reports, <code>null</code> when it runs none.
+- <code>worker_summary</code>: <code>alive</code> (busy and idle), <code>capacity</code> (the sum of their
+  <code>max_concurrent</code>; <code>null</code> when one is unlimited or unknown) and <code>idle_slots</code>.</p>
+<p><strong>No live worker</strong> (<code>worker_summary.alive</code> is 0): nothing starts the queued
+reports. That is expected for a few seconds while a worker starts (it writes
+its row on its first pass), while <code>app</code> and <code>worker</code> are stopped for a backup,
+or when no worker is meant to run (<code>--scale worker=0</code>). Otherwise:
+<code>docker compose ps worker</code> and <code>docker compose logs worker</code>.</p>
+<p>What it does not say:</p>
+<ul>
+<li>Why a worker is <code>stale</code>: the logs do.</li>
+<li>That a worker which crashed is gone, until its lease expires: for up to
+  180 s it is listed as it was, and counted in <code>capacity</code>.</li>
+<li>Anything about a worker that cannot reach the database: it writes no row,
+  so it is not listed, or turns <code>stale</code> if it was. Its container turns
+  <code>unhealthy</code> (<em>Health</em>, above).</li>
+<li>An idle worker of a version before schema version 14 (during an upgrade)
+  writes no row: it is listed only while it holds a report, with <code>role</code>,
+  <code>max_concurrent</code> and <code>started_at</code> at <code>null</code>, and <code>capacity</code> is then <code>null</code>.</li>
+<li>Whether the next report will succeed.</li>
+</ul>
+<h2 id="failed-reports">Failed reports<a class="headerlink" href="#failed-reports" title="Permanent link">&para;</a></h2>
+<p><code>counts.failed</code> counts them. The dashboard says "Pipeline failed", the progress
+dialog "Pipeline failed — check server logs": the page does not give the
+reason. Two places do:</p>
+<ul>
+<li>The report's last progress event. The stream of a finished report ends
+  there:</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>curl<span class="w"> </span>-sN<span class="w"> </span>http://127.0.0.1:8000/api/jobs/&lt;job-id&gt;/progress
+</code></pre></div>
+<p>ends with <code>event: done</code> and <code>data: {"status": "failed", "error": "..."}</code>.
+- The worker's log, <code>docker compose logs worker | grep &lt;job-id&gt;</code>:
+  <code>[Worker ERROR] job &lt;id&gt;: ...</code>, <code>[Worker TIMEOUT] job &lt;id&gt;: ...</code> (past
+  <code>WORKER_JOB_TIMEOUT</code>, 1800 s), or <code>Subprocess for job &lt;id&gt; crashed: ...</code>
+  (the subprocess was killed, often by the OOM killer: see <em>Sizing</em>).</p>
+<p>A report refused because the queue was full fails with "Queue is full (N jobs
+waiting) — try again later"; one whose uploaded file is gone, with "uploaded
+file is missing".</p>
+<h2 id="after-a-worker-is-killed">After a worker is killed<a class="headerlink" href="#after-a-worker-is-killed" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Check <code>docker compose ps worker</code> and <code>docker compose logs worker</code>. If only
+   the ingestion subprocess died, its surviving parent marks the job <code>failed</code>
+   and records the reason in the <code>done</code> event above. Check memory limits
+   before retrying. There is no lease to wait out for a settled failure.</li>
+<li>If the container died, run <code>docker compose up -d worker</code> if it has not
+   restarted. Keep the existing volumes. Do not upload the report again.
+   The loop checks for lost leases on each pass. By default heartbeats are
+   30 s apart (<code>WORKER_HEARTBEAT_S</code>); allow 180 s from the last heartbeat
+   (<code>WORKER_LEASE_TIMEOUT_S</code>) plus a poll. A <code>processing</code> job returns to
+   <code>queued</code>, a <code>running</code> rebuild to <code>pending</code>. An expired lease with
+   <code>attempts</code> at or above the limit means quarantine (<code>failed</code>). Both
+   <code>JOB_MAX_ATTEMPTS</code> and <code>REBUILD_MAX_ATTEMPTS</code> default to 3. A new finalize
+   reuses the rebuild row, including its previous claim count, so even the
+   first lost lease of a later revision can reach the limit. Check the reason
+   (<code>done</code> for ingestion, <code>rebuild_jobs.result</code> for rebuilds).</li>
+<li>Follow ingestion at <code>GET /api/jobs/&lt;id&gt;/progress</code>. Stage 3 can reuse
+   completed chunks from <code>output/&lt;id&gt;_stage3.ckpt.json</code> if the fingerprint
+   matches. A rebuild runs in a worker thread and recomputes stages 4 and 5
+   from the stored review decisions. Check <code>[rebuild]</code> in the worker log,
+   then <code>GET /api/jobs/&lt;id&gt;/bundle/status</code>: expect <code>bundle_stale: false</code>
+   and equal <code>review_revision</code> and <code>bundle_review_revision</code>. Verify the
+   decision in <code>GET /api/jobs/&lt;id&gt;/bundle</code>. After a failed rebuild, resolve
+   the logged cause and request <code>POST /api/jobs/&lt;id&gt;/finalize</code> again.</li>
+</ol>
+<p>The file rename and PostgreSQL commit are separate. A kill after the
+rename but before commit can leave a newer file on disk. Use the API:
+it serves the committed bundle, which can still be the previous revision.
+Atomic replacement protects readers against a process kill, not a power
+loss or machine crash: the file is synced, but its parent directory is not.
+For regular files the replacement preserves the existing read, write and
+execute bits; a new file is created 0600, readable by its owner only (before</p>
+<h1 id="1050-it-followed-the-process-umask-usually-0644-read-the-exports-as-the">1050 it followed the process umask, usually 0644): read the exports as the<a class="headerlink" href="#1050-it-followed-the-process-umask-usually-0644-read-the-exports-as-the" title="Permanent link">&para;</a></h1>
+<p>user the worker runs as, or change their mode. Replacement creates a
+new inode and does not copy ownership, special mode bits or custom ACLs.</p>
+<h2 id="disk">Disk<a class="headerlink" href="#disk" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Volume</th>
+<th>What grows</th>
+<th>How to see it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pg-data-18</code></td>
+<td>every report: its text, entities, relationships, decisions, progress events, bundle, ledger and baseline (up to 20 MB); the detection-rule store</td>
+<td><code>docker system df -v</code></td>
+</tr>
+<tr>
+<td><code>cti-state</code></td>
+<td><code>uploads/</code> (each source, up to 50 MB), <code>output/</code> (exported bundles, Stage 3 checkpoints)</td>
+<td><code>docker compose exec app du -sh /app/state/uploads /app/state/output</code></td>
+</tr>
+<tr>
+<td><code>cti-cache</code></td>
+<td>the models (2.6 GB) and corpora (0.2 GB) <code>bootstrap</code> downloads; it grows when they are downloaded again</td>
+<td><code>docker system df -v</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Nothing is deleted by default. Deleting a report deletes its rows and files;
+  <code>JOB_RETENTION_DAYS</code> (0 = never) deletes the finished reports idle for more
+  than N days (<a href="../configuration/">configuration.md</a>,
+  <a href="#what-counts-as-activity">what counts as activity</a>).</li>
+<li>A deleted report's rows go first. A file the filesystem refuses to remove (a
+  permission, a locked file, a volume that is not mounted) stays on disk, and
+  its path is kept in the table <code>job_file_cleanups</code> (version 22) until it is
+  removed. The removal is retried at each start of the API and of a worker, on
+  each retention sweep (hourly by default), and by a <code>DELETE</code> of the same report
+  id. The <code>DELETE</code> answer then carries <code>files_pending</code>, the number of files
+  still waiting. To see them:
+  <code>SELECT job_id, path, attempts, last_error FROM job_file_cleanups;</code>. A row
+  whose <code>attempts</code> keeps rising is a file the API process cannot remove: check
+  its owner and mode on the state volume. A row is dropped without removing its
+  file when its path is not directly in <code>uploads/</code>, <code>uploads/meta/</code> or <code>output/</code>.</li>
+<li>Ingestion and finalize write <code>output/.ctiparsor-export-&lt;16 hex&gt;.tmp</code>
+  before renaming it into place. A kill can leave an incomplete temp file.
+  Leave recent files alone: the API and worker sweep matching files older
+  than one hour at startup, and the worker repeats the sweep on its
+  retention timer even when job retention is disabled.
+  An export whose final name was a symbolic link is replaced by a regular
+  file: the link is not followed, so its target is not written.</li>
+<li>The container logs are capped: 5 files of 50 MB for each <code>app</code> and <code>worker</code>
+  container, 3 of 20 MB for <code>postgres</code>.</li>
+<li>After a few rebuilds the BuildKit cache is the largest item;
+  <code>docker builder prune</code> reclaims it (<a href="../docker/">docker.md</a>).</li>
+<li>No route reports the free space. Watch the filesystem of Docker's data
+  directory (<code>docker info --format '{{.DockerRootDir}}'</code>, then <code>df -h</code> on it).</li>
+</ul>
+<h3 id="what-counts-as-activity">What counts as activity<a class="headerlink" href="#what-counts-as-activity" title="Permanent link">&para;</a></h3>
+<p>The retention sweep (<code>JOB_RETENTION_DAYS</code>) deletes a finished report only when
+both of its clocks are older than the window:</p>
+<ul>
+<li><code>updated_at</code>, the last change the worker or a request made to the report
+  (a run ending, a bundle built, a status change);</li>
+<li><code>activity_at</code>, the last human decision or edit on its entities or
+  relationships (migration 21).</li>
+</ul>
+<p>Activity is written in the same transaction as the change it records, so a
+change that fails or is rolled back does not renew the report. These renew
+<code>activity_at</code>:</p>
+<ul>
+<li>accepting, rejecting or resetting an entity or a relationship (<code>PATCH</code>, and
+  the bulk routes <code>POST .../entities/bulk</code>, <code>POST .../entities/accept-pending</code>,
+  <code>POST .../relationships/bulk</code>), when the change touched at least one row;</li>
+<li>creating, editing or deleting an entity or a relationship (<code>POST</code>, <code>PATCH</code>,
+  <code>DELETE</code>).</li>
+</ul>
+<p>These do not: reading a report (<code>GET</code>, polling the status). Finalizing a report
+does renew it, but through <code>updated_at</code>: publishing the rebuilt bundle sets it.
+The automatic accept at the end of a run is part of that run, which also sets
+<code>updated_at</code>.</p>
+<p>Existing reports: migration 21 sets <code>activity_at</code> from the newest analyst
+decision in the decision journal. Edits that were not decisions (a value or a
+type changed by hand) are not in the journal and are not counted for reports
+that were last touched before the upgrade.</p>
+<p>A report kept by the sweep keeps its rows, decisions and files. The sweep logs
+<code>[retention] swept &lt;n&gt; job(s) older than &lt;d&gt;d</code> (<a href="#logs">Logs</a>).</p>
+<h2 id="sizing">Sizing<a class="headerlink" href="#sizing" title="Permanent link">&para;</a></h2>
+<ul>
+<li><code>WORKER_MAX_CONCURRENT</code> (default 1, in the code as in Compose): the reports
+  one worker runs at once. Each holds about 4.4 GB, mostly GLiNER. A run
+  loads the GLiNER model when <code>GLINER_ENTITY_TYPES</code> names a type, which the
+  default does (ADR-0098).</li>
+<li><code>CTI_WORKER_MEMORY</code> (default <code>6g</code>): the worker's memory limit. Size it
+  <code>WORKER_MAX_CONCURRENT × 4.4 GB + 1 GB</code>. Past it, the OOM killer takes a
+  report's subprocess and that report fails; the worker goes on.</li>
+<li>More reports at once: raise both, or add workers with
+  <code>docker compose up -d --scale worker=2</code> (each with its own limit and
+  memory); <code>worker_summary.capacity</code> sums their slots.</li>
+<li>Measure it on your host: <code>docker compose run --rm dev python
+  scripts/measure_cold_start.py</code> (<a href="../deployment/#5-workers-and-memory">deployment.md</a>).</li>
+<li><code>API_QUEUE_MAX_DEPTH</code> bounds the wait: past it, uploads get a 503.</li>
+</ul>
+<h2 id="backups">Backups<a class="headerlink" href="#backups" title="Permanent link">&para;</a></h2>
+<p>With the <code>backup</code> profile on, the status of the last run is in the file
+<code>/backup-status/status.json</code> on the <code>cti-backup-status</code> volume, and the app
+reports it on <code>/metrics</code> (see <a href="#monitoring-and-alerts">Monitoring and alerts</a>).
+Watch these:</p>
+<ul>
+<li><code>ok</code> is <code>false</code>, or <code>error</code> names a step. The run failed and kept every older
+  pair. Read the error, fix the cause (a full target, a wrong password file, a
+  database that was down), then run <code>docker compose --profile backup run --rm -e BACKUP_RUN_NOW=1 backup</code>.</li>
+<li><code>last_success</code> is older than a day. No run succeeded since then.</li>
+<li><code>file</code> is the newest pair. Check it with the commands in
+  <a href="../docker/#data-and-backups">docker.md</a>.</li>
+<li><code>could not write the status file</code> in the <code>backup</code> service's log. The pair was
+  written and checked, but <code>status.json</code> was not updated: the status volume is
+  not writable by uid 70. <code>last_success</code> then stays at the last run that did
+  write it, so <code>CtiparsorBackupTooOld</code> fires once that is more than 26 hours old.
+  <code>backup-init</code> is what makes the volume writable. Its status must be
+  <code>Exited (0)</code>: <code>docker compose --profile backup ps -a backup-init</code>. With the
+  current <code>compose.yaml</code>, <code>backup</code> starts only after that, so this message means
+  the volume's owner was changed afterwards, or the stack runs an older
+  <code>compose.yaml</code>.</li>
+<li>No <code>ctiparsor_backup_*</code> metric on <code>/metrics</code>. No status file exists yet, or the
+  app cannot read it. <code>CtiparsorBackupTooOld</code> then fires with <code>absent(...)</code>.</li>
+<li>The free space of <code>BACKUP_TARGET</code>. <code>BACKUP_KEEP</code> pairs take the space of
+  that many dumps and archives. The backup does not check the free space
+  itself: a full target makes a run fail, and the run then says so.</li>
+</ul>
+<p>Routing a failure to a person is the operator's job: the status file and the
+metrics are what to alert on.</p>
+<h2 id="logs">Logs<a class="headerlink" href="#logs" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>-f<span class="w"> </span>app<span class="w"> </span>worker
+</code></pre></div>
+<ul>
+<li>The worker's log holds the pipeline's lines for each report: each runs in a
+  subprocess of the worker.</li>
+<li><code>LOG_LEVEL</code> (<code>INFO</code>), and <code>LOG_FORMAT=json</code> for one JSON object per line;
+  <code>LOG_FILE</code> adds a rotated file (<a href="../configuration/">configuration.md</a>).</li>
+<li>At start, a worker logs one <code>optional dependencies missing: ...</code> warning when OCR,
+  <code>iocextract</code> (IPv6) or the spaCy model is absent. The reports it then processes show
+  the matching stage as <code>degraded</code> in their stage report.
+  Other stages report <code>degraded</code> or <code>failed</code> the same way when an embedded data file is unreadable
+  (benign warning lists fail Stage 4; the revoked-id table and the ATT&amp;CK reference pairs give <code>degraded</code>).</li>
+<li><code>docker compose logs postgres</code> for the database.</li>
+</ul>
+<h3 id="log-tags">Log tags<a class="headerlink" href="#log-tags" title="Permanent link">&para;</a></h3>
+<p>Each line the API and the pipeline log starts with a tag in square brackets, which names
+the part of the code that wrote it. The table lists every tag in <code>api/</code> and <code>pipeline/</code>.
+The command-line scripts in <code>scripts/</code> print their own <code>[tag]</code> lines to the console; they
+are not in the service logs and are not listed here. Lines at <code>DEBUG</code> are not shown at the
+default <code>LOG_LEVEL=INFO</code>.</p>
+<p>The examples are the messages as the code writes them; <code>&lt;...&gt;</code> stands for a value.</p>
+<table>
+<thead>
+<tr>
+<th>Tag</th>
+<th>Module</th>
+<th>What it covers</th>
+<th>Example</th>
+<th>When to worry</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[startup]</code></td>
+<td><code>api/main.py</code></td>
+<td>The API's start-up checks: the authentication mode, the default TLP, the ATT&amp;CK release, the browser for URL capture, the process role.</td>
+<td><code>[startup] authentication is OFF (AUTH_MODE=off): single-analyst use on loopback only; ...</code></td>
+<td>An <code>error</code> line: the process has stopped. A <code>warning</code> with <code>AUTH_MODE=off</code> on a host other people can reach.</td>
+</tr>
+<tr>
+<td><code>[queue]</code></td>
+<td><code>api/queue_loop.py</code></td>
+<td>A worker's start (its concurrency, poll, heartbeat and lease settings) and its stop request.</td>
+<td><code>[queue] worker &lt;id&gt; starting: max_concurrent=..., poll=...s, heartbeat=...s, lease=...s</code></td>
+<td>No <code>starting</code> line after a restart: the worker did not come up. <code>stop requested</code> without a restart: the worker is going down.</td>
+</tr>
+<tr>
+<td><code>[jobs]</code></td>
+<td><code>api/routes/_common.py</code></td>
+<td>A report upload whose queueing raised an error: the job could not be marked failed, or it was queued anyway and the start error is only logged.</td>
+<td><code>[jobs] job &lt;id&gt; is queued but its start reported an error: &lt;error&gt;</code></td>
+<td>A <code>could not mark unqueued job</code> line: the job may stay <code>uploaded</code> with no worker to run it; delete it and upload again.</td>
+</tr>
+<tr>
+<td><code>[review]</code></td>
+<td><code>api/routes/_common.py</code></td>
+<td>A change to a report's relationships that PostgreSQL cancelled to end a deadlock, usually with the deletion of the report, and that runs again (#1040).</td>
+<td><code>[review] create_relationship: deadlock, attempt 1/3</code></td>
+<td><code>attempt 3/3</code>: the request was answered 503 and wrote nothing; the analyst has to send it again.</td>
+</tr>
+<tr>
+<td><code>[rebuild]</code></td>
+<td><code>api/queue_loop.py</code></td>
+<td>An async rebuild job (<code>rebuild_jobs</code>, #1063): claim, start, outcome, drop when the job is deleted mid-build.</td>
+<td><code>[rebuild] job &lt;id&gt;: rebuild published (bundle_review_revision=...)</code></td>
+<td>An <code>error</code> line: the rebuild failed and the row is <code>failed</code>; the previous bundle stays served and <code>/bundle/status</code> reports <code>bundle_stale</code>.</td>
+</tr>
+<tr>
+<td><code>[export]</code></td>
+<td><code>api/routes/export.py</code></td>
+<td>An export push toward an administered OpenCTI destination (#677): enqueue, each attempt, delivered/failed.</td>
+<td><code>[export] job &lt;id&gt; -&gt; &lt;dest&gt; attempt 1/3 failed: ...</code></td>
+<td>A <code>failed</code> after the 3rd attempt: the <code>export_jobs</code> row keeps the error and <code>/api/jobs/&lt;id&gt;/export/status</code> shows it.</td>
+</tr>
+<tr>
+<td><code>[taxii]</code></td>
+<td><code>api/routes/export.py</code>, <code>api/taxii_client.py</code></td>
+<td>A TAXII 2.1 bundle push (#1023, ADR-0137): configuration/credentials/SSRF checks, TLS verification opt-out warning, delivered batch summary, and upstream/transport failures.</td>
+<td><code>[taxii] job &lt;id&gt; -&gt; collection &lt;cid&gt; (&lt;n&gt; objects, &lt;m&gt; batches, status=&lt;status&gt;, key=&lt;sha256-prefix&gt;)</code></td>
+<td><code>TAXII_TLS_VERIFY=false</code> in production, unusable <code>TAXII_AUTH_FILE</code> / <code>TAXII_*</code> config (503), or repeated <code>push failed</code> warnings (502).</td>
+</tr>
+<tr>
+<td><code>[rerun]</code></td>
+<td><code>api/routes/rerun.py</code>, <code>api/worker.py</code></td>
+<td>A rerun of a report as a child job (#690): the child created from the parent, the validated <code>run_config_overrides</code> applied to the worker's environment, and the review decisions inherited from the parent.</td>
+<td><code>[rerun] job &lt;id&gt; rerun as &lt;child-id&gt; (label=..., inherit_decisions=..., overrides=...)</code></td>
+<td>A <code>warning</code> that the inherited decisions were skipped: the child's rows stay pending, which is safe. A <code>warning</code> that the stored overrides are invalid: the job fails rather than run with a value the allow-list refused.</td>
+</tr>
+<tr>
+<td><code>[finalize]</code></td>
+<td><code>api/worker.py</code></td>
+<td>The step that builds a report's STIX bundle from the stored rows, including rebuilds after review decisions.</td>
+<td><code>[finalize] job &lt;id&gt;: the rebuilt bundle failed STIX schema validation (&lt;n&gt; error(s)); ...</code></td>
+<td>Every <code>error</code>: the job is not completed and its bundle is not served. The <code>warning</code> lines name what the bundle goes without, or a build that was not published or not recorded.</td>
+</tr>
+<tr>
+<td><code>[cancel]</code></td>
+<td><code>api/routes/jobs.py</code>, <code>api/worker.py</code>, <code>api/queue_loop.py</code></td>
+<td>The cancellation of a queued or processing report (#1150): the route that stores it, the subprocess that leaves without writing anything, a late result discarded over the cancel, and the queue loop's safety net terminating what is left.</td>
+<td><code>[cancel] job &lt;id&gt; cancelled by &lt;name&gt;</code></td>
+<td>A repeating <code>status not read</code> warning: the job store does not answer a running subprocess. An <code>ignored SIGTERM; killing it</code> line: the subprocess needed the kill.</td>
+</tr>
+<tr>
+<td><code>[auth]</code></td>
+<td><code>api/auth/deps.py</code>, <code>api/auth/oidc.py</code>, <code>api/routes/auth.py</code></td>
+<td>Sign-ins that fail or are locked, identity-provider sign-ins that are refused, accounts created or re-roled by the identity provider, and a route with no permission defined.</td>
+<td><code>[auth] failed sign-in for &lt;name&gt;</code></td>
+<td>Many failures for one name (a guessing attempt). Any <code>no permission is defined</code>: a route answers 403 because its permission is missing.</td>
+</tr>
+<tr>
+<td><code>[admin]</code></td>
+<td><code>api/routes/admin.py</code></td>
+<td>Each account and token change made through the admin routes: who did it and what changed. The password is never logged.</td>
+<td><code>[admin] &lt;actor&gt; created the &lt;role&gt; account &lt;name&gt;</code></td>
+<td>A change nobody on the team made.</td>
+</tr>
+<tr>
+<td><code>[audit]</code></td>
+<td><code>api/audit.py</code></td>
+<td>Failures of the audit trail: a record that could not be written, or the retention that could not be applied.</td>
+<td><code>[audit] could not write an audit row (&lt;error type&gt;); the answer to the request is not changed</code></td>
+<td>Any line. Requests answered while it fails are not in the audit trail (see <a href="#audit-trail">Audit trail</a>).</td>
+</tr>
+<tr>
+<td><code>[retention]</code></td>
+<td><code>api/routes/jobs.py</code></td>
+<td>The sweep that deletes finished jobs older than the retention period: how many it deleted, and the jobs it could not delete.</td>
+<td><code>[retention] swept &lt;n&gt; job(s) older than &lt;d&gt;d</code></td>
+<td>A <code>failed to delete job</code> error: that job was not deleted, and its files still use disk space (<a href="#disk">Disk</a>).</td>
+</tr>
+<tr>
+<td><code>[cleanup]</code></td>
+<td><code>api/routes/jobs.py</code></td>
+<td>The removal of the files of deleted reports: a file that could not be removed (its attempt number and the error), a path dropped because it is outside the job directories, and a warning with how many files still wait (<a href="#disk">Disk</a>).</td>
+<td><code>[cleanup] could not remove &lt;path&gt; of job &lt;id&gt; (attempt &lt;n&gt;): &lt;error&gt;</code></td>
+<td>Any <code>could not remove</code> line that repeats for the same path: the file stays on disk and its row stays in <code>job_file_cleanups</code>. A <code>pass stopped</code> error: the store or the filesystem failed during the retry, and the next pass runs it again.</td>
+</tr>
+<tr>
+<td><code>[baseline]</code></td>
+<td><code>api/baseline_store.py</code></td>
+<td>STIX objects of an uploaded baseline that are dropped as invalid, so they are not used for enrichment.</td>
+<td><code>[baseline] job &lt;id&gt;: dropped invalid STIX object &lt;id&gt; (&lt;reason&gt;): ...</code></td>
+<td>Many drops for one job: its enrichment is built from less than was uploaded.</td>
+</tr>
+<tr>
+<td><code>[db]</code></td>
+<td><code>api/migrate.py</code>, <code>api/db_identity.py</code></td>
+<td>Schema migrations applied at start, and the record of which PostgreSQL cluster the database is on (<code>db-identity.json</code> in the state directory).</td>
+<td><code>[db] schema version &lt;n&gt; applied: &lt;name&gt; (&lt;ms&gt; ms)</code></td>
+<td>A <code>could not record</code> warning: the cluster record was not written, so a later start cannot compare against it. The migration lines are normal.</td>
+</tr>
+<tr>
+<td><code>[health]</code></td>
+<td><code>api/main.py</code></td>
+<td><code>GET /api/health</code> found the job store unreachable, and answers 503.</td>
+<td><code>[health] job store unreachable: &lt;error&gt;</code></td>
+<td>Always: the Docker health check fails. Check the <code>postgres</code> service (<a href="#health">Health</a>).</td>
+</tr>
+<tr>
+<td><code>[metrics]</code></td>
+<td><code>api/routes/metrics.py</code></td>
+<td>Gaps in <code>/metrics</code>: the job store unreachable (<code>ctiparsor_database_up</code> is 0), the free disk unknown, or the backup status file unreadable.</td>
+<td><code>[metrics] job store unreachable: &lt;error&gt;</code></td>
+<td>Any line: the gauge for that part is missing or reads 0 (<a href="#monitoring-and-alerts">Monitoring</a>).</td>
+</tr>
+<tr>
+<td><code>[policy]</code></td>
+<td><code>api/routes/policy.py</code></td>
+<td>The policy page's last-run figures, when the stored bundle does not parse or the last run cannot be read.</td>
+<td><code>[policy] last run not read from the job store: &lt;error type&gt;: &lt;error&gt;</code></td>
+<td>The page shows "no run yet" while a run exists.</td>
+</tr>
+<tr>
+<td><code>[aliases]</code></td>
+<td><code>pipeline/aliases.py</code></td>
+<td>An alias file that cannot be read. Names are then not merged for the whole process.</td>
+<td><code>[aliases] &lt;file&gt; unreadable, no alias is resolved: &lt;error&gt;</code></td>
+<td>Any line: the file is broken, and the report's entity names are not resolved.</td>
+</tr>
+<tr>
+<td><code>[mitre_db]</code></td>
+<td><code>pipeline/mitre_db.py</code></td>
+<td>A file of revoked ATT&amp;CK ids that cannot be read; revoked ids are then not replaced.</td>
+<td><code>[mitre_db] &lt;file&gt; unreadable, revoked ids are not replaced: &lt;error&gt;</code></td>
+<td>Any line.</td>
+</tr>
+<tr>
+<td><code>[benign]</code></td>
+<td><code>pipeline/benign.py</code></td>
+<td>A warninglist or legitimate-file list that cannot be read. Without it, no list applies, or no file is marked legitimate.</td>
+<td><code>[benign] &lt;file&gt; unreadable, no warninglist applies: &lt;error&gt;</code></td>
+<td>Any line: no warninglist (or legitimate-file list) applies until the file is fixed.</td>
+</tr>
+<tr>
+<td><code>[corpora]</code></td>
+<td><code>pipeline/detection/sync.py</code></td>
+<td>A corpus sync that failed. The browser gets the step that failed; the log gets the exception text.</td>
+<td><code>[corpora] &lt;step&gt;: &lt;error text&gt;</code></td>
+<td>A failed sync: that corpus is not updated by it.</td>
+</tr>
+<tr>
+<td><code>[detection]</code></td>
+<td><code>pipeline/detection/</code></td>
+<td>Detection corpora: a registry that does not parse, a corpus path that is missing, a rule file skipped, and duplicate rule ids.</td>
+<td><code>[detection] corpus '&lt;name&gt;': path '&lt;root&gt;' missing — run sync_corpora first</code></td>
+<td>A missing corpus path or a skipped file: that corpus contributes no rules, or fewer.</td>
+</tr>
+<tr>
+<td><code>[gazetteer]</code></td>
+<td><code>pipeline/stage2b_gazetteer.py</code></td>
+<td>An entity found by the gazetteer with more occurrences in the report than the mention cap: the mention list keeps the first ones and the rest are dropped (<code>warning</code>, one per entity).</td>
+<td><code>[gazetteer] &lt;type&gt;:&lt;value&gt;: &lt;n&gt; more mentions than the cap &lt;cap&gt; — truncated</code></td>
+<td>Any line: the entity's mentions are not all listed; the entity itself is kept.</td>
+</tr>
+<tr>
+<td><code>[cyner]</code></td>
+<td><code>pipeline/stage2d_cyner.py</code></td>
+<td>An entity found by CyNER with more occurrences in the report than the mention cap; the same rule as <code>[gazetteer]</code> (<code>warning</code>, one per entity).</td>
+<td><code>[cyner] &lt;type&gt;:&lt;value&gt;: &lt;n&gt; more mentions than the cap &lt;cap&gt; — truncated</code></td>
+<td>Any line: the entity's mentions are not all listed; the entity itself is kept.</td>
+</tr>
+<tr>
+<td><code>[gliner]</code></td>
+<td><code>pipeline/stage2e_gliner.py</code></td>
+<td>An entity found by GLiNER with more occurrences in the report than the mention cap; the same rule as <code>[gazetteer]</code> (<code>warning</code>, one per entity).</td>
+<td><code>[gliner] &lt;type&gt;:&lt;value&gt;: &lt;n&gt; more mentions than the cap &lt;cap&gt; — truncated</code></td>
+<td>Any line: the entity's mentions are not all listed; the entity itself is kept.</td>
+</tr>
+<tr>
+<td><code>[mentions]</code></td>
+<td><code>pipeline/object_mentions.py</code></td>
+<td>Mentions located in the report text for an entity that no stage located: an entity with more occurrences than the cap (<code>warning</code>, one per entity, the same rule as the stage tags above), and a quote the model cited that cannot be located, so the entity is kept with no mention (<code>warning</code>).</td>
+<td><code>[mentions] &lt;type&gt;:&lt;value&gt; has &lt;n&gt; more occurrences than the cap &lt;cap&gt; — truncated</code></td>
+<td>Any line: the entity's mentions are not all listed, or the entity has no mention because its cited quote could not be found in the report.</td>
+</tr>
+<tr>
+<td><code>[calibration]</code></td>
+<td><code>pipeline/calibration.py</code></td>
+<td>Decided rows and proposed thresholds that are skipped: a confidence that is not a finite number, or a threshold outside 0 to 1.</td>
+<td><code>[calibration] skipping out-of-range proposed threshold &lt;value&gt; for (&lt;source&gt;, &lt;type&gt;)</code></td>
+<td>A count that grows from run to run: those rows are not used by calibration.</td>
+</tr>
+<tr>
+<td><code>[overrides]</code></td>
+<td><code>pipeline/overrides.py</code></td>
+<td>The analyst's deny and promote rows: how many were loaded, and how many entities a deny row removed.</td>
+<td><code>[overrides] &lt;n&gt; deny / &lt;m&gt; promote row(s) active</code></td>
+<td>An unexpected count after a change to the rows.</td>
+</tr>
+<tr>
+<td><code>[thresholds]</code></td>
+<td><code>pipeline/thresholds.py</code></td>
+<td>The calibrated cutoffs loaded at start. A count of 0 means the built-in thresholds apply.</td>
+<td><code>[thresholds] &lt;n&gt; calibrated cutoff(s) loaded</code></td>
+<td>Only when a count of 0 is not what was expected.</td>
+</tr>
+<tr>
+<td><code>[promotion]</code></td>
+<td><code>pipeline/promotion.py</code></td>
+<td>The gazetteer terms cannot be read, so promotion candidates are not checked against them.</td>
+<td><code>[promotion] gazetteer terms unavailable, candidates not checked against them: &lt;error&gt;</code></td>
+<td>Any line: a candidate may duplicate a name the gazetteer already holds.</td>
+</tr>
+<tr>
+<td><code>[capture]</code></td>
+<td><code>pipeline/web_capture.py</code></td>
+<td>Playwright is installed but does not load, so URL capture is off (<code>warning</code>); the other lines are <code>DEBUG</code>.</td>
+<td><code>[capture] Playwright is installed but does not load, URL capture is off: &lt;error&gt;</code></td>
+<td>The <code>warning</code>: URL sources cannot be captured until it is fixed.</td>
+</tr>
+<tr>
+<td><code>[anchor]</code></td>
+<td><code>pipeline/stage1_ingestion.py</code></td>
+<td>Capture or HTML metadata that cannot be read for a source. <code>DEBUG</code> only.</td>
+<td><code>[anchor] HTML metadata unreadable for &lt;file&gt;: &lt;error&gt;</code></td>
+<td>Not normally: the anchor is still looked for in the other sources.</td>
+</tr>
+<tr>
+<td><code>[object_properties]</code></td>
+<td><code>pipeline/object_properties.py</code></td>
+<td>The cited STIX object-properties pass (#975, ADR-0139): a failed per-entity question, a failed ledger annotation, and out-of-vocabulary values refused (counted, <code>warning</code>).</td>
+<td><code>[object_properties] refused &lt;n&gt; out-of-vocabulary value(s) for &lt;name&gt;</code></td>
+<td>Repeated refusals: the lexicon or the model proposes values outside the pinned STIX 2.1 vocabulary; those values are not written.</td>
+</tr>
+<tr>
+<td><code>[coref]</code></td>
+<td><code>pipeline/coref.py</code></td>
+<td>The document-level coreference pass (#951, <code>COREF_RESOLUTION=llm</code>): a failed, empty, unparseable or off-schema LLM answer means no chain is resolved and the run continues without it (<code>warning</code>).</td>
+<td><code>[coref] answer unparseable — no chain resolved</code></td>
+<td>Any line: the document-level anaphors of that report are not resolved; chunk-level extraction is unaffected.</td>
+</tr>
+<tr>
+<td><code>[two-pass]</code></td>
+<td><code>pipeline/stage3_llm.py</code></td>
+<td>The step-B candidate-pair scan of the two-pass relation mode (#964, <code>TWO_PASS_RELATIONS=true</code>, off by default): an entity whose mentions cannot be located in the report text is scanned with no spans, so it proposes no pair (<code>warning</code>).</td>
+<td><code>[two-pass] mention scan failed for '&lt;value&gt;': &lt;error&gt;</code></td>
+<td>Any line: that entity takes part in no candidate pair, so no two-pass relationship is proposed for it; free-form extraction (step A) is unaffected when the mode is off.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="audit-trail">Audit trail<a class="headerlink" href="#audit-trail" title="Permanent link">&para;</a></h2>
+<p>The API writes one audit record for each state-changing request under <code>/api/</code> (<code>POST</code>,
+<code>PUT</code>, <code>PATCH</code>, <code>DELETE</code>), whether the request was answered or refused, and one for each
+change made with <code>python -m api.admin</code>. Reads (<code>GET</code>) and <code>/metrics</code> are not recorded.
+The record is written after the answer, so a refused request is recorded too.</p>
+<p>Each record has these fields:</p>
+<ul>
+<li><code>at</code>: when the answer was written, UTC, ISO 8601.</li>
+<li><code>request_id</code>: the request id: the <code>X-Request-ID</code> header when it is well formed, else a
+  new one. Null for a command-line change.</li>
+<li><code>user_id</code>, <code>username</code>, <code>role</code>: the signed-in account. Null when the request was anonymous,
+  and with <code>AUTH_MODE=off</code>. For a command-line change, <code>username</code> is the operating-system
+  user who ran the command.</li>
+<li><code>auth</code>: <code>session</code> (the web cookie), <code>token</code> (a bearer token), <code>none</code> (no valid credentials)
+  or <code>cli</code> (a command-line change).</li>
+<li><code>method</code>: the HTTP method. Null for a command-line change.</li>
+<li><code>route</code>: the route template, for example <code>/api/jobs/{job_id}</code>. When no route matched (an
+  unknown path, or a refusal before routing) it is the raw path. For a command-line change
+  it is the command name, for example <code>create-token</code>.</li>
+<li><code>target</code>: the path parameters as a JSON object, for example <code>{"job_id": "..."}</code>. For a
+  command-line change, the account (<code>{"username": ...}</code>) or the token id (<code>{"token_id": ...}</code>).</li>
+<li><code>status</code>: the HTTP status of the answer. Null for a command-line change.</li>
+<li><code>outcome</code>: <code>ok</code> for 2xx and 3xx; <code>refused</code> for 401, 403, 404, 409 and 429; <code>error</code> for any
+  other status. A request that failed without an answer is recorded as status 500, <code>error</code>.</li>
+<li><code>client</code>: the client address as the application sees it. Behind a proxy, that is the
+  proxy's address, unless the proxy's forwarded address is trusted (<code>FORWARDED_ALLOW_IPS</code>).</li>
+<li><code>attempted</code>: on a sign-in only, the username typed, and only when an account of that name
+  exists. A name that matches no account is never written, so a typed password cannot appear.</li>
+</ul>
+<p>Never recorded: a request or response body, a query string, a header, a cookie, a token or
+a password.</p>
+<p>Where the records go:</p>
+<ul>
+<li><strong>A JSON line on standard output</strong> for each record, through the logger <code>ctiparsor.audit</code>.
+  It is always JSON, whatever <code>LOG_FORMAT</code> says, and has the key <code>"audit": true</code>. The log
+  system of the host collects it, for example
+  <code>docker compose logs app | grep '"audit": true'</code> shows the lines of the API container.
+  A change made with <code>python -m api.admin</code> writes its line to standard error, because
+  standard output carries the token of <code>create-token</code>.</li>
+<li><strong>A row of the table <code>audit_events</code></strong>, read with <code>GET /api/audit</code>.</li>
+</ul>
+<p>Retention: <code>AUDIT_RETENTION_DAYS</code> (default 365; <code>0</code> keeps every row, see
+<a href="../configuration/">configuration.md</a>). A row older than that is deleted. The check runs at
+most once an hour, on the write of a record. CTIParsor does not delete the lines on standard
+output; the retention of the log system applies to them.</p>
+<p>A database error while a row is written is logged (<code>[audit] could not write an audit row</code>),
+and the answer to the request does not change. The JSON line is still written. A line in the
+log with no row in <code>audit_events</code> points at the database.</p>
+<p>To read the table, sign in as an admin, or use an admin token:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>curl<span class="w"> </span>-fsS<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer ctp_..."</span><span class="w">   </span><span class="s2">"http://127.0.0.1:8000/api/audit?outcome=refused&amp;limit=50"</span>
+</code></pre></div>
+<p>The filters are <code>user</code> (a username), <code>route</code> (a route template), <code>outcome</code> (<code>ok</code>, <code>refused</code>
+or <code>error</code>), <code>since</code> and <code>until</code> (ISO 8601; <code>until</code> is exclusive) and <code>limit</code> (1 to 500, 100 by
+default). The list is newest first. When more records follow, the response header
+<code>X-Next-Cursor</code> holds the value for the <code>cursor</code> parameter of the next page.</p>
+<p>The table has no link to <code>users</code>: a record keeps the user id and name it was written with.
+An anonymous request refused with 401 (no session, no token) is written as a JSON line only, not as a row, so an unauthenticated client cannot fill the table; a failed sign-in (<code>POST /api/auth/login</code>, limited per address) is kept as a row. An unmatched path is cut to 256 characters.</p>
+<h2 id="monitoring-and-alerts">Monitoring and alerts<a class="headerlink" href="#monitoring-and-alerts" title="Permanent link">&para;</a></h2>
+<p><code>GET /metrics</code> serves Prometheus text format (0.0.4). It is left out of the
+API schema. It answers a client on loopback (127.0.0.0/8 or ::1), and a client
+from anywhere that sends the <code>METRICS_TOKEN</code> bearer. Any other request gets
+403. A request that carries <code>X-Forwarded-For</code>, <code>X-Real-IP</code> or <code>Forwarded</code> is
+not taken for loopback, whatever its address: it needs the token. Behind the
+<code>proxy</code> profile, nginx sets <code>X-Forwarded-For</code> on every request, so <code>/metrics</code>
+asks for the token there, even from the host. A connection through Docker's
+published port usually arrives from the Docker network's gateway instead, so
+such a scraper needs the token. Verify the scrape first:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>curl<span class="w"> </span>-fsS<span class="w"> </span>http://127.0.0.1:8000/metrics
+</code></pre></div>
+<p>A Prometheus container can reach the app over loopback if it shares the app's
+network namespace (<code>network_mode: "service:app"</code> in Compose). This is not run
+on the stack by the project: check the scrape before relying on it.</p>
+<p>From another host, set <code>METRICS_TOKEN</code> in <code>.env</code> (generate it with
+<code>openssl rand -hex 32</code>), and send it as a bearer. The token is accepted from
+any address; without it, only loopback without a proxy header is. Serve the
+scrape through the <code>proxy</code> profile (TLS), never on a plain port, since the token
+travels in each request. There, nginx's password does not apply to <code>/metrics</code>
+alone (its basic auth would refuse the bearer): the app's token check is that
+path's gate, and with <code>METRICS_TOKEN</code> empty it refuses every scrape through
+nginx. Keep the token in a file that only Prometheus reads:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nt">scrape_configs</span><span class="p">:</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">job_name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ctiparsor</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">    </span><span class="nt">scheme</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="w">    </span><span class="nt">metrics_path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/metrics</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="w">    </span><span class="nt">authorization</span><span class="p">:</span>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="w">      </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Bearer</span>
+<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="w">      </span><span class="nt">credentials_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/etc/prometheus/ctiparsor-metrics-token</span>
+<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="w">    </span><span class="nt">static_configs</span><span class="p">:</span>
+<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">targets</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"cti.example.org:443"</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<p>Use the same value as <code>METRICS_TOKEN</code> in the file. <code>/metrics</code> accepts only that
+token or a loopback client, whatever <code>AUTH_MODE</code> is: an API token (<code>ctp_…</code>) is
+not accepted there.</p>
+<p>The endpoint answers while the database is down: <code>ctiparsor_database_up</code> is
+0, and the metrics that need the database are left out.</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ctiparsor_jobs{status}</code></td>
+<td>jobs per status (every status is listed, at 0 when none)</td>
+</tr>
+<tr>
+<td><code>ctiparsor_failed_jobs</code></td>
+<td>jobs in status <code>failed</code></td>
+</tr>
+<tr>
+<td><code>ctiparsor_jobs_with_degraded_stages</code></td>
+<td>jobs whose stage report holds a <code>degraded</code> stage (it ran, on incomplete input: a missing optional dependency, pages OCR could not read)</td>
+</tr>
+<tr>
+<td><code>ctiparsor_jobs_with_failed_stages</code></td>
+<td>jobs whose stage report holds a <code>failed</code> stage</td>
+</tr>
+<tr>
+<td><code>ctiparsor_jobs_with_partial_reads{stage}</code></td>
+<td>jobs whose stage report holds a <code>partial_reads</code> entry for that stage — a bound made the stage read the document only in part (#940, ADR-0110); every stage id is listed, at 0 when none</td>
+</tr>
+<tr>
+<td><code>ctiparsor_oldest_queued_job_age_seconds</code></td>
+<td>age of the oldest <code>queued</code> job; 0 when the queue is empty</td>
+</tr>
+<tr>
+<td><code>ctiparsor_workers{state}</code></td>
+<td>worker loops: <code>busy</code>, <code>idle</code>, <code>stale</code> (the rule of <code>GET /api/queue/status</code>)</td>
+</tr>
+<tr>
+<td><code>ctiparsor_bundles{validation}</code></td>
+<td>stored STIX bundles per Stage 5 verdict: <code>validated</code>, <code>unverified</code> (the JSON schemas were missing), <code>unknown</code> (no verdict stored) or <code>invalid</code> (refused, not served); every label is listed, at 0 when none — an installation without the schemas sees its <code>unverified</code> series (ADR-0111, #930)</td>
+</tr>
+<tr>
+<td><code>ctiparsor_database_up</code></td>
+<td>1 when PostgreSQL answers <code>SELECT 1</code>, else 0</td>
+</tr>
+<tr>
+<td><code>ctiparsor_state_dir_free_bytes</code>, <code>ctiparsor_state_dir_total_bytes</code></td>
+<td>free and total bytes of the filesystem holding the state directory</td>
+</tr>
+<tr>
+<td><code>ctiparsor_backup_last_attempt_ok</code></td>
+<td>1 when the last backup attempt succeeded, 0 when it failed; absent without a status file</td>
+</tr>
+<tr>
+<td><code>ctiparsor_backup_last_success_timestamp_seconds</code></td>
+<td>Unix time of the last successful backup; absent until one succeeds</td>
+</tr>
+</tbody>
+</table>
+<p>The alert rules are in <code>docs/monitoring/ctiparsor.rules.yml</code>. Each alert below
+names its rule. Routing the alerts to people (Alertmanager, mail, chat) is the
+operator's to set up.
+The failure cases that check these alerts, and the restore drill, are in <a href="../releases/1.0-failure-recipe/">1.0-failure-recipe.md</a>.
+A versioned Grafana dashboard of the same metrics is in
+<a href="https://github.com/Stixaly/CTIParsor/blob/main/docs/monitoring/ctiparsor.dashboard.json">docs/monitoring/ctiparsor.dashboard.json</a>
+— see <em>Grafana dashboard and monitoring profile</em> below.</p>
+<h3 id="no-live-worker">No live worker<a class="headerlink" href="#no-live-worker" title="Permanent link">&para;</a></h3>
+<p><code>CtiparsorNoLiveWorker</code>: no worker loop is <code>busy</code> or <code>idle</code> for 5 minutes.
+Queued reports do not run. Check <code>docker compose ps worker</code> and
+<code>docker compose logs worker</code>; the <em>Health</em> and <em>The queue and its workers</em>
+sections say what the worker's state and log mean. A worker container that
+exits is restarted by Docker; one that is <code>unhealthy</code> is not.
+Confirm on <code>/metrics</code>: <code>ctiparsor_workers{state=~"busy|idle"}</code> at 0, or
+<code>GET /api/queue/status</code> with no <code>busy</code>/<code>idle</code> worker. Not this alert when one
+worker is <code>busy</code> on a long report: the queue is running, only slow.</p>
+<h3 id="queue-wait-too-long">Queue wait too long<a class="headerlink" href="#queue-wait-too-long" title="Permanent link">&para;</a></h3>
+<p><code>CtiparsorQueueWaitTooLong</code>: the oldest queued report has waited more than
+30 minutes (<code>ctiparsor_oldest_queued_job_age_seconds</code> above 1800), for 5
+minutes. Look at <code>worker_summary.idle_slots</code> in <code>GET /api/queue/status</code>. Zero
+slots with busy workers means the reports are running and the queue is simply
+long. Free slots with no progress means a worker is stuck: its log names the
+report. Confirm the age held for the rule's 5 minutes
+(<code>ctiparsor_oldest_queued_job_age_seconds</code> above 1800 on <code>/metrics</code>). Not this
+alert when every worker is busy: a long queue with no free slot is
+throughput, not a stall.</p>
+<h3 id="failed-reports-rising">Failed reports rising<a class="headerlink" href="#failed-reports-rising" title="Permanent link">&para;</a></h3>
+<p><code>CtiparsorFailedJobsRising</code>: more than 3 more jobs are in status <code>failed</code> than
+an hour ago. The rule is net of requeues and deletions. Read the reason of each
+recent failure, as in <em>Failed reports</em> above. Confirm with
+<code>delta(ctiparsor_failed_jobs[1h])</code> on <code>/metrics</code>. Not this alert when failures
+were requeued or deleted within the same hour: the rule nets both out.</p>
+<h3 id="database-down">Database down<a class="headerlink" href="#database-down" title="Permanent link">&para;</a></h3>
+<p><code>CtiparsorDatabaseDown</code>: <code>ctiparsor_database_up</code> is 0 for 1 minute.
+<code>GET /api/health</code> returns 503 in the same case. Check <code>docker compose ps
+postgres</code> and <code>docker compose logs postgres</code>, then the app's log
+(<code>[health] job store unreachable</code>). Confirm both signals agree. Not this alert
+during a planned Postgres restart shorter than the rule's 1 minute.</p>
+<h3 id="disk-nearly-full">Disk nearly full<a class="headerlink" href="#disk-nearly-full" title="Permanent link">&para;</a></h3>
+<p><code>CtiparsorDiskNearlyFull</code>: free space under the state directory is below 10 %
+of the filesystem, or below 2 GiB, for 10 minutes. Nothing here deletes data
+by itself, except <code>JOB_RETENTION_DAYS</code> if it is set. Find the largest items
+with the table in <em>Disk</em> above.</p>
+<p>The alert was checked on 2026-11-13 on a 4 GiB dedicated filesystem filled to
+1 GiB free: it held for its 10 minutes and cleared after the filler was removed
+(<a href="../releases/1.0-failure-recipe/#run-of-2026-11-13-on-3c4fd6c-ops-qualification-710">failure recipe run of 2026-11-13</a>).
+Confirm the fraction, not the directory: <code>ctiparsor_state_dir_free_bytes /
+ctiparsor_state_dir_total_bytes</code> below 0.10 on <code>/metrics</code>. Not this alert when
+another mount sharing the disk (the backup target, say) is the one full: the
+metric measures the state directory's own filesystem only.</p>
+<h3 id="backup-too-old">Backup too old<a class="headerlink" href="#backup-too-old" title="Permanent link">&para;</a></h3>
+<p><code>CtiparsorBackupTooOld</code>: the last successful backup is more than 26 hours old,
+or no backup has been reported (the metric is absent). An absent metric means
+the <code>backup</code> service has not written its status file: it is not started
+(<code>docker compose --profile backup up -d backup</code>), or it has no volume. An
+installation that runs no scheduled backup gets this alert too; run the
+backup or leave the rule out. The status file holds the timestamps:
+<code>docker compose --profile backup logs backup</code>. Confirm the distinction: an
+absent <code>ctiparsor_backup_last_success_timestamp_seconds</code> means the <code>backup</code>
+service never reported (not started, or no volume), and the rule fires on that
+too. Not this alert when you run backups on your own schedule: adjust the 26 h
+or leave the rule out.</p>
+<h3 id="backup-failed">Backup failed<a class="headerlink" href="#backup-failed" title="Permanent link">&para;</a></h3>
+<p><code>CtiparsorBackupLastAttemptFailed</code>: the last backup attempt reported
+<code>ok: false</code>. The <code>error</code> field of the status file says why, and the older
+backups are kept. Fix the cause (the target path, the disk, the database
+password) and run the backup again with <code>BACKUP_RUN_NOW=1</code>. Confirm
+<code>ctiparsor_backup_last_attempt_ok</code> is 0 on <code>/metrics</code>. Not this alert when the
+failure was a one-off and the next scheduled run succeeded: the metric reports
+the last attempt only.</p>
+<h3 id="grafana-dashboard-and-monitoring-profile-945">Grafana dashboard and monitoring profile (#945)<a class="headerlink" href="#grafana-dashboard-and-monitoring-profile-945" title="Permanent link">&para;</a></h3>
+<p><a href="https://github.com/Stixaly/CTIParsor/blob/main/docs/monitoring/ctiparsor.dashboard.json">docs/monitoring/ctiparsor.dashboard.json</a>
+is a versioned Grafana dashboard built ONLY on the metrics of <code>/metrics</code> above:
+queue and oldest queued age, workers by state, failed jobs (level and 1 h
+delta), degraded/failed stages, partial reads by stage, bundle verdicts,
+database, free disk, and the age/result of the last backup. Import it into any
+Grafana 10.2+ (it declares <code>schemaVersion</code> 39 and the Prometheus datasource
+uid <code>prometheus</code>), or run the ready-made stack:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>.secrets<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">umask</span><span class="w"> </span><span class="m">077</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>openssl<span class="w"> </span>rand<span class="w"> </span>-hex<span class="w"> </span><span class="m">32</span><span class="w"> </span>&gt;<span class="w"> </span>.secrets/grafana_admin_password<span class="w">   </span><span class="c1"># chmod 600, never committed</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>--profile<span class="w"> </span>monitoring<span class="w"> </span>up<span class="w"> </span>-d
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="c1"># Grafana on http://127.0.0.1:3000 (loopback only), admin user + that password</span>
+</code></pre></div>
+<p>Prometheus shares the app's network namespace and scrapes <code>GET /metrics</code> on
+loopback, so it needs no <code>METRICS_TOKEN</code> and publishes no port; it loads
+<code>docs/monitoring/ctiparsor.rules.yml</code> and evaluates the alerts. Grafana is
+provisioned with the Prometheus datasource and the dashboard. Both images are
+pinned by digest in compose.yaml. <strong>Experimental</strong> (ADR-0122): the profile is
+off by default, outside the supported perimeter, and its ports, provisioning
+and digests may change without a migration note.</p>
+<p><code>tests/test_monitoring_consistency.py</code> keeps the three files honest against
+the code: it scrapes the real <code>/metrics</code> (bounded read) and fails if a metric
+cited by the dashboard or by a rule is not exported, if an alert has no runbook
+or points at a section that does not exist, or if <code>/metrics</code> is unavailable or
+empty. Renaming a metric in the API without updating the files fails the build.</p>
+<p><strong>Metrics noticed missing while building the dashboard</strong> (listed here, NOT
+added in this PR — they need an API change, out of scope for #945): LLM calls
+per report (count, duration, errors, truncated answers — <code>pipeline/llm_stats.py</code>
+tracks them per run but <code>/metrics</code> does not export them), per-stage duration
+and per-stage failure RATE (only job counts with degraded/failed stages are
+exported, not how long a stage took or how often it fails), and a queue-wait
+histogram (only the oldest age is exported).</p>
+<p><strong>Checked locally on 2026-12-14</strong> against the API started on <code>127.0.0.1:8030</code>
+(feature branch, job store <code>ctiparsor_f945</code>): the full <code>/metrics</code> output was
+3 631 bytes and 13 families; every metric cited by the dashboard and by the
+rules is among them. The two backup alerts were exercised by rewriting the
+backup status file between scrapes: no status file → both <code>ctiparsor_backup_*</code>
+metrics absent, so <code>CtiparsorBackupTooOld</code> fires on <code>absent(...)</code>;
+<code>ok: false</code> → <code>ctiparsor_backup_last_attempt_ok 0</code>, the condition of
+<code>CtiparsorBackupLastAttemptFailed</code>; <code>last_success</code> 30 h old → age 108 000 s &gt;
+93 600 s, the condition of <code>CtiparsorBackupTooOld</code>; <code>ok: true</code> just now →
+neither fires. A request carrying <code>X-Forwarded-For</code> without the token gets 403.
+<code>docker compose --profile monitoring config</code> validates (RC 0) and the profile
+adds only <code>prometheus</code> and <code>grafana</code> to the default four services. The profile
+was also started once locally on 2026-12-14 (<code>up -d --no-deps</code> of the three
+services, app pointed at a throwaway PostgreSQL): Prometheus shared the app's
+network namespace and scraped <code>127.0.0.1:8000</code> with no token (target <code>up</code>),
+loaded all 7 rules of <code>ctiparsor.rules.yml</code>, and evaluated them
+(<code>CtiparsorNoLiveWorker</code> went <code>pending</code> — no worker was running, as expected);
+Grafana 11.6.6 served on <code>127.0.0.1:3000</code> only, provisioned the <code>prometheus</code>
+datasource (<code>http://app:9090</code>, default) and the dashboard
+(<code>ctiparsor-operations</code>, schemaVersion 39, 18 panels), and answered PromQL
+queries through it (<code>ctiparsor_database_up</code>, <code>sum by (status) (ctiparsor_jobs)</code>,
+<code>ctiparsor_backup_last_attempt_ok</code>, <code>ALERTS</code>); anonymous access and a wrong
+password both got 401, the admin password came only from
+<code>.secrets/grafana_admin_password</code>. Note for operators: Grafana applies that file
+at first initialization of its data volume — create the file before the first
+<code>up</code>, not after.</p>
+<h2 id="opencti-export-677-adr-0118">OpenCTI export (#677, ADR-0118)<a class="headerlink" href="#opencti-export-677-adr-0118" title="Permanent link">&para;</a></h2>
+<p>An analyst pushes a report's <strong>validated</strong> STIX bundle to an administered OpenCTI
+destination; every push is a row of the <code>export_jobs</code> ledger. The manual scripts
+(<code>scripts/opencti_import_bundle.py</code> and friends) stay for offline checks against the
+throwaway instance; the in-app flow is the route below.</p>
+<h3 id="configure-once-admin">Configure once (admin)<a class="headerlink" href="#configure-once-admin" title="Permanent link">&para;</a></h3>
+<ol>
+<li>Put the OpenCTI API token in a file the app can read, <code>chmod 600</code> — the export
+   refuses the file otherwise — and point <code>OPENCTI_TOKEN_FILE</code> at it. Under Docker,
+   mount it like the database password (<code>./.secrets/opencti_token:/run/secrets/opencti_token:ro</code>,
+   already in compose.yaml) and set <code>OPENCTI_TOKEN_FILE=/run/secrets/opencti_token</code>.
+   The token is never in an env var, git, or a log line.</li>
+<li>Register the destination (admin role):</li>
+</ol>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>POST /api/export/destinations
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>{"name": "prod", "url": "https://opencti.example.org", "max_tlp": "AMBER"}
+</code></pre></div>
+<p>The URL must be <code>https</code> (plain http only for a dev-allowlisted loopback host —
+   see below) and every address its name resolves to must be public; the same check
+   runs again at each export and each redirect. <code>max_tlp</code> is the ceiling: a job more
+   restrictive than it is refused (409, fail-closed). <code>GET</code>/<code>DELETE
+   /api/export/destinations[/{name}]</code> list and remove them.</p>
+<h3 id="export-analyst">Export (analyst)<a class="headerlink" href="#export-analyst" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>POST /api/jobs/{job_id}/export/opencti   {"destination": "prod"}
+</code></pre></div>
+<ul>
+<li>409 when the job has no bundle yet or Stage 5's schemas refused it (ADR-0084), or
+  the job's TLP is above the destination's <code>max_tlp</code>.</li>
+<li>503 when <code>OPENCTI_TOKEN_FILE</code> is unset, unreadable, group/other-readable, or empty.</li>
+<li>The answer is the ledger row: <code>status</code> (<code>delivered</code>), <code>idempotency_key</code> (sha256 of
+  the bundle bytes pushed), <code>attempts</code>, <code>result</code> (the per-object import result:
+  how many objects were imported, skipped or refused by OpenCTI — a partial result,
+  refusals listed). Pushing the same bundle again to the same destination answers
+  the same record without sending anything; a push through another destination
+  re-imports every object, which OpenCTI upserts by STIX id — no duplicates.</li>
+<li>If the destination cannot be reached, the push is retried at most
+  <code>OPENCTI_MAX_ATTEMPTS</code> (3) times with backoff (<code>OPENCTI_RETRY_BACKOFF_S</code>), then the
+  route answers 502 with the <code>failed</code> row — never silently. A push a dead process
+  left mid-flight is marked <code>failed</code> ("interrupted") by the next export call.</li>
+<li><code>GET /api/jobs/{job_id}/export</code> (reader) lists the ledger of a job.</li>
+<li>404 when the report was deleted at the same moment. If that happened during a push,
+  <code>detail</code> says that objects may already be in the destination: the push in progress is
+  not interrupted, no other attempt is made, and the ledger row goes with the report. The
+  audit trail keeps the request as refused (404); an <code>[export]</code> warning in the log says
+  whether the push was delivered. Deleting a report removes nothing from OpenCTI.</li>
+</ul>
+<p>The bundle is sent exactly as stored, hostile content included: OpenCTI is the one
+that must escape what it renders. The route is a <code>POST /api/...</code>, so it appears in
+the audit trail; audit records never hold a body, cookie or token.</p>
+<h3 id="dev-against-the-throwaway-opencti">Dev against the throwaway OpenCTI<a class="headerlink" href="#dev-against-the-throwaway-opencti" title="Permanent link">&para;</a></h3>
+<p><code>docker/opencti-test/compose.yaml</code> publishes the platform on <code>127.0.0.1:4000</code> over
+plain http. With the API running on the same host:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>OPENCTI_DEV_ALLOWLIST=127.0.0.1     # loopback only, never in production
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>OPENCTI_TOKEN_FILE=&lt;file with OPENCTI_ADMIN_TOKEN from docker/opencti-test/.env, chmod 600&gt;
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>POST /api/export/destinations  {"name": "opencti-test", "url": "http://127.0.0.1:4000", "max_tlp": "RED"}
+</code></pre></div>
+<p>The allowlist only ever admits hosts that resolve to loopback; inside the app
+container it stays empty and destinations must be public https URLs (the destination
+is reached through the <code>frontend</code> network, the only egress one).</p>
+<h3 id="knobs">Knobs<a class="headerlink" href="#knobs" title="Permanent link">&para;</a></h3>
+<p><code>OPENCTI_TIMEOUT_S</code> (30, connect capped at 10 s), <code>OPENCTI_MAX_RESPONSE_BYTES</code>
+(10 MiB, enforced while streaming, Content-Length never trusted),
+<code>OPENCTI_MAX_REDIRECTS</code> (5), <code>OPENCTI_MAX_BUNDLE_BYTES</code> (32 MiB),
+<code>OPENCTI_STALE_EXPORT_S</code> (300, after which a mid-push row is "interrupted"),
+<code>OPENCTI_MAX_RESULT_CHARS</code> (65536, cap on the stored result JSON).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "search.suggest", "search.highlight", "content.code.copy"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
