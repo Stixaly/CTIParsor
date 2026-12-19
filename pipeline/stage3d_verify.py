@@ -132,6 +132,21 @@ _VERIFY_BLIND = env_bool("STIX_VERIFY_BLIND", default=False)
 _VERIFY_MULTICLASS = env_bool("STIX_VERIFY_MULTICLASS", default=False)
 _VERIFY_PARAGRAPH_FIRST = env_bool("STIX_VERIFY_PARAGRAPH_FIRST", default=False)
 
+
+def min_rels() -> int:
+    """STIX_VERIFY_MIN_RELS read at CALL time (issue #1269).  The module-level
+    constant above is only the import-time default: stage3_settings()'s Stage 3
+    fingerprint reads the environment dynamically, so the execution must read
+    the same value the same way — otherwise a flag set after import is ignored
+    by the pass while the fingerprint records it (or the reverse)."""
+    return env_int("STIX_VERIFY_MIN_RELS", default=_VERIFY_MIN_RELS)
+
+
+def hold_non_statement_enabled() -> bool:
+    """STIX_VERIFY_HOLD_NON_STATEMENT read at CALL time (issue #1269) — the
+    same source stage3_settings()'s fingerprint reads."""
+    return env_bool("STIX_VERIFY_HOLD_NON_STATEMENT", default=_VERIFY_HOLD_NON_STATEMENT)
+
 # Ce que la sentence citée EST, rendu par le vérifieur dans `context` (#670).
 # La décision ne vient jamais d'une regex sur « not »/« should » dans le code :
 # elle vient du champ structuré rendu par le modèle, plus du contrôle
@@ -168,11 +183,15 @@ class _VerifyItem(BaseModel):
 
 class _BlindItem(BaseModel):
     """One row of a blind-question answer (issue #962, STIX_VERIFY_BLIND):
-    the claim is NOT shown, so the row is (question, tool/malware, sentence)."""
+    the claim is NOT shown, so the row is (question, tool/malware, sentence).
+    `context` (issue #1269) is optional: a blind row may say what the quoted
+    sentence IS, and the code passes it through to the hold_non_statement
+    decision when it is there."""
     model_config = ConfigDict(extra="forbid")
     q: int
     target: str
     quote: str | None = None
+    context: str | None = None
 
 
 def verify_response_schema(count: int, *, blind: bool = False, cite_first: bool = False,
@@ -190,6 +209,9 @@ def verify_response_schema(count: int, *, blind: bool = False, cite_first: bool 
     if blind:
         schema = model_response_schema(_BlindItem, name="verify_relationships_blind", root_array=True)
         schema["items"]["properties"]["q"] = {"type": "integer", "enum": list(range(1, count + 1))}
+        # Issue #1269: a blind row may carry the closed-list `context` (#670) so
+        # the hold_non_statement decision can be taken on it when present.
+        schema["items"]["properties"]["context"] = {"type": "string", "enum": list(VERIFY_CONTEXTS)}
         return schema
     schema = model_response_schema(_VerifyItem, name="verify_relationships", root_array=True)
     item = schema["items"]
@@ -589,49 +611,68 @@ def verify_relationships(
     or there are fewer than STIX_VERIFY_MIN_RELS relationships.
 
     Issue #962 form variants (each None falls back to its env flag, default
-    off): `cite_first` asks for the quote + justification before the verdict,
-    `blind` hides the claims and asks per actor which tools/malware the passage
-    says it uses (the code then compares, a claim not retrieved goes to
-    review), `multiclass` takes a four-class verdict instead of a boolean, and
+    off, read at CALL time — issue #1269: the module constants are only the
+    import-time defaults, so a flag set after import is honored here exactly
+    as stage3_settings()'s fingerprint records it): `cite_first` asks for the
+    quote + justification before the verdict, `blind` hides the claims and
+    asks per actor which tools/malware the passage says it uses (the code
+    then compares — only a claim whose OWN verb is "uses" can be retrieved,
+    and a claim the blind answer does not retrieve goes to review),
+    `multiclass` takes a four-class verdict instead of a boolean, and
     `paragraph_first` verifies against the paragraph of each claim's
     extraction citation first, widening to the whole text only for the claims
     nothing was found for there.
+
+    Issue #1269: `blind` combined with `hold_non_statement` is rejected
+    explicitly (a warning is logged and the blind pass runs WITHOUT
+    hold_non_statement) — the blind question carries no per-claim `context`,
+    so holding on a missing context would hold 100% of the retrieved claims.
     """
-    if not (_VERIFY_ENABLED if enabled is None else enabled):
+    if not (env_bool("ENABLE_STIX_VERIFICATION", default=_VERIFY_ENABLED)
+            if enabled is None else enabled):
         return result
 
     rels = result.relationships
-    if not rels or len(rels) < _VERIFY_MIN_RELS:
+    if not rels or len(rels) < min_rels():
         return result
 
     # The quote cap bounds the quote the model may return: longer for a whole-report pass.
     quote_cap = 1_000 if document else 500
-    bs = max(1, _VERIFY_BATCH if batch_size is None else batch_size)
-    hold_ns = _VERIFY_HOLD_NON_STATEMENT if hold_non_statement is None else hold_non_statement
-    pf = _VERIFY_PARAGRAPH_FIRST if paragraph_first is None else paragraph_first
-    if blind is None and cite_first is None and multiclass is None:
-        # No per-call form: use the env-selected module-level prompts.
-        system = _VERIFY_SYSTEM_DOCUMENT if document else _VERIFY_SYSTEM
-        cf = _VERIFY_CITE_FIRST
-        bl = _VERIFY_BLIND
-        mc = _VERIFY_MULTICLASS
+    bs = max(1, (env_int("STIX_VERIFY_BATCH_SIZE", default=_VERIFY_BATCH)
+                 if batch_size is None else batch_size))
+    hold_ns = hold_non_statement_enabled() if hold_non_statement is None else hold_non_statement
+    pf = (env_bool("STIX_VERIFY_PARAGRAPH_FIRST", default=_VERIFY_PARAGRAPH_FIRST)
+          if paragraph_first is None else paragraph_first)
+    bl = env_bool("STIX_VERIFY_BLIND", default=_VERIFY_BLIND) if blind is None else blind
+    cf = (env_bool("STIX_VERIFY_CITE_FIRST", default=_VERIFY_CITE_FIRST)
+          if cite_first is None else cite_first)
+    mc = (env_bool("STIX_VERIFY_MULTICLASS", default=_VERIFY_MULTICLASS)
+          if multiclass is None else multiclass)
+    if bl:
+        # The blind form has no per-claim verdict to classify: it takes
+        # precedence over cite_first / multiclass (same as the env rebinding).
+        system = _VERIFY_SYSTEM_BLIND
+        cf = mc = False
     else:
-        # A per-call form is selected: resolve it from the pristine base prompts,
-        # so an explicit kwarg always means exactly that form.
-        bl = _VERIFY_BLIND if blind is None else blind
-        cf = _VERIFY_CITE_FIRST if cite_first is None else cite_first
-        mc = _VERIFY_MULTICLASS if multiclass is None else multiclass
-        if bl:
-            # The blind form has no per-claim verdict to classify: it takes
-            # precedence over cite_first / multiclass (same as the env rebinding).
-            system = _VERIFY_SYSTEM_BLIND
-            cf = mc = False
-        else:
-            system = _VERIFY_SYSTEM_DOCUMENT_BASE if document else _VERIFY_SYSTEM_BASE
-            if cf:
-                system = system + "\n\n" + _CITE_FIRST_RULE
-            if mc:
-                system = system + "\n\n" + _MULTICLASS_RULE
+        system = _VERIFY_SYSTEM_DOCUMENT_BASE if document else _VERIFY_SYSTEM_BASE
+        if cf:
+            system = system + "\n\n" + _CITE_FIRST_RULE
+        if mc:
+            system = system + "\n\n" + _MULTICLASS_RULE
+    if pf:
+        system = system + "\n\n" + _PARAGRAPH_FIRST_RULE
+    if bl and hold_ns:
+        # Issue #1269: the blind question has no per-claim `context` to judge
+        # (#670), so with hold_non_statement on, every retrieved claim would be
+        # held with "verification gave no context" — 100% of them.  The
+        # combination is rejected explicitly: the blind pass runs without
+        # hold_non_statement.  (A blind row that DOES carry `context` is still
+        # evaluated when _verify_batch is called directly with both flags.)
+        logger.warning("STIX_VERIFY_BLIND + STIX_VERIFY_HOLD_NON_STATEMENT is an "
+                       "incompatible combination (the blind question carries no "
+                       "per-claim context): running the blind pass WITHOUT "
+                       "hold_non_statement (#1269)")
+        hold_ns = False
     # The words of the text are computed once and used to find each quote in the text.
     text_words = words(text)
     verified_rels: list = []
@@ -711,6 +752,20 @@ def _verdict_class(v: dict) -> str | None:
 def _norm_name(name: str) -> str:
     """A name as the blind comparison reads it: case- and spacing-insensitive."""
     return " ".join(name.lower().split())
+
+
+# The verb the blind question asks about (issue #962): "which tools or malware
+# does the actor USE".  A retrieved blind row therefore only ever speaks for
+# this verb — issue #1269 keyed the comparison by name alone, so a blind "uses"
+# row verified an "authored-by" claim.
+_BLIND_VERB = "uses"
+
+
+def _norm_verb(verb: str) -> str:
+    """A relationship verb as the blind comparison reads it: case- and
+    separator-insensitive ("Authored By" == "authored-by")."""
+    import re as _re
+    return _re.sub(r"[\s_]+", "-", verb.strip().lower())
 
 
 def _citation_passage(text: str, evidence_texts: list) -> str | None:
@@ -804,20 +859,45 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
             llm_stats.bump("rel_verification_unparsed")
             return _Batch(held=[hold(r, "verification answer unparseable") for r in rels])
         llm_stats.bump("rel_verification_ok")
-        # The code-side comparison: (actor, tool/malware) pairs the blind answer
-        # states, with their sentence.  A claim whose pair is not there is not
+        # The code-side comparison: (actor, verb, tool/malware) triples the blind
+        # answer states, with their sentence.  Issue #1269: the key used to be
+        # the bare (actor, target) pair — a blind "uses" row therefore verified
+        # an "authored-by" claim.  The verb is now part of the key, and since
+        # the blind question only asks what an actor USES, retrieved rows are
+        # filed under that verb.  A claim whose own verb is not "uses" is not
         # retrieved — it goes to review ("silent on this claim"), never ships.
-        retrieved: dict[str, dict[str, str]] = {}
+        retrieved: dict[tuple[str, str], dict[str, dict]] = {}
         for q, src in enumerate(questions, start=1):
             for row in answers.get(q, []):
+                tkey = _norm_name(row.get("target", ""))
+                if not tkey:
+                    continue
+                pair = retrieved.setdefault((_norm_name(src), _BLIND_VERB), {})
                 quote = row.get("quote")
-                retrieved.setdefault(_norm_name(src), {})[_norm_name(row.get("target", ""))] = (
-                    quote if isinstance(quote, str) else "")
+                quote = quote if isinstance(quote, str) else ""
+                prev = pair.get(tkey)
+                if prev is None:
+                    prev = pair[tkey] = {"quote": quote, "context": row.get("context")}
+                else:
+                    # Issue #1269: a later duplicate row with quote=None must
+                    # not clobber an earlier non-empty quote with "".
+                    if not prev["quote"] and quote:
+                        prev["quote"] = quote
+                    if prev.get("context") is None and isinstance(row.get("context"), str):
+                        prev["context"] = row["context"]
         verifications: dict[int, dict] = {}
         for i, rel in enumerate(rels):
-            pair = retrieved.get(_norm_name(rel.source_value), {})
-            if _norm_name(rel.target_value) in pair:
-                verifications[i + 1] = {"n": i + 1, "verified": True, "quote": pair[_norm_name(rel.target_value)]}
+            pair = retrieved.get((_norm_name(rel.source_value),
+                                  _norm_verb(rel.relationship_type)), {})
+            row = pair.get(_norm_name(rel.target_value))
+            if row is not None:
+                item = {"n": i + 1, "verified": True, "quote": row["quote"]}
+                # Issue #1269: pass the row's `context` through (#670) so the
+                # hold_non_statement decision can be taken on it when present.
+                ctx = row.get("context")
+                if isinstance(ctx, str) and ctx.strip():
+                    item["context"] = ctx
+                verifications[i + 1] = item
             else:
                 llm_stats.bump("rel_blind_not_retrieved")
     else:
