@@ -43,6 +43,11 @@ theme.
   bundle with that status (`x_assertion_polarity`) instead of being rebuilt as `affirmed`, and the value
   pushed to OpenCTI/TAXII matches the bundle. Bundle-affecting for jobs already stored (BUNDLE_AFFECTING).
 
+- **Rejecting a baseline observable now drops every object that references it (#1258).**
+  `merge_baseline` propagates the rejected/excluded set transitively through all `_ref`/`_refs` fields (a
+  network-traffic whose `dst_ref` points at a rejected IP is dropped and ledgered `baseline_rejected`), and lint L01
+  now checks SCO ref fields (`src_ref`, `dst_ref`, `resolves_to_refs`, …), so no dangling ref ships in a bundle
+  reported `validated`. Bundle-affecting (BUNDLE_AFFECTING). Covered by `tests/test_issue_1258.py`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
