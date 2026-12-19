@@ -35,6 +35,10 @@ theme.
   stable `vX.Y.Z` tags via `mike` and a `$GH_TOKEN` `credential.helper`, with strict `git ls-remote` probing.
   Manual maintainer setup after merge: enable GitHub Pages on `gh-pages` and set the repository `homepage` to
   `https://stixaly.github.io/CTIParsor/`.
+- **An unreadable `entity_overrides` store now refuses the bundle build (#1198, suite de #1128).** Finalize,
+  rebuild and on-demand export raise before anything is stored or exported when the overrides read failed: no
+  bundle is written with a name the analyst denied, the rebuild row lands in `failed` with a retryable
+  reason, and `/metrics` exposes the counter `ctiparsor_overrides_read_failures_total`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
