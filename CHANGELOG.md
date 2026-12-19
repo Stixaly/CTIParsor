@@ -22,6 +22,16 @@ theme.
   that does not end in `-ext` (22 letters inside an observed-data object: 10 s; the baseline intake fuzzer timed
   out on 67). Stage 5 now refuses such a key before the schemas, with an equivalent pattern that cannot
   backtrack: the verdict is the one the schemas give (`additionalProperties: false`), reached at once.
+- **Two-pass relationship extraction measured, kept opt-in only (#964, ADR-0140).** Behind
+  `TWO_PASS_RELATIONS` (default off): step B builds candidate pairs from co-presence (same
+  sentence, then same paragraph, a STIX-specific verb required, capped by `TWO_PASS_PAIR_CAP`)
+  and step C classifies them in groups of `TWO_PASS_GROUP_SIZE` with a constrained verdict schema;
+  a verdict whose quote is not in the text or whose direction/verb/label is outside the enum is
+  dropped and counted, never repaired, and pair relationships still go through the 3d verification.
+  Published A/B on the in-house reports (neutral witness `TWO_PASS_RELATIONS=false`, seed 964):
+  two-pass loses precision AND recall at +66 % LLM calls (F1 0.042 vs 0.136), so the default stays
+  free-form extraction. The four flags are recorded in the run config, `.env.example`,
+  `contract/config.json` and the stage 3 checkpoint fingerprint; no bundle change with the mode off.
 - **Six opt-in form variants for the 3d verification, measured (#962, ADR-0138).** New bench
   `evaluation/verify3d_forms.py` with published tables (`docs/eval/verify3d-forms-2026-12-18.md`, 89 items, neutral
   witness, seed 962): batch 40 stays the default — batch 1 costs 18× calls for the same stopped FPs. Retained

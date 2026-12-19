@@ -153,6 +153,75 @@ _PROJECT_EXTENSIONS: dict[str, dict[str, frozenset[str]]] = {
 }
 
 
+# ── Issue #964 — candidate-pair filtering ─────────────────────────────────────
+#
+# The two-pass relation extraction (#964) only asks the LLM about pairs of
+# entities for which STIX 2.1 permits at least one *specific* verb, so the
+# closed per-pair question always has a real choice to offer.  The map below
+# translates the project's EntityType values (models.schemas) into the STIX
+# 2.1 type names the tables above are keyed on; it is kept here, next to those
+# tables, so the candidate filter and the mapper read the same knowledge.
+
+# EntityType value -> STIX 2.1 object type.  Hashes are `file` SCOs (the hash
+# is the file's name/content digest), command lines are `process` SCOs.
+ENTITY_TYPE_TO_STIX: dict[str, str] = {
+    "ipv4": "ipv4-addr", "ipv6": "ipv6-addr", "domain": "domain-name",
+    "url": "url", "email": "email-addr", "md5": "file", "sha1": "file",
+    "sha256": "file", "sha512": "file", "mac_addr": "mac-addr",
+    "asn": "autonomous-system", "file": "file",
+    "registry_key": "windows-registry-key", "mutex": "mutex",
+    "command_line": "process", "network_traffic": "network-traffic",
+    "user_account": "user-account",
+    "cve": "vulnerability",
+    "ttp": "attack-pattern", "technique": "attack-pattern",
+    "tactic": "attack-pattern", "procedure": "attack-pattern",
+    "malware": "malware", "threat_actor": "threat-actor",
+    "intrusion_set": "intrusion-set", "tool": "tool", "campaign": "campaign",
+    "infrastructure": "infrastructure", "identity": "identity",
+    "location": "location", "incident": "incident",
+}
+
+
+def stix_type_for_entity_type(entity_type: str) -> str | None:
+    """The STIX 2.1 object type an EntityType value maps to, or None when the
+    type has no STIX counterpart (the pair filter then drops the pair — an
+    unknown type is given no benefit of the doubt here, the opposite of
+    `rel_is_suggested`, which only downgrades verbs it can positively prove
+    non-suggested)."""
+    if not entity_type:
+        return None
+    return ENTITY_TYPE_TO_STIX.get(entity_type.strip().lower())
+
+
+def allowed_verbs_between(src_type: str, tgt_type: str) -> frozenset[str]:
+    """Every verb STIX 2.1 permits for ``src_type --verb--> tgt_type``: the
+    pair-specific verbs of the per-object tables plus the project extensions
+    (ADR-0061), and the §3.7 common relationships valid for the pair
+    (``related-to`` between any two objects; ``duplicate-of`` / ``derived-from``
+    only between two of the same type).
+
+    This is the closed list the #964 per-pair question enumerates (plus
+    "aucun"): the same knowledge the STIX mapper uses, given to the decoder
+    instead of repaired after the fact (#955).
+    """
+    verbs: set[str] = set(_UNIVERSAL_ANY)
+    if src_type and src_type == tgt_type:
+        verbs |= _UNIVERSAL_SAME_TYPE
+    for table in (_SUGGESTED, _PROJECT_EXTENSIONS):
+        for verb, targets in table.get(src_type, {}).items():
+            if tgt_type in targets or ("*SCO*" in targets and tgt_type in SCO_TYPES):
+                verbs.add(verb)
+    return frozenset(verbs)
+
+
+def specific_verbs_between(src_type: str, tgt_type: str) -> frozenset[str]:
+    """`allowed_verbs_between` minus the §3.7 common relationships — the
+    informative part.  A candidate pair (#964, step B) is kept only when this
+    is non-empty in at least one direction: `related-to` alone says nothing
+    about the pair and would only invite the model to answer it."""
+    return allowed_verbs_between(src_type, tgt_type) - _UNIVERSAL_ANY - _UNIVERSAL_SAME_TYPE
+
+
 def rel_is_allowed(src_type: str, verb: str, tgt_type: str) -> bool:
     """`rel_is_suggested`, plus the project's documented extensions (ADR-0061).
 

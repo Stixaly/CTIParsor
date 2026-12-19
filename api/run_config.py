@@ -54,6 +54,9 @@ _CAPTURED_ENV = (
     "STIX_VERIFY_CITE_FIRST", "STIX_VERIFY_BLIND", "STIX_VERIFY_MULTICLASS",
     "STIX_VERIFY_PARAGRAPH_FIRST", "CONSENSUS_DISAGREE_REVIEW",
     "COREF_RESOLUTION", "COREF_CHUNK_NOTES",
+    # Two-pass relationship extraction (#964, ADR-0140): kept opt-in, off by
+    # default after the published A/B measurement rejected it as a default.
+    "TWO_PASS_RELATIONS", "TWO_PASS_PAIR_CAP", "TWO_PASS_GROUP_SIZE", "TWO_PASS_CONTEXT_CAP",
     # Vision provider (figures).
     "VISION_PROVIDER", "VISION_MODEL", "VISION_ASSUME_CAPABLE", "VISION_TIMEOUT_S",
     "FIGURES_MAX_READ",
@@ -257,6 +260,14 @@ def captured_env() -> dict[str, str]:
     from pipeline import coref as _coref
     env["COREF_RESOLUTION"] = _coref.coref_setting()
     env["COREF_CHUNK_NOTES"] = "true" if _coref.chunk_notes_enabled() else "false"
+    # Two-pass relationship extraction (#964, ADR-0140), recorded with the
+    # effective values (off / 24 / 8 / 1500 by default).
+    from pipeline.env_flags import env_int as _env_int
+    from pipeline.stage3_llm import two_pass_relations_enabled
+    env["TWO_PASS_RELATIONS"] = "true" if two_pass_relations_enabled() else "false"
+    env["TWO_PASS_PAIR_CAP"] = str(_env_int("TWO_PASS_PAIR_CAP", default=24))
+    env["TWO_PASS_GROUP_SIZE"] = str(_env_int("TWO_PASS_GROUP_SIZE", default=8))
+    env["TWO_PASS_CONTEXT_CAP"] = str(_env_int("TWO_PASS_CONTEXT_CAP", default=1500))
     # The OCR languages Stage 1 reads with: the setting after the fallback to
     # the installed Tesseract data, or the default when it is unset.  With
     # OCR_LANG=auto the record says "auto"; the languages each page was read
