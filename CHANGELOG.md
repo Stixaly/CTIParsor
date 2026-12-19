@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Web capture no longer reads a compressed response fully into memory (#1201).** Every fetch now sends
+  `Accept-Encoding: identity` and any response with a `Content-Encoding` but no `Content-Length` is refused
+  before any read (at every redirect hop): a gzip bomb can no longer OOM the shared worker. The residual memory
+  limit is documented in `SECURITY.md` §8.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
