@@ -135,6 +135,20 @@ class FinalizeRefused(RuntimeError):
         super().__init__(f"job {job_id} is {status!r}: finalize waits until the worker is done with it")
 
 
+class OverridesUnreadable(RuntimeError):
+    """The active entity_overrides rows could not be read for the bundle being
+    finalized (#1198): fail-soft made no deny row act, so a bundle built now
+    could carry a name the analyst explicitly denied.  `re_run_final_stages`
+    raises this before building anything — nothing is stored, exported or
+    published — and the error is retryable, since the next read may succeed
+    (the rebuild request settles in error and a new finalize runs again)."""
+
+    def __init__(self, job_id: str) -> None:
+        self.job_id = job_id
+        super().__init__(f"job {job_id}: the entity_overrides list could not be read, so no bundle "
+                         "was built (a deny row may name a name in it) — retry once the store answers")
+
+
 class BundleInvalidError(RuntimeError):
     """Stage 5's JSON schemas refused the bundle `re_run_final_stages` just built.
 
@@ -1396,6 +1410,10 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     Returns the new bundle JSON, or None when the job does not exist (or was deleted
     before the bundle was published).  Raises FinalizeRefused, before any work, for a
     job that is uploaded, queued or processing (#757): nothing is built or written.
+    Raises OverridesUnreadable when the read of entity_overrides failed for this
+    bundle (#1198): nothing is built, stored or exported either, so no bundle can
+    carry a name an active deny row refuses — the error is retryable, the next
+    finalize re-reads the table.
 
     quick=True  — used by the auto-finalize (background debounce): it leaves the
                   job's status alone.  The auto-finalize runs 4 s after every
@@ -1646,6 +1664,17 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     # countries and sectors, the campaign), as on the CLI's Stage 4.
     from pipeline.overrides import without_denied_listed
     llm_result, denied_names = without_denied_listed(llm_result)
+
+    # #1198: this finalize's read of entity_overrides failed (a configured store
+    # did not answer), so fail-soft made no deny row act — a bundle built now could
+    # carry a name the analyst explicitly denied.  Refuse the build instead: raise
+    # before anything is built, stored or exported.  The error is retryable (the
+    # next read may succeed); Stage 2b flags the same failure in its report (#1128).
+    from pipeline.overrides import read_failed
+    if read_failed():
+        logger.error("[finalize] job %s: entity_overrides could not be read for this bundle; "
+                     "no bundle is built, stored or exported (a deny row may name a name in it)", job_id)
+        raise OverridesUnreadable(job_id)
 
     # ── Build rejection filter sets from the DB ────────────────────────────────
     # Bug fix: the JSON blob bypasses accept/reject decisions made in the UI.
