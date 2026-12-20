@@ -37,7 +37,7 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("14974285", "2026-12-19",
+    ("e8bf8319", "2026-12-19",
      "Stage 3d verdicts: a duplicated n holds the claim for review (first verdict kept, conflict counted) and the "
      "modality word must appear as a whole word in the quote (may no longer matches mayhem); affected claims move to "
      "review instead of shipping (#1244)",
