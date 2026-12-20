@@ -37,10 +37,11 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("b8b2f466", "2026-12-19",
-     "stated_in folds ligatures and Unicode normalization (NFKC) in words(): citations containing ligatures or "
-     "decomposed accents now match PDF text, so 3d/3f/4c evidence that was 'quote not found' can verify (#1252)",
-     "extraction"),
+    ("31d6a17e", "2026-12-19",
+     "Rejecting a baseline observable now also drops every object referencing it through any _ref/_refs field "
+     "(e.g. a network-traffic whose dst_ref points at the rejected IP), and lint L01 checks SCO ref fields "
+     "(src_ref, dst_ref, resolves_to_refs, …) so no dangling ref ships in a validated bundle (#1258)",
+     "mapping"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),
@@ -295,6 +296,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "candidate's type is verified against a citation located word-for-word in the report, and an "
      "entity without a valid citation is held for review with its reason instead of shipping "
      "(#949)",
+     "extraction"),
+    ("b8b2f466", "2026-12-19",
+     "stated_in folds ligatures and Unicode normalization (NFKC) in words(): citations containing ligatures or "
+     "decomposed accents now match PDF text, so 3d/3f/4c evidence that was 'quote not found' can verify (#1252)",
      "extraction"),
     ("a59c481e", "2026-12-16",
      "Stage 1 reads the Word headers, notes, text boxes and tracked insertions, the HTML encodings and "
