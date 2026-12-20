@@ -11,7 +11,11 @@ What the list never holds, by the `_FORBIDDEN_NAME` guard (also asserted at
 import): anything that could name a credential, an address, a path, a file or
 a command.  The values are applied the only way they ever are here: as
 `os.environ` entries of the isolated worker subprocess (api/worker.py), never
-in a shell, never as a path, never as a URL.  Values are JSON scalars only.
+in a shell, never as a path, never as a URL.  Values are JSON scalars only —
+and a value for one of the numeric knobs must also be a finite number inside
+that knob's range of `pipeline.env_flags.ENV_NUMBER_BOUNDS` (#1246): `"nan"`,
+`0` for a chunk size or `1000` for LLM_PARALLELISM is refused with the range
+named in the 400, never applied to the worker's environment.
 """
 from __future__ import annotations
 
@@ -21,6 +25,8 @@ import math
 import re
 from pathlib import Path
 from typing import Any
+
+from pipeline.env_flags import ENV_NUMBER_BOUNDS, number_bound_problem
 
 _CONTRACT = Path(__file__).resolve().parent.parent / "contract" / "config.json"
 
@@ -114,13 +120,28 @@ def _clean_value(value: Any) -> str:
     raise ValueError(f"a {type(value).__name__}, not a scalar (string, number or boolean)")
 
 
+def _range_problem(name: str, value: str) -> str | None:
+    """Why *value* is refused for the numeric knob *name* (#1246), or None.
+
+    The value must be a finite number inside the name's ENV_NUMBER_BOUNDS
+    range — a string `"nan"` passes `_clean_value` but is refused here, and so
+    is `"1000"` for LLM_PARALLELISM or `"0"` for a chunk size.  The problem
+    text names the range, so the 400's `reason` quotes it.  A name without a
+    table entry is not a numeric knob; a blank value means "unset"."""
+    if name not in ENV_NUMBER_BOUNDS:
+        return None
+    return number_bound_problem(name, value)
+
+
 def validate_run_config_overrides(raw: Any) -> dict[str, str]:
     """The overrides of a rerun request, as {env name: string value}.
 
     Raises OverridesRejected when the body is not a JSON object, when a key is
     not in the allow-list (or the allow-list and the contract disagree on it),
-    or when a value is not a clean scalar.  The rejected keys are named, so the
-    caller answers 400 with the list instead of a bare refusal.
+    when a value is not a clean scalar, or when a numeric knob's value is not
+    a finite number inside its ENV_NUMBER_BOUNDS range (#1246).  The rejected
+    keys are named, so the caller answers 400 with the list instead of a bare
+    refusal.
     """
     if not isinstance(raw, dict):
         raise OverridesRejected([], "run_config_overrides must be a JSON object of variable names to values")
@@ -142,6 +163,14 @@ def validate_run_config_overrides(raw: Any) -> dict[str, str]:
         except ValueError as exc:
             rejected.append(key)
             reason = f"{key}: {exc}"
+            continue
+        # #1246: a numeric knob's value must also be finite and inside its
+        # range — refused here with the range named, never stored, never
+        # applied to the worker's environment.
+        problem = _range_problem(key, clean[key])
+        if problem:
+            rejected.append(key)
+            reason = f"{key}={clean[key]!r} {problem}"
     if rejected:
         raise OverridesRejected(rejected, reason)
     return clean

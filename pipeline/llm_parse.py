@@ -428,13 +428,19 @@ def parse_blind_answers(raw: str, count: int) -> dict[int, list[dict]] | None:
     return None
 
 
-def parse_numbered_claims(raw: str, count: int) -> dict[int, dict] | None:
+def parse_numbered_claims(raw: str, count: int, *, conflicts: "set[int] | None" = None) -> dict[int, dict] | None:
     """Parse an LLM verification response into {claim_num -> verification}.
 
     The expected format is a JSON array:
       [{"n": 1, "verified": true, "quote": "..."}, ...]
 
     Returns None if no valid JSON array can be found in the response.
+
+    Issue #1244: a duplicated `n` never overwrites — the FIRST verdict is
+    kept and the number is added to `conflicts` when the caller passes a set,
+    so a contradictory second verdict (a "correction" appended at the end of
+    the answer) cannot win silently; the caller decides what to do with the
+    conflict (Stage 3d holds the claim for review).
     """
     scan = JsonScan(raw)
 
@@ -460,7 +466,14 @@ def parse_numbered_claims(raw: str, count: int) -> dict[int, dict] | None:
                             and math.isfinite(n)
                             and n == int(n)
                             and 1 <= int(n) <= count):
-                        result[int(n)] = item
+                        key = int(n)
+                        if key in result:
+                            # Duplicated claim number (#1244): keep the first,
+                            # report the conflict instead of letting the last win.
+                            if conflicts is not None:
+                                conflicts.add(key)
+                        else:
+                            result[key] = item
 
                 # Return even if partial (some claims missing — handled by caller)
                 if result:

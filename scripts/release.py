@@ -10,7 +10,8 @@ Python, before anything is installed.
 Usage:
     python scripts/release.py [--root DIR] version [--next {major,minor,patch}]
     python scripts/release.py [--root DIR] check TAG
-    python scripts/release.py [--root DIR] notes VERSION [--image REF] [--repo OWNER/NAME] [--max-chars N]
+    python scripts/release.py [--root DIR] notes VERSION [--image REF] [--worker-image REF]
+                                   [--repo OWNER/NAME] [--max-chars N]
     python scripts/release.py [--root DIR] unreleased
     python scripts/release.py [--root DIR] prepare VERSION [--date YYYY-MM-DD]
     python scripts/release.py predicate VERIFY_JSON --type URI
@@ -41,6 +42,8 @@ DEFAULT_MAX_CHARS = 100_000
 
 VERSION_FILE = "pipeline/__init__.py"
 CHANGELOG_FILE = "CHANGELOG.md"
+#: One file per change, so that two pull requests never write the same line; `prepare` gathers them.
+FRAGMENTS_DIR = "changelog.d"
 #: The frontend files that carry the version, and the key paths holding it.
 _JSON_VERSIONS: dict[str, tuple[tuple[str, ...], ...]] = {
     "frontend/package.json": (("version",),),
@@ -54,6 +57,8 @@ _VERSION_LINE = re.compile(r'^__version__ = "(\d+\.\d+\.\d+)"(?=\r?$)', re.MULTI
 _HEADING = re.compile(r"## \[([^\]]*)\](?: - (.*))?")
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 #: ``name@sha256:<hex>``, the form `gh attestation verify oci://` takes.
+_RELATIVE_LINK = re.compile(r"\]\((?!https?://|mailto:)")
+_BOLD_LEAD = re.compile(r"- \*\*(.+?)\*\*")
 _IMAGE_REF = re.compile(r"[^@\s]+@sha256:[0-9a-f]+")
 
 _IMAGE_ANNEX = (
@@ -71,6 +76,39 @@ _IMAGE_ANNEX = (
     "signed by the workflow run that published it. "
     "`ctiparsor-{version}-image.cdx.json` is the image's SBOM, "
     "as attested when main's CI built it.\n\n"
+    "```\n"
+    "sha256sum -c SHA256SUMS\n"
+    "gh attestation verify ctiparsor-{version}.tar.gz -R {repo} "
+    "--signer-workflow {repo}/.github/workflows/release.yml --source-ref refs/tags/v{version}\n"
+    "```"
+)
+
+#: The annex of a two-image release (#1067/ADR-0133): the api image and the worker
+#: image, both pinned by digest in `.env`, each with its own SBOM file.
+_IMAGES_ANNEX = (
+    "## Container images\n\n"
+    "`{api_name}:{version}` (the api image) and `{worker_name}:{version}` (the worker image) "
+    "are the two images main's CI built and tested from this commit, "
+    "given the version as a second name; nothing was rebuilt. Pin both by digest in `.env` "
+    "(docs/docker.md, \"Pulling a pre-built image\"):\n\n"
+    "```dotenv\n"
+    "CTI_IMAGE={api_ref}\n"
+    "CTI_WORKER_IMAGE={worker_ref}\n"
+    "```\n\n"
+    "```\n"
+    "docker pull {api_ref}\n"
+    "docker pull {worker_ref}\n"
+    "gh attestation verify oci://{api_ref} -R {repo} "
+    "--signer-workflow {repo}/.github/workflows/ci.yml --source-ref refs/heads/main\n"
+    "gh attestation verify oci://{worker_ref} -R {repo} "
+    "--signer-workflow {repo}/.github/workflows/ci.yml --source-ref refs/heads/main\n"
+    "```\n\n"
+    "## Files\n\n"
+    "`SHA256SUMS` lists the source archive and the two images' SBOMs. "
+    "`ctiparsor-{version}.intoto.jsonl` is their SLSA build provenance, "
+    "signed by the workflow run that published it. "
+    "`ctiparsor-{version}-image.cdx.json` and `ctiparsor-{version}-worker-image.cdx.json` are the two "
+    "images' SBOMs, as attested when main's CI built them.\n\n"
     "```\n"
     "sha256sum -c SHA256SUMS\n"
     "gh attestation verify ctiparsor-{version}.tar.gz -R {repo} "
@@ -259,22 +297,72 @@ def _unreleased(sections: list[Section]) -> Section:
     return section
 
 
+def _fragment_key(path: Path) -> tuple[int, str]:
+    """By issue number, then by name; a name that opens with no number comes last."""
+    number = re.match(r"[0-9]+", path.name)
+    return (int(number.group()) if number else sys.maxsize, path.name)
+
+
+def changelog_fragments(root: Path) -> dict[str, str]:
+    """The entries of ``changelog.d/*.md`` (README.md aside), by path relative to ``root``.
+
+    Raises on a file that would not read as entries once inside ``## [Unreleased]``.
+    """
+    found, problems = {}, []
+    paths = [p for p in (root / FRAGMENTS_DIR).glob("*.md") if p.name != "README.md"]
+    for path in sorted(paths, key=_fragment_key):
+        rel = f"{FRAGMENTS_DIR}/{path.name}"
+        text = "\n".join(line.rstrip("\r") for line in _read(root, rel).split("\n")).strip("\n")
+        lines = text.split("\n")
+        code = _in_code(lines)
+        if not text.startswith("- "):
+            problems.append(f"{rel}: does not open with a bullet ('- **Title (#123).** Text')")
+        elif any(not code[i] and line and not line.startswith(("- ", "  ")) for i, line in enumerate(lines)):
+            problems.append(f"{rel}: holds a line that is not a bullet nor indented under one")
+        elif any(not code[i] and _RELATIVE_LINK.search(line) for i, line in enumerate(lines)):
+            problems.append(f"{rel}: has a relative link, which breaks once in {CHANGELOG_FILE}; "
+                            "write the full URL or name the file")
+        found[rel] = text
+    if problems:
+        raise ReleaseError("\n".join(problems))
+    return found
+
+
 def unreleased_body(root: Path) -> str:
-    """What ``## [Unreleased]`` holds, which is what the next release would ship; empty if nothing."""
-    return _unreleased(changelog_sections(root)).body
+    """What the next release would ship: the fragments, then what ``## [Unreleased]`` holds; empty if nothing."""
+    return _with_fragments(changelog_fragments(root), _unreleased(changelog_sections(root)).body)
+
+
+def _with_fragments(fragments: dict[str, str], body: str) -> str:
+    """The fragments first: the section may end with a ``###`` group they do not belong to."""
+    return "\n".join(part for part in (*fragments.values(), body) if part)
+
+
+def _bullet_title(lines: list[str], start: int) -> str | None:
+    """The bold lead of the top-level bullet at ``start`` (``- **Title.** text``), which may run over its
+    continuation lines; None for any other line."""
+    if not lines[start].startswith("- **"):
+        return None
+    end = start + 1
+    while end < len(lines) and lines[end].startswith("  ") and lines[end].strip():
+        end += 1
+    match = _BOLD_LEAD.match(" ".join(line.strip() for line in lines[start:end]))
+    return match.group(1) if match else None
 
 
 def _summary(body: str, version: str, repo: str) -> str:
-    """For a body too long to ship: the text that opens it, then its entries (``####`` titles) by ``###`` group.
+    """For a body too long to ship: the text that opens it, then its entries by ``###`` group.
 
-    The opening text is the summary a maintainer writes above the first ``### `` group (docs/releasing.md);
-    a ``####`` title before that group is part of it.
+    An entry is a ``####`` title or a top-level bullet that opens with a bold title.
+    The opening text is the summary a maintainer writes above the first ``### `` group or the first
+    bold-titled bullet (docs/releasing.md); a ``####`` title before that is part of it.
     A group the changelog names twice ("### Added" recurs between older entries) is listed once, where
-    it first appears; a group with no ``####`` entry (older entries are plain bullets) is left out.
+    it first appears; a group with no entry (older entries are plain bullets) is left out.
     """
     lines = body.split("\n")
     code = _in_code(lines)
-    first = next((i for i, line in enumerate(lines) if not code[i] and line.startswith("### ")), len(lines))
+    first = next((i for i, line in enumerate(lines)
+                  if not code[i] and (line.startswith("### ") or _bullet_title(lines, i))), len(lines))
     groups: dict[str | None, list[str]] = {}  # heading -> bullets; entries before any group have no heading
     heading: str | None = None
     for i in range(first, len(lines)):
@@ -284,6 +372,8 @@ def _summary(body: str, version: str, repo: str) -> str:
             heading = lines[i]
         elif lines[i].startswith("#### "):
             groups.setdefault(heading, []).append(f"- {lines[i][5:]}")
+        elif title := _bullet_title(lines, i):
+            groups.setdefault(heading, []).append(f"- {title}")
     opening = "\n".join(lines[:first]).strip()
     blocks = [part for part in (opening, _SUMMARY_INTRO.format(version=version, repo=repo)) if part]
     blocks += ["\n\n".join(part for part in (heading, "\n".join(bullets)) if part)
@@ -291,24 +381,32 @@ def _summary(body: str, version: str, repo: str) -> str:
     return "\n\n".join(blocks)
 
 
-def _image_annex(image: str, version: str, repo: str) -> str:
-    if not _IMAGE_REF.fullmatch(image):
-        raise ReleaseError(f"{image!r} is not an image reference with a digest (name@sha256:<hex>)")
-    return _IMAGE_ANNEX.format(name=image.partition("@")[0], ref=image, version=version, repo=repo)
+def _image_annex(image: str, version: str, repo: str, worker_image: str | None = None) -> str:
+    for ref in (image, worker_image):
+        if ref is not None and not _IMAGE_REF.fullmatch(ref):
+            raise ReleaseError(f"{ref!r} is not an image reference with a digest (name@sha256:<hex>)")
+    if worker_image is None:
+        return _IMAGE_ANNEX.format(name=image.partition("@")[0], ref=image, version=version, repo=repo)
+    return _IMAGES_ANNEX.format(api_name=image.partition("@")[0], api_ref=image,
+                                 worker_name=worker_image.partition("@")[0], worker_ref=worker_image,
+                                 version=version, repo=repo)
 
 
-def release_notes(root: Path, version: str, image: str | None = None, repo: str = DEFAULT_REPO,
-                  max_chars: int = DEFAULT_MAX_CHARS) -> str:
+def release_notes(root: Path, version: str, image: str | None = None, worker_image: str | None = None,
+                  repo: str = DEFAULT_REPO, max_chars: int = DEFAULT_MAX_CHARS) -> str:
     """The notes of release ``version``: its changelog section, then the image annex if ``image`` is given.
 
+    With ``worker_image`` too, the annex names both images of a two-image release (#1067/ADR-0133).
     Past ``max_chars`` the section is replaced by the list of its entries; the annex stays.
     """
     if not _SEMVER.fullmatch(version):
         raise ReleaseError(f"{version!r} is not a version X.Y.Z (no prefix, no pre-release)")
+    if worker_image is not None and image is None:
+        raise ReleaseError("--worker-image is given without --image: the api image comes first")
     section = _version_section(changelog_sections(root), version)
     if section is None:
         raise ReleaseError(f"{CHANGELOG_FILE} has no '## [{version}] - YYYY-MM-DD' section")
-    annex = _image_annex(image, version, repo) if image else ""
+    annex = _image_annex(image, version, repo, worker_image) if image else ""
 
     def assemble(body: str) -> str:
         return "\n\n".join(part for part in (body, annex) if part) + "\n"
@@ -360,9 +458,9 @@ def check(root: Path, tag: str) -> list[str]:
 
 
 def prepare(root: Path, version: str, date: datetime.date) -> list[str]:
-    """Release ``version``: its entries leave ``[Unreleased]`` and every version is set.
+    """Release ``version``: its entries leave ``[Unreleased]`` and ``changelog.d/``, and every version is set.
 
-    Returns the files written, relative to ``root``.  Everything is read and checked first;
+    Returns the files written, then the fragments deleted, relative to ``root``.  Everything is read and checked first;
     a refusal leaves the tree as it was.
     """
     if not _SEMVER.fullmatch(version):
@@ -373,13 +471,19 @@ def prepare(root: Path, version: str, date: datetime.date) -> list[str]:
     changelog = _read(root, CHANGELOG_FILE)
     sections = _parse_changelog(changelog)
     unreleased = _unreleased(sections)
-    if not unreleased.body:
+    fragments = changelog_fragments(root)
+    if not unreleased.body and not fragments:
         raise ReleaseError(f"the [Unreleased] section of {CHANGELOG_FILE} is empty: nothing to release")
     if _version_section(sections, version) is not None:
         raise ReleaseError(f"{CHANGELOG_FILE} already has a '## [{version}]' section")
 
     lines = changelog.split("\n")
     lines[unreleased.line] = f"## [Unreleased]\n\n## [{version}] - {date.isoformat()}"
+    if fragments:
+        lines[unreleased.line] += "\n\n" + "\n".join(fragments.values())
+        # an entry of the section follows on the next line, as the entries of a list do
+        while unreleased.body and not lines[unreleased.line + 1].strip():
+            del lines[unreleased.line + 1]
     written = {
         CHANGELOG_FILE: "\n".join(lines),
         VERSION_FILE: _VERSION_LINE.sub(f'__version__ = "{version}"', _read(root, VERSION_FILE), count=1),
@@ -391,7 +495,9 @@ def prepare(root: Path, version: str, date: datetime.date) -> list[str]:
         written[rel] = _dump_json(data)
     for rel, text in written.items():
         _write(root, rel, text)
-    return list(written)
+    for rel in fragments:
+        (root / rel).unlink()
+    return [*written, *fragments]
 
 
 def predicate(verify_json: Path, predicate_type: str) -> str:
@@ -428,7 +534,8 @@ def _cmd_check(args: argparse.Namespace) -> int:
 
 
 def _cmd_notes(args: argparse.Namespace) -> int:
-    print(release_notes(args.root, args.version, args.image, args.repo, args.max_chars), end="")
+    print(release_notes(args.root, args.version, args.image, args.worker_image, args.repo, args.max_chars),
+          end="")
     return 0
 
 
@@ -474,6 +581,9 @@ def _parser() -> argparse.ArgumentParser:
     cmd = commands.add_parser("notes", help="print the release notes of VERSION")
     cmd.add_argument("version", help="X.Y.Z")
     cmd.add_argument("--image", help="ghcr.io/OWNER/NAME@sha256:<hex>: append the container image and files annex")
+    cmd.add_argument("--worker-image",
+                     help="ghcr.io/OWNER/NAME-worker@sha256:<hex>: with --image, the annex names both images "
+                          "of a two-image release (#1067/ADR-0133)")
     cmd.add_argument("--repo", default=DEFAULT_REPO, help="OWNER/NAME of the GitHub repository (default: %(default)s)")
     cmd.add_argument("--max-chars", type=int, default=DEFAULT_MAX_CHARS,
                      help="past this many characters the changelog section becomes a list of its entries "

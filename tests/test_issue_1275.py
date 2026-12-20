@@ -268,6 +268,6 @@ def test_graph_route_keyed_by_job_and_cleanup_resets_timer_issue_1275():
     assert "element={<GraphForJob />}" in app_tsx
 
     hook = (ROOT / "frontend" / "src" / "stix" / "useDebouncedFinalize.ts").read_text(encoding="utf-8")
-    m = re.search(r"useEffect\(\(\) => \(\) => \{(.*?)\}, \[jobId\]\)", hook, re.S)
+    m = re.search(r"useEffect\(\(\) => \(\) => \{(.*?)\}, \[jobId(?:, pollAbort)?\]\)", hook, re.S)
     assert m, "the unmount cleanup effect was not found"
     assert "timer.current = null" in m.group(1)

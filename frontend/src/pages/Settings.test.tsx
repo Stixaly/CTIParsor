@@ -74,6 +74,18 @@ describe('Settings — Redownload button (#369)', () => {
   })
 })
 
+// #1209: a private corpus is CLI-managed end to end (ADR-0006) — no Remove button either,
+// matching the footer text and the server-side refusal of DELETE on a private corpus.
+describe('Settings — Remove button on private corpora (#1209)', () => {
+  it('hides Remove on a private corpus and keeps it on the public rows', async () => {
+    renderSettings()
+    await within(await rowOf('public-git')).findByRole('button', { name: 'Remove' })
+    expect(within(await rowOf('private-git')).queryByRole('button', { name: 'Remove' })).toBeNull()
+    expect(within(await rowOf('et-open')).queryByRole('button', { name: 'Remove' })).not.toBeNull()
+    expect(within(await rowOf('local-only')).queryByRole('button', { name: 'Remove' })).not.toBeNull()
+  })
+})
+
 // Each failed operation used to end in an error state that nothing rendered (#370).
 describe('Settings — errors and stale messages (#370)', () => {
   it('shows the API detail of a rejected Redownload on the corpus row', async () => {

@@ -634,8 +634,12 @@ When patterns share a technique and tactic, one entry keeps the comment and
 colour of the strongest review (analyst reviewed, then automatically reviewed,
 then unreviewed). Its metadata lists up to 10 distinct contributing STIX IDs in
 sorted order, only IDs of the form `attack-pattern--<UUID>`. `Other STIX IDs`
-counts any additional distinct IDs, including malformed ones. Patterns with
-no known domain, no valid ATT&CK ID, or conflicting ATT&CK IDs are omitted and
+counts any additional distinct IDs, including malformed ones. A pattern's ATT&CK
+ID is the `external_id` of an `external_references` entry whose `source_name`
+names a shipped matrix — `mitre-attack`, `mitre-mobile-attack` or
+`mitre-ics-attack`, as MITRE's own Enterprise, Mobile and ICS bundles write it —
+and whose ID matches `T####` or `T####.###`. Patterns with no known domain, no
+such ATT&CK ID, or conflicting ATT&CK IDs are omitted and
 counted in `X-Navigator-Skipped` and the layer description. A pattern in the selected
 domain whose ID is absent from that domain's index is counted under
 `technique not in the ATT&CK index`. Techniques in other matrices are left out.
@@ -663,7 +667,7 @@ The checks are informative and do not change Stage 5's verdict or the bundle.
 | Rule | Finding | Severity |
 |---|---|---|
 | L01 | Dangling STIX references in the checked fields; standard TLP markings are exempt | Warning |
-| L02 | Distinct objects with the same type and full name after case folding and whitespace normalization | Warning |
+| L02 | Distinct **named SDOs** (malware, threat-actor, tool, intrusion-set, campaign, identity…) with the same type and full name after case folding and whitespace normalization; named SCOs (e.g. two `file` objects with the same `name` but different hashes) are not duplicates | Warning |
 | L03 | Same normalized name across types | Info for malware/tool, warning for other pairs |
 | L04 | Relationship verb changed to `related-to` in the mapping ledger | Info |
 | L05 | Duplicate or reverse-direction relationships with the same verb | Warning for duplicates, info for reverse direction |

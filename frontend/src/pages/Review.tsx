@@ -360,6 +360,10 @@ export default function Review() {
   /** Writes the server did not save, until the analyst retries or dismisses them (#706). */
   const [writeFailures, setWriteFailures] = useState<WriteFailure[]>([])
   const failureKey = useRef(0)
+  /** Aborts the /bundle/status polls when the page unmounts (#1231): a wait in flight
+   *  used to keep querying after the analyst left (up to 120 requests per finalize).
+   *  The route keys <Review> by jobId (App.tsx), so unmount is this controller's only end. */
+  const [pollAbort] = useState(() => new AbortController())
 
   // A drawer belongs to the width it was opened at: crossing a fold puts the
   // panel back in its column (or away), and the drawer state must not
@@ -857,11 +861,14 @@ export default function Review() {
       const seq = editSeqRef.current
       await finalizeJob(jobId)   // 202 (#1063): the rebuild is queued, the request does not run it
       // Wait for the worker's rebuild to publish (or refuse) the bundle before
-      // reading the outcome.
-      await waitForBundleCurrent(jobId).catch(() => false)
+      // reading the outcome.  Aborted on unmount (#1231): leaving the page stops the poll.
+      await waitForBundleCurrent(jobId, { signal: pollAbort.signal }).catch(() => false)
       qc.invalidateQueries({ queryKey: ['jobs'] })
       qc.invalidateQueries({ queryKey: ['bundle', jobId] })
       qc.invalidateQueries({ queryKey: ['bundle-ledger', jobId] })
+      // #1261: the validation badge and the Export to OpenCTI button read the
+      // bundle meta (verdict, unreviewed counts) — refetch it with the rest.
+      qc.invalidateQueries({ queryKey: ['bundleMeta', jobId] })
       // A refused rebuild is stored, not served: reading the bundle says so (409).
       let refused: BundleRefusedError | null = null
       try {
@@ -907,7 +914,7 @@ export default function Review() {
     } finally {
       setFinalizing(false)
     }
-  }, [jobId, qc, readOnly])
+  }, [jobId, qc, readOnly, pollAbort])
 
   // ── download the finalized STIX bundle ────────────────────────────────────
   // Available once the review is completed; the bundle is guaranteed current in
@@ -949,7 +956,7 @@ export default function Review() {
     setRevalidating(true)
     try {
       await finalizeJobQuick(jobId)   // 202 (#1063)
-      await waitForBundleCurrent(jobId).catch(() => false)
+      await waitForBundleCurrent(jobId, { signal: pollAbort.signal }).catch(() => false)
       qc.invalidateQueries({ queryKey: ['bundleMeta', jobId] })
       qc.invalidateQueries({ queryKey: ['bundle', jobId] })
       qc.invalidateQueries({ queryKey: ['jobs'] })
@@ -959,7 +966,7 @@ export default function Review() {
     } finally {
       setRevalidating(false)
     }
-  }, [jobId, revalidating, qc])
+  }, [jobId, revalidating, qc, pollAbort])
 
   // ── export the readable summary (ADR-0114) ───────────────────────────────
   // The Markdown downloads; the printable HTML opens in a new tab (Ctrl+P
@@ -1094,10 +1101,14 @@ export default function Review() {
     try {
       await finalizeJobQuick(jobId)   // 202 (#1063): the rebuild is queued
       // Wait until the worker published the bundle, then refresh what reads it.
-      await waitForBundleCurrent(jobId).catch(() => false)
+      // Aborted on unmount (#1231): leaving the page stops the poll.
+      await waitForBundleCurrent(jobId, { signal: pollAbort.signal }).catch(() => false)
       qc.invalidateQueries({ queryKey: ['jobs'] })
       qc.invalidateQueries({ queryKey: ['bundle', jobId] })
       qc.invalidateQueries({ queryKey: ['bundle-ledger', jobId] })
+      // #1261: same as handleFinalize — the verdict badge / Export to OpenCTI
+      // read ['bundleMeta', jobId] and would stay stale until a reload.
+      qc.invalidateQueries({ queryKey: ['bundleMeta', jobId] })
       // An edit during the rebuild has its own debounce timer, so the bundle is
       // rebuilt again; until then it stays outdated (#809).
       if (editSeqRef.current === seq) setBundleStale(false)
@@ -1123,6 +1134,8 @@ export default function Review() {
   // setState after unmount (React 18 Strict Mode logs these as errors).  A
   // pending bundle rebuild still runs on the way out, as useDebouncedFinalize does.
   useEffect(() => () => {
+    // Unmounting aborts the /bundle/status polls still in flight (#1231).
+    pollAbort.abort()
     if (autoFinalizeTimer.current) {
       clearTimeout(autoFinalizeTimer.current)
       if (jobId) void finalizeJobQuick(jobId).catch(() => {})
@@ -1131,7 +1144,7 @@ export default function Review() {
     if (notInTextTimer.current)    clearTimeout(notInTextTimer.current)
     if (finalizedTimer.current)    clearTimeout(finalizedTimer.current)
     detachDragListeners()
-  }, [jobId, detachDragListeners])
+  }, [jobId, detachDragListeners, pollAbort])
 
   // ── "not found verbatim" hint ─────────────────────────────────────────────
   // LLM-extracted entities (malware/actor/TTP/campaign names) are paraphrased

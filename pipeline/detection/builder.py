@@ -44,6 +44,22 @@ def _collect_file_errors(errors: list[dict], root: Path) -> Callable[[Path, str]
     return on_file_error
 
 
+def _collect_skipped_rules(errors: list[dict], root: Path) -> Callable[[str, str], None]:
+    """An `on_skipped` callback that files each non-storable rule under its source path (#1210).
+
+    `where` is the rule's `source_ref` (`<path>` for sigma/yara, `<path>:<lineno>`
+    for suricata), made relative to `root` like a file error; a rule without a
+    source path is filed under its id as-is.
+    """
+    def on_skipped(where: str, message: str) -> None:
+        try:
+            path = Path(where).relative_to(root).as_posix()
+        except ValueError:          # not under root (a bare rule id): keep it as-is
+            path = where
+        errors.append({"path": path, "error": message})
+    return on_skipped
+
+
 def _missing_root_reason(corpus: dict) -> str:
     """Why a corpus whose folder does not exist was skipped (#374).
 
@@ -85,7 +101,9 @@ def rebuild_store(
     that is unreadable, not UTF-8, or broken YAML past its first documents. Such a
     corpus is still replaced by what was read, so the total is short by those
     rules and this is where the caller learns it. The dict is empty when every
-    file was read.
+    file was read. A rule skipped because a field is not storable in PostgreSQL
+    TEXT (a NUL byte, a lone surrogate — the `storable_text` rule) is listed here
+    too, under its source path, instead of failing the rebuild (#1210).
 
     `on_progress(name, count)` is called with `count=None` before a corpus is
     parsed and with the rule count after it is written; `name="dedup"` marks the
@@ -127,7 +145,9 @@ def rebuild_store(
                 license=corpus.get("license") or "unknown",  # `license: null` is None, not "unknown" (#1275)
                 on_file_error=_collect_file_errors(errors, root),
             ))
-            written[name] = replace_corpus_rules(conn, name, rules)
+            written[name] = replace_corpus_rules(
+                conn, name, rules, on_skipped=_collect_skipped_rules(errors, root)
+            )
             if errors:
                 file_errors[name] = errors
             if on_progress:

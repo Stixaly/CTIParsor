@@ -975,7 +975,7 @@ export function computeSplitPreview(
 
 export function MergePanel({
   jobId, absorb, initialKeepId, nodes, edges, byId, importedRelIds, importedEntIds, revision,
-  onClose, onDone,
+  revisionError, onRetryRevision, onClose, onDone,
 }: {
   jobId: string
   absorb: GraphNode
@@ -987,6 +987,10 @@ export function MergePanel({
   importedEntIds: Set<string>
   /** jobs.review_revision as loaded — the CAS token of the merge request. */
   revision: number | undefined
+  /** #1239: why the revision is unknown (the bundle-status request failed). */
+  revisionError?: string | null
+  /** #1239: reload the revision so the merge can be sent with its token. */
+  onRetryRevision?: () => void
   onClose: () => void
   onDone: (result: GraphMergeResult) => void
 }) {
@@ -994,6 +998,9 @@ export function MergePanel({
   const [query, setQuery] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // #1239: without the loaded revision there is no CAS token — the merge must not be
+  // sent at all (the server would apply it without a conflict check).
+  const revisionMissing = revision === undefined
   const keep = keepId ? byId.get(keepId) ?? null : null
   const preview = useMemo(
     () => computeMergePreview(absorb, keep, edges, byId, importedRelIds, importedEntIds),
@@ -1007,7 +1014,7 @@ export function MergePanel({
   }, [nodes, absorb.id, query])
 
   const confirm = async () => {
-    if (!keep || busy || preview.conflict) return
+    if (!keep || busy || preview.conflict || revisionMissing) return
     setBusy(true)
     setError(null)
     try {
@@ -1101,6 +1108,22 @@ export function MergePanel({
           </>
         )}
 
+        {revisionMissing && (
+          <p role={revisionError ? 'alert' : undefined}
+             style={{ fontSize: 11, color: revisionError ? 'var(--no)' : 'var(--ink-4)', margin: '10px 0 0', wordBreak: 'break-word' }}>
+            {revisionError ? (
+              <>
+                Not merged: the report’s revision could not be loaded ({revisionError}) — nothing is sent
+                without it, so another session’s changes cannot be silently overwritten.{' '}
+                {onRetryRevision && (
+                  <button onClick={onRetryRevision} className="btn-ghost" style={{ fontSize: 10, padding: '1px 8px' }}>
+                    Retry
+                  </button>
+                )}
+              </>
+            ) : 'Loading the report’s revision…'}
+          </p>
+        )}
         {error && (
           <p role="alert" style={{ fontSize: 11, color: 'var(--no)', margin: '10px 0 0', wordBreak: 'break-word' }}>
             Not merged: {error}
@@ -1138,7 +1161,9 @@ export function MergePanel({
         <button onClick={onClose} className="btn-ghost" style={{ flex: 1, fontSize: 11, padding: '5px 0', justifyContent: 'center' }}>
           Cancel
         </button>
-        <button onClick={() => void confirm()} disabled={!keep || busy || !!preview.conflict} className="btn-primary"
+        <button onClick={() => void confirm()} disabled={!keep || busy || !!preview.conflict || revisionMissing}
+          title={revisionMissing ? 'The report’s revision is not loaded — Merge stays off until it is' : undefined}
+          className="btn-primary"
           style={{ flex: 1, fontSize: 11, padding: '5px 0', justifyContent: 'center' }}>
           {busy ? 'Merging…' : 'Merge'}
         </button>
@@ -1150,13 +1175,17 @@ export function MergePanel({
 // ── SplitPanel ────────────────────────────────────────────────────────────────
 
 export function SplitPanel({
-  jobId, entity, edges, byId, revision, onClose, onDone,
+  jobId, entity, edges, byId, revision, revisionError, onRetryRevision, onClose, onDone,
 }: {
   jobId: string
   entity: GraphNode
   edges: GraphEdge[]
   byId: Map<string, GraphNode>
   revision: number | undefined
+  /** #1239: why the revision is unknown (the bundle-status request failed). */
+  revisionError?: string | null
+  /** #1239: reload the revision so the split can be sent with its token. */
+  onRetryRevision?: () => void
   onClose: () => void
   onDone: (result: GraphSplitResult) => void
 }) {
@@ -1165,6 +1194,9 @@ export function SplitPanel({
   const [moved, setMoved] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // #1239: without the loaded revision there is no CAS token — the split must not be
+  // sent at all (the server would apply it without a conflict check).
+  const revisionMissing = revision === undefined
 
   const eKey = valKey(entity.name)
   const incident = useMemo(
@@ -1185,7 +1217,7 @@ export function SplitPanel({
   })
 
   const confirm = async () => {
-    if (busy || !newValue.trim() || valueConflict) return
+    if (busy || !newValue.trim() || valueConflict || revisionMissing) return
     setBusy(true)
     setError(null)
     try {
@@ -1285,6 +1317,22 @@ export function SplitPanel({
           </div>
         </div>
 
+        {revisionMissing && (
+          <p role={revisionError ? 'alert' : undefined}
+             style={{ fontSize: 11, color: revisionError ? 'var(--no)' : 'var(--ink-4)', margin: '10px 0 0', wordBreak: 'break-word' }}>
+            {revisionError ? (
+              <>
+                Not split: the report’s revision could not be loaded ({revisionError}) — nothing is sent
+                without it, so another session’s changes cannot be silently overwritten.{' '}
+                {onRetryRevision && (
+                  <button onClick={onRetryRevision} className="btn-ghost" style={{ fontSize: 10, padding: '1px 8px' }}>
+                    Retry
+                  </button>
+                )}
+              </>
+            ) : 'Loading the report’s revision…'}
+          </p>
+        )}
         {error && (
           <p role="alert" style={{ fontSize: 11, color: 'var(--no)', margin: '10px 0 0', wordBreak: 'break-word' }}>
             Not split: {error}
@@ -1307,7 +1355,9 @@ export function SplitPanel({
         <button onClick={onClose} className="btn-ghost" style={{ flex: 1, fontSize: 11, padding: '5px 0', justifyContent: 'center' }}>
           Cancel
         </button>
-        <button onClick={() => void confirm()} disabled={busy || !newValue.trim() || valueConflict} className="btn-primary"
+        <button onClick={() => void confirm()} disabled={busy || !newValue.trim() || valueConflict || revisionMissing}
+          title={revisionMissing ? 'The report’s revision is not loaded — Split stays off until it is' : undefined}
+          className="btn-primary"
           style={{ flex: 1, fontSize: 11, padding: '5px 0', justifyContent: 'center' }}>
           {busy ? 'Splitting…' : 'Split'}
         </button>
@@ -1423,12 +1473,16 @@ export default function Graph() {
   })
   // The job's review_revision (ADR-0086): the CAS token the merge/split requests send
   // as expected_revision, so a second session's write is a visible 409, not an overwrite.
-  // Fetched lazily, only while a merge/split panel is open (#704).
-  const { data: bundleStatus } = useQuery({
+  // Fetched lazily, only while a merge/split panel is open (#704).  #1239: when this
+  // request fails (retry: false) there is no token — the panels then keep their confirm
+  // button off, show the failure and offer a retry, so no merge/split is ever sent
+  // without its conflict token.
+  const bundleStatusQ = useQuery({
     queryKey: ['bundle-status', jobId],
     enabled: !!jobId && (mergeSel !== null || splitId !== null), retry: false,
     queryFn: () => fetchBundleStatus(jobId!),
   })
+  const bundleStatus = bundleStatusQ.data
   const [deleteError,  setDeleteError]   = useState<string | null>(null)
   const [relError,     setRelError]      = useState<string | null>(null)
   const [showLabels,   setShowLabels]    = useState(false)
@@ -1991,6 +2045,8 @@ export default function Graph() {
                 importedRelIds={importedRows}
                 importedEntIds={importedEntIds}
                 revision={bundleStatus?.review_revision}
+                revisionError={bundleStatusQ.isError ? errorDetail(bundleStatusQ.error) : null}
+                onRetryRevision={() => void bundleStatusQ.refetch()}
                 onClose={() => setMergeSel(null)}
                 onDone={onGraphOpDone}
               />
@@ -2002,6 +2058,8 @@ export default function Graph() {
                 edges={review.edges}
                 byId={review.byId}
                 revision={bundleStatus?.review_revision}
+                revisionError={bundleStatusQ.isError ? errorDetail(bundleStatusQ.error) : null}
+                onRetryRevision={() => void bundleStatusQ.refetch()}
                 onClose={() => setSplitId(null)}
                 onDone={onGraphOpDone}
               />

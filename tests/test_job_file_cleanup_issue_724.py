@@ -29,13 +29,20 @@ def dirs():
     return uploads, output
 
 
-def _add_job(db, job_id: str, *, filename: str = "APT report.pdf", status: str = "for_review") -> None:
+def _add_job(db, job_id: str, *, filename: str = "APT report.pdf", status: str = "for_review",
+             bundle_json: str | None = None) -> None:
     ts = db.now_iso()
     with db.get_conn() as conn:
-        conn.execute("INSERT INTO jobs (id, original_filename, status, created_at, updated_at) "
-                     "VALUES (?,?,?,?,?)", (job_id, filename, status, ts, ts))
+        conn.execute("INSERT INTO jobs (id, original_filename, status, bundle_json, created_at, updated_at) "
+                     "VALUES (?,?,?,?,?,?)", (job_id, filename, status, bundle_json, ts, ts))
         conn.execute("INSERT INTO entities (id, job_id, value, entity_type) VALUES (?,?,?,?)",
                      (f"{job_id}_e", job_id, "APT29", "threat-actor"))
+        conn.commit()
+
+
+def _set_bundle_json(db, job_id: str, bundle_json: str) -> None:
+    with db.get_conn() as conn:
+        conn.execute("UPDATE jobs SET bundle_json=? WHERE id=?", (bundle_json, job_id))
         conn.commit()
 
 
@@ -53,7 +60,9 @@ def _job_files(uploads: Path, output: Path, job_id: str) -> dict[str, Path]:
 
 
 def _make_job_files(db, uploads: Path, output: Path, job_id: str) -> dict[str, Path]:
-    _add_job(db, job_id)
+    # The legacy bundle is attached to the job (#1219): its content is the job's
+    # stored bundle_json, as the worker publishes it.
+    _add_job(db, job_id, bundle_json="x")
     files = _job_files(uploads, output, job_id)
     for path in files.values():
         path.write_text("x")
@@ -271,6 +280,9 @@ def test_the_plan_names_only_this_jobs_files(temp_db, dirs):
     files = _make_job_files(temp_db, uploads, output, "j1")
     for path in _job_files(uploads, output, "j2").values():
         path.write_text("other")
+    # #1219: the legacy bundle is planned only when its content is this job's
+    # stored bundle_json — here it still is j1's, so it is planned.
+    _set_bundle_json(temp_db, "j1", files["legacy_bundle"].read_text())
     (uploads / "j1.d").mkdir()
 
     planned = jobs_routes._job_file_paths("j1", "APT report.pdf")

@@ -399,3 +399,14 @@ tests outside a container: `tests/test_offline_bundle_rule_tables.py`,
 `tests/test_sync_corpora.py`, `tests/test_local_llm_providers.py`,
 `tests/test_jobs_routes.py` and `tests/test_smoke_stage_report.py`:
 113 passed on 2026-10-30. The full suite: 4344 passed, 9 skipped.
+
+## Amendment (2026-12-19) — `frontend-dev` and the `ui` build stage move to node:26
+
+The decision above names `node:24-bookworm-slim` for the `frontend-dev`
+service, as the base image of the `Dockerfile`'s own `ui` build stage. Both now
+pin `node:26-bookworm-slim` by digest — `ARG NODE_IMAGE` in `Dockerfile:20`
+(`FROM ${NODE_IMAGE} AS ui`) and the `frontend-dev` service's `image:` in
+`compose.yaml:462` — so the base image moves 24 → 26. Nothing else in the
+decision changes: `frontend-dev` still bind-mounts `frontend/` and runs Vite's
+dev server, and the image is digest-pinned like every other image the
+repository builds or pulls.

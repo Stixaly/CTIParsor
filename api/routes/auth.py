@@ -1,9 +1,11 @@
 """Sign-in, sign-out and "who am I" for the web interface (ADR-0097 item 15).
 
 A local sign-in answers with the session cookie; an unknown username and a wrong
-password get the same 401, and five failures for a username lock it for fifteen
-minutes (api/auth/store.py).  Nothing here logs a password, a session id or a
-token; a failed sign-in logs the username, cut to 64 characters, with `%r`.
+password get the same 401, and five failures for a (username, client address)
+couple lock that couple for fifteen minutes (api/auth/store.py) — a burst from
+one address cannot lock the account for every address (#1216).  Nothing here
+logs a password, a session id or a token; a failed sign-in logs the username,
+cut to 64 characters, with `%r`.
 """
 from __future__ import annotations
 
@@ -73,18 +75,24 @@ def login(body: LoginRequest, request: Request, response: Response):
     if not _storable_username(body.username):
         logger.warning("[auth] failed sign-in for %s", label)
         raise HTTPException(401, "Invalid username or password")
-    # The attempt is counted before the password is checked, under a lock per username.
-    until = store.begin_attempt(body.username)
-    if until is not None:
-        logger.warning("[auth] sign-in refused, username locked: %s", label)
-        raise _locked(until)
+    # The attempt is counted before the password is checked, under a lock per (username, address):
+    # a burst from one address locks only that couple, not the account for every address — the
+    # username alone was a DoS on any known name, the admin's included (#1216).  A request that
+    # already holds a valid session of this account is not counted at all: the lockout must not
+    # keep a signed-in browser out.
+    address = get_remote_address(request)
+    if not _holds_session_of(request, body.username):
+        until = store.begin_attempt(body.username, address)
+        if until is not None:
+            logger.warning("[auth] sign-in refused, username locked from this address: %s", label)
+            raise _locked(until)
     # No stored password holds a lone surrogate (the password policy refuses one), so it is a wrong password,
     # counted as one above, with no argon2 call (#615).  A NUL byte is a valid password character.
     user = None if _lone_surrogate(body.password) else store.check_credentials(body.username, body.password)
     if user is None:
         logger.warning("[auth] failed sign-in for %s", label)
         raise HTTPException(401, "Invalid username or password")
-    store.clear_failures(body.username)
+    store.clear_failures(body.username, address)
     store.mark_login(user.id)
     session_id, session = store.create_session(user.id)
     set_session_cookie(response, session_id, cookie_secure(request))
@@ -93,6 +101,22 @@ def login(body: LoginRequest, request: Request, response: Response):
 
 
 _UNKNOWN = "<unknown>"
+
+
+def _holds_session_of(request: Request, username: str) -> bool:
+    """True when the request already carries a valid session of `username`: this address is
+    signed in as that account, so the lockout must not refuse its attempts (#1216).  A session
+    of another account does not count."""
+    cookie = request.cookies.get(SESSION_COOKIE)
+    if not cookie:
+        return False
+    session = store.find_session(cookie)
+    if session is None:
+        return False
+    try:
+        return session.user.username == store.normalise_username(username)
+    except store.AuthError:
+        return False
 
 
 def _storable_username(username: str) -> bool:

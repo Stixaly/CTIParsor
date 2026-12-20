@@ -14,7 +14,8 @@
 #      changed, never deleted;
 #   3. creates the new major's cluster in the stack's volume with a throwaway
 #      server of the compose image, refuses to restore over tables unless
-#      FORCE=1, restores, and compares every table's row count;
+#      FORCE=1 (which first dumps the target database into BACKUP_DIR), restores,
+#      and compares every table's row count;
 #   4. leaves the stack stopped: `docker compose up -d` then starts on the new
 #      cluster, and the app's start applies the schema history (api.migrate).
 #
@@ -29,6 +30,9 @@
 # The password is .secrets/db_password: the old cluster must accept it, so do
 # not change CTI_DB_PASSWORD before migrating.
 set -euo pipefail
+# The dumps written into BACKUP_DIR hold the whole database -- every report,
+# TLP:RED included -- so they are owner-only, like docker/backup/run.sh (#1217).
+umask 077
 cd "$(dirname "$0")/.."
 
 PROJECT="${COMPOSE_PROJECT_NAME:-ctiparsor}"
@@ -183,12 +187,24 @@ pg_server "$IMPORTER" "$TARGET_IMAGE" "$VOLUME:/pgvol" "/pgvol/$TARGET/docker"
 wait_ready "$IMPORTER" || { docker logs --tail 30 "$IMPORTER" >&2; die "PostgreSQL $TARGET did not start"; }
 EXISTING="$(in_pg "$IMPORTER" psql -U "$DB_USER" -d "$DB_NAME" -tAc \
     "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")"
-if [ "$EXISTING" != "0" ] && [ "${FORCE:-0}" != "1" ]; then
-    die "PostgreSQL $TARGET's database already has $EXISTING tables. Either this move was done before \
+if [ "$EXISTING" != "0" ]; then
+    if [ "${FORCE:-0}" != "1" ]; then
+        die "PostgreSQL $TARGET's database already has $EXISTING tables. Either this move was done before \
 (start the stack and check your reports, then delete the $SOURCE cluster), or the app started on an \
-empty $TARGET database before the move: rerun with FORCE=1 to replace its tables with the dump kept at $DUMP"
+empty $TARGET database before the move: rerun with FORCE=1 to replace its tables with the dump kept at $DUMP \
+(FORCE=1 first dumps the target database into $BACKUP_DIR, so the pre-move state stays recoverable)"
+    fi
+    # FORCE=1 restores with --clean, i.e. it drops and recreates every table of
+    # the target: dump what the target holds now, first, so nothing is lost
+    # without a copy (#1217).
+    TARGET_DUMP="$BACKUP_DIR/${DB_NAME}-pg${TARGET}-before-force-$(date +%Y%m%d-%H%M%S).dump"
+    log "FORCE=1: dumping the existing $DB_NAME on PostgreSQL $TARGET first -> $TARGET_DUMP"
+    in_pg "$IMPORTER" pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc > "$TARGET_DUMP"
+    [ -s "$TARGET_DUMP" ] || die "the pre-FORCE dump of the target database is empty"
+    log "restoring into PostgreSQL $TARGET (the pre-FORCE database is kept at $TARGET_DUMP)"
+else
+    log "restoring into PostgreSQL $TARGET"
 fi
-log "restoring into PostgreSQL $TARGET"
 in_pg "$IMPORTER" pg_restore -U "$DB_USER" -d "$DB_NAME" --clean --if-exists --exit-on-error < "$DUMP"
 NEW_COUNTS="$(row_counts "$IMPORTER")"
 if [ "$OLD_COUNTS" != "$NEW_COUNTS" ]; then

@@ -84,13 +84,18 @@ def test_a_missing_or_doubled_block_stops_the_check(tmp_path):
         journey.read_blocks(tmp_path)
 
 
-def test_the_values_lines_name_the_latest_release_and_its_digest():
+def test_the_values_lines_name_the_latest_release_and_its_digests():
     blocks = journey.read_blocks()
     install = dict(w.split("=", 1) for w in blocks["INSTALL_FILES"][0].split())
     upgrade = dict(w.split("=", 1) for w in blocks["UPGRADE_COMMANDS"][0].split())
     # The README installs the latest release; the upgrade's example moves to it.
     assert install == {"version": "1.0.0", "digest": DIGEST_1_0_0}
     assert upgrade == {"old": "0.8.0", "new": install["version"], "digest": install["digest"]}
+    # The second values line carries the worker image's digest (#1207).  1.0.0
+    # predates the second image (#1067): it shipped one, so both lines carry its
+    # one digest; a newer release's notes give both.
+    assert blocks["INSTALL_FILES"][1] == f"worker_digest={install['digest']}"
+    assert blocks["UPGRADE_COMMANDS"][1] == f"worker_digest={install['digest']}"
     # docker.md names the same digest for that release.
     docker = (ROOT / "docs" / "docker.md").read_text(encoding="utf-8")
     assert f"1.0.0, the latest release, is the image of commit ee7847f, digest\n`{DIGEST_1_0_0}`" in docker
@@ -134,10 +139,17 @@ def test_the_downloads_come_from_the_releases_page_the_check_stands_in_for():
         assert curls == [f"curl -fsSLO {RELEASES}v${var}/ctiparsor-${var}.tar.gz",
                          f"curl -fsSLO {RELEASES}v${var}/SHA256SUMS"], name
         assert "sha256sum -c --ignore-missing SHA256SUMS" in blocks[name]
-        assert blocks[name][-1 if name == "INSTALL_FILES" else -4] == \
-            'echo "CTI_IMAGE=ghcr.io/stixaly/ctiparsor@$digest" >> .env'
+        # Both images are pinned by digest in .env (#1207): the api one, then the worker one.
+        tail = -2 if name == "INSTALL_FILES" else -5
+        assert blocks[name][tail] == 'echo "CTI_IMAGE=ghcr.io/stixaly/ctiparsor@$digest" >> .env'
+        assert blocks[name][tail + 1] == \
+            'echo "CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@$worker_digest" >> .env'
     script = CHECK.read_text(encoding="utf-8")
     assert f"RELEASES={RELEASES}\n" in script
+    # The check replaces both values lines and requires both pins in .env (#1207).
+    assert "worker_digest=$PREV_WORKER_DIGEST" in script
+    assert "worker_digest=$CAND_WORKER_DIGEST" in script
+    assert "CTI_WORKER_IMAGE=$WORKER_NAME@$PREV_WORKER_DIGEST" in script
     # The stand-in replaces that URL, its dots escaped for sed.
     assert r"s#${RELEASES//./\\.}#file://$STANDIN/#g" in script
     # Every block that starts the stack pulls by digest first; none builds.
