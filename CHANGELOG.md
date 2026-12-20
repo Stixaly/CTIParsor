@@ -902,6 +902,12 @@ theme.
   `scripts/opencti_import_bundle.py` and `scripts/opencti_import_check.py`; a defect of the check
   script, not of the 1.0.0 candidate.
 
+- **Four bundle/extraction defects from the code audit (#1219).** (1) Indicators of embedded rules carry the
+  report's publication date as `valid_from` (bundle-affecting, `BUNDLE_AFFECTING`): a finalize rebuilds the
+  same bundle for the same content. (2) Stage 5's "objects is a list" (#785) and extension-key checks run
+  before the schemas-installed test: a malformed bundle is `invalid` even without schemas. (3) 3f
+  `salvage_selection` also recovers a truncated bare-list answer. (4) Deleting a job no longer deletes
+  another same-named job's legacy bundle file.
 - **A client can no longer choose its own address behind the `proxy` profile.** nginx appended the
   peer's address to the `X-Forwarded-For` a client had sent, and with `FORWARDED_ALLOW_IPS=*` the app
   takes the first address listed: a client sending `X-Forwarded-For: 9.9.9.9` was seen as `9.9.9.9`,
