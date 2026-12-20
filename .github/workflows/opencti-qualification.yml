@@ -47,7 +47,7 @@ concurrency:
 env:
   # Must match the opencti/platform pin of docker/opencti-test/compose.yaml and
   # requirements/requirements-opencti.lock.txt (docs/releasing.md).
-  PYCTI_VERSION: "7.261210.0"
+  PYCTI_VERSION: "7.261215.0"
   MIN_AVAILABLE_MB: "8192"
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 

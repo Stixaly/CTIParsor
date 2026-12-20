@@ -25,6 +25,7 @@ from scripts import check_release_dossier as dossier
 from scripts.release import (
     DEFAULT_MAX_CHARS,
     ReleaseError,
+    changelog_fragments,
     changelog_sections,
     declared_versions,
     main,
@@ -169,13 +170,14 @@ def test_the_next_minor_version_can_be_prepared_checked_and_noted_from_the_real_
     assert len(notes) <= DEFAULT_MAX_CHARS
 
     body = unreleased.body
-    if len(body) < DEFAULT_MAX_CHARS - 1000:
+    if len(body) + 1 <= DEFAULT_MAX_CHARS:  # the notes are the body and a newline
         assert notes == body + "\n"
     else:
         assert notes.startswith(f"The notes for {version} are longer than a GitHub release allows.")
         titles = [line[5:] for line in body.split("\n") if line.startswith("#### ")]
-        assert titles and all(f"- {title}\n" in notes for title in titles)
+        assert all(f"- {title}\n" in notes for title in titles)
         assert "#### " not in notes
+        assert notes.count("\n- ") >= len(titles) + body.count("\n- **")
         ordinary = "The ordinary-word policy recognises naming constructions, 2026-10-12"
         if f"#### {ordinary}\n" in body:  # the entry the file holds before the first release
             assert f"- {ordinary}\n" in notes
@@ -741,6 +743,47 @@ def test_a_body_past_the_limit_becomes_the_list_of_its_entries(tmp_path, cli):
         "- Third, 2026-10-04\n")
 
 
+def test_bullets_with_a_bold_title_are_entries_of_the_list(tmp_path):
+    # [Unreleased] is written that way since 1.0.0: taken as the opening text, the bullets were kept whole
+    # and `notes` refused the release.
+    filler = "Words. " * 100
+    changelog = (
+        "## [Unreleased]\n\n## [0.3.0] - 2026-10-17\n\nThe opening summary.\n\n"
+        f"- **One line (#1).** {filler}\n"
+        f"- **`GET /x` over\n  two lines (#2).** {filler}\n  - **Nested, not an entry.** Text.\n"
+        f"- Plain, no title. {filler}\n"
+        "\n```\n- **In a code block**\n```\n\n"
+        f"### Fixed\n\n- **Third (#3).** {filler}\n- **Never closed\n\n"
+        f"#### Fourth, 2026-10-05\n\n{filler}\n"
+    )
+    make_tree(tmp_path, "0.3.0", changelog=changelog)
+    notes = release_notes(tmp_path, "0.3.0", repo="x/y", max_chars=500)
+    assert notes == (
+        "The opening summary.\n\n"
+        "The notes for 0.3.0 are longer than a GitHub release allows. Every change is described in "
+        "[CHANGELOG.md](https://github.com/x/y/blob/v0.3.0/CHANGELOG.md); its entries:\n\n"
+        "- One line (#1).\n- `GET /x` over two lines (#2).\n\n"
+        "### Fixed\n\n- Third (#3).\n- Fourth, 2026-10-05\n")
+
+
+def test_the_real_unreleased_entries_still_make_notes_past_the_limit(tmp_path, cli):
+    # The real section is near the limit: the release must not be the first time the list is made from it.
+    for rel in FILES:
+        put(tmp_path / rel, (ROOT / rel).read_text(encoding="utf-8"))
+    body = changelog_sections(tmp_path)[0].body
+    if not body:
+        pytest.skip("[Unreleased] is empty: right after a release there is nothing to list")
+    padded = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").replace(
+        body, body + "\n- **Padding (#0).** " + "Words. " * (DEFAULT_MAX_CHARS // 7), 1)
+    put(tmp_path / "CHANGELOG.md", padded)
+    version = next_version(read_version(tmp_path), "minor")
+    assert cli(tmp_path, "prepare", version, "--date", "2026-10-17")[0] == 0
+    code, notes, err = cli(tmp_path, "notes", version)
+    assert (code, err) == (0, "")
+    assert "\n- Padding (#0).\n" in notes
+    assert len(notes) < DEFAULT_MAX_CHARS // 2
+
+
 def test_the_body_is_kept_when_it_fits_the_limit(tmp_path):
     make_tree(tmp_path, "0.3.0", changelog=SUMMARY_CHANGELOG.format(filler="Words. " * 100))
     notes = release_notes(tmp_path, "0.3.0", max_chars=10_000)
@@ -800,6 +843,58 @@ def test_unreleased_prints_what_the_next_release_would_ship(tree, cli):
 def test_unreleased_prints_nothing_when_it_is_empty(tmp_path, cli):
     make_tree(tmp_path, changelog=EMPTY_UNRELEASED)
     assert cli(tmp_path, "unreleased") == (0, "", "")
+
+
+# --- changelog.d ------------------------------------------------------------
+
+def test_the_repository_s_changelog_files_are_well_formed():
+    changelog_fragments(ROOT)
+
+
+def test_fragments_come_first_by_issue_number_and_prepare_moves_them(tree, cli):
+    for name, text in (("1000.md", "- **Ten hundred (#1000).** Text\n  over two lines.\n"),
+                       ("99.md", "- **Ninety-nine.**\n"),
+                       ("no-issue.md", "- **No issue.**\r\n"), ("README.md", "# Not an entry\n")):
+        put(tree / "changelog.d" / name, text)
+    expected = ("- **Ninety-nine.**\n- **Ten hundred (#1000).** Text\n  over two lines.\n- **No issue.**\n"
+                + changelog_sections(tree)[0].body)
+    assert cli(tree, "unreleased") == (0, expected + "\n", "")
+
+    code, out, _ = cli(tree, "prepare", "0.3.0", "--date", "2026-10-20")
+
+    assert code == 0
+    assert out.split()[4:] == ["changelog.d/99.md", "changelog.d/1000.md", "changelog.d/no-issue.md"]
+    assert [p.name for p in (tree / "changelog.d").iterdir()] == ["README.md"]
+    sections = changelog_sections(tree)
+    assert (sections[0].body, sections[1].title) == ("", "## [0.3.0] - 2026-10-20")
+    assert sections[1].body == expected
+    assert cli(tree, "unreleased") == (0, "", "")
+
+
+def test_fragments_alone_make_a_release(tmp_path, cli):
+    make_tree(tmp_path, changelog="# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2026-10-01\n\n- Old.\n")
+    put(tmp_path / "changelog.d" / "7.md", "- **New (#7).**\n")
+    assert cli(tmp_path, "prepare", "0.3.0", "--date", "2026-10-20")[0] == 0
+    assert (tmp_path / "CHANGELOG.md").read_text(encoding="utf-8") == (
+        "# Changelog\n\n## [Unreleased]\n\n## [0.3.0] - 2026-10-20\n\n- **New (#7).**\n\n"
+        "## [0.2.0] - 2026-10-01\n\n- Old.\n")
+
+
+@pytest.mark.parametrize("text, reason", [
+    ("", "does not open with a bullet"),
+    ("**No bullet.**\n", "does not open with a bullet"),
+    ("- One.\n\n## [9.9.9] - 2026-01-01\n", "not a bullet nor indented"),
+    ("- One.\nnot indented\n", "not a bullet nor indented"),
+    ("- See [the doc](docs/api.md).\n", "relative link"),
+])
+def test_a_malformed_fragment_is_refused_and_nothing_is_written(tree, cli, text, reason):
+    put(tree / "changelog.d" / "7.md", text)
+    before = snapshot(tree)
+    for command in (("unreleased",), ("prepare", "0.3.0")):
+        code, out, err = cli(tree, *command)
+        assert (code, out) == (1, "")
+        assert "changelog.d/7.md" in err and reason in err
+    assert snapshot(tree) == before and (tree / "changelog.d" / "7.md").exists()
 
 
 def test_unreleased_refuses_a_changelog_without_the_section(tmp_path, cli):

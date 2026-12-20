@@ -828,6 +828,26 @@ def _key(value: str) -> str:
     return value.strip().lower()
 
 
+def _coref_chain_prop(rel: Any) -> list[dict[str, Any]] | None:
+    """#1268 — the `x_coref_chain` custom property of a relationship SRO: the
+    relationship's resolved coreference chain (its `coref_chain` field, filled
+    by Stage 3's `_attach_coref`) as plain dicts, or None when the quote
+    carries no resolved anaphor.  `pipeline/edge_justification.py` reads this
+    key to render why an anaphor in the quote (« the group ») was read as the
+    named entity.  The worker persists the same chain as
+    `relationships.coref_chain_json` (migration v0033), so a bundle rebuilt
+    from the DB rows carries it too; until that column lands, a rebuilt SRO
+    simply has no chain."""
+    chain = getattr(rel, "coref_chain", None)
+    if not chain:
+        return None
+    out: list[dict[str, Any]] = []
+    for note in chain:
+        dump = getattr(note, "model_dump", None)
+        out.append(dump(mode="json") if callable(dump) else dict(note))
+    return out or None
+
+
 def build_stix_bundle(
     raw_entities: list[RawEntity],
     llm_result: LLMEnrichmentResult,
@@ -1042,6 +1062,11 @@ def build_stix_bundle(
     _role_sco_ids: set[str] = set()          # SCOs held back from an Indicator by their role
     _entity_by_value = {e.value.lower(): e for e in raw_entities
                         if e.entity_type in _OBSERVABLE_IOC_TYPES}
+    for e in raw_entities:
+        # #1263: a URL is also reachable under its `_url_key` form, the key the
+        # ioc_associations loop resolves it by when the path's case is kept.
+        if e.entity_type == EntityType.URL and e.entity_type in _OBSERVABLE_IOC_TYPES:
+            _entity_by_value.setdefault(_url_value_key(e.value), e)
 
     def _role_of(sco, value_key: str, entity: RawEntity | None = None) -> ioc_role.RoleDecision | None:
         """The role the report gives this observable, or None — the default
@@ -1223,7 +1248,10 @@ def build_stix_bundle(
     for ttp in llm_result.ttps:
         external_refs = []
         if ttp.mitre_id and ttp.mitre_id.strip():
-            mid = ttp.mitre_id
+            # stripped: attack_pattern_id() below normalises the same way, so a
+            # padded id ("T1566.001 ") is the same technique — its external_id
+            # and url must not carry the padding (#1264).
+            mid = ttp.mitre_id.strip()
             # Route by ID family:
             #   CAPEC-NNN  → Common Attack Pattern Enumeration and Classification
             #   TA0NNN     → MITRE ATT&CK tactic
@@ -1377,21 +1405,27 @@ def build_stix_bundle(
 
     for entity in raw_entities:
         if entity.entity_type == EntityType.CVE:
-            key = entity.value.lower()
-            existing = name_to_stix.of_type(key, "vulnerability")
+            # Whitespace is not part of the CVE: named_object_id() strips, so
+            # the dedup key, the id and every emitted field must strip too —
+            # else "CVE-2024-1234 " slips past the key check and ships a second
+            # SDO under the same id, with an invalid NVD url (#1264).
+            val = entity.value.strip()
+            key = val.lower()
+            vuln_id = stix_ids.named_object_id("vulnerability", val)
+            existing = name_to_stix.of_type(key, "vulnerability") or next(
+                (o for o in stix_objects if getattr(o, "id", None) == vuln_id), None)
             if existing:
                 # same CVE from a second source — don't create duplicate SDO
                 led.entity(entity.value, EntityType.CVE.value, "merged",
                            obj=existing, reason="same_value")
                 continue
-            vuln_id = stix_ids.named_object_id("vulnerability", entity.value)
             # `x_cvss_*`, not `x_mitre_cvss_*`: this comes from CIRCL/NVD, and the
             # `x_mitre_` namespace would assert a MITRE provenance the value does
             # not have.  The vector is only emitted when present — a null custom
             # property is worse than an absent one for a consumer.
             kwargs: dict = {}
-            if cve_metadata and entity.value in cve_metadata:
-                meta = cve_metadata[entity.value]
+            if cve_metadata and val in cve_metadata:
+                meta = cve_metadata[val]
                 if meta.get("description"):
                     kwargs["description"] = meta["description"]
                 if meta.get("cvss_score") is not None:
@@ -1401,12 +1435,12 @@ def build_stix_bundle(
                     kwargs["custom_properties"] = custom
 
             obj = stix2.Vulnerability(
-                name=entity.value,
+                name=val,
                 external_references=[
                     stix2.ExternalReference(
                         source_name="cve",
-                        external_id=entity.value,
-                        url=f"https://nvd.nist.gov/vuln/detail/{entity.value}",
+                        external_id=val,
+                        url=f"https://nvd.nist.gov/vuln/detail/{val}",
                     )
                 ],
                 id=vuln_id,
@@ -1779,12 +1813,22 @@ def build_stix_bundle(
     # Observables shipped without an Indicator because the report names them
     # without accusing them (pipeline/benign.py, audit B 8.1.7).
     benign_sco_ids: set[str] = set()
-    # The IoC as the report spells it, by lower-cased key: an association's
+    # The IoC as the report spells it, by value-index key: an association's
     # pattern is built on it, as the loop below and verify_ioc_coverage build theirs.
+    # A URL is keyed by its `_url_key` form so case-distinct paths stay distinct (#1263).
     ioc_value_by_key: dict[str, str] = {}
+    folded_spellings: dict[str, str] = {}
     for entity in raw_entities:
         if entity.entity_type in _OBSERVABLE_IOC_TYPES:
-            ioc_value_by_key.setdefault(entity.value.lower(), entity.value)
+            key = _value_index_key(entity)
+            ioc_value_by_key.setdefault(key, entity.value)
+            folded = entity.value.lower()
+            if folded != key:
+                folded_spellings.setdefault(folded, entity.value)
+    # #1263: the folded spelling is a fallback only — registered after every
+    # case-distinct key, so /Path and /path each keep their own spelling.
+    for folded, spelling in folded_spellings.items():
+        ioc_value_by_key.setdefault(folded, spelling)
 
     if not indicators:
         for _, sco in entity_scos:
@@ -1793,8 +1837,14 @@ def build_stix_bundle(
     for assoc in (llm_result.ioc_associations if indicators else ()):
         if not assoc.ioc_value or not assoc.malware_name:
             continue
-        ioc_key = assoc.ioc_value.lower()
+        # #1263: resolve by the URL form when the value is a URI (path case
+        # kept), so /Path and /path reach their own SCO; a spelling whose case
+        # no entity carries falls back to the case-folded key, as before.
+        ioc_key = _url_value_key(assoc.ioc_value)
         sco = value_to_sco.get(ioc_key)
+        if sco is None and ioc_key != assoc.ioc_value.lower():
+            ioc_key = assoc.ioc_value.lower()
+            sco = value_to_sco.get(ioc_key)
         literal = literal_candidates(assoc.ioc_value)
         literal_value = None
         if literal:
@@ -1954,7 +2004,7 @@ def build_stix_bundle(
     # --- Indicator SDOs for remaining IoCs (not already covered by ioc_associations) ---
     # Research best-practice: every accepted IoC should have a machine-readable pattern
     for entity, sco in (entity_scos if indicators else ()):
-        ioc_key = entity.value.lower()
+        ioc_key = _value_index_key(entity)
         sco_id = str(_field(sco, "id"))
         # #1006: a host+path without a scheme shares its host's domain-name SCO, so
         # the SCO's id is already taken — by the domain's own Indicator, which keeps
@@ -2047,6 +2097,7 @@ def build_stix_bundle(
             stix_objects, name_to_stix, seen_embedded_rule_ids,
             pattern_type="yara", pattern=_prepared.pattern, title=_rule.name,
             llm_result=llm_result, pol_index=_pol_index, seen_rel_keys=seen_rel_keys,
+            valid_from=publication_time, valid_from_basis=publication_basis,
             ledger=led, ledger_info=_prepared.ledger_info(),
         )
 
@@ -2061,6 +2112,7 @@ def build_stix_bundle(
             stix_objects, name_to_stix, seen_embedded_rule_ids,
             pattern_type=_ptype, pattern=_pattern, title=_title,
             llm_result=llm_result, pol_index=_pol_index, seen_rel_keys=seen_rel_keys,
+            valid_from=publication_time, valid_from_basis=publication_basis,
             ledger=led, ledger_info=pattern_ledger_info(_status, _retyped),
         )
 
@@ -2078,6 +2130,7 @@ def build_stix_bundle(
             stix_objects, name_to_stix, seen_embedded_rule_ids,
             pattern_type="sigma", pattern=_yaml_text, title=str(_doc.get("title", "")),
             llm_result=llm_result, pol_index=_pol_index, seen_rel_keys=seen_rel_keys,
+            valid_from=publication_time, valid_from_basis=publication_basis,
             ledger=led, ledger_info=pattern_ledger_info(_status),
         )
 
@@ -2188,6 +2241,12 @@ def build_stix_bundle(
             # is stamped, and it quotes this sentence (ADR-0093).
             if getattr(rel, "evidence_text", None):
                 _rel_kwargs["x_evidence_text"] = rel.evidence_text
+            # #1268 (#951 chain): the resolved coreference chain of the quote,
+            # emitted as `x_coref_chain` — the key pipeline/edge_justification.py
+            # reads to justify the anaphors of the quoted sentence.
+            _chain = _coref_chain_prop(rel)
+            if _chain:
+                _rel_kwargs["x_coref_chain"] = _chain
             # start_time / stop_time and x_temporal_assertions are set after
             # the loop, from the union of every row on this edge (ADR-0063).
             relationship = stix2.Relationship(**_rel_kwargs)
@@ -2197,14 +2256,22 @@ def build_stix_bundle(
             continue
 
         _row_times = list(getattr(rel, "times", None) or [])
-        if rel_key in seen_rel_keys:
+        _existing_id = _existing_rel_id(rel_key) if rel_key in seen_rel_keys else None
+        if rel_key in seen_rel_keys and _existing_id is None:
+            # #1238: the triple is marked seen but no SRO in the bundle carries
+            # it -- a builder's stix2.Relationship call failed after the key was
+            # added to `seen`.  This row duplicates nothing: it is emitted
+            # normally below, never "merged" into a null stix_id.
+            logger.warning(f"[Stage 4] seen triple {rel_key} has no SRO in the bundle; "
+                           f"emitting this row instead of merging into None")
+        if _existing_id is not None:
             # A duplicate (source, type, target) triple -- normally just noise
             # (two chunks reporting the same edge), but can also be two DB rows
             # for the same relationship left behind by a reclaimed job (see
             # _finalize_job / _current_owner in api/worker.py).  The first SRO
             # stays; this row's dates join it (ADR-0063 §6) instead of the
             # copy that carried dates replacing the one that did not.
-            existing_id = _existing_rel_id(rel_key)
+            existing_id = _existing_id
             entry = led.relationship(rel, "merged", stix_id=existing_id, merged_with=existing_id,
                                      final_type=rel_type, source_ref=source.id,
                                      target_ref=target.id, changes=changes)
@@ -2828,8 +2895,9 @@ def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle,
     for entity in raw_entities:
         if entity.entity_type not in _OBSERVABLE_IOC_TYPES:
             continue
-        key = _observable_key(entity) if has_literal_value(entity) else (
-            entity.entity_type.value, entity.value.lower())
+        # #1263: the observable identity is `_observable_key` — a URL keeps its
+        # path's case, so /Path and /path count as the two IoCs they are.
+        key = _observable_key(entity)
         if key in seen:
             continue
         seen.add(key)
@@ -2971,6 +3039,28 @@ def _url_key(value: str) -> str:
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, parts.query, parts.fragment))
 
 
+def _url_value_key(value: str) -> str:
+    """`value` as the key of the value indexes (value_to_sco, ioc_value_by_key):
+    a URI keeps its path's case (`_url_key`, #289) so `https://h/Path` and
+    `https://h/path` stay two entries (#1263); anything else — a scheme-less
+    host+path (#1006), a domain, a hash — lower-cases as before."""
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return value.lower()
+    if parts.scheme and parts.netloc:
+        return _url_key(value)
+    return value.lower()
+
+
+def _value_index_key(entity: RawEntity) -> str:
+    """The value-index key of `entity`: the URL form for a URL (path case kept,
+    #1263), the lower-cased value for every other type."""
+    if entity.entity_type == EntityType.URL:
+        return _url_value_key(entity.value)
+    return entity.value.lower()
+
+
 def _schemeless_url_path(value: str) -> str | None:
     """`value` when it is a host+path written without a scheme ("evil-c2.com/gate.php",
     #1006), else None.  A url SCO cannot carry it — a value without a scheme is not
@@ -3020,8 +3110,9 @@ def _observable_key(entity: RawEntity) -> tuple[str, str]:
 def _map_iocs_to_scos(
     entities: list[RawEntity], ledger: MappingLedger | None = None,
 ) -> tuple[list, dict[str, object]]:
-    """SCO objects and a lower-cased value -> SCO index (the first SCO of each
-    value); `_map_iocs_to_scos_typed` also gives each entity its own SCO."""
+    """SCO objects and a value -> SCO index (the first SCO of each value; a URL
+    is keyed by its `_url_key` form, path case kept — #1263); `_map_iocs_to_scos_typed`
+    also gives each entity its own SCO."""
     scos, value_to_sco, _pairs = _map_iocs_to_scos_typed(entities, ledger)
     return scos, value_to_sco
 
@@ -3057,6 +3148,16 @@ def _map_iocs_to_scos_typed(
         if ledger is not None and entity.entity_type in _OBSERVABLE_IOC_TYPES:
             ledger.entity(entity.value, entity.entity_type.value, outcome, obj=obj, reason=reason)
 
+    # #1263: the case-folded spelling of a URL, kept as a fallback alias (see
+    # below) so a lookup whose path case no entity carries still resolves as before.
+    folded_aliases: dict[str, object] = {}
+
+    def _index_value(key: str, value: str, sco) -> None:
+        value_to_sco.setdefault(key, sco)
+        folded = value.lower()
+        if folded != key:
+            folded_aliases.setdefault(folded, sco)
+
     # (entity type, normalized value) -> the SCO built for it: the identity of
     # an observable.  Two entities of different types sharing a value (a file
     # and a mutex named svchost.exe) are two observables (#289).
@@ -3065,7 +3166,10 @@ def _map_iocs_to_scos_typed(
     first_value: dict[tuple[str, str], set[str]] = {}    # obs key -> spellings seen
 
     for entity in entities:
-        key = entity.value.lower()
+        # #1263: a URL is keyed by its `_url_key` form, so two URLs differing
+        # only in the path's case get two entries; the case-folded spelling is
+        # kept as a fallback alias (below) for lookups no entity's case matches.
+        key = _value_index_key(entity)
         obs_key = _observable_key(entity)
         # Skip observables already mapped — a caller that passes duplicate
         # entities (e.g. the CLI, which flattens overlapping chunks without
@@ -3078,7 +3182,7 @@ def _map_iocs_to_scos_typed(
             reason = "same_value" if key in first_value.get(obs_key, ()) else "same_observable"
             first_value.setdefault(obs_key, set()).add(key)
             _record(entity, "merged", sco, reason)
-            value_to_sco.setdefault(key, sco)
+            _index_value(key, entity.value, sco)
             pairs.append((entity, sco))
             continue
         canonical_key = _expand_registry_hive(entity.value).lower()
@@ -3100,7 +3204,7 @@ def _map_iocs_to_scos_typed(
                     ledger.object(sco, "entity")
             typed[obs_key] = sco
             first_value[obs_key] = {key}
-            value_to_sco.setdefault(key, sco)
+            _index_value(key, entity.value, sco)
             pairs.append((entity, sco))
             _record(entity, "merged" if existed else "emitted", sco,
                     reason="domain_path" if existed else None)
@@ -3113,7 +3217,7 @@ def _map_iocs_to_scos_typed(
             scos.append(sco)
             typed[obs_key] = sco
             first_value[obs_key] = {key}
-            value_to_sco.setdefault(key, sco)
+            _index_value(key, entity.value, sco)
             canonical_to_sco.setdefault(canonical_key, sco)
             pairs.append((entity, sco))
             _record(entity, "emitted", sco)
@@ -3121,6 +3225,12 @@ def _map_iocs_to_scos_typed(
                 ledger.object(sco, "entity")
         else:
             _record(entity, "dropped", reason=_no_sco_reason(entity))
+
+    # #1263: register the case-folded aliases only after every case-distinct
+    # key, so `https://h/Path` and `https://h/path` each keep their own entry
+    # and the folded spelling stays a pure fallback.
+    for folded, sco in folded_aliases.items():
+        value_to_sco.setdefault(folded, sco)
 
     return scos, value_to_sco, pairs
 
@@ -3193,6 +3303,19 @@ def _entity_to_sco(entity: RawEntity):
 
         # ── Network observables ──────────────────────────────────────────────
         if t == EntityType.IPV4:
+            # Guard for the entities that do not come from the Stage 2 regex (LLM,
+            # baseline): stix2 builds the ipv4-addr without checking the value, and
+            # ipaddress refuses a leading-zero octet ("010.20.30.40"), which inet_aton
+            # would read as octal — such a value must not reach the bundle (#1226).
+            import ipaddress
+            try:
+                if "/" in v:
+                    ipaddress.ip_network(v, strict=False)
+                else:
+                    ipaddress.ip_address(v)
+            except ValueError:
+                logger.debug("non-canonical IPv4 refused at the STIX boundary: %r", v)
+                return None
             return stix2.IPv4Address(value=v)
         if t == EntityType.IPV6:
             return stix2.IPv6Address(value=v)
@@ -3295,6 +3418,18 @@ def _escape_stix_value(v: str) -> str:
     return v.replace("\\", "\\\\").replace("'", "\\'")
 
 
+def _escape_stix_like(v: str) -> str:
+    r"""Escape a value for a STIX 2.1 LIKE pattern (§9.6), on top of the string-
+    literal escapes of `_escape_stix_value`: a raw `_` or `%` must not act as a
+    wildcard, so it is emitted as `\_` / `\%` in the LIKE string value — i.e.
+    `\\_` / `\\%` in the pattern text, because a STIX string literal lets only
+    `\\` and `\'` follow a backslash (a raw `\_` in the pattern text does not
+    parse; checked against stix2patterns).  LIKE patterns only: an `=` comparison
+    takes `_`/`%` literally, so it must keep using `_escape_stix_value` alone."""
+    return _escape_stix_value(
+        v.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"))
+
+
 def _schemeless_url_indicator_props(value: str, report_text: str, *,
                                     written: str | None = None,
                                     evidence_text: str | None = None) -> dict:
@@ -3360,7 +3495,13 @@ def _build_stix_pattern(ioc_value: str, sco) -> str | None:
         # not_a_uri and Stage 5 the uri format — so the pattern matches the URL by
         # its shape: any scheme, this host, this path.  No scheme is invented.
         host, _, path = ioc_value.partition("/")
-        return f"[url:value LIKE '%://{_escape_stix_value(host.lower() + '/' + path)}%']"
+        # #1200: the host+path's own `_` and `%` are LIKE wildcards — escape them
+        # (_escape_stix_like, STIX 2.1 §9.6 `\_` `\%`) so the path matches
+        # literally.  The leading and trailing `%` stay on purpose: the report
+        # named a host+path, not a whole URL, so the pattern is deliberately a
+        # prefix match (a query string `gate.php?id=2` or a sub-path of the named
+        # resource still matches); only the path's own wildcards are escaped.
+        return f"[url:value LIKE '%://{_escape_stix_like(host.lower() + '/' + path)}%']"
     if sco_type == "ipv4-addr":
         return f"[ipv4-addr:value = '{esc}']"
     elif sco_type == "ipv6-addr":
@@ -3445,6 +3586,8 @@ def _add_embedded_rule_indicator(
     llm_result,
     pol_index,
     seen_rel_keys: set,
+    valid_from: datetime | None = None,
+    valid_from_basis: str | None = None,
     ledger: MappingLedger | None = None,
     ledger_info: dict | None = None,
 ) -> None:
@@ -3456,7 +3599,10 @@ def _add_embedded_rule_indicator(
     Shared by all four embedded-rule formats (yara, suricata, snort, sigma) so
     the "create the Indicator, then auto-link it" logic exists once.
     `ledger_info` says how the shipped pattern differs from the quoted one
-    (ADR-0067).
+    (ADR-0067).  `valid_from` is the report's publication time — the same one
+    the IoC Indicators carry (build time as the fallback, `_publication_time`),
+    so a finalize of the same content produces the same bundle (#1219); None
+    falls back to the wall clock of this call, for direct callers only.
     """
     rule_id = stix_ids.indicator_id(pattern)
     if rule_id in seen_ids:
@@ -3467,7 +3613,7 @@ def _add_embedded_rule_indicator(
             name=f"{pattern_type.capitalize()} rule: {title}",
             pattern=pattern,
             pattern_type=pattern_type,
-            valid_from=datetime.now(timezone.utc),
+            valid_from=valid_from or datetime.now(timezone.utc),
             indicator_types=["malicious-activity"],
             id=rule_id,
         )
@@ -3480,7 +3626,7 @@ def _add_embedded_rule_indicator(
         return
     if ledger is not None:
         ledger.object(indicator, "embedded_rule", pattern_type=pattern_type, title=title,
-                      **(ledger_info or {}))
+                      valid_from_basis=valid_from_basis, **(ledger_info or {}))
 
     # A minimum length guard keeps a short tool name (e.g. "RDP", "SMB") from
     # matching a coincidental substring of an unrelated rule title.
@@ -4188,7 +4334,6 @@ def _add_relationship(
         key = (source.id, rel_type, target.id)
         if key in seen:
             return None
-        seen.add(key)
 
     try:
         kwargs: dict = {
@@ -4210,5 +4355,10 @@ def _add_relationship(
             ledger.relationship_refused(source, rel_type, target, "stix2_refused",
                                         detail=str(exc)[:200])
         return None
+    # #1238: the key joins `seen` only once the SRO exists.  A build stix2
+    # refuses must not mark the triple seen: no SRO was written, and a later
+    # row on the same triple would otherwise be "merged" into a null stix_id.
+    if seen is not None:
+        seen.add(key)
     stix_objects.append(rel)
     return rel

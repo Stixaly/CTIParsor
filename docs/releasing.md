@@ -223,14 +223,15 @@ newer, nothing to install). Its exit code is `0` when done, `1` when it refuses
 | `release.py version [--next major\|minor\|patch]` | Prints the current version, or the one after that bump. |
 | `release.py check vX.Y.Z` | Compares the tag with `__version__`, `frontend/package.json` and `frontend/package-lock.json`, and looks for a non-empty `## [X.Y.Z] - YYYY-MM-DD` section in the CHANGELOG. Reports every mismatch. Prints `X.Y.Z` when all agree. |
 | `release.py notes X.Y.Z [--image REF] [--repo OWNER/NAME] [--max-chars N]` | Prints the Release notes: the CHANGELOG section, then "Container image" and "Files" paragraphs when `--image` is given. `--repo` is the repository the links and commands name (default `Stixaly/CTIParsor`). `--max-chars` is the length past which the section is listed by entry (default 100 000). |
-| `release.py unreleased` | Prints what `[Unreleased]` holds, which is what the next release would ship; nothing when it is empty. Exit code `1` if the CHANGELOG has no `[Unreleased]` section. |
-| `release.py prepare X.Y.Z [--date YYYY-MM-DD]` | Inserts `## [X.Y.Z] - date` under an emptied `## [Unreleased]`, and sets the version in the three places. Refuses a version not above the current one, an empty `[Unreleased]`, or a section that already exists. The date defaults to today. |
+| `release.py unreleased` | Prints what the next release would ship: the entries of `changelog.d/`, then what `[Unreleased]` holds; nothing when both are empty. Exit code `1` if the CHANGELOG has no `[Unreleased]` section, or if a file of `changelog.d/` is malformed. |
+| `release.py prepare X.Y.Z [--date YYYY-MM-DD]` | Inserts `## [X.Y.Z] - date` under an emptied `## [Unreleased]`, moves the entries of `changelog.d/` to its top and deletes their files, and sets the version in the three places. Refuses a version not above the current one, a release with no entry, a malformed entry file, or a section that already exists. The date defaults to today. |
 | `release.py predicate FILE --type URI` | Extracts one predicate from `gh attestation verify --format json` output. The workflow uses it for the SBOM. |
 
 **Steps**, for 0.1.0:
 
-1. **Branch off `main`.** Be sure `[Unreleased]` holds what the release ships:
-   `release.py unreleased` prints it, and `prepare` refuses an empty one.
+1. **Branch off `main`.** Be sure `changelog.d/` and `[Unreleased]` hold what the
+   release ships: `release.py unreleased` prints it, and `prepare` refuses a
+   release with no entry.
 
    ```bash
    git fetch origin
@@ -245,7 +246,8 @@ newer, nothing to install). Its exit code is `0` when done, `1` when it refuses
    ```
 
    It prints the four files it wrote: `CHANGELOG.md`, `pipeline/__init__.py`,
-   `frontend/package.json` and `frontend/package-lock.json`.
+   `frontend/package.json` and `frontend/package-lock.json`, then the
+   `changelog.d/` files it moved into the CHANGELOG and deleted.
 
    The script does not touch `CITATION.cff`: set its `version` to the new number
    and its `date-released` to the release date, by hand.
@@ -262,10 +264,11 @@ newer, nothing to install). Its exit code is `0` when done, `1` when it refuses
 
    GitHub refuses a release body above 125 000 characters. When the section is
    longer than 100 000 characters, `notes` keeps the paragraph that opens the
-   section, then lists the section's `####` entry titles under their `###`
-   groups, each group once, with a link to CHANGELOG.md at the tag. Older
-   entries that are plain bullets, with no `####` title, are only in the
-   CHANGELOG. A short summary paragraph at the top of the section is therefore
+   section, then lists the section's entries under their `###` groups, each
+   group once, with a link to CHANGELOG.md at the tag. An entry is a `####`
+   title or a top-level bullet that opens with a bold title
+   (`- **Title.** text`). Older entries that are plain bullets, with no title,
+   are only in the CHANGELOG. A short summary paragraph at the top of the section is therefore
    worth writing, as 0.1.0's section has.
 
 4. **Open the pull request "Release 0.1.0"** and merge it once the required
@@ -273,6 +276,7 @@ newer, nothing to install). Its exit code is `0` when done, `1` when it refuses
 
    ```bash
    git add CHANGELOG.md pipeline/__init__.py frontend/package.json frontend/package-lock.json
+   git add --update changelog.d
    git commit -m "Release 0.1.0"
    git push -u origin release-0.1.0
    gh pr create --title "Release 0.1.0" --body "Moves [Unreleased] under 0.1.0 and sets the version (ADR-0085)."

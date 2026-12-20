@@ -27,8 +27,9 @@ name: ctiparsor
 # `bootstrap` the second; `dev` extends `worker` with the CI tools.
 #
 # CTI_IMAGE names the api image (default: built locally as ctiparsor:local),
-# CTI_WORKER_IMAGE the worker one (default: ctiparsor:worker).  A release pins
-# both by digest in .env (docs/docker.md, "Pulling a pre-built image").
+# CTI_WORKER_IMAGE the worker one (default: ctiparsor:worker).  A release pins both
+# by digest in .env: the Release notes carry both digests (docs/docker.md,
+# "Pulling a pre-built image").
 x-app-image: &app-image
   image: ${CTI_IMAGE:-ctiparsor:local}
   build:
@@ -152,8 +153,21 @@ services:
   # out) and reaches the LLM providers through `frontend`.  Scale it with
   # `docker compose up -d --scale worker=2` — each replica takes its own memory
   # limit, and the lease on `jobs` keeps them from running the same report.
+  #
+  # One deliberate difference from `app`: no `seccomp=./docker/seccomp-chromium.json`.
+  # That profile exists only to keep the Chromium user-namespace sandbox ON,
+  # and nothing in this container launches a browser — the `worker` image has
+  # no /ms-playwright (Dockerfile), and the only caller of the launching
+  # `capture_url_to_pdf` is the API's URL-capture route (api/routes/ingest.py);
+  # the pipeline's `pipeline/detection/sync.py` uses web_capture only for its
+  # URL/DNS validators.  Docker's default seccomp profile therefore applies,
+  # as on every other non-Chromium service below.
   worker:
     <<: [*worker-image, *app-hardening]
+    # Overrides the anchor's list (YAML merge: a key set here wins): keep
+    # no-new-privileges, drop the Chromium profile.
+    security_opt:
+      - no-new-privileges:true
     command: ["worker"]
     env_file: ${CTI_ENV_FILE:-.env}
     environment:

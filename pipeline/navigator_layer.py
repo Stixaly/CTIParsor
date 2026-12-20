@@ -11,6 +11,11 @@ DOMAIN_CHAINS = {
     "mobile-attack": "mitre-mobile-attack",
     "ics-attack": "mitre-ics-attack",
 }
+# MITRE's own bundles name each matrix's source after its kill chain: the
+# Enterprise bundle writes "mitre-attack", the Mobile and ICS ones
+# "mitre-mobile-attack" / "mitre-ics-attack" (#1212). A baseline object ships
+# as received (ADR-0090), so all of them are valid ATT&CK sources here.
+ATTACK_SOURCES = frozenset(DOMAIN_CHAINS.values())
 # The Navigator release the layers were imported into (ghcr.io/mitre-attack/attack-navigator:v5.3.2):
 # Enterprise, Mobile and ICS layers open with their techniques and colours.
 NAVIGATOR_VERSION = "5.3.2"
@@ -52,7 +57,7 @@ def _technique_ids(pattern: dict) -> set[str]:
     ids = set()
     for ref in _objects(pattern.get("external_references")):
         value = ref.get("external_id")
-        if ref.get("source_name") == "mitre-attack" and isinstance(value, str) and _TECHNIQUE_ID.fullmatch(value):
+        if ref.get("source_name") in ATTACK_SOURCES and isinstance(value, str) and _TECHNIQUE_ID.fullmatch(value):
             ids.add(value)
     return ids
 

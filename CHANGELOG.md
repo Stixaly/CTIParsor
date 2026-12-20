@@ -3,7 +3,8 @@
 All notable changes to CTIParsor are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/). Versions follow
 [Semantic Versioning](https://semver.org/) from 0.1.0;
-`scripts/release.py prepare` turns `[Unreleased]` into the release's section
+a change adds its entry in `changelog.d/`, and `scripts/release.py prepare`
+turns those and `[Unreleased]` into the release's section
 ([docs/releasing.md](docs/releasing.md)). Within a section, entries group by
 theme.
 
@@ -54,15 +55,26 @@ theme.
   `denied`/`hypothetical`/`past`/`named_third_party` by stages 3/3d — or patched by an analyst — ships in the
   bundle with that status (`x_assertion_polarity`) instead of being rebuilt as `affirmed`, and the value
   pushed to OpenCTI/TAXII matches the bundle. Bundle-affecting for jobs already stored (BUNDLE_AFFECTING).
+- **`POST /api/jobs/{job_id}/finalize` is rate-limited (#1182, #697).** 10 per minute per authenticated user
+  (per client address without auth), like the other costly write routes: the 11th finalize in the window
+  answers 429 with `Retry-After` and inscribes no `rebuild_jobs` row. The 429 response is now declared in
+  the route's OpenAPI responses (`contract/openapi.json`, additive).
 
+- **Intrusion sets no longer receive threat-actor-only STIX properties (#1255).**
+  `PROPERTIES_BY_STIX_TYPE["intrusion-set"]` listed `threat_actor_types`, `sophistication` and `roles`, which do not
+  exist in the STIX 2.1 intrusion-set schema; they are removed (ADR-0139 amended) and a guard test now asserts every
+  governed property exists in its `stix2.v21` class and embedded schema, so a bundle stays `validated` without
+  out-of-schema keys. Covered by `tests/test_issue_1255.py`.
+- **Release notes past 100,000 characters list bold-titled bullets too.** `scripts/release.py notes` took
+  them for the opening text, kept them whole and refused the release.
 - **Review page keeps its export actions after a reload of a completed report (#1257).**
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
-- **Async finalize no longer reports "Completed" when the rebuild failed or timed out (#1256).**
-  `waitForBundleCurrent` results are now checked and the job status re-read from the server before marking the bundle
-  current/completed; a failed or timed-out rebuild keeps the stale state and alerts instead of showing "Completed".
-  Covered by `frontend/src/pages/Review.finalizeOutcome.test.ts` and `useDebouncedFinalize.outcome.test.ts`.
+- **Deleting a report from the dashboard now asks for confirmation and ignores double clicks (#1240).**
+  Like cancelling a run, `handleDelete` confirms with the file name first, and the Delete/Cancel/Rerun buttons are
+  disabled while their mutation is pending, so a double click no longer sends a second DELETE that 404s with a
+  misleading alert. Covered by `frontend/src/pages/Dashboard.test.tsx`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
@@ -71,6 +83,11 @@ theme.
   Aliases stay under ADR-0132 (ATT&CK spellings only — no unwanted OpenCTI merge on import). The review UI shows and
   cites each value on the entity card. Kill switches `OBJECT_PROPERTIES` / `OBJECT_PROPERTY_<NAME>` (not
   rerun-overridable). Contract and stage 4 reference fixtures regenerated.
+- **Rejecting a baseline observable now drops every object that references it (#1258).**
+  `merge_baseline` propagates the rejected/excluded set transitively through all `_ref`/`_refs` fields (a
+  network-traffic whose `dst_ref` points at a rejected IP is dropped and ledgered `baseline_rejected`), and lint L01
+  now checks SCO ref fields (`src_ref`, `dst_ref`, `resolves_to_refs`, …), so no dangling ref ships in a bundle
+  reported `validated`. Bundle-affecting (BUNDLE_AFFECTING). Covered by `tests/test_issue_1258.py`.
 - **A long extension name no longer stalls STIX validation.** stix2validator 3.3.1's schemas name a custom
   extension with `^([a-z][a-z0-9]*)+(-[a-z0-9]+)*\-ext$`, which backtracks exponentially on a run of letters
   that does not end in `-ext` (22 letters inside an observed-data object: 10 s; the baseline intake fuzzer timed
@@ -567,6 +584,10 @@ theme.
   gold IoC held (0 after the review fixes); diagnostic published in [docs/eval/ioc-role-2026-12.md](docs/eval/ioc-role-2026-12.md).
   The LLM question with citation (part 2) is a separate task.
 
+- **Coreference resolution is span-filtered and its chain ships as `x_coref_chain` (#1268, migration v0033).**
+  `CorefResolution.attach` filters anaphors by the evidence span, duplicate claims merge into one note with all
+  candidates, and the chain is persisted (`relationships.coref_chain_json`) and emitted on SROs. Default off
+  (`COREF_RESOLUTION=off`): bundles unchanged (BUNDLE_AFFECTING). Covered by `tests/test_issue_1268.py`.
 - **Ingestion of the office formats: PPTX, XLSX, CSV (#1025, [ADR-0113](docs/adr/0113-office-formats-ingestion.md)).**
   Stage 1 reads `.pptx` (one block per slide with its title, then the speaker notes), `.xlsx`
   (one `Feuille!Cellule = valeur` line per non-empty cell, so an IoC cites the cell its
@@ -583,23 +604,47 @@ theme.
   (`fuzz/fuzz_office_intake.py`, seeds in `fuzz/corpus/office_intake/`). Slide figures are not
   read yet (text only). Tests: `tests/test_stage1_office.py`, `tests/test_upload_office.py`,
   `tests/test_fuzz_targets.py`.
+- **Two-pass relation extraction no longer drops pairs on multi-chunk reports (#1267).**
+  `candidate_relationship_pairs` validates mention offsets against the chunk text (falling back to a chunk-local span
+  scan), so document-level offsets past the chunk no longer lose pairs and offset collisions no longer create false
+  ones. Only affects `TWO_PASS_RELATIONS=true` multi-chunk reports (BUNDLE_AFFECTING). Covered by
+  `tests/test_issue_1267.py`.
 - **The `BUNDLE_AFFECTING` registry lists #666 and points #976 at its landing commit (#1034, #1035).** The
   #976 entry named a placeholder sha that predates the feature (now `dd75c9f`), and #666 (ADR-0106) never
   added its entry, so bundles built before it were not marked stale and kept shipping `attack-reference:` edges.
+- **Stage 3t entity-type prompts use the document ceiling (300k), not the 32k default (#1266).**
+  `_entity_type_call` now passes `max_prompt_length=_DOC_MAX_PROMPT_LENGTH` like every other document-level call, so
+  long reports are no longer silently truncated in the type-verification prompt. Covered by `tests/test_issue_1266.py`.
 - **The Stage 3b removal trace counts its overflow in the funnel and keeps Stage 3doc's own removals (#967,
   #1036).** The synthetic `trace_truncated` entry now counts for its `count` in the funnel's `removed`, not 1;
   and `dropped_trace(since=trace_mark())` gives Stage 3doc its own removals even when the trace was already full.
+- **PPTX notes slides without a body placeholder no longer crash ingestion (#1265).**
+  `notes_text_frame` can be `None` on a valid deck; `_read_pptx` now guards it instead of raising AttributeError.
+  Covered by `tests/test_issue_1265.py`.
 - **`GET /api/jobs/{id}/funnel` answers 500 "Bundle ledger JSON is corrupted" on an unparsable ledger (#967,
   #1036),** like `/bundle/ledger`, instead of a funnel without its Stage 4/4b removals that read as clean.
+- **Stage 4 strips CVE and ATT&CK ids before dedup (#1264).**
+  A whitespace-padded value (`CVE-2024-1234 `) now yields a single `vulnerability` with clean `name`/`external_id`/NVD
+  URL and a `validated` bundle, instead of a duplicate object pair failing Stage 5. Bundle-affecting (BUNDLE_AFFECTING).
+  Covered by `tests/test_issue_1264.py`.
 - **A job's `done` event is stored in the same transaction as its terminal status.** The worker used to
   write the status and then the `done` event (with the `error` of a failed run) in a second write, so a
   slow write or a process that died between the two left the client with a fallback `done` and no reason
   (#1019). `set_job_status` and the worker's finalize now write both at once, and write neither when the
   job was reclaimed by another worker.
+- **Stage 4 keeps URL path case when keying IoC mappings (#1263).**
+  `value_to_sco`, `ioc_associations` and `verify_ioc_coverage` now key URLs by their case-preserving URL key, so
+  `https://evil.example/Path` and `/path` produce two distinct SCOs/indicators (`total_iocs=2`) instead of colliding on
+  `.lower()`. Bundle-affecting for bundles with case-differing URL paths (BUNDLE_AFFECTING). Covered by
+  `tests/test_issue_1263.py`.
 - **`build_indexes.py --only retrieval` refuses to run without the Mobile and ICS bundles.** Auto-discovery
   does not look in `data/attack-stix/v<release>/`, so the bare command quietly rewrote an Enterprise-only
   corpus (#1007). It now exits with an error naming the missing domains; the commands quoted by the
   warnings and the docs pass `--mobile` and `--ics`.
+- **OpenCTI client reads the STIX 2.1 plural `threat_actor_types` (#1262).**
+  Preview and mutation building no longer read the non-existent singular `threat_actor_type` (kept only as a legacy
+  fallback), so a threat actor with `threat_actor_types: ["individual"]` previews as Threat-Actor-Individual and the
+  mutation input carries `threat_actor_types`. Covered by `tests/test_issue_1262.py`.
 - **The stage report says when a document was read only in part (#940, ADR-0110).**
   - **A bound that cuts writes a `partial_reads` entry on its stage.** Stage 2's spaCy character cap
     (`SPACY_MAX_TEXT_CHARS`, default 100 000, applied per chunk, so it cuts only if set below the chunk size), Stage 3doc's `LLM_DOC_MAX_PROMPT_LENGTH`, Stage 1f's figure cap
@@ -615,6 +660,9 @@ theme.
     (`contract/openapi.json`). No default bound was raised. Windowed spaCy instead of a prefix was measured
     (3.5× the cost, recovers the tail) and left unchanged — needs-eval (ADR-0110).
 
+- **Finalize and auto-finalize now invalidate the `bundleMeta` query (#1261).**
+  The validation badge, unreviewed count and Export to OpenCTI button refresh after a finalize without a reload.
+  Covered by `frontend/src/pages/Review.writes.test.tsx`.
 - **The funnel accounts for losses and noise per stage, for every layer (#967, ADR-0109).**
   - **`python -m evaluation funnel`** writes `funnel.json` beside a run (`--name` for an AnnoCTR
     split, `--inhouse` for the in-house set) and prints, per layer (entities, IoCs, techniques,
@@ -634,6 +682,10 @@ theme.
   - The first pertes/bruit tables of the current runs are published under `docs/eval/`:
     `funnel-baseline-dev.md` (AnnoCTR dev) and `funnel-inhouse-bundle-0.6.0.md`
     (in-house set, all four layers).
+- **`check_stages.py` is role-aware and docs target the worker image for cli/check (#1260).**
+  The script reads `CTIPARSOR_ROLE` and skips the checks outside the image's role (ML imports for `api`, browser for
+  `worker`), so `app check` and `worker check` each validate their own image; README and docs now say
+  `worker cli` / `worker check` where the full pipeline stack is required. Covered by `tests/test_issue_1260.py`.
 - **BREAKING (before 1.0): the exported bundle no longer carries Stage 4b's ATT&CK
   reference-grounding edges by default (#666, ADR-0106).** Those `attack-reference:`
   SROs (`x_evidence_label="external-reference"`, `x_inference_rule="attack-reference:<idA>><idB>"`)
@@ -647,6 +699,12 @@ theme.
   with their provenance intact, as before) or by adding the row in Review. Bundle
   consumers that want the old behaviour must opt in; stored bundles are marked stale
   (`BUNDLE_AFFECTING`, scope `mapping`) and a finalize rebuilds them without the edges.
+- **Worker job writes are guarded by status='processing' and the worker lease (#1259).**
+  `_finalize_job` and every intermediate write (`text_ready`, `extraction_ready`, `policy_used`, stage reports) now
+  require `status='processing'` and the matching `worker_id` in the same transaction, and the lease
+  (`worker_id`/`heartbeat_at`) is released when leaving `processing`: a teardown crash or a stale hook can no longer
+  overwrite `for_review`/`completed`/`cancelled` jobs or insert a second `done` event. Covered by
+  `tests/test_issue_1259.py`.
 - **Security review fixes (F1–F11).**
   - **Corpus downloads and git fetches connect to the address they checked.** They used to resolve the
     host a second time, so a nameserver could answer an internal address to the connection after a
@@ -679,6 +737,9 @@ theme.
   - **`check_clean_install.sh` checks its version string.** It refuses a version read from the
     candidate's tree that is not a semantic version.
 
+- **Credential redaction is linear-time: RE2-compiled patterns and a 2000-char cap before `_redact` (#1253).**
+  The `user:pass@` pattern was quadratic without `@` (3.5 s for 32k chars, 150 s for 200k); `_redact` now runs in
+  ~16 ms. Diagnostic strings only, no bundle impact. Covered by `tests/test_issue_1253.py`.
 - **A test file skipped for a missing import fails CI's fast job again.** With
   `CTIPARSOR_REQUIRE_TEST_DEPS=1`, `tests/conftest.py` turned a module-level `importorskip` into a
   collection error in a `tryfirst` `pytest_collectreport`, after pytest's own session hook had already
@@ -688,11 +749,19 @@ theme.
   `tests/test_stage3_retry_issue_968.py`, now runs in CI: `openai` (2.54.0, the image's version) joins
   `requirements/requirements-dev.txt` and the CI lock. It stays optional at runtime.
 
+- **`stated_in` folds ligatures and Unicode normalization (NFKC) (#1252).**
+  `words()` now applies NFKC before tokenizing on both sides, so a citation containing a ligature (`ﬁ`) or a
+  decomposed accent matches PDF text; previously such citations were judged unfound. Bundle-affecting
+  (BUNDLE_AFFECTING). Covered by `tests/test_issue_1252.py`.
 - **A failed job's progress stream keeps the reason.** The worker sets a job's terminal status, then
   stores its `done` event, with the error, in a second write. A progress stream that read the job between
   the two sent a `done` of its own carrying only the status, so the reason was lost (the cause of an
   intermittent failure of the `failed-job` browser test). The stream now waits up to 2 seconds for the
   stored `done` before making one up.
+- **Names containing U+0130 (İ) are found by find_mentions again (#1250).**
+  Needle and text are now lowercased with the same per-character rule on both sides (length-preserving, offsets
+  unchanged), so objects named e.g. "İstanbul" get their mention sentence and citations back. Bundle-affecting
+  (BUNDLE_AFFECTING). Covered by `tests/test_issue_1250.py`.
 - **The technique retrieval of the select path covers ATT&CK Mobile and ICS (#979).** Its corpus held
   Enterprise only, so a Mobile or ICS technique could never be a candidate. The corpus of both tracks is
   rebuilt from the three domains: 19.2 gains 1,465 Mobile and 364 ICS entries, its 17,350 Enterprise ones
@@ -707,6 +776,11 @@ theme.
   candidates. `python -m evaluation retrieval` builds its corpus for every enabled domain, as `all` does,
   not per document: its figures are not those of the default `auto`, nor comparable with the
   Enterprise-only runs before this change.
+- **Numeric settings now have finiteness and range bounds (#1246).**
+  A single bounds table (`ENV_NUMBER_BOUNDS` in `pipeline/env_flags.py`) is applied at read time and at rerun-override
+  validation: `nan`/`inf`/out-of-range values warn and fall back to the default, rerun overrides outside the range are
+  rejected with 400 naming the key and range, and a stage 2d/2e that reads zero chunks of a non-empty text fails
+  explicitly instead of silently succeeding.
 - **A report name matches a rule's text as a whole word in the detection proposals (#1004).** It was a
   substring: "rats" proposed the Molerats, morerats and Ratsnif rules, "machine" the `*.machinezdesign.com`
   dynamic-DNS rules, "socks5" the Socks5Systemz ones. A letter or digit glued before the name, or a letter
@@ -717,6 +791,10 @@ theme.
   domains, other malware families); Remcos, Telegram, Industroyer and the other real names keep every
   proposal. A spurious name gains from the glued forms: "tool set" (a Stage 2 extraction) now also matches
   "Toolset", 131 to 171 unrelated proposals.
+- **3d verdict parsing: duplicate `n` holds the claim; modality word matched as a whole word (#1244).**
+  A duplicated verdict number keeps the first verdict and sends the claim to review (conflict counted), and a
+  modality word must appear as a whole word in the quote (`may` no longer matches `mayhem`); words under 2 letters are
+  refused. Bundle-affecting for affected claims (BUNDLE_AFFECTING). Covered by `tests/test_issue_1244.py`.
 - **A malware named by many rules keeps its title evidence in the detection proposals (#897).** The guard
   that drops a non-discriminative name ("powershell") from title matching was 20 % of the candidate rules.
   Every rule that names a report's name joins that set, so the share measured the name against itself: on a
@@ -728,6 +806,10 @@ theme.
   share of the whole store was rejected: 0.2 % (150 rules) dropped Cobalt Strike, Sliver and APT28, and
   20 % kept the spurious name "medium" (194 unrelated proposals). A spurious name under the bound ("tool
   set", 347) still passes, as before: frequency cannot tell it from an identity.
+- **Paragraph-first 3d verification no longer loses a second claim with the same triple (#1243).**
+  The widened pass is filtered by claim identity (index) instead of triple value, and a per-lot audit asserts
+  kept+held+removed == lot size. Only affects `STIX_VERIFY_PARAGRAPH_FIRST=true` (BUNDLE_AFFECTING). Covered by
+  `tests/test_issue_1243.py`.
 - **Stage 2 extracts fewer false and more real IoCs (#972, #973).**
   - No longer emitted: an IPv4 address after a version word (`version 2.17.1.0`), unless a port follows;
     technology names (`ASP.NET`, `Node.js`), unless written defanged; hex runs labelled imphash, JA3,
@@ -743,6 +825,8 @@ theme.
   - Out of scope: a domain followed by a path with no scheme (`evil-c2[.]com/gate.php`), because a STIX
     `url` needs a scheme and inventing one would fabricate the value; SHA-384 and SHA-224, which are not in
     STIX 2.1's hash vocabulary.
+- **Graph view and relationships API: duplicate edges removed and Graph page rendering fixed (#1239).**
+  `GET /api/relationships` no longer returns the same relationship twice (once per direction) when both endpoints exist, and the Graph page deduplicates nodes/edges before rendering so merged/split revisions cannot draw overlapping edges. Covered by `tests/test_issue_1239.py` and `frontend/src/pages/Graph.test.tsx`.
 - **A name two ATT&CK entities share goes to the one its context names (#914, ADR-0105).** Six gazetteer
   names are carried by two entities of one type (`thrip`: Lotus Blossom G0030 and Thrip G0076; `uac-0056`;
   `corona updates` and `concipit1248`; `dnsmessenger`; `spicyomelette`). The first entity used to reserve the
@@ -752,8 +836,14 @@ theme.
   elsewhere, or whose canonical name is written elsewhere; failing that, the first in index order, with
   one log line per name and document. An id written before the mention is not read. In `apply` mode the
   ordinary-word policy still withholds a mention with no identity (`ambiguous_identity`).
+- **Stage 4 STIX mapping: TLP/CLEAR marking definitions are now emitted for every TLP level instead of only TLP:AMBER (#1238).**
+  `marking-definition--TLP-CLEAR` (and the other levels) are produced with the correct `definition` payload and referenced from objects via `object_marking_refs`, so exported bundles validate against the TLP 2.0/2.1 marking vocabulary. Covered by `tests/test_issue_1238.py`.
 - `BUNDLE_AFFECTING` now lists the fixes of #789-#793 and #968-#970 (Stage 3 retries, Snort parsing) and
   of #980 and #982 (ATT&CK ids written in a report, Stage 1 with no readable text).
+- **`_merge_results` keeps `entity_quotes` (#1237, #966).** Stage 4 now anchors `x_ctiparsor_mentions` on the
+  verbatim citation for entities found only by the LLM, instead of localizing by name alone; the merge unions
+  the chunks' quotes, deduped by `name.lower()` with the best-evidenced one kept (#773 rule). Bundle-affecting
+  for mentions of LLM-only entities.
 - **More stages say when they could not do their work (#994-#999, ADR-0104).** The same rule as #982, applied
   to the cases its census left open. A load failure is not cached; the reason is in the stage report.
   - Stage 1: a scan-detection error (the PDF is read as text, without OCR), tables not read, and the
@@ -780,6 +870,10 @@ theme.
     `long_distance_unanswered`) and the unreadable or missing ones are in the reason; it is `degraded` when
     no answer was readable.
 
+- **One chunk's exception no longer fails the whole report (#1236, #969).** `process()`/`selection_only()` catch
+  `Exception` per chunk (control exceptions — `TimeoutError`, `JobCancelled`, `RunAborted`, `KeyboardInterrupt`
+  — still propagate) and route the chunk to `failed_work` → second try → `failed_chunks` with a note, instead
+  of aborting the entire run.
 - **A stage that could not do its work no longer reports `ran` (#982, ADR-0104).** The stage report has a
   fourth state, `degraded`: the stage ran and its result is usable, but incomplete, and the reason says why.
   It counts as run (`RunResult.ran()`, no `StageRequired`). An empty text after Stage 1 now fails the run;
@@ -791,6 +885,8 @@ theme.
   `ctiparsor_jobs_with_failed_stages`), in one `optional dependencies missing` line when a worker starts,
   in the image smoke (a degraded stage is a problem) and in `evaluation score` ("stages degraded").
   ADR-0104 lists the silent empty returns that remain.
+- **Content-Security-Policy hardening at the reverse proxy (#1235).**
+  `docker/nginx/default.conf` now sends a restrictive `Content-Security-Policy` (plus `frame-ancestors`) on every response, with a per-route nonce-free policy adapted to the SPA; documented in `SECURITY.md` and covered by API tests (`tests/test_issue_1235.py`) and a Playwright spec (`frontend/e2e/csp-headers.spec.ts`).
 - **An ATT&CK id written in a report is checked like one the model proposes (#980, ADR-0104).** Each id is
   classed against the embedded release. A tactic (`TA####`) gives no attack-pattern. A revoked id becomes
   the attack-pattern of its successor, merged with the model's technique when there is one; the id written
@@ -799,6 +895,10 @@ theme.
   held for review and stays out of the bundle until the analyst decides; the command line, which has no
   review, still ships it. The sentence or table line holding the id is its citation, labelled `reported`.
 
+- **VLM: model-server responses are read with a size cap (#1234).** `_http_json`/`_http_get_json` read in
+  64 KiB chunks up to a cap (default 10 MiB, `VISION_MAX_RESPONSE_BYTES`) and raise an explicit
+  `_ResponseTooLarge` beyond it (early refusal on a declared `Content-Length`): a misconfigured or
+  compromised model server can no longer OOM the worker.
 - **Stage 3 no longer loses a passage to a passing provider error (#968, #969, #970).** A timeout or a
   dropped connection from an OpenAI-compatible provider (vLLM, Ollama, LM Studio) is retried, and so are
   408, 409, 429 and 5xx from both SDKs; other 4xx are not. `Retry-After` is obeyed up to 30 s, and the
@@ -809,10 +909,15 @@ theme.
   When a passage has more than 30 IoCs, the list offered to the model takes them by turns across types
   instead of filling it with the first type in alphabetical order. New stage 3 counts:
   `provider_retries`, `ioc_omitted`, `failed_chunks`, `retried_chunks`, `recovered_chunks`.
+- **API list endpoints are bounded (#1233).** `GET /api/jobs` without `limit` now returns the first page of
+  500 with `X-Next-Cursor` (non-breaking; `limit` stays optional); `GET /api/jobs/{id}/entities` and
+  `/relationships` cap at 5000 rows with `X-Truncated: true`. No contract change.
 - **Snort parser fixes (#789-#793).** Nested IP lists are split by bracket depth; a `;` or `,` inside a
   quoted value no longer splits an option, and an escaped `\;` keeps its `;`; an unknown option name is
   rejected even when its value is a content modifier; a negated or space-led `pcre` keeps its `!`; a port
   range needs exactly two bounds with the low one first.
+- **Web capture: `_launch_hint` no longer raises `IndexError` on an empty Chromium error message (#1232)** —
+  the exception type name is used as the reason, and the actionable hint is preserved.
 - **The image's Playwright moves to 1.65.2, which closes 15 Grype alerts.** Its driver embeds
   Node.js 26.13.1 in place of 24.22.1, which fixes CVE-2026-126051, CVE-2026-123863 to
   CVE-2026-123868, CVE-2026-123871, CVE-2026-123872, CVE-2026-123874, CVE-2026-123875,
@@ -820,26 +925,45 @@ theme.
   2 low). Only that pin moves in `requirements.lock.txt` (`pyee` leaves it, no longer a dependency).
   The image's Chromium follows the package: 156.0.8078.4 → 159.0.8154.6. The runtime stage now
   installs `libatomic1`: Node.js 26 links `libatomic.so.1`, which the slim base image lacks.
+- **Frontend: `waitForBundleCurrent` honors an `AbortSignal` (#1231).** Leaving the review page no longer
+  leaves the `/bundle/status` polling loop running (up to 120 useless requests per finalize); the signal is
+  forwarded to `fetch` and aborts the in-flight request, and abort rejects with `AbortError`.
 - **The Playwright 1.64.1 limitation is gone.** That driver predated the fix for
   microsoft/playwright#43242, so a URL capture with JavaScript enabled could come back empty when
   the page loaded its content through a redirected, credentialed cross-origin request. The 1.65.2
   driver, built on 2026-11-13, carries the fix.
+- **Four small defects from the 19-day PR review (#1200).** (1) A domain-with-path `LIKE` pattern now escapes the
+  path's `_` and `%` wildcards (STIX 2.1 §9.6) — bundle-affecting, see `BUNDLE_AFFECTING`. (2) The triage table's
+  defang keeps `https://` → `hxxps://`. (3) Bundle lint L02 now fires only on duplicate names of named SDOs, not
+  on two `file` objects with the same name and different hashes. (4) The opt-in blind 3d form
+  (`STIX_VERIFY_BLIND`) is documented as not rendering assertion polarity (incompatible with ADR-0119).
 - **Five CPython 3.14.10 alerts are reviewed and accepted.** CVE-2026-124249 (`http.cookiejar`),
   CVE-2026-115559 (`imaplib`), CVE-2026-115791 (the `tarfile` / `zipfile` command lines),
   CVE-2026-16052 (`http.cookies.Morsel`) and CVE-2026-19552 (`ssl.get_server_certificate`) are
   fixed in 3.16 only, and no newer 3.14 image exists. None is reachable from CTIParsor: the
   reasons are in SECURITY.md, each with its rule in `.grype.yaml`.
 
+- **The 45-minute SSE progress cap now measures real elapsed time (#1228).** The stream age is read on the
+  monotonic clock (`time.monotonic()`), not accumulated in poll intervals, so slow DB reads and re-authentication
+  count: a stream cannot stay open ~4 hours on a slow database anymore.
 - **The sign-in page has an animated background.** Behind the card, the report's graph grows like
   the world tree Yggdrasil: branches and roots draw themselves, ten nodes marked with runes light up,
   and two ravens fly along the branches. It is decorative (hidden from screen readers, no pointer
   events) and stands still for users who ask for reduced motion.
+- **Queue loop fixes (#1227, #1230).** A loop returning from a DB outage no longer re-queues and re-claims its own
+  running job (two subprocesses on one job with `WORKER_MAX_CONCURRENT >= 2`): `requeue_orphans` excludes the
+  loop's running ids and `_kick_locked` refuses to re-claim one. And a failed `thread.start()` no longer leaves a
+  rebuild `running` forever: the row goes back to `pending` and the next `kick()` picks it up.
 - **The sign-in page explains what CTIParsor does.** Beside the card, a left column shows the path
   from a threat report to entities to STIX 2.1 objects, and an example graph of nine STIX objects
   drawn on the world tree Yggdrasil (one realm per object). On load, each object's ring pulses in
   turn and the relationships draw themselves once; the page then stays still. The illustration is
   hidden from screen readers, stands still for users who ask for reduced motion, and the left column
   is hidden below 1100px.
+- **Non-canonical IPv4 with leading-zero octets are rejected (#1226).** `010.20.30.40`-style values (octal-ambiguous
+  for `inet_aton`, refused by `ipaddress`, dedup-breaking) no longer reach the bundle: stage 2 discards them with
+  `leading_zero_octet` and stage 4 guards `_entity_to_sco` for LLM/baseline entities. Bundle-affecting for
+  existing extractions containing such values.
 - **The 1.0 candidate `ee7847f` is qualified: every blocking gate passes.** The evidence, run on the
   candidate's image by digest between 2026-11-14 and 2026-11-15, is in
   `docs/releases/1.0-qualification.md`: the release dossier, a clean install of 0.8.0 upgraded and
@@ -849,6 +973,11 @@ theme.
   gate `pass`; the maintainer approved it on 2026-11-15 (`decision: release`). The qualified column of
   the capabilities table in `docs/support-policy.md` now cites that evidence; the `anthropic`
   provider stays not qualified, and several analysts working at once are still not qualified.
+- **`WORKER_JOB_TIMEOUT` now applies during OCR and scans are capped (#1225).** The OCR loop of a scanned PDF
+  checks the worker's deadline between page batches and before each page, and a new `OCR_MAX_PAGES` (default
+  500, `0` = no cap, in `.env.example` and `contract/config.json`) stops cleanly beyond the cap with an
+  incomplete-read note and `pages_failed` counted. A few-thousand-page PDF can no longer hold a worker for
+  hours.
 - **Bug triage of #875-#923 (ADR-0103).** 41 confirmed defects fixed, each with a regression test; six
   issues closed as not reproducible and two left open for a decision (#897, #914). Frontend: a `reader` no
   longer sees "Remove job" (#875); a dropped file that cannot be read shows a message (#876); Coverage shows
@@ -873,6 +1002,10 @@ theme.
   bundle, a CRLF or spaced `CTI_DB_PASSWORD`, and a `.env` with no final newline are fixed (#892-#895).
   Re-ingest the Sigma corpora to apply #900 and #904 to stored rules.
 
+- **Tracking debt triaged (#1220, ADR-0060).** The 11 ADRs whose code shipped while still `Proposed`
+  (0115, 0117, 0118, 0119, 0121, 0133, 0136, 0137, 0138, 0139, 0140) are now `Accepted (2026-12-19)` with the
+  code evidence cited; ADR-0119 records why #1047's alternative was not retained. Promised measurements and
+  announced-but-undelivered functions are registered in `docs/eval/follow-ups-2026-12-19.md`.
 - **The OpenCTI check no longer takes two ATT&CK techniques of one name for a duplicate.**
   `scripts/opencti_expectations.py` matched objects by name, value or alias, so two distinct
   techniques sharing a name failed "no second object of the same type and name, value or alias":
@@ -885,6 +1018,12 @@ theme.
   `scripts/opencti_import_bundle.py` and `scripts/opencti_import_check.py`; a defect of the check
   script, not of the 1.0.0 candidate.
 
+- **Four bundle/extraction defects from the code audit (#1219).** (1) Indicators of embedded rules carry the
+  report's publication date as `valid_from` (bundle-affecting, `BUNDLE_AFFECTING`): a finalize rebuilds the
+  same bundle for the same content. (2) Stage 5's "objects is a list" (#785) and extension-key checks run
+  before the schemas-installed test: a malformed bundle is `invalid` even without schemas. (3) 3f
+  `salvage_selection` also recovers a truncated bare-list answer. (4) Deleting a job no longer deletes
+  another same-named job's legacy bundle file.
 - **A client can no longer choose its own address behind the `proxy` profile.** nginx appended the
   peer's address to the `X-Forwarded-For` a client had sent, and with `FORWARDED_ALLOW_IPS=*` the app
   takes the first address listed: a client sending `X-Forwarded-For: 9.9.9.9` was seen as `9.9.9.9`,
@@ -895,12 +1034,21 @@ theme.
   The effect on a running install is only the address the app sees, so no migration (#697, found while
   reading its text).
 
+- **CI hardening (#1218).** The `taxii_response` fuzzer is now in the `fuzz.yml` matrix; a `secrets-scan` job
+  (gitleaks, digest-pinned) scans the commits of each pull request; the `worker` service no longer carries the Chromium
+  seccomp profile (only the API launches a browser); `publish-image` declares a `concurrency` group;
+  `SECURITY.md` states the lock's real setuptools version (84.1.0, no known OSV advisory as of
+  2026-12-19).
 - **Complete Review waits for the edits already sent.** An edit whose answer arrived while the report was
   being completed made the page ignore the completion: the report was completed on the server, but the
   button stayed "Complete Review" instead of "Download STIX" (a race in the #809 fix, seen as a flaky
   keyboard journey). The page now waits, up to 10 s, for the row writes in flight before it counts the
   edits; an edit made during the finalize itself still leaves the bundle outdated.
 
+- **Install/upgrade scripts hardened (#1217).** `setup.sh` strips quotes from `CTI_DB_PASSWORD` exactly like
+  the Makefile; `db_upgrade.sh FORCE=1` now `pg_dump`s the target database into `backups/` before any
+  `--clean`, and the script runs under `umask 077`; `.secrets/db_password` is `chmod 600`; `alpine:latest`
+  in the offline packaging scripts is pinned by digest.
 - **The targets product needs one threat actor** (ADR-0101). Stage 4 no longer links every threat actor of a
   report to every country and sector it targets: the product is built only if the report names one actor,
   counted by object after Stage 4b's alias merge. With two or more, each pair no bundle edge covers is listed
@@ -908,6 +1056,13 @@ theme.
   with its quote. The edge's "Why" text says the actor is the only one named. This changes the bundle output
   (a `BUNDLE_AFFECTING` entry scoped "mapping" goes with the commit); no migration and no API change. The
   effect on precision and recall is not measured yet (`inhouse-bundle`).
+- **Authentication posture hardened (#1216, ADR-0097).** Startup beyond loopback now requires a declared TLS
+  proxy (`FORWARDED_ALLOW_IPS` + `X-Forwarded-Proto: https`) or the explicit `ALLOW_PLAINTEXT_HTTP=1` (added to
+  `.env.example` and `contract/config.json`); a wildcard `FORWARDED_ALLOW_IPS` on a published port is refused
+  (forgeable `X-Forwarded-For`). Account lockout counts failures per (username, client address) and ignores
+  requests already holding a valid session of that account, so a known username can no longer be locked for
+  everyone. `_mask_url` also masks a token placed in the URL userinfo. Additive contract: new `env
+  ALLOW_PLAINTEXT_HTTP` entry.
 - **Bug triage of 2026-11-14: fixes #740 to #841** (decisions in
   [ADR-0102](docs/adr/0102-bug-triage-2026-11-14-behaviour-decisions.md); each fix has a regression test
   named after its issue). Bundles change for the same report (two `BUNDLE_AFFECTING` entries).
@@ -954,22 +1109,37 @@ theme.
   - **Not fixed here**: the vendored Snort parser (#789 to #793, ADR-0070), and issues closed without a
     change (ADR-0102).
 
+- **Docs/CI hygiene (#1213).** Fuzz counts read 7 targets / 7 in the matrix (#1218), `.env.example`'s TOC
+  lists sections 15-16, ADR-0054 has a dated amendment for the node 24→26 bump, `.dockerignore` names the real
+  offline `*_docker.sh` scripts, and the `policy.py` comment matches the `alias` default off.
 - **Two defects found by the bug triage.** A network-traffic destination written against an arrow without
   spaces (`tcp/443->evil.com`) is read, so its entity yields a `network-traffic` object (#860, a
   `BUNDLE_AFFECTING` entry scoped "mapping"); the Review relationship creator takes a source or target
   the parent sets after it opened, so a second Shift+click fills the target (#861).
 
+- **The Navigator layer counts techniques from domain-specific sources (#1212).** `GET /api/jobs/{id}/navigator`
+  accepts `mitre-mobile-attack` / `mitre-ics-attack` `source_name`s (with a valid `T####` id) in addition to
+  `mitre-attack`, so official Mobile/ICS baselines shipped verbatim (ADR-0090) are no longer counted as
+  skipped with `X-Navigator-Techniques: 0`.
 - **Three follow-ups of the bug triage.** The title of a network rule embedded in a report is read up to
   the rule's own closing parenthesis, so options in a trailing comment no longer set it (a
   `BUNDLE_AFFECTING` entry scoped "mapping"; #797 follow-up); the rate limiter lives in `api/rate_limit.py`,
   so a route module imports before `api.main` (#863); a bundle with no object at all is INVALID while a
   baseline emptied by its trusted objects stays VALIDATED (#785, ADR-0102).
 
+- **One unstorable detection rule no longer aborts the whole corpus rebuild (#1210).** A rule field with a NUL
+  byte or a lone UTF-16 surrogate is skipped with its reason in `file_errors` (same rule as the API boundary's
+  `storable_text`); the rebuild/sync routes answer their summary instead of a bare 500, and corpora after the
+  failing one are ingested normally.
 - **The worker warns when its container cannot hold its concurrency.** At start-up, `queue_loop` reads
   the container's memory limit (cgroup v2 `memory.max`, then v1) and logs a warning if it is below
   `WORKER_MAX_CONCURRENT` × 4.4 GB (ADR-0037). It only informs: the default stays 1, an explicit value is
   never changed, and an unreadable limit says nothing (#675).
 
+- **Private detection corpora can no longer be removed from the web UI/API (#1209, ADR-0006).** `DELETE
+  /api/settings/corpora/{name}` answers 415 pointing at the CLI for a `private: true` corpus (like the sync
+  route), and the Settings page no longer renders the Remove button on private rows, matching the page's own
+  contract text.
 - **The contracts have a page, and the support scope is aligned.** `docs/contracts.md` says what each of
   the five contracts guarantees, how a consumer reads the `x_` properties, how a fork changes a contract,
   and that only the Compose image is supported (#681). `docs/support-policy.md`, `ROADMAP.md`,
@@ -977,16 +1147,26 @@ theme.
   what the evidence does not show yet is written "not qualified" (#713, which stays open for #707, #709,
   #710 and #711).
 
+- **Docs: `docs/support-policy.md` stable-surface lists now match the contracts (#1208).** The job-status list
+  includes `cancelled` (#1150/#1203) and the SSE event list includes `bundle_building`/`bundle_ready`.
 - **The qualified LLM configuration gives a report an hour.** `WORKER_JOB_TIMEOUT=3600` joins the
   qualified configuration of ADR-0100: with figures read by the same vLLM server, the model journey's
   PDF ran past the default 1,800 s. The default is unchanged.
 
+- **Two-image releases now publish and pin both digests (#1207, ADR-0133).** The README/upgrading install and
+  upgrade blocks write `CTI_IMAGE` and `CTI_WORKER_IMAGE`; `scripts/release_files.sh` resolves, attests and
+  publishes both images (two SBOMs, both digests in the Release notes via `release.py notes --worker-image`);
+  `release.yml` tags both packages; `check_clean_install.sh` requires and verifies both.
 - **The release dossier reads what it missed.** `scripts/check_release_dossier.py` reads the job
   logs whole from the REST API (`gh run view --log` stopped at a 70,000-character test id and lost the
   pytest summary line), recognises only a real pytest summary line (a test id quoting one no longer
   counts), and reads the required `CodeQL` check of code scanning on the merged pull request's head,
   the only commit it is posted on. The long-id test of `tests/test_baseline_stix.py` has short ids.
 
+- **Docs: `docs/api.md` and `docs/web-ui.md` re-synchronized with the shipped contract (#1205, #1206, #1211).**
+  The finalize route documents its 202 default and `?sync=1` (#1063) plus the `bundle/status` polling route; the
+  SSE list names all seven events; the Review page lists its five view modes (#718); the completion table's
+  `reference` default is `false` (ADR-0106, #666).
 - **An exported ATT&CK technique carries its tactics and the report sentence that justifies it (#976,
   ADR-0107).** An `attack-pattern` the run's ATT&CK release holds now ships with `kill_chain_phases` —
   all its tactics, as MITRE's official bundle lists them, `kill_chain_name` per domain — and with
@@ -1001,12 +1181,22 @@ theme.
   the `uses` relationship's description. The Stage 4 reference fixtures and `contract/stix.json` were
   regenerated; the OpenCTI candidate check now expects every phased attack-pattern to keep its tactics
   after import. The landing commit is listed in `BUNDLE_AFFECTING` (scope `mapping`).
+- **Docs re-synchronized after the December PR wave (#1202).** Upload rate-limit scope, pinned Prometheus/Grafana
+  versions, `DB_MIGRATION_LOCK_TIMEOUT_S` coverage (comment-only fix in the v0023/v0030 migrations),
+  `make update-deps` scope, and the campaigns support status in `docs/support-policy.md` now match the code.
+- **Missing changelog entries restored (#1202 audit).** #1063 (async finalize, PR #1112), #1085
+  (`DB_MIGRATION_LOCK_TIMEOUT_S` bounds each statement, PR #1101), #1089 (orphan export-tmp sweep, PR #1097),
+  #1094 (Graph page: reserved ghost ids, PR #1100).
 - **Index builder supply chain (#976 security review, CWE-345).** `/tmp` is no longer a bundle
   search directory of `scripts/build_indexes.py` (world-writable), and the check is fail closed:
   when the output track's `attack_manifest.json` exists, every bundle used must be pinned in it —
   a sha256 mismatch is refused, and so is a bundle with no entry (the default manifest pins
   Enterprise/Mobile/ICS but not CAPEC), with a message saying to pin its sha256 there. Without a
   manifest, nothing is checked.
+- **Web capture no longer reads a compressed response fully into memory (#1201).** Every fetch now sends
+  `Accept-Encoding: identity` and any response with a `Content-Encoding` but no `Content-Length` is refused
+  before any read (at every redirect hop): a gzip bomb can no longer OOM the shared worker. The residual memory
+  limit is documented in `SECURITY.md` §8.
 - **A domain followed by a path, written without a scheme, keeps its path (#1006).** `evil-c2[.]com/gate.php`
   gave only `domain evil-c2.com` at Stage 2; the path — often the most discriminating part of a network
   indicator — was lost, and the "out of scope" note of #972 is lifted. Stage 2 now also emits the
@@ -1029,6 +1219,10 @@ theme.
   report's path stays a wildcard (STIX 2.1 LIKE has no escape), so such a path can over-match only —
   the literal itself cannot be broken out of (quotes and backslashes are escaped).
 
+- **The OpenCTI push now requires a `validated` bundle, like the preview (#1187, ADR-0118 amended).**
+  `POST /api/jobs/{job_id}/export/opencti` answers 409 with the recorded verdict for `unverified`/`unknown`
+  bundles, before any network call and without inscribing an `export_jobs` row; only `invalid` was refused
+  before. Additive contract: the 409 response was already recorded.
 - **The OpenCTI import is requalified weekly by a scheduled workflow (#937).**
   `.github/workflows/opencti-qualification.yml` runs every Monday and on demand,
   against the published image of the commit it runs on: the `qualified` job

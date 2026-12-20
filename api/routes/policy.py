@@ -17,7 +17,9 @@ Policy shape:
       "window": int },              #   sentences apart, default 3
     "completion": {                 # optional — Stage 4b graph completion
       "transitive": bool,           # deterministic transitive inference (default on)
-      "alias": bool,                # same-object alias merge (default on)
+      "alias": bool,                # same-object alias merge (default off — False in
+                                    # stage4b's _DEFAULTS; ADR-0012 already merges
+                                    # MITRE-known aliases at SDO-creation time)
       "reference": bool,            # ATT&CK curated-edge grounding — opt-in for the
                                     # exported bundle (default off, ADR-0106); the
                                     # candidates stay in the ledger for Review

@@ -42,6 +42,7 @@ from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 # Initialize logging
 from api.logging_config import get_logger
+from pipeline.env_flags import env_int
 from pipeline.regex_safety import compile_pattern
 
 logger = get_logger(__name__)
@@ -122,6 +123,13 @@ def _read_corrupt_as_value_error(path: Path, reader: Callable[[Path], str], ext:
     """
     try:
         return reader(path)
+    except TimeoutError:
+        # A run-stop from the OCR stop check, not a corrupt file: the worker's
+        # hooks.check_timeout raises TimeoutError when the job timeout is
+        # exceeded, and TimeoutError is an OSError — without this clause the
+        # OSError arm below would report a job timeout as "unreadable or
+        # corrupt file" (#1225).
+        raise
     except OSError as exc:
         if exc.errno not in (None, errno.EINVAL):
             raise
@@ -130,6 +138,10 @@ def _read_corrupt_as_value_error(path: Path, reader: Callable[[Path], str], ext:
     except (ValueError, MemoryError, KeyboardInterrupt):
         raise
     except Exception as exc:
+        if getattr(exc, "run_stop", False):
+            # The worker's JobCancelled, raised by the hooks' cancel check
+            # during OCR: a run-stop, not a corrupt file (#1225, #1150).
+            raise
         raise ValueError(f"{path.name}: unreadable or corrupt {ext} file "
                          f"({type(exc).__name__}: {exc})") from exc
 
@@ -518,6 +530,45 @@ def _is_scanned_pdf(path: Path) -> bool:
 # length, at the cost of one extra poppler invocation per batch.
 _OCR_BATCH_PAGES = 10
 
+# The most pages one scanned PDF is OCR'd for.  OCR_MAX_PAGES caps a scan of
+# thousands of pages, which at seconds per page would hold a worker far past
+# WORKER_JOB_TIMEOUT (#1225); beyond the cap the read stops cleanly, as an
+# incomplete read (#994), with the unread pages counted as failed.  0 or less
+# means no cap.
+_OCR_MAX_PAGES_DEFAULT = 500
+
+
+def _ocr_max_pages() -> int:
+    """OCR_MAX_PAGES as an integer, or the default when unset or not a number."""
+    return env_int("OCR_MAX_PAGES", default=_OCR_MAX_PAGES_DEFAULT)
+
+
+# The run-stop check the OCR loops consult between pages and batches, set while
+# the orchestrator reads a document (see ocr_timeout_check()): the worker passes
+# its hooks.check_timeout there, so WORKER_JOB_TIMEOUT and the cancel notice
+# apply during OCR too (#1225).  None = no check (CLI, scripts, tests).
+_ocr_check_timeout: ContextVar[Callable[[], None] | None] = ContextVar(
+    "stage1_ocr_check_timeout", default=None)
+
+
+@contextmanager
+def ocr_timeout_check(check: Callable[[], None] | None) -> Iterator[None]:
+    """Sets the callback the OCR loops call between page batches (and before each
+    page's Tesseract run); it raises to stop the run — the worker's
+    hooks.check_timeout.  Nothing is set outside the block."""
+    token = _ocr_check_timeout.set(check)
+    try:
+        yield
+    finally:
+        _ocr_check_timeout.reset(token)
+
+
+def _check_ocr_stop() -> None:
+    """Consults the run's stop check, when one is set (ocr_timeout_check)."""
+    check = _ocr_check_timeout.get()
+    if check is not None:
+        check()
+
 
 def _read_pdf_ocr(path: Path) -> str:
     """OCR path for scanned PDFs — rasterizes and OCRs in fixed-size page
@@ -537,8 +588,22 @@ def _read_pdf_ocr(path: Path) -> str:
         _note_failed(num_pages)
         return ""
 
+    max_pages = _ocr_max_pages()
+    if 0 < max_pages < num_pages:
+        # #1225: a scan of thousands of pages would hold a worker for hours;
+        # OCR only the first OCR_MAX_PAGES pages and stop cleanly, as an
+        # incomplete read (#994).
+        skipped = num_pages - max_pages
+        logger.warning(f"OCR capped at {max_pages} pages (OCR_MAX_PAGES) for {path.name}: "
+                       f"{skipped} of {num_pages} pages not read")
+        _note_incomplete(f"OCR stopped after {max_pages} of {num_pages} pages "
+                         f"(OCR_MAX_PAGES={max_pages}): {skipped} pages not read")
+        _note_failed(skipped)
+        num_pages = max_pages
+
     pages_text: list[str] = []
     for start in range(1, num_pages + 1, _OCR_BATCH_PAGES):
+        _check_ocr_stop()   # #1225: the job timeout / cancel apply between batches
         end = min(start + _OCR_BATCH_PAGES - 1, num_pages)
         try:
             images = convert_from_path(str(path), dpi=300, first_page=start, last_page=end)
@@ -550,6 +615,7 @@ def _read_pdf_ocr(path: Path) -> str:
         _note_failed(max(0, end - start + 1 - len(images)))
         try:
             for page, img in enumerate(images, start):
+                _check_ocr_stop()   # #1225: ... and before each page's Tesseract run
                 try:
                     langs, script = _page_langs(img)
                     text = pytesseract.image_to_string(img, lang=langs)
@@ -1040,6 +1106,7 @@ def _read_pdf(path: Path) -> str:
         _note_pages_total(n_pages)
         tables = _pdf_table_rows_by_page(path, scanned)
         for i, text in enumerate(page_texts):
+            _check_ocr_stop()   # #1225: the job timeout / cancel apply per page here too
             if i in scanned:
                 page_texts[i] = _ocr_page(path, i + 1) or text
             elif i in tables:
@@ -1445,7 +1512,10 @@ def _read_pptx(path: Path) -> str:
             if text:
                 parts.append(text)
         if slide.has_notes_slide:
-            notes = slide.notes_slide.notes_text_frame.text.strip()
+            # notes_text_frame is None when the notes slide has no BODY
+            # placeholder — a valid .pptx, not a corrupt one (#1265).
+            notes_tf = slide.notes_slide.notes_text_frame
+            notes = notes_tf.text.strip() if notes_tf is not None else ""
             if notes:
                 parts.append(f"[Notes de la diapositive {index}]\n{notes}")
         blocks.append("\n".join(parts))

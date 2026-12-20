@@ -34,12 +34,15 @@ _TLP_IDS = frozenset({
     "marking-definition--939a9414-2ddd-4d32-a0cd-375ea402b003",
     "marking-definition--e828b379-4e03-4974-9ac4-e53a884c97c1",
 })
-_L01_REFS = frozenset({
+# Every top-level _ref / _refs property is checked by L01: a dangling reference
+# breaks the bundle's graph whoever points at it, including the SCO reference
+# fields (a network-traffic's src_ref / dst_ref to a rejected baseline
+# observable, #1258), not only the SDO/SRO ones.  Standard TLP marking ids are
+# exempt.  Nested extension references (archive-ext contains_refs, …) still
+# count toward connectivity (L06), not L01.
+_REFS = frozenset({
     "source_ref", "target_ref", "object_refs", "created_by_ref",
     "object_marking_refs", "sighting_of_ref", "where_sighted_refs",
-})
-# Other top-level STIX references count toward connectivity, but not L01.
-_REFS = _L01_REFS | frozenset({
     "analysis_sco_refs", "bcc_refs", "belongs_to_ref", "belongs_to_refs", "cc_refs",
     "child_refs", "contains_refs", "content_ref", "creator_user_ref", "dst_payload_ref",
     "dst_ref", "encapsulated_by_ref", "encapsulates_refs", "from_ref", "host_vm_ref",
@@ -48,6 +51,7 @@ _REFS = _L01_REFS | frozenset({
     "raw_email_ref", "resolves_to_refs", "sample_ref", "sample_refs", "sender_ref",
     "src_payload_ref", "src_ref", "to_refs",
 })
+_L01_REFS = _REFS
 _EXTENSION_REFS = {
     "file": ("archive-ext", "contains_refs"),
     "network-traffic": ("http-request-ext", "message_body_data_ref"),
@@ -175,17 +179,24 @@ def _check_name(found: _Findings, names: dict[str, dict[str, str]], oid: str, ki
         return
     types = names.setdefault(normalized, {})
     if kind in types:
-        found.add("L02", "warning", f"Duplicate {_excerpt(kind)} name {_excerpt(name)}.", types[kind], oid)
-        return
-    # Count distinct type pairs exactly, while only enumerating pairs that can
-    # still be returned. Untrusted input can invent arbitrarily many types.
-    remaining = max(0, _MAX_FINDINGS_PER_RULE - found.counts["L03"])
-    for other_kind, other_id in islice(types.items(), remaining):
-        severity: Severity = "info" if {kind, other_kind} == {"malware", "tool"} else "warning"
-        found.add("L03", severity,
-                  f"Name {_excerpt(name)} is shared by {_excerpt(other_kind)} and {_excerpt(kind)}.",
-                  other_id, oid)
-    found.counts["L03"] += max(0, len(types) - remaining)
+        # #1200: L02 flags duplicate names of NAMED SDOs only (SDO_TYPES).  Two
+        # `file` SCOs with the same `name` but different hashes are distinct
+        # observables — the hash names the content — not a duplicate; SCOs with
+        # a name (file, mutex, software…) never raise L02.  They still feed
+        # L03 across types below.
+        if kind in SDO_TYPES:
+            found.add("L02", "warning", f"Duplicate {_excerpt(kind)} name {_excerpt(name)}.", types[kind], oid)
+            return
+    else:
+        # Count distinct type pairs exactly, while only enumerating pairs that can
+        # still be returned. Untrusted input can invent arbitrarily many types.
+        remaining = max(0, _MAX_FINDINGS_PER_RULE - found.counts["L03"])
+        for other_kind, other_id in islice(types.items(), remaining):
+            severity: Severity = "info" if {kind, other_kind} == {"malware", "tool"} else "warning"
+            found.add("L03", severity,
+                      f"Name {_excerpt(name)} is shared by {_excerpt(other_kind)} and {_excerpt(kind)}.",
+                      other_id, oid)
+        found.counts["L03"] += max(0, len(types) - remaining)
     types[kind] = oid
 
 

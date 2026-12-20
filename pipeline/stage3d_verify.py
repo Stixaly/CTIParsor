@@ -57,7 +57,15 @@ on the verifier bench with a neutral witness (evaluation/verify3d_forms.py):
                                        the passage says it uses, with the
                                        sentence; the code compares the answer
                                        to the claim, and a claim the blind
-                                       answer does not retrieve goes to review
+                                       answer does not retrieve goes to review.
+                                       ADR-0119 (#1200): the blind answer
+                                       carries no polarity and no assertion,
+                                       so a retrieved claim keeps the
+                                       extraction's status — a relation the
+                                       text denies can ship AFFIRMED.  The
+                                       form is INCOMPATIBLE with ADR-0119's
+                                       "denied is kept and marked" guarantee;
+                                       see BLIND_FORM_RENDERS_ASSERTION below.
   STIX_VERIFY_MULTICLASS=false       — the verdict is one of "supported" |
                                        "denied" | "hypothetical" | "unsupported"
                                        instead of a boolean
@@ -78,6 +86,7 @@ Design note — circular import avoidance:
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -131,6 +140,17 @@ _VERIFY_CITE_FIRST = env_bool("STIX_VERIFY_CITE_FIRST", default=False)
 _VERIFY_BLIND = env_bool("STIX_VERIFY_BLIND", default=False)
 _VERIFY_MULTICLASS = env_bool("STIX_VERIFY_MULTICLASS", default=False)
 _VERIFY_PARAGRAPH_FIRST = env_bool("STIX_VERIFY_PARAGRAPH_FIRST", default=False)
+
+# #1200 — ADR-0119: the blind answer schema is {q, target, quote} (locked by
+# tests/test_issue_962.py and measured per ADR-0138, so no field may be added
+# without a new bench run), and this module never decides negation from a regex
+# on the quote.  The blind form therefore renders NO assertion status: a
+# retrieved claim keeps the extraction's (`_claim_assertion`), so a relation the
+# text denies ("X did not use Y") but the extraction defaulted to affirmed
+# ships AFFIRMED.  The mode — off by default — is documented as INCOMPATIBLE with
+# ADR-0119's "denied is kept and marked" guarantee (a denied claim is still never
+# dropped: it is kept, only possibly under the wrong polarity).
+BLIND_FORM_RENDERS_ASSERTION = False
 
 # Ce que la sentence citée EST, rendu par le vérifieur dans `context` (#670).
 # La décision ne vient jamais d'une regex sur « not »/« should » dans le code :
@@ -596,6 +616,12 @@ def verify_relationships(
     `paragraph_first` verifies against the paragraph of each claim's
     extraction citation first, widening to the whole text only for the claims
     nothing was found for there.
+
+    Issue #1200 / ADR-0119: the `blind` form's answer renders no assertion status
+    (BLIND_FORM_RENDERS_ASSERTION is False), so a claim it retrieves keeps the
+    extraction's — a relation the text denies can ship affirmed.  The mode is
+    off by default and documented as incompatible with ADR-0119's denied-
+    marking guarantee.
     """
     if not (_VERIFY_ENABLED if enabled is None else enabled):
         return result
@@ -642,6 +668,7 @@ def verify_relationships(
     # of the claims refuted. The lists are joined in input order.
     for start in range(0, len(rels), bs):
         chunk = rels[start:start + bs]
+        lot_kept = lot_held = lot_removed = 0
         if pf:
             # Issue #962, variante 5: the paragraph of the extraction's citation
             # first; widen to the whole text only for the claims nothing was
@@ -652,16 +679,25 @@ def verify_relationships(
                                       max_prompt_chars, quote_cap, hold_ns,
                                       cite_first=cf, blind=bl, multiclass=mc)
                 verified_rels.extend(first.kept)
-                kept_keys = {(r.source_value, r.relationship_type, r.target_value) for r in first.kept}
-                rest = [r for r in chunk
-                        if (r.source_value, r.relationship_type, r.target_value) not in kept_keys]
+                lot_kept += len(first.kept)
+                # Issue #1243 — a kept claim is identified by its INDEX in the
+                # lot, never by its triple's value: two claims with the same
+                # (source, type, target) are two claims, and the one not kept
+                # on the paragraph must still be widened to the whole text
+                # (filtering by value made it vanish without a trace).
+                kept_idx = set(first.kept_idx)
+                rest = [r for i, r in enumerate(chunk) if i not in kept_idx]
                 if rest:
                     widened = _verify_batch(text, text_words, rest, llm_fn, system,
                                             max_prompt_chars, quote_cap, hold_ns,
                                             cite_first=cf, blind=bl, multiclass=mc)
                     verified_rels.extend(widened.kept)
                     held.extend(widened.held)
-                    removed += widened.removed
+                    lot_kept += len(widened.kept)
+                    lot_held += len(widened.held)
+                    lot_removed += widened.removed
+                removed += lot_removed
+                _audit_lot(len(chunk), lot_kept, lot_held, lot_removed)
                 continue
         batch = _verify_batch(text, text_words, chunk, llm_fn,
                               system, max_prompt_chars, quote_cap, hold_ns,
@@ -669,6 +705,7 @@ def verify_relationships(
         verified_rels.extend(batch.kept)
         held.extend(batch.held)
         removed += batch.removed
+        _audit_lot(len(chunk), len(batch.kept), len(batch.held), batch.removed)
 
     # Held claims are counted in the LLM statistics so the run report shows them.
     if held:
@@ -687,6 +724,28 @@ class _Batch:
     kept: list = field(default_factory=list)
     held: list = field(default_factory=list)
     removed: int = 0
+    # Issue #1243 — the index of each kept claim in the batch's input list.
+    # The paragraph_first pass needs the IDENTITY of the kept claims, not their
+    # triple's value: two claims may share a triple and only one of them be kept.
+    kept_idx: list = field(default_factory=list)
+
+
+def _audit_lot(lot_size: int, kept: int, held: int, removed: int) -> None:
+    """Issue #1243 — per-lot control counter: every claim of a lot must end up
+    kept, held or refuted (kept + held + removed == lot size).  A claim in none
+    of the three disappeared silently — the paragraph_first pass used to drop
+    a claim whose triple matched a kept claim's.  Count the loss in llm_stats
+    and log it, so the run report shows it instead of the total silently
+    falling short of the lot size."""
+    total = kept + held + removed
+    if total != lot_size:
+        from pipeline import llm_stats
+        llm_stats.bump("rel_verification_lost", lot_size - total)
+        logger.warning(
+            f"Verification lot control: {total}/{lot_size} claims accounted for "
+            f"({kept} kept, {held} held, {removed} refuted) — "
+            f"{lot_size - total} claim(s) lost"
+        )
 
 
 def _verdict(v: dict) -> bool | None:
@@ -796,6 +855,9 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
         llm_stats.bump("rel_verification_failed")
         return _Batch(held=[hold(r, "verification call failed") for r in rels])
 
+    # Issue #1244: claim numbers the answer gave more than one verdict for
+    # (empty in the blind form, which never numbers claims).
+    conflicts: set[int] = set()
     if blind:
         answers = parse_blind_answers(raw, len(questions))
         if answers is None:
@@ -807,6 +869,11 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
         # The code-side comparison: (actor, tool/malware) pairs the blind answer
         # states, with their sentence.  A claim whose pair is not there is not
         # retrieved — it goes to review ("silent on this claim"), never ships.
+        # #1200 / ADR-0119: the blind row carries no polarity, so a retrieved
+        # claim's assertion stays the extraction's (BLIND_FORM_RENDERS_ASSERTION
+        # is False) — a denying citation retrieved here keeps the claim, but
+        # possibly under an affirmed polarity.  Documented incompatibility, not
+        # fixed here: the schema is locked and measured (ADR-0138).
         retrieved: dict[str, dict[str, str]] = {}
         for q, src in enumerate(questions, start=1):
             for row in answers.get(q, []):
@@ -821,16 +888,28 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
             else:
                 llm_stats.bump("rel_blind_not_retrieved")
     else:
-        parsed = parse_numbered_claims(raw, len(rels))
+        # Issue #1244: a duplicated `n` is collected in `conflicts` — the
+        # first verdict is kept by the parser, and the claim is held below,
+        # never decided by the second (contradictory) verdict.
+        parsed = parse_numbered_claims(raw, len(rels), conflicts=conflicts)
         if parsed is None:
             logger.warning(f"Could not parse verification response — {len(rels)} relationships held for review")
             llm_stats.bump("rel_verification_unparsed")
             return _Batch(held=[hold(r, "verification answer unparseable") for r in rels])
         verifications = parsed
+        if conflicts:
+            llm_stats.bump("rel_verification_duplicate_n", len(conflicts))
         llm_stats.bump("rel_verification_ok")
 
     out = _Batch()
     for i, rel in enumerate(rels):
+        if (i + 1) in conflicts:
+            # Issue #1244: the answer gave two verdicts for this claim.  With
+            # contradictory verdicts there is no single trustworthy true/false
+            # one: the claim goes to review (ADR-0082), it is not verified by
+            # the last verdict.
+            out.held.append(hold(rel, "verification gave no true/false verdict"))
+            continue
         v = verifications.get(i + 1)
         if v is None:
             out.held.append(hold(rel, "verification answer silent on this claim"))
@@ -923,7 +1002,12 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
                         continue
             if assertion.modality != AssertionModality.CERTAIN:
                 word = (assertion.modality_word or "").strip().lower()
-                if not word or word not in quote.lower():
+                # Issue #1244: the founding word must appear as a WHOLE word in
+                # the quote — a substring test let "may" match "mayhem" and
+                # "might" match "mighty".  A word shorter than two letters
+                # proves nothing ("a" is a word of almost any sentence), so it
+                # is refused outright.
+                if len(word) < 2 or re.search(rf"\b{re.escape(word)}\b", quote.lower()) is None:
                     out.held.append(hold(rel.model_copy(update={"evidence_text": _cut_quote(quote, quote_cap)}),
                                          "modality word missing from the quote"))
                     continue
@@ -932,6 +1016,7 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
             out.kept.append(rel.model_copy(update={"evidence_text": _cut_quote(quote, quote_cap),
                                                    "evidence_label": label,
                                                    "assertion": assertion}))
+            out.kept_idx.append(i)   # issue #1243: identity of the kept claim
     return out
 
 

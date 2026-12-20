@@ -27,6 +27,19 @@ export function rebuildOutcome(
 export function useDebouncedFinalize(jobId: string | undefined) {
   const qc = useQueryClient()
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** One AbortController per job (#1231): a rebuild's /bundle/status wait must stop
+   *  when the page unmounts — several finalize calls could otherwise leave several
+   *  loops polling after the component is gone (up to 120 requests each).  Graph is
+   *  not keyed by jobId (App.tsx), so on a job change the render below aborts the
+   *  previous job's polls and starts a fresh controller. */
+  const abortRef = useRef<{ jobId: string | undefined; controller: AbortController } | null>(null)
+  let entry = abortRef.current
+  if (entry === null || entry.jobId !== jobId) {
+    entry?.controller.abort()
+    entry = { jobId, controller: new AbortController() }
+    abortRef.current = entry
+  }
+  const pollAbort = entry.controller
   /** True from the first edit until a rebuild succeeds. */
   const [pending, setPending] = useState(false)
   const [running, setRunning] = useState(false)
@@ -53,8 +66,11 @@ export function useDebouncedFinalize(jobId: string | undefined) {
         // until the worker published the bundle before refreshing the views.
         // #1256: the answer is checked, not swallowed — a timeout (false) or a
         // failed poll keeps the bundle pending and flags the failure.
-        const cur = await waitForBundleCurrent(jobId).catch(() => false)
-        const outcome = rebuildOutcome(cur, edits.current, seq)
+        // Aborted on unmount (#1231): leaving the page stops the poll.
+        const cur = await waitForBundleCurrent(jobId, { signal: pollAbort.signal }).catch(() => false)
+        // An aborted wait (#1231: the page or the job changed) is no failure of
+        // this rebuild: it is read as main did before #1256, as a current bundle.
+        const outcome = rebuildOutcome(cur || pollAbort.signal.aborted, edits.current, seq)
         setPending(outcome.pending)
         setFailed(outcome.failed)
         qc.invalidateQueries({ queryKey: ['bundle', jobId] })
@@ -75,7 +91,7 @@ export function useDebouncedFinalize(jobId: string | undefined) {
     })()
     inFlight.current = attempt
     try { await attempt } finally { if (inFlight.current === attempt) inFlight.current = null }
-  }, [jobId, qc])
+  }, [jobId, qc, pollAbort])
 
   const markDirty = useCallback(() => {
     edits.current += 1
@@ -90,10 +106,12 @@ export function useDebouncedFinalize(jobId: string | undefined) {
     if (timer.current) await run()
   }, [run])
 
-  // Leaving the page must not drop a pending rebuild: run it on the way out.
+  // Leaving the page must not drop a pending rebuild: run it on the way out —
+  // and stop polling /bundle/status for it (#1231).
   useEffect(() => () => {
+    pollAbort.abort()
     if (timer.current) { clearTimeout(timer.current); if (jobId) void finalizeJobQuick(jobId).catch(() => {}) }
-  }, [jobId])
+  }, [jobId, pollAbort])
 
   return { markDirty, flush, rebuild: run, pending, running, failed }
 }

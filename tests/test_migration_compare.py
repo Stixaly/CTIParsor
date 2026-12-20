@@ -93,7 +93,7 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
                       "parent_job_id", "run_label", "run_config_overrides_json", "inherit_decisions",
                       "source_sha256"],                                        # version 31 (#682)
              "entities": ["mentions_json"],
-             "relationships": ["assertion_json"],                              # version 28 (#954)
+             "relationships": ["assertion_json", "coref_chain_json"],          # versions 28 (#954), 33 (#1268)
              "rule_techniques": ["propagated"]},
             {"schema_migrations": history.latest_version() - version})
     else:
