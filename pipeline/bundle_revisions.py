@@ -37,9 +37,10 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("98691055", "2026-12-19",
-     "With COREF_RESOLUTION enabled, SROs now carry x_coref_chain (span-filtered anaphor resolution, persisted via "
-     "relationships.coref_chain_json, migration v0033); default off, bundles unchanged (#1268)",
+    ("31d6a17e", "2026-12-19",
+     "Rejecting a baseline observable now also drops every object referencing it through any _ref/_refs field "
+     "(e.g. a network-traffic whose dst_ref points at the rejected IP), and lint L01 checks SCO ref fields "
+     "(src_ref, dst_ref, resolves_to_refs, …) so no dangling ref ships in a validated bundle (#1258)",
      "mapping"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
@@ -277,6 +278,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Technique retrieval (select mode) also proposes Mobile and ICS candidates for a report that "
      "names those domains; the revoked table covers the three domains (#979)",
      "extraction"),
+    ("98691055", "2026-12-19",
+     "With COREF_RESOLUTION enabled, SROs now carry x_coref_chain (span-filtered anaphor resolution, persisted via "
+     "relationships.coref_chain_json, migration v0033); default off, bundles unchanged (#1268)",
+     "mapping"),
     ("dd75c9f", "2026-12-05",
      "An exported attack-pattern carries its ATT&CK tactics (kill_chain_phases, all of them, as "
      "MITRE's bundle lists them), its x_mitre_* properties, and the report sentence that justifies "
