@@ -17,7 +17,7 @@ and points at the seams where most changes go. Participation follows the
    takes changes only through pull requests, and only once every required
    check passes — the fast tests (ruff, `reuse lint`, mypy, pytest with
    coverage floors), the dependency audit and review, the frontend checks,
-   the container build and smoke test, CodeQL, and four of the five fuzzers
+   the container build and smoke test, CodeQL, and four of the seven fuzzers
    (`Fuzz (baseline_intake)` runs but is not required yet). Run `make ci`
    before pushing: it runs ruff, mypy, pytest and the frontend checks.
 4. The maintainer reviews it; review conversations are resolved before the

@@ -971,6 +971,9 @@ theme.
   - **Not fixed here**: the vendored Snort parser (#789 to #793, ADR-0070), and issues closed without a
     change (ADR-0102).
 
+- **Docs/CI hygiene (#1213).** Fuzz counts read 7 targets / 7 in the matrix (#1218), `.env.example`'s TOC
+  lists sections 15-16, ADR-0054 has a dated amendment for the node 24→26 bump, `.dockerignore` names the real
+  offline `*_docker.sh` scripts, and the `policy.py` comment matches the `alias` default off.
 - **Two defects found by the bug triage.** A network-traffic destination written against an arrow without
   spaces (`tcp/443->evil.com`) is read, so its entity yields a `network-traffic` object (#860, a
   `BUNDLE_AFFECTING` entry scoped "mapping"); the Review relationship creator takes a source or target
