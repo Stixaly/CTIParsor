@@ -54,6 +54,10 @@ theme.
   `denied`/`hypothetical`/`past`/`named_third_party` by stages 3/3d — or patched by an analyst — ships in the
   bundle with that status (`x_assertion_polarity`) instead of being rebuilt as `affirmed`, and the value
   pushed to OpenCTI/TAXII matches the bundle. Bundle-affecting for jobs already stored (BUNDLE_AFFECTING).
+- **`POST /api/jobs/{job_id}/finalize` is rate-limited (#1182, #697).** 10 per minute per authenticated user
+  (per client address without auth), like the other costly write routes: the 11th finalize in the window
+  answers 429 with `Retry-After` and inscribes no `rebuild_jobs` row. The 429 response is now declared in
+  the route's OpenAPI responses (`contract/openapi.json`, additive).
 
 - **Intrusion sets no longer receive threat-actor-only STIX properties (#1255).**
   `PROPERTIES_BY_STIX_TYPE["intrusion-set"]` listed `threat_actor_types`, `sophistication` and `roles`, which do not
