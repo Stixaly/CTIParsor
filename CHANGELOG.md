@@ -617,6 +617,10 @@ theme.
   does not look in `data/attack-stix/v<release>/`, so the bare command quietly rewrote an Enterprise-only
   corpus (#1007). It now exits with an error naming the missing domains; the commands quoted by the
   warnings and the docs pass `--mobile` and `--ics`.
+- **OpenCTI client reads the STIX 2.1 plural `threat_actor_types` (#1262).**
+  Preview and mutation building no longer read the non-existent singular `threat_actor_type` (kept only as a legacy
+  fallback), so a threat actor with `threat_actor_types: ["individual"]` previews as Threat-Actor-Individual and the
+  mutation input carries `threat_actor_types`. Covered by `tests/test_issue_1262.py`.
 - **The stage report says when a document was read only in part (#940, ADR-0110).**
   - **A bound that cuts writes a `partial_reads` entry on its stage.** Stage 2's spaCy character cap
     (`SPACY_MAX_TEXT_CHARS`, default 100 000, applied per chunk, so it cuts only if set below the chunk size), Stage 3doc's `LLM_DOC_MAX_PROMPT_LENGTH`, Stage 1f's figure cap
