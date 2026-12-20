@@ -54,11 +54,21 @@ ask() {
     printf -v "$__var" '%s' "${__reply:-$__default}"
 }
 
-# Value of KEY in .env: the last `KEY=` line, without a trailing \r. A .env saved
-# with Windows line endings (CRLF) would otherwise keep the \r: an empty
+# Value of KEY in .env: the last `KEY=` line, without a trailing \r, and with one
+# pair of matching quotes removed when the value is quoted. A .env saved with
+# Windows line endings (CRLF) would otherwise keep the \r: an empty
 # CTI_DB_PASSWORD would look set, and the secret file would get a stray \r.
+# The quote removal is the same read the Makefile's .secrets/db_password target
+# does, so a quoted CTI_DB_PASSWORD writes the same secret from both paths
+# (#1217; #894 for the never-sourced read).
 env_value() {
-    grep -E "^$1=" .env | tail -1 | cut -d'=' -f2- | tr -d '\r'
+    local value
+    value=$(grep -E "^$1=" .env | tail -1 | cut -d'=' -f2- | tr -d '\r')
+    case "$value" in
+        \"*\") value=${value#\"}; value=${value%\"} ;;
+        \'*\') value=${value#\'}; value=${value%\'} ;;
+    esac
+    printf '%s' "$value"
 }
 
 # ── Flags ───────────────────────────────────────────────────────────────────
@@ -267,11 +277,21 @@ echo ""
 hdr "[3/3]  DB PASSWORD SECRET"
 
 CTI_DB_PASSWORD_VALUE=$(env_value CTI_DB_PASSWORD)
-# The directory is 700 (other local accounts cannot traverse it); the file stays 644 for the containers' uids.
+# Rights (#271, #1217): the directory is 700 and the file 600, so no other local
+# account can read the secret. The containers still receive it: the root Docker
+# daemon makes the bind mount, not the container's uid. Verified with a real
+# container (docker-ce 29.10.2, postgres:18-alpine, `--user 70:70`, reading
+# /run/secrets/db_password): the mount carries the host file's own mode, so on a
+# native-Linux daemon a host-owned 600 file is NOT openable by the container
+# uids -- postgres runs as uid 70 and app/worker as uid 1001, and the two share
+# no group, so a single 640 group cannot cover both either; there the 700
+# directory is what keeps the other host accounts off the file. On Docker
+# Desktop the host file-share presents the file inside the VM, so the containers
+# read it as before.
 mkdir -p .secrets
 chmod 700 .secrets
 printf '%s' "$CTI_DB_PASSWORD_VALUE" > .secrets/db_password
-chmod 644 .secrets/db_password
+chmod 600 .secrets/db_password
 ok ".secrets/db_password written"
 
 # =============================================================================

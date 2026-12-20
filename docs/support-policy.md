@@ -112,11 +112,13 @@ and how a fork changes them.
     `STIX_ENRICHMENT_ENABLED=false`.
   - `GET /api/health`: 200, or 503 when the database does not answer.
   - The job statuses `uploaded`, `queued`, `processing`, `for_review`,
-    `reviewing`, `completed` and `failed`.
+    `reviewing`, `completed` and `failed`, plus `cancelled` (additive,
+    #1150/#1203).
   - The layout of the detection export archive:
     `rules/{format}/{corpus}__{slug}.{ext}`, `MANIFEST.json`, `README.txt`.
 - **Progress (SSE),** `GET /api/jobs/{id}/progress`: the event names
-  `connected`, `queued`, `stage`, `partial_graph` and `done`. The events
+  `connected`, `queued`, `stage`, `partial_graph`, `bundle_building`,
+  `bundle_ready` and `done`. The events
   recorded for the job carry an `id`, and a client that reconnects with
   `Last-Event-ID` resumes after it. `done` carries `status`, and `error` when
   the job failed or the stream timed out.
@@ -174,7 +176,7 @@ recorded value; a name added is compatible.
 - **The container commands** of `docker/entrypoint.sh`: `serve` (the default),
   `worker`, `bootstrap` with `--no-models`, `--no-corpora` and `--strict`,
   `cli <arguments>` and `check`. For example
-  `docker compose run --rm app cli /input/report.pdf` ([docker.md](docker.md),
+  `docker compose run --rm worker cli /input/report.pdf` ([docker.md](docker.md),
   *Day-to-day operations*). `bootstrap --strict` exits 1 when a model or a
   corpus is missing.
 - **The arguments of the pipeline CLI** (`main.py`, run through `cli`): a file
@@ -505,7 +507,7 @@ distinguishes it from later runs against `main`.
 | Import pasted text | supported | 20 to 2,000,000 characters | `tests/test_ingest_routes.py` |
 | Capture a URL | supported | headless Chromium, JavaScript off by default; public addresses only, through `capture-proxy`; absent from an image built with `CTI_INSTALL_CAPTURE=false` | `tests/test_web_capture.py` (URL policy); `docker_smoke.sh` checks that Chromium starts sandboxed. No live capture in CI |
 | IoC extraction | supported | defanged values are refanged; a value the report names without accusing it (a non-routable address, one of the 10,000 most popular domains) ships without an Indicator ([stix-output.md](stix-output.md)) | `tests/test_stage2.py`; [1.0 candidate measured on eight in-house gold reports](releases/1.0-qualification.md#the-qualified-configuration-measured) (ADR-0094 items 5 and 6) |
-| Named entities (malware, threat actors, tools, campaigns, places, sectors) | supported | English models; low precision on AnnoCTR test ([Quality](#quality-what-is-measured-and-published)) | `tests/test_stage2b_gazetteer.py`, `tests/test_stage2d_cyner.py`, `tests/test_stage2e_gliner.py`; AnnoCTR measurements in [eval/](eval/README.md) |
+| Named entities (malware, threat actors, tools, campaigns, places, sectors) | supported, except campaigns: not supported | English models; low precision on AnnoCTR test ([Quality](#quality-what-is-measured-and-published)). Campaigns measure F1 0.000 on the 12 gold campaigns of the in-house set — the name is extracted but never typed `campaign`, so no campaign entity ships ([campaign-fp-936.md](eval/campaign-fp-936.md), #936/#1175; figures under [Quality](#quality-what-is-measured-and-published)) | `tests/test_stage2b_gazetteer.py`, `tests/test_stage2d_cyner.py`, `tests/test_stage2e_gliner.py`; AnnoCTR measurements in [eval/](eval/README.md) |
 | ATT&CK techniques | supported | ATT&CK 19.2 by default, 20.0 selectable (`ATTACK_RELEASE`); without an LLM, Stage 2c's detector replaces the selection ([configuration.md](configuration.md)) | `tests/test_ttp_select.py`, `tests/test_ttp_retrieval.py`; F1 0.690 on AnnoCTR test ([baseline-2026-10.md](eval/baseline-2026-10.md)) |
 | Relationships | supported | needs an LLM (Stage 3) | `tests/test_stage3d_verify.py`, `tests/test_relationships_api.py`; [1.0 candidate measured on eight in-house gold reports](releases/1.0-qualification.md#the-qualified-configuration-measured) (ADR-0094 items 5 and 6) |
 | Review and finalize | supported | with `AUTH_MODE=off` (the default), no authentication; with authentication on, the role of each operation (`api/auth/permissions.py`), and an analyst deletes only the reports they imported | `tests/test_jobs_routes.py`, `tests/test_entities_api.py`, `tests/test_relationships_api.py`, `tests/test_decisions.py`, `tests/test_held_for_review.py`, `tests/test_bundle_builds.py`. The browser journey (`scripts/check_browser_e2e.sh`, job `browser-e2e`, ADR-0094 item 4): in Chromium against the built interface, the API, its worker and PostgreSQL, offline, a report imported, its progress followed from the run's events, the page reloaded, rows accepted, rejected and retyped, the review completed and the bundle downloaded and checked; the same with the keyboard alone; an enrichment and its ledger, a failed report and its reason, a refused bundle (409); axe on each page (TESTING.md) |

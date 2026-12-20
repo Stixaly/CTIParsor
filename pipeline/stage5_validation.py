@@ -214,7 +214,9 @@ def validate_bundle(bundle_json: str, *, quiet: bool = False) -> ValidationResul
 
     Returns a `ValidationResult`:
         validated  — the JSON schemas accepted it.
-        unverified — the schemas are missing, only the stix2 library checked it.
+        unverified — the schemas are missing, only the stix2 library checked it
+                     (the schema-independent checks — "objects" a list, extension
+                     names — still ran and can refuse the bundle, #1219).
         invalid    — the schemas refused it.
 
     Schema-validation layer vs. stix2-library validation:
@@ -229,20 +231,8 @@ def validate_bundle(bundle_json: str, *, quiet: bool = False) -> ValidationResul
     reports the verdict itself, such as a baseline inspection (ADR-0090), does
     not want a line per bundle it tries.
     """
-    if not _schemas_installed() and not install_schemas():
-        # Only where the package directory is read-only and lacks them: an image
-        # built without the Dockerfile's install step.
-        global _missing_reported
-        if not _missing_reported and not quiet:
-            _missing_reported = True
-            logger.error(
-                f"STIX JSON schemas missing from {_schema_dir()} and not installable "
-                f"from {VENDORED_SCHEMAS}: bundles are 'unverified', checked by the "
-                "stix2 library only.  The Dockerfile installs them at build time: "
-                "rebuild the image."
-            )
-        return ValidationResult(UNVERIFIED)
-
+    # These two checks need no schema, so they run even when the JSON schemas are
+    # missing (#1219): a bundle they refuse is invalid, not unverified.
     # "objects" must be a list (#785).  An empty list is accepted here: validation_json()
     # drops the trusted objects, so it is a legitimate subset; an empty whole
     # bundle is refused by validate_without_trusted().
@@ -259,6 +249,20 @@ def validate_bundle(bundle_json: str, *, quiet: bool = False) -> ValidationResul
         if not quiet:
             logger.error(f"[Stage 5] {message}")
         return ValidationResult(INVALID, [message])
+
+    if not _schemas_installed() and not install_schemas():
+        # Only where the package directory is read-only and lacks them: an image
+        # built without the Dockerfile's install step.
+        global _missing_reported
+        if not _missing_reported and not quiet:
+            _missing_reported = True
+            logger.error(
+                f"STIX JSON schemas missing from {_schema_dir()} and not installable "
+                f"from {VENDORED_SCHEMAS}: bundles are 'unverified', checked by the "
+                "stix2 library only.  The Dockerfile installs them at build time: "
+                "rebuild the image."
+            )
+        return ValidationResult(UNVERIFIED)
 
     # ── Full JSON-schema validation ───────────────────────────────────────────
     options = ValidationOptions(version="2.1")

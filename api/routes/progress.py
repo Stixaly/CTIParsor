@@ -100,8 +100,11 @@ async def progress_stream(job_id: str, request: Request):
         _not_found_retries = 0
         _MAX_NOT_FOUND = 6   # 6 × 0.5 s = 3 s grace window
 
-        _elapsed = 0.0
-        _last_check = time.monotonic()
+        # The stream's age is read from the monotonic clock, never counted in polls: the loop
+        # body spends real time in the blocking DB reads (and in the re-auth below) that a
+        # poll counter would not see, stretching the cap to hours on a slow base (issue #1228).
+        _start = time.monotonic()
+        _last_check = _start
         while True:
             # Off the event loop: each read is a blocking psycopg call, made on every poll (0.5 s) for every
             # open stream.  Each pool thread keeps one cached connection for its life (api/db.py, not closed by
@@ -142,8 +145,9 @@ async def progress_stream(job_id: str, request: Request):
 
             # Hard timeout — a job stuck in a non-terminal state must not hold the
             # SSE connection open indefinitely.  Close with an explicit done event
-            # so the client stops waiting and can re-poll the job status.
-            if _elapsed >= _MAX_STREAM_SECONDS:
+            # so the client stops waiting and can re-poll the job status.  Measured
+            # as real elapsed time (time.monotonic), so slow polls count towards it too.
+            if time.monotonic() - _start >= _MAX_STREAM_SECONDS:
                 yield (
                     f"event: {EVENT_DONE}\n"
                     f"data: {json.dumps({'status': status or 'processing', 'error': 'progress stream timed out'})}\n\n"
@@ -151,7 +155,6 @@ async def progress_stream(job_id: str, request: Request):
                 return
 
             await asyncio.sleep(_POLL_INTERVAL_SECONDS)
-            _elapsed += _POLL_INTERVAL_SECONDS
             if auth_config.enabled() and time.monotonic() - _last_check >= _REAUTH_SECONDS:
                 _last_check = time.monotonic()
                 user, _ = await asyncio.to_thread(authenticate, request, True)

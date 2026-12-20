@@ -21,11 +21,13 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import time
 import urllib.error
 import urllib.request
 from typing import Any
+
+from pipeline.regex_safety import PY_WHITESPACE as _WS
+from pipeline.regex_safety import compile_pattern
 
 logger = logging.getLogger(__name__)
 
@@ -40,14 +42,28 @@ _VISION_PROBE_TIMEOUT_S = 10.0
 
 #: Credential-looking fragments redacted from every string the route serves
 #: (defense in depth on top of pipeline.vlm's own redaction — ADR-0112).
+#: Compiled through `compile_pattern` (ADR-0049), so RE2 runs them in linear
+#: time where installed; the classes say `PY_WHITESPACE`, not `\s`, which RE2
+#: keeps to ASCII — both engines read the same blanks.
 _CREDENTIAL_PATTERNS = (
-    re.compile(r"(?i)bearer\s+\S+"),
-    re.compile(r"(?i)(api[_-]?key|token|secret|password|passwd|authorization)\s*[:=]\s*[\"']?[^\s\"',;}]+"),
-    re.compile(r"(?i)[a-z0-9._%+-]+:[^/@\s]+@"),
+    compile_pattern(r"(?i)bearer[" + _WS + r"]+[^" + _WS + r"]+"),
+    compile_pattern(r"(?i)(api[_-]?key|token|secret|password|passwd|authorization)"
+                    r"[" + _WS + r"]*[:=][" + _WS + r"]*[\"']?"
+                    r"[^" + _WS + r"\"',;}]+"),
+    compile_pattern(r"(?i)[a-z0-9._%+-]+:[^/@" + _WS + r"]+@"),
 )
+
+#: An error text is cut to this many characters before `_redact`'s patterns
+#: run: a served reason needs no more, and the cut bounds their work even when
+#: google-re2 is absent and stdlib `re` runs them — the `user:pass@` pattern
+#: above is quadratic on input without `@` (#1253).
+_REDACT_MAX_CHARS = 2_000
 
 
 def _redact(text: str) -> str:
+    """`text`, cut to `_REDACT_MAX_CHARS`, with anything that looks like a
+    credential replaced."""
+    text = text[:_REDACT_MAX_CHARS]
     for pat in _CREDENTIAL_PATTERNS:
         text = pat.sub("<redacted>", text)
     return text

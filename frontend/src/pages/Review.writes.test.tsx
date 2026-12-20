@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { Entity, Job, Relationship } from '../types'
+import type { BundleMeta, BundleValidation, Entity, Job, Relationship } from '../types'
 import { ThemeProvider } from '../context/ThemeContext'
 import Review from './Review'
 
@@ -49,6 +49,17 @@ const JOB: Job = {
   report_text: 'APT29 used WellMess and WellMail.', created_at: '', updated_at: '',
 }
 
+// GET /bundle/meta as the fake server holds it (#1261 tests swap the verdict).
+const bundleMeta = (validation: BundleValidation): BundleMeta => ({
+  validation,
+  export_mode: 'all',
+  counts: {
+    entities: { accepted: 1, rejected: 0, pending: 2, held: 0 },
+    relationships: { accepted: 0, rejected: 0, pending: 1, held: 0 },
+  },
+  unreviewed: { entities: 2, relationships: 1 },
+})
+
 // The fake server: what the API would answer to the next GET.
 let store: { entities: Entity[]; rels: Relationship[] }
 
@@ -71,6 +82,7 @@ const api = vi.hoisted(() => ({
   finalizeJobQuick: vi.fn(),
   createRelationship: vi.fn(),
   fetchCoverageReportRules: vi.fn(),
+  fetchBundleMeta: vi.fn(),
 }))
 
 vi.mock('../api/client', async () => ({
@@ -86,6 +98,7 @@ vi.mock('../api/client', async () => ({
   bulkUpdateRelationships: api.bulkUpdateRelationships,
   createEntity: vi.fn(), createRelationship: api.createRelationship,
   finalizeJob: api.finalizeJob, finalizeJobQuick: api.finalizeJobQuick,
+  fetchBundleMeta: api.fetchBundleMeta,
   waitForBundleCurrent: vi.fn(() => Promise.resolve(true)),
   fetchBundleWithVerdict: vi.fn(() => Promise.resolve({ bundle: {}, validation: 'validated', exportMode: 'all' })),
   sourceUrl: (id: string) => `/api/jobs/${id}/source`,
@@ -146,6 +159,7 @@ beforeEach(() => {
   api.finalizeJob.mockReset()
   api.finalizeJobQuick.mockReset().mockImplementation(() => Promise.resolve({}))
   api.createRelationship.mockReset()
+  api.fetchBundleMeta.mockReset().mockImplementation(() => Promise.resolve(bundleMeta('validated')))
   localStorage.clear()
 })
 
@@ -404,5 +418,77 @@ describe('Review — a drag ended by the page or by the browser (#816)', () => {
     expect(toastIdx).toBeGreaterThanOrEqual(0)
     unmount()
     expect(clearT).toHaveBeenCalledWith(setT.mock.results[toastIdx].value)
+  }, 20_000)
+})
+
+// #1261 — the validation badge and the Export to OpenCTI button read
+// ['bundleMeta', jobId]. handleFinalize and triggerAutoFinalize used to
+// invalidate ['jobs'], ['bundle', jobId] and ['bundle-ledger', jobId] only,
+// so after a rebuild the badge stayed "Unknown" and the export stayed
+// disabled until a manual reload. handleRevalidate already invalidated
+// ['bundleMeta', jobId]; the two finalize paths must too.
+describe('Review — finalize refreshes the bundle verdict without a reload (#1261)', () => {
+  // The verdict badge TopChrome renders from bundleMeta.validation (a
+  // span.bundle-status reading Validated/Unverified/Unknown/Refused — not the
+  // "✓ Bundle current" indicator, which shares the class).
+  const verdictBadge = () =>
+    screen.queryByText(/^(Validated|Unverified|Unknown|Refused)$/, { selector: 'span.bundle-status' })
+
+  it('Complete Review invalidates [\'bundleMeta\', jobId]: badge and Export to OpenCTI update in place', async () => {
+    let meta = bundleMeta('unknown')
+    api.fetchBundleMeta.mockReset().mockImplementation(() => Promise.resolve(meta))
+    // The worker publishes a validated bundle when the finalize runs.
+    api.finalizeJob.mockImplementation(() => { meta = bundleMeta('validated'); return Promise.resolve({}) })
+    const { qc } = renderReview()
+    await opened()
+    // Stale meta: the badge says Unknown and the export is refused.
+    await waitFor(() => expect(verdictBadge()?.textContent).toBe('Unknown'))
+    const invalidations = vi.spyOn(qc, 'invalidateQueries')
+
+    fireEvent.click(screen.getByRole('button', { name: /^Complete Review/ }))
+    // Without the invalidation of ['bundleMeta', jobId] the badge stays
+    // "Unknown" forever — this is what failed before the fix.
+    await waitFor(() => expect(verdictBadge()?.textContent).toBe('Validated'), { timeout: 10_000 })
+    expect(invalidations).toHaveBeenCalledWith({ queryKey: ['bundleMeta', 'job-1'] })
+    // Scoping: another job's meta is not touched.
+    expect(invalidations).not.toHaveBeenCalledWith({ queryKey: ['bundleMeta', 'job-2'] })
+    // reviewCompleted flipped, so the export button exists; the verdict is
+    // now validated, so it is enabled (before the fix it stayed disabled
+    // with "No validation verdict was recorded…").
+    const exportBtn = await screen.findByRole('button', { name: /^Export to OpenCTI/ })
+    await waitFor(() => expect(exportBtn).toBeEnabled())
+    expect(verdictBadge()?.textContent).not.toBe('Unknown')
+  }, 20_000)
+
+  it('the background auto-finalize also invalidates [\'bundleMeta\', jobId]', async () => {
+    let meta = bundleMeta('unknown')
+    api.fetchBundleMeta.mockReset().mockImplementation(() => Promise.resolve(meta))
+    api.finalizeJobQuick.mockImplementation(() => { meta = bundleMeta('validated'); return Promise.resolve({}) })
+    const { qc } = renderReview()
+    await opened()
+    await waitFor(() => expect(verdictBadge()?.textContent).toBe('Unknown'))
+    const invalidations = vi.spyOn(qc, 'invalidateQueries')
+
+    // An edit arms the 4 s debounce; when it fires, triggerAutoFinalize runs.
+    fireEvent.click(within(card('e-high')).getByTitle('Accept (A)'))
+    await waitFor(() => expect(api.finalizeJobQuick).toHaveBeenCalledTimes(1), { timeout: 8_000 })
+    // The rebuilt bundle is validated: the badge must follow, no reload.
+    await waitFor(() => expect(verdictBadge()?.textContent).toBe('Validated'), { timeout: 10_000 })
+    expect(invalidations).toHaveBeenCalledWith({ queryKey: ['bundleMeta', 'job-1'] })
+  }, 20_000)
+
+  it('a failed auto-finalize leaves the verdict alone (the stale state stays visible)', async () => {
+    api.fetchBundleMeta.mockReset().mockImplementation(() => Promise.resolve(bundleMeta('unknown')))
+    api.finalizeJobQuick.mockRejectedValueOnce(new Error('500: boom'))
+    const { qc } = renderReview()
+    await opened()
+    await waitFor(() => expect(verdictBadge()?.textContent).toBe('Unknown'))
+    const invalidations = vi.spyOn(qc, 'invalidateQueries')
+
+    fireEvent.click(within(card('e-high')).getByTitle('Accept (A)'))
+    await waitFor(() => expect(api.finalizeJobQuick).toHaveBeenCalledTimes(1), { timeout: 8_000 })
+    await act(async () => { await new Promise(r => setTimeout(r, 200)) })
+    expect(verdictBadge()?.textContent).toBe('Unknown')
+    expect(invalidations).not.toHaveBeenCalledWith({ queryKey: ['bundleMeta', 'job-1'] })
   }, 20_000)
 })

@@ -19,6 +19,14 @@
 # over unchanged; they were never venv-specific.
 # =============================================================================
 
+# The alpine image the volume tar steps run (not a compose service, so
+# `docker compose config --images` does not list it — offline_bundle_images adds
+# it by hand). Pinned by digest like every other image the bundle carries
+# (#1217): the multi-arch index digest alpine:latest resolved to on 2026-12-19
+# (Docker Hub registry API, the docker-content-digest of the `latest` index;
+# alpine 3.25.1). As compose.yaml's pins: move the tag and its digest together.
+ALPINE_IMAGE="alpine:latest@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e"
+
 offline_die() {
     echo "  ✖  $*" >&2
     exit 1
@@ -74,8 +82,9 @@ offline_validate_bundle() {
 # Prints every image the bundle carries, one per line, sorted and de-duplicated:
 # the default-profile services (app, worker, postgres, capture-proxy), the
 # alpine image the volume tar steps run (not a compose service, so added by
-# hand), -- when WITH_LLM is true -- the ollama service, and -- when WITH_PROXY
-# (second argument, default false) is true -- the proxy profile's nginx image.
+# hand — pinned by digest, ALPINE_IMAGE above), -- when WITH_LLM is true -- the
+# ollama service, and -- when WITH_PROXY (second argument, default false) is
+# true -- the proxy profile's nginx image.
 # A failing compose command is fatal: the caller reads this through $(...), and
 # a process substitution would hide the error, so the bundle would silently ship
 # without the Ollama image (`docker compose config --images --profile ollama` is
@@ -92,7 +101,7 @@ offline_bundle_images() {
         proxy_images=$(docker compose --profile proxy config --images) \
             || offline_die "docker compose --profile proxy config --images failed"
     fi
-    printf '%s\n%s\n%s\n%s\n' "$default_images" "$llm_images" "$proxy_images" "alpine:latest" \
+    printf '%s\n%s\n%s\n%s\n' "$default_images" "$llm_images" "$proxy_images" "$ALPINE_IMAGE" \
         | grep -v '^$' | sort -u
 }
 
@@ -226,7 +235,7 @@ $body"
 
 # Restores a named volume from a tar built by `docker run ... tar czf`
 # (see package_offline_docker.sh::export_volume). Creates the volume if it
-# doesn't already exist. `alpine` is loaded as part of images.tar.gz too
+# doesn't already exist. The alpine image is loaded as part of images.tar.gz too
 # (package_offline_docker.sh includes it) so this needs no network either.
 # An archive missing from the bundle is skipped, unless the fourth argument is
 # `required`: the caller needs that volume, so an incomplete bundle stops here.
@@ -244,11 +253,17 @@ offline_docker_restore_volume() {
     offline_check_tar_safe "$archive" -z
 
     docker volume inspect "$volume_name" >/dev/null 2>&1 || docker volume create "$volume_name" >/dev/null
+    # The pinned reference when it resolves (containerd image store); on the
+    # classic store `docker load` never restores a registry digest (the same
+    # reason offline_write_compose_override exists), so fall back to the plain
+    # tag the checksummed bundle loaded the image under.
+    local alpine_ref="$ALPINE_IMAGE"
+    docker image inspect "$alpine_ref" >/dev/null 2>&1 || alpine_ref="${ALPINE_IMAGE%%@*}"
     echo "  → restoring $volume_name from $archive_name…"
     docker run --rm \
         -v "${volume_name}:/data" \
         -v "$(cd "$dir" && pwd):/backup:ro" \
-        alpine tar xzf "/backup/$archive_name" -C /data \
+        "$alpine_ref" tar xzf "/backup/$archive_name" -C /data \
         || offline_die "restoring $volume_name from $archive_name failed (see above)"
     echo "  ✔  $volume_name restored"
 }

@@ -33,7 +33,7 @@ from models.schemas import AssertionStatus, EntityType, EvidenceLabel, RawEntity
 from pipeline import attack_data
 from pipeline.coref import CorefNote, chunk_notes_enabled, coref_enabled, coref_setting
 from pipeline.coref import resolve as resolve_coref
-from pipeline.env_flags import env_bool, env_int
+from pipeline.env_flags import env_bool, env_bounded_int, env_int
 from pipeline.llm_parse import (
     SPOTLIGHT_RULE,
     JsonScan,
@@ -85,8 +85,10 @@ _RETRY_WAIT = wait_exponential(multiplier=1, min=2, max=10)
 # once an attempt has failed, so a fixed bound below LLM_TIMEOUT would forbid
 # any retry after a timeout: the default scales with LLM_TIMEOUT (whose own
 # default, 120, is read again here because _LLM_TIMEOUT is defined further down).
-_RETRY_MAX_DELAY = env_int("LLM_RETRY_MAX_DELAY",
-                           default=_MAX_RETRIES * env_int("LLM_TIMEOUT", default=120))
+# Both reads are bounded (#1246): a 0/negative delay or a timeout outside [10, 600]
+# warns and falls back to the default instead of being applied silently.
+_RETRY_MAX_DELAY = env_bounded_int("LLM_RETRY_MAX_DELAY",
+                                  default=_MAX_RETRIES * env_bounded_int("LLM_TIMEOUT", default=120))
 _RETRY_STOP = stop_after_attempt(_MAX_RETRIES) | stop_after_delay(_RETRY_MAX_DELAY)
 # A Retry-After header is obeyed, but never for longer than this (seconds).
 _RETRY_AFTER_CAP = 30
@@ -157,8 +159,10 @@ def _count_retry(retry_state) -> None:
 # ---------------------------------------------------------------------------
 # Input/Output length limits for LLM calls
 # ---------------------------------------------------------------------------
-# Maximum prompt length (characters) to prevent overly large requests
-_MAX_PROMPT_LENGTH = env_int("LLM_MAX_PROMPT_LENGTH", default=32000)
+# Maximum prompt length (characters) to prevent overly large requests.
+# Bounded (#1246): a negative or zero LLM_MAX_PROMPT_LENGTH would cut the END of
+# the prompt (`text[:max_length]`), so it warns and keeps the default instead.
+_MAX_PROMPT_LENGTH = env_bounded_int("LLM_MAX_PROMPT_LENGTH", default=32000)
 # Separate, much larger ceiling for the document-level relation pass (ADR-0057)
 # — that call reads the WHOLE report, not a ~3000-char chunk, and 32000 chars
 # would truncate away most of a typical report before the model even sees the
@@ -169,7 +173,7 @@ _MAX_PROMPT_LENGTH = env_int("LLM_MAX_PROMPT_LENGTH", default=32000)
 # (a local Ollama model, say) should lower this via LLM_DOC_MAX_PROMPT_LENGTH
 # rather than rely on the default — this feature was validated against
 # Anthropic only.
-_DOC_MAX_PROMPT_LENGTH = env_int("LLM_DOC_MAX_PROMPT_LENGTH", default=300000)
+_DOC_MAX_PROMPT_LENGTH = env_bounded_int("LLM_DOC_MAX_PROMPT_LENGTH", default=300000)
 
 # What the last enrich_document_relations() call read under that ceiling: a
 # PartialRead when the ceiling cut the report, None when the whole report fit.
@@ -188,14 +192,14 @@ def document_partial_read() -> PartialRead | None:
 # valid characters and this guard cut them to 16,000.  It must therefore stay
 # above `_MAX_OUTPUT_TOKENS` x ~4 characters per token; the two are raised
 # together or not at all.
-_MAX_RESPONSE_LENGTH = env_int("LLM_MAX_RESPONSE_LENGTH", default=48000)
+_MAX_RESPONSE_LENGTH = env_bounded_int("LLM_MAX_RESPONSE_LENGTH", default=48000)
 # Output token ceiling.  ADR-0028 gave every TTP a verbatim `evidence_text`
 # sentence, which roughly doubles the size of a TTP-heavy response: measured on
 # GREYVIBE, the reply hit the previous 4096 ceiling at 14,812 characters and was
 # cut off mid-object, losing the WHOLE chunk — TTPs, relationships and malware
 # families alike, because a truncated JSON body salvages poorly.  Raised in
 # proportion to the payload the new contract adds.
-_MAX_OUTPUT_TOKENS = env_int("LLM_MAX_OUTPUT_TOKENS", default=8192)
+_MAX_OUTPUT_TOKENS = env_bounded_int("LLM_MAX_OUTPUT_TOKENS", default=8192)
 
 # Minimum prompt length to ensure meaningful input
 _MIN_PROMPT_LENGTH = 100
@@ -1068,7 +1072,9 @@ Return ONLY this JSON shape:
 # Per-request timeout in seconds.  Prevents the pipeline from hanging forever
 # if the LLM server stops responding.  Override with LLM_TIMEOUT= in .env.
 # Ollama users on slower hardware may need to raise this (e.g. LLM_TIMEOUT=300).
-_LLM_TIMEOUT = env_int("LLM_TIMEOUT", default=120)
+# Bounded to [10, 600] (#1246): 0 used to mean immediate retry delays and a huge
+# value could hold a worker past WORKER_JOB_TIMEOUT — now warning + default.
+_LLM_TIMEOUT = env_bounded_int("LLM_TIMEOUT", default=120)
 
 
 class _ProviderNotConfigured(Exception):
@@ -1414,13 +1420,15 @@ def sampling_options(seed_ok: bool = True) -> dict:
     two runs of one report can differ.  An evaluation that compares two
     configurations needs them fixed, or has to measure that spread.
     """
-    from pipeline.env_flags import env_float, env_int
+    from pipeline.env_flags import env_bounded_float, env_bounded_int
 
     opts: dict = {}
     if os.getenv("LLM_TEMPERATURE", "").strip():
-        opts["temperature"] = env_float("LLM_TEMPERATURE", default=0.0)
+        # bounded to [0, 2] (#1246): a temperature the provider refuses at every
+        # call warns and keeps the default instead of being applied
+        opts["temperature"] = env_bounded_float("LLM_TEMPERATURE", default=0.0)
     if seed_ok and os.getenv("LLM_SEED", "").strip():
-        opts["seed"] = env_int("LLM_SEED", default=0)
+        opts["seed"] = env_bounded_int("LLM_SEED", default=0)
     return opts
 
 
@@ -1538,7 +1546,7 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
     return {
         "ttp_mode": ttp_mode,
         "ttp_select": ({**retrieval_settings(),
-                        "min_quote_words": env_int("TTP_SELECT_MIN_QUOTE_WORDS", default=3),
+                        "min_quote_words": env_bounded_int("TTP_SELECT_MIN_QUOTE_WORDS", default=3),
                         "skipped_chunks": os.getenv("TTP_SELECT_SKIPPED_CHUNKS", ""),
                         "max_output_tokens": selection_max_output_tokens(),
                         # #935/#981: the prompt's clip lengths and the parent
@@ -1586,7 +1594,7 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
             "blind": env_bool("STIX_VERIFY_BLIND", default=False),
             "multiclass": env_bool("STIX_VERIFY_MULTICLASS", default=False),
             "paragraph_first": env_bool("STIX_VERIFY_PARAGRAPH_FIRST", default=False),
-            "batch_size": env_int("STIX_VERIFY_BATCH_SIZE", default=40),
+            "batch_size": env_bounded_int("STIX_VERIFY_BATCH_SIZE", default=40),
             # Issue #1269: these two flags were missing from the fingerprint,
             # and stage3d read them at import time while this dict read the env
             # dynamically — the reads are now the same call-time reads the
@@ -2249,11 +2257,33 @@ def _resolve_chunk_coref(text: str, *entity_lists: list[RawEntity] | None):
     return resolve_coref(text, ents, engine="local")
 
 
-def _attach_coref(result: "LLMEnrichmentResult", coref_res) -> "LLMEnrichmentResult":
+def _quote_span(quote: str, text: str) -> tuple[int, int] | None:
+    """#1268 — locate `quote` in the document `text` and return its
+    (start, end) char offsets, or None.  Locating must never fail the attach:
+    an unlocatable quote (or no document) gives None, and `attach` then falls
+    back to the surface-only match."""
+    if not quote or not text:
+        return None
+    try:
+        from pipeline.evidence_span import locate
+        span = locate(quote, text)
+    except Exception as exc:
+        logger.warning("[coref] locating a quote failed, matched by its words instead: %s", exc)
+        return None
+    if span is None:
+        return None
+    return (span.start, span.end)
+
+
+def _attach_coref(result: "LLMEnrichmentResult", coref_res, text: str = "") -> "LLMEnrichmentResult":
     """#951 — keep the chain in the proof: every relationship (kept or held for
     review) whose supporting quote carries an anaphor gets the resolved notes
     attached (an ambiguous anaphor is attached too, marked via="ambiguous" —
-    never resolved)."""
+    never resolved).
+
+    #1268: when the document `text` is given, each quote is located in it and
+    only the notes whose document offsets fall inside that span are attached —
+    an identical anaphor in another paragraph no longer leaks into the quote."""
     if coref_res is None or not (result.relationships or result.rel_review):
         return result
     from pipeline import llm_stats
@@ -2263,7 +2293,8 @@ def _attach_coref(result: "LLMEnrichmentResult", coref_res) -> "LLMEnrichmentRes
         nonlocal attached, ambiguous
         out = []
         for rel in items:
-            notes = coref_res.attach(rel.evidence_text or "")
+            quote = rel.evidence_text or ""
+            notes = coref_res.attach(quote, span=_quote_span(quote, text))
             if not notes:
                 out.append(rel)
                 continue
@@ -2510,7 +2541,9 @@ def enrich_chunk(
 
     # Issue #951 — keep the chain in the proof of every relationship whose
     # supporting quote carries an anaphor (resolved or ambiguous).
-    result = _attach_coref(result, coref_res)
+    # #1268 — the document text is passed so each quote is located and only
+    # the notes inside its span are attached.
+    result = _attach_coref(result, coref_res, text)
 
     # Stage 3f, select mode (ADR-0072) — the chunk's candidates (retrieved +
     # the LLM's proposals) go through one selection call; only what the code
@@ -2677,10 +2710,17 @@ def type_verify_response_schema() -> dict:
 def _entity_type_call(system: str, user: str) -> str:
     """Stage 3t's LLM call (issue #949).  This is a new path to _call_llm: it is
     registered in tests/test_egress.py::_GATED_CALL_LLM and runs only inside
-    Stage 3, after the orchestrator's TLP egress decision (ADR-0097)."""
+    Stage 3, after the orchestrator's TLP egress decision (ADR-0097).
+
+    The prompt is document-level — the whole report plus the entity list and
+    answer format appended after it (the orchestrator fits it to
+    _DOC_MAX_PROMPT_LENGTH, orchestrator.py) — so it is cut at
+    _DOC_MAX_PROMPT_LENGTH like every other document pass (#1266), not at the
+    32 000-char _MAX_PROMPT_LENGTH default that would slice off the entity
+    list and answer format."""
     token = response_schema_ctx.set(type_verify_response_schema())
     try:
-        return _call_llm(system, user)
+        return _call_llm(system, user, max_prompt_length=_DOC_MAX_PROMPT_LENGTH)
     finally:
         response_schema_ctx.reset(token)
 
@@ -2827,7 +2867,9 @@ def enrich_document_relations(
 
     # Issue #951 — keep the chain in the proof of every relationship whose
     # supporting quote carries an anaphor (resolved or ambiguous).
-    result = _attach_coref(result, coref_res)
+    # #1268 — the full document text is passed so each quote is located and
+    # only the notes inside its span are attached.
+    result = _attach_coref(result, coref_res, full_text)
 
     return result
 
@@ -2918,6 +2960,55 @@ def _bounds_index(bounds: list[tuple[int, int]], pos: int) -> int | None:
     return None
 
 
+def _mention_spans_in_text(text: str, e: RawEntity) -> list[tuple[int, int]]:
+    """#1267 — the mention spans of `e` that are positions in `text` (one chunk).
+
+    The orchestrator fills `e.mentions` with DOCUMENT-level offsets
+    (`locate_mentions` on the full report) and then passes the same RawEntity
+    objects to every chunk's enrich_chunk, so a span can point outside the
+    chunk (pair silently lost) or at unrelated text inside it (false pair).
+    A mention is kept only when it is in bounds AND `text[start:end]` is the
+    entity as written: the value, its `written` spelling, any defanged variant
+    of either (the same needle patterns the MentionIndex scans with), or the
+    cited evidence quote (#966 quote fallback).  Spans in another coordinate
+    space are dropped; when none survive, the caller re-locates the value in
+    the chunk itself.
+    """
+    from pipeline.object_mentions import _needle_pattern
+    from pipeline.regex_safety import compile_pattern
+
+    spans: list[tuple[int, int]] = []
+    if not e.mentions:
+        return spans
+    n = len(text)
+    needles = []
+    seen: set[str] = set()
+    for spelling in (e.value, e.written or ""):
+        spelling = spelling.strip()
+        if spelling and spelling.lower() not in seen:
+            seen.add(spelling.lower())
+            needles.append(compile_pattern(_needle_pattern(spelling), re.IGNORECASE))
+    quote = " ".join((e.evidence_text or "").split()).casefold()
+    for m in e.mentions:
+        if not m.mapped or m.start is None or m.end is None:
+            continue
+        s, t = m.start, m.end
+        if not (0 <= s <= t <= n):
+            continue
+        surface = text[s:t]
+        ok = False
+        for pat in needles:
+            match = pat.match(surface)
+            if match is not None and match.end() == len(surface):
+                ok = True
+                break
+        if not ok and quote and " ".join(surface.split()).casefold() == quote:
+            ok = True   # a #966 quote-located mention: the span is the citation
+        if ok:
+            spans.append((s, t))
+    return spans
+
+
 def candidate_relationship_pairs(
     text: str,
     entities: list[RawEntity],
@@ -2956,11 +3047,14 @@ def candidate_relationship_pairs(
     occ: dict[tuple[str, str], list[tuple[int, int]]] = {}
     for e in ents:
         key = (e.value.strip().lower(), e.entity_type.value)
-        spans = [(m.start, m.end) for m in e.mentions
-                 if m.mapped and m.start is not None and m.end is not None]
+        # #1267: mentions may carry document-level offsets while `text` is one
+        # chunk — keep only the spans that validate against `text`, and when
+        # none do, re-locate the value in the chunk itself.
+        spans = _mention_spans_in_text(text, e)
         if not spans:
             try:
-                spans = [(s[0], s[1]) for s in index.spans(e.value, entity_type=e.entity_type.value)]
+                spans = [(s[0], s[1]) for s in index.spans(
+                    e.value, entity_type=e.entity_type.value, written=e.written)]
             except Exception as exc:   # locating must never fail the chunk
                 logger.warning("[two-pass] mention scan failed for %r: %s", e.value, exc)
                 spans = []
@@ -3451,10 +3545,23 @@ def _merge_results(
     malware_blacklist = set(_GENERIC_MALWARE_TERMS) | gaz_covered
     tool_blacklist   = gaz_covered
 
+    # #1237/#966 — reunite the entity_quotes of every chunk, deduplicated by
+    # name.lower(), keeping the better-evidenced copy (the same _prefer rule
+    # as for TTPs, #773).  Without this the merged result carried no citation
+    # at all and Stage 4 localized an LLM-only entity by its name alone.
+    quote_map: dict[str, NamedEntityQuote] = {}
+    for r in results:
+        for q in r.entity_quotes:
+            if not q.name:
+                continue
+            name_key = q.name.lower()
+            quote_map[name_key] = _prefer(quote_map.get(name_key), q)
+
     return LLMEnrichmentResult(
         threat_actors=_dedup_names(all_actors, blacklist=actor_blacklist),
         malware_families=_dedup_names(all_malware, blacklist=malware_blacklist),
         tools=_dedup_names(all_tools, blacklist=tool_blacklist),
+        entity_quotes=list(quote_map.values()),
         ttps=normalized_ttps,
         relationships=list(rel_map.values()),
         ioc_associations=list(ioc_map.values()),

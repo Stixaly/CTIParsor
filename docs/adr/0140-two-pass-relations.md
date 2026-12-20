@@ -1,6 +1,6 @@
 # ADR-0140 — Extraction des relations en deux temps : paires candidates, puis question fermée par paire (issue #964)
 
-**Status:** Proposed — mesures publiées ci-dessous ; la décision (adoption / partielle / rejet) est en fin de document
+**Status:** Accepted (2026-12-19) — décision en fin de document : rejet motivé de l'adoption par défaut, le switch `TWO_PASS_RELATIONS` est livré en opt-in (défaut `false`), delivered on main with `evaluation/two_pass_964.py` and `tests/test_issue_964.py`
 **Date:** 2026-12-19
 **Relates to:** issue #964, [ADR-0057](0057-document-level-relation-extraction.md) (passe document 3doc, inchangée ici), [ADR-0060](0060-evaluation-protocol.md) (protocole de mesure), issue #955 (schémas contraints par appel), [ADR-0061](0061-bundle-view-and-mapping-ledger.md) (extensions projet de `stix_rel_spec.py`), [ADR-0082](0082-what-the-model-could-not-decide-waits-for-an-analyst.md) (revue), [ADR-0119](0119-the-assertion-status-of-a-relationship.md) (#954), `pipeline/stage3_llm.py`, `pipeline/orchestrator.py`, `pipeline/stix_rel_spec.py`, `evaluation/two_pass_964.py`, `tests/test_issue_964.py`
 

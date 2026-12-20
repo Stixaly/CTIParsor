@@ -58,7 +58,8 @@
     "properties": {
      "indicator_types": {}
     },
-    "title": "MidnightFrost Run Key Persistence"
+    "title": "MidnightFrost Run Key Persistence",
+    "valid_from_basis": "build_time"
    },
    "indicator--7a78a943-66f7-5109-a861-dacc91c9a961": {
     "origin": "embedded_rule",
@@ -66,7 +67,8 @@
     "properties": {
      "indicator_types": {}
     },
-    "title": "MidnightFrost reverse shell"
+    "title": "MidnightFrost reverse shell",
+    "valid_from_basis": "build_time"
    },
    "indicator--8d30e978-c6dd-5439-9ed0-bd61238915c3": {
     "ioc_value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -85,7 +87,8 @@
     "properties": {
      "indicator_types": {}
     },
-    "title": "MidnightFrost beacon"
+    "title": "MidnightFrost beacon",
+    "valid_from_basis": "build_time"
    },
    "indicator--c01b6690-fc1b-5607-b6c2-45468815bb67": {
     "origin": "embedded_rule",
@@ -93,7 +96,8 @@
     "properties": {
      "indicator_types": {}
     },
-    "title": "MidnightFrost_Loader"
+    "title": "MidnightFrost_Loader",
+    "valid_from_basis": "build_time"
    },
    "indicator--fcde9c8c-df4f-52e8-9a02-8941dca6470e": {
     "ioc_value": "91.215.85.17",

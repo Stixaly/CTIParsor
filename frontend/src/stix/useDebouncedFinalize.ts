@@ -15,6 +15,19 @@ export const FINALIZE_DEBOUNCE_MS = 4000
 export function useDebouncedFinalize(jobId: string | undefined) {
   const qc = useQueryClient()
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** One AbortController per job (#1231): a rebuild's /bundle/status wait must stop
+   *  when the page unmounts — several finalize calls could otherwise leave several
+   *  loops polling after the component is gone (up to 120 requests each).  Graph is
+   *  not keyed by jobId (App.tsx), so on a job change the render below aborts the
+   *  previous job's polls and starts a fresh controller. */
+  const abortRef = useRef<{ jobId: string | undefined; controller: AbortController } | null>(null)
+  let entry = abortRef.current
+  if (entry === null || entry.jobId !== jobId) {
+    entry?.controller.abort()
+    entry = { jobId, controller: new AbortController() }
+    abortRef.current = entry
+  }
+  const pollAbort = entry.controller
   /** True from the first edit until a rebuild succeeds. */
   const [pending, setPending] = useState(false)
   const [running, setRunning] = useState(false)
@@ -39,7 +52,8 @@ export function useDebouncedFinalize(jobId: string | undefined) {
         await finalizeJobQuick(jobId)
         // The finalize is async (#1063): the 202 only queued the rebuild — wait
         // until the worker published the bundle before refreshing the views.
-        await waitForBundleCurrent(jobId).catch(() => false)
+        // Aborted on unmount (#1231): leaving the page stops the poll.
+        await waitForBundleCurrent(jobId, { signal: pollAbort.signal }).catch(() => false)
         // An edit made during the request is not in this build: still pending.
         if (edits.current === seq) setPending(false)
         setFailed(false)
@@ -61,7 +75,7 @@ export function useDebouncedFinalize(jobId: string | undefined) {
     })()
     inFlight.current = attempt
     try { await attempt } finally { if (inFlight.current === attempt) inFlight.current = null }
-  }, [jobId, qc])
+  }, [jobId, qc, pollAbort])
 
   const markDirty = useCallback(() => {
     edits.current += 1
@@ -76,10 +90,12 @@ export function useDebouncedFinalize(jobId: string | undefined) {
     if (timer.current) await run()
   }, [run])
 
-  // Leaving the page must not drop a pending rebuild: run it on the way out.
+  // Leaving the page must not drop a pending rebuild: run it on the way out —
+  // and stop polling /bundle/status for it (#1231).
   useEffect(() => () => {
+    pollAbort.abort()
     if (timer.current) { clearTimeout(timer.current); if (jobId) void finalizeJobQuick(jobId).catch(() => {}) }
-  }, [jobId])
+  }, [jobId, pollAbort])
 
   return { markDirty, flush, rebuild: run, pending, running, failed }
 }
