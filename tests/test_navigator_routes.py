@@ -9,6 +9,7 @@ from api.rate_limit import limiter
 from api.routes import jobs
 from api.routes.jobs import bundle_etag
 from pipeline import attack_data, mitre_db
+from pipeline.navigator_layer import DOMAIN_CHAINS
 
 _URL = "/api/jobs/nav/navigator"
 _ENTERPRISE = {"domain": "enterprise-attack"}
@@ -221,6 +222,27 @@ def test_ambiguous_attack_id_is_counted_in_skipped_header(temp_db_client, temp_d
     assert response.status_code == 200
     assert response.headers["x-navigator-skipped"] == "2"
     assert "ambiguous ATT&CK ID: 1" in response.json()["description"]
+
+
+@pytest.mark.parametrize(("domain", "technique"), [
+    ("mobile-attack", "T1456"), ("ics-attack", "T0858"),
+])
+def test_domain_source_name_counts_in_the_headers(temp_db_client, temp_db, domain, technique):
+    # MITRE's own Mobile/ICS bundles write source_name mitre-mobile-attack /
+    # mitre-ics-attack; a baseline object ships as received (ADR-0090, #1212).
+    chain = DOMAIN_CHAINS[domain]
+    bundle = json.dumps({"type": "bundle", "objects": [{
+        "type": "attack-pattern", "id": f"attack-pattern--{technique}",
+        "x_mitre_domains": [domain],
+        "kill_chain_phases": [{"kill_chain_name": chain, "phase_name": "execution"}],
+        "external_references": [{"source_name": chain, "external_id": technique}],
+    }]})
+    _job(temp_db, bundle=bundle)
+    response = temp_db_client.get(_URL, params={"domain": domain})
+    assert response.status_code == 200
+    assert response.headers["x-navigator-techniques"] == "1"
+    assert response.headers["x-navigator-skipped"] == "0"
+    assert [entry["techniqueID"] for entry in response.json()["techniques"]] == [technique]
 
 
 @pytest.mark.parametrize("params", [{"domain": "bad"}, {**_ENTERPRISE, "mode": "bad"}])

@@ -6,7 +6,12 @@
 # annotated tag dereferenced to its commit.  Read from
 # `gh api repos/<repo>/git/ref/tags/<tag>` on 2026-12-17 (reuse on 2026-12-18).
 # ruff and reuse follow the CI lock, so Dependabot leaves them alone
-# (.github/dependabot.yml): `make update-deps` moves the lock, then these revs.
+# (.github/dependabot.yml). `make update-deps` moves the lock only — it never
+# touches this file; after it, move these two revs BY HAND to the commit SHA of
+# the tag the lock now pins (the rev comment must match the lock's version).
+# tests/test_community_files_issue_941.py fails while they drift. Do not use
+# `pre-commit autoupdate` for them: it moves a rev to the latest upstream tag,
+# which can differ from the lock pin — the drift #1176 fixed.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4  # v0.17.7, as requirements/requirements-ci.lock.txt

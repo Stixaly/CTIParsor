@@ -180,28 +180,81 @@ def published_host() -> str | None:
     return (os.getenv("API_PUBLISHED_HOST") or "").strip() or None
 
 
-def check_startup(host: str | None = None) -> None:
-    """Refuse a configuration that leaves the API open or half configured.
+def forwarded_allow_ips() -> str:
+    """FORWARDED_ALLOW_IPS, stripped: the peers trusted to set X-Forwarded-For / X-Forwarded-Proto
+    (uvicorn reads the same variable, config.py of uvicorn).  Empty when unset: unset is NOT the
+    uvicorn default 127.0.0.1, a proxy in front of the API must be declared explicitly (#1216)."""
+    return (os.getenv("FORWARDED_ALLOW_IPS") or "").strip()
 
-    Raises AuthConfigError when AUTH_MODE is not valid, when it is `off` and
-    the address that decides exposure is not loopback, and when it is `oidc` or
-    `both` and no OIDC configuration exists.  That address is API_PUBLISHED_HOST
+
+def allow_plaintext_http() -> bool:
+    """ALLOW_PLAINTEXT_HTTP: the explicit escape hatch for serving plain HTTP beyond loopback
+    (#1216, ADR-0097 Network posture) — a trusted network, an operator who accepts that sessions
+    and tokens travel in clear text.  Unset or unrecognised means no: a typo must not silently
+    open the port."""
+    raw = (os.getenv("ALLOW_PLAINTEXT_HTTP") or "").strip().lower()
+    return raw in ("1", "true", "yes", "on")
+
+
+def _wildcard_forwarded() -> bool:
+    """True when FORWARDED_ALLOW_IPS holds a `*` entry: uvicorn then trusts every peer and takes
+    the FIRST address of X-Forwarded-For, so with the port published beyond loopback any direct
+    client could forge that header and choose its own address (per-address rate limit, per
+    (username, address) lockout key)."""
+    return any(part.strip() == "*" for part in forwarded_allow_ips().split(","))
+
+
+def tls_declared() -> bool:
+    """True when the API may serve beyond loopback: a TLS-terminating proxy is declared in front
+    of it (FORWARDED_ALLOW_IPS names its addresses explicitly — the proxy sends
+    X-Forwarded-Proto, which api/auth/deps.py reads for the Secure cookie), or
+    ALLOW_PLAINTEXT_HTTP=1 accepts plain HTTP (#1216).  A wildcard FORWARDED_ALLOW_IPS does not
+    declare a proxy: with the port published, X-Forwarded-For is forgeable by any client."""
+    if allow_plaintext_http():
+        return True
+    forwarded = forwarded_allow_ips()
+    return bool(forwarded) and not _wildcard_forwarded()
+
+
+def check_startup(host: str | None = None) -> None:
+    """Refuse a configuration that leaves the API open, half configured, or in clear text beyond
+    loopback (ADR-0097, Network posture).
+
+    Raises AuthConfigError when AUTH_MODE is not valid, when it is `off` and the address that
+    decides exposure is not loopback, when that address is not loopback and no TLS is declared in
+    front of the API (a proxy named in FORWARDED_ALLOW_IPS, or ALLOW_PLAINTEXT_HTTP=1), and when
+    it is `oidc` or `both` and no OIDC configuration exists.  That address is API_PUBLISHED_HOST
     when set (the API runs behind a published port), else `host` (API_HOST).
     The message names the settings to change.
     """
     mode = auth_mode()
     published = published_host()
     host = published or (api_host() if host is None else host.strip())
-    if mode == "off" and not is_loopback_host(host):
+    if not is_loopback_host(host):
         if published:
             where = (f"CTI_BIND={published!r} publishes the API beyond this machine (API_PUBLISHED_HOST); "
                      "set CTI_BIND=127.0.0.1")
         else:
             where = f"API_HOST={host!r} is not loopback; set API_HOST=127.0.0.1"
-        raise AuthConfigError(
-            f"AUTH_MODE=off: the API would be reachable from other machines with no authentication. {where}, "
-            "or set AUTH_MODE=local (or oidc, both) and create the first admin with "
-            "`python -m api.admin create-admin`.")
+        if mode == "off":
+            raise AuthConfigError(
+                f"AUTH_MODE=off: the API would be reachable from other machines with no authentication. {where}, "
+                "or set AUTH_MODE=local (or oidc, both) and create the first admin with "
+                "`python -m api.admin create-admin`.")
+        if not tls_declared():
+            if _wildcard_forwarded():
+                raise AuthConfigError(
+                    f"the API would serve plain HTTP beyond loopback ({where}), and FORWARDED_ALLOW_IPS="
+                    f"{forwarded_allow_ips()!r} trusts every peer: with the port published, any direct client "
+                    "could forge X-Forwarded-For and choose its own address (rate limit, lockout key). "
+                    "Name the TLS proxy's addresses in FORWARDED_ALLOW_IPS explicitly (it sends "
+                    "X-Forwarded-Proto), or set ALLOW_PLAINTEXT_HTTP=1 to accept plain HTTP, or bind "
+                    "loopback only.")
+            raise AuthConfigError(
+                f"the API would serve plain HTTP beyond loopback ({where}): sessions and tokens would "
+                "travel in clear text. Terminate TLS in front of it and declare the proxy with "
+                "FORWARDED_ALLOW_IPS=<its addresses> (it sends X-Forwarded-Proto), or set "
+                "ALLOW_PLAINTEXT_HTTP=1 to accept plain HTTP, or bind loopback only.")
     if mode in ("oidc", "both"):
         settings = oidc_settings()
         if "openid" not in settings.scopes:
