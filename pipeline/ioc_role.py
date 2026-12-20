@@ -17,7 +17,8 @@ only, no model call (the LLM question with citation is the ticket's part 2):
 - `legitimate_abused`  — a public service the attacker diverts: no Indicator;
 - `neutralized`        — sinkholed, seized, taken down: no Indicator;
 - `reference`          — a reference link or an analysis tool's page: no Indicator;
-- `undetermined`       — reserved for the part 2 question; no rule returns it.
+- `undetermined`       — a `target*` that governs another noun of the sentence
+                          (#1196), or the part 2 question; goes to review.
 
 The lists still decide first (`benign_reason` runs before this module at
 Stage 4), then these context rules — the same order the state of the art
@@ -163,10 +164,41 @@ _PHRASE_RULES: tuple[tuple[str, re.Pattern[str], str, bool], ...] = (
                              r"(?:ip|host|address) (?:via|with|through|using)",
                              r"(?:retrieved|resolved|queried) via"), "service_queried", False),
     # malicious, spelled out: the default when nothing fires is the same role.
-    (MALICIOUS, _kw(r"c2", r"command[- ]and[- ]control", r"beacons?", r"exfiltrat\w*", r"payload",
-                    r"phishing (?:page|site|link|email)", r"malicious", r"dropper"),
+    # "beaconed"/"lured to"/"redirected to"/a bare "phishing" name the attacker's
+    # action on the value (#1196): they must beat a distant "targeted".
+    (MALICIOUS, _kw(r"c2", r"command[- ]and[- ]control", r"beacon(?:s|ed|ing)?", r"exfiltrat\w*",
+                    r"payload", r"phishing", r"malicious", r"dropper",
+                    r"lured to", r"redirected to"),
      "malicious_named", False),
 )
+
+# The words that may stand between a "target*" keyword and the value when the
+# keyword governs the value ("APT29 targeted the contoso.example domain"):
+# articles, prepositions, auxiliaries, conjunctions, pronouns.  Any OTHER word in
+# between is a noun the verb governs instead — "Targeted organisations were
+# lured to X": "targeted" says what happened to the organisations, not what X
+# is (#1196).  Numbers count as function words ("targeted in 2024 X").
+_TARGET_GAP_FUNCTION_WORDS = frozenset("""
+a about above after again against all also although always am among an and any are
+as at be been being below between both but by can could did do does doing done
+down during each etc few for from further had has have having he her here hers
+him his how i if in into is it its itself just like may me might more most must
+my no nor not now of off on once only or other our ours out over own same she
+should so some such than that the their theirs them then there these they this
+those through to too under until up very was we were what when where which while
+who whom whose why will with would you your yours
+""".split())
+
+
+def _governs_other_noun(gap: str) -> bool:
+    """True when the words between a `target*` keyword and the value contain a
+    word that is not a function word: the keyword then governs that other noun
+    of the sentence, not the value."""
+    for tok in re.findall(r"[a-z0-9']+", gap):
+        if tok in _TARGET_GAP_FUNCTION_WORDS or tok.isdigit():
+            continue
+        return True
+    return False
 
 # How far from the mention a phrase keyword may stand: 60 characters before
 # the value, 80 after its end (a long URL is followed by "for more …").
@@ -595,7 +627,10 @@ def role_from_context(sentence: str, section: str, value: str = "",
     Phrase rules first, on the window around the value when `value_pos` is
     known (a keyword far from the mention governs another word); a negated
     keyword never fires; a `malicious` keyword in the window beats the softer
-    roles; section rules when no phrase matched.  None when nothing fires,
+    roles; section rules when no phrase matched; a `target*` keyword that
+    governs another noun of the sentence does not make the value a victim —
+    when no section rule speaks either, it returns `undetermined` (review)
+    instead (#1196).  None when nothing fires,
     which leaves the role at its default `malicious`.
     """
     low_s = sentence.lower()
@@ -613,12 +648,20 @@ def role_from_context(sentence: str, section: str, value: str = "",
         phrase_text = low_s[lo:hi]
         shift = lo
     matched: list[tuple[int, str, str, str]] = []
+    target_misfire: tuple[str, str] | None = None
     for i, (role, pattern, reason, before_only) in enumerate(_PHRASE_RULES):
         for m in pattern.finditer(phrase_text):
             if _negated(low_s, m.start() + shift):
                 continue
             if before_only and (value_pos is None or (m.end() + shift) > value_pos):
                 continue    # keyword after the value, or no position: not this role
+            if (role == VICTIM and reason == "targeted" and value and value_pos is not None
+                    and _governs_other_noun(low_s[m.end() + shift:value_pos])):
+                # "targeted" governs another noun of the sentence ("Targeted
+                # organisations were lured to X"): the value is not the target
+                # — sent to review (undetermined), never classed victim (#1196).
+                target_misfire = (reason + "_other_noun", pattern.pattern)
+                continue
             matched.append((i, role, reason, pattern.pattern))
             break
     for _i, role, reason, pat in matched:
@@ -640,6 +683,11 @@ def role_from_context(sentence: str, section: str, value: str = "",
                     entity_type == EntityType.FILE and value and ("\\" in value or "/" in value)):
                 continue
         return RoleDecision(role, f"section:{reason}", pattern.pattern,
+                            sentence=sentence, section=section)
+    if target_misfire is not None:
+        # No other rule spoke: the misfired "target*" sends the value to
+        # review (undetermined) instead of classing it victim (#1196).
+        return RoleDecision(UNDETERMINED, target_misfire[0], target_misfire[1],
                             sentence=sentence, section=section)
     return None
 

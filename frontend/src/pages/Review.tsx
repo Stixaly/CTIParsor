@@ -324,7 +324,8 @@ export default function Review() {
   /** The "finalized" toast's timer, cleared on unmount (#816). */
   const finalizedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** True after a successful manual finalize, until the next mutation.
-   *  Drives the primary button's "Complete Review" → "Download STIX" toggle. */
+   *  One input of reviewCompletedShown below (#1257): the server's
+   *  job.status === 'completed' is the other, so a reload keeps the toggle. */
   const [reviewCompleted, setReviewCompleted] = useState(false)
   /** True while the detected-Sigma-rules ZIP is being built/streamed. */
   const [downloadingSigma, setDownloadingSigma] = useState(false)
@@ -342,6 +343,11 @@ export default function Review() {
   const notInTextTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** True after any mutation until the background auto-finalize succeeds. */
   const [bundleStale,    setBundleStale]    = useState(false)
+  /** #1257 — the buttons must survive a reload of a completed report: derive
+   *  the shown state from the server's status too, not only from this session's
+   *  finalize.  markDirty() sets bundleStale, which hides them again until
+   *  the rebuild publishes a bundle that matches the page. */
+  const reviewCompletedShown = (reviewCompleted || job?.status === 'completed') && !bundleStale
   /** True while the background quick-finalize API call is in-flight. */
   const [autoFinalizing, setAutoFinalizing] = useState(false)
   const autoFinalizeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -905,8 +911,8 @@ export default function Review() {
 
   // ── download the finalized STIX bundle ────────────────────────────────────
   // Available once the review is completed; the bundle is guaranteed current in
-  // that state (any edit flips reviewCompleted back to false). Declared before
-  // the keyboard effect so the dep array reference is valid.
+  // that state (any edit sets bundleStale, which hides the buttons again —
+  // #1257). Declared before the keyboard effect so the dep array reference is valid.
   // `mode` (ADR-0111, #929) picks the export: undefined = the stored one, or
   // 'reviewed_only'. A bundle whose verdict is not `validated` (unverified or
   // unknown, #930) is never downloaded silently: the analyst confirms first —
@@ -1063,11 +1069,11 @@ export default function Review() {
       else if (!readOnly && focusedId && (e.key === 'u' || e.key === 'U')) { reset(focusedId) }
       else if (e.key === 'g' || e.key === 'G')        { navigate(`/graph/${jobId}`) }
       else if (e.key === 'c' || e.key === 'C')        { navigate(`/coverage/${jobId}`) }
-      else if (e.key === 'f' || e.key === 'F')        { reviewCompleted ? handleDownload() : handleFinalize() }
+      else if (e.key === 'f' || e.key === 'F')        { reviewCompletedShown ? handleDownload() : handleFinalize() }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [focusedId, orderedEntityIds, goNextPending, handleFinalize, handleDownload, reviewCompleted,
+  }, [focusedId, orderedEntityIds, goNextPending, handleFinalize, handleDownload, reviewCompletedShown,
       accept, reject, reset, navigate, jobId, readOnly])
 
   // ── auto-finalize (debounced) ─────────────────────────────────────────────
@@ -1225,7 +1231,7 @@ export default function Review() {
         onDownloadSigma={handleDownloadSigma}
         sigmaRuleCount={sigmaRuleCount}
         sigmaDownloading={downloadingSigma}
-        reviewCompleted={reviewCompleted}
+        reviewCompleted={reviewCompletedShown}
         bundleStale={bundleStale}
         autoFinalizing={autoFinalizing}
         onRerun={readOnly ? undefined : () => setRerunOpen(true)}

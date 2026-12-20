@@ -140,3 +140,23 @@ the run's effective configuration readable from the interface (ADR-0094 item 13)
   with a different `.env` answers for itself only through its jobs' run configs.
 - "Model reachable" for a hosted provider stays `null` (not probed); only a real run
   proves it.
+
+## Amendment (2026-12-19): the probes never follow a redirect (#1195)
+
+`urllib.request.urlopen` follows 301/302/303/307/308 with its default
+`HTTPRedirectHandler`, which recopies the request's headers — the
+`Authorization: Bearer …` a local probe carries — to whatever host the
+`Location` header names. The local-host check of decision 1 (`egress.is_local`)
+covers only the FIRST host, so a local server answering 302 leaked the
+configured API key to the redirect's target (reproduced with two loopback
+servers: the target received the key).
+
+Every request that carries a key is now opened with `pipeline.vlm._OPENER`, an
+opener built without `HTTPRedirectHandler` (`build_opener` swaps a passed
+subclass in for the default one): a 3xx raises `pipeline.vlm.RedirectRefused`,
+the Location's host is never contacted, and `model_probe.detail` answers
+`unreachable: redirect refused (HTTP <code>) — the probe never follows a
+Location header`. `pipeline/llm_diagnostic._served_models` and
+`pipeline/vlm._http_json` / `_http_get_json` all go through it.
+`tests/test_issue_1195.py` covers the refusal for every 3xx status with local
+sockets and fake key values only, and that a plain 200 still answers.
