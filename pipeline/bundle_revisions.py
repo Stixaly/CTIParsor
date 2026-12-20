@@ -37,10 +37,10 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("c257d3a4", "2026-12-19",
-     "Stage 4 keys URL observables by their case-preserving URL key in value_to_sco/ioc_associations/"
-     "verify_ioc_coverage: two URLs differing only in path case now yield two SCOs, two indicators and "
-     "total_iocs=2 instead of sharing one indicator (#1263)",
+    ("31d6a17e", "2026-12-19",
+     "Rejecting a baseline observable now also drops every object referencing it through any _ref/_refs field "
+     "(e.g. a network-traffic whose dst_ref points at the rejected IP), and lint L01 checks SCO ref fields "
+     "(src_ref, dst_ref, resolves_to_refs, …) so no dangling ref ships in a validated bundle (#1258)",
      "mapping"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
@@ -290,6 +290,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
     ("e3e0c59", "2026-12-13",
      "A new Report uses the source publication date when known and carries the threat-report type "
      "(ADR-0120; #978)",
+     "mapping"),
+    ("c257d3a4", "2026-12-19",
+     "Stage 4 keys URL observables by their case-preserving URL key in value_to_sco/ioc_associations/"
+     "verify_ioc_coverage: two URLs differing only in path case now yield two SCOs, two indicators and "
+     "total_iocs=2 instead of sharing one indicator (#1263)",
      "mapping"),
     ("21ffbe46", "2026-12-14",
      "Stage 3t (off by default, ADR-0121): with ENABLE_ENTITY_TYPE_VERIFICATION=true each entity "
