@@ -10,7 +10,8 @@ Python, before anything is installed.
 Usage:
     python scripts/release.py [--root DIR] version [--next {major,minor,patch}]
     python scripts/release.py [--root DIR] check TAG
-    python scripts/release.py [--root DIR] notes VERSION [--image REF] [--repo OWNER/NAME] [--max-chars N]
+    python scripts/release.py [--root DIR] notes VERSION [--image REF] [--worker-image REF]
+                                   [--repo OWNER/NAME] [--max-chars N]
     python scripts/release.py [--root DIR] unreleased
     python scripts/release.py [--root DIR] prepare VERSION [--date YYYY-MM-DD]
     python scripts/release.py predicate VERIFY_JSON --type URI
@@ -75,6 +76,39 @@ _IMAGE_ANNEX = (
     "signed by the workflow run that published it. "
     "`ctiparsor-{version}-image.cdx.json` is the image's SBOM, "
     "as attested when main's CI built it.\n\n"
+    "```\n"
+    "sha256sum -c SHA256SUMS\n"
+    "gh attestation verify ctiparsor-{version}.tar.gz -R {repo} "
+    "--signer-workflow {repo}/.github/workflows/release.yml --source-ref refs/tags/v{version}\n"
+    "```"
+)
+
+#: The annex of a two-image release (#1067/ADR-0133): the api image and the worker
+#: image, both pinned by digest in `.env`, each with its own SBOM file.
+_IMAGES_ANNEX = (
+    "## Container images\n\n"
+    "`{api_name}:{version}` (the api image) and `{worker_name}:{version}` (the worker image) "
+    "are the two images main's CI built and tested from this commit, "
+    "given the version as a second name; nothing was rebuilt. Pin both by digest in `.env` "
+    "(docs/docker.md, \"Pulling a pre-built image\"):\n\n"
+    "```dotenv\n"
+    "CTI_IMAGE={api_ref}\n"
+    "CTI_WORKER_IMAGE={worker_ref}\n"
+    "```\n\n"
+    "```\n"
+    "docker pull {api_ref}\n"
+    "docker pull {worker_ref}\n"
+    "gh attestation verify oci://{api_ref} -R {repo} "
+    "--signer-workflow {repo}/.github/workflows/ci.yml --source-ref refs/heads/main\n"
+    "gh attestation verify oci://{worker_ref} -R {repo} "
+    "--signer-workflow {repo}/.github/workflows/ci.yml --source-ref refs/heads/main\n"
+    "```\n\n"
+    "## Files\n\n"
+    "`SHA256SUMS` lists the source archive and the two images' SBOMs. "
+    "`ctiparsor-{version}.intoto.jsonl` is their SLSA build provenance, "
+    "signed by the workflow run that published it. "
+    "`ctiparsor-{version}-image.cdx.json` and `ctiparsor-{version}-worker-image.cdx.json` are the two "
+    "images' SBOMs, as attested when main's CI built them.\n\n"
     "```\n"
     "sha256sum -c SHA256SUMS\n"
     "gh attestation verify ctiparsor-{version}.tar.gz -R {repo} "
@@ -347,24 +381,32 @@ def _summary(body: str, version: str, repo: str) -> str:
     return "\n\n".join(blocks)
 
 
-def _image_annex(image: str, version: str, repo: str) -> str:
-    if not _IMAGE_REF.fullmatch(image):
-        raise ReleaseError(f"{image!r} is not an image reference with a digest (name@sha256:<hex>)")
-    return _IMAGE_ANNEX.format(name=image.partition("@")[0], ref=image, version=version, repo=repo)
+def _image_annex(image: str, version: str, repo: str, worker_image: str | None = None) -> str:
+    for ref in (image, worker_image):
+        if ref is not None and not _IMAGE_REF.fullmatch(ref):
+            raise ReleaseError(f"{ref!r} is not an image reference with a digest (name@sha256:<hex>)")
+    if worker_image is None:
+        return _IMAGE_ANNEX.format(name=image.partition("@")[0], ref=image, version=version, repo=repo)
+    return _IMAGES_ANNEX.format(api_name=image.partition("@")[0], api_ref=image,
+                                 worker_name=worker_image.partition("@")[0], worker_ref=worker_image,
+                                 version=version, repo=repo)
 
 
-def release_notes(root: Path, version: str, image: str | None = None, repo: str = DEFAULT_REPO,
-                  max_chars: int = DEFAULT_MAX_CHARS) -> str:
+def release_notes(root: Path, version: str, image: str | None = None, worker_image: str | None = None,
+                  repo: str = DEFAULT_REPO, max_chars: int = DEFAULT_MAX_CHARS) -> str:
     """The notes of release ``version``: its changelog section, then the image annex if ``image`` is given.
 
+    With ``worker_image`` too, the annex names both images of a two-image release (#1067/ADR-0133).
     Past ``max_chars`` the section is replaced by the list of its entries; the annex stays.
     """
     if not _SEMVER.fullmatch(version):
         raise ReleaseError(f"{version!r} is not a version X.Y.Z (no prefix, no pre-release)")
+    if worker_image is not None and image is None:
+        raise ReleaseError("--worker-image is given without --image: the api image comes first")
     section = _version_section(changelog_sections(root), version)
     if section is None:
         raise ReleaseError(f"{CHANGELOG_FILE} has no '## [{version}] - YYYY-MM-DD' section")
-    annex = _image_annex(image, version, repo) if image else ""
+    annex = _image_annex(image, version, repo, worker_image) if image else ""
 
     def assemble(body: str) -> str:
         return "\n\n".join(part for part in (body, annex) if part) + "\n"
@@ -492,7 +534,8 @@ def _cmd_check(args: argparse.Namespace) -> int:
 
 
 def _cmd_notes(args: argparse.Namespace) -> int:
-    print(release_notes(args.root, args.version, args.image, args.repo, args.max_chars), end="")
+    print(release_notes(args.root, args.version, args.image, args.worker_image, args.repo, args.max_chars),
+          end="")
     return 0
 
 
@@ -538,6 +581,9 @@ def _parser() -> argparse.ArgumentParser:
     cmd = commands.add_parser("notes", help="print the release notes of VERSION")
     cmd.add_argument("version", help="X.Y.Z")
     cmd.add_argument("--image", help="ghcr.io/OWNER/NAME@sha256:<hex>: append the container image and files annex")
+    cmd.add_argument("--worker-image",
+                     help="ghcr.io/OWNER/NAME-worker@sha256:<hex>: with --image, the annex names both images "
+                          "of a two-image release (#1067/ADR-0133)")
     cmd.add_argument("--repo", default=DEFAULT_REPO, help="OWNER/NAME of the GitHub repository (default: %(default)s)")
     cmd.add_argument("--max-chars", type=int, default=DEFAULT_MAX_CHARS,
                      help="past this many characters the changelog section becomes a list of its entries "

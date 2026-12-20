@@ -105,13 +105,17 @@ Since the first release, 0.1.0 on 2026-10-17, `ghcr.io/stixaly/ctiparsor:X.Y.Z`
 names a released image: the same digest as the `sha-` tag of the release's
 commit, with nothing rebuilt (ADR-0085). `X.Y` is set too and follows the highest
 patch release of that line. A registry tag name can be pushed again and a digest
-cannot change, so the Release notes give the digest, and `.env` pins it, as
+cannot change, so the Release notes give the digests, and `.env` pins them, as
 above (see [releasing.md](releasing.md)); for 1.0.0:
 
 ```dotenv
 # .env
 CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:93fc081530d1f7f014221935ffb05ba2ecf3fa166e4de6af483806c5621af28d
 ```
+
+(1.0.0 predates #1067: it shipped one image, so it has no `CTI_WORKER_IMAGE`
+to pin; from the first two-image release on, the Release notes give both
+digests and `.env` pins both, as above.)
 
 1.0.0, the latest release, is the image of commit ee7847f, digest
 `sha256:93fc081530d1f7f014221935ffb05ba2ecf3fa166e4de6af483806c5621af28d`; on

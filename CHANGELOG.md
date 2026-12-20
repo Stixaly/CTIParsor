@@ -998,6 +998,10 @@ theme.
   qualified configuration of ADR-0100: with figures read by the same vLLM server, the model journey's
   PDF ran past the default 1,800 s. The default is unchanged.
 
+- **Two-image releases now publish and pin both digests (#1207, ADR-0133).** The README/upgrading install and
+  upgrade blocks write `CTI_IMAGE` and `CTI_WORKER_IMAGE`; `scripts/release_files.sh` resolves, attests and
+  publishes both images (two SBOMs, both digests in the Release notes via `release.py notes --worker-image`);
+  `release.yml` tags both packages; `check_clean_install.sh` requires and verifies both.
 - **The release dossier reads what it missed.** `scripts/check_release_dossier.py` reads the job
   logs whole from the REST API (`gh run view --log` stopped at a 70,000-character test id and lost the
   pytest summary line), recognises only a real pytest summary line (a test id quoting one no longer
