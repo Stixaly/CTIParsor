@@ -613,6 +613,11 @@ theme.
   slow write or a process that died between the two left the client with a fallback `done` and no reason
   (#1019). `set_job_status` and the worker's finalize now write both at once, and write neither when the
   job was reclaimed by another worker.
+- **Stage 4 keeps URL path case when keying IoC mappings (#1263).**
+  `value_to_sco`, `ioc_associations` and `verify_ioc_coverage` now key URLs by their case-preserving URL key, so
+  `https://evil.example/Path` and `/path` produce two distinct SCOs/indicators (`total_iocs=2`) instead of colliding on
+  `.lower()`. Bundle-affecting for bundles with case-differing URL paths (BUNDLE_AFFECTING). Covered by
+  `tests/test_issue_1263.py`.
 - **`build_indexes.py --only retrieval` refuses to run without the Mobile and ICS bundles.** Auto-discovery
   does not look in `data/attack-stix/v<release>/`, so the bare command quietly rewrote an Enterprise-only
   corpus (#1007). It now exits with an error naming the missing domains; the commands quoted by the

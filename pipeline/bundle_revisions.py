@@ -291,6 +291,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "A new Report uses the source publication date when known and carries the threat-report type "
      "(ADR-0120; #978)",
      "mapping"),
+    ("c257d3a4", "2026-12-19",
+     "Stage 4 keys URL observables by their case-preserving URL key in value_to_sco/ioc_associations/"
+     "verify_ioc_coverage: two URLs differing only in path case now yield two SCOs, two indicators and "
+     "total_iocs=2 instead of sharing one indicator (#1263)",
+     "mapping"),
     ("21ffbe46", "2026-12-14",
      "Stage 3t (off by default, ADR-0121): with ENABLE_ENTITY_TYPE_VERIFICATION=true each entity "
      "candidate's type is verified against a citation located word-for-word in the report, and an "

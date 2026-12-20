@@ -1042,6 +1042,11 @@ def build_stix_bundle(
     _role_sco_ids: set[str] = set()          # SCOs held back from an Indicator by their role
     _entity_by_value = {e.value.lower(): e for e in raw_entities
                         if e.entity_type in _OBSERVABLE_IOC_TYPES}
+    for e in raw_entities:
+        # #1263: a URL is also reachable under its `_url_key` form, the key the
+        # ioc_associations loop resolves it by when the path's case is kept.
+        if e.entity_type == EntityType.URL and e.entity_type in _OBSERVABLE_IOC_TYPES:
+            _entity_by_value.setdefault(_url_value_key(e.value), e)
 
     def _role_of(sco, value_key: str, entity: RawEntity | None = None) -> ioc_role.RoleDecision | None:
         """The role the report gives this observable, or None — the default
@@ -1779,12 +1784,22 @@ def build_stix_bundle(
     # Observables shipped without an Indicator because the report names them
     # without accusing them (pipeline/benign.py, audit B 8.1.7).
     benign_sco_ids: set[str] = set()
-    # The IoC as the report spells it, by lower-cased key: an association's
+    # The IoC as the report spells it, by value-index key: an association's
     # pattern is built on it, as the loop below and verify_ioc_coverage build theirs.
+    # A URL is keyed by its `_url_key` form so case-distinct paths stay distinct (#1263).
     ioc_value_by_key: dict[str, str] = {}
+    folded_spellings: dict[str, str] = {}
     for entity in raw_entities:
         if entity.entity_type in _OBSERVABLE_IOC_TYPES:
-            ioc_value_by_key.setdefault(entity.value.lower(), entity.value)
+            key = _value_index_key(entity)
+            ioc_value_by_key.setdefault(key, entity.value)
+            folded = entity.value.lower()
+            if folded != key:
+                folded_spellings.setdefault(folded, entity.value)
+    # #1263: the folded spelling is a fallback only — registered after every
+    # case-distinct key, so /Path and /path each keep their own spelling.
+    for folded, spelling in folded_spellings.items():
+        ioc_value_by_key.setdefault(folded, spelling)
 
     if not indicators:
         for _, sco in entity_scos:
@@ -1793,8 +1808,14 @@ def build_stix_bundle(
     for assoc in (llm_result.ioc_associations if indicators else ()):
         if not assoc.ioc_value or not assoc.malware_name:
             continue
-        ioc_key = assoc.ioc_value.lower()
+        # #1263: resolve by the URL form when the value is a URI (path case
+        # kept), so /Path and /path reach their own SCO; a spelling whose case
+        # no entity carries falls back to the case-folded key, as before.
+        ioc_key = _url_value_key(assoc.ioc_value)
         sco = value_to_sco.get(ioc_key)
+        if sco is None and ioc_key != assoc.ioc_value.lower():
+            ioc_key = assoc.ioc_value.lower()
+            sco = value_to_sco.get(ioc_key)
         literal = literal_candidates(assoc.ioc_value)
         literal_value = None
         if literal:
@@ -1954,7 +1975,7 @@ def build_stix_bundle(
     # --- Indicator SDOs for remaining IoCs (not already covered by ioc_associations) ---
     # Research best-practice: every accepted IoC should have a machine-readable pattern
     for entity, sco in (entity_scos if indicators else ()):
-        ioc_key = entity.value.lower()
+        ioc_key = _value_index_key(entity)
         sco_id = str(_field(sco, "id"))
         # #1006: a host+path without a scheme shares its host's domain-name SCO, so
         # the SCO's id is already taken — by the domain's own Indicator, which keeps
@@ -2839,8 +2860,9 @@ def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle,
     for entity in raw_entities:
         if entity.entity_type not in _OBSERVABLE_IOC_TYPES:
             continue
-        key = _observable_key(entity) if has_literal_value(entity) else (
-            entity.entity_type.value, entity.value.lower())
+        # #1263: the observable identity is `_observable_key` — a URL keeps its
+        # path's case, so /Path and /path count as the two IoCs they are.
+        key = _observable_key(entity)
         if key in seen:
             continue
         seen.add(key)
@@ -2982,6 +3004,28 @@ def _url_key(value: str) -> str:
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, parts.query, parts.fragment))
 
 
+def _url_value_key(value: str) -> str:
+    """`value` as the key of the value indexes (value_to_sco, ioc_value_by_key):
+    a URI keeps its path's case (`_url_key`, #289) so `https://h/Path` and
+    `https://h/path` stay two entries (#1263); anything else — a scheme-less
+    host+path (#1006), a domain, a hash — lower-cases as before."""
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return value.lower()
+    if parts.scheme and parts.netloc:
+        return _url_key(value)
+    return value.lower()
+
+
+def _value_index_key(entity: RawEntity) -> str:
+    """The value-index key of `entity`: the URL form for a URL (path case kept,
+    #1263), the lower-cased value for every other type."""
+    if entity.entity_type == EntityType.URL:
+        return _url_value_key(entity.value)
+    return entity.value.lower()
+
+
 def _schemeless_url_path(value: str) -> str | None:
     """`value` when it is a host+path written without a scheme ("evil-c2.com/gate.php",
     #1006), else None.  A url SCO cannot carry it — a value without a scheme is not
@@ -3031,8 +3075,9 @@ def _observable_key(entity: RawEntity) -> tuple[str, str]:
 def _map_iocs_to_scos(
     entities: list[RawEntity], ledger: MappingLedger | None = None,
 ) -> tuple[list, dict[str, object]]:
-    """SCO objects and a lower-cased value -> SCO index (the first SCO of each
-    value); `_map_iocs_to_scos_typed` also gives each entity its own SCO."""
+    """SCO objects and a value -> SCO index (the first SCO of each value; a URL
+    is keyed by its `_url_key` form, path case kept — #1263); `_map_iocs_to_scos_typed`
+    also gives each entity its own SCO."""
     scos, value_to_sco, _pairs = _map_iocs_to_scos_typed(entities, ledger)
     return scos, value_to_sco
 
@@ -3068,6 +3113,16 @@ def _map_iocs_to_scos_typed(
         if ledger is not None and entity.entity_type in _OBSERVABLE_IOC_TYPES:
             ledger.entity(entity.value, entity.entity_type.value, outcome, obj=obj, reason=reason)
 
+    # #1263: the case-folded spelling of a URL, kept as a fallback alias (see
+    # below) so a lookup whose path case no entity carries still resolves as before.
+    folded_aliases: dict[str, object] = {}
+
+    def _index_value(key: str, value: str, sco) -> None:
+        value_to_sco.setdefault(key, sco)
+        folded = value.lower()
+        if folded != key:
+            folded_aliases.setdefault(folded, sco)
+
     # (entity type, normalized value) -> the SCO built for it: the identity of
     # an observable.  Two entities of different types sharing a value (a file
     # and a mutex named svchost.exe) are two observables (#289).
@@ -3076,7 +3131,10 @@ def _map_iocs_to_scos_typed(
     first_value: dict[tuple[str, str], set[str]] = {}    # obs key -> spellings seen
 
     for entity in entities:
-        key = entity.value.lower()
+        # #1263: a URL is keyed by its `_url_key` form, so two URLs differing
+        # only in the path's case get two entries; the case-folded spelling is
+        # kept as a fallback alias (below) for lookups no entity's case matches.
+        key = _value_index_key(entity)
         obs_key = _observable_key(entity)
         # Skip observables already mapped — a caller that passes duplicate
         # entities (e.g. the CLI, which flattens overlapping chunks without
@@ -3089,7 +3147,7 @@ def _map_iocs_to_scos_typed(
             reason = "same_value" if key in first_value.get(obs_key, ()) else "same_observable"
             first_value.setdefault(obs_key, set()).add(key)
             _record(entity, "merged", sco, reason)
-            value_to_sco.setdefault(key, sco)
+            _index_value(key, entity.value, sco)
             pairs.append((entity, sco))
             continue
         canonical_key = _expand_registry_hive(entity.value).lower()
@@ -3111,7 +3169,7 @@ def _map_iocs_to_scos_typed(
                     ledger.object(sco, "entity")
             typed[obs_key] = sco
             first_value[obs_key] = {key}
-            value_to_sco.setdefault(key, sco)
+            _index_value(key, entity.value, sco)
             pairs.append((entity, sco))
             _record(entity, "merged" if existed else "emitted", sco,
                     reason="domain_path" if existed else None)
@@ -3124,7 +3182,7 @@ def _map_iocs_to_scos_typed(
             scos.append(sco)
             typed[obs_key] = sco
             first_value[obs_key] = {key}
-            value_to_sco.setdefault(key, sco)
+            _index_value(key, entity.value, sco)
             canonical_to_sco.setdefault(canonical_key, sco)
             pairs.append((entity, sco))
             _record(entity, "emitted", sco)
@@ -3132,6 +3190,12 @@ def _map_iocs_to_scos_typed(
                 ledger.object(sco, "entity")
         else:
             _record(entity, "dropped", reason=_no_sco_reason(entity))
+
+    # #1263: register the case-folded aliases only after every case-distinct
+    # key, so `https://h/Path` and `https://h/path` each keep their own entry
+    # and the folded spelling stays a pure fallback.
+    for folded, sco in folded_aliases.items():
+        value_to_sco.setdefault(folded, sco)
 
     return scos, value_to_sco, pairs
 
