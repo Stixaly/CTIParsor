@@ -918,6 +918,10 @@ theme.
   keyboard journey). The page now waits, up to 10 s, for the row writes in flight before it counts the
   edits; an edit made during the finalize itself still leaves the bundle outdated.
 
+- **Install/upgrade scripts hardened (#1217).** `setup.sh` strips quotes from `CTI_DB_PASSWORD` exactly like
+  the Makefile; `db_upgrade.sh FORCE=1` now `pg_dump`s the target database into `backups/` before any
+  `--clean`, and the script runs under `umask 077`; `.secrets/db_password` is `chmod 600`; `alpine:latest`
+  in the offline packaging scripts is pinned by digest.
 - **The targets product needs one threat actor** (ADR-0101). Stage 4 no longer links every threat actor of a
   report to every country and sector it targets: the product is built only if the report names one actor,
   counted by object after Stage 4b's alias merge. With two or more, each pair no bundle edge covers is listed
