@@ -826,6 +826,9 @@ theme.
   When a passage has more than 30 IoCs, the list offered to the model takes them by turns across types
   instead of filling it with the first type in alphabetical order. New stage 3 counts:
   `provider_retries`, `ioc_omitted`, `failed_chunks`, `retried_chunks`, `recovered_chunks`.
+- **API list endpoints are bounded (#1233).** `GET /api/jobs` without `limit` now returns the first page of
+  500 with `X-Next-Cursor` (non-breaking; `limit` stays optional); `GET /api/jobs/{id}/entities` and
+  `/relationships` cap at 5000 rows with `X-Truncated: true`. No contract change.
 - **Snort parser fixes (#789-#793).** Nested IP lists are split by bracket depth; a `;` or `,` inside a
   quoted value no longer splits an option, and an escaped `\;` keeps its `;`; an unknown option name is
   rejected even when its value is a content modifier; a negated or space-led `pcre` keeps its `!`; a port

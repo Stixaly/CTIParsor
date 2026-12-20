@@ -371,15 +371,14 @@ def list_jobs(
     limit: int | None = Query(None, ge=1, le=500, description="Most jobs in this page (1-500)."),
     cursor: str | None = Query(None, description="The X-Next-Cursor of the previous page."),
 ):
-    """Every job, newest first.  Without `limit` the whole list, as before.  With `limit`, one page of at
-    most `limit` jobs, ordered by created_at DESC then id DESC; when more jobs follow, the response
-    header X-Next-Cursor holds the cursor of the next page (keyset pagination, no OFFSET)."""
+    """Every job, newest first.  Without `limit`, the first page of 500 — the same ceiling as the
+    explicit `limit` (#1233).  A page holds at most `limit` jobs, ordered by created_at DESC then id
+    DESC; when more jobs follow, the response header X-Next-Cursor holds the cursor of the next page
+    (keyset pagination, no OFFSET)."""
     if limit is None:
         if cursor is not None:
             raise HTTPException(400, "cursor needs limit")
-        with get_conn() as conn:
-            rows = conn.execute(_JOB_SUMMARY_COLUMNS + " ORDER BY created_at DESC").fetchall()
-        return [_summary(row) for row in rows]
+        limit = 500      # #1233: no `limit` no longer loads every row — the default page, like `le=500`
 
     sql = _JOB_SUMMARY_COLUMNS
     params: list[Any] = []
