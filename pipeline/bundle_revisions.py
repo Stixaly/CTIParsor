@@ -37,7 +37,7 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("39cdd70e", "2026-12-19",
+    ("27b2febc", "2026-12-19",
      "find_mentions lowercases names and text per character on both sides, so names containing U+0130 (ex. İstanbul) "
      "get their 'Mentioned in …' description and citations again (#1250)",
      "mapping"),
