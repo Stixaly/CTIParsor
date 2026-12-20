@@ -448,6 +448,15 @@ def test_launch_hint_missing_browser_message_matches_the_startup_check(monkeypat
     assert msg.startswith(web_capture._CHROMIUM_MISSING_HINT)
 
 
+def test_launch_hint_empty_message_falls_back_to_the_type_name(monkeypatch):
+    """#1232: an empty launch message used to raise IndexError inside the hint itself."""
+    monkeypatch.setattr(web_capture.os, "geteuid", lambda: 1000, raising=False)
+    msg = web_capture._launch_hint(Exception(""), sandboxed=True)
+    assert "Underlying error: Exception" in msg
+    msg = web_capture._launch_hint(Exception("  \n "), sandboxed=False)
+    assert "Underlying error: Exception" in msg
+
+
 def test_check_chromium_installed_reports_missing_playwright(monkeypatch):
     monkeypatch.setattr(web_capture, "_PLAYWRIGHT_AVAILABLE", False)
     result = web_capture.check_chromium_installed()

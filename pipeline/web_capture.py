@@ -536,7 +536,8 @@ def _launch_hint(exc: Exception, *, sandboxed: bool) -> str:
     first version of this message said only "could not start" and sent the
     reader looking in the wrong place.
     """
-    reason = str(exc).strip().splitlines()[0][:200]
+    lines = str(exc).strip().splitlines()
+    reason = (lines[0] if lines else type(exc).__name__)[:200]
     is_root = hasattr(os, "geteuid") and os.geteuid() == 0
 
     if is_root and sandboxed:

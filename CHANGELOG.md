@@ -830,6 +830,8 @@ theme.
   quoted value no longer splits an option, and an escaped `\;` keeps its `;`; an unknown option name is
   rejected even when its value is a content modifier; a negated or space-led `pcre` keeps its `!`; a port
   range needs exactly two bounds with the low one first.
+- **Web capture: `_launch_hint` no longer raises `IndexError` on an empty Chromium error message (#1232)** —
+  the exception type name is used as the reason, and the actionable hint is preserved.
 - **The image's Playwright moves to 1.65.2, which closes 15 Grype alerts.** Its driver embeds
   Node.js 26.13.1 in place of 24.22.1, which fixes CVE-2026-126051, CVE-2026-123863 to
   CVE-2026-123868, CVE-2026-123871, CVE-2026-123872, CVE-2026-123874, CVE-2026-123875,
