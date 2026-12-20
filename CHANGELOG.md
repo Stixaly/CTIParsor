@@ -54,6 +54,10 @@ theme.
   `denied`/`hypothetical`/`past`/`named_third_party` by stages 3/3d — or patched by an analyst — ships in the
   bundle with that status (`x_assertion_polarity`) instead of being rebuilt as `affirmed`, and the value
   pushed to OpenCTI/TAXII matches the bundle. Bundle-affecting for jobs already stored (BUNDLE_AFFECTING).
+- **`POST /api/jobs/{job_id}/finalize` is rate-limited (#1182, #697).** 10 per minute per authenticated user
+  (per client address without auth), like the other costly write routes: the 11th finalize in the window
+  answers 429 with `Retry-After` and inscribes no `rebuild_jobs` row. The 429 response is now declared in
+  the route's OpenAPI responses (`contract/openapi.json`, additive).
 
 - **Intrusion sets no longer receive threat-actor-only STIX properties (#1255).**
   `PROPERTIES_BY_STIX_TYPE["intrusion-set"]` listed `threat_actor_types`, `sophistication` and `roles`, which do not
@@ -66,8 +70,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
-- **Graph view and relationships API: duplicate edges removed and Graph page rendering fixed (#1239).**
-  `GET /api/relationships` no longer returns the same relationship twice (once per direction) when both endpoints exist, and the Graph page deduplicates nodes/edges before rendering so merged/split revisions cannot draw overlapping edges. Covered by `tests/test_issue_1239.py` and `frontend/src/pages/Graph.test.tsx`.
+- **Deleting a report from the dashboard now asks for confirmation and ignores double clicks (#1240).**
+  Like cancelling a run, `handleDelete` confirms with the file name first, and the Delete/Cancel/Rerun buttons are
+  disabled while their mutation is pending, so a double click no longer sends a second DELETE that 404s with a
+  misleading alert. Covered by `frontend/src/pages/Dashboard.test.tsx`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
@@ -76,6 +82,11 @@ theme.
   Aliases stay under ADR-0132 (ATT&CK spellings only — no unwanted OpenCTI merge on import). The review UI shows and
   cites each value on the entity card. Kill switches `OBJECT_PROPERTIES` / `OBJECT_PROPERTY_<NAME>` (not
   rerun-overridable). Contract and stage 4 reference fixtures regenerated.
+- **Rejecting a baseline observable now drops every object that references it (#1258).**
+  `merge_baseline` propagates the rejected/excluded set transitively through all `_ref`/`_refs` fields (a
+  network-traffic whose `dst_ref` points at a rejected IP is dropped and ledgered `baseline_rejected`), and lint L01
+  now checks SCO ref fields (`src_ref`, `dst_ref`, `resolves_to_refs`, …), so no dangling ref ships in a bundle
+  reported `validated`. Bundle-affecting (BUNDLE_AFFECTING). Covered by `tests/test_issue_1258.py`.
 - **A long extension name no longer stalls STIX validation.** stix2validator 3.3.1's schemas name a custom
   extension with `^([a-z][a-z0-9]*)+(-[a-z0-9]+)*\-ext$`, which backtracks exponentially on a run of letters
   that does not end in `-ext` (22 letters inside an observed-data object: 10 s; the baseline intake fuzzer timed
@@ -748,6 +759,8 @@ theme.
   - Out of scope: a domain followed by a path with no scheme (`evil-c2[.]com/gate.php`), because a STIX
     `url` needs a scheme and inventing one would fabricate the value; SHA-384 and SHA-224, which are not in
     STIX 2.1's hash vocabulary.
+- **Graph view and relationships API: duplicate edges removed and Graph page rendering fixed (#1239).**
+  `GET /api/relationships` no longer returns the same relationship twice (once per direction) when both endpoints exist, and the Graph page deduplicates nodes/edges before rendering so merged/split revisions cannot draw overlapping edges. Covered by `tests/test_issue_1239.py` and `frontend/src/pages/Graph.test.tsx`.
 - **A name two ATT&CK entities share goes to the one its context names (#914, ADR-0105).** Six gazetteer
   names are carried by two entities of one type (`thrip`: Lotus Blossom G0030 and Thrip G0076; `uac-0056`;
   `corona updates` and `concipit1248`; `dnsmessenger`; `spicyomelette`). The first entity used to reserve the
