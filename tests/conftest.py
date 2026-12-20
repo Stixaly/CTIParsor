@@ -298,9 +298,44 @@ def storage() -> InMemoryJobStorage:
 
 # ── Isolated PostgreSQL schema ───────────────────────────────────────────────────
 
+def create_current_schema(db) -> None:
+    """Fill the empty schema `db` points at with every migration, in one transaction.
+
+    What `db.init_db()` leaves, in about a third of the time: the runner commits
+    and checks each migration on its own, which cost 0.4 s for each of some
+    2,000 tests.  `init_db()` still runs at the end: it verifies the records and
+    writes the cluster identity.  tests/test_temp_db_schema.py compares the
+    result with the runner's; the runner itself is tested in test_migrations.py.
+    """
+    from api import migrate
+    from api import migrations as history
+
+    conn = db.get_conn()
+    known = history.load()
+    script = [migrate._VERSION_TABLE_DDL]
+
+    def run_script() -> None:
+        conn.execute_script(";\n".join(s.strip().rstrip(";") for s in script))
+        script.clear()
+
+    with db.transaction(conn):
+        for mg in known:
+            script += [f'CREATE TABLE "_pre_v{mg.version:04d}_{table}" AS TABLE "{table}"'
+                       for table in mg.snapshot_tables]
+            script += mg.statements
+            if mg.data is not None:                         # Python: needs the tables so far
+                run_script()
+                mg.data(conn)
+        if script:
+            run_script()
+        for mg in known:
+            migrate._record(conn, mg, "applied", 0, migrate._revision())
+    db.init_db()
+
+
 @pytest.fixture()
 def temp_db(monkeypatch):
-    """Point api.db at a disposable PostgreSQL schema and run migrations.
+    """Point api.db at a disposable PostgreSQL schema at this code's version.
 
     ADR-0053: SQLite is gone, so this is now a single path rather than a
     branch — CTIPARSOR_TEST_DATABASE_URL (a postgresql:// URL) is required.
@@ -329,7 +364,7 @@ def temp_db(monkeypatch):
     admin.close()
 
     db.reset_connections()
-    db.init_db()
+    create_current_schema(db)
     yield db
     db.reset_connections()
 
