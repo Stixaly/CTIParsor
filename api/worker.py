@@ -184,9 +184,10 @@ def _finalize_job(
 ) -> bool:
     """Set a job's terminal status, but only if `owner_worker_id` still owns it.
 
-    The owner-checked form also refuses a `cancelled` row (#1150): a finalize that arrives
-    after a cancel writes nothing over the `cancelled` status its done event already
-    carries.  Every other status stands as before.  A job's lease can be reclaimed by
+    The owner-checked form also refuses a `cancelled` or `completed` row (#1150, #1259): a
+    finalize that arrives after a cancel — or after the analyst completed the report —
+    writes nothing over the terminal status its done event already carries.  Every other
+    status stands as before.  A job's lease can be reclaimed by
     another worker (api/queue_loop.py's
     lease-based requeue_orphans) while this subprocess is still running --
     CPU starvation on a loaded host can delay the parent's heartbeat past
@@ -211,11 +212,24 @@ def _finalize_job(
     `done` is the payload of the job's `done` event.  It is stored in the same transaction as the
     status, and only when the update applied: the SSE stream then never sees a terminal status
     without the reason, and a result that was discarded emits no event.
+
+    Leaving `processing` releases the lease (#1259): `worker_id` and `heartbeat_at` are
+    cleared by a CASE on the row's current status, so once the run's own finalize moved the
+    job to `for_review`, a teardown crash (`_watch` -> `failed`) can no longer match
+    `AND worker_id=?` and overwrites nothing — no status, no second `done` event.
     """
     # Two UPDATE forms, each in two variants. With a bundle, the bundle columns and the
     # status change in one statement, so the bundle is never visible without its status.
     # The owner-checked form adds `AND worker_id=?`; its rowcount says whether the row
     # was still this worker's. When the update matched nothing, the result is discarded.
+    # The owner-checked form also refuses the terminal `completed` row on top of the
+    # `cancelled` one (#1259), and both forms release the lease (worker_id/heartbeat_at
+    # cleared by a CASE on the row's current status) when they take the job out of
+    # `processing` — so a later stale finalize can no longer match `AND worker_id=?`.
+    _LEASE_OUT = (
+        "worker_id = CASE WHEN status='processing' THEN NULL ELSE worker_id END, "
+        "heartbeat_at = CASE WHEN status='processing' THEN NULL ELSE heartbeat_at END, "
+    )
     errors_json = _validation_errors_json(validation_errors)
     with _lock:
         with get_conn() as conn:
@@ -225,13 +239,14 @@ def _finalize_job(
                         conn.execute(
                             "UPDATE jobs SET bundle_json=?, bundle_ledger_json=?, bundle_validation=?, "
                             "bundle_validation_errors=?, bundle_build_json=?, "
-                            "bundle_review_revision=review_revision, status=?, updated_at=? WHERE id=?",
+                            "bundle_review_revision=review_revision, "
+                            + _LEASE_OUT + "status=?, updated_at=? WHERE id=?",
                             (bundle_json, ledger_json, validation, errors_json, build_json, status, now_iso(),
                              job_id),
                         )
                     else:
                         conn.execute(
-                            "UPDATE jobs SET status=?, updated_at=? WHERE id=?",
+                            "UPDATE jobs SET " + _LEASE_OUT + "status=?, updated_at=? WHERE id=?",
                             (status, now_iso(), job_id),
                         )
                     updated = True
@@ -240,15 +255,16 @@ def _finalize_job(
                         cur = conn.execute(
                             "UPDATE jobs SET bundle_json=?, bundle_ledger_json=?, bundle_validation=?, "
                             "bundle_validation_errors=?, bundle_build_json=?, "
-                            "bundle_review_revision=review_revision, status=?, updated_at=? "
-                            "WHERE id=? AND worker_id=? AND status<>'cancelled'",
+                            "bundle_review_revision=review_revision, "
+                            + _LEASE_OUT + "status=?, updated_at=? "
+                            "WHERE id=? AND worker_id=? AND status<>'cancelled' AND status<>'completed'",
                             (bundle_json, ledger_json, validation, errors_json, build_json, status, now_iso(),
                              job_id, owner_worker_id),
                         )
                     else:
                         cur = conn.execute(
-                            "UPDATE jobs SET status=?, updated_at=? WHERE id=? AND worker_id=? "
-                            "AND status<>'cancelled'",
+                            "UPDATE jobs SET " + _LEASE_OUT + "status=?, updated_at=? "
+                            "WHERE id=? AND worker_id=? AND status<>'cancelled' AND status<>'completed'",
                             (status, now_iso(), job_id, owner_worker_id),
                         )
                     updated = (cur.rowcount or 0) > 0
@@ -257,11 +273,13 @@ def _finalize_job(
     if updated:
         return True
     # Why the update matched nothing: read once more, only on this discarded path --
-    # a cancel (#1150) gets its own log tag, a reclaimed lease keeps the old warning.
+    # a cancel (#1150) or a completion (#1259) gets its own log tag, a reclaimed lease
+    # keeps the old warning.
     with get_conn() as conn:
         row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
-    if row is not None and row["status"] == "cancelled":
-        logger.info(f"[cancel] job {job_id}: a {status!r} result arrived after the cancel - discarded")
+    if row is not None and row["status"] in ("cancelled", "completed"):
+        logger.info(f"[cancel] job {job_id}: a {status!r} result arrived after the job left "
+                    f"processing (status={row['status']!r}) - discarded")
     else:
         logger.warning(
             f"[Worker] job {job_id} was reclaimed by another worker before this "
@@ -380,8 +398,16 @@ _TECHNIQUE_ID = re.compile(r"T\d{4}(?:\.\d{3})?", re.ASCII)
 
 
 def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
-                   reconciliation: Reconciliation | None = None) -> None:
+                   reconciliation: Reconciliation | None = None,
+                   owner_worker_id: str | None = None) -> None:
     """Persist Stage 2 IoCs, Stage 2b gazetteer, and Stage 3 LLM entities to the DB.
+
+    With `owner_worker_id`, the DELETE/INSERT run only inside a transaction whose
+    first statement is the guard `WHERE id=? AND worker_id=? AND status='processing'`
+    (#1259): a job cancelled or reclaimed between the caller's pre-check and this
+    save rolls the whole transaction back instead of landing a duplicate set of
+    rows — the check and the write are no longer two separate queries.  Raises
+    JobCancelled for a cancelled row, RunAborted when the lease was reclaimed.
 
     TTPs additionally carry the verbatim quote the extractor was asked for
     (ADR-0028) and its resolved offset into `report_text`.  An unlocatable quote
@@ -671,6 +697,24 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
             _entity_rows = [_without_nul(r) for r in _entity_rows]
             _rel_rows = [_without_nul(r) for r in _rel_rows]
             with transaction(conn):
+                # #1259 — the ownership guard is IN this transaction, not in a query
+                # before it: a cancel/reclaim landing between the two can no longer
+                # slip a stale DELETE/INSERT in.  PostgreSQL counts a matched row
+                # even when the UPDATE changes nothing, so rowcount carries the guard.
+                if owner_worker_id is not None:
+                    cur = conn.execute(
+                        "UPDATE jobs SET updated_at=updated_at "
+                        "WHERE id=? AND worker_id=? AND status='processing'",
+                        (job_id, owner_worker_id),
+                    )
+                    if (cur.rowcount or 0) == 0:
+                        row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+                        if row is None or row["status"] == "cancelled":
+                            raise JobCancelled
+                        raise RunAborted(
+                            f"job {job_id} was reclaimed or left processing before its "
+                            f"entities were saved (worker_id={owner_worker_id})"
+                        )
                 # A job run again after Stage 3 rewrites its rows instead of doubling them.
                 conn.execute("DELETE FROM entities WHERE job_id=?", (job_id,))
                 conn.execute("DELETE FROM relationships WHERE job_id=?", (job_id,))
@@ -871,14 +915,46 @@ class _WorkerHooks(Hooks):
                 logger.info(f"[cancel] job {self.job_id}: the run stops, nothing more is written")
                 raise JobCancelled
 
+    def _write_guard(self) -> tuple[str, tuple]:
+        """WHERE fragment that keeps one of this run's intermediate writes on a job it
+        still owns and that has not left `processing` (#1259).  With an owner, the
+        write is atomic: `AND worker_id=? AND status='processing'` — a cancelled,
+        completed or reclaimed job matches nothing and the rowcount says so.  An
+        owner-less hook (a document run directly, as tests do) has no identity to
+        lose, so it checks the status alone, as `check_timeout` does."""
+        if self.owner is not None:
+            return " AND worker_id=? AND status='processing'", (self.owner,)
+        return " AND status<>'cancelled' AND status<>'completed'", ()
+
+    def _raise_lost_lease(self) -> None:
+        """Raise what `check_timeout` would raise for the row as it is now: JobCancelled
+        for a deleted or cancelled job, RunAborted when another worker holds the lease (#1259)."""
+        with get_conn() as conn:
+            row = conn.execute("SELECT status, worker_id FROM jobs WHERE id=?", (self.job_id,)).fetchone()
+        if row is None or row["status"] == "cancelled":
+            logger.info(f"[cancel] job {self.job_id}: the run stops, nothing more is written")
+            raise JobCancelled
+        raise RunAborted(
+            f"job {self.job_id} was reclaimed or left processing before this write "
+            f"(worker_id={row['worker_id'] if row else None}, expected {self.owner})"
+        )
+
     def text_ready(self, text: str, figure_spans: list, figure_provider: str) -> None:
         """Store the report text of the job, then record its figure spans when there are any. The spans are recorded
-        after the text, because they index into it."""
+        after the text, because they index into it.  The UPDATE is guarded by the lease
+        (#1259): a cancelled, completed or reclaimed job matches nothing, the run
+        stops (JobCancelled/RunAborted) and no stale text is written."""
+        guard, params = self._write_guard()
         with _lock:
             with get_conn() as conn:
-                conn.execute("UPDATE jobs SET report_text=?, updated_at=? WHERE id=?",
-                             (text, now_iso(), self.job_id))
+                cur = conn.execute(
+                    f"UPDATE jobs SET report_text=?, updated_at=? WHERE id=?{guard}",
+                    (text, now_iso(), self.job_id, *params),
+                )
+                applied = (cur.rowcount or 0) > 0
                 conn.commit()
+        if not applied:
+            self._raise_lost_lease()
         # Figure provenance is written only after report_text is stored: the
         # spans index into it, and a row pointing at text that was never saved
         # is worse than no row.
@@ -902,7 +978,12 @@ class _WorkerHooks(Hooks):
                 f"Stage 3 results could be saved (worker_id={self.owner}) - discarding this run"
             )
             raise RunAborted
-        _save_entities(self.job_id, entities, llm_result, report_text=text, reconciliation=self.reconciliation)
+        # #1259: the guard travels WITH the write — _save_entities runs its
+        # DELETE/INSERT in one transaction whose first statement is
+        # `WHERE id=? AND worker_id=? AND status='processing'`, so a cancel or a
+        # reclaim landing between this pre-check and the save rolls everything back.
+        _save_entities(self.job_id, entities, llm_result, report_text=text, reconciliation=self.reconciliation,
+                       owner_worker_id=self.owner)
         # A rerun with inherit_decisions takes the parent's decisions over before
         # the auto-accept runs, so an inherited decision is never overwritten (#690).
         _apply_inherited_decisions(self.job_id)
@@ -919,11 +1000,17 @@ class _WorkerHooks(Hooks):
                 source = BASELINE_STIX
             losers.append({"value": e.value, "entity_type": etype, "source": source})
         resolved_types_json = json.dumps(losers)
+        guard, params = self._write_guard()
         with _lock:
             with get_conn() as conn:
-                conn.execute("UPDATE jobs SET llm_result_json=?, resolved_types_json=?, updated_at=? WHERE id=?",
-                             (llm_result.model_dump_json(), resolved_types_json, now_iso(), self.job_id))
+                cur = conn.execute(
+                    f"UPDATE jobs SET llm_result_json=?, resolved_types_json=?, updated_at=? WHERE id=?{guard}",
+                    (llm_result.model_dump_json(), resolved_types_json, now_iso(), self.job_id, *params),
+                )
+                applied = (cur.rowcount or 0) > 0
                 conn.commit()
+        if not applied:
+            self._raise_lost_lease()
 
     def type_conflicts_resolved(self, resolved_away: list[RawEntity]) -> None:
         """Keep the entities that Stage 2 resolved away, for the finalize step."""
@@ -949,18 +1036,23 @@ class _WorkerHooks(Hooks):
             if self.extraction_scope is not None:
                 self.run_config["extraction_scope"] = self.extraction_scope
             rc = json.dumps(self.run_config)
+            guard, params = self._write_guard()
             with _lock:
                 with get_conn() as conn:
-                    conn.execute("UPDATE jobs SET run_config_json=?, updated_at=? WHERE id=?",
-                                 (rc, now_iso(), self.job_id))
+                    # #1259: the run-config write carries the same lease guard, so a
+                    # stale hook cannot stamp a cancelled/completed/reclaimed job.
+                    conn.execute(f"UPDATE jobs SET run_config_json=?, updated_at=? WHERE id=?{guard}",
+                                 (rc, now_iso(), self.job_id, *params))
                     conn.commit()
         except Exception as exc:
             logger.warning(f"[run-config] not recorded for job {self.job_id}: {exc}")
 
 
-def _record_stage_report(job_id: str, stages: list[dict]) -> None:
+def _record_stage_report(job_id: str, stages: list[dict], owner_worker_id: str | None = None) -> None:
     """Add which stages ran, were skipped or failed to the job's run config
-    (ADR-0059), so a bundle says what produced it."""
+    (ADR-0059), so a bundle says what produced it.  The UPDATE carries the lease
+    guard of #1259 (`worker_id` + `status='processing'` when the caller knows its
+    owner), so a stale subprocess cannot stamp a job that left `processing`."""
     try:
         with _lock:
             with get_conn() as conn:
@@ -968,7 +1060,13 @@ def _record_stage_report(job_id: str, stages: list[dict]) -> None:
                 rc = json.loads(row["run_config_json"]) if row and row["run_config_json"] else {}
                 # "stages" is already taken: the models each stage could load.
                 rc["stage_report"] = stages
-                conn.execute("UPDATE jobs SET run_config_json=? WHERE id=?", (json.dumps(rc), job_id))
+                params: tuple[str, ...] = ()
+                if owner_worker_id is not None:
+                    guard, params = " AND worker_id=? AND status='processing'", (owner_worker_id,)
+                else:
+                    guard = " AND status<>'cancelled' AND status<>'completed'"
+                conn.execute(f"UPDATE jobs SET run_config_json=? WHERE id=?{guard}",
+                             (json.dumps(rc), job_id, *params))
                 conn.commit()
     except Exception as exc:
         logger.warning(f"[run-config] stage report not recorded for job {job_id}: {exc}")
@@ -1044,13 +1142,24 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
         # exactly as for a run aborted by RunAborted.
         with _lock:
             with get_conn() as conn:
-                cur = conn.execute(
-                    "UPDATE jobs SET status='processing', updated_at=? WHERE id=? AND status <> 'cancelled'",
-                    (now_iso(), job_id),
-                )
+                # #1259: when this subprocess was spawned with a lease, the stamp also
+                # requires it — a stale subprocess whose lease was reclaimed can no
+                # longer turn the row back into `processing`.
+                if owner_worker_id is None:
+                    cur = conn.execute(
+                        "UPDATE jobs SET status='processing', updated_at=? WHERE id=? AND status <> 'cancelled'",
+                        (now_iso(), job_id),
+                    )
+                else:
+                    cur = conn.execute(
+                        "UPDATE jobs SET status='processing', updated_at=? "
+                        "WHERE id=? AND worker_id=? AND status <> 'cancelled'",
+                        (now_iso(), job_id, owner_worker_id),
+                    )
                 conn.commit()
         if (cur.rowcount or 0) == 0:
-            logger.info(f"[cancel] job {job_id}: cancelled before the run could start - leaving without writing")
+            logger.info(f"[cancel] job {job_id}: cancelled or reclaimed before the run could start - "
+                        "leaving without writing")
             raise JobCancelled
         _owner_worker_id = owner_worker_id if owner_worker_id is not None else _current_owner(job_id)
 
@@ -1084,9 +1193,9 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
         except StageRequired as exc:
             # The stage that stopped the run (an unreadable document, #982) is in
             # the stage report the job page reads, not only in the progress event.
-            _record_stage_report(job_id, [exc.outcome.as_dict()])
+            _record_stage_report(job_id, [exc.outcome.as_dict()], _owner_worker_id)
             raise
-        _record_stage_report(job_id, result.stage_report())
+        _record_stage_report(job_id, result.stage_report(), _owner_worker_id)
         if result.bundle is None:
             raise RuntimeError("the run produced no bundle (Stage 4 did not run)")
 

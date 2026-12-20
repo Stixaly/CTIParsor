@@ -664,6 +664,12 @@ theme.
   with their provenance intact, as before) or by adding the row in Review. Bundle
   consumers that want the old behaviour must opt in; stored bundles are marked stale
   (`BUNDLE_AFFECTING`, scope `mapping`) and a finalize rebuilds them without the edges.
+- **Worker job writes are guarded by status='processing' and the worker lease (#1259).**
+  `_finalize_job` and every intermediate write (`text_ready`, `extraction_ready`, `policy_used`, stage reports) now
+  require `status='processing'` and the matching `worker_id` in the same transaction, and the lease
+  (`worker_id`/`heartbeat_at`) is released when leaving `processing`: a teardown crash or a stale hook can no longer
+  overwrite `for_review`/`completed`/`cancelled` jobs or insert a second `done` event. Covered by
+  `tests/test_issue_1259.py`.
 - **Security review fixes (F1–F11).**
   - **Corpus downloads and git fetches connect to the address they checked.** They used to resolve the
     host a second time, so a nameserver could answer an internal address to the connection after a
