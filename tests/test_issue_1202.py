@@ -50,7 +50,7 @@ def test_docker_md_says_the_upload_limit_counts_per_signed_in_user():
 
 def test_rate_limit_key_is_the_user_when_one_is_resolved():
     src = _read("api/rate_limit.py")
-    assert 'return f"user:{user.id}"' in src
+    assert 'return f"user:{user.id}' in src   # then the test schema's suffix (#1182)
     assert "return get_remote_address(request)" in src
     # Sign-in keeps its own per-address key (#697: "sign-in stays per address").
     auth = _read("api/routes/auth.py")
