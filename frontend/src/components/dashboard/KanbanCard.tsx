@@ -89,12 +89,15 @@ interface Props {
   opening?: boolean
   /** Absent when the user may not delete the report (a reader, #707): no delete button. */
   onDelete?: () => void
+  /** True while this report's DELETE is in flight (#1240): the button is
+   *  disabled, so a double click cannot send a second request. */
+  deleting?: boolean
   onDownload: () => void
   onGraph: () => void
   onCoverage: () => void
 }
 
-export default function KanbanCard({ job, selected, relTime, onSelect, onAnalyse, opening = false, onDelete, onDownload, onGraph, onCoverage }: Props) {
+export default function KanbanCard({ job, selected, relTime, onSelect, onAnalyse, opening = false, onDelete, deleting = false, onDownload, onGraph, onCoverage }: Props) {
   const [hovered, setHovered] = useState(false)
 
   const actionLabel = job.status === 'for_review' ? 'Analyse' : job.status === 'reviewing' ? 'Resume' : 'Open'
@@ -236,19 +239,20 @@ export default function KanbanCard({ job, selected, relTime, onSelect, onAnalyse
           </span>
         )}
 
-        {onDelete && <DeleteBtn onClick={onDelete} />}
+        {onDelete && <DeleteBtn onClick={onDelete} disabled={deleting} />}
       </div>
     </article>
   )
 }
 
-function DeleteBtn({ onClick }: { onClick: () => void }) {
+function DeleteBtn({ onClick, disabled = false }: { onClick: () => void; disabled?: boolean }) {
   const [h, setH] = useState(false)
   return (
     <button
       title="Delete"
       aria-label="Delete report"
       onClick={onClick}
+      disabled={disabled}
       onMouseEnter={() => setH(true)}
       onMouseLeave={() => setH(false)}
       style={{
@@ -261,7 +265,8 @@ function DeleteBtn({ onClick }: { onClick: () => void }) {
         border: '1px solid ' + (h ? 'color-mix(in oklab, var(--no) 30%, transparent)' : 'transparent'),
         borderRadius: 5,
         color: h ? 'var(--no)' : 'var(--ink-4)',
-        cursor: 'pointer',
+        opacity: disabled ? 0.5 : 1,
+        cursor: disabled ? 'progress' : 'pointer',
       }}
     >
       <Trash2 size={12} />
