@@ -227,6 +227,44 @@ def _web_url(url: str) -> str:
     return url
 
 
+class RedirectRefused(urllib.error.HTTPError):
+    """A 3xx answer to a request that carries credentials, refused instead of
+    followed (#1195).
+
+    The default `HTTPRedirectHandler` recopies the request's headers — the
+    `Authorization: Bearer …` among them — to whatever host the `Location`
+    header names, so a local server answering 302 would leak the API key to
+    that host.  This error carries the status code and a fixed message only:
+    the URL is sanitized of any `user:pass@` and the Location is never named.
+    """
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuses 301/302/303/307/308 instead of following them (#1195): raising
+    from `redirect_request` covers every 3xx, since they all funnel through it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise RedirectRefused(
+            _without_credentials(req.full_url), code,
+            "redirect refused: the request's headers are not forwarded to another host",
+            headers, fp,
+        )
+
+
+#: The opener of every request that carries an API key: the default handlers —
+#: proxy support included — with `_NoRedirectHandler` in place of the default
+#: `HTTPRedirectHandler` (`build_opener` swaps in a passed subclass), so a 3xx
+#: never forwards the `Authorization` header to the Location's host (#1195).
+_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
+def _open(req: urllib.request.Request, timeout: float):
+    """`urlopen` minus redirect following (`_OPENER.open`).  Every call that
+    sends an `Authorization` header goes through here, never through
+    `urllib.request.urlopen` (#1195)."""
+    return _OPENER.open(req, timeout=timeout)
+
+
 #: Credential-looking fragments a probe error may carry — an echoed
 #: Authorization header, a `user:pass@` in a URL, a `key: value` pair — redacted
 #: from anything that leaves the process as a reason (ADR-0112).
@@ -249,23 +287,30 @@ def _redact(text: str) -> str:
 def _http_json(url: str, payload: dict, headers: dict[str, str], timeout: float) -> dict:
     """POST JSON and return the decoded response.  An HTTP error raises with the
     status code only: the response body is never put in the exception, because
-    a server may echo the request's Authorization header in it (ADR-0112)."""
+    a server may echo the request's Authorization header in it (ADR-0112).
+    A 3xx is never followed either: the request may carry that header, and the
+    default redirect handler would recopy it to the Location's host (#1195)."""
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(_web_url(url), data=data, headers=headers, method="POST")  # noqa: S310 — http(s)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 — http(s), _web_url
+        with _open(req, timeout=timeout) as resp:  # noqa: S310 — http(s), _web_url, no redirect followed (#1195)
             return json.loads(resp.read().decode("utf-8"))
+    except RedirectRefused as e:
+        raise RuntimeError(f"HTTP {e.code} (redirect refused)") from e
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"HTTP {e.code}") from e
 
 
 def _http_get_json(url: str, headers: dict[str, str], timeout: float) -> dict:
-    """GET JSON and return the decoded response.  Same rule as `_http_json`: an
-    HTTP error raises with the status code only, never the body."""
+    """GET JSON and return the decoded response.  Same rules as `_http_json`:
+    an HTTP error raises with the status code only, never the body, and a 3xx
+    is refused, not followed (#1195)."""
     req = urllib.request.Request(_web_url(url), headers=headers, method="GET")  # noqa: S310 — http(s), _web_url
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 — http(s), _web_url
+        with _open(req, timeout=timeout) as resp:  # noqa: S310 — http(s), _web_url, no redirect followed (#1195)
             return json.loads(resp.read().decode("utf-8"))
+    except RedirectRefused as e:
+        raise RuntimeError(f"HTTP {e.code} (redirect refused)") from e
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"HTTP {e.code}") from e
 
