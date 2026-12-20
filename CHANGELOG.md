@@ -808,6 +808,8 @@ theme.
   `ctiparsor_jobs_with_failed_stages`), in one `optional dependencies missing` line when a worker starts,
   in the image smoke (a degraded stage is a problem) and in `evaluation score` ("stages degraded").
   ADR-0104 lists the silent empty returns that remain.
+- **Content-Security-Policy hardening at the reverse proxy (#1235).**
+  `docker/nginx/default.conf` now sends a restrictive `Content-Security-Policy` (plus `frame-ancestors`) on every response, with a per-route nonce-free policy adapted to the SPA; documented in `SECURITY.md` and covered by API tests (`tests/test_issue_1235.py`) and a Playwright spec (`frontend/e2e/csp-headers.spec.ts`).
 - **An ATT&CK id written in a report is checked like one the model proposes (#980, ADR-0104).** Each id is
   classed against the embedded release. A tactic (`TA####`) gives no attack-pattern. A revoked id becomes
   the attack-pattern of its successor, merged with the model's technique when there is one; the id written

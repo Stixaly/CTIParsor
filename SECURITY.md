@@ -156,10 +156,30 @@ refusal for development and tests and logs a warning on every capture
 ## HTTP security headers
 What each layer sends. Checked against `api/main.py`, the routes and `docker/nginx/default.conf`.
 
-**The application** (`api/`) sets none of the usual security headers: no
-`X-Frame-Options`, no `X-Content-Type-Options`, no `Referrer-Policy`, no
-`Strict-Transport-Security`, and no `Content-Security-Policy` on the pages of the web UI,
-which the API serves itself. It sets these headers on specific responses only:
+**The application** (`api/`) sends a `Content-Security-Policy` on the HTML pages of the
+web UI, which it serves itself (the SPA mount in `api/main.py`): `index.html` on a direct
+hit, the SPA fallback for unknown non-API paths, and the "frontend not built" notice all
+carry the policy of the `content_security_policy_on_ui_pages` middleware (issue #1235).
+Because the app sends it, one policy covers BOTH serving modes — it reaches the browser
+unchanged on the host port and through the nginx proxy, which hides no header. The policy is
+`default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self'
+'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self';
+frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self';
+frame-ancestors 'self'`. The reasons for each directive are recorded next to the policy in
+`api/main.py`: the built UI loads only same-origin bundles (the Vite assets, the pdf.js
+worker, the Fontsource fonts under `/fonts/`), inline styles are allowed because React's
+`style` attributes and the scoped `<style>` blocks of MarkdownPreview/TriageTable need them
+(styles only — scripts get no `'unsafe-inline'` and there is no `'unsafe-eval'`), markdown
+images are `data:` URIs only (`markdownImages.ts`), and the source viewer's sandboxed iframe
+loads `/api/jobs/{job_id}/source`, which carries its own stricter policy. The UI renders
+permanently text that comes from the analysed documents — reports written by threat actors —
+so the CSP is defense in depth behind React's escaping: an injection that slips through
+cannot load a remote script or read the page back out. The policy is NOT sent on `/api`
+answers (the routes below set their own, stricter one) nor on `/docs`/`/redoc`, whose
+Swagger/ReDoc assets FastAPI loads from a CDN by default. The app sends no HSTS anywhere:
+on the host port the transport is plain HTTP, where a browser ignores the header, and
+behind the proxy nginx adds it (below).
+It sets these headers on specific responses only:
 - `GET /api/jobs/{job_id}/source` sends `Content-Security-Policy: default-src 'none';
   img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action
   'none'` when the source is HTML, XHTML, SVG or XML (`api/routes/jobs.py`). The policy stops
@@ -172,21 +192,29 @@ which the API serves itself. It sets these headers on specific responses only:
   (`api/routes/attack.py`) sends `Cache-Control: no-cache` with an `ETag`.
 
 **The nginx proxy** (`proxy` profile, option C in [docs/deployment.md](docs/deployment.md))
-adds three headers to every response it forwards (`docker/nginx/default.conf`, `always`):
+adds four headers to every response it forwards (`docker/nginx/default.conf`, `always`):
 - `X-Content-Type-Options: nosniff`
 - `X-Frame-Options: SAMEORIGIN`
 - `Referrer-Policy: no-referrer`
+- `Strict-Transport-Security: max-age=31536000` (issue #1235): nginx is the only layer
+  that terminates TLS, so it is the only one that can tell the browser "this host is HTTPS
+  only"; the host port `127.0.0.1:8000` is plain HTTP, where a browser ignores HSTS
+  anyway. No `includeSubDomains`: it would promise HTTPS for every other service on the
+  domain, which is not this proxy's to decide.
 
-It adds no `Content-Security-Policy` and no `Strict-Transport-Security`. The policy of the
-source route above passes through it unchanged. Nginx terminates TLS, so HSTS is the
-proxy's to send, and it does not.
+It adds no `Content-Security-Policy` of its own: the app's policy above (and the stricter
+policies of the source and summary routes) pass through it unchanged, so both serving modes
+enforce exactly the same CSP from a single source.
 
 **Without the proxy**, the port published on the host (`127.0.0.1:8000` by default)
-sends none of the three nginx headers.
+sends the app's CSP on the UI's pages, but none of the four nginx headers and no HSTS —
+correctly so: the transport there is plain HTTP, where HSTS means nothing to a browser.
 
-**The gap.** The web UI has no `Content-Security-Policy` and no HSTS, on either path. No
-document in the repository and no commit message records why. The nginx lines came in with
-the containerization commit `5e2c2f8`, whose message does not give a reason for them. Any
+**Why these headers** (recorded per the rule below, issue #1235). The CSP exists because
+the UI displays attacker-controlled text on every page, and the proxy's HSTS because it is
+the only TLS endpoint; both were verified not to break the built UI (the e2e journey runs
+under the policy with no console violation). The three older nginx lines came in with the
+containerization commit `5e2c2f8`, whose message does not give a reason for them. Any
 change to these headers should be recorded here with its reason.
 
 ## Offline by default
