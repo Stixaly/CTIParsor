@@ -994,6 +994,8 @@ theme.
   what the evidence does not show yet is written "not qualified" (#713, which stays open for #707, #709,
   #710 and #711).
 
+- **Docs: `docs/support-policy.md` stable-surface lists now match the contracts (#1208).** The job-status list
+  includes `cancelled` (#1150/#1203) and the SSE event list includes `bundle_building`/`bundle_ready`.
 - **The qualified LLM configuration gives a report an hour.** `WORKER_JOB_TIMEOUT=3600` joins the
   qualified configuration of ADR-0100: with figures read by the same vLLM server, the model journey's
   PDF ran past the default 1,800 s. The default is unchanged.
