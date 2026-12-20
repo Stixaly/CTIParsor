@@ -402,9 +402,11 @@ Also set `FORWARDED_ALLOW_IPS=*` in `.env` when using this profile. `proxy` and
 `proxy`'s bridge IP as the TCP peer — not `127.0.0.1`. Uvicorn only trusts the
 `X-Forwarded-For` header nginx sets (`docker/nginx/default.conf`) from peers in
 `forwarded_allow_ips`, which defaults to `127.0.0.1`. Left unset here, every
-request looks like it came from the proxy container: the per-IP upload rate
-limit (`api/routes/upload.py`, `slowapi`) becomes one shared 10/minute quota
-for every analyst combined instead of 10 each, and any future per-client
+request looks like it came from the proxy container: the upload limit still
+counts per signed-in user (`api/rate_limit.py`, #697 / PR #1157), so each
+analyst keeps their own 10/minute, but everything keyed by address — the
+sign-in routes (`key_func=get_remote_address` in `api/routes/auth.py`) —
+becomes one shared quota on the proxy's bridge IP, and any future per-client
 logic would misattribute the same way. `*` is safe in this topology only if two
 things hold: `app`'s port is reachable only through `proxy` (`CTI_BIND`
 defaults to `127.0.0.1`), and `proxy` replaces `X-Forwarded-For` with the peer

@@ -1018,6 +1018,12 @@ theme.
   the `uses` relationship's description. The Stage 4 reference fixtures and `contract/stix.json` were
   regenerated; the OpenCTI candidate check now expects every phased attack-pattern to keep its tactics
   after import. The landing commit is listed in `BUNDLE_AFFECTING` (scope `mapping`).
+- **Docs re-synchronized after the December PR wave (#1202).** Upload rate-limit scope, pinned Prometheus/Grafana
+  versions, `DB_MIGRATION_LOCK_TIMEOUT_S` coverage (comment-only fix in the v0023/v0030 migrations),
+  `make update-deps` scope, and the campaigns support status in `docs/support-policy.md` now match the code.
+- **Missing changelog entries restored (#1202 audit).** #1063 (async finalize, PR #1112), #1085
+  (`DB_MIGRATION_LOCK_TIMEOUT_S` bounds each statement, PR #1101), #1089 (orphan export-tmp sweep, PR #1097),
+  #1094 (Graph page: reserved ghost ids, PR #1100).
 - **Index builder supply chain (#976 security review, CWE-345).** `/tmp` is no longer a bundle
   search directory of `scripts/build_indexes.py` (world-writable), and the check is fail closed:
   when the output track's `attack_manifest.json` exists, every bundle used must be pinned in it —
