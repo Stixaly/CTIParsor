@@ -317,6 +317,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Objects can carry cited governed properties (is_family only on a cited sample, indicator_types from the "
      "cited role/lexicon, malware_types, kill_chain_phases…) with x_ctiparsor_citations (ADR-0139; #975)",
      "mapping"),
+    ("7703ba0c", "2026-12-19",
+     "Indicators of embedded rules (YARA/Suricata/Snort/Sigma) carry the report's publication date as "
+     "valid_from instead of the build time, like the IoC indicators (#1219)",
+     "mapping"),
     ("0849e3be", "2026-12-19",
      "A relationship's assertion status (ADR-0119) survives the worker INSERT and the finalize rebuild: a "
      "relation denied by its own citation ships with x_assertion_polarity=denied instead of affirmed, and an "

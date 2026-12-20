@@ -202,16 +202,22 @@ docker-build:
 # bind-mounts into every service at /run/secrets/db_password, so the value
 # never appears in `docker inspect`/`docker compose config` output the way a
 # plain `environment:` entry would. `bash setup.sh` does the same on a fresh
-# checkout; this re-materializes it if .env changed since. World-readable
-# (644, not 600): app/worker/bootstrap read it as uid 1001 and postgres as
-# uid 70 -- none of them is the host user that creates the file, so an
-# owner-only mode makes every container fail to read it. The directory is 700
-# instead, so another local account cannot list or traverse it; the Docker
-# daemon bind-mounts the file itself, so the containers still read it. It stays
+# checkout; this re-materializes it if .env changed since. The file is 600 and
+# the directory 700 (#271, #1217): no other local account can traverse
+# .secrets, so none can read the secret. The containers still get it through
+# the root daemon's bind mount -- verified with a real container (docker-ce
+# 29.10.2, postgres:18-alpine, `--user 70:70`, reading /run/secrets/db_password):
+# the mount carries the host file's own mode, so on a native-Linux daemon a
+# host-owned 600 file is not openable by the container uids (app/worker/bootstrap
+# as uid 1001, postgres as uid 70 -- they share no group, so no single 640 group
+# covers both either); there the 700 directory is what keeps the other host
+# accounts off the file, and on Docker Desktop the host file-share presents the
+# file inside the VM, so the containers read it as before. It stays
 # out of the image (.dockerignore) and out of git (.gitignore); the same host
 # access that could read this file could already read .env itself. The value is
-# read as text, as setup.sh's env_value reads it: .env is never sourced, so a
-# space, a `#` or a `$` in the password is kept as written (#894).
+# read as text, as setup.sh's env_value reads it (one pair of matching quotes
+# removed, as here): .env is never sourced, so a
+# space, a `#` or a `$` in the password is kept as written (#894, #1217).
 .secrets/db_password: $(CTI_ENV_FILE)
 	mkdir -p .secrets
 	chmod 700 .secrets
@@ -222,7 +228,7 @@ docker-build:
 	esac; \
 	: "$${CTI_DB_PASSWORD_VALUE:?Set CTI_DB_PASSWORD in $(CTI_ENV_FILE) (e.g. openssl rand -hex 24, or just run: bash setup.sh)}"; \
 	printf '%s' "$$CTI_DB_PASSWORD_VALUE" > .secrets/db_password
-	chmod 644 .secrets/db_password
+	chmod 600 .secrets/db_password
 
 ## Start the full stack -- API, worker, and Postgres -- in the background
 ## (http://127.0.0.1:8000 by default). `app` alone would leave every upload

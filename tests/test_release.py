@@ -25,6 +25,7 @@ from scripts import check_release_dossier as dossier
 from scripts.release import (
     DEFAULT_MAX_CHARS,
     ReleaseError,
+    changelog_fragments,
     changelog_sections,
     declared_versions,
     main,
@@ -842,6 +843,58 @@ def test_unreleased_prints_what_the_next_release_would_ship(tree, cli):
 def test_unreleased_prints_nothing_when_it_is_empty(tmp_path, cli):
     make_tree(tmp_path, changelog=EMPTY_UNRELEASED)
     assert cli(tmp_path, "unreleased") == (0, "", "")
+
+
+# --- changelog.d ------------------------------------------------------------
+
+def test_the_repository_s_changelog_files_are_well_formed():
+    changelog_fragments(ROOT)
+
+
+def test_fragments_come_first_by_issue_number_and_prepare_moves_them(tree, cli):
+    for name, text in (("1000.md", "- **Ten hundred (#1000).** Text\n  over two lines.\n"),
+                       ("99.md", "- **Ninety-nine.**\n"),
+                       ("no-issue.md", "- **No issue.**\r\n"), ("README.md", "# Not an entry\n")):
+        put(tree / "changelog.d" / name, text)
+    expected = ("- **Ninety-nine.**\n- **Ten hundred (#1000).** Text\n  over two lines.\n- **No issue.**\n"
+                + changelog_sections(tree)[0].body)
+    assert cli(tree, "unreleased") == (0, expected + "\n", "")
+
+    code, out, _ = cli(tree, "prepare", "0.3.0", "--date", "2026-10-20")
+
+    assert code == 0
+    assert out.split()[4:] == ["changelog.d/99.md", "changelog.d/1000.md", "changelog.d/no-issue.md"]
+    assert [p.name for p in (tree / "changelog.d").iterdir()] == ["README.md"]
+    sections = changelog_sections(tree)
+    assert (sections[0].body, sections[1].title) == ("", "## [0.3.0] - 2026-10-20")
+    assert sections[1].body == expected
+    assert cli(tree, "unreleased") == (0, "", "")
+
+
+def test_fragments_alone_make_a_release(tmp_path, cli):
+    make_tree(tmp_path, changelog="# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2026-10-01\n\n- Old.\n")
+    put(tmp_path / "changelog.d" / "7.md", "- **New (#7).**\n")
+    assert cli(tmp_path, "prepare", "0.3.0", "--date", "2026-10-20")[0] == 0
+    assert (tmp_path / "CHANGELOG.md").read_text(encoding="utf-8") == (
+        "# Changelog\n\n## [Unreleased]\n\n## [0.3.0] - 2026-10-20\n\n- **New (#7).**\n\n"
+        "## [0.2.0] - 2026-10-01\n\n- Old.\n")
+
+
+@pytest.mark.parametrize("text, reason", [
+    ("", "does not open with a bullet"),
+    ("**No bullet.**\n", "does not open with a bullet"),
+    ("- One.\n\n## [9.9.9] - 2026-01-01\n", "not a bullet nor indented"),
+    ("- One.\nnot indented\n", "not a bullet nor indented"),
+    ("- See [the doc](docs/api.md).\n", "relative link"),
+])
+def test_a_malformed_fragment_is_refused_and_nothing_is_written(tree, cli, text, reason):
+    put(tree / "changelog.d" / "7.md", text)
+    before = snapshot(tree)
+    for command in (("unreleased",), ("prepare", "0.3.0")):
+        code, out, err = cli(tree, *command)
+        assert (code, out) == (1, "")
+        assert "changelog.d/7.md" in err and reason in err
+    assert snapshot(tree) == before and (tree / "changelog.d" / "7.md").exists()
 
 
 def test_unreleased_refuses_a_changelog_without_the_section(tmp_path, cli):

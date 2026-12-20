@@ -8,8 +8,9 @@ pipeline also configures the socket.
 
     python run_api.py
 
-The default stays 127.0.0.1: binding to every interface is opt-in, and it is
-refused unless AUTH_MODE turns authentication on (ADR-0097).
+The default stays 127.0.0.1: binding to every interface is opt-in, and beyond loopback it is
+refused unless authentication is on AND TLS is declared in front of the API (ADR-0097, Network
+posture) — a proxy named in FORWARDED_ALLOW_IPS, or ALLOW_PLAINTEXT_HTTP=1.
 """
 from __future__ import annotations
 
@@ -88,18 +89,38 @@ def is_exposed(host: str) -> bool:
 
 
 def exposure_warning(host: str, port: int) -> list[str]:
-    """Return warning lines if the bind exposes the port to other machines."""
+    """Return warning lines if the bind exposes the port to other machines.
+
+    With authentication on, the start guard (api/auth/config.py check_startup) has already
+    refused a plain-HTTP exposure without a declared TLS proxy: what is left to say here is
+    which declaration made the start acceptable — ALLOW_PLAINTEXT_HTTP=1, or the proxy named
+    in FORWARDED_ALLOW_IPS, whose X-Forwarded-Proto marks the requests that arrived over TLS.
+    """
     if not is_exposed(host):
         return []
     if auth_config.enabled():
-        return [
+        lines = [
             "",
             f"  NOTE: listening on {host}:{port} - reachable from other machines, with "
             f"AUTH_MODE={auth_config.auth_mode()}.",
-            "  Serve it behind TLS (the `proxy` profile, docs/deployment.md): sessions and",
-            "  tokens travel in clear text over plain HTTP.",
-            "",
         ]
+        if auth_config.allow_plaintext_http():
+            lines += [
+                "  ALLOW_PLAINTEXT_HTTP=1: the API serves plain HTTP beyond loopback — sessions",
+                "  and tokens travel in clear text. Only for a trusted network.",
+            ]
+        elif auth_config.forwarded_allow_ips():
+            lines += [
+                f"  TLS is terminated in front by the proxy declared in FORWARDED_ALLOW_IPS="
+                f"{auth_config.forwarded_allow_ips()!r} (it sends X-Forwarded-Proto, read for the",
+                "  Secure cookie); this socket itself is plain HTTP.",
+            ]
+        else:
+            lines += [
+                "  Serve it behind TLS (the `proxy` profile, docs/deployment.md): sessions and",
+                "  tokens travel in clear text over plain HTTP.",
+            ]
+        return lines + [""]
     return [
         "",
         "  " + "=" * 68,

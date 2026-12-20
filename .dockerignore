@@ -56,6 +56,6 @@ fuzz/
 CLAUDE.md
 Makefile
 setup.sh
-scripts/package_offline.sh
-scripts/check_offline_bundle.sh
-scripts/offline_lib.sh
+scripts/package_offline_docker.sh
+scripts/check_offline_bundle_docker.sh
+scripts/offline_lib_docker.sh

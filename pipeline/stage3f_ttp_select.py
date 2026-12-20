@@ -228,6 +228,11 @@ def ttp_mode() -> str:
 
 # 1.25 x the longest selection answer that ended by itself, 3,167 tokens on
 # AnnoCTR train (prose first, then the JSON), rounded up to a power of two.
+# Reviewed for #1219 and kept at 4,096: no re-measure on the current corpora
+# exists, and raising the ceiling without one would only make a looping answer
+# cost more before `salvage_selection` reads the complete choices it already
+# wrote below it.  Re-measure (longest self-ending answer x 1.25, power of
+# two) before changing this number.
 _SELECT_MAX_OUTPUT_TOKENS = 4096
 
 
@@ -420,15 +425,17 @@ def salvage_selection(raw: str) -> list[dict] | None:
     choices went to review with the rest.  The choices written before the cut
     are whole objects; the one the cut runs through is not read.
 
-    Only the object form qualifies, and only while the list itself is still
-    open at the end of the answer: an answer that closes it, parseable or not,
-    is `parse_selection`'s, and so is one whose object closes before the cut
-    (the model repeated its answer).  The cut is inferred from the open list,
-    so this works on the text alone; `select_ttps` counts the provider's own
-    word apart (`ttp_selection_at_ceiling`).  A quote the model ends with a
-    backslash, or one with an unescaped `"` inside, can look open and is read
+    Only the object form with `"selected"` and the bare list qualify, and only
+    while the list itself is still open at the end of the answer: an answer
+    that closes it, parseable or not, is `parse_selection`'s, and so is one
+    whose object closes before the cut (the model repeated its answer).  The
+    cut is inferred from the open list, so this works on the text alone;
+    `select_ttps` counts the provider's own word apart
+    (`ttp_selection_at_ceiling`).  A quote the model ends with a
+    backslash, or one with an unescaped `\"` inside, can look open and is read
     as cut off (its complete choices are still validated).  The object is the
-    one that opens just before `"selected"`, the only key the prompt asks for."""
+    one that opens just before `"selected"`, the only key the prompt asks for.
+    """
     if not raw:
         return None
     # Lazy, like TTPExtracted below: stage3_llm imports this module.
@@ -463,7 +470,54 @@ def salvage_selection(raw: str) -> list[dict] | None:
             if isinstance(obj, dict):
                 out.append(obj)
         return out
-    return None
+    # The bare list, cut off inside itself (#1219): the prompt's other allowed
+    # form, which `parse_selection` accepts when whole.  A complete answer —
+    # object or list — is `parse_selection`'s, so it is asked first; a truncated
+    # list is not a block it can decode, so it changes nothing there.
+    if parse_selection(raw):
+        return None
+    # The top-level '[' positions — those with no unclosed bracket before them,
+    # and not inside a string: a list nested in an object (`{"chosen": [...`) is
+    # not a bare list, and a bracket in a quote neither opens nor closes anything.
+    list_starts: list[int] = []
+    open_brackets: list[str] = []
+    in_string = False
+    escaped = False
+    for i, ch in enumerate(raw):
+        if escaped:
+            escaped = False
+        elif ch == "\\" and in_string:
+            escaped = True
+        elif ch == '"':
+            in_string = not in_string
+        elif in_string:
+            continue
+        elif ch in "{[":
+            if ch == "[" and not open_brackets:
+                list_starts.append(i)
+            open_brackets.append(ch)
+        elif ch in "}]" and open_brackets:
+            open_brackets.pop()
+    first_out: list[dict] | None = None
+    for pos in list_starts:
+        # The list opened at `pos` is still open at the end of the answer, as the
+        # outermost structure: what follows it is the item the cut runs through.
+        stack_after, _ = _unclosed_stack(raw[pos:])
+        if not stack_after or stack_after[0] != "[":
+            continue
+        out = []
+        for item in _extract_complete_array_items(raw, pos + 1):
+            try:
+                obj = json.loads(item)
+            except (ValueError, RecursionError):   # too deep: skip this item (#617)
+                continue
+            if isinstance(obj, dict):
+                out.append(obj)
+        if out:
+            return out
+        if first_out is None:
+            first_out = out       # cut before its first complete choice
+    return first_out
 
 
 def _innermost_open_brace(text: str, pos: int) -> int:

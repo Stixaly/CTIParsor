@@ -634,8 +634,12 @@ When patterns share a technique and tactic, one entry keeps the comment and
 colour of the strongest review (analyst reviewed, then automatically reviewed,
 then unreviewed). Its metadata lists up to 10 distinct contributing STIX IDs in
 sorted order, only IDs of the form `attack-pattern--<UUID>`. `Other STIX IDs`
-counts any additional distinct IDs, including malformed ones. Patterns with
-no known domain, no valid ATT&CK ID, or conflicting ATT&CK IDs are omitted and
+counts any additional distinct IDs, including malformed ones. A pattern's ATT&CK
+ID is the `external_id` of an `external_references` entry whose `source_name`
+names a shipped matrix — `mitre-attack`, `mitre-mobile-attack` or
+`mitre-ics-attack`, as MITRE's own Enterprise, Mobile and ICS bundles write it —
+and whose ID matches `T####` or `T####.###`. Patterns with no known domain, no
+such ATT&CK ID, or conflicting ATT&CK IDs are omitted and
 counted in `X-Navigator-Skipped` and the layer description. A pattern in the selected
 domain whose ID is absent from that domain's index is counted under
 `technique not in the ATT&CK index`. Techniques in other matrices are left out.
