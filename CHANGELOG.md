@@ -606,6 +606,9 @@ theme.
 - **The Stage 3b removal trace counts its overflow in the funnel and keeps Stage 3doc's own removals (#967,
   #1036).** The synthetic `trace_truncated` entry now counts for its `count` in the funnel's `removed`, not 1;
   and `dropped_trace(since=trace_mark())` gives Stage 3doc its own removals even when the trace was already full.
+- **PPTX notes slides without a body placeholder no longer crash ingestion (#1265).**
+  `notes_text_frame` can be `None` on a valid deck; `_read_pptx` now guards it instead of raising AttributeError.
+  Covered by `tests/test_issue_1265.py`.
 - **`GET /api/jobs/{id}/funnel` answers 500 "Bundle ledger JSON is corrupted" on an unparsable ledger (#967,
   #1036),** like `/bundle/ledger`, instead of a funnel without its Stage 4/4b removals that read as clean.
 - **Stage 4 strips CVE and ATT&CK ids before dedup (#1264).**
