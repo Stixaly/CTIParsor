@@ -162,11 +162,12 @@ def test_the_429_carries_the_detail_and_a_positive_retry_after(auth_client, make
     assert retry_after.isdigit() and int(retry_after) > 0
 
 
-def test_client_key_alone():
+def test_client_key_alone(monkeypatch):
     from types import SimpleNamespace
 
     from starlette.requests import Request
 
+    import api.db as db
     from api.rate_limit import client_key
 
     def _request(user=None):
@@ -182,3 +183,10 @@ def test_client_key_alone():
     key = client_key(_request(SimpleNamespace(id="u-42", username="alice", token="ctp_secret")))
     assert key == "user:u-42"
     assert "alice" not in key and "ctp_secret" not in key   # neither the username nor the token
+    # A dedicated database namespace is part of the key (#1182): two installations
+    # never share one bucket, and in production _PG_SCHEMA is None, so the key is the
+    # plain user id or address.
+    monkeypatch.setattr(db, "_PG_SCHEMA", "t_0123456789ab")
+    assert client_key(_request()) == "203.0.113.5@t_0123456789ab"
+    key = client_key(_request(SimpleNamespace(id="u-42", username="alice", token="ctp_secret")))
+    assert key == "user:u-42@t_0123456789ab"
