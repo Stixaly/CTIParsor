@@ -3,7 +3,7 @@
 # public documentation writes it.  A release step, never in CI: it downloads
 # two images and, in full, the models and corpora (TESTING.md).
 #
-#   scripts/check_clean_install.sh --candidate REF [--previous VERSION@sha256:DIGEST] [--quick] [--out DIR]
+#   scripts/check_clean_install.sh --candidate REF [--previous VERSION@sha256:DIGEST[@sha256:WORKER_DIGEST]] [--quick] [--out DIR]
 #   scripts/check_clean_install.sh --print-blocks
 #
 # The commands are the documentation's own, read when the check starts from
@@ -12,8 +12,8 @@
 # docs/docker.md marked for scripts/check_backup_restore_docker.sh.  Each
 # block runs in one shell, line after line, as a newcomer types it: `cd` and
 # variables hold for the lines after, and the first line that fails stops it.
-# The check changes three things only: the first line of a block that names a
-# release (its values line) gets the run's versions and digests; the
+# The check changes three things only: the first two lines of a block that
+# names a release (its values lines) get the run's versions and digests; the
 # candidate's archive is downloaded from a local stand-in (file://) of the
 # Releases page, `git archive` of the commit its image names, since a
 # candidate has no Release yet; and with --quick, the bootstrap lines skip
@@ -23,7 +23,8 @@
 #
 # The journey, in a new empty directory:
 #  1. installs the previous release (by default the one the README names):
-#     its archive from the Releases page, checked; setup.sh; its image by digest;
+#     its archive from the Releases page, checked; setup.sh; its two images
+#     by digest (the api one and the worker one, #1067/ADR-0133);
 #     `pull`, `up -d`, `bootstrap`;
 #  2. a first report through the API: tests/fixtures/sample_report.txt
 #     uploaded, APT29 accepted, the review completed, the bundle downloaded and
@@ -88,6 +89,7 @@ MIN_AVAILABLE_MB="${CLEAN_INSTALL_MIN_AVAILABLE_MB:-6000}"
 MIN_DISK_GB="${CLEAN_INSTALL_MIN_DISK_GB:-20}"
 RELEASES=https://github.com/Stixaly/CTIParsor/releases/download/
 IMAGE_NAME=ghcr.io/stixaly/ctiparsor
+WORKER_NAME="$IMAGE_NAME-worker"   # the second image of a two-image release (#1067/ADR-0133)
 JOURNEY=("$PYTHON" "$ROOT/scripts/clean_install_journey.py")
 TMP_PREFIX="${TMPDIR:-/tmp}/ctiparsor-clean-install."
 export PYTHONDONTWRITEBYTECODE=1
@@ -169,14 +171,29 @@ context="$("$DOCKER_BIN" context show 2>/dev/null)" || unusable "cannot read Doc
 [ "$context" = default ] || unusable "Docker's context is $context, the documented commands would reach another daemon: docker context use default"
 [ -z "${DOCKER_HOST:-}" ] || unusable "DOCKER_HOST is set ($DOCKER_HOST): unset it; the check runs on the default context's daemon"
 
-# The previous release: by default the one the README installs.
+# The previous release: by default the one the README installs, whose block's
+# two values lines name both digests (the api image's, then the worker's).
 if [ -z "$PREVIOUS" ]; then
-    read -r first < <(block INSTALL_FILES)
-    PREVIOUS="$(sed -E 's/^version=(\S+) digest=(sha256:[0-9a-f]{64})$/\1@\2/' <<< "$first")"
+    mapfile -t values < <(block INSTALL_FILES)
+    PREVIOUS="$(sed -E 's/^version=(\S+) digest=(sha256:[0-9a-f]{64})$/\1@\2/' <<< "${values[0]}")"
+    PREV_WORKER_DIGEST="$(sed -nE 's/^worker_digest=(sha256:[0-9a-f]{64})$/\1/p' <<< "${values[1]:-}")"
 fi
-[[ "$PREVIOUS" =~ ^([0-9A-Za-z.+-]+)@(sha256:[0-9a-f]{64})$ ]] || unusable "--previous is VERSION@sha256:<64 hex digits> (got: $PREVIOUS)"
+[[ "$PREVIOUS" =~ ^([0-9A-Za-z.+-]+)@(sha256:[0-9a-f]{64})(@sha256:[0-9a-f]{64})?$ ]] \
+    || unusable "--previous is VERSION@sha256:<64 hex digits>[@sha256:<64 hex digits, the worker image's>] (got: $PREVIOUS)"
 PREV_VERSION="${BASH_REMATCH[1]}"
 PREV_DIGEST="${BASH_REMATCH[2]}"
+[ -n "${PREV_WORKER_DIGEST:-}" ] || PREV_WORKER_DIGEST="${BASH_REMATCH[4]:-}"
+if [ -z "$PREV_WORKER_DIGEST" ]; then
+    # No worker digest given: resolve it from the sha-<commit> tag of the
+    # worker package, the commit being the previous api image's own label.
+    "$DOCKER_BIN" image inspect "$IMAGE_NAME@$PREV_DIGEST" >/dev/null 2>&1 \
+        || "$DOCKER_BIN" pull "$IMAGE_NAME@$PREV_DIGEST" >/dev/null 2>&1 \
+        || unusable "cannot pull $IMAGE_NAME@$PREV_DIGEST"
+    prev_commit="$("$DOCKER_BIN" image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE_NAME@$PREV_DIGEST")"
+    PREV_WORKER_DIGEST="$("$DOCKER_BIN" buildx imagetools inspect "$WORKER_NAME:sha-$prev_commit" --format '{{json .Manifest}}' 2>/dev/null \
+        | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["digest"])')" \
+        || unusable "no worker image $WORKER_NAME:sha-$prev_commit: give --previous VERSION@api-digest@worker-digest"
+fi
 
 port_free() { ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 port_free "$PORT" || unusable "port $PORT is in use: set CLEAN_INSTALL_PORT"
@@ -215,9 +232,10 @@ FAILS=0
 BLOCK_N=0
 
 # Compose interpolates the caller's environment before .env: an exported
-# CTI_IMAGE or CTI_PORT would replace the files' values.  The documented
-# commands and the check's own calls run with PATH, a new HOME and Docker's
-# own variables only; the documented ones through the wrapper in $TMP/bin.
+# CTI_IMAGE, CTI_WORKER_IMAGE or CTI_PORT would replace the files' values.  The
+# documented commands and the check's own calls run with PATH, a new HOME and
+# Docker's own variables only; the documented ones through the wrapper in
+# $TMP/bin.
 CLEAN_ENV=(env -i "PATH=$TMP/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" "HOME=$TMP/home"
            "LANG=C.UTF-8" "TERM=dumb")
 for var in DOCKER_CONTEXT DOCKER_CERT_PATH DOCKER_TLS_VERIFY; do
@@ -361,7 +379,8 @@ finish() {
                        s = $1; sub(/-[0-9]+$/, "", s); if (m > max[s]) max[s] = m}
                        END {for (s in max) printf "%s=%d\n", s, max[s]}' "$TMP/stats.log" 2>/dev/null | sort)"
     MODE="$([ "$QUICK" = 1 ] && echo quick || echo full)" PREVIOUS="$PREVIOUS" PREV_COMMIT="${PREV_COMMIT:-}" \
-    CANDIDATE="$CANDIDATE" DIGEST_REF="${DIGEST_REF:-}" COMMIT="${COMMIT:-}" NEW_VERSION="${NEW_VERSION:-}" \
+    CANDIDATE="$CANDIDATE" DIGEST_REF="${DIGEST_REF:-}" CANDIDATE_WORKER="${CAND_WORKER_REF:-}" \
+    COMMIT="${COMMIT:-}" NEW_VERSION="${NEW_VERSION:-}" \
     CHECKOUT_COMMIT="$("${GIT[@]}" rev-parse HEAD 2>/dev/null)" \
     CHECKOUT_DIRTY="$("${GIT[@]}" --no-optional-locks status --porcelain --untracked-files=no 2>/dev/null | grep -c .)" \
     TOTAL_MB="$(free -m | awk '/^Mem:/ {print $2}')" BEFORE_MB="${BEFORE_MB:-0}" PEAK_MB="${peak:-0}" PER="$per" \
@@ -381,7 +400,8 @@ def num(v):
 pairs = lambda text: {k: num(v) for k, _, v in (l.partition("=") for l in text.splitlines() if "=" in l)}
 run = {"date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "mode": env["MODE"],
        "previous": {"release": env["PREVIOUS"], "commit": env["PREV_COMMIT"] or None},
-       "candidate": {"given": env["CANDIDATE"], "digest_ref": env["DIGEST_REF"] or None, "commit": env["COMMIT"] or None,
+       "candidate": {"given": env["CANDIDATE"], "digest_ref": env["DIGEST_REF"] or None,
+                     "worker_digest_ref": env["CANDIDATE_WORKER"] or None, "commit": env["COMMIT"] or None,
                      "version": env["NEW_VERSION"] or None},
        "checkout": {"commit": env["CHECKOUT_COMMIT"] or None, "modified_tracked_files": int(env["CHECKOUT_DIRTY"] or 0),
                     "files": {n.strip(): d for d, _, n in (l.partition(" ") for l in env["CHECK_FILES"].splitlines() if l)}},
@@ -422,6 +442,19 @@ fi
 CAND_DIGEST="${DIGEST_REF#*@}"
 COMMIT="$("$DOCKER_BIN" image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$DIGEST_REF")"
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || unusable "$DIGEST_REF has no commit in its label org.opencontainers.image.revision (found: '$COMMIT')"
+# The candidate's worker image: the sha-<commit> tag of the worker package,
+# pulled and checked to be the image of the same commit — one commit, two
+# images (#1067/ADR-0133), never one of each from two commits.
+CAND_WORKER_DIGEST="$("$DOCKER_BIN" buildx imagetools inspect "$WORKER_NAME:sha-$COMMIT" --format '{{json .Manifest}}' 2>/dev/null \
+    | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["digest"])')" \
+    || unusable "no worker image $WORKER_NAME:sha-$COMMIT: main's CI did not publish one for $COMMIT"
+CAND_WORKER_REF="$WORKER_NAME@$CAND_WORKER_DIGEST"
+"$DOCKER_BIN" image inspect "$CAND_WORKER_REF" >/dev/null 2>&1 \
+    || "$DOCKER_BIN" pull "$CAND_WORKER_REF" >"$OUT/logs/candidate-worker-pull.log" 2>&1 \
+    || unusable "cannot pull $CAND_WORKER_REF (logs/candidate-worker-pull.log)"
+CAND_WORKER_COMMIT="$("$DOCKER_BIN" image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$CAND_WORKER_REF")"
+[ "$CAND_WORKER_COMMIT" = "$COMMIT" ] \
+    || unusable "$CAND_WORKER_REF is the image of commit $CAND_WORKER_COMMIT, not $COMMIT"
 "${GIT[@]}" cat-file -e "$COMMIT^{commit}" 2>/dev/null || unusable "the checkout does not have the candidate's commit $COMMIT: git fetch origin"
 tree_version="$("${GIT[@]}" show "$COMMIT:pipeline/__init__.py" | sed -nE 's/^__version__ = "([^"]+)"$/\1/p')"
 # The version names a directory and an archive, and reaches a sed expression run as root: a version, or none (0.0.0 below).
@@ -431,8 +464,8 @@ mkdir -p "$STANDIN/v$NEW_VERSION"
 "${GIT[@]}" archive --format=tar.gz --prefix="ctiparsor-$NEW_VERSION/" -o "$STANDIN/v$NEW_VERSION/ctiparsor-$NEW_VERSION.tar.gz" "$COMMIT" \
     || unusable "git archive $COMMIT failed"
 (cd "$STANDIN/v$NEW_VERSION" && sha256sum -- "ctiparsor-$NEW_VERSION.tar.gz" >SHA256SUMS)
-echo "candidate $DIGEST_REF, commit $COMMIT, files ctiparsor-$NEW_VERSION.tar.gz (git archive, file:// stand-in)"
-step "candidate" PASS $((SECONDS - t0)) "$DIGEST_REF, commit $COMMIT"
+echo "candidate $DIGEST_REF and $CAND_WORKER_REF, commit $COMMIT, files ctiparsor-$NEW_VERSION.tar.gz (git archive, file:// stand-in)"
+step "candidate" PASS $((SECONDS - t0)) "$DIGEST_REF, $CAND_WORKER_REF, commit $COMMIT"
 PREV_PRESENT="$("$DOCKER_BIN" image inspect "$IMAGE_NAME@$PREV_DIGEST" >/dev/null 2>&1 && echo yes || echo no)"
 
 # Memory, every 5 s: the host's, and each container of the two projects.
@@ -449,12 +482,14 @@ SAMPLER=$!
 
 # ── 1. Install the previous release ──────────────────────────────────────────
 say "installing $PREV_VERSION as the README does ($PROJECT, 127.0.0.1:$PORT)"
-run_block INSTALL_FILES "$PROJECT" "$PORT" "1s/.*/version=$PREV_VERSION digest=$PREV_DIGEST/" || finish
+run_block INSTALL_FILES "$PROJECT" "$PORT" \
+    "1s/.*/version=$PREV_VERSION digest=$PREV_DIGEST/; 2s/.*/worker_digest=$PREV_WORKER_DIGEST/" || finish
 OLD_DIR="$(here)"
 [ "$OLD_DIR" = "$WORK/ctiparsor-$PREV_VERSION" ] && grep -q "^CTI_IMAGE=$IMAGE_NAME@$PREV_DIGEST\$" "$OLD_DIR/.env" \
+    && grep -q "^CTI_WORKER_IMAGE=$WORKER_NAME@$PREV_WORKER_DIGEST\$" "$OLD_DIR/.env" \
     && [ -s "$OLD_DIR/.secrets/db_password" ] \
-    && step "files and .env" PASS 0 "in ctiparsor-$PREV_VERSION: .env with CTI_IMAGE by digest, .secrets/db_password" \
-    || abort "files and .env" 0 "after INSTALL_FILES: directory $OLD_DIR, CTI_IMAGE or .secrets/db_password missing"
+    && step "files and .env" PASS 0 "in ctiparsor-$PREV_VERSION: .env with CTI_IMAGE and CTI_WORKER_IMAGE by digest, .secrets/db_password" \
+    || abort "files and .env" 0 "after INSTALL_FILES: directory $OLD_DIR, CTI_IMAGE, CTI_WORKER_IMAGE or .secrets/db_password missing"
 
 # The prose between the blocks: "choose the LLM provider in .env".  This run
 # chooses none: the key is emptied (0.2.0's .env.example ships a placeholder one,
@@ -586,7 +621,7 @@ UMASK_AFTER="$(. "$TMP/shell.state"; echo "$UMASK")"
     || step "umask after the backup" FAIL 0 "$UMASK_AFTER, was $UMASK_BEFORE: files unpacked next in that shell would be unreadable by the containers"
 prose "$WORK"               # "from the directory that holds ctiparsor-$old"
 run_block UPGRADE_COMMANDS "$PROJECT" "$PORT" \
-    "1s/.*/old=$PREV_VERSION new=$NEW_VERSION digest=$CAND_DIGEST/; s#${RELEASES//./\\.}#file://$STANDIN/#g; $QUICK_BOOT" || finish
+    "1s/.*/old=$PREV_VERSION new=$NEW_VERSION digest=$CAND_DIGEST/; 2s/.*/worker_digest=$CAND_WORKER_DIGEST/; s#${RELEASES//./\\.}#file://$STANDIN/#g; $QUICK_BOOT" || finish
 NEW_DIR="$(here)"
 while IFS=$'\t' read -r code secs line; do
     case "$line" in
@@ -608,8 +643,11 @@ fi
 healthy "$PORT" && step "health after upgrade" PASS 0 "GET /api/health ok on $NEW_VERSION" || abort "health after upgrade" 0 "no healthy API after 300 s"
 RUNNING="$(in_project "$PROJECT" "$NEW_DIR" ps -q app | xargs -r "$DOCKER_BIN" inspect --format '{{.Image}}')"
 WANT="$("$DOCKER_BIN" image inspect --format '{{.Id}}' "$DIGEST_REF")"
-[ -n "$RUNNING" ] && [ "$RUNNING" = "$WANT" ] && step "image after upgrade" PASS 0 "app runs $DIGEST_REF" \
-    || step "image after upgrade" FAIL 0 "app runs $RUNNING, the candidate is $WANT"
+RUNNING_WORKER="$(in_project "$PROJECT" "$NEW_DIR" ps -q worker | xargs -r "$DOCKER_BIN" inspect --format '{{.Image}}')"
+WANT_WORKER="$("$DOCKER_BIN" image inspect --format '{{.Id}}' "$CAND_WORKER_REF")"
+[ -n "$RUNNING" ] && [ "$RUNNING" = "$WANT" ] && [ -n "$RUNNING_WORKER" ] && [ "$RUNNING_WORKER" = "$WANT_WORKER" ] \
+    && step "image after upgrade" PASS 0 "app runs $DIGEST_REF, worker runs $CAND_WORKER_REF" \
+    || step "image after upgrade" FAIL 0 "app runs $RUNNING (candidate $WANT), worker runs $RUNNING_WORKER (candidate $WANT_WORKER)"
 SCHEMA_AFTER="$(schema_version "$PROJECT" "$NEW_DIR")"
 # Whichever process starts first on the new image migrates, under a lock the
 # others wait for: app, worker, or the bootstrap the upgrade runs after them.

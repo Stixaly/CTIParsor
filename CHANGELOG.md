@@ -3,7 +3,8 @@
 All notable changes to CTIParsor are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/). Versions follow
 [Semantic Versioning](https://semver.org/) from 0.1.0;
-`scripts/release.py prepare` turns `[Unreleased]` into the release's section
+a change adds its entry in `changelog.d/`, and `scripts/release.py prepare`
+turns those and `[Unreleased]` into the release's section
 ([docs/releasing.md](docs/releasing.md)). Within a section, entries group by
 theme.
 
@@ -972,22 +973,37 @@ theme.
   - **Not fixed here**: the vendored Snort parser (#789 to #793, ADR-0070), and issues closed without a
     change (ADR-0102).
 
+- **Docs/CI hygiene (#1213).** Fuzz counts read 7 targets / 7 in the matrix (#1218), `.env.example`'s TOC
+  lists sections 15-16, ADR-0054 has a dated amendment for the node 24→26 bump, `.dockerignore` names the real
+  offline `*_docker.sh` scripts, and the `policy.py` comment matches the `alias` default off.
 - **Two defects found by the bug triage.** A network-traffic destination written against an arrow without
   spaces (`tcp/443->evil.com`) is read, so its entity yields a `network-traffic` object (#860, a
   `BUNDLE_AFFECTING` entry scoped "mapping"); the Review relationship creator takes a source or target
   the parent sets after it opened, so a second Shift+click fills the target (#861).
 
+- **The Navigator layer counts techniques from domain-specific sources (#1212).** `GET /api/jobs/{id}/navigator`
+  accepts `mitre-mobile-attack` / `mitre-ics-attack` `source_name`s (with a valid `T####` id) in addition to
+  `mitre-attack`, so official Mobile/ICS baselines shipped verbatim (ADR-0090) are no longer counted as
+  skipped with `X-Navigator-Techniques: 0`.
 - **Three follow-ups of the bug triage.** The title of a network rule embedded in a report is read up to
   the rule's own closing parenthesis, so options in a trailing comment no longer set it (a
   `BUNDLE_AFFECTING` entry scoped "mapping"; #797 follow-up); the rate limiter lives in `api/rate_limit.py`,
   so a route module imports before `api.main` (#863); a bundle with no object at all is INVALID while a
   baseline emptied by its trusted objects stays VALIDATED (#785, ADR-0102).
 
+- **One unstorable detection rule no longer aborts the whole corpus rebuild (#1210).** A rule field with a NUL
+  byte or a lone UTF-16 surrogate is skipped with its reason in `file_errors` (same rule as the API boundary's
+  `storable_text`); the rebuild/sync routes answer their summary instead of a bare 500, and corpora after the
+  failing one are ingested normally.
 - **The worker warns when its container cannot hold its concurrency.** At start-up, `queue_loop` reads
   the container's memory limit (cgroup v2 `memory.max`, then v1) and logs a warning if it is below
   `WORKER_MAX_CONCURRENT` × 4.4 GB (ADR-0037). It only informs: the default stays 1, an explicit value is
   never changed, and an unreadable limit says nothing (#675).
 
+- **Private detection corpora can no longer be removed from the web UI/API (#1209, ADR-0006).** `DELETE
+  /api/settings/corpora/{name}` answers 415 pointing at the CLI for a `private: true` corpus (like the sync
+  route), and the Settings page no longer renders the Remove button on private rows, matching the page's own
+  contract text.
 - **The contracts have a page, and the support scope is aligned.** `docs/contracts.md` says what each of
   the five contracts guarantees, how a consumer reads the `x_` properties, how a fork changes a contract,
   and that only the Compose image is supported (#681). `docs/support-policy.md`, `ROADMAP.md`,
@@ -995,16 +1011,26 @@ theme.
   what the evidence does not show yet is written "not qualified" (#713, which stays open for #707, #709,
   #710 and #711).
 
+- **Docs: `docs/support-policy.md` stable-surface lists now match the contracts (#1208).** The job-status list
+  includes `cancelled` (#1150/#1203) and the SSE event list includes `bundle_building`/`bundle_ready`.
 - **The qualified LLM configuration gives a report an hour.** `WORKER_JOB_TIMEOUT=3600` joins the
   qualified configuration of ADR-0100: with figures read by the same vLLM server, the model journey's
   PDF ran past the default 1,800 s. The default is unchanged.
 
+- **Two-image releases now publish and pin both digests (#1207, ADR-0133).** The README/upgrading install and
+  upgrade blocks write `CTI_IMAGE` and `CTI_WORKER_IMAGE`; `scripts/release_files.sh` resolves, attests and
+  publishes both images (two SBOMs, both digests in the Release notes via `release.py notes --worker-image`);
+  `release.yml` tags both packages; `check_clean_install.sh` requires and verifies both.
 - **The release dossier reads what it missed.** `scripts/check_release_dossier.py` reads the job
   logs whole from the REST API (`gh run view --log` stopped at a 70,000-character test id and lost the
   pytest summary line), recognises only a real pytest summary line (a test id quoting one no longer
   counts), and reads the required `CodeQL` check of code scanning on the merged pull request's head,
   the only commit it is posted on. The long-id test of `tests/test_baseline_stix.py` has short ids.
 
+- **Docs: `docs/api.md` and `docs/web-ui.md` re-synchronized with the shipped contract (#1205, #1206, #1211).**
+  The finalize route documents its 202 default and `?sync=1` (#1063) plus the `bundle/status` polling route; the
+  SSE list names all seven events; the Review page lists its five view modes (#718); the completion table's
+  `reference` default is `false` (ADR-0106, #666).
 - **An exported ATT&CK technique carries its tactics and the report sentence that justifies it (#976,
   ADR-0107).** An `attack-pattern` the run's ATT&CK release holds now ships with `kill_chain_phases` —
   all its tactics, as MITRE's official bundle lists them, `kill_chain_name` per domain — and with
@@ -1019,12 +1045,22 @@ theme.
   the `uses` relationship's description. The Stage 4 reference fixtures and `contract/stix.json` were
   regenerated; the OpenCTI candidate check now expects every phased attack-pattern to keep its tactics
   after import. The landing commit is listed in `BUNDLE_AFFECTING` (scope `mapping`).
+- **Docs re-synchronized after the December PR wave (#1202).** Upload rate-limit scope, pinned Prometheus/Grafana
+  versions, `DB_MIGRATION_LOCK_TIMEOUT_S` coverage (comment-only fix in the v0023/v0030 migrations),
+  `make update-deps` scope, and the campaigns support status in `docs/support-policy.md` now match the code.
+- **Missing changelog entries restored (#1202 audit).** #1063 (async finalize, PR #1112), #1085
+  (`DB_MIGRATION_LOCK_TIMEOUT_S` bounds each statement, PR #1101), #1089 (orphan export-tmp sweep, PR #1097),
+  #1094 (Graph page: reserved ghost ids, PR #1100).
 - **Index builder supply chain (#976 security review, CWE-345).** `/tmp` is no longer a bundle
   search directory of `scripts/build_indexes.py` (world-writable), and the check is fail closed:
   when the output track's `attack_manifest.json` exists, every bundle used must be pinned in it —
   a sha256 mismatch is refused, and so is a bundle with no entry (the default manifest pins
   Enterprise/Mobile/ICS but not CAPEC), with a message saying to pin its sha256 there. Without a
   manifest, nothing is checked.
+- **Web capture no longer reads a compressed response fully into memory (#1201).** Every fetch now sends
+  `Accept-Encoding: identity` and any response with a `Content-Encoding` but no `Content-Length` is refused
+  before any read (at every redirect hop): a gzip bomb can no longer OOM the shared worker. The residual memory
+  limit is documented in `SECURITY.md` §8.
 - **A domain followed by a path, written without a scheme, keeps its path (#1006).** `evil-c2[.]com/gate.php`
   gave only `domain evil-c2.com` at Stage 2; the path — often the most discriminating part of a network
   indicator — was lost, and the "out of scope" note of #972 is lifted. Stage 2 now also emits the
@@ -1047,6 +1083,10 @@ theme.
   report's path stays a wildcard (STIX 2.1 LIKE has no escape), so such a path can over-match only —
   the literal itself cannot be broken out of (quotes and backslashes are escaped).
 
+- **The OpenCTI push now requires a `validated` bundle, like the preview (#1187, ADR-0118 amended).**
+  `POST /api/jobs/{job_id}/export/opencti` answers 409 with the recorded verdict for `unverified`/`unknown`
+  bundles, before any network call and without inscribing an `export_jobs` row; only `invalid` was refused
+  before. Additive contract: the 409 response was already recorded.
 - **The OpenCTI import is requalified weekly by a scheduled workflow (#937).**
   `.github/workflows/opencti-qualification.yml` runs every Monday and on demand,
   against the published image of the commit it runs on: the `qualified` job

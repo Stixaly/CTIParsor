@@ -639,7 +639,11 @@ queries through it (`ctiparsor_database_up`, `sum by (status) (ctiparsor_jobs)`,
 password both got 401, the admin password came only from
 `.secrets/grafana_admin_password`. Note for operators: Grafana applies that file
 at first initialization of its data volume — create the file before the first
-`up`, not after.
+`up`, not after. The images compose.yaml pins today are Prometheus v3.17.0
+(compose.yaml:556) and Grafana 13.4.0 (compose.yaml:603), moved there by
+Dependabot (#1167, #1168) after #945 shipped; the exercise above ran on the
+versions pinned at the time (Prometheus v3.5.1, Grafana 11.6.6), so the
+dashboard and the rules have not been re-run on 13.4.0/v3.17.0.
 
 ## OpenCTI export (#677, ADR-0118)
 

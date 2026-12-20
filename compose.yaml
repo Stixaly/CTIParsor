@@ -27,8 +27,9 @@ name: ctiparsor
 # `bootstrap` the second; `dev` extends `worker` with the CI tools.
 #
 # CTI_IMAGE names the api image (default: built locally as ctiparsor:local),
-# CTI_WORKER_IMAGE the worker one (default: ctiparsor:worker).  A release pins
-# both by digest in .env (docs/docker.md, "Pulling a pre-built image").
+# CTI_WORKER_IMAGE the worker one (default: ctiparsor:worker).  A release pins both
+# by digest in .env: the Release notes carry both digests (docs/docker.md,
+# "Pulling a pre-built image").
 x-app-image: &app-image
   image: ${CTI_IMAGE:-ctiparsor:local}
   build:
