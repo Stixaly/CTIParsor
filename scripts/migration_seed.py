@@ -482,6 +482,10 @@ def _relationships() -> list[dict[str, Any]]:
          "evidence_text": "Frost Spider operates the Nightbell backdoor.", "evidence_label": "reported",
          "times_json": json.dumps(_TIMES), "decision_origin": "default", "decided_at": None,
          "policy_version": _AUTO_POLICY,
+         # #1268 (version 33) — one resolved anaphor, as pipeline.coref.coref_chain_to_json writes it.
+         "coref_chain_json": json.dumps([{"surface": "the group", "start": 0, "end": 9,
+                                          "resolves_to": "Frost Spider", "entity_type": "threat_actor",
+                                          "via": "local", "candidates": []}]),
          # #954 (version 28) — one seeded status, so the column is covered by the seed.
          "assertion_json": json.dumps({"polarity": "affirmed", "modality": "certain",
                                         "epoch": "current", "source": "report"})},

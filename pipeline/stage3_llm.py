@@ -2247,7 +2247,8 @@ def _quote_span(quote: str, text: str) -> tuple[int, int] | None:
     try:
         from pipeline.evidence_span import locate
         span = locate(quote, text)
-    except Exception:
+    except Exception as exc:
+        logger.warning("[coref] locating a quote failed, matched by its words instead: %s", exc)
         return None
     if span is None:
         return None

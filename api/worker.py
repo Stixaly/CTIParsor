@@ -681,7 +681,9 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
             try:
                 from api.migrations import column_exists as _column_exists
                 _coref_col = _column_exists(conn, "relationships", "coref_chain_json")
-            except Exception:
+            except Exception as exc:
+                logger.warning(f"[coref] job {job_id}: cannot tell whether coref_chain_json exists, "
+                               f"chains not stored: {exc}")
                 _coref_col = False
             if _coref_col:
                 _rel_rows = [_without_nul((*r, c)) for r, c in zip(_rel_rows, rel_chains, strict=True)]
