@@ -318,6 +318,7 @@ export default function Dashboard() {
       borderBottom: '1px solid var(--rule)',
       padding: '11px 26px',
       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+      flexWrap: 'wrap', rowGap: 6,   // #1276: narrow viewports wrap instead of clipping
       background: 'var(--bg-elev)',
       flexShrink: 0,
     } as React.CSSProperties,
@@ -331,19 +332,12 @@ export default function Dashboard() {
     },
 
     ribbon: {
-      display: 'flex',
+      display: 'flex', flexWrap: 'wrap', rowGap: 4,   // #1276: tiles wrap on narrow screens
       background: 'var(--bg-elev)',
       border: '1px solid var(--rule)',
       borderRadius: 14,
       padding: 6,
       boxShadow: 'var(--shadow-card)',
-    } as React.CSSProperties,
-
-    kanbanGrid: {
-      display: 'grid',
-      gridTemplateColumns: 'repeat(3, 1fr)',
-      gap: 14,
-      alignItems: 'start',
     } as React.CSSProperties,
 
     kanbanCol: {
@@ -388,7 +382,7 @@ export default function Dashboard() {
       <div style={s.body}>
 
         {/* Page head ─────────────────────────────────────────────────────── */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16 }}>
         <div>
           <h1 style={{
             margin: '0 0 5px',
@@ -596,7 +590,10 @@ export default function Dashboard() {
             </button>
           </div>
         ) : (
-          <div style={s.kanbanGrid}>
+          // #1276: responsive grid — the .dash-kanban class (index.css) drops
+          // to 2 columns <1000 px and 1 column <720 px, with minmax(0,1fr)
+          // tracks so cards never overflow horizontally.
+          <div className="dash-kanban">
             {KANBAN_COLS.map(col => {
               const list = kanbanJobs(col.id)
               return (

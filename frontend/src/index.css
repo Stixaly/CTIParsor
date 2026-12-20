@@ -261,7 +261,20 @@ button { font-family: inherit; cursor: pointer; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   max-width: 640px; flex: 0 1 auto; min-width: 0;
 }
-.top-actions { display: flex; align-items: center; gap: 10px; }
+/* #1276: flex-wrap + min-width:0 so the actions wrap inside the header instead
+   of pushing the primary CTAs past the right edge; the secondary actions carry
+   .top-action-secondary and fold away below 1400 px. */
+.top-actions {
+  display: flex; align-items: center; gap: 10px;
+  flex-wrap: wrap; justify-content: flex-end;
+  min-width: 0;
+}
+@media (max-width: 1400px) {
+  .top-actions .top-action-secondary { display: none; }
+}
+@media (max-width: 720px) {
+  .top-chrome { flex-wrap: wrap; row-gap: 8px; }
+}
 
 /* ── Bundle status pill ─────────────────────────────────────────────────── */
 .bundle-status {
@@ -1636,10 +1649,50 @@ html[data-theme="dark"] .rel-ev-hl {
 .t-no     { color: var(--no); }
 .t-warn   { color: var(--warn); }
 
-/* Sidebar (left nav) */
+/* Sidebar (left nav). display/flex-direction live here (not inline in
+   Layout.tsx) so the <720 px media query below can hide the sidebar. */
 .t-sidebar {
   background: var(--bg-soft);
   border-right: 1px solid var(--rule);
+  display: flex; flex-direction: column;
+}
+
+/* #1276: below 720 px the sidebar collapses into a drawer opened by the
+   .sidebar-toggle button (Layout.tsx); the backdrop closes it on click. */
+.sidebar-toggle { display: none; }
+.sidebar-backdrop { display: none; }
+
+/* Dashboard Kanban — 3 shrinkable columns (minmax(0,1fr) so a column never
+   overflows its track), 2 below 1000 px, 1 below 720 px (#1276). */
+.dash-kanban {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+@media (max-width: 1000px) {
+  .dash-kanban { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .dash-kanban { grid-template-columns: minmax(0, 1fr); }
+
+  .sidebar-toggle {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 32px; height: 32px; margin: 8px 0 8px 10px; flex-shrink: 0;
+    background: var(--bg-elev); border: 1px solid var(--rule); border-radius: 7px;
+    color: var(--ink-2); cursor: pointer;
+  }
+  .sidebar-toggle:hover { background: var(--bg-soft); }
+  .sidebar-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 75;
+    background: color-mix(in oklab, var(--ink) 35%, transparent);
+  }
+  .t-sidebar {
+    display: none;
+    position: fixed; top: 0; left: 0; bottom: 0; z-index: 80;
+    box-shadow: var(--shadow-pop);
+  }
+  .t-sidebar.t-sidebar-open { display: flex; }
 }
 
 /* Hover helpers */
