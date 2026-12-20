@@ -889,12 +889,12 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
         for i, rel in enumerate(rels):
             pair = retrieved.get((_norm_name(rel.source_value),
                                   _norm_verb(rel.relationship_type)), {})
-            row = pair.get(_norm_name(rel.target_value))
-            if row is not None:
-                item = {"n": i + 1, "verified": True, "quote": row["quote"]}
+            found = pair.get(_norm_name(rel.target_value))
+            if found is not None:
+                item = {"n": i + 1, "verified": True, "quote": found["quote"]}
                 # Issue #1269: pass the row's `context` through (#670) so the
                 # hold_non_statement decision can be taken on it when present.
-                ctx = row.get("context")
+                ctx = found.get("context")
                 if isinstance(ctx, str) and ctx.strip():
                     item["context"] = ctx
                 verifications[i + 1] = item
