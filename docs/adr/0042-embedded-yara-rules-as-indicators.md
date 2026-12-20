@@ -3,6 +3,11 @@
 **Status:** Accepted
 **Date:** 2026-09-14
 **Deciders:** maintainer
+**Amended:** 2026-12-20 (#1219): `valid_from` is the report's publication date
+when the document gives one, else the build time, as for the IoC Indicators
+(`_publication_time`). The build time made each finalize produce a different
+bundle for the same content. OpenCTI may apply its decay rules from that date,
+so a rule quoted by an old report can arrive revoked; not checked on an import.
 **Relates to:** ADR-0015 §"reports sometimes carry detection rules inline. Nothing
 extracts them" (named as a gap, never built); ADR-0041 (Indicator routing, the
 other recent addition to Stage 4's relationship graph); reuses
