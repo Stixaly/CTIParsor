@@ -61,10 +61,22 @@ def test_ci_has_a_gitleaks_secrets_scan_job_on_pull_requests() -> None:
     assert job.get("if") == "github.event_name == 'pull_request'", "secrets-scan must gate pull requests"
     steps_text = yaml.safe_dump(job["steps"])
     assert "gitleaks" in steps_text, "the secrets-scan job must run gitleaks"
-    # full branch history, not just the head commit: a secret pushed early in
-    # the PR is still found
+    # every commit of the PR, not just the head commit: a secret pushed early
+    # in the PR is still found
     checkout = next(s for s in job["steps"] if "actions/checkout" in str(s.get("uses", "")))
     assert checkout.get("with", {}).get("fetch-depth") == 0
+    # ... and only those: without --log-opts gitleaks walks `git log --all`
+    scan = next(s for s in job["steps"] if "gitleaks" in str(s.get("run", "")))
+    assert scan["env"] == {
+        "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
+        "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+    }
+    assert '--log-opts="$BASE_SHA..$HEAD_SHA"' in scan["run"]
+    assert "${{" not in scan["run"], "no expression inside run:, pass it through env:"
+    # an empty or unreadable range must fail instead of scanning nothing
+    guard = scan["run"].index('git rev-list --count "$BASE_SHA..$HEAD_SHA"')
+    assert "::error::" in scan["run"][guard:scan["run"].index("docker run")]
+    assert scan["run"].index("docker run") > guard
 
 
 # ── Point 3: no Chromium seccomp profile on the worker ───────────────────────
