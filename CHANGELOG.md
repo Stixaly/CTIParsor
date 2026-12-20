@@ -745,6 +745,10 @@ theme.
   share of the whole store was rejected: 0.2 % (150 rules) dropped Cobalt Strike, Sliver and APT28, and
   20 % kept the spurious name "medium" (194 unrelated proposals). A spurious name under the bound ("tool
   set", 347) still passes, as before: frequency cannot tell it from an identity.
+- **Paragraph-first 3d verification no longer loses a second claim with the same triple (#1243).**
+  The widened pass is filtered by claim identity (index) instead of triple value, and a per-lot audit asserts
+  kept+held+removed == lot size. Only affects `STIX_VERIFY_PARAGRAPH_FIRST=true` (BUNDLE_AFFECTING). Covered by
+  `tests/test_issue_1243.py`.
 - **Stage 2 extracts fewer false and more real IoCs (#972, #973).**
   - No longer emitted: an IPv4 address after a version word (`version 2.17.1.0`), unless a port follows;
     technology names (`ASP.NET`, `Node.js`), unless written defanged; hex runs labelled imphash, JA3,
