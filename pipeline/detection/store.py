@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from api.db import DB_ERRORS, transaction
 from api.db_backend import DBConnection
@@ -26,7 +26,68 @@ def _native_key(rule_id: str) -> str:
     return rule_id.split(":", 1)[1] if ":" in rule_id else rule_id
 
 
-def replace_corpus_rules(conn: DBConnection, corpus: str, rules: Iterable[DetectionRule]) -> int:
+def storable_text_reason(value: object) -> str | None:
+    """Why PostgreSQL TEXT cannot hold `value`, or None when it can.
+
+    The same rule as `storable_text` (api/routes/_common.py): a NUL byte is refused
+    by the server (a psycopg.DataError at the INSERT) and a lone UTF-16 surrogate
+    cannot even be encoded to UTF-8 — both abort the executemany of the whole
+    batch, so one bad entry used to fail the rebuild with a 500 (#1210).
+    """
+    if not isinstance(value, str):
+        return None
+    if "\x00" in value:
+        return "NUL byte (0x00) is not allowed in PostgreSQL TEXT"
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return "lone UTF-16 surrogate is not encodable to UTF-8"
+    return None
+
+
+def _unstorable_reason(rule: DetectionRule) -> str | None:
+    """The first field of `rule` the store cannot hold, as "<field>: <reason>", or None.
+
+    Every text column the rule's rows write is checked — the rule row's own fields
+    and the child rows (techniques, atoms, related) — so a refused value is caught
+    before the INSERT instead of aborting the batch's transaction (#1210).
+    `data_sources` is not checked: it is stored as JSON, where `json.dumps` escapes
+    both a NUL and a surrogate, so the parameter PostgreSQL receives is storable.
+    """
+    sev = getattr(rule.severity, "value", rule.severity)
+    fields = (
+        ("id", rule.id), ("corpus", rule.corpus), ("format", rule.format),
+        ("title", rule.title), ("description", rule.description), ("severity", sev),
+        ("license", rule.license), ("source_ref", rule.source_ref),
+        ("content_hash", rule.content_hash), ("dedup_key", rule.dedup_key),
+        ("platform", rule.platform), ("raw", rule.raw),
+    )
+    for name, value in fields:
+        reason = storable_text_reason(value)
+        if reason:
+            return f"{name}: {reason}"
+    for tech in rule.technique_ids:
+        reason = storable_text_reason(tech)
+        if reason:
+            return f"technique_ids: {reason}"
+    for atom_class, value in rule.atoms:
+        reason = storable_text_reason(value) or storable_text_reason(atom_class)
+        if reason:
+            return f"atom {atom_class!r}: {reason}"
+    for related_key, rel_type in getattr(rule, "related", ()) or ():
+        reason = storable_text_reason(related_key) or storable_text_reason(rel_type)
+        if reason:
+            return f"related: {reason}"
+    return None
+
+
+def replace_corpus_rules(
+    conn: DBConnection,
+    corpus: str,
+    rules: Iterable[DetectionRule],
+    *,
+    on_skipped: Callable[[str, str], None] | None = None,
+) -> int:
     """Idempotently replace all rules for one corpus. Returns distinct rule ids written.
 
     A batch may repeat an id (a Sigma `id:` written twice, a Suricata `gid:sid`
@@ -34,6 +95,13 @@ def replace_corpus_rules(conn: DBConnection, corpus: str, rules: Iterable[Detect
     made it, and its own atoms, techniques and related keys are the ones stored:
     the child tables use `DO NOTHING`, so without this step they would accumulate
     the atoms of every rule sharing the id (#430). A warning names each repeated id.
+
+    A rule with a field PostgreSQL cannot hold — a NUL byte or a lone UTF-16
+    surrogate, the same rule as `storable_text` — is validated BEFORE the INSERT
+    and skipped, with `on_skipped(source_ref, reason)` called for it: the deletes
+    and inserts run as ONE transaction, so a refused row would roll the whole
+    corpus back and surface as a 500. One bad entry must not stop the rebuild
+    (#1210); the rest of the batch is written normally.
     """
     # Materialize BEFORE any write: `rules` can parse corpus files from disk,
     # and the connection is autocommit -- a failure mid-iteration would leave
@@ -54,6 +122,21 @@ def replace_corpus_rules(conn: DBConnection, corpus: str, rules: Iterable[Detect
             logger.warning(f"[detection] corpus '{corpus}': duplicate rule id {rid} "
                            f"({n} occurrences) — only the last rule is kept")
     rules = list(by_id.values())
+    # Validate before any write: the deletes and inserts below run as ONE
+    # transaction, so a row PostgreSQL refuses (NUL, lone surrogate) would roll
+    # the whole corpus back and the rebuild would fail with a 500. The guilty
+    # rule is skipped and reported instead — one bad entry must not stop the
+    # rebuild (#1210).
+    storable: list[DetectionRule] = []
+    for r in rules:
+        reason = _unstorable_reason(r)
+        if reason is None:
+            storable.append(r)
+            continue
+        logger.warning(f"[detection] corpus '{corpus}': rule {r.id!r} skipped, not storable — {reason}")
+        if on_skipped is not None:
+            on_skipped(r.source_ref or r.id, f"rule {r.id!r} not storable — {reason}")
+    rules = storable
     with transaction(conn):
         old = [r[0] for r in conn.execute(
             "SELECT id FROM detection_rules WHERE corpus=?", (corpus,)

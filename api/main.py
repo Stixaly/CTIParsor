@@ -311,6 +311,70 @@ async def refuse_cross_site_writes(request: Request, call_next):
     return await call_next(request)
 
 
+# ---------------------------------------------------------------------------
+# Content-Security-Policy on the web UI's pages (issue #1235).
+#
+# The UI renders text that comes from the analysed documents — reports written
+# by threat actors — so the CSP is defense in depth behind React's escaping: a
+# markup injection that slips through must not be able to load a remote script
+# or read the page back out.  One policy covers BOTH serving modes: sent here,
+# it reaches the browser unchanged on the host port (127.0.0.1:8000, plain
+# HTTP, no nginx in front) and through the nginx `proxy` profile, which hides
+# no header (docker/nginx/default.conf).  HSTS is the proxy's alone — only it
+# terminates TLS — and the app never sends it.
+# ---------------------------------------------------------------------------
+
+#: The policy of the UI's HTML pages, tuned to what the built app actually loads
+#: (frontend/dist): Vite's module bundles, stylesheet and the pdf.js worker asset
+#: are same-origin, so scripts and workers are 'self' (blob: kept for a worker
+#: instantiated from an object URL); React's inline `style` attributes and the
+#: scoped <style> blocks of MarkdownPreview/TriageTable need 'unsafe-inline' for
+#: STYLES only — never for scripts, and there is no 'unsafe-eval' (the production
+#: bundles use no eval); markdown images are data: URIs only (markdownImages.ts)
+#: and downloads use blob: object URLs; fonts are the Fontsource woff2 files
+#: under /fonts/; fetch and the progress EventSource go to /api on this origin;
+#: the source viewer's sandboxed iframe loads /api/jobs/{id}/source, which carries
+#: its own stricter CSP.  pdf.js loads no WebAssembly here: react-pdf sets no
+#: `wasmUrl`, so the worker falls back to its JavaScript path without a network
+#: fetch, and no 'wasm-unsafe-eval' is needed.
+_UI_CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "worker-src 'self' blob:; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "frame-src 'self' blob:; "
+    "object-src 'none'; "
+    "base-uri 'none'; "
+    "form-action 'self'; "
+    "frame-ancestors 'self'"
+)
+
+# Pages that must NOT carry the UI policy: the API's own answers (the source and
+# summary routes set their own, stricter CSP — api/routes/jobs.py) and the
+# Swagger/ReDoc pages, whose assets FastAPI loads from a CDN by default and which
+# a 'self'-only script policy would break.
+_CSP_EXEMPT_PATH_PREFIXES = ("/api", "/docs", "/redoc")
+
+
+@app.middleware("http")
+async def content_security_policy_on_ui_pages(request: Request, call_next):
+    """Send the UI's CSP on every HTML page the app serves: the SPA's index.html,
+    the SPA fallback for unknown non-API paths, and the "frontend not built"
+    notice.  A response that already carries a policy keeps it (a stricter one
+    wins over this default)."""
+    response = await call_next(request)
+    if request.url.path.startswith(_CSP_EXEMPT_PATH_PREFIXES):
+        return response
+    if "text/html" not in response.headers.get("content-type", "").lower():
+        return response
+    if "content-security-policy" not in response.headers:
+        response.headers["Content-Security-Policy"] = _UI_CSP
+    return response
+
+
 # What a body may weigh (api/body_limit.py): 413 on the `Content-Length`, or the
 # moment a body sent without one passes the budget, before FastAPI spools a form
 # to disk or reads a JSON body whole.  The routes that take a report or a STIX

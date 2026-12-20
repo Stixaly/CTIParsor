@@ -5,6 +5,7 @@ spans in the original coordinate system.
 """
 
 import re
+import unicodedata
 from bisect import bisect_right
 from dataclasses import dataclass
 
@@ -415,8 +416,17 @@ def words(text: str) -> str:
     so a quote that leaves them out still matches: the four dev-run quotes an
     exact comparison missed were `**Filename**:` quoted as `Filename:`, a
     linked name, a table row and a "Corp.Ltd." line break.
+
+    The text is folded with NFKC first, like `locate` folds it through
+    `_LIGATURES`/`_normalise`: a ligature ("ﬁ" U+FB01) is a letter, so without
+    the fold it stays inside the word, and a decomposed accent (NFD "e" + U+0301)
+    is not a word character, so it splits the word — an LLM quote written in
+    plain letters never matched a PDF word, and the citation was judged "not
+    found" (#1252).  The fold is safe here because `words()` is a comparison
+    form: no offset comes out of it.
     """
-    return " " + " ".join(_WORD.findall(_MD_LINK_TARGET.sub("]", text).lower())) + " "
+    folded = unicodedata.normalize("NFKC", _MD_LINK_TARGET.sub("]", text)).lower()
+    return " " + " ".join(_WORD.findall(folded)) + " "
 
 
 def stated_in(quote: str, text_words: str, *, min_words: int = 3) -> bool:

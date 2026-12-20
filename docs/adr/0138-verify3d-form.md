@@ -1,6 +1,6 @@
 # ADR-0138 — La forme de la vérification 3d (lot, citation avant verdict, question à l'aveugle, verdict multi-classes, passage restreint, rôle du consensus)
 
-**Status:** Proposed (mesures publiées, combinaison retenue ci-dessous)
+**Status:** Accepted (2026-12-19; mesures publiées, combinaison retenue ci-dessous — delivered on main: the opt-in `STIX_VERIFY_*` / `CONSENSUS_DISAGREE_REVIEW` flags in `pipeline/stage3d_verify.py`, `pipeline/stage3e_consensus.py`, `tests/test_issue_962.py`)
 **Date:** 2026-12-18
 **Relates to:** issue #962, [ADR-0004](0004-extraction-quality-enhancements.md) (self-verify, aCTIon P3-A), [ADR-0060](0060-evaluation-protocol.md) (protocole de mesure), [ADR-0064](0064-whole-document-relation-steps-read-the-whole-document.md) (lots de 3d), [ADR-0082](0082-what-the-model-could-not-decide-waits-for-an-analyst.md) (revue), [ADR-0119](0119-the-assertion-status-of-a-relationship.md) (#954), issue #670, issue #960 (banc du vérificateur), [ADR-0135](0135-comention-edges-are-identified-inferences.md) (protocole de mesure sans réextraction), `docs/eval/verifier-bench-2026-12-13.md`, `docs/eval/verify3d-forms-2026-12-18.md` (+ `-r2.md`, re-mesure du multiclass à schéma corrigé et de la combinaison blind+paragraph), `evaluation/verify3d_forms.py` (banc)
 

@@ -672,8 +672,16 @@ def test_a_bundle_is_finalized_with_its_verdict(db, owner):
     row = _row(db)
     assert (row["status"], row["bundle_json"], row["bundle_validation"]) == ("for_review", "{}", "invalid")
     assert len(json.loads(row["bundle_validation_errors"])) == 20
+    if owner is not None:
+        # #1259: leaving `processing` released the lease, so the row no longer
+        # carries worker_id — a second owner-checked finalize (a teardown crash,
+        # say) is discarded instead of overwriting the status just written.
+        assert row["worker_id"] is None and row["heartbeat_at"] is None
+        assert worker._finalize_job("j1", "for_review", owner, bundle_json="{}") is False
+        assert _row(db)["bundle_validation"] == "invalid"
 
-    assert worker._finalize_job("j1", "for_review", owner, bundle_json="{}")   # a later bundle, no verdict
+    # a later bundle, no verdict, written without a lease (the rebuild's path)
+    assert worker._finalize_job("j1", "for_review", None, bundle_json="{}")
     row = _row(db)
     assert row["bundle_validation"] is None and row["bundle_validation_errors"] is None
 

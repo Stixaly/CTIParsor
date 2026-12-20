@@ -20,9 +20,11 @@ no out-of-transaction statement slot to offer.  The build therefore takes a
 SHARE lock on its table — reads continue, writes wait for the build; measured
 on the disposable profiling database (500 reports / 40 MB of report text,
 10 000 entities): 14 ms for `idx_entities_value_lower`, 3.3 s for
-`idx_jobs_report_text_tsv`.  `DB_MIGRATION_LOCK_TIMEOUT_S` bounds only the
-wait for the migration advisory lock (api/migrate.py), not this statement:
-the build waits for any open writer on the table.
+`idx_jobs_report_text_tsv`.  Since #1085 (PR #1101) `api/migrate.py` keeps
+`lock_timeout = DB_MIGRATION_LOCK_TIMEOUT_S` in force across every migration
+statement, so this build's wait for an open writer is bounded too: past the
+timeout the statement fails with `LockNotAvailable` and this version rolls
+back instead of waiting forever.
 """
 from api.migrations import Migration, indexes_exist
 

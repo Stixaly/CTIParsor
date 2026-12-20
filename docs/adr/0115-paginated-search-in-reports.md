@@ -1,6 +1,6 @@
 # ADR-0115: Paginated search in reports, with effective permissions and safe excerpts
 
-**Status:** Proposed (2026-12-06)
+**Status:** Accepted (2026-12-19; proposed 2026-12-06 — delivered on main: `GET /api/search`, migration v0023, `tests/test_search_api.py`)
 **Date:** 2026-12-06
 **Deciders:** maintainer
 **Relates to:** ADR-0097 (one team, shared data — the permissions the search

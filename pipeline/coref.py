@@ -22,8 +22,13 @@ Both engines obey the same hard rule: when two antecedents of the same type are
 possible, the anaphor is NEVER resolved — it is recorded as `ambiguous` and
 surfaced for review (rule 4 of the issue).  Resolved mentions are recorded with
 their span, so the chain can be kept in a relationship's proof (the
-`coref_chain` field of RelationshipExtracted, rendered by
-pipeline/edge_justification.py when the SRO carries `x_coref_chain`).
+`coref_chain` field of RelationshipExtracted).  Stage 4 emits that chain as
+`x_coref_chain` on the relationship SRO, rendered by
+pipeline/edge_justification.py; the worker persists it as
+`relationships.coref_chain_json` so a bundle rebuilt from the DB keeps it too
+(column added by migration v0033 — until it lands, a rebuilt bundle's SROs
+simply carry no `x_coref_chain`; the code paths are written to work with or
+without the column).
 
 Setting: COREF_RESOLUTION=off|local|llm (default off — the default changes only
 on a published measurement, as ADR-0121 does for Stage 3t).  The chunk pass of
@@ -33,6 +38,7 @@ call per document.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from collections.abc import Callable, Iterable, Sequence
@@ -161,11 +167,24 @@ class CorefResolution:
                 f"Ambiguous anaphors (do NOT guess; attribute only what the sentence itself names):\n"
                 f"{self.ambiguous_block()}")
 
-    def attach(self, evidence_text: str) -> list[CorefNote]:
-        """The notes (resolved AND ambiguous) whose surface occurs in
-        `evidence_text` — the chain a relationship's quote relies on."""
+    def attach(self, evidence_text: str, span: tuple[int, int] | None = None) -> list[CorefNote]:
+        """The notes (resolved AND ambiguous) the quote `evidence_text` relies
+        on — the chain a relationship's proof keeps.
+
+        Issue #1268: when `span` is given — the (start, end) char offsets of
+        `evidence_text` located in the document text — only the notes whose
+        DOCUMENT offsets fall inside the span are returned
+        (`span[0] <= n.start and n.end <= span[1]`).  Without that filter, an
+        identical anaphor in a completely different paragraph ("It" twice in
+        one report) leaked into the quote and attached the wrong antecedent.
+        Without a span (no document at hand, e.g. a direct call on a bare
+        quote) the surface-only match below is used, as before."""
         if not evidence_text:
             return []
+        if span is not None:
+            start, end = span
+            return [n for n in (*self.notes, *self.ambiguous)
+                    if start <= n.start and n.end <= end]
         low = f" {evidence_text.lower()} "
         out = []
         for n in [*self.notes, *self.ambiguous]:
@@ -173,6 +192,41 @@ class CorefResolution:
             if needle in low or _word_contains(low, n.surface.lower()):
                 out.append(n)
         return out
+
+
+def coref_chain_to_json(chain: Iterable[CorefNote] | None) -> str | None:
+    """#1268 — serialize a resolved chain for the `relationships.coref_chain_json`
+    column (migration v0033): None when the chain is empty, so the column stays
+    NULL for the overwhelming majority of rows."""
+    notes = list(chain or [])
+    if not notes:
+        return None
+    return json.dumps([n.model_dump(mode="json") for n in notes], ensure_ascii=False)
+
+
+def coref_chain_from_json(raw: object) -> list[CorefNote]:
+    """Inverse of `coref_chain_to_json`, tolerant by contract: NULL, unreadable
+    JSON, a non-list, or invalid notes give [] (an unreadable chain is no chain),
+    so a finalize rebuild never fails on a row.  Dropped items are logged."""
+    if not raw or not isinstance(raw, str):
+        return []
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError) as exc:
+        logger.warning("stored coref chain is not valid JSON (%s); the chain is lost", exc)
+        return []
+    if not isinstance(data, list):
+        return []
+    out: list[CorefNote] = []
+    unreadable = 0
+    for item in data:
+        try:
+            out.append(CorefNote.model_validate(item))
+        except ValueError:
+            unreadable += 1
+    if unreadable:
+        logger.warning("%d stored coref note(s) no longer validate and are dropped", unreadable)
+    return out
 
 
 def _word_contains(haystack: str, needle: str) -> bool:
@@ -461,6 +515,7 @@ def resolve_llm(text: str, entities: Iterable[Any], llm_fn: Callable[[str, str],
     for v, t in ents:
         name_spans[v.lower()] = index.spans(v, entity_type=t)
     taken: dict[tuple[int, int], str] = {}   # span -> entity, to detect double assignment
+    contested: dict[tuple[int, int], set[str]] = {}   # #1268: span -> every entity claiming it
 
     for chain in parsed.chains[:_MAX_CHAINS]:
         entity = chain.entity.strip()
@@ -486,13 +541,29 @@ def resolve_llm(text: str, entities: Iterable[Any], llm_fn: Callable[[str, str],
                 res.dropped += 1
                 continue
             key = (s, e)
-            if key in taken and taken[key] != entity:
+            if key in contested:
+                # #1268: the span is already contested — merge this claim into
+                # the ONE ambiguous note (all candidates kept), never resolve,
+                # never append a second note.
+                contested[key].add(entity)
+                for note in res.ambiguous:
+                    if (note.start, note.end) == key:
+                        note.candidates = sorted(contested[key])
+                        break
+                continue
+            if key in taken:
+                if taken[key].lower() == entity.lower():
+                    # #1268: the same entity claiming the same span twice is
+                    # ONE note, not a duplicate.
+                    continue
                 # two entities claim the same span: NEITHER is resolved — the
-                # first assignment is withdrawn, the span goes to review
+                # first assignment is withdrawn, the span goes to review with
+                # every candidate so far.
                 res.notes = [n for n in res.notes if (n.start, n.end) != key]
+                contested[key] = {taken[key], entity}
                 res.ambiguous.append(CorefNote(surface=surf, start=s, end=e, resolves_to="",
                                                entity_type=etype, via="ambiguous",
-                                               candidates=sorted({taken[key], entity})))
+                                               candidates=sorted(contested[key])))
                 continue
             taken[key] = entity
             res.notes.append(CorefNote(surface=surf, start=s, end=e, resolves_to=entity,

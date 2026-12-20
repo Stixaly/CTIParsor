@@ -57,6 +57,12 @@
     "compose volume ollama-models": {},
     "compose volume pg-data-18": {},
     "compose volume prometheus-data": {},
+    "env ALLOW_PLAINTEXT_HTTP": {
+      "set": false,
+      "values": [
+        "0"
+      ]
+    },
     "env ANTHROPIC_API_KEY": {
       "set": true,
       "values": [
@@ -835,6 +841,12 @@
       "set": false,
       "values": [
         "auto"
+      ]
+    },
+    "env OCR_MAX_PAGES": {
+      "set": false,
+      "values": [
+        "500"
       ]
     },
     "env OIDC_CLIENT_ID": {

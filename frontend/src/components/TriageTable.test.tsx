@@ -67,7 +67,7 @@ describe('defangDisplay', () => {
   it('defangs IoC values and leaves everything else untouched', () => {
     expect(defangDisplay('evil-c2-domain.ru', 'domain')).toBe('evil-c2-domain[.]ru')
     expect(defangDisplay('http://evil.com/x', 'url')).toBe('hxxp://evil[.]com/x')
-    expect(defangDisplay('https://evil.com', 'url')).toBe('hxxp://evil[.]com')
+    expect(defangDisplay('https://evil.com', 'url')).toBe('hxxps://evil[.]com')
     expect(defangDisplay('phishing@malicious-domain.com', 'email')).toBe('phishing[@]malicious-domain[.]com')
     expect(defangDisplay('185.220.101.45', 'ipv4')).toBe('185[.]220[.]101[.]45')
     expect(defangDisplay('WellMess', 'malware')).toBe('WellMess')

@@ -131,6 +131,19 @@ the capture fetches each response itself, checks the `Location` of a 3xx before 
 follows it, and refuses a chain longer than ten hops. A refused request or hop
 is counted in the capture's `blocked_requests`.
 
+Response size is capped at `CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES` (50 MiB by default), and the
+cap is enforced **before** the body is read for everything that declares its size on the wire:
+a `Content-Length` above the cap is refused unread, every fetch is sent with
+`Accept-Encoding: identity`, and a response that carries a `Content-Encoding` with no
+`Content-Length` is refused before its body is read — `route.fetch` cannot stream and
+`response.body()` returns the decoded body whole, so a few MiB of chunked gzip could otherwise
+decode to GiB of memory in the worker (#1201). The real memory bound is therefore the cap for
+every response that declares a length or an encoding without one. Two cases are still read
+whole into memory before the cap is applied: a chunked identity response (no `Content-Length`,
+no encoding), and an encoded response whose declared `Content-Length` bounds only its
+compressed bytes — there the capture timeout bounds how long the read can take, not how much
+memory it can hold.
+
 The egress proxy is **required**: `CTIPARSOR_CAPTURE_PROXY` (set by compose) names a
 Squid filter that resolves and connects in one step, which closes DNS rebinding for
 every request. Without it the capture is refused (HTTP 503) before any lookup or
@@ -143,10 +156,30 @@ refusal for development and tests and logs a warning on every capture
 ## HTTP security headers
 What each layer sends. Checked against `api/main.py`, the routes and `docker/nginx/default.conf`.
 
-**The application** (`api/`) sets none of the usual security headers: no
-`X-Frame-Options`, no `X-Content-Type-Options`, no `Referrer-Policy`, no
-`Strict-Transport-Security`, and no `Content-Security-Policy` on the pages of the web UI,
-which the API serves itself. It sets these headers on specific responses only:
+**The application** (`api/`) sends a `Content-Security-Policy` on the HTML pages of the
+web UI, which it serves itself (the SPA mount in `api/main.py`): `index.html` on a direct
+hit, the SPA fallback for unknown non-API paths, and the "frontend not built" notice all
+carry the policy of the `content_security_policy_on_ui_pages` middleware (issue #1235).
+Because the app sends it, one policy covers BOTH serving modes — it reaches the browser
+unchanged on the host port and through the nginx proxy, which hides no header. The policy is
+`default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self'
+'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self';
+frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self';
+frame-ancestors 'self'`. The reasons for each directive are recorded next to the policy in
+`api/main.py`: the built UI loads only same-origin bundles (the Vite assets, the pdf.js
+worker, the Fontsource fonts under `/fonts/`), inline styles are allowed because React's
+`style` attributes and the scoped `<style>` blocks of MarkdownPreview/TriageTable need them
+(styles only — scripts get no `'unsafe-inline'` and there is no `'unsafe-eval'`), markdown
+images are `data:` URIs only (`markdownImages.ts`), and the source viewer's sandboxed iframe
+loads `/api/jobs/{job_id}/source`, which carries its own stricter policy. The UI renders
+permanently text that comes from the analysed documents — reports written by threat actors —
+so the CSP is defense in depth behind React's escaping: an injection that slips through
+cannot load a remote script or read the page back out. The policy is NOT sent on `/api`
+answers (the routes below set their own, stricter one) nor on `/docs`/`/redoc`, whose
+Swagger/ReDoc assets FastAPI loads from a CDN by default. The app sends no HSTS anywhere:
+on the host port the transport is plain HTTP, where a browser ignores the header, and
+behind the proxy nginx adds it (below).
+It sets these headers on specific responses only:
 - `GET /api/jobs/{job_id}/source` sends `Content-Security-Policy: default-src 'none';
   img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action
   'none'` when the source is HTML, XHTML, SVG or XML (`api/routes/jobs.py`). The policy stops
@@ -159,21 +192,29 @@ which the API serves itself. It sets these headers on specific responses only:
   (`api/routes/attack.py`) sends `Cache-Control: no-cache` with an `ETag`.
 
 **The nginx proxy** (`proxy` profile, option C in [docs/deployment.md](docs/deployment.md))
-adds three headers to every response it forwards (`docker/nginx/default.conf`, `always`):
+adds four headers to every response it forwards (`docker/nginx/default.conf`, `always`):
 - `X-Content-Type-Options: nosniff`
 - `X-Frame-Options: SAMEORIGIN`
 - `Referrer-Policy: no-referrer`
+- `Strict-Transport-Security: max-age=31536000` (issue #1235): nginx is the only layer
+  that terminates TLS, so it is the only one that can tell the browser "this host is HTTPS
+  only"; the host port `127.0.0.1:8000` is plain HTTP, where a browser ignores HSTS
+  anyway. No `includeSubDomains`: it would promise HTTPS for every other service on the
+  domain, which is not this proxy's to decide.
 
-It adds no `Content-Security-Policy` and no `Strict-Transport-Security`. The policy of the
-source route above passes through it unchanged. Nginx terminates TLS, so HSTS is the
-proxy's to send, and it does not.
+It adds no `Content-Security-Policy` of its own: the app's policy above (and the stricter
+policies of the source and summary routes) pass through it unchanged, so both serving modes
+enforce exactly the same CSP from a single source.
 
 **Without the proxy**, the port published on the host (`127.0.0.1:8000` by default)
-sends none of the three nginx headers.
+sends the app's CSP on the UI's pages, but none of the four nginx headers and no HSTS —
+correctly so: the transport there is plain HTTP, where HSTS means nothing to a browser.
 
-**The gap.** The web UI has no `Content-Security-Policy` and no HSTS, on either path. No
-document in the repository and no commit message records why. The nginx lines came in with
-the containerization commit `5e2c2f8`, whose message does not give a reason for them. Any
+**Why these headers** (recorded per the rule below, issue #1235). The CSP exists because
+the UI displays attacker-controlled text on every page, and the proxy's HSTS because it is
+the only TLS endpoint; both were verified not to break the built UI (the e2e journey runs
+under the policy with no console violation). The three older nginx lines came in with the
+containerization commit `5e2c2f8`, whose message does not give a reason for them. Any
 change to these headers should be recorded here with its reason.
 
 ## Offline by default
@@ -349,7 +390,7 @@ added together.
 | CVE-2026-116566 (Grype) | CPython 3.14.11, fixed in 3.16 only | `socket.getaddrinfo()` accepts a NUL byte in its host and port and silently truncates them, so a host checked as `public.example\0.internal` could name another. Two hosts given to CTIParsor reach it. One is the host the web capture's SSRF check resolves (`pipeline/web_capture.py`, which also checks corpus tarball URLs); `validate_url` and `_resolve_all` refuse a NUL byte before any resolution, and Chromium refuses such a host too. The other is the OpenCTI export's destination (`api/opencti_client.py`), where `check_url` and `_resolve_all` refuse a NUL byte the same way. The other connections go to hosts the operator configures (NVD, the LLM and vision providers, the database). Revisit with the next Python 3.14 release that carries the fix, or the move to 3.15 (ADR-0079). | 2026-12-17 |
 | CVE-2026-115559, CVE-2026-115791, CVE-2026-16052, CVE-2026-19552 (Grype, Code scanning) | CPython 3.14.11, fixed in 3.16 only (NVD) | `imaplib`'s STARTTLS keeps plaintext read-ahead: `imaplib` is never imported. The `tarfile` and `zipfile` command lines can run a script planted by the archive: CTIParsor calls the modules (`pipeline/detection/sync.py`, `pipeline/stage1_ingestion.py`, `api/routes/coverage.py`), never `python -m tarfile` or `python -m zipfile`. `http.cookies.Morsel` keeps a semicolon in an attribute value: the API's two cookies (`api/auth/deps.py`, `api/routes/auth.py`) set their path, SameSite and Secure attributes from constants, never from input. `ssl.get_server_certificate()` skips the identity check when given `ca_certs`: never called. Revisit with the next Python 3.14 release that carries the fixes, or the move to 3.15 (ADR-0079). | 2026-12-17 |
 | CVE-2026-107784 (Grype, Code scanning) | CPython 3.14.11, fixed in 3.16 only (NVD) | `tarfile`'s "tar" and "data" extraction filters do not reject a member name or link target with a drive but no root (`C:foo`) on Windows: extracting into a relative destination can write outside it. The image and every supported deployment run on Linux, where `C:foo` is an ordinary relative name inside the destination; drive-relative paths exist only on Windows. CTIParsor's only tar extraction is `tar.extractall` in `pipeline/detection/sync.py` (the detection corpus tarballs), which takes the `data` filter and checks every member itself (`_safe_members`) before extracting; no other `tarfile` or `extractall` use in `pipeline/` or `api/`. Revisit with the move to 3.16 or a 3.14 release that carries the fix. | 2026-12-17 |
-| CVE-2026-114603 (GHSA-xcq7-p3pf-p88h), PYSEC-2026-3447 (CVE-2026-59890), GHSA-xmj3-9gf7-h52w (OSV-Scanner, `requirements/requirements-opencti.lock.txt`) | opentelemetry-api 1.35.0 and setuptools 82.0.1, which pycti 7.261215.0 pins (`opentelemetry-api~=1.35.0`, `setuptools~=82.0.0`) | That lock installs only the venv of the OpenCTI check (TESTING.md) on the maintainer's machine, never the image or CI, and the venv runs pycti as a client of a throwaway OpenCTI on loopback. opentelemetry-api's flaw is in parsing an inbound `tracestate` header, which only a server does; setuptools' are in building a source distribution on macOS and in installing a legacy egg on Windows, which the venv never does (pip installs wheels, on Linux). The image's lock has setuptools 84.2.1 and no opentelemetry. Revisit when the check moves to a pycti that lifts the pins. | 2026-11-01 |
+| CVE-2026-114603 (GHSA-xcq7-p3pf-p88h), PYSEC-2026-3447 (CVE-2026-59890), GHSA-xmj3-9gf7-h52w (OSV-Scanner, `requirements/requirements-opencti.lock.txt`) | opentelemetry-api 1.35.0 and setuptools 82.0.1, which pycti 7.261215.0 pins (`opentelemetry-api~=1.35.0`, `setuptools~=82.0.0`) | That lock installs only the venv of the OpenCTI check (TESTING.md) on the maintainer's machine, never the image or CI, and the venv runs pycti as a client of a throwaway OpenCTI on loopback. opentelemetry-api's flaw is in parsing an inbound `tracestate` header, which only a server does; setuptools' are in building a source distribution on macOS and in installing a legacy egg on Windows, which the venv never does (pip installs wheels, on Linux). The image's lock has setuptools 84.1.0 and no opentelemetry (`pip-audit` against OSV reports no known advisory for setuptools 84.1.0, verified locally on 2026-12-19). Revisit when the check moves to a pycti that lifts the pins. | 2026-11-01 |
 
 ## Supported versions
 Fixes land on `main` and ship in the next release. Only the latest release is

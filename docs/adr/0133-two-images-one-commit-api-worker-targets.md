@@ -1,6 +1,6 @@
 # ADR-0133: Two images, one commit — `api` and `worker` targets of one Dockerfile
 
-**Status:** Proposed (feature #1067, sous-tâche #1061-f)
+**Status:** Accepted (2026-12-19; feature #1067, sous-tâche #1061-f — delivered on main: one Dockerfile with `api`/`worker` targets, `CTI_WORKER_IMAGE`, `requirements-api.lock.txt`, `tests/test_issue_1067.py`)
 **Date:** 2026-12-17
 **Deciders:** maintainer
 **Amends:** [ADR-0044](0044-container-images.md) ("one hardened application image"),

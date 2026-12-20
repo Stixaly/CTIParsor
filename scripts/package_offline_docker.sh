@@ -19,7 +19,8 @@ set -euo pipefail
 # the api image (CTI_IMAGE, the `app` service) and the worker image
 # (CTI_WORKER_IMAGE, the `worker`/`bootstrap` services) — `docker save` takes
 # several references into the one images.tar.gz — beside postgres,
-# capture-proxy and alpine.
+# capture-proxy and alpine (all pinned by digest, ALPINE_IMAGE in
+# scripts/offline_lib_docker.sh, #1217).
 # =============================================================================
 
 cd "$(dirname "$0")/.."
@@ -95,7 +96,9 @@ CTI_GIT_REV="$(git rev-parse HEAD 2>/dev/null || echo unknown)" docker compose b
 
 echo "=== [2/8] Pulling supporting images ==="
 docker compose pull postgres capture-proxy
-docker pull alpine:latest
+# Pinned by digest, like every image of the bundle (ALPINE_IMAGE in
+# scripts/offline_lib_docker.sh, #1217): the volume tar steps below run it.
+docker pull "$ALPINE_IMAGE"
 if $WITH_LLM; then
     docker compose --profile ollama pull ollama
 fi
@@ -132,7 +135,7 @@ echo "=== [5/8] Exporting cti-cache (NLP models + corpus clones) ==="
 docker run --rm \
     -v "ctiparsor_cti-cache:/data:ro" \
     -v "$(pwd)/$STAGE_DIR:/backup" \
-    alpine tar czf /backup/cti-cache.tar.gz -C /data .
+    "$ALPINE_IMAGE" tar czf /backup/cti-cache.tar.gz -C /data .
 
 echo "=== [6/8] Exporting the schema + the rule store (pg_dump, no reports) ==="
 db_tables=$(offline_pg_exec psql -U "$DB_USER" -d "$DB_NAME" -tAc \
@@ -170,7 +173,7 @@ if $WITH_LLM; then
     docker run --rm \
         -v "ctiparsor_ollama-models:/data:ro" \
         -v "$(pwd)/$STAGE_DIR:/backup" \
-        alpine tar czf /backup/ollama-models.tar.gz -C /data .
+        "$ALPINE_IMAGE" tar czf /backup/ollama-models.tar.gz -C /data .
 else
     echo "=== [7/8] Skipping Ollama (pass --with-llm to include a local model) ==="
 fi

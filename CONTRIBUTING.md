@@ -17,7 +17,7 @@ and points at the seams where most changes go. Participation follows the
    takes changes only through pull requests, and only once every required
    check passes — the fast tests (ruff, `reuse lint`, mypy, pytest with
    coverage floors), the dependency audit and review, the frontend checks,
-   the container build and smoke test, CodeQL, and four of the five fuzzers
+   the container build and smoke test, CodeQL, and four of the seven fuzzers
    (`Fuzz (baseline_intake)` runs but is not required yet). Run `make ci`
    before pushing: it runs ruff, mypy, pytest and the frontend checks.
 4. The maintainer reviews it; review conversations are resolved before the
@@ -228,8 +228,9 @@ bash scripts/docker_smoke.sh --no-build --job   # also process a sample report e
   in CI's fast tests.
 - **Commits** — branch off `main`; keep a change + its tests + doc update together.
 - **Releases** are cut by the maintainer, following [`docs/releasing.md`](docs/releasing.md).
-  A change adds its CHANGELOG entry under `## [Unreleased]` and leaves the
-  version alone.
+  A change adds its CHANGELOG entry as a file of its own,
+  [`changelog.d/<issue>.md`](changelog.d/README.md), and leaves `CHANGELOG.md`
+  and the version alone.
 - See [Maintenance continuity](docs/maintenance-continuity.md) for what a contributor can do when the maintainer is unavailable.
 
 ## Docs to keep current
@@ -239,7 +240,7 @@ When a feature lands, update: the reference page in [`docs/`](docs/) it touches
 [`api.md`](docs/api.md), [`database-schema.md`](docs/database-schema.md), or the
 project structure in [`development.md`](docs/development.md)),
 [`README.md`](README.md) only if it changes the overview (a highlight, a stage,
-a quick-start step), [`CHANGELOG.md`](CHANGELOG.md), the relevant ADR, and
+a quick-start step), a [`changelog.d/`](changelog.d/README.md) entry, the relevant ADR, and
 [`TESTING.md`](TESTING.md) if coverage changed. Keep the README a landing page:
 detail goes in `docs/`, the README links to it. If you add or replace a
 screenshot, follow [`docs/screenshots/README.md`](docs/screenshots/README.md) and
