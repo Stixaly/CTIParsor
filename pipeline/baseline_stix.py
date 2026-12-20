@@ -1807,7 +1807,8 @@ class MergeResult:
     dropped: dict[str, str]                       # baseline id -> reason, not shipped (rejected / closure)
     removed_relationships: list[dict]             # CTIParsor SROs dropped: {"id", "reason", "kept"?}
     remapped_relationships: dict[str, tuple[str, str]]   # CTIParsor SRO id -> (source_ref, target_ref)
-    rejected: frozenset[str] = frozenset()        # CTIParsor object ids not shipped: the analyst rejected their id
+    rejected: frozenset[str] = frozenset()        # CTIParsor object ids not shipped: the analyst rejected their id,
+                                                  # or they reference a non-shipped id through a _ref property (#1258)
     # Baseline relationships re-issued with what a CTIParsor duplicate added (#492):
     # id -> (the dict that ships, the properties it gained).
     upserted: dict[str, tuple[dict, tuple[str, ...]]] = dataclass_field(default_factory=dict)
@@ -1988,8 +1989,10 @@ def merge_baseline(stix_objects: list, baseline: BaselineBuild) -> MergeResult:
     the CTIParsor relationships this makes self-loops or duplicates of a
     baseline one are dropped.  A CTIParsor object the analyst rejected (its id
     excluded, no kept twin) and the relationships that name it are not shipped
-    either.  Baseline objects are never rewritten.  The chosen Report is not
-    added: Stage 4 re-issues it."""
+    either, and neither is any object that references a non-shipped id through a
+    `_ref` property — a `network-traffic` whose `dst_ref` points at the rejected
+    observable goes with it, transitively (#414, #1258).  Baseline objects are
+    never rewritten.  The chosen Report is not added: Stage 4 re-issues it."""
     index = baseline.index
     report = index.scope_report_id
     candidates = set(index.imported_ids) - ({report} if report else set())
@@ -2056,6 +2059,26 @@ def merge_baseline(stix_objects: list, baseline: BaselineBuild) -> MergeResult:
     rejected = {_str(o, "id") for o in rest
                 if field(o, "type") not in {"relationship", "report", "marking-definition"}
                 and _str(o, "id") in baseline.excluded}
+    # Every id that will not ship: the rejected ones, and every CTIParsor object that references
+    # one through any _ref / _refs property at any depth — a network-traffic's dst_ref to the
+    # rejected IP (#1258).  Shipping such an object would leave a dangling reference in a bundle
+    # Stage 5 still calls validated.  The closure is transitive: an object naming a dropped one
+    # goes with it.  A reference the remap rewrites to a kept baseline object is not dangling.
+    gone = set(rejected) | set(baseline.excluded)
+    referrers: dict[str, list[str]] = {}
+    for o in rest:
+        if field(o, "type") in {"report", "marking-definition"}:
+            continue                      # shipped whole; their own refs are re-issued, not merged
+        for ref in set(iter_refs(o)):
+            if ref not in remap:
+                referrers.setdefault(ref, []).append(_str(o, "id"))
+    queue = deque(sorted(gone))
+    while queue:
+        bad = queue.popleft()
+        for oid in referrers.get(bad, ()):
+            if oid not in gone:
+                gone.add(oid)
+                queue.append(oid)
     parsed = [stix2.parse(baseline.objects[oid], allow_custom=True) for oid in sorted(kept)]
     seen: dict[tuple[Any, Any, Any], str] = {}           # (source, verb, target) -> the relationship kept for it
     for base in parsed:
@@ -2073,7 +2096,13 @@ def merge_baseline(stix_objects: list, baseline: BaselineBuild) -> MergeResult:
     remapped: dict[str, tuple[str, str]] = {}
     stated_relations: set[str] = set()
     for o in rest:
-        if _str(o, "id") in rejected:
+        oid = _str(o, "id")
+        if oid in gone and field(o, "type") not in {"report", "marking-definition"}:
+            # Not shipped: the analyst rejected its id, or it references a non-shipped id
+            # through a _ref property (#1258).  A relationship is ledgered here; any other
+            # object is ledgered through MergeResult.rejected.
+            if field(o, "type") == "relationship":
+                removed.append({"id": oid, "reason": "baseline_rejected"})
             continue
         moved = field(o, "source_ref") in remap or field(o, "target_ref") in remap
         new = _rewrite_ends(o, remap)
@@ -2083,7 +2112,7 @@ def merge_baseline(stix_objects: list, baseline: BaselineBuild) -> MergeResult:
         oid = _str(new, "id")
         source, target = _str(new, "source_ref"), _str(new, "target_ref")
         triple = (source, field(new, "relationship_type"), target)
-        if source in rejected or target in rejected:
+        if source in gone or target in gone:
             removed.append({"id": oid, "reason": "baseline_rejected"})
         elif source == target:
             removed.append({"id": oid, "reason": "self_loop_after_baseline_merge"})
@@ -2118,7 +2147,11 @@ def merge_baseline(stix_objects: list, baseline: BaselineBuild) -> MergeResult:
     stated = set(remap.values()) | shared | stated_relations
     return MergeResult(kept=frozenset(kept), stated=frozenset(stated), remap=remap, dropped=dropped,
                        removed_relationships=removed, remapped_relationships=remapped,
-                       rejected=frozenset(rejected), upserted=upserted)
+                       rejected=frozenset(_str(o, "id") for o in rest
+                                          if _str(o, "id") in gone
+                                          and field(o, "type") not in {"relationship", "report",
+                                                                        "marking-definition"}),
+                       upserted=upserted)
 
 
 def reissue_report(original: dict, kept: AbstractSet[str], added: Sequence[str], enrichment: dict,

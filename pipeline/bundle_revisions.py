@@ -37,10 +37,10 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("fc7a59aa", "2026-12-19",
-     "Baseline remap now tries every kept indicator (duplicate exact patterns remap too, fewer duplicate Indicators "
-     "ship) and the worker pass 2 stamps export props with the ledger, so kept baseline reports keep "
-     "x_ctiparsor_export_mode/x_ctiparsor_validation (#1270)",
+    ("31d6a17e", "2026-12-19",
+     "Rejecting a baseline observable now also drops every object referencing it through any _ref/_refs field "
+     "(e.g. a network-traffic whose dst_ref points at the rejected IP), and lint L01 checks SCO ref fields "
+     "(src_ref, dst_ref, resolves_to_refs, …) so no dangling ref ships in a validated bundle (#1258)",
      "mapping"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
@@ -269,6 +269,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Stage 2b: a name two ATT&CK entities share goes to the one its context names, and the "
      "other no longer blocks a mention of its own (ADR-0105; #914)",
      "extraction"),
+    ("fc7a59aa", "2026-12-19",
+     "Baseline remap now tries every kept indicator (duplicate exact patterns remap too, fewer duplicate Indicators "
+     "ship) and the worker pass 2 stamps export props with the ledger, so kept baseline reports keep "
+     "x_ctiparsor_export_mode/x_ctiparsor_validation (#1270)",
+     "mapping"),
     ("acfd56f", "2026-11-23",
      "Stage 2 IoCs: no IPv4 after a version word, no technology name as a domain, no "
      "imphash/JA3/commit as a file hash; Windows paths with %VAR% or spaces, SHA-512, IPv4 "
