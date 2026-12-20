@@ -925,6 +925,13 @@ theme.
   with its quote. The edge's "Why" text says the actor is the only one named. This changes the bundle output
   (a `BUNDLE_AFFECTING` entry scoped "mapping" goes with the commit); no migration and no API change. The
   effect on precision and recall is not measured yet (`inhouse-bundle`).
+- **Authentication posture hardened (#1216, ADR-0097).** Startup beyond loopback now requires a declared TLS
+  proxy (`FORWARDED_ALLOW_IPS` + `X-Forwarded-Proto: https`) or the explicit `ALLOW_PLAINTEXT_HTTP=1` (added to
+  `.env.example` and `contract/config.json`); a wildcard `FORWARDED_ALLOW_IPS` on a published port is refused
+  (forgeable `X-Forwarded-For`). Account lockout counts failures per (username, client address) and ignores
+  requests already holding a valid session of that account, so a known username can no longer be locked for
+  everyone. `_mask_url` also masks a token placed in the URL userinfo. Additive contract: new `env
+  ALLOW_PLAINTEXT_HTTP` entry.
 - **Bug triage of 2026-11-14: fixes #740 to #841** (decisions in
   [ADR-0102](docs/adr/0102-bug-triage-2026-11-14-behaviour-decisions.md); each fix has a regression test
   named after its issue). Bundles change for the same report (two `BUNDLE_AFFECTING` entries).
