@@ -18,7 +18,7 @@ Delete a line that does not apply to this change.
 
 ## Records
 
-- [ ] A CHANGELOG entry under `## [Unreleased]`; the version left alone
+- [ ] A CHANGELOG entry in its own file, `changelog.d/<issue>.md` (see its README); `CHANGELOG.md` and the version left alone
 - [ ] The documentation the change touches; a new ADR in `docs/adr/`, and its index, when a decision changes
 - [ ] A stable surface changed (API schema, `main.py` arguments, container commands, `.env.example`, Compose layout, STIX custom properties or ids): `make contract` run and `contract/` committed. A breaking change needs `make contract ACCEPT_BREAKING=1` and a CHANGELOG entry
 - [ ] Stage 4 or 5 now emits different objects for the same input: the commit is listed in `BUNDLE_AFFECTING` (`pipeline/bundle_revisions.py`)

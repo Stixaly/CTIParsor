@@ -3,7 +3,8 @@
 All notable changes to CTIParsor are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/). Versions follow
 [Semantic Versioning](https://semver.org/) from 0.1.0;
-`scripts/release.py prepare` turns `[Unreleased]` into the release's section
+a change adds its entry in `changelog.d/`, and `scripts/release.py prepare`
+turns those and `[Unreleased]` into the release's section
 ([docs/releasing.md](docs/releasing.md)). Within a section, entries group by
 theme.
 
