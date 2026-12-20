@@ -40,6 +40,7 @@ const api = vi.hoisted(() => ({
   inspectBaseline: vi.fn(),
   fetchBundleWithVerdict: vi.fn(),
   fetchLlmDiagnostic: vi.fn(),
+  deleteJob: vi.fn(),
   cancelJob: vi.fn(),
   rerunJob: vi.fn(),
 }))
@@ -52,6 +53,7 @@ vi.mock('../api/client', async importOriginal => ({
   inspectBaseline: api.inspectBaseline,
   fetchBundleWithVerdict: api.fetchBundleWithVerdict,
   fetchLlmDiagnostic: api.fetchLlmDiagnostic,
+  deleteJob: api.deleteJob,
   cancelJob: api.cancelJob,
   rerunJob: api.rerunJob,
 }))
@@ -97,6 +99,7 @@ beforeEach(() => {
   api.inspectBaseline.mockReset()
   api.fetchLlmDiagnostic.mockReset().mockResolvedValue(diag(true))
   api.fetchBundleWithVerdict.mockReset()
+  api.deleteJob.mockReset()
   api.cancelJob.mockReset()
   api.rerunJob.mockReset()
 })
@@ -357,5 +360,99 @@ describe('Dashboard — cancelling a run and running again (#1150)', () => {
     expect(await screen.findByText('lazarus.pdf')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Cancel/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Run again/ })).not.toBeInTheDocument()
+  })
+})
+
+// #1240: deleting a report is irreversible — it asks first (like cancelling,
+// #1150), a declined confirm sends nothing, and a double click sends a single
+// DELETE (the second would 404 and show a misleading alert).
+describe('Dashboard — deleting a report (#1240)', () => {
+  const RUNNING: Job = { ...JOB, id: 'job-run', original_filename: 'lazarus.pdf', status: 'processing' }
+
+  function renderAs(role: 'reader' | 'analyst', listed: Job[]) {
+    api.fetchJobs.mockResolvedValue(listed)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={{
+          status: 'signed-in' as const,
+          me: { auth_mode: 'local' as const, username: 'u', display_name: 'U', role, auth_source: 'local' as const, csrf_token: 'c' },
+          can: (minimum: 'reader' | 'analyst' | 'admin') => minimum === 'reader' || role === 'analyst',
+          setMe: () => undefined, signOut: () => Promise.resolve(), refresh: () => Promise.resolve(),
+        }}>
+          <MemoryRouter initialEntries={['/dashboard']}>
+            <Routes><Route path="/dashboard" element={<Dashboard />} /></Routes>
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    )
+  }
+
+  it('sends nothing when the confirmation is declined', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderAs('analyst', [JOB])
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete report' }))
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('apt29.pdf'))
+    expect(api.deleteJob).not.toHaveBeenCalled()
+    confirm.mockRestore()
+  })
+
+  it('deletes exactly once when the confirmation is accepted', async () => {
+    api.deleteJob.mockResolvedValue({ deleted: 'job-1' })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderAs('analyst', [JOB])
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete report' }))
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('apt29.pdf'))
+    await waitFor(() => expect(api.deleteJob).toHaveBeenCalledTimes(1))
+    expect(api.deleteJob).toHaveBeenCalledWith('job-1')
+    confirm.mockRestore()
+  })
+
+  it('sends a single DELETE on a rapid double click', async () => {
+    // The request stays in flight: the second click must not fire a second one.
+    api.deleteJob.mockReturnValue(new Promise(() => {}))
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderAs('analyst', [JOB])
+
+    const btn = await screen.findByRole('button', { name: 'Delete report' })
+    fireEvent.click(btn)
+    await waitFor(() => expect(api.deleteJob).toHaveBeenCalledTimes(1))
+    expect(api.deleteJob).toHaveBeenCalledWith('job-1')
+
+    // While the DELETE is in flight the button is disabled; extra clicks —
+    // even if they reached the handler — must not send a second request.
+    expect(btn).toBeDisabled()
+    fireEvent.click(btn)
+    fireEvent.click(btn)
+    await new Promise(r => setTimeout(r, 20))
+    expect(api.deleteJob).toHaveBeenCalledTimes(1)
+    confirm.mockRestore()
+  })
+
+  it('asks before removing a running job from the activity strip too', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderAs('analyst', [RUNNING])
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove job' }))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('lazarus.pdf'))
+    expect(api.deleteJob).not.toHaveBeenCalled()
+
+    api.deleteJob.mockResolvedValue({ deleted: 'job-run' })
+    confirm.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove job' }))
+    await waitFor(() => expect(api.deleteJob).toHaveBeenCalledWith('job-run'))
+    confirm.mockRestore()
+  })
+
+  it('gives a reader no delete button', async () => {
+    renderAs('reader', [JOB, RUNNING])
+
+    expect(await screen.findByText('apt29.pdf')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete report' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove job' })).not.toBeInTheDocument()
   })
 })
