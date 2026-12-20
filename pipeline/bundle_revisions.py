@@ -37,7 +37,7 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("2e7f7fd2", "2026-12-19",
+    ("98691055", "2026-12-19",
      "With COREF_RESOLUTION enabled, SROs now carry x_coref_chain (span-filtered anaphor resolution, persisted via "
      "relationships.coref_chain_json, migration v0033); default off, bundles unchanged (#1268)",
      "mapping"),
