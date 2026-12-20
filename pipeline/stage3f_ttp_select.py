@@ -480,7 +480,7 @@ def salvage_selection(raw: str) -> list[dict] | None:
     # and not inside a string: a list nested in an object (`{"chosen": [...`) is
     # not a bare list, and a bracket in a quote neither opens nor closes anything.
     list_starts: list[int] = []
-    stack: list[str] = []
+    open_brackets: list[str] = []
     in_string = False
     escaped = False
     for i, ch in enumerate(raw):
@@ -493,11 +493,11 @@ def salvage_selection(raw: str) -> list[dict] | None:
         elif in_string:
             continue
         elif ch in "{[":
-            if ch == "[" and not stack:
+            if ch == "[" and not open_brackets:
                 list_starts.append(i)
-            stack.append(ch)
-        elif ch in "}]" and stack:
-            stack.pop()
+            open_brackets.append(ch)
+        elif ch in "}]" and open_brackets:
+            open_brackets.pop()
     first_out: list[dict] | None = None
     for pos in list_starts:
         # The list opened at `pos` is still open at the end of the answer, as the
