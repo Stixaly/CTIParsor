@@ -37,7 +37,7 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("0a0ad8df", "2026-12-19",
+    ("310d7528", "2026-12-19",
      "Stage 2e GLiNER windows are sized in tokens under the 384-token model limit (GLINER_CHUNK_TOKENS=320): text "
      "bands previously skipped between character chunks are now read, which can add GLiNER entities and mentions "
      "(#1245)",
