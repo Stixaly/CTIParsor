@@ -1228,7 +1228,10 @@ def build_stix_bundle(
     for ttp in llm_result.ttps:
         external_refs = []
         if ttp.mitre_id and ttp.mitre_id.strip():
-            mid = ttp.mitre_id
+            # stripped: attack_pattern_id() below normalises the same way, so a
+            # padded id ("T1566.001 ") is the same technique — its external_id
+            # and url must not carry the padding (#1264).
+            mid = ttp.mitre_id.strip()
             # Route by ID family:
             #   CAPEC-NNN  → Common Attack Pattern Enumeration and Classification
             #   TA0NNN     → MITRE ATT&CK tactic
@@ -1382,21 +1385,27 @@ def build_stix_bundle(
 
     for entity in raw_entities:
         if entity.entity_type == EntityType.CVE:
-            key = entity.value.lower()
-            existing = name_to_stix.of_type(key, "vulnerability")
+            # Whitespace is not part of the CVE: named_object_id() strips, so
+            # the dedup key, the id and every emitted field must strip too —
+            # else "CVE-2024-1234 " slips past the key check and ships a second
+            # SDO under the same id, with an invalid NVD url (#1264).
+            val = entity.value.strip()
+            key = val.lower()
+            vuln_id = stix_ids.named_object_id("vulnerability", val)
+            existing = name_to_stix.of_type(key, "vulnerability") or next(
+                (o for o in stix_objects if getattr(o, "id", None) == vuln_id), None)
             if existing:
                 # same CVE from a second source — don't create duplicate SDO
                 led.entity(entity.value, EntityType.CVE.value, "merged",
                            obj=existing, reason="same_value")
                 continue
-            vuln_id = stix_ids.named_object_id("vulnerability", entity.value)
             # `x_cvss_*`, not `x_mitre_cvss_*`: this comes from CIRCL/NVD, and the
             # `x_mitre_` namespace would assert a MITRE provenance the value does
             # not have.  The vector is only emitted when present — a null custom
             # property is worse than an absent one for a consumer.
             kwargs: dict = {}
-            if cve_metadata and entity.value in cve_metadata:
-                meta = cve_metadata[entity.value]
+            if cve_metadata and val in cve_metadata:
+                meta = cve_metadata[val]
                 if meta.get("description"):
                     kwargs["description"] = meta["description"]
                 if meta.get("cvss_score") is not None:
@@ -1406,12 +1415,12 @@ def build_stix_bundle(
                     kwargs["custom_properties"] = custom
 
             obj = stix2.Vulnerability(
-                name=entity.value,
+                name=val,
                 external_references=[
                     stix2.ExternalReference(
                         source_name="cve",
-                        external_id=entity.value,
-                        url=f"https://nvd.nist.gov/vuln/detail/{entity.value}",
+                        external_id=val,
+                        url=f"https://nvd.nist.gov/vuln/detail/{val}",
                     )
                 ],
                 id=vuln_id,

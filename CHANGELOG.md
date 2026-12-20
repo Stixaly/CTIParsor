@@ -608,6 +608,10 @@ theme.
   and `dropped_trace(since=trace_mark())` gives Stage 3doc its own removals even when the trace was already full.
 - **`GET /api/jobs/{id}/funnel` answers 500 "Bundle ledger JSON is corrupted" on an unparsable ledger (#967,
   #1036),** like `/bundle/ledger`, instead of a funnel without its Stage 4/4b removals that read as clean.
+- **Stage 4 strips CVE and ATT&CK ids before dedup (#1264).**
+  A whitespace-padded value (`CVE-2024-1234 `) now yields a single `vulnerability` with clean `name`/`external_id`/NVD
+  URL and a `validated` bundle, instead of a duplicate object pair failing Stage 5. Bundle-affecting (BUNDLE_AFFECTING).
+  Covered by `tests/test_issue_1264.py`.
 - **A job's `done` event is stored in the same transaction as its terminal status.** The worker used to
   write the status and then the `done` event (with the `error` of a failed run) in a second write, so a
   slow write or a process that died between the two left the client with a fallback `done` and no reason

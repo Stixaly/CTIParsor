@@ -287,6 +287,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Stage 4b's ATT&CK reference-grounding edges are withheld from the exported bundle by default "
      "(completion.reference off) and listed in the mapping ledger's withheld list (ADR-0106; #666)",
      "mapping"),
+    ("09ecf640", "2026-12-19",
+     "CVE and ATT&CK ids are stripped before dedup in Stage 4: a whitespace-padded value (ex. 'CVE-2024-1234 ') now "
+     "produces a single vulnerability with clean name/external_id/NVD URL instead of a duplicate object pair that "
+     "failed Stage 5 validation (#1264)",
+     "mapping"),
     ("e3e0c59", "2026-12-13",
      "A new Report uses the source publication date when known and carries the threat-report type "
      "(ADR-0120; #978)",
