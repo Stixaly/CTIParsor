@@ -600,6 +600,11 @@ theme.
   (`fuzz/fuzz_office_intake.py`, seeds in `fuzz/corpus/office_intake/`). Slide figures are not
   read yet (text only). Tests: `tests/test_stage1_office.py`, `tests/test_upload_office.py`,
   `tests/test_fuzz_targets.py`.
+- **Two-pass relation extraction no longer drops pairs on multi-chunk reports (#1267).**
+  `candidate_relationship_pairs` validates mention offsets against the chunk text (falling back to a chunk-local span
+  scan), so document-level offsets past the chunk no longer lose pairs and offset collisions no longer create false
+  ones. Only affects `TWO_PASS_RELATIONS=true` multi-chunk reports (BUNDLE_AFFECTING). Covered by
+  `tests/test_issue_1267.py`.
 - **The `BUNDLE_AFFECTING` registry lists #666 and points #976 at its landing commit (#1034, #1035).** The
   #976 entry named a placeholder sha that predates the feature (now `dd75c9f`), and #666 (ADR-0106) never
   added its entry, so bundles built before it were not marked stale and kept shipping `attack-reference:` edges.

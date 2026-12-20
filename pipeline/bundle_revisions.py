@@ -283,6 +283,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "MITRE's bundle lists them), its x_mitre_* properties, and the report sentence that justifies "
      "it in its description, quote first then the model's summary marked as such (ADR-0107; #976)",
      "mapping"),
+    ("bbea62ce", "2026-12-19",
+     "Two-pass candidate pairs validate mention offsets against the chunk text: pairs whose entities live outside "
+     "the current chunk are now produced instead of dropped, and inter-chunk offset collisions no longer create false "
+     "pairs; only affects TWO_PASS_RELATIONS=true multi-chunk reports (#1267)",
+     "extraction"),
     ("3d905cc", "2026-12-06",
      "Stage 4b's ATT&CK reference-grounding edges are withheld from the exported bundle by default "
      "(completion.reference off) and listed in the mapping ledger's withheld list (ADR-0106; #666)",
