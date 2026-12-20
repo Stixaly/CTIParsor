@@ -313,6 +313,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "The Stage 3 extraction prompt gains a coreference-notes section (\"None.\" while COREF_RESOLUTION=off), so "
      "the prompt fingerprint and the exported bundle change (ADR-0121; #951)",
      "extraction"),
+    ("66bda3a5", "2026-12-19",
+     "A domain-with-path LIKE pattern escapes the path's _ and % (STIX 2.1 §9.6), so an Indicator pattern "
+     "no longer matches any character at an underscore or any suffix at a percent (#1200)",
+     "mapping"),
     ("6756d36a", "2026-12-18",
      "Objects can carry cited governed properties (is_family only on a cited sample, indicator_types from the "
      "cited role/lexicon, malware_types, kill_chain_phases…) with x_ctiparsor_citations (ADR-0139; #975)",

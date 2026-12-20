@@ -841,6 +841,11 @@ theme.
   microsoft/playwright#43242, so a URL capture with JavaScript enabled could come back empty when
   the page loaded its content through a redirected, credentialed cross-origin request. The 1.65.2
   driver, built on 2026-11-13, carries the fix.
+- **Four small defects from the 19-day PR review (#1200).** (1) A domain-with-path `LIKE` pattern now escapes the
+  path's `_` and `%` wildcards (STIX 2.1 §9.6) — bundle-affecting, see `BUNDLE_AFFECTING`. (2) The triage table's
+  defang keeps `https://` → `hxxps://`. (3) Bundle lint L02 now fires only on duplicate names of named SDOs, not
+  on two `file` objects with the same name and different hashes. (4) The opt-in blind 3d form
+  (`STIX_VERIFY_BLIND`) is documented as not rendering assertion polarity (incompatible with ADR-0119).
 - **Five CPython 3.14.10 alerts are reviewed and accepted.** CVE-2026-124249 (`http.cookiejar`),
   CVE-2026-115559 (`imaplib`), CVE-2026-115791 (the `tarfile` / `zipfile` command lines),
   CVE-2026-16052 (`http.cookies.Morsel`) and CVE-2026-19552 (`ssl.get_server_certificate`) are

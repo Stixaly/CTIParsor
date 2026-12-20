@@ -3311,6 +3311,18 @@ def _escape_stix_value(v: str) -> str:
     return v.replace("\\", "\\\\").replace("'", "\\'")
 
 
+def _escape_stix_like(v: str) -> str:
+    r"""Escape a value for a STIX 2.1 LIKE pattern (§9.6), on top of the string-
+    literal escapes of `_escape_stix_value`: a raw `_` or `%` must not act as a
+    wildcard, so it is emitted as `\_` / `\%` in the LIKE string value — i.e.
+    `\\_` / `\\%` in the pattern text, because a STIX string literal lets only
+    `\\` and `\'` follow a backslash (a raw `\_` in the pattern text does not
+    parse; checked against stix2patterns).  LIKE patterns only: an `=` comparison
+    takes `_`/`%` literally, so it must keep using `_escape_stix_value` alone."""
+    return _escape_stix_value(
+        v.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"))
+
+
 def _schemeless_url_indicator_props(value: str, report_text: str, *,
                                     written: str | None = None,
                                     evidence_text: str | None = None) -> dict:
@@ -3376,7 +3388,13 @@ def _build_stix_pattern(ioc_value: str, sco) -> str | None:
         # not_a_uri and Stage 5 the uri format — so the pattern matches the URL by
         # its shape: any scheme, this host, this path.  No scheme is invented.
         host, _, path = ioc_value.partition("/")
-        return f"[url:value LIKE '%://{_escape_stix_value(host.lower() + '/' + path)}%']"
+        # #1200: the host+path's own `_` and `%` are LIKE wildcards — escape them
+        # (_escape_stix_like, STIX 2.1 §9.6 `\_` `\%`) so the path matches
+        # literally.  The leading and trailing `%` stay on purpose: the report
+        # named a host+path, not a whole URL, so the pattern is deliberately a
+        # prefix match (a query string `gate.php?id=2` or a sub-path of the named
+        # resource still matches); only the path's own wildcards are escaped.
+        return f"[url:value LIKE '%://{_escape_stix_like(host.lower() + '/' + path)}%']"
     if sco_type == "ipv4-addr":
         return f"[ipv4-addr:value = '{esc}']"
     elif sco_type == "ipv6-addr":

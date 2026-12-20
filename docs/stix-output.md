@@ -667,7 +667,7 @@ The checks are informative and do not change Stage 5's verdict or the bundle.
 | Rule | Finding | Severity |
 |---|---|---|
 | L01 | Dangling STIX references in the checked fields; standard TLP markings are exempt | Warning |
-| L02 | Distinct objects with the same type and full name after case folding and whitespace normalization | Warning |
+| L02 | Distinct **named SDOs** (malware, threat-actor, tool, intrusion-set, campaign, identity…) with the same type and full name after case folding and whitespace normalization; named SCOs (e.g. two `file` objects with the same `name` but different hashes) are not duplicates | Warning |
 | L03 | Same normalized name across types | Info for malware/tool, warning for other pairs |
 | L04 | Relationship verb changed to `related-to` in the mapping ledger | Info |
 | L05 | Duplicate or reverse-direction relationships with the same verb | Warning for duplicates, info for reverse direction |
