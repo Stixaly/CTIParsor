@@ -47,6 +47,15 @@ def quote_key(sentence: str) -> str:
     return collapse_whitespace(sentence).rstrip(_TRAILING_PUNCTUATION)
 
 
+def _lower_keep_offsets(text: str) -> str:
+    """`text` lower-cased one character at a time, keeping any whose lower case
+    is longer than one character ("İ" → "i" + U+0307): the result has the same
+    length as `text`, so an offset in it names the same offset in `text`.
+    Names are lowered with the SAME expression as the sentences, so a name
+    holding "İ" is searched for exactly as the text writes it (#1250)."""
+    return "".join(c if len(c.lower()) != 1 else c.lower() for c in text)
+
+
 def find_mentions(text: str, names_by_id: Mapping[str, Sequence[str]], *,
                   limit: int = 3, max_chars: int = 400,
                   cased: Collection[str] = frozenset()) -> dict[str, list[str]]:
@@ -58,11 +67,14 @@ def find_mentions(text: str, names_by_id: Mapping[str, Sequence[str]], *,
     silence").  At most `limit` sentences per id, each collapsed to one line and
     cut to `max_chars`.  Only ids with at least one sentence are in the result.
     """
-    cased_keys = {collapse_whitespace(name).lower() for name in cased}
+    # The needles are lowered with the same per-character expression as the
+    # sentences below, so the two sides of `find` agree even where `str.lower()`
+    # is not length-preserving ("İ") (#1250).
+    cased_keys = {_lower_keep_offsets(collapse_whitespace(name)) for name in cased}
     needles: dict[str, list[tuple[str, bool]]] = {}
     for mention_id, names in names_by_id.items():
         kept = [(key, key in cased_keys)
-                for key in (collapse_whitespace(name).lower() for name in names)
+                for key in (_lower_keep_offsets(collapse_whitespace(name)) for name in names)
                 if len(key) >= _MIN_NAME_LENGTH]
         if kept:
             needles[mention_id] = kept
@@ -76,8 +88,9 @@ def find_mentions(text: str, names_by_id: Mapping[str, Sequence[str]], *,
         key = collapse_whitespace(text[start:end])
         # Lower-cased one character at a time, keeping any whose lower case is
         # longer ("İ"): the copy keeps the sentence's offsets, so the casing of
-        # a match can be read in `key` at the same position.
-        lowered = "".join(c if len(c.lower()) != 1 else c.lower() for c in key)
+        # a match can be read in `key` at the same position — and the needles,
+        # lowered the same way above, meet it (#1250).
+        lowered = _lower_keep_offsets(key)
         for mention_id, kept in needles.items():
             shown = found[mention_id]
             if len(shown) < limit and key not in shown and any(

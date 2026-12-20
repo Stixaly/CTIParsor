@@ -16,7 +16,6 @@ import base64
 import json
 import logging
 import os
-import re
 import struct
 import time
 import urllib.error
@@ -30,6 +29,8 @@ from dotenv import load_dotenv
 
 from pipeline.env_flags import env_float
 from pipeline.llm_parse import strip_reasoning
+from pipeline.regex_safety import PY_WHITESPACE as _WS
+from pipeline.regex_safety import compile_pattern
 from pipeline.vllm_options import vllm_extra_body
 
 try:
@@ -267,26 +268,97 @@ def _open(req: urllib.request.Request, timeout: float):
 
 #: Credential-looking fragments a probe error may carry — an echoed
 #: Authorization header, a `user:pass@` in a URL, a `key: value` pair — redacted
-#: from anything that leaves the process as a reason (ADR-0112).
+#: from anything that leaves the process as a reason (ADR-0112).  Compiled
+#: through `compile_pattern` (ADR-0049), so RE2 runs them in linear time where
+#: installed; the classes say `PY_WHITESPACE`, not `\s`, which RE2 keeps to
+#: ASCII — both engines read the same blanks.
 _CREDENTIAL_PATTERNS = (
-    re.compile(r"(?i)bearer\s+\S+"),
-    re.compile(r"(?i)(api[_-]?key|token|secret|password|passwd|authorization)\s*[:=]\s*[\"']?[^\s\"',;}]+"),
-    re.compile(r"(?i)[a-z0-9._%+-]+:[^/@\s]+@"),
+    compile_pattern(r"(?i)bearer[" + _WS + r"]+[^" + _WS + r"]+"),
+    compile_pattern(r"(?i)(api[_-]?key|token|secret|password|passwd|authorization)"
+                    r"[" + _WS + r"]*[:=][" + _WS + r"]*[\"']?"
+                    r"[^" + _WS + r"\"',;}]+"),
+    compile_pattern(r"(?i)[a-z0-9._%+-]+:[^/@" + _WS + r"]+@"),
 )
+
+#: An error text is cut to this many characters before `_redact`'s patterns
+#: run: a served reason needs no more, and the cut bounds their work even when
+#: google-re2 is absent and stdlib `re` runs them — the `user:pass@` pattern
+#: above is quadratic on input without `@` (#1253).
+_REDACT_MAX_CHARS = 2_000
 
 
 def _redact(text: str) -> str:
-    """`text` with anything that looks like a credential replaced: a probe's
-    error text is served (as `unavailable_reason`, then in the install
-    diagnostic), and a server may echo the request's headers in its error body."""
+    """`text`, cut to `_REDACT_MAX_CHARS`, with anything that looks like a
+    credential replaced: a probe's error text is served (as
+    `unavailable_reason`, then in the install diagnostic), and a server may
+    echo the request's headers in its error body."""
+    text = text[:_REDACT_MAX_CHARS]
     for pat in _CREDENTIAL_PATTERNS:
         text = pat.sub("<redacted>", text)
     return text
 
 
+#: Largest model-server response kept in memory, in bytes (#1234): the body is
+#: read in chunks and refused one byte past the cap, so a misconfigured or
+#: compromised server cannot OOM the worker.  Configurable through
+#: VISION_MAX_RESPONSE_BYTES; unset, not an integer, or below 1 falls back to
+#: this default (same rule as CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES).
+_DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+_READ_CHUNK = 65536
+
+
+class _ResponseTooLarge(RuntimeError):
+    """A model-server response is above the byte cap, as declared or as read (#1234)."""
+
+
+def _max_response_bytes() -> int:
+    """The response cap in bytes: VISION_MAX_RESPONSE_BYTES when it is a positive
+    integer, the documented default otherwise."""
+    raw = os.environ.get("VISION_MAX_RESPONSE_BYTES", "").strip()
+    if not raw:
+        return _DEFAULT_MAX_RESPONSE_BYTES
+    try:
+        cap = int(raw)
+    except ValueError:
+        logger.warning("VISION_MAX_RESPONSE_BYTES=%r is not an integer — using %d",
+                       raw, _DEFAULT_MAX_RESPONSE_BYTES)
+        return _DEFAULT_MAX_RESPONSE_BYTES
+    if cap < 1:
+        logger.warning("VISION_MAX_RESPONSE_BYTES=%d is below 1 — using %d",
+                       cap, _DEFAULT_MAX_RESPONSE_BYTES)
+        return _DEFAULT_MAX_RESPONSE_BYTES
+    return cap
+
+
+def _read_capped(resp, cap: int) -> bytes:
+    """The body of `resp`, at most `cap` bytes, read in chunks: one byte past the
+    cap aborts the read (#1234).  Content-Length is only used to refuse early,
+    never to allow — a server can declare anything."""
+    declared = (resp.headers.get("Content-Length") or "").strip()
+    if declared.isdigit() and int(declared) > cap:
+        raise _ResponseTooLarge(
+            f"the model server declared {declared} bytes, above the {cap}-byte cap (VISION_MAX_RESPONSE_BYTES)"
+        )
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = resp.read(min(_READ_CHUNK, cap + 1 - total))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+        if total > cap:
+            raise _ResponseTooLarge(
+                f"the model server answered more than {cap} bytes — read aborted at the cap "
+                f"(VISION_MAX_RESPONSE_BYTES)"
+            )
+    return b"".join(chunks)
+
+
 def _http_json(url: str, payload: dict, headers: dict[str, str], timeout: float) -> dict:
-    """POST JSON and return the decoded response.  An HTTP error raises with the
-    status code only: the response body is never put in the exception, because
+    """POST JSON and return the decoded response.  The body is read under the
+    VISION_MAX_RESPONSE_BYTES cap (_read_capped, #1234).  An HTTP error raises with
+    the status code only: the response body is never put in the exception, because
     a server may echo the request's Authorization header in it (ADR-0112).
     A 3xx is never followed either: the request may carry that header, and the
     default redirect handler would recopy it to the Location's host (#1195)."""
@@ -294,7 +366,7 @@ def _http_json(url: str, payload: dict, headers: dict[str, str], timeout: float)
     req = urllib.request.Request(_web_url(url), data=data, headers=headers, method="POST")  # noqa: S310 — http(s)
     try:
         with _open(req, timeout=timeout) as resp:  # noqa: S310 — http(s), _web_url, no redirect followed (#1195)
-            return json.loads(resp.read().decode("utf-8"))
+            return json.loads(_read_capped(resp, _max_response_bytes()).decode("utf-8"))
     except RedirectRefused as e:
         raise RuntimeError(f"HTTP {e.code} (redirect refused)") from e
     except urllib.error.HTTPError as e:
@@ -303,12 +375,13 @@ def _http_json(url: str, payload: dict, headers: dict[str, str], timeout: float)
 
 def _http_get_json(url: str, headers: dict[str, str], timeout: float) -> dict:
     """GET JSON and return the decoded response.  Same rules as `_http_json`:
-    an HTTP error raises with the status code only, never the body, and a 3xx
-    is refused, not followed (#1195)."""
+    the body is read under the VISION_MAX_RESPONSE_BYTES cap (#1234), an HTTP
+    error raises with the status code only, never the body, and a 3xx is
+    refused, not followed (#1195)."""
     req = urllib.request.Request(_web_url(url), headers=headers, method="GET")  # noqa: S310 — http(s), _web_url
     try:
         with _open(req, timeout=timeout) as resp:  # noqa: S310 — http(s), _web_url, no redirect followed (#1195)
-            return json.loads(resp.read().decode("utf-8"))
+            return json.loads(_read_capped(resp, _max_response_bytes()).decode("utf-8"))
     except RedirectRefused as e:
         raise RuntimeError(f"HTTP {e.code} (redirect refused)") from e
     except urllib.error.HTTPError as e:

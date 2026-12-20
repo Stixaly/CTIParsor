@@ -719,11 +719,21 @@ def _individual_threat_actor(actor_types: Any) -> bool:
     return any(str(value).lower() == "individual" for value in actor_types or [])
 
 
+def _threat_actor_types(obj: dict) -> Any:
+    """The STIX 2.1 `threat_actor_types` (plural, §4.17) of a threat-actor.
+    The legacy singular key is honoured only as a fallback (#1262): a malformed
+    bundle carrying it keeps its class instead of losing the property."""
+    value = obj.get("threat_actor_types")
+    if value is None:
+        value = obj.get("threat_actor_type")
+    return value
+
+
 def preview_entity_type(obj: dict) -> str | None:
     """The concrete OpenCTI type the push would use, if covered by preview."""
     kind = obj["type"]
     if kind == "threat-actor":
-        actor_types = obj.get("threat_actor_type")
+        actor_types = _threat_actor_types(obj)
         if actor_types is not None and not isinstance(actor_types, (str, list)):
             return None
         if _individual_threat_actor(actor_types):
@@ -855,7 +865,7 @@ def _mutation_for(obj: dict) -> tuple[str, dict] | None:
                 inp["description"] = obj["description"]
             if obj.get("aliases"):
                 inp["aliases"] = _str_list(obj["aliases"])
-            actor_types = obj.get("threat_actor_type") or []
+            actor_types = _threat_actor_types(obj) or []
             if isinstance(actor_types, str):
                 actor_types = [actor_types]
             if actor_types:

@@ -49,7 +49,7 @@ from typing import Any, Callable, Iterator
 # Initialize logging
 from api.logging_config import get_logger
 from models.schemas import EntityType, RawEntity
-from pipeline.env_flags import env_bool, env_float, env_int
+from pipeline.env_flags import env_bool, env_bounded_float, env_bounded_int
 from pipeline.overrides import drop_denied
 from pipeline.regex_safety import compile_pattern
 from pipeline.thresholds import get_threshold
@@ -70,7 +70,7 @@ _TRUNCATION_WARNING = re.compile(r"Sentence of length \d+ has been truncated")
 # See .env.example for the full model option list.
 _SKIP_HEAVY        = env_bool("SKIP_HEAVY_MODELS")
 _GLINER_MODEL_ID   = os.getenv("GLINER_MODEL",     "urchade/gliner_large-v2.1")
-_GLINER_THRESHOLD  = env_float("GLINER_THRESHOLD", default=0.40)
+_GLINER_THRESHOLD  = env_bounded_float("GLINER_THRESHOLD", default=0.40)
 _GLINER_ENABLED    = env_bool("GLINER_ENABLED", default=True)
 
 # ── Label → EntityType mapping ────────────────────────────────────────────────
@@ -122,7 +122,11 @@ _GLINER_LABELS = _configured_labels()
 # Net effect: ~halves the number of GLiNER model passes compared to 800 chars.
 #
 # Configurable via GLINER_CHUNK_CHARS env var if you need to tune.
-_CHUNK_CHARS    = env_int("GLINER_CHUNK_CHARS", default=1600)
+# Bounded (#1246): GLINER_CHUNK_CHARS=0 or negative used to read zero chunks and
+# the stage was still recorded `ran` with 0 entities — now the read warns and
+# keeps the default, and run_gliner() fails the stage explicitly when a
+# non-empty text yields no chunk at all.
+_CHUNK_CHARS    = env_bounded_int("GLINER_CHUNK_CHARS", default=1600)
 _OVERLAP_CHARS  = 200   # proportionally wider to avoid missing cross-boundary spans
 _MIN_CHUNK_CHARS = _CHUNK_CHARS // 4
 _MODEL_TOKEN_LIMIT = 384   # GLiNER's max_len: the most tokens it reads from one chunk
@@ -132,7 +136,7 @@ _MODEL_TOKEN_LIMIT = 384   # GLiNER's max_len: the most tokens it reads from one
 # _ask_batch): it amortises the Python→model transfer cost and leverages
 # ONNX/PyTorch batch efficiency.  predict_entities() is for one string.
 # Set GLINER_BATCH_SIZE=1 to disable batching (useful for debugging).
-_BATCH_SIZE = env_int("GLINER_BATCH_SIZE", default=4)
+_BATCH_SIZE = env_bounded_int("GLINER_BATCH_SIZE", default=4)
 
 
 def _iter_chunks(text: str) -> Iterator[tuple[str, int]]:
@@ -233,10 +237,15 @@ class GLiNERRun:
 
     def failure(self) -> str:
         """Why the stage cannot be recorded as run, "" when it can: no model,
-        or a model that answered none of the chunks it was given."""
+        or a model that answered none of the chunks it was given — and a model
+        that read NO chunk of a non-empty text did not run either (#1246)."""
         if not self.loaded:
             return self.error or "the model was not loaded"
-        if self.chunks and not self.answered:
+        if not self.chunks:
+            # A text with nothing to read is a run, not a failure; a non-empty
+            # text read as zero chunks is not — run_gliner() has said why.
+            return self.error
+        if not self.answered:
             return f"the model answered none of the {self.chunks} chunks: {self.error}"
         return ""
 
@@ -369,6 +378,11 @@ def run_gliner(text: str) -> GLiNERRun:
     # Build the flat list of (chunk_text, char_offset) upfront
     all_chunks = [(t, off) for t, off in _iter_chunks(text) if t.strip()]
     run = GLiNERRun(loaded=True, chunks=len(all_chunks))
+    if not all_chunks and text.strip():
+        # #1246: a chunk size of 0 (or any setting that yields no window) reads
+        # nothing of a non-empty text — that is a failure, not an empty success.
+        run.error = (f"the chunk size GLINER_CHUNK_CHARS={_CHUNK_CHARS} reads no chunk "
+                     f"of the {len(text)} chars of text")
 
     for batch_start in range(0, len(all_chunks), _BATCH_SIZE):
         batch      = all_chunks[batch_start : batch_start + _BATCH_SIZE]

@@ -197,6 +197,8 @@ REVIEWED: dict[tuple[str, str | None], str] = {
     ("pipeline.stage2d_cyner", r"^[a-z]\s"): "as above",
     ("pipeline.stage2d_cyner", r"\.\s"): "as above",
     ("pipeline.stage4_stix_mapping", r"=\s*([0-9]+)\s*\]"): "reads the STIX patterns Stage 4 wrote",
+    ("pipeline.stage3_llm", r"<\|[^<>|\s]{1,64}\|>"):
+        "_CHAT_MARKUP is compiled by stdlib re, whose \\s is Unicode",
     ("pipeline.ttp_retrieval", r"\[([^\]]{1,200})\]\((https?://attack"):
         "ATT&CK's own text at corpus build; a URL holds no blank",
     ("api.routes.ingest", r"<"): "sniffs HTML, whose blanks are ASCII",

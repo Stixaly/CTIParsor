@@ -215,18 +215,18 @@ with its volumes:
    `tests/fixtures/baselines/opencti_report.txt` with `opencti_report.json` as
    its baseline; `rejected`, the same job exported again after the malware
    WellMess is rejected. Each job's `git_rev` is read from the database;
-3. OpenCTI 7.261210.0 and its backing services from
+3. OpenCTI 7.261215.0 and its backing services from
    `docker/opencti-test/compose.yaml`, in the project `ctiparsor-opencti-check`,
    only the platform's port published, on `127.0.0.1:4000`, with secrets made for
    the run: `docker/opencti-test/.env` is not read;
-4. `scripts/opencti_import_check.py`, with pycti 7.261210.0 in a venv of its
+4. `scripts/opencti_import_check.py`, with pycti 7.261215.0 in a venv of its
    own: the analyst's baseline, then `enriched` as a user whose maximum
    confidence is 50, then `enriched`, `rejected` and `full` as admin.
 
 ```bash
 # once: the pycti venv, outside the project's .venv, from its hashed lock
-python3 -m venv ~/.cache/ctiparsor-pycti-7.261210.0
-~/.cache/ctiparsor-pycti-7.261210.0/bin/pip install --require-hashes --no-deps -r requirements/requirements-opencti.lock.txt
+python3 -m venv ~/.cache/ctiparsor-pycti-7.261215.0
+~/.cache/ctiparsor-pycti-7.261215.0/bin/pip install --require-hashes --no-deps -r requirements/requirements-opencti.lock.txt
 # from the checkout, as root when Docker needs root (sudo)
 bash scripts/check_opencti_candidate.sh --image ghcr.io/stixaly/ctiparsor:sha-<commit>
 ```
@@ -337,7 +337,7 @@ of marking definitions and of the bundle's objects needs the capabilities the
 A4 check grants):
 
 ```bash
-~/.cache/ctiparsor-pycti-7.261210.0/bin/python scripts/opencti_import_bundle.py BUNDLE.json \
+~/.cache/ctiparsor-pycti-7.261215.0/bin/python scripts/opencti_import_bundle.py BUNDLE.json \
     --token-file TOKEN_FILE [--url http://127.0.0.1:4000] [--timeout 120] \
     [--image-digest sha256:<64 hex>]
 ```
@@ -1083,8 +1083,9 @@ The write→read round-trip through PostgreSQL (`worker._save_entities` →
 `re_run_final_stages`) and schema migrations. **Currently the weakest layer** (see §6).
 
 ### Attacker-facing parsers (fuzzing, ADR-0081)
-Five Atheris targets in `fuzz/` mutate their seeds for 60 s on every pull
-request and push to `main`, and for 10 minutes weekly:
+Seven Atheris targets in `fuzz/` mutate their seeds for 60 s on every pull
+request and push to `main`, and for 10 minutes weekly — all seven are in the
+`fuzz.yml` matrix (`taxii_response` joined it in #1218):
 
 - `report_text`: refang and extraction;
 - `dates`: date parsing;
@@ -1094,7 +1095,16 @@ request and push to `main`, and for 10 minutes weekly:
   patterns in it (`pipeline/baseline_stix.py`, ADR-0090). Only
   `BaselineError` may escape `intake`, and `pattern_keys` never raises. Its
   seeds are bundles, the largest 16.6 KB, so the workflow gives this target
-  `-max_len=65536` where the others keep 16384.
+  `-max_len=65536`;
+- `office_intake`: the Stage 1 readers of PPTX / XLSX / CSV files (#1025,
+  ADR-0113) — only a `ValueError` may escape `ingest`. Its seeds are whole
+  office files and a 513 MB-declared zip bomb (~523 KB on disk), so the
+  workflow gives this target `-max_len=524288`;
+- `taxii_response`: the TAXII 2.1 response parsers (discovery, collections,
+  status; ADR-0137) — they must return structured objects or raise
+  `TaxiiResponseError`, never crash or hang.
+
+The remaining targets keep `-max_len=16384`.
 
 A failure is one of:
 
@@ -1436,7 +1446,7 @@ the first five pass:
    digest job 3 reported, and moves `latest` only while the commit is main's
    head (docs/releasing.md, "The image main's CI publishes").
 
-Four more workflows run beside it. **Fuzzing** (`fuzz.yml`) runs the five
+Four more workflows run beside it. **Fuzzing** (`fuzz.yml`) runs the seven
 targets above, and the jobs of the first four are required checks. **CodeQL**
 (`codeql.yml`) analyses Python, TypeScript and the workflows. **Scorecard**
 (`scorecard.yml`) rates the repository's practices; it tests nothing.
