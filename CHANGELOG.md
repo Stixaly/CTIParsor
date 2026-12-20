@@ -982,6 +982,10 @@ theme.
   so a route module imports before `api.main` (#863); a bundle with no object at all is INVALID while a
   baseline emptied by its trusted objects stays VALIDATED (#785, ADR-0102).
 
+- **One unstorable detection rule no longer aborts the whole corpus rebuild (#1210).** A rule field with a NUL
+  byte or a lone UTF-16 surrogate is skipped with its reason in `file_errors` (same rule as the API boundary's
+  `storable_text`); the rebuild/sync routes answer their summary instead of a bare 500, and corpora after the
+  failing one are ingested normally.
 - **The worker warns when its container cannot hold its concurrency.** At start-up, `queue_loop` reads
   the container's memory limit (cgroup v2 `memory.max`, then v1) and logs a warning if it is below
   `WORKER_MAX_CONCURRENT` × 4.4 GB (ADR-0037). It only informs: the default stays 1, an explicit value is
