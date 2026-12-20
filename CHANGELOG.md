@@ -518,6 +518,10 @@ theme.
     `LLM_PROVIDER=anthropic` with no key (unchanged default, ADR-0100 decision 4).
   - The browser journey `frontend/e2e/no-llm.spec.ts` covers the no-LLM state end to end.
 
+- **Queue/export/graph races fixed (#1271).**
+  A superseded rebuild that succeeded (`published`) is re-queued instead of marked `failed` at max attempts;
+  `export_opencti` answers 409 on `UniqueViolation` (was 500); merge/split take the revision lock before reading
+  entities. Covered by `tests/test_issue_1271.py`.
 - **A readable summary of a report can be exported (#695, ADR-0114).** `GET /api/jobs/{id}/summary?format=markdown` (default)
   answers a Markdown synthesis as a download (`<report>_summary.md`; ASCII `filename=`, UTF-8 `filename*` per #922/ADR-0103, so a
   Unicode report name no longer 500s), and `?format=html` a standalone printable HTML page
