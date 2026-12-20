@@ -70,10 +70,6 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
-- **The OpenCTI push now requires a `validated` bundle, like the preview (#1187, ADR-0118 amended).**
-  `POST /api/jobs/{job_id}/export/opencti` answers 409 with the recorded verdict for `unverified`/`unknown`
-  bundles, before any network call and without inscribing an `export_jobs` row; only `invalid` was refused
-  before. Additive contract: the 409 response was already recorded.
 - **Deleting a report from the dashboard now asks for confirmation and ignores double clicks (#1240).**
   Like cancelling a run, `handleDelete` confirms with the file name first, and the Delete/Cancel/Rerun buttons are
   disabled while their mutation is pending, so a double click no longer sends a second DELETE that 404s with a
@@ -1049,6 +1045,10 @@ theme.
   report's path stays a wildcard (STIX 2.1 LIKE has no escape), so such a path can over-match only —
   the literal itself cannot be broken out of (quotes and backslashes are escaped).
 
+- **The OpenCTI push now requires a `validated` bundle, like the preview (#1187, ADR-0118 amended).**
+  `POST /api/jobs/{job_id}/export/opencti` answers 409 with the recorded verdict for `unverified`/`unknown`
+  bundles, before any network call and without inscribing an `export_jobs` row; only `invalid` was refused
+  before. Additive contract: the 409 response was already recorded.
 - **The OpenCTI import is requalified weekly by a scheduled workflow (#937).**
   `.github/workflows/opencti-qualification.yml` runs every Monday and on demand,
   against the published image of the commit it runs on: the `qualified` job
