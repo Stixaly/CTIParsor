@@ -570,10 +570,6 @@ theme.
     no `x_ctiparsor_*` property; only the `X-Export-Mode` / `X-Bundle-Validation` headers do
     (ADR-0111, consequences; `tests/test_edge_929_930.py::test_edge_4b_…` xfail non strict).
 
-- **Blind 3d verification keys by verb, keeps quotes, and the verification flags join the stage 3 fingerprint (#1269).**
-  Blind items are keyed by (source, verb), an earlier non-empty quote is no longer overwritten, `context` is emitted,
-  blind+hold_non_statement no longer holds 100% of claims, flags are read at call time and `stage3_settings` carries
-  them. Default flags off: default bundles unchanged (BUNDLE_AFFECTING). Covered by `tests/test_issue_1269.py`.
 - **An observable's role in its citing sentence decides whether it gets an Indicator (#958, part 1 — ADR-0116).**
   Stage 2 now keeps the citing sentence in each regex-extracted IoC's `context`, and Stage 4 reads every
   observable's role in the window around its mention, under the nearest section title
