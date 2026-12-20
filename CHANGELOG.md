@@ -696,6 +696,9 @@ theme.
   - **`check_clean_install.sh` checks its version string.** It refuses a version read from the
     candidate's tree that is not a semantic version.
 
+- **Credential redaction is linear-time: RE2-compiled patterns and a 2000-char cap before `_redact` (#1253).**
+  The `user:pass@` pattern was quadratic without `@` (3.5 s for 32k chars, 150 s for 200k); `_redact` now runs in
+  ~16 ms. Diagnostic strings only, no bundle impact. Covered by `tests/test_issue_1253.py`.
 - **A test file skipped for a missing import fails CI's fast job again.** With
   `CTIPARSOR_REQUIRE_TEST_DEPS=1`, `tests/conftest.py` turned a module-level `importorskip` into a
   collection error in a `tryfirst` `pytest_collectreport`, after pytest's own session hook had already

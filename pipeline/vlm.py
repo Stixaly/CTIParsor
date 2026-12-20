@@ -16,7 +16,6 @@ import base64
 import json
 import logging
 import os
-import re
 import struct
 import time
 import urllib.error
@@ -30,6 +29,8 @@ from dotenv import load_dotenv
 
 from pipeline.env_flags import env_float
 from pipeline.llm_parse import strip_reasoning
+from pipeline.regex_safety import PY_WHITESPACE as _WS
+from pipeline.regex_safety import compile_pattern
 from pipeline.vllm_options import vllm_extra_body
 
 try:
@@ -267,18 +268,31 @@ def _open(req: urllib.request.Request, timeout: float):
 
 #: Credential-looking fragments a probe error may carry — an echoed
 #: Authorization header, a `user:pass@` in a URL, a `key: value` pair — redacted
-#: from anything that leaves the process as a reason (ADR-0112).
+#: from anything that leaves the process as a reason (ADR-0112).  Compiled
+#: through `compile_pattern` (ADR-0049), so RE2 runs them in linear time where
+#: installed; the classes say `PY_WHITESPACE`, not `\s`, which RE2 keeps to
+#: ASCII — both engines read the same blanks.
 _CREDENTIAL_PATTERNS = (
-    re.compile(r"(?i)bearer\s+\S+"),
-    re.compile(r"(?i)(api[_-]?key|token|secret|password|passwd|authorization)\s*[:=]\s*[\"']?[^\s\"',;}]+"),
-    re.compile(r"(?i)[a-z0-9._%+-]+:[^/@\s]+@"),
+    compile_pattern(r"(?i)bearer[" + _WS + r"]+[^" + _WS + r"]+"),
+    compile_pattern(r"(?i)(api[_-]?key|token|secret|password|passwd|authorization)"
+                    r"[" + _WS + r"]*[:=][" + _WS + r"]*[\"']?"
+                    r"[^" + _WS + r"\"',;}]+"),
+    compile_pattern(r"(?i)[a-z0-9._%+-]+:[^/@" + _WS + r"]+@"),
 )
+
+#: An error text is cut to this many characters before `_redact`'s patterns
+#: run: a served reason needs no more, and the cut bounds their work even when
+#: google-re2 is absent and stdlib `re` runs them — the `user:pass@` pattern
+#: above is quadratic on input without `@` (#1253).
+_REDACT_MAX_CHARS = 2_000
 
 
 def _redact(text: str) -> str:
-    """`text` with anything that looks like a credential replaced: a probe's
-    error text is served (as `unavailable_reason`, then in the install
-    diagnostic), and a server may echo the request's headers in its error body."""
+    """`text`, cut to `_REDACT_MAX_CHARS`, with anything that looks like a
+    credential replaced: a probe's error text is served (as
+    `unavailable_reason`, then in the install diagnostic), and a server may
+    echo the request's headers in its error body."""
+    text = text[:_REDACT_MAX_CHARS]
     for pat in _CREDENTIAL_PATTERNS:
         text = pat.sub("<redacted>", text)
     return text
