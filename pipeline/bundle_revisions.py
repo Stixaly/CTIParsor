@@ -37,7 +37,7 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("9e267d7d", "2026-12-19",
+    ("09ecf640", "2026-12-19",
      "CVE and ATT&CK ids are stripped before dedup in Stage 4: a whitespace-padded value (ex. 'CVE-2024-1234 ') now "
      "produces a single vulnerability with clean name/external_id/NVD URL instead of a duplicate object pair that "
      "failed Stage 5 validation (#1264)",
