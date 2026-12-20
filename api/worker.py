@@ -1055,10 +1055,11 @@ def _record_stage_report(job_id: str, stages: list[dict], owner_worker_id: str |
                 rc = json.loads(row["run_config_json"]) if row and row["run_config_json"] else {}
                 # "stages" is already taken: the models each stage could load.
                 rc["stage_report"] = stages
+                params: tuple[str, ...] = ()
                 if owner_worker_id is not None:
                     guard, params = " AND worker_id=? AND status='processing'", (owner_worker_id,)
                 else:
-                    guard, params = " AND status<>'cancelled' AND status<>'completed'", ()
+                    guard = " AND status<>'cancelled' AND status<>'completed'"
                 conn.execute(f"UPDATE jobs SET run_config_json=? WHERE id=?{guard}",
                              (json.dumps(rc), job_id, *params))
                 conn.commit()
