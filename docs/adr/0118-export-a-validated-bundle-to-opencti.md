@@ -1,6 +1,6 @@
 # ADR-0118: Export a validated bundle to an administered OpenCTI destination, with a push ledger
 
-**Status:** Proposed (2026-12-12)
+**Status:** Accepted (2026-12-19; proposed 2026-12-12 — delivered on main: `api/routes/export.py`, `api/opencti_client.py`, `export_jobs`. The dated amendment of #1187 (the push requires `validated` exactly, not only `invalid` refused) lives on the open PR branch `fix/1187-export-requires-validated`, not yet merged on main)
 **Date:** 2026-12-12
 **Deciders:** maintainer
 **Relates to:** ADR-0084 (only a validated bundle leaves), ADR-0097 (roles, network

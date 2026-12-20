@@ -1,6 +1,6 @@
 # ADR-0121: Stage 3t, entity type verification with a citation, is off by default
 
-**Status:** Proposed (2026-12-14)
+**Status:** Accepted (2026-12-19; proposed 2026-12-14 — delivered on main: `ENABLE_ENTITY_TYPE_VERIFICATION=false` by default in `contract/config.json` and `.env.example`)
 **Date:** 2026-12-14
 **Deciders:** maintainer
 **Relates to:** ADR-0082 (a held decision waits for an analyst, with its

@@ -1,6 +1,6 @@
 # ADR-0117: An analyst chooses the STIX types a report extracts
 
-**Status:** Proposed (2026-12-11)
+**Status:** Accepted (2026-12-19; proposed 2026-12-11 — delivered on main: `jobs.extraction_scope_json`, `pipeline/extraction_scope.py`, migration v0024, `tests/test_extraction_scope.py`)
 **Date:** 2026-12-11
 **Deciders:** maintainer
 **Relates to:** ADR-0059 (one orchestrator, `RunOptions`), ADR-0061 (the mapping

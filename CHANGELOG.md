@@ -890,6 +890,10 @@ theme.
   bundle, a CRLF or spaced `CTI_DB_PASSWORD`, and a `.env` with no final newline are fixed (#892-#895).
   Re-ingest the Sigma corpora to apply #900 and #904 to stored rules.
 
+- **Tracking debt triaged (#1220, ADR-0060).** The 11 ADRs whose code shipped while still `Proposed`
+  (0115, 0117, 0118, 0119, 0121, 0133, 0136, 0137, 0138, 0139, 0140) are now `Accepted (2026-12-19)` with the
+  code evidence cited; ADR-0119 records why #1047's alternative was not retained. Promised measurements and
+  announced-but-undelivered functions are registered in `docs/eval/follow-ups-2026-12-19.md`.
 - **The OpenCTI check no longer takes two ATT&CK techniques of one name for a duplicate.**
   `scripts/opencti_expectations.py` matched objects by name, value or alias, so two distinct
   techniques sharing a name failed "no second object of the same type and name, value or alias":
