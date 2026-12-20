@@ -54,6 +54,10 @@ theme.
   `denied`/`hypothetical`/`past`/`named_third_party` by stages 3/3d — or patched by an analyst — ships in the
   bundle with that status (`x_assertion_polarity`) instead of being rebuilt as `affirmed`, and the value
   pushed to OpenCTI/TAXII matches the bundle. Bundle-affecting for jobs already stored (BUNDLE_AFFECTING).
+- **`POST /api/jobs/{job_id}/finalize` is rate-limited (#1182, #697).** 10 per minute per authenticated user
+  (per client address without auth), like the other costly write routes: the 11th finalize in the window
+  answers 429 with `Retry-After` and inscribes no `rebuild_jobs` row. The 429 response is now declared in
+  the route's OpenAPI responses (`contract/openapi.json`, additive).
 
 - **Intrusion sets no longer receive threat-actor-only STIX properties (#1255).**
   `PROPERTIES_BY_STIX_TYPE["intrusion-set"]` listed `threat_actor_types`, `sophistication` and `roles`, which do not
@@ -66,10 +70,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
-- **Async finalize no longer reports "Completed" when the rebuild failed or timed out (#1256).**
-  `waitForBundleCurrent` results are now checked and the job status re-read from the server before marking the bundle
-  current/completed; a failed or timed-out rebuild keeps the stale state and alerts instead of showing "Completed".
-  Covered by `frontend/src/pages/Review.finalizeOutcome.test.ts` and `useDebouncedFinalize.outcome.test.ts`.
+- **Deleting a report from the dashboard now asks for confirmation and ignores double clicks (#1240).**
+  Like cancelling a run, `handleDelete` confirms with the file name first, and the Delete/Cancel/Rerun buttons are
+  disabled while their mutation is pending, so a double click no longer sends a second DELETE that 404s with a
+  misleading alert. Covered by `frontend/src/pages/Dashboard.test.tsx`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
@@ -78,6 +82,11 @@ theme.
   Aliases stay under ADR-0132 (ATT&CK spellings only — no unwanted OpenCTI merge on import). The review UI shows and
   cites each value on the entity card. Kill switches `OBJECT_PROPERTIES` / `OBJECT_PROPERTY_<NAME>` (not
   rerun-overridable). Contract and stage 4 reference fixtures regenerated.
+- **Rejecting a baseline observable now drops every object that references it (#1258).**
+  `merge_baseline` propagates the rejected/excluded set transitively through all `_ref`/`_refs` fields (a
+  network-traffic whose `dst_ref` points at a rejected IP is dropped and ledgered `baseline_rejected`), and lint L01
+  now checks SCO ref fields (`src_ref`, `dst_ref`, `resolves_to_refs`, …), so no dangling ref ships in a bundle
+  reported `validated`. Bundle-affecting (BUNDLE_AFFECTING). Covered by `tests/test_issue_1258.py`.
 - **A long extension name no longer stalls STIX validation.** stix2validator 3.3.1's schemas name a custom
   extension with `^([a-z][a-z0-9]*)+(-[a-z0-9]+)*\-ext$`, which backtracks exponentially on a run of letters
   that does not end in `-ext` (22 letters inside an observed-data object: 10 s; the baseline intake fuzzer timed
@@ -409,6 +418,10 @@ theme.
   inside it, so the file is still the last bundle published, keeps its mode, and is not written by a refused
   build or for a deleted job; a write that fails still publishes nothing. A process killed between the write
   and the rename leaves the temp file behind ([operations.md](docs/operations.md#disk)).
+- **Async finalize no longer reports "Completed" when the rebuild failed or timed out (#1256).**
+  `waitForBundleCurrent` results are now checked and the job status re-read from the server before marking the bundle
+  current/completed; a failed or timed-out rebuild keeps the stale state and alerts instead of showing "Completed".
+  Covered by `frontend/src/pages/Review.finalizeOutcome.test.ts` and `useDebouncedFinalize.outcome.test.ts`.
 - **The in-house evaluation gold is versioned (format 2) and tells a stated relation from an external enrichment (#933).**
   A `gold.json` under `data/eval/inhouse/` can carry `"format": 2`; without it the gold is read as v1 with every relation `stated`. In v2 each relation requires `"assertion": "stated" | "enrichment"`; an `enrichment` requires a `"provenance"` (`source`, `version`, optional `ref_id`) and no report `quote` — a co-occurrence alone never validates a relation. `python -m evaluation inhouse-migrate-v2` archives each v1 gold byte-identically (sha256 recorded) under `.archive/<timestamp>/` before rewriting it, idempotent and lossless, and logs every change to `GOLDCHANGELOG.jsonl`; `inhouse-check` verifies the size cap, the JSON, the format, `assertion`/`provenance`, the layers, the manifest sha256s and the journal. Gold files are read bounded before any parsing (`MAX_GOLD_BYTES` = 10 MiB, tested at MAX-1 / MAX / MAX+1); a malformed, oversized or hostile file gets a named refusal and a non-zero exit, never a silent skip. `inhouse-score` publishes relations twice — `relations.stated` (the primary extraction metric) and `relations.with_enrichment` — each with tp/fp/fn, precision/recall/f1, micro and macro, per document and per STIX relationship type; score reports become `inhouse-score/3` (format /2 stays readable; `inhouse-compare` refuses a /2-vs-/3 mix with exit 2). `inhouse-compare --allow-gold-change` still refuses differing golds by default (exit 2); with the flag it publishes `gold_changed`, documents added/removed/unchanged, both gold sha256 sets, guide versions, per-layer counts and metric deltas, so a gold correction is never presented as an engine gain. The double-annotation device is ready (`data/eval/inhouse-second/<doc_id>/`; `agreement` reports the pair as `human/human`, `human/ai` or `ai/ai`); the `double_annotation` gate of the 1.0 readiness record stays `not_run` until an independent human annotation exists. `preannotate` never promotes a draft to gold — a failed or empty LLM answer leaves a `partial: true` draft and a non-zero exit. No extraction-pipeline code changed, and no threshold or model was tuned on this corpus (ADR-0060).
 
