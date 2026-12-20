@@ -847,6 +847,9 @@ theme.
   fixed in 3.16 only, and no newer 3.14 image exists. None is reachable from CTIParsor: the
   reasons are in SECURITY.md, each with its rule in `.grype.yaml`.
 
+- **The 45-minute SSE progress cap now measures real elapsed time (#1228).** The stream age is read on the
+  monotonic clock (`time.monotonic()`), not accumulated in poll intervals, so slow DB reads and re-authentication
+  count: a stream cannot stay open ~4 hours on a slow database anymore.
 - **The sign-in page has an animated background.** Behind the card, the report's graph grows like
   the world tree Yggdrasil: branches and roots draw themselves, ten nodes marked with runes light up,
   and two ravens fly along the branches. It is decorative (hidden from screen readers, no pointer
