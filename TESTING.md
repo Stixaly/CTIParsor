@@ -215,18 +215,18 @@ with its volumes:
    `tests/fixtures/baselines/opencti_report.txt` with `opencti_report.json` as
    its baseline; `rejected`, the same job exported again after the malware
    WellMess is rejected. Each job's `git_rev` is read from the database;
-3. OpenCTI 7.261210.0 and its backing services from
+3. OpenCTI 7.261215.0 and its backing services from
    `docker/opencti-test/compose.yaml`, in the project `ctiparsor-opencti-check`,
    only the platform's port published, on `127.0.0.1:4000`, with secrets made for
    the run: `docker/opencti-test/.env` is not read;
-4. `scripts/opencti_import_check.py`, with pycti 7.261210.0 in a venv of its
+4. `scripts/opencti_import_check.py`, with pycti 7.261215.0 in a venv of its
    own: the analyst's baseline, then `enriched` as a user whose maximum
    confidence is 50, then `enriched`, `rejected` and `full` as admin.
 
 ```bash
 # once: the pycti venv, outside the project's .venv, from its hashed lock
-python3 -m venv ~/.cache/ctiparsor-pycti-7.261210.0
-~/.cache/ctiparsor-pycti-7.261210.0/bin/pip install --require-hashes --no-deps -r requirements/requirements-opencti.lock.txt
+python3 -m venv ~/.cache/ctiparsor-pycti-7.261215.0
+~/.cache/ctiparsor-pycti-7.261215.0/bin/pip install --require-hashes --no-deps -r requirements/requirements-opencti.lock.txt
 # from the checkout, as root when Docker needs root (sudo)
 bash scripts/check_opencti_candidate.sh --image ghcr.io/stixaly/ctiparsor:sha-<commit>
 ```
@@ -337,7 +337,7 @@ of marking definitions and of the bundle's objects needs the capabilities the
 A4 check grants):
 
 ```bash
-~/.cache/ctiparsor-pycti-7.261210.0/bin/python scripts/opencti_import_bundle.py BUNDLE.json \
+~/.cache/ctiparsor-pycti-7.261215.0/bin/python scripts/opencti_import_bundle.py BUNDLE.json \
     --token-file TOKEN_FILE [--url http://127.0.0.1:4000] [--timeout 120] \
     [--image-digest sha256:<64 hex>]
 ```
