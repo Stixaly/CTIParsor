@@ -301,6 +301,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Stage 1 reads the Word headers, notes, text boxes and tracked insertions, the HTML encodings and "
      "table rows, and the text pages of mixed PDFs it lost (ADR-0123; #983)",
      "extraction"),
+    ("27b2febc", "2026-12-19",
+     "find_mentions lowercases names and text per character on both sides, so names containing U+0130 (ex. İstanbul) "
+     "get their 'Mentioned in …' description and citations again (#1250)",
+     "mapping"),
     ("bf689326", "2026-12-17",
      "Threat actors, malware and tools carry as aliases the other ATT&CK spellings the report writes "
      "(ADR-0132; #975)",

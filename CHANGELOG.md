@@ -710,6 +710,10 @@ theme.
   the two sent a `done` of its own carrying only the status, so the reason was lost (the cause of an
   intermittent failure of the `failed-job` browser test). The stream now waits up to 2 seconds for the
   stored `done` before making one up.
+- **Names containing U+0130 (İ) are found by find_mentions again (#1250).**
+  Needle and text are now lowercased with the same per-character rule on both sides (length-preserving, offsets
+  unchanged), so objects named e.g. "İstanbul" get their mention sentence and citations back. Bundle-affecting
+  (BUNDLE_AFFECTING). Covered by `tests/test_issue_1250.py`.
 - **The technique retrieval of the select path covers ATT&CK Mobile and ICS (#979).** Its corpus held
   Enterprise only, so a Mobile or ICS technique could never be a candidate. The corpus of both tracks is
   rebuilt from the three domains: 19.2 gains 1,465 Mobile and 364 ICS entries, its 17,350 Enterprise ones
