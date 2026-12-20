@@ -771,6 +771,10 @@ theme.
   ordinary-word policy still withholds a mention with no identity (`ambiguous_identity`).
 - `BUNDLE_AFFECTING` now lists the fixes of #789-#793 and #968-#970 (Stage 3 retries, Snort parsing) and
   of #980 and #982 (ATT&CK ids written in a report, Stage 1 with no readable text).
+- **`_merge_results` keeps `entity_quotes` (#1237, #966).** Stage 4 now anchors `x_ctiparsor_mentions` on the
+  verbatim citation for entities found only by the LLM, instead of localizing by name alone; the merge unions
+  the chunks' quotes, deduped by `name.lower()` with the best-evidenced one kept (#773 rule). Bundle-affecting
+  for mentions of LLM-only entities.
 - **More stages say when they could not do their work (#994-#999, ADR-0104).** The same rule as #982, applied
   to the cases its census left open. A load failure is not cached; the reason is in the stage report.
   - Stage 1: a scan-detection error (the PDF is read as text, without OCR), tables not read, and the
