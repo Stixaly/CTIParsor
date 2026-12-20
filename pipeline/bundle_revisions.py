@@ -37,11 +37,11 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("c70ac78a", "2026-12-19",
-     "Multiple primary motivations are kept (secondary_motivations no longer wiped), internal *_review fields leave "
-     "the LLM wire schema, and observables of figures split across chunks (plus figure-only host entities) are "
-     "re-qualified source=figure:N confidence 0.85 on the full report text (#1274)",
-     "extraction"),
+    ("31d6a17e", "2026-12-19",
+     "Rejecting a baseline observable now also drops every object referencing it through any _ref/_refs field "
+     "(e.g. a network-traffic whose dst_ref points at the rejected IP), and lint L01 checks SCO ref fields "
+     "(src_ref, dst_ref, resolves_to_refs, …) so no dangling ref ships in a validated bundle (#1258)",
+     "mapping"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),
@@ -253,6 +253,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "dot and user-info no longer make a domain or an email; multicast and IPv4-mapped addresses; "
      "an empty Stage 3f selection followed by an answer; the Stage 4c prompt bound; evidence-span "
      "spacing; Sigma tags, domain atoms and CVE underscores (ADR-0103; #898-#906, #909-#921)",
+     "extraction"),
+    ("c70ac78a", "2026-12-19",
+     "Multiple primary motivations are kept (secondary_motivations no longer wiped), internal *_review fields leave "
+     "the LLM wire schema, and observables of figures split across chunks (plus figure-only host entities) are "
+     "re-qualified source=figure:N confidence 0.85 on the full report text (#1274)",
      "extraction"),
     ("02927d1", "2026-11-22",
      "Stage 3: provider errors retried (timeouts, 408/409/429/5xx), a chunk with no readable answer "
