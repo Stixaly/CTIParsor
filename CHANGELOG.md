@@ -434,11 +434,6 @@ theme.
   `entities` wait until it commits. A database at version 22 or below that already holds an entity value
   over 2704 bytes still fails at version 23. Migration 25's docstring names its own version, and a test
   checks every migration's.
-- **Stage 2e GLiNER windows are sized in tokens under the model's 384-token limit (#1245).**
-  With a tokenizer available, chunks are built token by token under `GLINER_CHUNK_TOKENS` (default 320, overlap
-  `GLINER_OVERLAP_TOKENS` 64) so no band of a chunk is left unread; `GLINER_CHUNK_TOKENS=0` falls back to the old
-  character windows, and an unread share above `GLINER_UNREAD_WARN_RATIO` (0.05) is reported in the stage note.
-  Bundle-affecting (BUNDLE_AFFECTING). Covered by `tests/test_issue_1245.py`.
 - **Eight bugs of a code-wide bug hunt are fixed.** The stage volumes count every IoC Stage 3 did not offer the
   model (it said 1 whatever the number). After an `https://` or `hxxps` scheme, the offsets of the mentions that
   follow are no longer shifted by one per scheme, so the sentence read for an IoC's role is the right one. A
