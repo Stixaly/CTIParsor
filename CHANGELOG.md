@@ -760,6 +760,8 @@ theme.
   - Out of scope: a domain followed by a path with no scheme (`evil-c2[.]com/gate.php`), because a STIX
     `url` needs a scheme and inventing one would fabricate the value; SHA-384 and SHA-224, which are not in
     STIX 2.1's hash vocabulary.
+- **Graph view and relationships API: duplicate edges removed and Graph page rendering fixed (#1239).**
+  `GET /api/relationships` no longer returns the same relationship twice (once per direction) when both endpoints exist, and the Graph page deduplicates nodes/edges before rendering so merged/split revisions cannot draw overlapping edges. Covered by `tests/test_issue_1239.py` and `frontend/src/pages/Graph.test.tsx`.
 - **A name two ATT&CK entities share goes to the one its context names (#914, ADR-0105).** Six gazetteer
   names are carried by two entities of one type (`thrip`: Lotus Blossom G0030 and Thrip G0076; `uac-0056`;
   `corona updates` and `concipit1248`; `dnsmessenger`; `spicyomelette`). The first entity used to reserve the

@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({
   fetchRelationships: vi.fn(),
   fetchBundle: vi.fn(),
   fetchBundleLedger: vi.fn(),
+  fetchBundleStatus: vi.fn(),
+  req: vi.fn(),
   deleteRelationship: vi.fn(),
   updateRelationship: vi.fn(),
   createRelationship: vi.fn(),
@@ -26,6 +28,8 @@ vi.mock('../api/client', async importOriginal => ({
   fetchRelationships: api.fetchRelationships,
   fetchBundle: api.fetchBundle,
   fetchBundleLedger: api.fetchBundleLedger,
+  fetchBundleStatus: api.fetchBundleStatus,
+  req: api.req,
   deleteRelationship: api.deleteRelationship,
   updateRelationship: api.updateRelationship,
   createRelationship: api.createRelationship,
@@ -748,5 +752,98 @@ describe('Graph page — malformed bundle, malformed ledger & duplicate STIX ids
     fireEvent.click(screen.getByTitle('Show node detail'))
     expect(await screen.findByText('not in the bundle')).toBeInTheDocument()
     expect(screen.getByText(/Rebuild the bundle to include it/)).toBeInTheDocument()
+  })
+})
+
+// #1239 — the merge/split panels send jobs.review_revision as expected_revision (the CAS
+// token, ADR-0086), loaded lazily via bundle-status (retry: false).  When that request
+// FAILED there is no token: the confirm button must stay off and no request may be sent
+// (the old code sent the merge/split without a token and the server overwrote another
+// analyst's changes silently).  The failure is shown and Retry reloads the revision.
+describe('Graph page — no merge/split without the loaded revision (#1239)', () => {
+  const STATUS = { review_revision: 3, bundle_review_revision: 3, bundle_stale: false }
+  // A second threat_actor, so the merge target is not an alias collision.
+  const THREE: Entity[] = [...ENTITIES, {
+    id: 'ent-c', job_id: 'job-1', value: 'APT29 Group', entity_type: 'threat_actor',
+    context: '', confidence: 1, mitre_id: null, accepted: true, source: 'llm',
+  }]
+
+  beforeEach(() => {
+    api.fetchJob.mockResolvedValue(JOB)
+    api.fetchEntities.mockResolvedValue(THREE)
+    api.fetchRelationships.mockResolvedValue(RELATIONS)
+    api.fetchBundle.mockRejectedValue(new Error('404: no bundle yet'))
+    api.fetchBundleLedger.mockResolvedValue(null)
+    api.finalizeJobQuick.mockResolvedValue(undefined)
+    api.fetchBundleStatus.mockReset()
+    api.req.mockReset()
+  })
+
+  // Review view → pick APT29 → open its Merge panel → pick APT29 Group as the keep,
+  // so only the missing revision can keep the Merge button off.
+  async function openMergePanel() {
+    renderGraph()
+    fireEvent.click(await screen.findByRole('button', { name: 'Review rows' }))
+    fireEvent.change(await screen.findByPlaceholderText('Search nodes…'), { target: { value: 'APT29' } })
+    // Both APT29 and APT29 Group match the query; the first result is APT29 itself.
+    fireEvent.mouseDown((await screen.findAllByRole('button', { name: /APT29/ }))[0])
+    fireEvent.click(await screen.findByText('Merge into…'))
+    expect(await screen.findByText('Merge entities')).toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('Search entities…'), { target: { value: 'APT29 Group' } })
+    fireEvent.click(screen.getByRole('button', { name: /APT29 Group/ }))
+  }
+
+  it('keeps Merge off and sends nothing while bundle-status failed, then Retry re-enables it with the token', async () => {
+    api.fetchBundleStatus.mockRejectedValue(new Error('500: boom'))
+    await openMergePanel()
+
+    const mergeBtn = await screen.findByRole('button', { name: 'Merge' })
+    await waitFor(() => expect(mergeBtn).toBeDisabled())
+    expect(await screen.findByRole('alert')).toHaveTextContent(/revision/i)
+    expect(api.req).not.toHaveBeenCalled()
+
+    // Retry reloads the revision: the button comes back and the token is sent.
+    api.fetchBundleStatus.mockResolvedValue(STATUS)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Merge' })).toBeEnabled())
+    api.req.mockResolvedValue({ keep_id: 'ent-c', absorb_id: 'ent-a', absorbed_value: 'APT29',
+      rewired: ['rel-1'], dropped_self_loops: [], duplicates: [], skipped_imported: [], revision: 4 })
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }))
+    await waitFor(() => expect(api.req).toHaveBeenCalledWith('/jobs/job-1/relationships/merge', {
+      method: 'POST',
+      body: JSON.stringify({ keep_id: 'ent-c', absorb_id: 'ent-a', expected_revision: 3 }),
+    }))
+  })
+
+  it('keeps Split off and sends nothing while the revision is unknown', async () => {
+    api.fetchBundleStatus.mockRejectedValue(new Error('500: boom'))
+    renderGraph()
+    fireEvent.click(await screen.findByRole('button', { name: 'Review rows' }))
+    fireEvent.change(await screen.findByPlaceholderText('Search nodes…'), { target: { value: 'APT29' } })
+    fireEvent.mouseDown((await screen.findAllByRole('button', { name: /APT29/ }))[0])
+    fireEvent.click(await screen.findByText('Split…'))
+    expect(await screen.findByText('Split entity')).toBeInTheDocument()
+    // A valid new value, so only the missing revision can keep Split off.
+    fireEvent.change(screen.getByPlaceholderText('e.g. APT29 Cluster'), { target: { value: 'APT29 Cluster' } })
+
+    const splitBtn = screen.getByRole('button', { name: 'Split' })
+    await waitFor(() => expect(splitBtn).toBeDisabled())
+    expect(await screen.findByRole('alert')).toHaveTextContent(/revision/i)
+    expect(api.req).not.toHaveBeenCalled()
+  })
+
+  it('sends the CAS token once the revision loaded normally', async () => {
+    api.fetchBundleStatus.mockResolvedValue(STATUS)
+    await openMergePanel()
+    const mergeBtn = await screen.findByRole('button', { name: 'Merge' })
+    await waitFor(() => expect(mergeBtn).toBeEnabled())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    api.req.mockResolvedValue({ keep_id: 'ent-c', absorb_id: 'ent-a', absorbed_value: 'APT29',
+      rewired: ['rel-1'], dropped_self_loops: [], duplicates: [], skipped_imported: [], revision: 4 })
+    fireEvent.click(mergeBtn)
+    await waitFor(() => expect(api.req).toHaveBeenCalledWith('/jobs/job-1/relationships/merge', {
+      method: 'POST',
+      body: JSON.stringify({ keep_id: 'ent-c', absorb_id: 'ent-a', expected_revision: 3 }),
+    }))
   })
 })
