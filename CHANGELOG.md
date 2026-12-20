@@ -912,6 +912,11 @@ theme.
   The effect on a running install is only the address the app sees, so no migration (#697, found while
   reading its text).
 
+- **CI hardening (#1218).** The `taxii_response` fuzzer is now in the `fuzz.yml` matrix; a `secrets-scan` job
+  (gitleaks, digest-pinned) scans the commits of each pull request; the `worker` service no longer carries the Chromium
+  seccomp profile (only the API launches a browser); `publish-image` declares a `concurrency` group;
+  `SECURITY.md` states the lock's real setuptools version (84.1.0, no known OSV advisory as of
+  2026-12-19).
 - **Complete Review waits for the edits already sent.** An edit whose answer arrived while the report was
   being completed made the page ignore the completion: the report was completed on the server, but the
   button stayed "Complete Review" instead of "Download STIX" (a race in the #809 fix, seen as a flaky
