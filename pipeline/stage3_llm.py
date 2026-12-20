@@ -3448,8 +3448,8 @@ def _merge_results(
         for q in r.entity_quotes:
             if not q.name:
                 continue
-            key = q.name.lower()
-            quote_map[key] = _prefer(quote_map.get(key), q)
+            name_key = q.name.lower()
+            quote_map[name_key] = _prefer(quote_map.get(name_key), q)
 
     return LLMEnrichmentResult(
         threat_actors=_dedup_names(all_actors, blacklist=actor_blacklist),
