@@ -976,6 +976,10 @@ theme.
   `BUNDLE_AFFECTING` entry scoped "mapping"); the Review relationship creator takes a source or target
   the parent sets after it opened, so a second Shift+click fills the target (#861).
 
+- **The Navigator layer counts techniques from domain-specific sources (#1212).** `GET /api/jobs/{id}/navigator`
+  accepts `mitre-mobile-attack` / `mitre-ics-attack` `source_name`s (with a valid `T####` id) in addition to
+  `mitre-attack`, so official Mobile/ICS baselines shipped verbatim (ADR-0090) are no longer counted as
+  skipped with `X-Navigator-Techniques: 0`.
 - **Three follow-ups of the bug triage.** The title of a network rule embedded in a report is read up to
   the rule's own closing parenthesis, so options in a trailing comment no longer set it (a
   `BUNDLE_AFFECTING` entry scoped "mapping"; #797 follow-up); the rate limiter lives in `api/rate_limit.py`,
