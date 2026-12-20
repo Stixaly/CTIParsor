@@ -37,7 +37,7 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("1445aecd", "2026-12-19",
+    ("c257d3a4", "2026-12-19",
      "Stage 4 keys URL observables by their case-preserving URL key in value_to_sco/ioc_associations/"
      "verify_ioc_coverage: two URLs differing only in path case now yield two SCOs, two indicators and "
      "total_iocs=2 instead of sharing one indicator (#1263)",
