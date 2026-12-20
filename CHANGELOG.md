@@ -59,6 +59,13 @@ theme.
   answers 429 with `Retry-After` and inscribes no `rebuild_jobs` row. The 429 response is now declared in
   the route's OpenAPI responses (`contract/openapi.json`, additive).
 
+- **Intrusion sets no longer receive threat-actor-only STIX properties (#1255).**
+  `PROPERTIES_BY_STIX_TYPE["intrusion-set"]` listed `threat_actor_types`, `sophistication` and `roles`, which do not
+  exist in the STIX 2.1 intrusion-set schema; they are removed (ADR-0139 amended) and a guard test now asserts every
+  governed property exists in its `stix2.v21` class and embedded schema, so a bundle stays `validated` without
+  out-of-schema keys. Covered by `tests/test_issue_1255.py`.
+- **Release notes past 100,000 characters list bold-titled bullets too.** `scripts/release.py notes` took
+  them for the opening text, kept them whole and refused the release.
 - **Review page keeps its export actions after a reload of a completed report (#1257).**
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
