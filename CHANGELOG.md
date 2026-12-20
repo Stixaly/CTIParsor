@@ -797,6 +797,10 @@ theme.
     `long_distance_unanswered`) and the unreadable or missing ones are in the reason; it is `degraded` when
     no answer was readable.
 
+- **One chunk's exception no longer fails the whole report (#1236, #969).** `process()`/`selection_only()` catch
+  `Exception` per chunk (control exceptions — `TimeoutError`, `JobCancelled`, `RunAborted`, `KeyboardInterrupt`
+  — still propagate) and route the chunk to `failed_work` → second try → `failed_chunks` with a note, instead
+  of aborting the entire run.
 - **A stage that could not do its work no longer reports `ran` (#982, ADR-0104).** The stage report has a
   fourth state, `degraded`: the stage ran and its result is usable, but incomplete, and the reason says why.
   It counts as run (`RunResult.ran()`, no `StageRequired`). An empty text after Stage 1 now fails the run;
