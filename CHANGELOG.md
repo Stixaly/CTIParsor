@@ -734,6 +734,10 @@ theme.
   domains, other malware families); Remcos, Telegram, Industroyer and the other real names keep every
   proposal. A spurious name gains from the glued forms: "tool set" (a Stage 2 extraction) now also matches
   "Toolset", 131 to 171 unrelated proposals.
+- **3d verdict parsing: duplicate `n` holds the claim; modality word matched as a whole word (#1244).**
+  A duplicated verdict number keeps the first verdict and sends the claim to review (conflict counted), and a
+  modality word must appear as a whole word in the quote (`may` no longer matches `mayhem`); words under 2 letters are
+  refused. Bundle-affecting for affected claims (BUNDLE_AFFECTING). Covered by `tests/test_issue_1244.py`.
 - **A malware named by many rules keeps its title evidence in the detection proposals (#897).** The guard
   that drops a non-discriminative name ("powershell") from title matching was 20 % of the candidate rules.
   Every rule that names a report's name joins that set, so the share measured the name against itself: on a
