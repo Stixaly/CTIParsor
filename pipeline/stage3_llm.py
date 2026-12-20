@@ -2245,11 +2245,33 @@ def _resolve_chunk_coref(text: str, *entity_lists: list[RawEntity] | None):
     return resolve_coref(text, ents, engine="local")
 
 
-def _attach_coref(result: "LLMEnrichmentResult", coref_res) -> "LLMEnrichmentResult":
+def _quote_span(quote: str, text: str) -> tuple[int, int] | None:
+    """#1268 — locate `quote` in the document `text` and return its
+    (start, end) char offsets, or None.  Locating must never fail the attach:
+    an unlocatable quote (or no document) gives None, and `attach` then falls
+    back to the surface-only match."""
+    if not quote or not text:
+        return None
+    try:
+        from pipeline.evidence_span import locate
+        span = locate(quote, text)
+    except Exception as exc:
+        logger.warning("[coref] locating a quote failed, matched by its words instead: %s", exc)
+        return None
+    if span is None:
+        return None
+    return (span.start, span.end)
+
+
+def _attach_coref(result: "LLMEnrichmentResult", coref_res, text: str = "") -> "LLMEnrichmentResult":
     """#951 — keep the chain in the proof: every relationship (kept or held for
     review) whose supporting quote carries an anaphor gets the resolved notes
     attached (an ambiguous anaphor is attached too, marked via="ambiguous" —
-    never resolved)."""
+    never resolved).
+
+    #1268: when the document `text` is given, each quote is located in it and
+    only the notes whose document offsets fall inside that span are attached —
+    an identical anaphor in another paragraph no longer leaks into the quote."""
     if coref_res is None or not (result.relationships or result.rel_review):
         return result
     from pipeline import llm_stats
@@ -2259,7 +2281,8 @@ def _attach_coref(result: "LLMEnrichmentResult", coref_res) -> "LLMEnrichmentRes
         nonlocal attached, ambiguous
         out = []
         for rel in items:
-            notes = coref_res.attach(rel.evidence_text or "")
+            quote = rel.evidence_text or ""
+            notes = coref_res.attach(quote, span=_quote_span(quote, text))
             if not notes:
                 out.append(rel)
                 continue
@@ -2506,7 +2529,9 @@ def enrich_chunk(
 
     # Issue #951 — keep the chain in the proof of every relationship whose
     # supporting quote carries an anaphor (resolved or ambiguous).
-    result = _attach_coref(result, coref_res)
+    # #1268 — the document text is passed so each quote is located and only
+    # the notes inside its span are attached.
+    result = _attach_coref(result, coref_res, text)
 
     # Stage 3f, select mode (ADR-0072) — the chunk's candidates (retrieved +
     # the LLM's proposals) go through one selection call; only what the code
@@ -2830,7 +2855,9 @@ def enrich_document_relations(
 
     # Issue #951 — keep the chain in the proof of every relationship whose
     # supporting quote carries an anaphor (resolved or ambiguous).
-    result = _attach_coref(result, coref_res)
+    # #1268 — the full document text is passed so each quote is located and
+    # only the notes inside its span are attached.
+    result = _attach_coref(result, coref_res, full_text)
 
     return result
 

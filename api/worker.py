@@ -598,6 +598,12 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
         ))
 
     rows_rel: list[tuple] = []
+    # #1268: the serialized coreference chain of each row, in the same order —
+    # written to `relationships.coref_chain_json` when that column exists
+    # (migration v0033, reserved by the orchestrator; until it lands the
+    # INSERT below stays 16 columns wide and the chain is not stored).
+    from pipeline.coref import coref_chain_to_json
+    rel_chains: list[str | None] = []
     for rel in llm_result.relationships:
         # evidence_label is an EvidenceLabel enum on the model — store its value
         _label = (
@@ -619,6 +625,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
             assertion_to_json(getattr(rel, "assertion", None)),
             "default", None,
         ))
+        rel_chains.append(coref_chain_to_json(getattr(rel, "coref_chain", None)))
     # ADR-0082 — claims Stage 3d could not decide: pending, nobody's decision
     # yet, with the reason; finalize leaves them out until an analyst accepts.
     for held_rel in getattr(llm_result, "rel_review", None) or []:
@@ -631,6 +638,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
             assertion_to_json(getattr(held_rel, "assertion", None)),
             None, held_rel.reason,
         ))
+        rel_chains.append(coref_chain_to_json(getattr(held_rel, "coref_chain", None)))
 
     # #949 — named-entity candidates Stage 3t could not type with a citation
     # located in the report (ADR-0082): stored pending with the reason, graded
@@ -694,8 +702,25 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
                      item.status, item.baseline_stix_id, _now)
                     for item in reconciliation.imported_relations
                 ]
+                # baseline-imported relations carry no coref chain
+                rel_chains += [None] * len(reconciliation.imported_relations)
+            # #1268: append the serialized chain as a 17th field only when the
+            # `coref_chain_json` column exists (migration v0033, reserved by the
+            # orchestrator — NOT created with this change); without the column
+            # the rows stay 16 wide and the INSERT below is byte-identical to
+            # before, so a worker never fails on a not-yet-migrated database.
+            try:
+                from api.migrations import column_exists as _column_exists
+                _coref_col = _column_exists(conn, "relationships", "coref_chain_json")
+            except Exception as exc:
+                logger.warning(f"[coref] job {job_id}: cannot tell whether coref_chain_json exists, "
+                               f"chains not stored: {exc}")
+                _coref_col = False
+            if _coref_col:
+                _rel_rows = [_without_nul((*r, c)) for r, c in zip(_rel_rows, rel_chains, strict=True)]
+            else:
+                _rel_rows = [_without_nul(r) for r in _rel_rows]
             _entity_rows = [_without_nul(r) for r in _entity_rows]
-            _rel_rows = [_without_nul(r) for r in _rel_rows]
             with transaction(conn):
                 # #1259 — the ownership guard is IN this transaction, not in a query
                 # before it: a cancel/reclaim landing between the two can no longer
@@ -729,15 +754,27 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
                     "ON CONFLICT (id) DO NOTHING",
                     _entity_rows,
                 )
-                conn.executemany(
-                    "INSERT INTO relationships "
-                    "(id,job_id,source_value,relationship_type,target_value,"
-                    "confidence,accepted,evidence_text,evidence_label,times_json,assertion_json,"
-                    "decision_origin,held_reason,enrichment_status,baseline_stix_id,decided_at) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
-                    "ON CONFLICT (id) DO NOTHING",
-                    _rel_rows,
-                )
+                if _coref_col:
+                    conn.executemany(
+                        "INSERT INTO relationships "
+                        "(id,job_id,source_value,relationship_type,target_value,"
+                        "confidence,accepted,evidence_text,evidence_label,times_json,assertion_json,"
+                        "decision_origin,held_reason,enrichment_status,baseline_stix_id,decided_at,"
+                        "coref_chain_json) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                        "ON CONFLICT (id) DO NOTHING",
+                        _rel_rows,
+                    )
+                else:
+                    conn.executemany(
+                        "INSERT INTO relationships "
+                        "(id,job_id,source_value,relationship_type,target_value,"
+                        "confidence,accepted,evidence_text,evidence_label,times_json,assertion_json,"
+                        "decision_origin,held_reason,enrichment_status,baseline_stix_id,decided_at) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                        "ON CONFLICT (id) DO NOTHING",
+                        _rel_rows,
+                    )
 
 
 def _apply_run_overrides(job_id: str) -> None:
@@ -1888,6 +1925,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
             row["stop_time"] if "stop_time" in keys else None,
         )
 
+    from pipeline.coref import coref_chain_from_json
     db_relationships = [
         RelationshipExtracted(
             source_value=row["source_value"],
@@ -1906,6 +1944,12 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
             # explicit default — so an analyst's edit is not lost at finalize.
             assertion=assertion_from_json(
                 row["assertion_json"] if "assertion_json" in row.keys() else None
+            ),
+            # #1268: the resolved coreference chain of the quote, stored as
+            # coref_chain_json (migration v0033 — until the column exists the
+            # key is absent and the rebuilt SRO simply carries no x_coref_chain).
+            coref_chain=coref_chain_from_json(
+                row["coref_chain_json"] if "coref_chain_json" in row.keys() else None
             ),
         )
         for row in rel_rows

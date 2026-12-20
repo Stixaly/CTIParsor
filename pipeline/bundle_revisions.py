@@ -278,6 +278,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Technique retrieval (select mode) also proposes Mobile and ICS candidates for a report that "
      "names those domains; the revoked table covers the three domains (#979)",
      "extraction"),
+    ("98691055", "2026-12-19",
+     "With COREF_RESOLUTION enabled, SROs now carry x_coref_chain (span-filtered anaphor resolution, persisted via "
+     "relationships.coref_chain_json, migration v0033); default off, bundles unchanged (#1268)",
+     "mapping"),
     ("dd75c9f", "2026-12-05",
      "An exported attack-pattern carries its ATT&CK tactics (kill_chain_phases, all of them, as "
      "MITRE's bundle lists them), its x_mitre_* properties, and the report sentence that justifies "

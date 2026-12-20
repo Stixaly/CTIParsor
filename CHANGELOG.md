@@ -584,6 +584,10 @@ theme.
   gold IoC held (0 after the review fixes); diagnostic published in [docs/eval/ioc-role-2026-12.md](docs/eval/ioc-role-2026-12.md).
   The LLM question with citation (part 2) is a separate task.
 
+- **Coreference resolution is span-filtered and its chain ships as `x_coref_chain` (#1268, migration v0033).**
+  `CorefResolution.attach` filters anaphors by the evidence span, duplicate claims merge into one note with all
+  candidates, and the chain is persisted (`relationships.coref_chain_json`) and emitted on SROs. Default off
+  (`COREF_RESOLUTION=off`): bundles unchanged (BUNDLE_AFFECTING). Covered by `tests/test_issue_1268.py`.
 - **Ingestion of the office formats: PPTX, XLSX, CSV (#1025, [ADR-0113](docs/adr/0113-office-formats-ingestion.md)).**
   Stage 1 reads `.pptx` (one block per slide with its title, then the speaker notes), `.xlsx`
   (one `Feuille!Cellule = valeur` line per non-empty cell, so an IoC cites the cell its
