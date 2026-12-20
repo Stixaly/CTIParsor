@@ -59,6 +59,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
+- **Responsive layout fixes: review top bar, sidebar, dashboard Kanban (#1276).**
+  `.top-actions` wraps and secondary actions collapse under 1400px (Complete Review / Download STIX / Export to
+  OpenCTI stay visible at 1280px), the sidebar becomes a toggleable drawer under 720px, and the dashboard Kanban goes
+  3 → 2 → 1 columns. Covered by `frontend/src/test/issue1276.responsive.test.tsx`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
