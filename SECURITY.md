@@ -131,6 +131,19 @@ the capture fetches each response itself, checks the `Location` of a 3xx before 
 follows it, and refuses a chain longer than ten hops. A refused request or hop
 is counted in the capture's `blocked_requests`.
 
+Response size is capped at `CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES` (50 MiB by default), and the
+cap is enforced **before** the body is read for everything that declares its size on the wire:
+a `Content-Length` above the cap is refused unread, every fetch is sent with
+`Accept-Encoding: identity`, and a response that carries a `Content-Encoding` with no
+`Content-Length` is refused before its body is read — `route.fetch` cannot stream and
+`response.body()` returns the decoded body whole, so a few MiB of chunked gzip could otherwise
+decode to GiB of memory in the worker (#1201). The real memory bound is therefore the cap for
+every response that declares a length or an encoding without one. Two cases are still read
+whole into memory before the cap is applied: a chunked identity response (no `Content-Length`,
+no encoding), and an encoded response whose declared `Content-Length` bounds only its
+compressed bytes — there the capture timeout bounds how long the read can take, not how much
+memory it can hold.
+
 The egress proxy is **required**: `CTIPARSOR_CAPTURE_PROXY` (set by compose) names a
 Squid filter that resolves and connects in one step, which closes DNS rebinding for
 every request. Without it the capture is refused (HTTP 503) before any lookup or

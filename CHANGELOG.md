@@ -1024,6 +1024,10 @@ theme.
   a sha256 mismatch is refused, and so is a bundle with no entry (the default manifest pins
   Enterprise/Mobile/ICS but not CAPEC), with a message saying to pin its sha256 there. Without a
   manifest, nothing is checked.
+- **Web capture no longer reads a compressed response fully into memory (#1201).** Every fetch now sends
+  `Accept-Encoding: identity` and any response with a `Content-Encoding` but no `Content-Length` is refused
+  before any read (at every redirect hop): a gzip bomb can no longer OOM the shared worker. The residual memory
+  limit is documented in `SECURITY.md` §8.
 - **A domain followed by a path, written without a scheme, keeps its path (#1006).** `evil-c2[.]com/gate.php`
   gave only `domain evil-c2.com` at Stage 2; the path — often the most discriminating part of a network
   indicator — was lost, and the "out of scope" note of #972 is lifted. Stage 2 now also emits the
