@@ -37,6 +37,11 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
+    ("31d6a17e", "2026-12-19",
+     "Rejecting a baseline observable now also drops every object referencing it through any _ref/_refs field "
+     "(e.g. a network-traffic whose dst_ref points at the rejected IP), and lint L01 checks SCO ref fields "
+     "(src_ref, dst_ref, resolves_to_refs, …) so no dangling ref ships in a validated bundle (#1258)",
+     "mapping"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),
@@ -308,6 +313,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "The Stage 3 extraction prompt gains a coreference-notes section (\"None.\" while COREF_RESOLUTION=off), so "
      "the prompt fingerprint and the exported bundle change (ADR-0121; #951)",
      "extraction"),
+    ("66bda3a5", "2026-12-19",
+     "A domain-with-path LIKE pattern escapes the path's _ and % (STIX 2.1 §9.6), so an Indicator pattern "
+     "no longer matches any character at an underscore or any suffix at a percent (#1200)",
+     "mapping"),
     ("6756d36a", "2026-12-18",
      "Objects can carry cited governed properties (is_family only on a cited sample, indicator_types from the "
      "cited role/lexicon, malware_types, kill_chain_phases…) with x_ctiparsor_citations (ADR-0139; #975)",
@@ -316,10 +325,6 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "A relationship's assertion status (ADR-0119) survives the worker INSERT and the finalize rebuild: a "
      "relation denied by its own citation ships with x_assertion_polarity=denied instead of affirmed, and an "
      "analyst PATCH survives finalize (#1194)",
-     "mapping"),
-    ("66bda3a5", "2026-12-19",
-     "A domain-with-path LIKE pattern escapes the path's _ and % (STIX 2.1 §9.6), so an Indicator pattern "
-     "no longer matches any character at an underscore or any suffix at a percent (#1200)",
      "mapping"),
 )
 
