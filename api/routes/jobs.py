@@ -624,6 +624,7 @@ _FINALIZE_RESPONSES: dict[int | str, dict[str, Any]] = {
         "the stored bundle is already stale; poll GET /api/jobs/{job_id}/bundle/status or wait for the "
         "`bundle_ready` SSE event before re-reading the bundle."},
     404: {"description": "No such job (also when it is deleted while it is rebuilt)."},
+    429: {"description": "Rate limit exceeded (10 requests per minute, per user or per address, #697; #1182)."},
     409: {"description": "Stage 5's STIX 2.1 schemas refused the bundle (`detail` is "
                          "{\"validation\": \"invalid\", \"errors\": [...]}) — only with `sync=1`, the rebuild "
                          "ran in the request; or the job is uploaded, queued "
@@ -728,7 +729,8 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
 
 @router.post("/{job_id}/finalize", response_model=FinalizeResult, response_model_exclude_unset=True,
              responses=_FINALIZE_RESPONSES)
-def finalize_job(job_id: str, quick: bool = False, sync: bool = False,
+@limiter.limit("10/minute")
+def finalize_job(request: Request, job_id: str, quick: bool = False, sync: bool = False,
                  mode: str | None = Query(None, description="Export mode of the rebuilt bundle (ADR-0111): "
                                               "'all' (default) or 'reviewed_only'. Without it, the stored bundle's "
                                               "mode is kept, else the installation default EXPORT_MODE.")):
@@ -770,6 +772,10 @@ def finalize_job(job_id: str, quick: bool = False, sync: bool = False,
     or written.  404 when the job does not exist (also when it is deleted while it is
     rebuilt, sync mode); 500 is a rebuild that failed while the job exists
     (sync mode).
+
+    Limited to 10 requests per minute, counted per signed-in user like every limited route
+    (#1182, the key of #697): each accepted request queues a rebuild, so the cost is bounded
+    in time as well as per report.
     """
     if mode is not None and mode not in EXPORT_MODES:
         raise HTTPException(400, f"Invalid export mode {mode!r}. Valid: {list(EXPORT_MODES)}")
