@@ -37,11 +37,11 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("bbea62ce", "2026-12-19",
-     "Two-pass candidate pairs validate mention offsets against the chunk text: pairs whose entities live outside "
-     "the current chunk are now produced instead of dropped, and inter-chunk offset collisions no longer create false "
-     "pairs; only affects TWO_PASS_RELATIONS=true multi-chunk reports (#1267)",
-     "extraction"),
+    ("31d6a17e", "2026-12-19",
+     "Rejecting a baseline observable now also drops every object referencing it through any _ref/_refs field "
+     "(e.g. a network-traffic whose dst_ref points at the rejected IP), and lint L01 checks SCO ref fields "
+     "(src_ref, dst_ref, resolves_to_refs, …) so no dangling ref ships in a validated bundle (#1258)",
+     "mapping"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),
@@ -283,6 +283,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "MITRE's bundle lists them), its x_mitre_* properties, and the report sentence that justifies "
      "it in its description, quote first then the model's summary marked as such (ADR-0107; #976)",
      "mapping"),
+    ("bbea62ce", "2026-12-19",
+     "Two-pass candidate pairs validate mention offsets against the chunk text: pairs whose entities live outside "
+     "the current chunk are now produced instead of dropped, and inter-chunk offset collisions no longer create false "
+     "pairs; only affects TWO_PASS_RELATIONS=true multi-chunk reports (#1267)",
+     "extraction"),
     ("3d905cc", "2026-12-06",
      "Stage 4b's ATT&CK reference-grounding edges are withheld from the exported bundle by default "
      "(completion.reference off) and listed in the mapping ledger's withheld list (ADR-0106; #666)",
