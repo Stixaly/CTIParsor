@@ -866,6 +866,9 @@ export default function Review() {
       qc.invalidateQueries({ queryKey: ['jobs'] })
       qc.invalidateQueries({ queryKey: ['bundle', jobId] })
       qc.invalidateQueries({ queryKey: ['bundle-ledger', jobId] })
+      // #1261: the validation badge and the Export to OpenCTI button read the
+      // bundle meta (verdict, unreviewed counts) — refetch it with the rest.
+      qc.invalidateQueries({ queryKey: ['bundleMeta', jobId] })
       // A refused rebuild is stored, not served: reading the bundle says so (409).
       let refused: BundleRefusedError | null = null
       try {
@@ -1103,6 +1106,9 @@ export default function Review() {
       qc.invalidateQueries({ queryKey: ['jobs'] })
       qc.invalidateQueries({ queryKey: ['bundle', jobId] })
       qc.invalidateQueries({ queryKey: ['bundle-ledger', jobId] })
+      // #1261: same as handleFinalize — the verdict badge / Export to OpenCTI
+      // read ['bundleMeta', jobId] and would stay stale until a reload.
+      qc.invalidateQueries({ queryKey: ['bundleMeta', jobId] })
       // An edit during the rebuild has its own debounce timer, so the bundle is
       // rebuilt again; until then it stays outdated (#809).
       if (editSeqRef.current === seq) setBundleStale(false)

@@ -632,6 +632,9 @@ theme.
     (`contract/openapi.json`). No default bound was raised. Windowed spaCy instead of a prefix was measured
     (3.5× the cost, recovers the tail) and left unchanged — needs-eval (ADR-0110).
 
+- **Finalize and auto-finalize now invalidate the `bundleMeta` query (#1261).**
+  The validation badge, unreviewed count and Export to OpenCTI button refresh after a finalize without a reload.
+  Covered by `frontend/src/pages/Review.writes.test.tsx`.
 - **The funnel accounts for losses and noise per stage, for every layer (#967, ADR-0109).**
   - **`python -m evaluation funnel`** writes `funnel.json` beside a run (`--name` for an AnnoCTR
     split, `--inhouse` for the in-house set) and prints, per layer (entities, IoCs, techniques,
