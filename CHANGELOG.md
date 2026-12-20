@@ -987,6 +987,10 @@ theme.
   `WORKER_MAX_CONCURRENT` × 4.4 GB (ADR-0037). It only informs: the default stays 1, an explicit value is
   never changed, and an unreadable limit says nothing (#675).
 
+- **Private detection corpora can no longer be removed from the web UI/API (#1209, ADR-0006).** `DELETE
+  /api/settings/corpora/{name}` answers 415 pointing at the CLI for a `private: true` corpus (like the sync
+  route), and the Settings page no longer renders the Remove button on private rows, matching the page's own
+  contract text.
 - **The contracts have a page, and the support scope is aligned.** `docs/contracts.md` says what each of
   the five contracts guarantees, how a consumer reads the `x_` properties, how a fork changes a contract,
   and that only the Compose image is supported (#681). `docs/support-policy.md`, `ROADMAP.md`,
