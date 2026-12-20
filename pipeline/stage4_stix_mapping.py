@@ -3196,6 +3196,19 @@ def _entity_to_sco(entity: RawEntity):
 
         # ── Network observables ──────────────────────────────────────────────
         if t == EntityType.IPV4:
+            # Guard for the entities that do not come from the Stage 2 regex (LLM,
+            # baseline): stix2 builds the ipv4-addr without checking the value, and
+            # ipaddress refuses a leading-zero octet ("010.20.30.40"), which inet_aton
+            # would read as octal — such a value must not reach the bundle (#1226).
+            import ipaddress
+            try:
+                if "/" in v:
+                    ipaddress.ip_network(v, strict=False)
+                else:
+                    ipaddress.ip_address(v)
+            except ValueError:
+                logger.debug("non-canonical IPv4 refused at the STIX boundary: %r", v)
+                return None
             return stix2.IPv4Address(value=v)
         if t == EntityType.IPV6:
             return stix2.IPv6Address(value=v)

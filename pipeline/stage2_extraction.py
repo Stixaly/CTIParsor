@@ -232,6 +232,24 @@ _IPV4_CIDR_PATTERN = _compile_pattern(
 )
 
 
+def _is_canonical_ipv4(value: str) -> bool:
+    """True for a canonical IPv4 literal.  The pattern above still matches leading-zero
+    octets ("010.20.30.40", "192.168.001.1"); ipaddress refuses them — inet_aton reads
+    "010" as octal 8 — so they are not an address a bundle can carry (#1226)."""
+    try:
+        return isinstance(ipaddress.ip_address(value), ipaddress.IPv4Address)
+    except ValueError:
+        return False
+
+
+def _is_canonical_ipv4_range(value: str) -> bool:
+    """The same check for an address with its prefix length, "203.0.113.0/24" (#972, #1226)."""
+    try:
+        return isinstance(ipaddress.ip_network(value, strict=False), ipaddress.IPv4Network)
+    except ValueError:
+        return False
+
+
 def _ipv4_matches(text: str) -> Iterator[str]:
     for m in _IPV4_PATTERN.finditer(text):
         start, end = m.span()
@@ -243,6 +261,9 @@ def _ipv4_matches(text: str) -> Iterator[str]:
         # ("2.17.1.0:443") still makes it one (#973).
         if _names_a_version(text, start) and not (text[end:end + 1] == ":" and text[end + 1:end + 2].isdecimal()):
             _discard("version_number", m.group())
+            continue
+        if not _is_canonical_ipv4(m.group()):
+            _discard("leading_zero_octet", m.group())
             continue
         yield m.group()
 
@@ -955,7 +976,13 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
         if (before.isdecimal() or before in (".", "/") or after[:1].isalnum() or after[:1] == "/"
                 or (after[:1] == "." and after[1:].isdecimal())):
             continue
-        results.append(RawEntity(value=m.group(), entity_type=EntityType.IPV4))
+        if not _is_canonical_ipv4_range(m.group()):
+            # A leading-zero octet ("203.000.113.0/24") is refused, not normalised:
+            # inet_aton would read it as octal (#1226).  The range is still blanked
+            # out below, so the address pass does not see it a second time.
+            _discard("leading_zero_octet", m.group())
+        else:
+            results.append(RawEntity(value=m.group(), entity_type=EntityType.IPV4))
         blanked += [text[pos:start], " " * (end - start)]
         pos = end
     if blanked:

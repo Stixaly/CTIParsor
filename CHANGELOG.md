@@ -857,6 +857,10 @@ theme.
   turn and the relationships draw themselves once; the page then stays still. The illustration is
   hidden from screen readers, stands still for users who ask for reduced motion, and the left column
   is hidden below 1100px.
+- **Non-canonical IPv4 with leading-zero octets are rejected (#1226).** `010.20.30.40`-style values (octal-ambiguous
+  for `inet_aton`, refused by `ipaddress`, dedup-breaking) no longer reach the bundle: stage 2 discards them with
+  `leading_zero_octet` and stage 4 guards `_entity_to_sco` for LLM/baseline entities. Bundle-affecting for
+  existing extractions containing such values.
 - **The 1.0 candidate `ee7847f` is qualified: every blocking gate passes.** The evidence, run on the
   candidate's image by digest between 2026-11-14 and 2026-11-15, is in
   `docs/releases/1.0-qualification.md`: the release dossier, a clean install of 0.8.0 upgraded and
