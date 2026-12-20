@@ -1,0 +1,33 @@
+name: Bundle registry
+
+# pipeline/bundle_revisions.py names the commits that changed what a bundle
+# holds; a stored bundle built before one of them is stale.  A rebase gives the
+# commit a new sha: the old one is then in no history and marks nothing.  ci.yml
+# checks out one commit, so the test that reads the history skips there; this
+# job fetches all of it.  Standard library only, nothing to install.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  registry:
+    name: Bundle registry commits are in the history
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Check every BUNDLE_AFFECTING commit
+        run: python scripts/check_bundle_registry.py
