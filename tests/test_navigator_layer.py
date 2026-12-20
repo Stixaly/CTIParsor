@@ -113,12 +113,55 @@ def test_missing_empty_or_non_list_domains_fall_back_to_kill_chain(fields):
 @pytest.mark.parametrize(("technique", "source"), [
     ("T1059.001x", "mitre-attack"), ("t1059", "mitre-attack"), ("T10590", "mitre-attack"),
     ("T1059", "mitre-attack-extra"), ("T1059", "MITRE-ATTACK"),
+    ("T1059", "mitre-mobile-attack-extra"), ("T1059", "MITRE-ICS-ATTACK"),
 ])
 def test_identifier_and_source_must_match_the_whole_field(technique, source):
     layer, counts = _layer([_pattern(technique, x_mitre_domains=["enterprise-attack"],
                                     external_references=[{"source_name": source, "external_id": technique}])])
     assert not layer["techniques"]
     assert counts["techniques"] == 0 and counts["skipped"] == 1
+
+
+@pytest.mark.parametrize(("domain", "technique"), [
+    ("mobile-attack", "T1456"), ("ics-attack", "T0858"),
+])
+def test_domain_specific_mitre_source_name_is_accepted(domain, technique):
+    # MITRE's own Mobile/ICS bundles write source_name mitre-mobile-attack /
+    # mitre-ics-attack; a baseline ships as received (ADR-0090, #1212).
+    pattern = _pattern(technique, x_mitre_domains=[domain],
+                       kill_chain_phases=[_phase(DOMAIN_CHAINS[domain], "execution")],
+                       external_references=[{"source_name": DOMAIN_CHAINS[domain], "external_id": technique}])
+    layer, counts = _layer([pattern], domain)
+    assert _scored_pairs(layer) == {(technique, "execution")}
+    assert counts == {"techniques": 1, "skipped": 0, "unknown_tactics": 0}
+
+
+def test_same_id_from_two_recognized_sources_is_not_ambiguous():
+    pattern = _pattern("T1059", x_mitre_domains=["enterprise-attack"],
+                       external_references=[{"source_name": "mitre-attack", "external_id": "T1059"},
+                                            {"source_name": "mitre-mobile-attack", "external_id": "T1059"}])
+    layer, counts = _layer([pattern])
+    assert _scored_pairs(layer) == {("T1059", None)}
+    assert counts == {"techniques": 1, "skipped": 0, "unknown_tactics": 0}
+
+
+def test_conflicting_ids_across_domain_sources_are_ambiguous():
+    pattern = _pattern("T1059", x_mitre_domains=["enterprise-attack"],
+                       external_references=[{"source_name": "mitre-attack", "external_id": "T1059"},
+                                            {"source_name": "mitre-ics-attack", "external_id": "T0858"}])
+    layer, counts = _layer([pattern])
+    assert not layer["techniques"]
+    assert counts["skipped"] == 1
+    assert "ambiguous ATT&CK ID: 1" in layer["description"]
+
+
+def test_domain_source_pattern_stays_out_of_the_other_matrices():
+    pattern = _pattern("T1456", x_mitre_domains=["mobile-attack"],
+                       kill_chain_phases=[_phase("mitre-mobile-attack", "execution")],
+                       external_references=[{"source_name": "mitre-mobile-attack", "external_id": "T1456"}])
+    layer, counts = _layer([pattern], "enterprise-attack")
+    assert not layer["techniques"]
+    assert counts == {"techniques": 0, "skipped": 0, "unknown_tactics": 0}
 
 
 @pytest.mark.parametrize("technique", ["T9999", "T1059.999", "T1456"])

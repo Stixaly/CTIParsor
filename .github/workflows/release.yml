@@ -8,10 +8,12 @@ name: Release
 # (ci.yml, publish-image).  The release gives those images the version as a
 # second name, same digests, so the provenance signed on main still applies.
 # Since #1067/ADR-0133 there are two: the `api` image on ghcr.io/<repo> and the
-# `worker` image on ghcr.io/<repo>-worker, both tagged sha-<commit> by CI.
-# The Release carries the source archive, the api image's attested SBOM,
-# SHA256SUMS, and the SLSA provenance of those files signed by this run
-# (ctiparsor-X.Y.Z.intoto.jsonl, which Scorecard's Signed-Releases reads).
+# `worker` image on ghcr.io/<repo>-worker, both tagged sha-<commit> by CI, each
+# with its own SBOM and attestations.  The Release carries the source archive,
+# the two images' attested SBOMs, SHA256SUMS, and the SLSA provenance of those
+# files signed by this run (ctiparsor-X.Y.Z.intoto.jsonl, which Scorecard's
+# Signed-Releases reads); its notes give both digests, so `.env` pins both
+# images (CTI_IMAGE, CTI_WORKER_IMAGE).
 #
 # These checks catch mistakes.  They do not stop someone who can push a tag
 # and edit this file on that tag's commit; the v* tag ruleset does
@@ -184,19 +186,21 @@ jobs:
       # One source, an image index: imagetools pushes a carbon copy under the
       # new names, so the digest, and the attestations bound to it, stay.
       # X.Y.Z never moves to another image; X.Y follows the highest X.Y.*.
-      # The api image is the one release_files.sh recorded in release/image;
-      # the worker image is the sha-<commit> tag of ghcr.io/<repo>-worker,
-      # published by ci.yml for this same commit (#1067/ADR-0133) — the two
-      # are built from one commit, so versioning both names the same build.
+      # Both images are the ones release_files.sh resolved, verified and
+      # recorded for this commit in release/image and release/worker-image
+      # (#1067/ADR-0133) — the two are built from one commit, so versioning
+      # both names the same build.
       - name: Version names on the api and worker images (same digests)
         env:
           COMMIT: ${{ steps.tag.outputs.commit }}
         run: |
           image=$(cat release/image)
+          worker_image=$(cat release/worker-image)
           version=$(cat release/version)
           name=${image%@*}
           digest=${image#*@}
-          worker_name="$name-worker"
+          worker_name=${worker_image%@*}
+          worker_digest=${worker_image#*@}
           commit="$COMMIT"
           digest_of() {
             docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>/dev/null \
@@ -207,10 +211,8 @@ jobs:
             echo "::error::$name:$version already names $existing, not $digest"
             exit 1
           fi
-          worker_sha="$worker_name:sha-$commit"
-          worker_digest=$(digest_of "$worker_sha") || worker_digest=""
-          if [ -z "$worker_digest" ]; then
-            echo "::error::$worker_sha is not published: main's CI did not push the worker image for $commit"
+          if [ "$worker_name" != "$name-worker" ]; then
+            echo "::error::release/worker-image names $worker_name, not $name-worker"
             exit 1
           fi
           semver='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
@@ -227,7 +229,7 @@ jobs:
           done
           wargs=()
           for ref in "${names[@]}"; do wargs+=(--tag "$worker_name:${ref#$name:}"); done
-          docker buildx imagetools create "${wargs[@]}" "$worker_sha"
+          docker buildx imagetools create "${wargs[@]}" "$worker_image"
           for ref in "${names[@]}"; do
             wref="$worker_name:${ref#$name:}"
             got=$(digest_of "$wref") || got=""

@@ -73,6 +73,71 @@ JOB_RETENTION_DAYS = env_int("JOB_RETENTION_DAYS", default=0)
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 
 
+def _report_name(original_filename: str) -> str:
+    """The report name a job's original filename maps to (the bundle files' prefix)."""
+    return re.sub(r"[^\w\-]", "_", Path(original_filename).stem)
+
+
+def _job_bundle_json(job_id: str) -> str | None:
+    """The bundle this job last published (`jobs.bundle_json`), or None when the
+    store cannot say (no row, a store error).  Never raises."""
+    try:
+        with get_conn() as conn:
+            row = conn.execute("SELECT bundle_json FROM jobs WHERE id=?", (job_id,)).fetchone()
+    except Exception as exc:
+        logger.error(f"[cleanup] could not read the bundle of job {job_id}: {exc}")
+        return None
+    return row["bundle_json"] if row is not None else None
+
+
+def _read_legacy_bundle(path: Path) -> str | None:
+    """The content of a legacy bundle file, or None when it is missing or cannot
+    be read: an unreadable file is never attributed to any job."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError, RecursionError):
+        return None
+
+
+def _legacy_bundle_claimed_by_another_job(report_name: str, job_id: str, content: str) -> bool:
+    """Whether a legacy bundle file with this `content` is another same-report-name
+    job's.  A worker publishes a job's bundle by storing the very string in
+    `jobs.bundle_json` and writing it to the export file, so a stored bundle equal
+    to the file's content names the job that wrote it (#1219).  Never raises."""
+    try:
+        with get_conn() as conn:
+            rows = conn.execute(
+                "SELECT id, original_filename, bundle_json FROM jobs "
+                "WHERE id <> ? AND bundle_json IS NOT NULL",
+                (job_id,),
+            ).fetchall()
+    except Exception as exc:
+        logger.error(f"[cleanup] could not read the other jobs' bundles: {exc}")
+        return False
+    for row in rows:
+        if _report_name(row["original_filename"] or "") == report_name and row["bundle_json"] == content:
+            return True
+    return False
+
+
+def _legacy_bundle_attached(path: Path, *, job_id: str, report_name: str, bundle_json: str | None) -> bool:
+    """Whether the legacy (not job-scoped) bundle file at `path` belongs to this job.
+
+    The legacy names carry no job id, so the attachment is decided by content and
+    name (#1219): the file is this job's when its content is the job's stored
+    `bundle_json`, or when no other job with the same report name has a stored
+    bundle equal to the file's content — the legacy name is this job's report name
+    and nothing in base claims it elsewhere.  A file another same-named job's
+    `bundle_json` matches is that job's, and a file that cannot be read is never
+    removed."""
+    content = _read_legacy_bundle(path)
+    if content is None:
+        return False
+    if bundle_json is not None and bundle_json == content:
+        return True
+    return not _legacy_bundle_claimed_by_another_job(report_name, job_id, content)
+
+
 def _job_file_paths(job_id: str, original_filename: str) -> list[Path]:
     """The files that exist for one job, as canonical paths (#724).
 
@@ -82,7 +147,9 @@ def _job_file_paths(job_id: str, original_filename: str) -> list[Path]:
       • output/{report_name}_{job_id}_bundle.json         — valid STIX bundle
       • output/{report_name}_{job_id}_bundle_invalid.json — bundle written when validation fails
       • output/{report_name}_bundle.json and _bundle_invalid.json — legacy names of older builds,
-        not job-scoped: they collided across same-filename jobs, so they are removed best-effort
+        not job-scoped: they collided across same-filename jobs, so one is removed only when it is
+        attached to this job — its content is the job's stored bundle_json, or no other same-named
+        job's stored bundle is the file's content (#1219)
       • output/{job_id}_stage3.ckpt.json                  — LLM checkpoint (deleted on clean finish,
                                                             kept on crash — clean it up now)
       • output/{job_id}_stage3.ckpt.tmp                   — atomic-rename temp file if crash mid-save
@@ -93,15 +160,20 @@ def _job_file_paths(job_id: str, original_filename: str) -> list[Path]:
     from api.worker import bundle_output_path
 
     uploads, output = uploads_dir().resolve(), output_dir().resolve()
-    report_name = re.sub(r"[^\w\-]", "_", Path(original_filename).stem)
+    report_name = _report_name(original_filename)
     bundle = bundle_output_path(job_id, report_name)
+    bundle_json = _job_bundle_json(job_id)
+    legacy = [
+        path for path in (output / f"{report_name}_bundle.json",
+                          output / f"{report_name}_bundle_invalid.json")
+        if _legacy_bundle_attached(path, job_id=job_id, report_name=report_name, bundle_json=bundle_json)
+    ]
     candidates = [
         *uploads.glob(f"{job_id}.*"),
         uploads / "meta" / f"{job_id}.json",
         bundle,
         bundle.with_stem(bundle.stem + "_invalid"),
-        output / f"{report_name}_bundle.json",
-        output / f"{report_name}_bundle_invalid.json",
+        *legacy,
         output / f"{job_id}_stage3.ckpt.json",
         output / f"{job_id}_stage3.ckpt.tmp",
     ]
