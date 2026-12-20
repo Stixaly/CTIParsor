@@ -170,6 +170,11 @@ class JobCancelled(RuntimeError):
     the terminal status and the job's done event, so nothing is written here --
     no failure, no result, no event."""
 
+    # A run-stop, not an error: stage1's corrupt-file wrapper lets exceptions
+    # carrying this marker through untouched when the cancel check raises this
+    # during OCR (#1225).
+    run_stop = True
+
 
 def _finalize_job(
     job_id: str, status: str, owner_worker_id: str | None, *, bundle_json: str | None = None,

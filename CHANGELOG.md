@@ -866,6 +866,11 @@ theme.
   gate `pass`; the maintainer approved it on 2026-11-15 (`decision: release`). The qualified column of
   the capabilities table in `docs/support-policy.md` now cites that evidence; the `anthropic`
   provider stays not qualified, and several analysts working at once are still not qualified.
+- **`WORKER_JOB_TIMEOUT` now applies during OCR and scans are capped (#1225).** The OCR loop of a scanned PDF
+  checks the worker's deadline between page batches and before each page, and a new `OCR_MAX_PAGES` (default
+  500, `0` = no cap, in `.env.example` and `contract/config.json`) stops cleanly beyond the cap with an
+  incomplete-read note and `pages_failed` counted. A few-thousand-page PDF can no longer hold a worker for
+  hours.
 - **Bug triage of #875-#923 (ADR-0103).** 41 confirmed defects fixed, each with a regression test; six
   issues closed as not reproducible and two left open for a decision (#897, #914). Frontend: a `reader` no
   longer sees "Remove job" (#875); a dropped file that cannot be read shows a message (#876); Coverage shows

@@ -739,6 +739,7 @@ class _Run:
             ingestion_notes,
             ingestion_record,
             ocr_summary,
+            ocr_timeout_check,
             reference_date_error,
         )
         from pipeline.stage2_extraction import refang
@@ -752,7 +753,10 @@ class _Run:
             raw_text = self.doc.text
             reason = "text provided"
         elif self.doc.file_path is not None:
-            with ocr_summary() as ocr, ingestion_record():
+            # #1225: the OCR loops consult hooks.check_timeout between page
+            # batches, so WORKER_JOB_TIMEOUT and the cancel notice apply while a
+            # scanned PDF is read too, not only around ingest().
+            with ocr_summary() as ocr, ingestion_record(), ocr_timeout_check(self.hooks.check_timeout):
                 raw_text = ingest(self.doc.file_path)
                 # #994: the reads that came out incomplete (tables, scan detection).
                 notes = ingestion_notes()
