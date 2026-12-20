@@ -101,6 +101,7 @@ def _governed_values(d: dict) -> list[tuple[str, str]]:
 # ── the vocabulary is the STIX 2.1 one, plus exactly the extensions ──────────
 
 def test_vocab_pinned_to_stix2_v21_plus_extensions():
+    import stix2.v21 as v21
     from stix2.v21 import vocab as stix_vocab
 
     pairs = {
@@ -130,6 +131,8 @@ def test_vocab_pinned_to_stix2_v21_plus_extensions():
             assert prop in GOVERNED_PROPERTIES
             if prop != "goals":
                 assert prop in PROPERTY_VOCAB, (stix_type, prop)
+            # #1255: and it must exist on the target STIX 2.1 type itself
+            assert prop in v21.OBJ_MAP[stix_type]._properties, (stix_type, prop)
 
 
 def test_answer_schema_is_enumerated_per_property():
@@ -343,6 +346,39 @@ def test_aliases_still_come_from_attack_only_not_from_the_text():
     _, objects, _ = _build()
     malware = _by_type(objects, "malware")["Nightbell"]
     assert "BellRAT" not in (malware.get("aliases") or [])
+
+
+# ── #1255: an intrusion-set carries only its own STIX 2.1 properties ─────────
+
+def test_intrusion_set_receives_only_stix21_properties():
+    # ADR-0139 point 2 as amended by #1255: threat_actor_types / sophistication /
+    # roles belong to threat-actor only.  A "nation-state" mention of an
+    # intrusion-set must not write them: strict STIX 2.1 validation then accepts
+    # the object with {401} only on the intentional x_ctiparsor_citations.
+    import stix2.v21 as v21
+    from stix2validator import ValidationOptions, validate_instance
+
+    from models.schemas import EntityType, RawEntity
+
+    text = ("APT99 is an advanced, financially motivated nation-state group "
+            "whose director acts as sponsor.")
+    ledger = MappingLedger()
+    bundle = build_stix_bundle(
+        [RawEntity(value="APT99", entity_type=EntityType.INTRUSION_SET)],
+        LLMEnrichmentResult(), "apt99", report_text=text, ledger=ledger, graph_completion=False,
+    )
+    sets = [json.loads(o.serialize()) for o in bundle.objects if o.type == "intrusion-set"]
+    assert sets, "the raw intrusion_set entity must become an intrusion-set SDO"
+    d = sets[0]
+    extra = sorted(set(d) - set(v21.IntrusionSet._properties) - {CITATIONS_PROPERTY})
+    assert extra == [], extra
+    strict = validate_instance(d, ValidationOptions(version="2.1", strict=True))
+    offenders = [str(e) for e in strict.errors
+                 if "{401}" in str(e) and CITATIONS_PROPERTY not in str(e)]
+    assert offenders == [], offenders
+    # its own valid properties still ship, cited
+    assert d["primary_motivation"] == "financial-gain"
+    assert "financial-gain" in d[CITATIONS_PROPERTY]["primary_motivation"]
 
 
 # ── kill switches (a property under the precision threshold stays disabled) ───
