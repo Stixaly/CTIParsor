@@ -54,6 +54,10 @@ theme.
   `denied`/`hypothetical`/`past`/`named_third_party` by stages 3/3d — or patched by an analyst — ships in the
   bundle with that status (`x_assertion_polarity`) instead of being rebuilt as `affirmed`, and the value
   pushed to OpenCTI/TAXII matches the bundle. Bundle-affecting for jobs already stored (BUNDLE_AFFECTING).
+- **`POST /api/jobs/{job_id}/finalize` is rate-limited (#1182, #697).** 10 per minute per authenticated user
+  (per client address without auth), like the other costly write routes: the 11th finalize in the window
+  answers 429 with `Retry-After` and inscribes no `rebuild_jobs` row. The 429 response is now declared in
+  the route's OpenAPI responses (`contract/openapi.json`, additive).
 
 - **Intrusion sets no longer receive threat-actor-only STIX properties (#1255).**
   `PROPERTIES_BY_STIX_TYPE["intrusion-set"]` listed `threat_actor_types`, `sophistication` and `roles`, which do not
@@ -66,12 +70,10 @@ theme.
   The Download STIX / Export to OpenCTI / Reviewed-only actions are now derived from
   `(reviewCompleted || job.status === "completed") && !bundleStale` instead of transient state only, so reopening a
   completed report shows them again. Covered by `frontend/src/pages/Review.reload.test.tsx`.
-- **Four bundle/extraction defects from the code audit (#1219).** (1) Indicators of embedded rules carry the
-  report's publication date as `valid_from` (bundle-affecting, `BUNDLE_AFFECTING`): a finalize rebuilds the
-  same bundle for the same content. (2) Stage 5's "objects is a list" (#785) and extension-key checks run
-  before the schemas-installed test: a malformed bundle is `invalid` even without schemas. (3) 3f
-  `salvage_selection` also recovers a truncated bare-list answer. (4) Deleting a job no longer deletes
-  another same-named job's legacy bundle file.
+- **Deleting a report from the dashboard now asks for confirmation and ignores double clicks (#1240).**
+  Like cancelling a run, `handleDelete` confirms with the file name first, and the Delete/Cancel/Rerun buttons are
+  disabled while their mutation is pending, so a double click no longer sends a second DELETE that 404s with a
+  misleading alert. Covered by `frontend/src/pages/Dashboard.test.tsx`.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per
@@ -80,6 +82,11 @@ theme.
   Aliases stay under ADR-0132 (ATT&CK spellings only — no unwanted OpenCTI merge on import). The review UI shows and
   cites each value on the entity card. Kill switches `OBJECT_PROPERTIES` / `OBJECT_PROPERTY_<NAME>` (not
   rerun-overridable). Contract and stage 4 reference fixtures regenerated.
+- **Rejecting a baseline observable now drops every object that references it (#1258).**
+  `merge_baseline` propagates the rejected/excluded set transitively through all `_ref`/`_refs` fields (a
+  network-traffic whose `dst_ref` points at a rejected IP is dropped and ledgered `baseline_rejected`), and lint L01
+  now checks SCO ref fields (`src_ref`, `dst_ref`, `resolves_to_refs`, …), so no dangling ref ships in a bundle
+  reported `validated`. Bundle-affecting (BUNDLE_AFFECTING). Covered by `tests/test_issue_1258.py`.
 - **A long extension name no longer stalls STIX validation.** stix2validator 3.3.1's schemas name a custom
   extension with `^([a-z][a-z0-9]*)+(-[a-z0-9]+)*\-ext$`, which backtracks exponentially on a run of letters
   that does not end in `-ext` (22 letters inside an observed-data object: 10 s; the baseline intake fuzzer timed
@@ -894,6 +901,12 @@ theme.
   `scripts/opencti_import_bundle.py` and `scripts/opencti_import_check.py`; a defect of the check
   script, not of the 1.0.0 candidate.
 
+- **Four bundle/extraction defects from the code audit (#1219).** (1) Indicators of embedded rules carry the
+  report's publication date as `valid_from` (bundle-affecting, `BUNDLE_AFFECTING`): a finalize rebuilds the
+  same bundle for the same content. (2) Stage 5's "objects is a list" (#785) and extension-key checks run
+  before the schemas-installed test: a malformed bundle is `invalid` even without schemas. (3) 3f
+  `salvage_selection` also recovers a truncated bare-list answer. (4) Deleting a job no longer deletes
+  another same-named job's legacy bundle file.
 - **A client can no longer choose its own address behind the `proxy` profile.** nginx appended the
   peer's address to the `X-Forwarded-For` a client had sent, and with `FORWARDED_ALLOW_IPS=*` the app
   takes the first address listed: a client sending `X-Forwarded-For: 9.9.9.9` was seen as `9.9.9.9`,

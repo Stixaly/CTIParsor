@@ -37,6 +37,11 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
+    ("31d6a17e", "2026-12-19",
+     "Rejecting a baseline observable now also drops every object referencing it through any _ref/_refs field "
+     "(e.g. a network-traffic whose dst_ref points at the rejected IP), and lint L01 checks SCO ref fields "
+     "(src_ref, dst_ref, resolves_to_refs, …) so no dangling ref ships in a validated bundle (#1258)",
+     "mapping"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),
@@ -312,14 +317,14 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Objects can carry cited governed properties (is_family only on a cited sample, indicator_types from the "
      "cited role/lexicon, malware_types, kill_chain_phases…) with x_ctiparsor_citations (ADR-0139; #975)",
      "mapping"),
+    ("7703ba0c", "2026-12-19",
+     "Indicators of embedded rules (YARA/Suricata/Snort/Sigma) carry the report's publication date as "
+     "valid_from instead of the build time, like the IoC indicators (#1219)",
+     "mapping"),
     ("0849e3be", "2026-12-19",
      "A relationship's assertion status (ADR-0119) survives the worker INSERT and the finalize rebuild: a "
      "relation denied by its own citation ships with x_assertion_polarity=denied instead of affirmed, and an "
      "analyst PATCH survives finalize (#1194)",
-     "mapping"),
-    ("7703ba0c", "2026-12-19",
-     "Indicators of embedded rules (YARA/Suricata/Snort/Sigma) carry the report's publication date as "
-     "valid_from instead of the build time, like the IoC indicators (#1219)",
      "mapping"),
 )
 
