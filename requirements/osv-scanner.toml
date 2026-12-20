@@ -17,7 +17,7 @@ id = "PYSEC-2026-2447"
 ignoreUntil = 2027-01-04
 reason = "Not shipped: left out of every lock, and every install is --no-deps (SECURITY.md, Not shipped, reviewed 2026-10-04)"
 
-# requirements-opencti.lock.txt: pycti 7.261210.0 pins opentelemetry-api~=1.35.0
+# requirements-opencti.lock.txt: pycti 7.261215.0 pins opentelemetry-api~=1.35.0
 # and setuptools~=82.0.0.  That lock installs only the OpenCTI check's venv, never
 # the image or CI; the image's lock has setuptools 84.2.1 and no opentelemetry
 # (SECURITY.md, Accepted vulnerabilities).
