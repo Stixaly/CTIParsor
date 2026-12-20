@@ -37,11 +37,11 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("e39534c8", "2026-12-19",
-     "Stage 3d blind verification keys by (source, verb), keeps earlier non-empty quotes and no longer holds every "
-     "claim under blind+hold_non_statement; stage3_settings gains the verification flags so the stage 3 checkpoint "
-     "fingerprint moves with them. Default flags off: default bundles unchanged (#1269)",
-     "extraction"),
+    ("31d6a17e", "2026-12-19",
+     "Rejecting a baseline observable now also drops every object referencing it through any _ref/_refs field "
+     "(e.g. a network-traffic whose dst_ref points at the rejected IP), and lint L01 checks SCO ref fields "
+     "(src_ref, dst_ref, resolves_to_refs, …) so no dangling ref ships in a validated bundle (#1258)",
+     "mapping"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),
@@ -273,6 +273,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Stage 2 IoCs: no IPv4 after a version word, no technology name as a domain, no "
      "imphash/JA3/commit as a file hash; Windows paths with %VAR% or spaces, SHA-512, IPv4 "
      "ranges and new file extensions are extracted (#972, #973)",
+     "extraction"),
+    ("e39534c8", "2026-12-19",
+     "Stage 3d blind verification keys by (source, verb), keeps earlier non-empty quotes and no longer holds every "
+     "claim under blind+hold_non_statement; stage3_settings gains the verification flags so the stage 3 checkpoint "
+     "fingerprint moves with them. Default flags off: default bundles unchanged (#1269)",
      "extraction"),
     ("61d3fea", "2026-11-24",
      "Technique retrieval (select mode) also proposes Mobile and ICS candidates for a report that "
