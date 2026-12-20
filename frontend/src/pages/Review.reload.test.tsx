@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -205,6 +205,9 @@ describe('Review — reloading a completed report (#1257)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo all' }))
     await screen.findByText(/Bundle outdated/)
     api.finalizeJob.mockResolvedValue({})
+    // The text is in the DOM before the effect that swaps the keydown handler has
+    // run: without this, F can still reach the old handler, which downloads.
+    await act(async () => {})
     fireEvent.keyDown(window, { key: 'f' })
     await waitFor(() => expect(api.finalizeJob).toHaveBeenCalledWith('job-1'))
     expect(downloadBundle).not.toHaveBeenCalled()
