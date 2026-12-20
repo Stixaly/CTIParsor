@@ -37,11 +37,11 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("310d7528", "2026-12-19",
-     "Stage 2e GLiNER windows are sized in tokens under the 384-token model limit (GLINER_CHUNK_TOKENS=320): text "
-     "bands previously skipped between character chunks are now read, which can add GLiNER entities and mentions "
-     "(#1245)",
-     "extraction"),
+    ("31d6a17e", "2026-12-19",
+     "Rejecting a baseline observable now also drops every object referencing it through any _ref/_refs field "
+     "(e.g. a network-traffic whose dst_ref points at the rejected IP), and lint L01 checks SCO ref fields "
+     "(src_ref, dst_ref, resolves_to_refs, …) so no dangling ref ships in a validated bundle (#1258)",
+     "mapping"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),
@@ -259,6 +259,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "gets a second try instead of being saved as done, and IoCs over the 30 cap are offered by "
      "turns across types; Snort rules with quoted ';' or ',' and nested IP lists now parse "
      "(#789-#793, #968-#970)",
+     "extraction"),
+    ("310d7528", "2026-12-19",
+     "Stage 2e GLiNER windows are sized in tokens under the 384-token model limit (GLINER_CHUNK_TOKENS=320): text "
+     "bands previously skipped between character chunks are now read, which can add GLiNER entities and mentions "
+     "(#1245)",
      "extraction"),
     ("f42dd75", "2026-11-22",
      "ATT&CK ids written in a report: a tactic gives no attack-pattern, a revoked id becomes its "
