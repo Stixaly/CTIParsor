@@ -1004,6 +1004,10 @@ theme.
   counts), and reads the required `CodeQL` check of code scanning on the merged pull request's head,
   the only commit it is posted on. The long-id test of `tests/test_baseline_stix.py` has short ids.
 
+- **Docs: `docs/api.md` and `docs/web-ui.md` re-synchronized with the shipped contract (#1205, #1206, #1211).**
+  The finalize route documents its 202 default and `?sync=1` (#1063) plus the `bundle/status` polling route; the
+  SSE list names all seven events; the Review page lists its five view modes (#718); the completion table's
+  `reference` default is `false` (ADR-0106, #666).
 - **An exported ATT&CK technique carries its tactics and the report sentence that justifies it (#976,
   ADR-0107).** An `attack-pattern` the run's ATT&CK release holds now ships with `kill_chain_phases` —
   all its tactics, as MITRE's official bundle lists them, `kill_chain_name` per domain — and with
