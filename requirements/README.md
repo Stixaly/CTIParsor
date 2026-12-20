@@ -18,7 +18,7 @@ uses a lock, by hash: `pip install --require-hashes`.
 | `requirements-ci.lock.txt` | `requirements.txt` + `requirements-dev.txt`, at the image's versions | CI, the `dev` image |
 | `requirements-audit.lock.txt` | pip-audit and its dependencies | the dependency-audit job |
 | `requirements-uv.lock.txt` | the uv that `make lock` runs | `make lock` |
-| `requirements-opencti.lock.txt` | pycti and its dependencies | the pycti venv of `scripts/check_opencti_candidate.sh`, never the image or CI. Not in the audit: pycti 7.261210.0 pins two packages with known vulnerabilities (SECURITY.md) |
+| `requirements-opencti.lock.txt` | pycti and its dependencies | the pycti venv of `scripts/check_opencti_candidate.sh`, never the image or CI. Not in the audit: pycti 7.261215.0 pins two packages with known vulnerabilities (SECURITY.md) |
 | `requirements-docs.lock.txt` | `requirements-docs.txt`, resolved for Python 3.14 with PyPI sha256 hashes | `.github/workflows/docs.yml`, never the image or CI |
 | `osv-scanner.toml` | The vulnerabilities SECURITY.md accepts, for Scorecard's scan of these files | OSV-Scanner |
 
