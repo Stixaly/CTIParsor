@@ -603,6 +603,9 @@ theme.
 - **The `BUNDLE_AFFECTING` registry lists #666 and points #976 at its landing commit (#1034, #1035).** The
   #976 entry named a placeholder sha that predates the feature (now `dd75c9f`), and #666 (ADR-0106) never
   added its entry, so bundles built before it were not marked stale and kept shipping `attack-reference:` edges.
+- **Stage 3t entity-type prompts use the document ceiling (300k), not the 32k default (#1266).**
+  `_entity_type_call` now passes `max_prompt_length=_DOC_MAX_PROMPT_LENGTH` like every other document-level call, so
+  long reports are no longer silently truncated in the type-verification prompt. Covered by `tests/test_issue_1266.py`.
 - **The Stage 3b removal trace counts its overflow in the funnel and keeps Stage 3doc's own removals (#967,
   #1036).** The synthetic `trace_truncated` entry now counts for its `count` in the funnel's `removed`, not 1;
   and `dropped_trace(since=trace_mark())` gives Stage 3doc its own removals even when the trace was already full.
