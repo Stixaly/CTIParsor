@@ -40,6 +40,10 @@ interface Props {
    *  child job from the kept source.  Without it the cancelled card has no
    *  "Run again" button. */
   onRerun?: () => void
+  /** True while a writer request for this job (delete, cancel, rerun) is in
+   *  flight (#1240): Remove / Cancel / Run again are disabled, so a double
+   *  click cannot send a second request. */
+  busy?: boolean
 }
 
 /** The small action buttons of the card's bottom row (Cancel, Run again). */
@@ -54,7 +58,7 @@ const ghostBtn: React.CSSProperties = {
   flexShrink: 0,
 }
 
-export default function ActivityCard({ job, relTime, onViewProgress, onDelete, onCancel, onRerun }: Props) {
+export default function ActivityCard({ job, relTime, onViewProgress, onDelete, onCancel, onRerun, busy = false }: Props) {
   const isFailed = job.status === 'failed'
   const isCancelled = job.status === 'cancelled'
   // The run can still be stopped: queued or processing, and the page gave a handler.
@@ -100,12 +104,14 @@ export default function ActivityCard({ job, relTime, onViewProgress, onDelete, o
             title="Remove job"
             aria-label="Remove job"
             onClick={onDelete}
+            disabled={busy}
             style={{
               background: 'none',
               border: 'none',
               padding: 3,
-              cursor: 'pointer',
+              cursor: busy ? 'progress' : 'pointer',
               color: 'var(--ink-4)',
+              opacity: busy ? 0.5 : 1,
               display: 'flex',
               flexShrink: 0,
             }}
@@ -130,9 +136,10 @@ export default function ActivityCard({ job, relTime, onViewProgress, onDelete, o
             {onRerun && (
               <button
                 onClick={onRerun}
+                disabled={busy}
                 title="Run the report again as a new job — the source document is kept"
                 aria-label={`Run ${job.original_filename} again`}
-                style={ghostBtn}
+                style={{ ...ghostBtn, cursor: busy ? 'progress' : 'pointer', opacity: busy ? 0.6 : 1 }}
               >
                 Run again
               </button>
@@ -158,9 +165,10 @@ export default function ActivityCard({ job, relTime, onViewProgress, onDelete, o
             {cancellable && (
               <button
                 onClick={onCancel}
+                disabled={busy}
                 title="Stop this run — the source document is kept"
                 aria-label={`Cancel ${job.original_filename}`}
-                style={ghostBtn}
+                style={{ ...ghostBtn, cursor: busy ? 'progress' : 'pointer', opacity: busy ? 0.6 : 1 }}
               >
                 Cancel
               </button>
