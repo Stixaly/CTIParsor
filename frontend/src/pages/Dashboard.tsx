@@ -286,11 +286,38 @@ export default function Dashboard() {
   // confirms first, like every irreversible action here (Review.tsx's download
   // guard does the same).  A declined confirm sends nothing.
   const handleCancel = (job: Job) => {
+    if (cancelMutation.isPending) return
     if (!window.confirm(`Cancel the processing of ${job.original_filename}? The source document is kept.`)) return
     cancelMutation.mutate(job.id)
   }
 
+  // #1240: deleting is irreversible — the report, its entities, its
+  // relationships and the source document are gone for good.  The analyst
+  // confirms first, like every irreversible action here (same rule as
+  // handleCancel): a declined confirm sends nothing, and a click while the
+  // request is in flight is ignored, so a double click sends one DELETE.
+  const handleDelete = (job: Job) => {
+    if (deleteMutation.isPending) return
+    if (!window.confirm(`Delete the report ${job.original_filename}? The report, its entities and relationships, and the source document are permanently removed.`)) return
+    deleteMutation.mutate(job.id)
+  }
+
+  // #1240: rerun creates a child job; a double click would start two runs of
+  // the same report, so a click while one is in flight is ignored.
+  const handleRerun = (job: Job) => {
+    if (rerunMutation.isPending) return
+    rerunMutation.mutate(job.id)
+  }
+
   // ── Derived data ─────────────────────────────────────────────────────────
+
+  // #1240: while a writer request for a job is in flight, that job's card
+  // disables its Supprimer / Annuler / Relancer buttons — a second click must
+  // not send a second DELETE (the second would 404 and show a misleading
+  // "Could not delete job" alert after the deletion actually succeeded).
+  const deletingId   = deleteMutation.isPending ? deleteMutation.variables : undefined
+  const cancellingId = cancelMutation.isPending ? cancelMutation.variables : undefined
+  const rerunningId  = rerunMutation.isPending ? rerunMutation.variables : undefined
 
   // Activity strip: jobs that are not yet actionable in the kanban — running,
   // queued, failed, or cancelled (#1150: a cancelled report stays here with its
@@ -496,9 +523,10 @@ export default function Dashboard() {
                     setActiveJobId(job.id)
                     setActiveFilename(job.original_filename)
                   }}
-                  onDelete={canImport ? () => deleteMutation.mutate(job.id) : undefined}
+                  onDelete={canImport ? () => handleDelete(job) : undefined}
                   onCancel={canImport ? () => handleCancel(job) : undefined}
-                  onRerun={canImport ? () => rerunMutation.mutate(job.id) : undefined}
+                  onRerun={canImport ? () => handleRerun(job) : undefined}
+                  busy={deletingId === job.id || cancellingId === job.id || rerunningId === job.id}
                 />
               ))}
             </div>
@@ -648,7 +676,8 @@ export default function Dashboard() {
                           }
                           onAnalyse={() => handleAnalyse(job)}
                           opening={openingId === job.id}
-                          onDelete={canImport ? () => deleteMutation.mutate(job.id) : undefined}
+                          onDelete={canImport ? () => handleDelete(job) : undefined}
+                          deleting={deletingId === job.id}
                           onDownload={() => handleDownload(job)}
                           onGraph={() => navigate(`/graph/${job.id}`)}
                           onCoverage={() => navigate(`/coverage/${job.id}`)}
