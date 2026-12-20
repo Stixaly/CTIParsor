@@ -21,7 +21,7 @@ import math
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import TypeVar, cast
 
 logger = logging.getLogger(__name__)
 
@@ -179,7 +179,7 @@ def env_bounded(name: str, default: _N, lo: float, hi: float) -> _N:
     raw = os.getenv(name)
     if raw is None or not raw.strip():
         return default
-    parse: Callable[[str], _N] = int if isinstance(default, int) and not isinstance(default, bool) else float
+    parse = cast("Callable[[str], _N]", int if isinstance(default, int) and not isinstance(default, bool) else float)
     try:
         value = parse(raw.strip())
         if isinstance(value, float) and not math.isfinite(value):

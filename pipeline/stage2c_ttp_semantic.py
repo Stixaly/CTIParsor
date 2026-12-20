@@ -178,7 +178,7 @@ def _thresholds() -> tuple[float, float]:
         raw = os.getenv(name)
         if raw and raw.strip():
             value, problem = bounded_number(name, raw.strip())
-            if problem is None:
+            if problem is None and value is not None:
                 if index == 0:
                     high = float(value)
                 else:
