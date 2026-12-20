@@ -82,6 +82,11 @@ theme.
   Aliases stay under ADR-0132 (ATT&CK spellings only — no unwanted OpenCTI merge on import). The review UI shows and
   cites each value on the entity card. Kill switches `OBJECT_PROPERTIES` / `OBJECT_PROPERTY_<NAME>` (not
   rerun-overridable). Contract and stage 4 reference fixtures regenerated.
+- **Rejecting a baseline observable now drops every object that references it (#1258).**
+  `merge_baseline` propagates the rejected/excluded set transitively through all `_ref`/`_refs` fields (a
+  network-traffic whose `dst_ref` points at a rejected IP is dropped and ledgered `baseline_rejected`), and lint L01
+  now checks SCO ref fields (`src_ref`, `dst_ref`, `resolves_to_refs`, …), so no dangling ref ships in a bundle
+  reported `validated`. Bundle-affecting (BUNDLE_AFFECTING). Covered by `tests/test_issue_1258.py`.
 - **A long extension name no longer stalls STIX validation.** stix2validator 3.3.1's schemas name a custom
   extension with `^([a-z][a-z0-9]*)+(-[a-z0-9]+)*\-ext$`, which backtracks exponentially on a run of letters
   that does not end in `-ext` (22 letters inside an observed-data object: 10 s; the baseline intake fuzzer timed
