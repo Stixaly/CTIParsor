@@ -724,6 +724,11 @@ theme.
   candidates. `python -m evaluation retrieval` builds its corpus for every enabled domain, as `all` does,
   not per document: its figures are not those of the default `auto`, nor comparable with the
   Enterprise-only runs before this change.
+- **Numeric settings now have finiteness and range bounds (#1246).**
+  A single bounds table (`ENV_NUMBER_BOUNDS` in `pipeline/env_flags.py`) is applied at read time and at rerun-override
+  validation: `nan`/`inf`/out-of-range values warn and fall back to the default, rerun overrides outside the range are
+  rejected with 400 naming the key and range, and a stage 2d/2e that reads zero chunks of a non-empty text fails
+  explicitly instead of silently succeeding.
 - **A report name matches a rule's text as a whole word in the detection proposals (#1004).** It was a
   substring: "rats" proposed the Molerats, morerats and Ratsnif rules, "machine" the `*.machinezdesign.com`
   dynamic-DNS rules, "socks5" the Socks5Systemz ones. A letter or digit glued before the name, or a letter
