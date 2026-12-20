@@ -2200,14 +2200,22 @@ def build_stix_bundle(
             continue
 
         _row_times = list(getattr(rel, "times", None) or [])
-        if rel_key in seen_rel_keys:
+        _existing_id = _existing_rel_id(rel_key) if rel_key in seen_rel_keys else None
+        if rel_key in seen_rel_keys and _existing_id is None:
+            # #1238: the triple is marked seen but no SRO in the bundle carries
+            # it -- a builder's stix2.Relationship call failed after the key was
+            # added to `seen`.  This row duplicates nothing: it is emitted
+            # normally below, never "merged" into a null stix_id.
+            logger.warning(f"[Stage 4] seen triple {rel_key} has no SRO in the bundle; "
+                           f"emitting this row instead of merging into None")
+        if _existing_id is not None:
             # A duplicate (source, type, target) triple -- normally just noise
             # (two chunks reporting the same edge), but can also be two DB rows
             # for the same relationship left behind by a reclaimed job (see
             # _finalize_job / _current_owner in api/worker.py).  The first SRO
             # stays; this row's dates join it (ADR-0063 §6) instead of the
             # copy that carried dates replacing the one that did not.
-            existing_id = _existing_rel_id(rel_key)
+            existing_id = _existing_id
             entry = led.relationship(rel, "merged", stix_id=existing_id, merged_with=existing_id,
                                      final_type=rel_type, source_ref=source.id,
                                      target_ref=target.id, changes=changes)
@@ -4227,7 +4235,6 @@ def _add_relationship(
         key = (source.id, rel_type, target.id)
         if key in seen:
             return None
-        seen.add(key)
 
     try:
         kwargs: dict = {
@@ -4249,5 +4256,10 @@ def _add_relationship(
             ledger.relationship_refused(source, rel_type, target, "stix2_refused",
                                         detail=str(exc)[:200])
         return None
+    # #1238: the key joins `seen` only once the SRO exists.  A build stix2
+    # refuses must not mark the triple seen: no SRO was written, and a later
+    # row on the same triple would otherwise be "merged" into a null stix_id.
+    if seen is not None:
+        seen.add(key)
     stix_objects.append(rel)
     return rel

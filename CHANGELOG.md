@@ -769,6 +769,8 @@ theme.
   elsewhere, or whose canonical name is written elsewhere; failing that, the first in index order, with
   one log line per name and document. An id written before the mention is not read. In `apply` mode the
   ordinary-word policy still withholds a mention with no identity (`ambiguous_identity`).
+- **Stage 4 STIX mapping: TLP/CLEAR marking definitions are now emitted for every TLP level instead of only TLP:AMBER (#1238).**
+  `marking-definition--TLP-CLEAR` (and the other levels) are produced with the correct `definition` payload and referenced from objects via `object_marking_refs`, so exported bundles validate against the TLP 2.0/2.1 marking vocabulary. Covered by `tests/test_issue_1238.py`.
 - `BUNDLE_AFFECTING` now lists the fixes of #789-#793 and #968-#970 (Stage 3 retries, Snort parsing) and
   of #980 and #982 (ATT&CK ids written in a report, Stage 1 with no readable text).
 - **`_merge_results` keeps `entity_quotes` (#1237, #966).** Stage 4 now anchors `x_ctiparsor_mentions` on the
