@@ -232,12 +232,13 @@ docker compose --profile bootstrap run --rm bootstrap
 
 - **Web UI** — open <http://127.0.0.1:8000>, drop a file, paste text or give a
   URL, then review the result and download the bundle.
-- **CLI** — `app cli` runs the pipeline in the installed image, the report
+- **CLI** — `worker cli` runs the pipeline in the `worker` image (the `app`
+  image is the slim API target without the ML stack, #1067), the report
   read from `input/` and the bundle written to the `cti-state` volume
   ([docs/docker.md](docs/docker.md#day-to-day-operations), *CLI mode*):
 
   ```bash
-  docker compose run --rm -v "$PWD/input":/input:ro app cli /input/your_report.pdf --output /app/output/your_report.json
+  docker compose run --rm -v "$PWD/input":/input:ro worker cli /input/your_report.pdf --output /app/output/your_report.json
   ```
 
   `docker compose run --rm dev cli …` and `make run-dir` (every file dropped in

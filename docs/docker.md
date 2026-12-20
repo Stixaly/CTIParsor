@@ -493,14 +493,20 @@ API, a worker or `bootstrap` on the new image, whichever comes first.
 
 **CLI Mode (No API):**
 ```bash
-docker compose run --rm -v "$PWD/input":/input:ro app cli /input/report.pdf --output /app/output/report_bundle.json
+docker compose run --rm -v "$PWD/input":/input:ro worker cli /input/report.pdf --output /app/output/report_bundle.json
 ```
-*(Result is in the `cti-state` volume under `output/`.)*
+*(Result is in the `cti-state` volume under `output/`.)*  Use `worker`, not
+`app`: the `app` image is the slim `api` target — no ML models, no OCR (#1067) —
+while the pipeline runs in the `worker` image.
 
 **Diagnostic:**
 ```bash
-docker compose run --rm app check
+docker compose run --rm worker check   # pipeline/ML dependencies of the worker image
+docker compose run --rm app check        # API + URL-capture dependencies of the app image
 ```
+*`check` reads `CTIPARSOR_ROLE` (set per service in compose.yaml) and skips the
+rows the role does not run: the ML stages on `app`, the Chromium capture on
+`worker`.
 
 **Scaling the pipeline:**
 ```bash

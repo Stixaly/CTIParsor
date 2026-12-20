@@ -651,6 +651,10 @@ theme.
   - The first pertes/bruit tables of the current runs are published under `docs/eval/`:
     `funnel-baseline-dev.md` (AnnoCTR dev) and `funnel-inhouse-bundle-0.6.0.md`
     (in-house set, all four layers).
+- **`check_stages.py` is role-aware and docs target the worker image for cli/check (#1260).**
+  The script reads `CTIPARSOR_ROLE` and skips the checks outside the image's role (ML imports for `api`, browser for
+  `worker`), so `app check` and `worker check` each validate their own image; README and docs now say
+  `worker cli` / `worker check` where the full pipeline stack is required. Covered by `tests/test_issue_1260.py`.
 - **BREAKING (before 1.0): the exported bundle no longer carries Stage 4b's ATT&CK
   reference-grounding edges by default (#666, ADR-0106).** Those `attack-reference:`
   SROs (`x_evidence_label="external-reference"`, `x_inference_rule="attack-reference:<idA>><idB>"`)
