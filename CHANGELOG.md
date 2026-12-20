@@ -816,6 +816,10 @@ theme.
   held for review and stays out of the bundle until the analyst decides; the command line, which has no
   review, still ships it. The sentence or table line holding the id is its citation, labelled `reported`.
 
+- **VLM: model-server responses are read with a size cap (#1234).** `_http_json`/`_http_get_json` read in
+  64 KiB chunks up to a cap (default 10 MiB, `VISION_MAX_RESPONSE_BYTES`) and raise an explicit
+  `_ResponseTooLarge` beyond it (early refusal on a declared `Content-Length`): a misconfigured or
+  compromised model server can no longer OOM the worker.
 - **Stage 3 no longer loses a passage to a passing provider error (#968, #969, #970).** A timeout or a
   dropped connection from an OpenAI-compatible provider (vLLM, Ollama, LM Studio) is retried, and so are
   408, 409, 429 and 5xx from both SDKs; other 4xx are not. `Retry-After` is obeyed up to 30 s, and the
