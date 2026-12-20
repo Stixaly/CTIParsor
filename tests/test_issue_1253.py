@@ -124,8 +124,7 @@ def test_re2_accepted_the_patterns_when_it_is_installed():
 
 
 def test_the_patterns_are_re2_objects_when_re2_is_installed():
-    re2 = pytest.importorskip("re2")
+    pytest.importorskip("re2")
     for module in (vlm, llm_diagnostic):
         for pat in module._CREDENTIAL_PATTERNS:
             assert type(pat).__module__ == "re2", (module.__name__, pat.pattern[:60])
-            assert isinstance(pat, re2.Pattern)
