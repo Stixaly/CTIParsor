@@ -55,6 +55,7 @@ _VERSION_LINE = re.compile(r'^__version__ = "(\d+\.\d+\.\d+)"(?=\r?$)', re.MULTI
 _HEADING = re.compile(r"## \[([^\]]*)\](?: - (.*))?")
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 #: ``name@sha256:<hex>``, the form `gh attestation verify oci://` takes.
+_BOLD_LEAD = re.compile(r"- \*\*(.+?)\*\*")
 _IMAGE_REF = re.compile(r"[^@\s]+@sha256:[0-9a-f]+")
 
 _IMAGE_ANNEX = (
@@ -298,17 +299,31 @@ def unreleased_body(root: Path) -> str:
     return _unreleased(changelog_sections(root)).body
 
 
-def _summary(body: str, version: str, repo: str) -> str:
-    """For a body too long to ship: the text that opens it, then its entries (``####`` titles) by ``###`` group.
+def _bullet_title(lines: list[str], start: int) -> str | None:
+    """The bold lead of the top-level bullet at ``start`` (``- **Title.** text``), which may run over its
+    continuation lines; None for any other line."""
+    if not lines[start].startswith("- **"):
+        return None
+    end = start + 1
+    while end < len(lines) and lines[end].startswith("  ") and lines[end].strip():
+        end += 1
+    match = _BOLD_LEAD.match(" ".join(line.strip() for line in lines[start:end]))
+    return match.group(1) if match else None
 
-    The opening text is the summary a maintainer writes above the first ``### `` group (docs/releasing.md);
-    a ``####`` title before that group is part of it.
+
+def _summary(body: str, version: str, repo: str) -> str:
+    """For a body too long to ship: the text that opens it, then its entries by ``###`` group.
+
+    An entry is a ``####`` title or a top-level bullet that opens with a bold title.
+    The opening text is the summary a maintainer writes above the first ``### `` group or the first
+    bold-titled bullet (docs/releasing.md); a ``####`` title before that is part of it.
     A group the changelog names twice ("### Added" recurs between older entries) is listed once, where
-    it first appears; a group with no ``####`` entry (older entries are plain bullets) is left out.
+    it first appears; a group with no entry (older entries are plain bullets) is left out.
     """
     lines = body.split("\n")
     code = _in_code(lines)
-    first = next((i for i, line in enumerate(lines) if not code[i] and line.startswith("### ")), len(lines))
+    first = next((i for i, line in enumerate(lines)
+                  if not code[i] and (line.startswith("### ") or _bullet_title(lines, i))), len(lines))
     groups: dict[str | None, list[str]] = {}  # heading -> bullets; entries before any group have no heading
     heading: str | None = None
     for i in range(first, len(lines)):
@@ -318,6 +333,8 @@ def _summary(body: str, version: str, repo: str) -> str:
             heading = lines[i]
         elif lines[i].startswith("#### "):
             groups.setdefault(heading, []).append(f"- {lines[i][5:]}")
+        elif title := _bullet_title(lines, i):
+            groups.setdefault(heading, []).append(f"- {title}")
     opening = "\n".join(lines[:first]).strip()
     blocks = [part for part in (opening, _SUMMARY_INTRO.format(version=version, repo=repo)) if part]
     blocks += ["\n\n".join(part for part in (heading, "\n".join(bullets)) if part)
