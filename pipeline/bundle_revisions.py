@@ -37,11 +37,11 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("0f3e741f", "2026-12-19",
-     "Stage 3d paragraph_first filters the widened pass by claim identity, not by triple value: a second claim with "
-     "the same triple is re-verified on the whole text instead of disappearing; only affects "
-     "STIX_VERIFY_PARAGRAPH_FIRST=true (#1243)",
-     "extraction"),
+    ("31d6a17e", "2026-12-19",
+     "Rejecting a baseline observable now also drops every object referencing it through any _ref/_refs field "
+     "(e.g. a network-traffic whose dst_ref points at the rejected IP), and lint L01 checks SCO ref fields "
+     "(src_ref, dst_ref, resolves_to_refs, …) so no dangling ref ships in a validated bundle (#1258)",
+     "mapping"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),
@@ -309,6 +309,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Confidence is capped per production mode: a non-stated mode (including LLM edges without a cited "
      "sentence and rule-title edges) never reaches the 0.90 auto-accept tier (ADR-0134; #934)",
      "mapping"),
+    ("0f3e741f", "2026-12-19",
+     "Stage 3d paragraph_first filters the widened pass by claim identity, not by triple value: a second claim with "
+     "the same triple is re-verified on the whole text instead of disappearing; only affects "
+     "STIX_VERIFY_PARAGRAPH_FIRST=true (#1243)",
+     "extraction"),
     ("c10bd912", "2026-12-18",
      "The Stage 3 extraction prompt gains a coreference-notes section (\"None.\" while COREF_RESOLUTION=off), so "
      "the prompt fingerprint and the exported bundle change (ADR-0121; #951)",
