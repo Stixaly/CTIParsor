@@ -262,10 +262,11 @@ newer, nothing to install). Its exit code is `0` when done, `1` when it refuses
 
    GitHub refuses a release body above 125 000 characters. When the section is
    longer than 100 000 characters, `notes` keeps the paragraph that opens the
-   section, then lists the section's `####` entry titles under their `###`
-   groups, each group once, with a link to CHANGELOG.md at the tag. Older
-   entries that are plain bullets, with no `####` title, are only in the
-   CHANGELOG. A short summary paragraph at the top of the section is therefore
+   section, then lists the section's entries under their `###` groups, each
+   group once, with a link to CHANGELOG.md at the tag. An entry is a `####`
+   title or a top-level bullet that opens with a bold title
+   (`- **Title.** text`). Older entries that are plain bullets, with no title,
+   are only in the CHANGELOG. A short summary paragraph at the top of the section is therefore
    worth writing, as 0.1.0's section has.
 
 4. **Open the pull request "Release 0.1.0"** and merge it once the required
