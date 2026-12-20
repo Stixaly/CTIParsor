@@ -15,6 +15,13 @@ on:
 permissions:
   contents: read
 
+# A new commit on a pull request cancels the runs of the commit it replaces.
+# Every other run (main, schedule) is alone in its group, so none is cancelled:
+# a shared group would drop a waiting run even without cancel-in-progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   analyze:
     name: CodeQL (${{ matrix.language }})
