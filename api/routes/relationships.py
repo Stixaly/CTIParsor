@@ -8,7 +8,7 @@ from psycopg.errors import ForeignKeyViolation
 from pydantic import BaseModel, Field, field_validator
 
 from api.db import _lock, get_conn, now_iso, transaction
-from api.logging_config import get_logger
+from api.logging_config import get_logger, one_line
 from api.response_models.relationships import (
     RelationshipBulkResult,
     RelationshipDeleted,
@@ -620,7 +620,7 @@ def _require_revision(conn, job_id: str, expected: int | None) -> None:
         logger.warning(
             "merge/split on job %s without expected_revision (current revision %s): applied "
             "without a conflict check (#1239)",
-            job_id, current,
+            one_line(job_id), current,
         )
     elif expected != current:
         raise HTTPException(

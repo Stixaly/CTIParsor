@@ -119,6 +119,24 @@ def test_a_split_without_expected_revision_still_works_but_is_logged(temp_db, te
     assert any("split" in w and job in w for w in warnings)
 
 
+def test_the_job_id_cannot_forge_a_second_log_line(caplog):
+    """The id comes from the URL (CodeQL py/log-injection)."""
+    from api.routes import relationships
+
+    class _Conn:
+        def execute(self, *_args):
+            return self
+
+        def fetchone(self):
+            return {"review_revision": 3}
+
+    with caplog.at_level(logging.WARNING, logger=RELATIONSHIPS_LOGGER):
+        relationships._require_revision(_Conn(), "job-1\nERROR forged", None)
+    [warning] = _tokenless_warnings(caplog)
+    assert "\n" not in warning
+    assert "job-1\\nERROR forged" in warning
+
+
 def test_a_merge_with_the_current_revision_is_not_logged_as_a_warning(temp_db, temp_db_client, caplog):
     job = _seed(temp_db)
     rev = _revision(temp_db_client, job)
