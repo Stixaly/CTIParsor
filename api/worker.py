@@ -2073,7 +2073,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     # The verdict travels with the bundle too (ADR-0111 option A, #930): stamped
     # on the Report after Stage 5 judged the text — an x_ property cannot change
     # a schema verdict (STIX 2.1 allows custom properties).
-    doc = bundle_export.stamp_export_props(doc, mode=mode, verdict=validation.status)
+    doc = bundle_export.stamp_export_props(doc, mode=mode, verdict=validation.status, ledger=ledger_dict)
     bundle_json = json.dumps(doc, indent=4, ensure_ascii=False)
 
     # One statement publishes the bundle with everything that describes it, and

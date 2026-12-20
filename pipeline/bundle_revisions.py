@@ -269,6 +269,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Stage 2b: a name two ATT&CK entities share goes to the one its context names, and the "
      "other no longer blocks a mention of its own (ADR-0105; #914)",
      "extraction"),
+    ("fc7a59aa", "2026-12-19",
+     "Baseline remap now tries every kept indicator (duplicate exact patterns remap too, fewer duplicate Indicators "
+     "ship) and the worker pass 2 stamps export props with the ledger, so kept baseline reports keep "
+     "x_ctiparsor_export_mode/x_ctiparsor_validation (#1270)",
+     "mapping"),
     ("acfd56f", "2026-11-23",
      "Stage 2 IoCs: no IPv4 after a version word, no technology name as a domain, no "
      "imphash/JA3/commit as a file hash; Windows paths with %VAR% or spaces, SHA-512, IPv4 "

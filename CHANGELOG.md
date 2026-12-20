@@ -534,6 +534,10 @@ theme.
   headers, HTML tables repeat their header on every printed page. In the UI, the Review top bar gets **Summary · MD** and
   **Summary · HTML** buttons (a read, so readers see them too). The route is `reader` in `api/auth/permissions.py` and is
   recorded in `contract/openapi.json` (compatible addition). PDF export and LLM-written summaries stay out of scope.
+- **Baseline remap covers duplicate exact indicators; worker pass 2 stamps export props with the ledger (#1270).**
+  `_remap_target` tries every kept indicator matching the object (not just the first), and the second worker pass passes
+  `ledger=` like the first, so kept baseline reports keep their `x_ctiparsor_export_mode`/`x_ctiparsor_validation`.
+  Bundle-affecting (BUNDLE_AFFECTING). Covered by `tests/test_issue_1270.py`.
 - **Export « relu seulement » and the verdict in the bundle (ADR-0111, #929, #930).**
   - Two export modes behind one predicate family in `pipeline/decisions.py`: `SHIPS` (mode `all`,
     unchanged) and `REVIEWED_ONLY = "accepted = 1"` (mode `reviewed_only`), picked by
