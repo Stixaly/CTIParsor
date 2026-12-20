@@ -391,14 +391,18 @@ PROPERTY_VOCAB: dict[str, frozenset[str]] = {
 }
 
 #: The properties each STIX type may carry (ADR-0139 point 2).  `aliases` is
-#: deliberately absent: it stays governed by ADR-0132 alone.
+#: deliberately absent: it stays governed by ADR-0132 alone.  Each entry lists
+#: only properties the STIX 2.1 schema of that type actually has — #1255: an
+#: intrusion-set has no `threat_actor_types`/`sophistication`/`roles` (those
+#: belong to threat-actor alone), and a guard test asserts every entry against
+#: the target stix2.v21 class's `_properties` and the vendored JSON schema.
 PROPERTIES_BY_STIX_TYPE: dict[str, tuple[str, ...]] = {
     "malware": ("malware_types", "capabilities", "implementation_languages",
                 "architecture_execution_envs", "is_family"),
     "threat-actor": ("threat_actor_types", "primary_motivation", "secondary_motivations",
                      "sophistication", "resource_level", "roles", "goals"),
-    "intrusion-set": ("threat_actor_types", "primary_motivation", "secondary_motivations",
-                      "sophistication", "resource_level", "roles", "goals"),
+    "intrusion-set": ("primary_motivation", "secondary_motivations",
+                      "resource_level", "goals"),
     "tool": ("tool_types",),
     "indicator": ("indicator_types", "kill_chain_phases"),
 }
