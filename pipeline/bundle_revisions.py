@@ -297,6 +297,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "entity without a valid citation is held for review with its reason instead of shipping "
      "(#949)",
      "extraction"),
+    ("b8b2f466", "2026-12-19",
+     "stated_in folds ligatures and Unicode normalization (NFKC) in words(): citations containing ligatures or "
+     "decomposed accents now match PDF text, so 3d/3f/4c evidence that was 'quote not found' can verify (#1252)",
+     "extraction"),
     ("a59c481e", "2026-12-16",
      "Stage 1 reads the Word headers, notes, text boxes and tracked insertions, the HTML encodings and "
      "table rows, and the text pages of mixed PDFs it lost (ADR-0123; #983)",

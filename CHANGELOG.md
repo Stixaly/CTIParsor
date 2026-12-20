@@ -705,6 +705,10 @@ theme.
   `tests/test_stage3_retry_issue_968.py`, now runs in CI: `openai` (2.54.0, the image's version) joins
   `requirements/requirements-dev.txt` and the CI lock. It stays optional at runtime.
 
+- **`stated_in` folds ligatures and Unicode normalization (NFKC) (#1252).**
+  `words()` now applies NFKC before tokenizing on both sides, so a citation containing a ligature (`ﬁ`) or a
+  decomposed accent matches PDF text; previously such citations were judged unfound. Bundle-affecting
+  (BUNDLE_AFFECTING). Covered by `tests/test_issue_1252.py`.
 - **A failed job's progress stream keeps the reason.** The worker sets a job's terminal status, then
   stores its `done` event, with the error, in a second write. A progress stream that read the job between
   the two sent a `done` of its own carrying only the status, so the reason was lost (the cause of an
