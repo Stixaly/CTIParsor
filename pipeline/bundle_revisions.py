@@ -37,11 +37,11 @@ if TYPE_CHECKING:  # the job-store connection type (ADR-0045); annotation only
 #: build's must have it, and only a new run clears it.  When in doubt, pick
 #: "extraction": it never claims a rebuild fixed what it cannot.
 BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
-    ("e8bf8319", "2026-12-19",
-     "Stage 3d verdicts: a duplicated n holds the claim for review (first verdict kept, conflict counted) and the "
-     "modality word must appear as a whole word in the quote (may no longer matches mayhem); affected claims move to "
-     "review instead of shipping (#1244)",
-     "extraction"),
+    ("31d6a17e", "2026-12-19",
+     "Rejecting a baseline observable now also drops every object referencing it through any _ref/_refs field "
+     "(e.g. a network-traffic whose dst_ref points at the rejected IP), and lint L01 checks SCO ref fields "
+     "(src_ref, dst_ref, resolves_to_refs, …) so no dangling ref ships in a validated bundle (#1258)",
+     "mapping"),
     ("eaee534", "2026-08-28",
      "Stage 4 no longer emits a relationship whose endpoints resolve to the same object",
      "mapping"),
@@ -305,6 +305,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Threat actors, malware and tools carry as aliases the other ATT&CK spellings the report writes "
      "(ADR-0132; #975)",
      "mapping"),
+    ("e8bf8319", "2026-12-19",
+     "Stage 3d verdicts: a duplicated n holds the claim for review (first verdict kept, conflict counted) and the "
+     "modality word must appear as a whole word in the quote (may no longer matches mayhem); affected claims move to "
+     "review instead of shipping (#1244)",
+     "extraction"),
     ("b52a8bd2", "2026-12-17",
      "Confidence is capped per production mode: a non-stated mode (including LLM edges without a cited "
      "sentence and rule-title edges) never reaches the 0.90 auto-accept tier (ADR-0134; #934)",

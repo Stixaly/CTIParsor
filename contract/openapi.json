@@ -9315,6 +9315,9 @@
     "POST /api/jobs/{}/finalize response:409": {
       "media": []
     },
+    "POST /api/jobs/{}/finalize response:429": {
+      "media": []
+    },
     "POST /api/jobs/{}/push/taxii": {
       "deprecated": false
     },
