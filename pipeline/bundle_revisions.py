@@ -317,7 +317,7 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "relation denied by its own citation ships with x_assertion_polarity=denied instead of affirmed, and an "
      "analyst PATCH survives finalize (#1194)",
      "mapping"),
-    ("13469bb0", "2026-12-19",
+    ("7703ba0c", "2026-12-19",
      "Indicators of embedded rules (YARA/Suricata/Snort/Sigma) carry the report's publication date as "
      "valid_from instead of the build time, like the IoC indicators (#1219)",
      "mapping"),
