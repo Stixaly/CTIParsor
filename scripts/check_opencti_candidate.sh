@@ -62,7 +62,7 @@
 # never revokes them: the instance is deleted at the end.
 #
 # Environment: DOCKER_BIN (default docker), PYTHON (default python3),
-#   PYCTI_VENV (default ~/.cache/ctiparsor-pycti-7.261210.0 of the checkout's
+#   PYCTI_VENV (default ~/.cache/ctiparsor-pycti-7.261215.0 of the checkout's
 #   owner; created from requirements/requirements-opencti.lock.txt, see the
 #   message when it is missing), CANDIDATE_PORT (default 8790),
 #   CANDIDATE_TIMEOUT (seconds a report may take, default 600),
@@ -91,7 +91,7 @@ OPENCTI_PORT="${OPENCTI_PORT:-4000}"
 OPENCTI_URL="http://127.0.0.1:$OPENCTI_PORT"
 OPENCTI_READY_TIMEOUT="${OPENCTI_READY_TIMEOUT:-900}"
 OPENCTI_MIN_AVAILABLE_MB="${OPENCTI_MIN_AVAILABLE_MB:-8000}"
-PYCTI_VERSION=7.261210.0
+PYCTI_VERSION=7.261215.0
 # The browser journey's offline profile (scripts/check_browser_e2e.sh).
 DISABLED_STAGES="1f,2c,2d,2e,3,3d,3f,3e,3doc,2f,4c"
 PROFILE="offline: PIPELINE_DISABLED_STAGES=$DISABLED_STAGES, SKIP_HEAVY_MODELS=1, CVE_ENRICHMENT=false, VISION_PROVIDER=none"
