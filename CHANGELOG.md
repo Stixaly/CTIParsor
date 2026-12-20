@@ -851,6 +851,10 @@ theme.
   the world tree Yggdrasil: branches and roots draw themselves, ten nodes marked with runes light up,
   and two ravens fly along the branches. It is decorative (hidden from screen readers, no pointer
   events) and stands still for users who ask for reduced motion.
+- **Queue loop fixes (#1227, #1230).** A loop returning from a DB outage no longer re-queues and re-claims its own
+  running job (two subprocesses on one job with `WORKER_MAX_CONCURRENT >= 2`): `requeue_orphans` excludes the
+  loop's running ids and `_kick_locked` refuses to re-claim one. And a failed `thread.start()` no longer leaves a
+  rebuild `running` forever: the row goes back to `pending` and the next `kick()` picks it up.
 - **The sign-in page explains what CTIParsor does.** Beside the card, a left column shows the path
   from a threat report to entities to STIX 2.1 objects, and an example graph of nine STIX objects
   drawn on the world tree Yggdrasil (one realm per object). On load, each object's ring pulses in
