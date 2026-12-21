@@ -29,6 +29,16 @@ the exported bundle changes: Stage 4b's ATT&CK reference-grounding edges are wit
 `"completion": {"reference": true}` in the relationship policy. Confidence values are capped by producer (#934). Stored bundles are marked stale and a finalize rebuilds them. Every new setting keeps the
 previous behaviour by default (`contract/config.json`, `.env.example`).
 
+**Measurement.** The in-house gold set (8 reports, gold v2), scored from the exported bundle, 1.0.0 then 1.1.0
+(precision / recall / F1): stated relationships 0.057 / 0.400 / 0.100 then 0.223 / 0.450 / 0.298 (false
+positives 2,107 then 503); ATT&CK techniques 0.628 / 0.642 / 0.635 then 0.790 / 0.642 / 0.708; IoCs 0.390 /
+0.667 / 0.492 then 0.502 / 0.639 / 0.562; malware F1 0.355 then 0.367; threat actors F1 0.400 then 0.408; tools
+0.647 / 0.538 / 0.587 then 0.686 / 0.496 / 0.576; campaigns 0 both times. Two recalls drop: tools by 0.042 (5
+fewer found) and IoCs by 0.028 (7 fewer found); neither is analysed yet. The two runs do not use the same model:
+1.0.0 ran Qwen3.8 27B (NVFP4), 1.1.0 ran Qwen4 35B-A3B (MXFP8) with vision off, both on vLLM at temperature 0
+and seed 13, so the differences mix the release and the model. Runs `qualified-vllm-inhouse-2-gold2-20261221`
+(the 1.0.0 run re-scored on gold v2) and `inhouse-rel-1.1.0-b60d6d07`.
+
 - **Security: requests that carry an API key never follow a redirect (#1195).** The LLM diagnostic and the
   vision (VLM) clients no longer follow an HTTP redirect when the request holds a key, so a redirecting endpoint
   cannot receive the credential on another host. Covered by `tests/test_issue_1195.py`.
