@@ -12,6 +12,18 @@ import { BundleRefusedError, finalizeJobQuick, waitForBundleCurrent } from '../a
 
 export const FINALIZE_DEBOUNCE_MS = 4000
 
+/** #1256: what a finished rebuild attempt means for the page's state.
+ *  `bundleCurrent=false` means waitForBundleCurrent timed out or its status poll
+ *  failed — the worker may not have published the bundle, so the stored bundle can
+ *  still be the old one: `pending` stays true and the failure is flagged.  A
+ *  current bundle only clears `pending` when no edit landed during the rebuild
+ *  (#809); such an edit is still pending but is not a failure. */
+export function rebuildOutcome(
+  bundleCurrent: boolean, editsNow: number, seq: number,
+): { pending: boolean; failed: boolean } {
+  return { pending: !(bundleCurrent && editsNow === seq), failed: !bundleCurrent }
+}
+
 export function useDebouncedFinalize(jobId: string | undefined) {
   const qc = useQueryClient()
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -52,11 +64,15 @@ export function useDebouncedFinalize(jobId: string | undefined) {
         await finalizeJobQuick(jobId)
         // The finalize is async (#1063): the 202 only queued the rebuild — wait
         // until the worker published the bundle before refreshing the views.
+        // #1256: the answer is checked, not swallowed — a timeout (false) or a
+        // failed poll keeps the bundle pending and flags the failure.
         // Aborted on unmount (#1231): leaving the page stops the poll.
-        await waitForBundleCurrent(jobId, { signal: pollAbort.signal }).catch(() => false)
-        // An edit made during the request is not in this build: still pending.
-        if (edits.current === seq) setPending(false)
-        setFailed(false)
+        const cur = await waitForBundleCurrent(jobId, { signal: pollAbort.signal }).catch(() => false)
+        // An aborted wait (#1231: the page or the job changed) is no failure of
+        // this rebuild: it is read as main did before #1256, as a current bundle.
+        const outcome = rebuildOutcome(cur || pollAbort.signal.aborted, edits.current, seq)
+        setPending(outcome.pending)
+        setFailed(outcome.failed)
         qc.invalidateQueries({ queryKey: ['bundle', jobId] })
         qc.invalidateQueries({ queryKey: ['bundle-ledger', jobId] })
         qc.invalidateQueries({ queryKey: ['jobs'] })
