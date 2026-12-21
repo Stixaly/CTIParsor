@@ -772,6 +772,23 @@ def _attach_mention_context(text: str, entities: list[RawEntity]) -> None:
             e.context = ctx.mention_window(pos)
 
 
+def attach_report_mention_context(report_text: str, entities: list[RawEntity]) -> None:
+    """#1274: rebuild the mention/figure context of `entities` on the FULL
+    report text.
+
+    The per-chunk pass of `extract_entities` builds its `ReportContext` on the
+    chunk alone: a figure block split at a chunk boundary has lost its opening
+    sentinel in the later chunk, so an observable transcribed only there falls
+    back to `source="ioc"`, confidence 1.0.  The orchestrator calls this once
+    the chunks are merged — and on the document-level host artifacts, which
+    `extract_entities` never sees — so those keep `source="figure:N"` /
+    0.85 (#958 item 4)."""
+    if not entities:
+        return
+    refanged, _offsets = refang_with_offsets(report_text)
+    _attach_mention_context(refanged, entities)
+
+
 _HASH_TYPE_BY_LEN = {128: EntityType.SHA512, 64: EntityType.SHA256, 40: EntityType.SHA1, 32: EntityType.MD5}
 
 # Algorithm labels that precede a hash column/cell in an IOC table ("SHA-256",

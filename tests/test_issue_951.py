@@ -446,10 +446,11 @@ class TestFingerprintAndSettings:
 
 
 class TestWireSchemaReviewItems:
-    def test_rel_review_items_have_no_coref_chain(self):
-        items = extraction_response_schema()["properties"]["rel_review"]["items"]
-        assert "coref_chain" not in items["properties"]
-        assert "coref_chain" not in (items.get("required") or [])
+    def test_review_fields_are_not_on_the_wire_schema(self):
+        # #1274: internal *_review fields are stripped from the LLM wire schema.
+        props = extraction_response_schema()["properties"]
+        for field in ("ttp_review", "rel_review", "entity_review"):
+            assert field not in props
 
 
 class TestAttachAndMergeReviewChains:

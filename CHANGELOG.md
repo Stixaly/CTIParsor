@@ -373,6 +373,11 @@ theme.
 - **Bundle consistency checks (#963).** The graph's Consistency panel and `GET /api/jobs/{id}/bundle/lint`
   report issues such as dangling references, duplicates and date conflicts in the stored bundle without
   changing Stage 5's verdict.
+- **Extraction fixes: all motivations kept, no internal *_review fields on the wire, document-level figure context (#1274).**
+  `secondary_motivations` is filtered against the winning primary value only (not all primaries), the LLM wire schema no
+  longer exposes `ttp_review`/`rel_review`/`entity_review`, and a document-level pass re-qualifies observables of
+  figures split across chunks (and figure-only host entities) as `source=figure:N`, confidence 0.85. Bundle-affecting
+  (BUNDLE_AFFECTING). Covered by `tests/test_issue_1274.py`.
 - **Versioned Grafana dashboard, alert runbooks and an optional `monitoring` Compose profile (#945, ADR-0122).**
   `docs/monitoring/ctiparsor.dashboard.json` is a Grafana dashboard (schemaVersion 39) built only on
   the metrics `GET /metrics` already exports; `tests/test_monitoring_consistency.py` scrapes the real

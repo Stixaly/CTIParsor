@@ -254,6 +254,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "an empty Stage 3f selection followed by an answer; the Stage 4c prompt bound; evidence-span "
      "spacing; Sigma tags, domain atoms and CVE underscores (ADR-0103; #898-#906, #909-#921)",
      "extraction"),
+    ("c70ac78a", "2026-12-19",
+     "Multiple primary motivations are kept (secondary_motivations no longer wiped), internal *_review fields leave "
+     "the LLM wire schema, and observables of figures split across chunks (plus figure-only host entities) are "
+     "re-qualified source=figure:N confidence 0.85 on the full report text (#1274)",
+     "extraction"),
     ("02927d1", "2026-11-22",
      "Stage 3: provider errors retried (timeouts, 408/409/429/5xx), a chunk with no readable answer "
      "gets a second try instead of being saved as done, and IoCs over the 30 cap are offered by "

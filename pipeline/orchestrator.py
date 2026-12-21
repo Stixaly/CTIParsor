@@ -943,6 +943,7 @@ class _Run:
         from pipeline.host_artifacts import enabled as host_artifacts_enabled
         from pipeline.host_artifacts import extract_host_artifacts
         from pipeline.stage2_extraction import (
+            attach_report_mention_context,
             discarded_counts,
             discarded_iocs,
             extract_entities,
@@ -998,6 +999,12 @@ class _Run:
                     key = _dedup_key(e)
                     if key not in best or e.confidence > best[key].confidence:
                         best[key] = e
+            # #1274: a figure block split at a chunk boundary has lost its
+            # opening sentinel in the later chunk — rebuild the figure/mention
+            # context of the merged chunk entities on the FULL report text, so
+            # an observable read only there keeps source="figure:N" / 0.85
+            # instead of the "ioc" / 1.0 fallback (#958 item 4).
+            attach_report_mention_context(text, list(best.values()))
             # #982: a missing optional library silently narrows what is extracted.
             # An absent spaCy model that was skipped by choice (SKIP_HEAVY_MODELS) is not a fault.
             st = nlp_status()
@@ -1024,6 +1031,11 @@ class _Run:
                         "status": DEGRADED if capped else RAN,
                         "entities": len(host_entities), "discarded": host_refusals,
                     }}
+                    # #1274 item 4: the host-artifact pass runs once at document
+                    # level, outside extract_entities — it gets the same
+                    # mention/figure context pass, so a command line or mutex
+                    # the vision model transcribed in a figure is marked too.
+                    attach_report_mention_context(text, host_entities)
             self.record("2", DEGRADED if missing else RAN, "; ".join(filter(None, [ner_note, *missing])),
                         time.monotonic() - t0, details={"spacy_model": st["spacy_model"],
                                                         "iocextract": st["iocextract"],
