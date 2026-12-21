@@ -323,28 +323,30 @@ export default function TopChrome({
           <span className="theme-toggle-label">{themeLabel(theme, accentKey)}</span>
         </button>
 
-        <button className="btn-ghost" onClick={onGraph}>
+        {/* #1276: the secondary actions carry .top-action-secondary and fold
+            away below 1400 px (index.css); the primary CTAs never do. */}
+        <button className="btn-ghost top-action-secondary" onClick={onGraph}>
           <GitGraph size={14} />
           Graph
         </button>
 
-        <button className="btn-ghost" onClick={onCoverage} title="Sigma detection coverage for this report's techniques">
+        <button className="btn-ghost top-action-secondary" onClick={onCoverage} title="Sigma detection coverage for this report's techniques">
           <ShieldCheck size={14} />
           Coverage
         </button>
-        {jobId && <Link className="btn-ghost" to={`/related/${encodeURIComponent(jobId)}`}>Related reports</Link>}
+        {jobId && <Link className="btn-ghost top-action-secondary" to={`/related/${encodeURIComponent(jobId)}`}>Related reports</Link>}
 
         {/* #690/#687: rerun this report as a child job, or diff its bundle
             against another report's.  onRerun is only passed for an analyst. */}
         {onRerun && (
-          <button className="btn-ghost" onClick={onRerun}
+          <button className="btn-ghost top-action-secondary" onClick={onRerun}
                   title="Re-run this report as a new job (the original stays consultable)">
             <RotateCcw size={14} />
             Relancer
           </button>
         )}
         {onCompare && (
-          <button className="btn-ghost" onClick={onCompare}
+          <button className="btn-ghost top-action-secondary" onClick={onCompare}
                   title="Diff this report's bundle against another report's (semantic match, A → B)">
             <GitCompareArrows size={14} />
             Comparer
@@ -354,7 +356,7 @@ export default function TopChrome({
         {/* Readable summary of the report (ADR-0114): a read, so a reader sees
             the buttons too. Markdown downloads; HTML opens printable. */}
         <button
-          className="btn-ghost"
+          className="btn-ghost top-action-secondary"
           onClick={onDownloadSummary}
           title="Download a readable Markdown summary of this report: identity and TLP, provenance, review state, what ships in the bundle, coverage limits."
         >
@@ -362,7 +364,7 @@ export default function TopChrome({
           Summary · MD
         </button>
         <button
-          className="btn-ghost"
+          className="btn-ghost top-action-secondary"
           onClick={onPrintSummary}
           title="Open the printable HTML summary of this report in a new tab (Ctrl+P to print)."
         >
@@ -378,7 +380,7 @@ export default function TopChrome({
             setNavigatorOpen(false)
           }
         }}>
-          <button ref={navigatorToggle} type="button" className="btn-ghost" aria-expanded={navigatorOpen}
+          <button ref={navigatorToggle} type="button" className="btn-ghost top-action-secondary" aria-expanded={navigatorOpen}
                   disabled={navigatorDownloading}
                   onClick={() => setNavigatorOpen(open => !open)}>
             <Download size={14} />
@@ -426,7 +428,7 @@ export default function TopChrome({
         )}
 
         {!readOnly && <button
-          className="btn-ghost"
+          className="btn-ghost top-action-secondary"
           onClick={onDownloadSigma}
           disabled={sigmaRuleCount === 0 || sigmaDownloading}
           title={sigmaDownloading
@@ -470,7 +472,7 @@ export default function TopChrome({
         ) : null}
         {!readOnly && bundleValidation === 'unknown' && onRevalidate ? (
           <button
-            className="btn-ghost"
+            className="btn-ghost top-action-secondary"
             onClick={onRevalidate}
             disabled={revalidating}
             title="Rebuild the bundle and validate it again, instead of downloading one with no recorded verdict."

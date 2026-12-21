@@ -3,9 +3,10 @@
 // user with Sign out, then the footer: CTIParsor and the frontend package version.
 // Review, Graph and Coverage are full-window routes and sit outside this layout (App.tsx).
 
+import { useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Activity, KeyRound, LayoutDashboard, Link2, LogOut, Search as SearchIcon, Settings as SettingsIcon, Tag, Users } from 'lucide-react'
+import { Activity, KeyRound, LayoutDashboard, Link2, LogOut, Menu, Search as SearchIcon, Settings as SettingsIcon, Tag, Users, X } from 'lucide-react'
 import ThemeSwitcher from './ThemeSwitcher'
 import { useAuth } from '../context/AuthContext'
 
@@ -17,6 +18,9 @@ export default function Layout() {
   const queryClient = useQueryClient()
   const admin = auth.can('admin')
   const signedIn = auth.status === 'signed-in'
+  // #1276: below 720 px the sidebar is hidden (CSS) and opens as a drawer from
+  // this toggle; on desktop the button itself is display:none.
+  const [navOpen, setNavOpen] = useState(false)
   const signOut = async () => {
     await auth.signOut()
     queryClient.clear()
@@ -25,8 +29,23 @@ export default function Layout() {
   return (
     <div className="t-app" style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
 
+      {/* #1276: drawer toggle + backdrop for the <720 px sidebar collapse */}
+      <button
+        type="button"
+        className="sidebar-toggle"
+        aria-label={navOpen ? 'Close navigation menu' : 'Open navigation menu'}
+        aria-expanded={navOpen}
+        onClick={() => setNavOpen(open => !open)}
+      >
+        {navOpen ? <X size={16} /> : <Menu size={16} />}
+      </button>
+      {navOpen && <div className="sidebar-backdrop" onClick={() => setNavOpen(false)} />}
+
       {/* ── Sidebar ─────────────────────────────────────────────────────── */}
-      <aside className="t-sidebar" style={{ width: 210, flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
+      <aside
+        className={navOpen ? 't-sidebar t-sidebar-open' : 't-sidebar'}
+        style={{ width: 210, flexShrink: 0 }}
+      >
 
         {/* Logo */}
         <div className="t-topbar" style={{ display: 'flex', alignItems: 'center', padding: '10px 12px', borderBottom: '1px solid var(--rule)', background: 'var(--bg-elev)' }}>
@@ -57,6 +76,7 @@ export default function Layout() {
             <NavLink
               key={to}
               to={to}
+              onClick={() => setNavOpen(false)}
               style={({ isActive }) => ({
                 display: 'flex',
                 alignItems: 'center',

@@ -365,6 +365,10 @@ theme.
   (`docs/eval/host-artifacts-974.md`). A hand-typed command line with a control, bidi, zero-width or
   surrogate character is a 400, as the extractor refuses it. The process id trims as OpenCTI's
   JavaScript `trim()` does, and the UUIDv4 warning needs every object on that id to be such a process.
+- **Responsive layout fixes: review top bar, sidebar, dashboard Kanban (#1276).**
+  `.top-actions` wraps and secondary actions collapse under 1400px (Complete Review / Download STIX / Export to
+  OpenCTI stay visible at 1280px), the sidebar becomes a toggleable drawer under 720px, and the dashboard Kanban goes
+  3 → 2 → 1 columns. Covered by `frontend/src/test/issue1276.responsive.test.tsx`.
 - **ATT&CK Navigator layers (#703).** Download a UTF-8 Enterprise, Mobile, or ICS layer from Review or
   `GET /api/jobs/{id}/navigator`, with tactics and parent expansion from the export's ATT&CK track and
   the strongest review colour and evidence for each technique and tactic. The API warns when a stored
