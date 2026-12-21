@@ -1531,7 +1531,8 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
                     rel_mode: str = "free") -> dict:
     """Every setting that changes what Stage 3 returns for a given input — the
     Stage 3 checkpoint must not resume across a change in any of them."""
-    from pipeline.stage3e_consensus import consensus_provider
+    from pipeline import stage3d_verify as _stage3d
+    from pipeline.stage3e_consensus import consensus_provider, disagree_review_enabled
     from pipeline.stage3f_ttp_select import (
         definition_chars,
         hint_chars,
@@ -1580,6 +1581,11 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
                      if rel_mode == "two_pass" else {}),
         "verify_relationships": verify_rels,
         "verify_ttps": verify_ttps,
+        # Issue #1269: the 3f verification threshold was missing here, so a
+        # Stage 3 checkpoint could resume across a change of TTP_VERIFY_MIN.
+        # (stage3f_ttp_verify reads the same env var at import; the default is
+        # the same 1.)
+        "verify_ttp_min": env_int("TTP_VERIFY_MIN", default=1),
         # #962: the 3d form variants and the consensus disagreement policy
         # change what Stage 3 returns for the same input — a checkpoint must
         # not resume across a change of any of them.
@@ -1589,7 +1595,13 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
             "multiclass": env_bool("STIX_VERIFY_MULTICLASS", default=False),
             "paragraph_first": env_bool("STIX_VERIFY_PARAGRAPH_FIRST", default=False),
             "batch_size": env_bounded_int("STIX_VERIFY_BATCH_SIZE", default=40),
-            "consensus_disagree_review": env_bool("CONSENSUS_DISAGREE_REVIEW", default=False),
+            # Issue #1269: these two flags were missing from the fingerprint,
+            # and stage3d read them at import time while this dict read the env
+            # dynamically — the reads are now the same call-time reads the
+            # execution uses (stage3d_verify.min_rels / hold_non_statement_enabled).
+            "hold_non_statement": _stage3d.hold_non_statement_enabled(),
+            "min_rels": _stage3d.min_rels(),
+            "consensus_disagree_review": disagree_review_enabled(),
         },
         # #949: Stage 3t changes the named lists, so its switch belongs to the
         # fingerprint (None reads the environment).

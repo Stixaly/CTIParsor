@@ -327,8 +327,26 @@ def _extraction_scope(raw: str | None) -> dict | None:
         return None
 
 
-def _summary(row, user: User | None) -> dict:
+def _counts_by_job(conn, job_ids: list[str]) -> dict[str, dict[str, int]]:
+    """The entity/relationship row counts of each given job, one grouped COUNT per table restricted to
+    those ids (#1272): GET /api/jobs reports the same counts as GET /api/jobs/{id}, without one query
+    per job.  A job with no rows is simply absent here and reports 0."""
+    if not job_ids:
+        return {}
+    placeholders = ",".join("?" * len(job_ids))
+    counts: dict[str, dict[str, int]] = {}
+    for table, field in (("entities", "entity_count"), ("relationships", "relationship_count")):
+        for row in conn.execute(
+            f"SELECT job_id, COUNT(*) AS n FROM {table} WHERE job_id IN ({placeholders}) GROUP BY job_id",
+            tuple(job_ids),
+        ).fetchall():
+            counts.setdefault(row["job_id"], {})[field] = row["n"]
+    return counts
+
+
+def _summary(row, user: User | None, counts: dict | None = None) -> dict:
     imported_by = row["imported_by"]
+    counts = counts or {}
     return {
         "id": row["id"],
         "original_filename": row["original_filename"],
@@ -345,6 +363,9 @@ def _summary(row, user: User | None) -> dict:
         # AUTH_MODE=off there is no user and every write is allowed, as elsewhere.
         "imported_by": imported_by,
         "can_delete": user is None or may_delete(user, imported_by),
+        # Additive fields (#1272), same values as GET /api/jobs/{id}; 0 until the job has rows.
+        "entity_count": counts.get("entity_count", 0),
+        "relationship_count": counts.get("relationship_count", 0),
     }
 
 
@@ -382,7 +403,8 @@ def list_jobs(
     """Every job, newest first.  Without `limit`, the first page of 500 — the same ceiling as the
     explicit `limit` (#1233).  A page holds at most `limit` jobs, ordered by created_at DESC then id
     DESC; when more jobs follow, the response header X-Next-Cursor holds the cursor of the next page
-    (keyset pagination, no OFFSET).
+    (keyset pagination, no OFFSET).  Every entry also carries entity_count and relationship_count,
+    the same values GET /api/jobs/{id} returns (#1272).
 
     Each entry also carries `imported_by` and `can_delete` (#1273): the delete verdict for the
     signed-in user, so a client never offers a Delete the server would refuse."""
@@ -402,11 +424,13 @@ def list_jobs(
     params.append(limit + 1)
     with get_conn() as conn:
         rows = conn.execute(sql, tuple(params)).fetchall()
-    page = rows[:limit]
+        page = rows[:limit]
+        # Counts of the page's jobs only — not of the extra row fetched to detect the next page.
+        counts = _counts_by_job(conn, [row["id"] for row in page])
     if len(rows) > limit:
         last = page[-1]
         response.headers["X-Next-Cursor"] = _encode_cursor(last["created_at"], last["id"])
-    return [_summary(row, user) for row in page]
+    return [_summary(row, user, counts.get(row["id"])) for row in page]
 
 
 def _enrichment(conn, job_id: str) -> dict:

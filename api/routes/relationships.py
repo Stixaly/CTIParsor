@@ -700,6 +700,10 @@ def merge_entities(job_id: str, body: GraphMergeIn):
         with get_conn() as conn:
             with transaction(conn):
                 require_job(conn, job_id)
+                # (#1271) Take the job's row lock BEFORE reading the entities: with
+                # expected_revision omitted (None), a concurrent edit must not slip
+                # between the read and the lock.
+                _require_revision(conn, job_id, body.expected_revision)
                 keep = conn.execute(
                     "SELECT * FROM entities WHERE id=? AND job_id=?", (body.keep_id, job_id)
                 ).fetchone()
@@ -710,7 +714,6 @@ def merge_entities(job_id: str, body: GraphMergeIn):
                     raise HTTPException(404, "Keep entity not found")
                 if not absorb:
                     raise HTTPException(404, "Entity to absorb not found")
-                _require_revision(conn, job_id, body.expected_revision)
                 # ADR-0090: a row of the analyst's STIX bundle is accepted or rejected, never deleted.
                 if absorb["enrichment_status"] in baseline_stix.IMPORTED:
                     raise HTTPException(
@@ -799,6 +802,10 @@ def split_entity(job_id: str, body: GraphSplitIn):
         with get_conn() as conn:
             with transaction(conn):
                 require_job(conn, job_id)
+                # (#1271) Take the job's row lock BEFORE reading the entity: with
+                # expected_revision omitted (None), a concurrent edit must not slip
+                # between the read and the lock.
+                _require_revision(conn, job_id, body.expected_revision)
                 row = conn.execute(
                     "SELECT * FROM entities WHERE id=? AND job_id=?", (body.entity_id, job_id)
                 ).fetchone()
@@ -806,7 +813,6 @@ def split_entity(job_id: str, body: GraphSplitIn):
                     raise HTTPException(404, "Entity not found")
                 if new_value.lower() == str(row["value"]).strip().lower():
                     raise HTTPException(400, "new_value must differ from the entity's own value")
-                _require_revision(conn, job_id, body.expected_revision)
                 if row["enrichment_status"] in baseline_stix.IMPORTED:
                     raise HTTPException(
                         409,

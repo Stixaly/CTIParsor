@@ -269,10 +269,20 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Stage 2b: a name two ATT&CK entities share goes to the one its context names, and the "
      "other no longer blocks a mention of its own (ADR-0105; #914)",
      "extraction"),
+    ("fc7a59aa", "2026-12-19",
+     "Baseline remap now tries every kept indicator (duplicate exact patterns remap too, fewer duplicate Indicators "
+     "ship) and the worker pass 2 stamps export props with the ledger, so kept baseline reports keep "
+     "x_ctiparsor_export_mode/x_ctiparsor_validation (#1270)",
+     "mapping"),
     ("acfd56f", "2026-11-23",
      "Stage 2 IoCs: no IPv4 after a version word, no technology name as a domain, no "
      "imphash/JA3/commit as a file hash; Windows paths with %VAR% or spaces, SHA-512, IPv4 "
      "ranges and new file extensions are extracted (#972, #973)",
+     "extraction"),
+    ("e39534c8", "2026-12-19",
+     "Stage 3d blind verification keys by (source, verb), keeps earlier non-empty quotes and no longer holds every "
+     "claim under blind+hold_non_statement; stage3_settings gains the verification flags so the stage 3 checkpoint "
+     "fingerprint moves with them. Default flags off: default bundles unchanged (#1269)",
      "extraction"),
     ("61d3fea", "2026-11-24",
      "Technique retrieval (select mode) also proposes Mobile and ICS candidates for a report that "

@@ -18,10 +18,15 @@ import {
   coverageColor,
 } from '../review/tokens'
 import TriCheckbox from './TriCheckbox'
-import { detectionsExportUrl, downloadExportSelection } from '../../api/client'
+import { detectionsExportUrl, downloadExportSelection, errorDetail } from '../../api/client'
 import { useCanWrite } from '../../context/AuthContext'
 
 const mono = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+
+// The plain-GET export is a browser-native download: there is no completion
+// event the page could observe, so after a click the link re-arms itself after
+// this grace period instead of staying dead (#1249).
+const GET_LINK_REARM_MS = 30_000
 
 const GRID = {
   display: 'grid',
@@ -166,7 +171,9 @@ export default function CoverageExportPanel({
 }: Props): JSX.Element {
   const [view, setView] = useState<'tactic' | 'format'>('tactic')
   const [downloading, setDownloading] = useState(false)
-  const [error, setError] = useState(false)
+  // The server's own message (e.g. a 413 "at most 500 promoted rule ids…"),
+  // not a boolean: the analyst must see WHY the export failed (#1249).
+  const [error, setError] = useState<string | null>(null)
   // The export is an analyst operation (GET/POST detections/export answer 403 to a
   // reader): a reader gets no Download ZIP at all (#1273).
   const canWrite = useCanWrite()
@@ -344,7 +351,7 @@ export default function CoverageExportPanel({
   }
 
   const handleDownload = async () => {
-    setError(false)
+    setError(null)
     setDownloading(true)
     try {
       const ids = rules.filter((r) => selection.isSelected(r.id)).map((r) => r.id)
@@ -362,8 +369,11 @@ export default function CoverageExportPanel({
         a.remove()
         setTimeout(() => URL.revokeObjectURL(url), 100)
       }
-    } catch {
-      setError(true)
+    } catch (e) {
+      // client.ts already throws "<status>: <body>" and errorDetail unwraps the
+      // server's {"detail": "..."} — show it, a generic "try again" hides a 413
+      // the analyst can only fix by shrinking the selection (#1249).
+      setError(errorDetail(e))
     } finally {
       setDownloading(false)
     }
@@ -658,7 +668,30 @@ export default function CoverageExportPanel({
           // rule is an ADDITION the server-side selection does not know about,
           // so the GET would silently ship the report's rules and drop every
           // promotion — the bug this guard exists for.
-          <a href={detectionsExportUrl(jobId)} download style={primaryStyle}>
+          //
+          // The link is guarded while a download runs, like the POST button is:
+          // it used to be clickable as many times as wanted (#1249). The GET
+          // download itself has no completion event, so the link re-arms after
+          // GET_LINK_REARM_MS.
+          <a
+            href={downloading ? undefined : detectionsExportUrl(jobId)}
+            download
+            aria-disabled={downloading}
+            onClick={(e) => {
+              if (downloading) {
+                e.preventDefault()
+                return
+              }
+              setDownloading(true)
+              window.setTimeout(() => setDownloading(false), GET_LINK_REARM_MS)
+            }}
+            style={{
+              ...primaryStyle,
+              pointerEvents: downloading ? 'none' : 'auto',
+              opacity: downloading ? 0.55 : 1,
+              cursor: downloading ? 'wait' : 'pointer',
+            }}
+          >
             {`Download ZIP · ${selection.selectedCount} rules`}
           </a>
         ) : (
@@ -682,7 +715,7 @@ export default function CoverageExportPanel({
           </button>
         )}
         {error ? (
-          <span style={{ fontSize: 12, color: 'var(--no)' }}>Download failed — try again</span>
+          <span style={{ fontSize: 12, color: 'var(--no)' }}>{`Download failed — ${error}`}</span>
         ) : null}
         <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>
           {`${fmtBytes(selection.selectedBytes)} · ${rules.length - selection.selectedCount} excluded, recorded in MANIFEST.json`}

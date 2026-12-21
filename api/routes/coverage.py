@@ -4,9 +4,9 @@ Coverage is computed live from the job's accepted technique entities joined
 against the detection-rule store — so it always reflects current review
 decisions and the current rule corpora, with no per-job staleness.
 """
-import io
 import json
 import re
+import tempfile
 import unicodedata
 import zipfile
 from pathlib import Path
@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from api.db import get_conn, get_rule_conn
@@ -287,17 +287,28 @@ def export_body_budget() -> int:
     return 8 * 1024 * 1024
 
 
+#: The export ZIP is spooled, never held whole in RAM: up to `_ZIP_SPOOL_MAX_BYTES`
+#: the archive stays in memory, past that it rolls over to a temp file, and the
+#: response streams it out in `_ZIP_CHUNK_BYTES` chunks. A real report measures
+#: 18,196 rules / 268 MB (see `export_facets`), so neither a BytesIO nor a
+#: `getvalue()` copy of the whole archive is acceptable (#1249).
+_ZIP_SPOOL_MAX_BYTES = 32 * 1024 * 1024
+_ZIP_CHUNK_BYTES = 256 * 1024
+
+
 def _zip_export(
     job_id: str,
     report_name: str,
     all_rules: list[dict],
     rules: list[dict],
     filters_meta: dict,
-) -> Response:
+) -> StreamingResponse:
     """Shared ZIP builder for the axis-filtered GET and the rule-id POST.
 
     One builder so the two exports can never drift in layout, manifest or
-    README.
+    README. The archive is written to a SpooledTemporaryFile and returned as a
+    StreamingResponse, so the API sends it chunk by chunk instead of buffering
+    hundreds of MB per request (#1249).
     """
     report_stem = _safe_slug(Path(report_name).stem, "report")
     ascii_stem = _ascii_slug(Path(report_name).stem, "report")
@@ -307,109 +318,131 @@ def _zip_export(
     licenses: dict[str, set[str]] = {}
     fmt_counts: dict[str, int] = {}
 
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for r in rules:
-            fmt = r.get("format") or "sigma"
-            ext = EXPORT_EXTENSIONS.get(fmt, EXPORT_DEFAULT_EXTENSION)
-            base = _safe_slug(r["title"] or r["native_key"] or r["id"], "rule")
-            # Slugged for the same reason `base` is: an unsanitized value in a
-            # zip entry name is a Zip Slip primitive (`../../etc/x`) against
-            # whoever extracts this export. `corpus` is normally an operator-
-            # chosen name (api/routes/settings.py), not rule content, but this
-            # writer does not get to assume that stays true forever.
-            corpus_val = _safe_slug(r.get("corpus") or "", "unknown")
+    spool = tempfile.SpooledTemporaryFile(max_size=_ZIP_SPOOL_MAX_BYTES, mode="w+b")
+    try:
+        with zipfile.ZipFile(spool, "w", zipfile.ZIP_DEFLATED) as zf:
+            for r in rules:
+                # Every path component is slugged: an unsanitized value in a zip
+                # entry name is a Zip Slip primitive (`../../etc/x`) against
+                # whoever extracts this export. `fmt` comes from the rule store's
+                # `format` column (TEXT, no CHECK — api/migrations/v0005_rule_store.py),
+                # so a hand-written or third-party-adapter row with
+                # `format='../x'` must not reach the path either (#1249).
+                fmt = _safe_slug(r.get("format") or "sigma", "sigma")
+                ext = EXPORT_EXTENSIONS.get(fmt, EXPORT_DEFAULT_EXTENSION)
+                base = _safe_slug(r["title"] or r["native_key"] or r["id"], "rule")
+                # `corpus` is normally an operator-chosen name
+                # (api/routes/settings.py), not rule content, but this writer
+                # does not get to assume that stays true forever.
+                corpus_val = _safe_slug(r.get("corpus") or "", "unknown")
 
-            path_base = f"{EXPORT_RULES_DIR}/{fmt}/{corpus_val}__{base}"
-            path = f"{path_base}.{ext}"
-            n = 2
-            while path in used_paths:
-                path = f"{path_base}_{n}.{ext}"
-                n += 1
-            used_paths.add(path)
+                path_base = f"{EXPORT_RULES_DIR}/{fmt}/{corpus_val}__{base}"
+                path = f"{path_base}.{ext}"
+                n = 2
+                while path in used_paths:
+                    path = f"{path_base}_{n}.{ext}"
+                    n += 1
+                used_paths.add(path)
 
-            zf.writestr(path, r["raw"] or "")
-            manifest.append({
-                "file": path,
-                "id": r["id"],
-                "corpus": r["corpus"],
-                "format": fmt,
-                "severity": r.get("severity") or "unknown",
-                "title": r.get("title"),
-                "license": r.get("license") or "unknown",
-                "source_ref": r.get("source_ref"),
-                "techniques": r.get("techniques", []),
-                # True for a rule the analyst promoted from outside the report's
-                # coverage (issue #366); its `techniques` is then empty.
-                "promoted": bool(r.get("promoted", False)),
-            })
-            licenses.setdefault(r.get("license") or "unknown", set()).add(r["corpus"])
-            fmt_counts[fmt] = fmt_counts.get(fmt, 0) + 1
+                zf.writestr(path, r["raw"] or "")
+                manifest.append({
+                    "file": path,
+                    "id": r["id"],
+                    "corpus": r["corpus"],
+                    "format": fmt,
+                    "severity": r.get("severity") or "unknown",
+                    "title": r.get("title"),
+                    "license": r.get("license") or "unknown",
+                    "source_ref": r.get("source_ref"),
+                    "techniques": r.get("techniques", []),
+                    # True for a rule the analyst promoted from outside the report's
+                    # coverage (issue #366); its `techniques` is then empty.
+                    "promoted": bool(r.get("promoted", False)),
+                })
+                licenses.setdefault(r.get("license") or "unknown", set()).add(r["corpus"])
+                fmt_counts[fmt] = fmt_counts.get(fmt, 0) + 1
 
-        # Excluded counts by id, NOT by `r not in rules`: that is a linear scan
-        # comparing dicts by value — including multi-kilobyte `raw` — which at
-        # 18k x 2.5k rules is ~45M deep comparisons and hangs the request.
-        kept_ids = {r["id"] for r in rules}
-        excluded = [r for r in all_rules if r["id"] not in kept_ids]
+            # Excluded counts by id, NOT by `r not in rules`: that is a linear scan
+            # comparing dicts by value — including multi-kilobyte `raw` — which at
+            # 18k x 2.5k rules is ~45M deep comparisons and hangs the request.
+            kept_ids = {r["id"] for r in rules}
+            excluded = [r for r in all_rules if r["id"] not in kept_ids]
 
-        def _count_excluded(key: str) -> dict[str, int]:
-            counts: dict[str, int] = {}
-            for r in excluded:
-                val = (r.get(key) or _FILTER_DEFAULTS.get(key, "unknown")).strip().lower()
-                counts[val] = counts.get(val, 0) + 1
-            return counts
+            def _count_excluded(key: str) -> dict[str, int]:
+                counts: dict[str, int] = {}
+                for r in excluded:
+                    val = (r.get(key) or _FILTER_DEFAULTS.get(key, "unknown")).strip().lower()
+                    counts[val] = counts.get(val, 0) + 1
+                return counts
 
-        zf.writestr(EXPORT_MANIFEST, json.dumps({
-            "job_id": job_id,
-            "report": report_name,
-            "rule_count": len(manifest),
-            "filters": filters_meta,
-            # Without this, an export that silently omitted 1,642 rules would be
-            # indistinguishable from one where they never matched.
-            "excluded": {
-                "total": len(all_rules) - len(rules),
-                "format": _count_excluded("format"),
-                "corpus": _count_excluded("corpus"),
-                "license": _count_excluded("license"),
-                "severity": _count_excluded("severity"),
-            },
-            "rules": manifest,
-        }, indent=2))
+            zf.writestr(EXPORT_MANIFEST, json.dumps({
+                "job_id": job_id,
+                "report": report_name,
+                "rule_count": len(manifest),
+                "filters": filters_meta,
+                # Without this, an export that silently omitted 1,642 rules would be
+                # indistinguishable from one where they never matched.
+                "excluded": {
+                    "total": len(all_rules) - len(rules),
+                    "format": _count_excluded("format"),
+                    "corpus": _count_excluded("corpus"),
+                    "license": _count_excluded("license"),
+                    "severity": _count_excluded("severity"),
+                },
+                "rules": manifest,
+            }, indent=2))
 
-        format_lines = "\n".join(
-            f"  - {f}: {n}" for f, n in sorted(fmt_counts.items(), key=lambda kv: -kv[1])
-        )
-        license_lines = "\n".join(
-            f"  - {lic}: {', '.join(sorted(corpora_set))}"
-            for lic, corpora_set in sorted(licenses.items())
-        )
-        zf.writestr(EXPORT_README, (
-            "Detection rules for this CTI report\n"
-            "===================================\n\n"
-            f"Report : {report_name}\n"
-            f"Rules  : {len(manifest)} canonical rule(s)\n\n"
-            "Formats present:\n"
-            f"{format_lines}\n\n"
-            "These are the public detection rules whose ATT&CK techniques match\n"
-            "the techniques extracted from this report. This reflects detection\n"
-            "READINESS — that a rule exists — not that any rule was validated\n"
-            "against live telemetry.\n\n"
-            "Each rule retains its original license. Respect each license before\n"
-            "redistributing. A license of 'none' means ALL RIGHTS RESERVED: the\n"
-            "upstream repository ships no license file, so those rules may be used\n"
-            "for local coverage but NOT redistributed. See MANIFEST.json for\n"
-            "per-rule license and source.\n\n"
-            "Licenses present:\n"
-            f"{license_lines}\n"
-        ))
+            format_lines = "\n".join(
+                f"  - {f}: {n}" for f, n in sorted(fmt_counts.items(), key=lambda kv: -kv[1])
+            )
+            license_lines = "\n".join(
+                f"  - {lic}: {', '.join(sorted(corpora_set))}"
+                for lic, corpora_set in sorted(licenses.items())
+            )
+            zf.writestr(EXPORT_README, (
+                "Detection rules for this CTI report\n"
+                "===================================\n\n"
+                f"Report : {report_name}\n"
+                f"Rules  : {len(manifest)} canonical rule(s)\n\n"
+                "Formats present:\n"
+                f"{format_lines}\n\n"
+                "These are the public detection rules whose ATT&CK techniques match\n"
+                "the techniques extracted from this report. This reflects detection\n"
+                "READINESS — that a rule exists — not that any rule was validated\n"
+                "against live telemetry.\n\n"
+                "Each rule retains its original license. Respect each license before\n"
+                "redistributing. A license of 'none' means ALL RIGHTS RESERVED: the\n"
+                "upstream repository ships no license file, so those rules may be used\n"
+                "for local coverage but NOT redistributed. See MANIFEST.json for\n"
+                "per-rule license and source.\n\n"
+                "Licenses present:\n"
+                f"{license_lines}\n"
+            ))
+        spool.seek(0)
+    except BaseException:
+        spool.close()
+        raise
+
+    def _stream():
+        # Read the spooled archive back in bounded chunks; the file (and the
+        # temp file it rolled over to) is closed when the client disconnects
+        # or the body is fully sent.
+        try:
+            while True:
+                chunk = spool.read(_ZIP_CHUNK_BYTES)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            spool.close()
 
     # `filename=` is ASCII (the header is latin-1); `filename*` (RFC 5987) carries the
     # report's own name, percent-encoded, for clients that read it (#922).
     disposition = f'attachment; filename="{ascii_stem}_detection_rules.zip"'
     if report_stem != ascii_stem:
         disposition += f"; filename*=UTF-8''{quote(report_stem + '_detection_rules.zip', safe='')}"
-    return Response(
-        content=buf.getvalue(),
+    return StreamingResponse(
+        _stream(),
         media_type="application/zip",
         headers={"Content-Disposition": disposition},
     )

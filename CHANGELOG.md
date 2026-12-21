@@ -459,6 +459,12 @@ theme.
   scope`; Stage 4 builds no Indicator when `indicator` is left out; the Stage 4 record and the funnel count
   what was removed per type, without values. It is not reachable from the API or the page yet, and a run
   without a scope is unchanged.
+- **Coverage export streams the ZIP instead of buffering it in memory, and sanitizes the rule format path (#1249).**
+  The export ZIP is written to a `SpooledTemporaryFile` and returned as a `StreamingResponse` (no more 268 MB
+  `BytesIO`/`getvalue()`), the `format` column value goes through `_safe_slug` before entering a zip entry path (no
+  `..` segment), and the UI disables the download link while a request is pending and shows the server's error message
+  (e.g. the 413 promotion cap) instead of a generic one. Covered by `tests/test_issue_1249.py` and
+  `CoverageExportPanel.issue1249.test.tsx`.
 - **The review page gives the report its space back.** The skipped stages, the run configuration and the
   stage volumes are one folded "Run details" line instead of three; opened, the panel scrolls on its own
   instead of pushing the report out of the window. The relationship rail starts folded to its header while
@@ -518,6 +524,10 @@ theme.
     `LLM_PROVIDER=anthropic` with no key (unchanged default, ADR-0100 decision 4).
   - The browser journey `frontend/e2e/no-llm.spec.ts` covers the no-LLM state end to end.
 
+- **Queue/export/graph races fixed (#1271).**
+  A superseded rebuild that succeeded (`published`) is re-queued instead of marked `failed` at max attempts;
+  `export_opencti` answers 409 on `UniqueViolation` (was 500); merge/split take the revision lock before reading
+  entities. Covered by `tests/test_issue_1271.py`.
 - **A readable summary of a report can be exported (#695, ADR-0114).** `GET /api/jobs/{id}/summary?format=markdown` (default)
   answers a Markdown synthesis as a download (`<report>_summary.md`; ASCII `filename=`, UTF-8 `filename*` per #922/ADR-0103, so a
   Unicode report name no longer 500s), and `?format=html` a standalone printable HTML page
@@ -534,6 +544,10 @@ theme.
   headers, HTML tables repeat their header on every printed page. In the UI, the Review top bar gets **Summary · MD** and
   **Summary · HTML** buttons (a read, so readers see them too). The route is `reader` in `api/auth/permissions.py` and is
   recorded in `contract/openapi.json` (compatible addition). PDF export and LLM-written summaries stay out of scope.
+- **Baseline remap covers duplicate exact indicators; worker pass 2 stamps export props with the ledger (#1270).**
+  `_remap_target` tries every kept indicator matching the object (not just the first), and the second worker pass passes
+  `ledger=` like the first, so kept baseline reports keep their `x_ctiparsor_export_mode`/`x_ctiparsor_validation`.
+  Bundle-affecting (BUNDLE_AFFECTING). Covered by `tests/test_issue_1270.py`.
 - **Export « relu seulement » and the verdict in the bundle (ADR-0111, #929, #930).**
   - Two export modes behind one predicate family in `pipeline/decisions.py`: `SHIPS` (mode `all`,
     unchanged) and `REVIEWED_ONLY = "accepted = 1"` (mode `reviewed_only`), picked by

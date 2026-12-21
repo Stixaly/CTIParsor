@@ -142,7 +142,9 @@ def test_blind_schema_is_a_numbered_list_of_q_target_quote():
     schema = v.verify_response_schema(2, blind=True)
     item = schema["items"]
     assert item["properties"]["q"]["enum"] == [1, 2]
-    assert set(item["properties"]) == {"q", "target", "quote"}
+    # "context" (#1269) is optional: a blind row may say what the sentence IS
+    assert set(item["properties"]) == {"q", "target", "quote", "context"}
+    assert item["properties"]["context"]["enum"] == list(v.VERIFY_CONTEXTS)
     assert item.get("additionalProperties") is False
 
 

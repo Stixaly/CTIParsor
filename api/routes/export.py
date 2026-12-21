@@ -564,6 +564,15 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
                     except psycopg.errors.ForeignKeyViolation as exc:
                         # The report was deleted after the read: the same answer as an unknown job (#1139).
                         raise HTTPException(404, "Job not found") from exc
+                    except psycopg.errors.UniqueViolation as exc:
+                        # Another process (API_WORKERS > 1, another replica — `_lock` is
+                        # in-process only) committed the same (job_id, destination,
+                        # idempotency_key) between our SELECT and this INSERT
+                        # (uq_export_jobs_job_dest_key, v0026): the same 409 the dedup
+                        # read above answers (#1271).
+                        raise HTTPException(
+                            409, "an export of this bundle to this destination is already in progress"
+                        ) from exc
                     attempts = 0
 
     client = OpenCTIClient(dest["url"], token=token)
