@@ -283,10 +283,12 @@ def test_the_registry_shas_are_ancestors_of_head():
                               check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         pytest.skip("no git history here")
-    if is_ancestor("dd75c9f", head) is None:
+    shallow = subprocess.run(["git", "rev-parse", "--is-shallow-repository"], capture_output=True,
+                             text=True, check=True).stdout.strip()
+    if shallow != "false":
         pytest.skip("shallow clone: registry shas not in history")
     for sha, *_ in BUNDLE_AFFECTING:
-        assert is_ancestor(sha, head) is not False, sha
+        assert is_ancestor(sha, head) is True, sha   # None: git does not have it
     ids = {e[0]: e for e in BUNDLE_AFFECTING}
     assert is_ancestor("dd75c9f", head) is True
     assert is_ancestor("3d905cc", head) is True
