@@ -444,6 +444,10 @@ theme.
   failed with its reason (503) instead of staying "uploaded"; one already queued is answered as queued.
   `scripts/migration_compare.py` reports a dropped, renamed or retyped column of a table without a primary key
   once, not as every row missing and added.
+- **Stage 3 LLM parsing requires a known key in the first JSON object (#1242).**
+  A leading JSON object without any `LLMEnrichmentResult` key (e.g. `{"note": "x"}`) no longer parses as an empty
+  result; the scan continues and the strongest known-keyed object wins. Bundle-affecting for such answers
+  (BUNDLE_AFFECTING). Covered by `tests/test_issue_1242.py`.
 - **The API takes the STIX types a report extracts (ADR-0117, lot 2).** `POST /api/upload`, `/api/ingest/text` and
   `/api/ingest/url` accept `extraction_preset` or `extraction_types` (400, before anything is written, for a scope
   that is unknown, empty, not offered here or contradictory); `GET /api/extraction-scope` lists the types and the

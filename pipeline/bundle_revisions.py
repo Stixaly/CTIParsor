@@ -265,6 +265,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "successor's with the written id kept as a reference, an unknown one is held for review; "
      "Stage 1 with no readable text fails the run (ADR-0104; #980, #982)",
      "extraction"),
+    ("87ee0263", "2026-12-19",
+     "Stage 3 LLM parsing keeps scanning past a leading JSON object that carries no known key: answers that used to "
+     "parse as an empty result (prologue object) now count as extraction_invalid and can trigger the second pass "
+     "(#1242)",
+     "extraction"),
     ("e536129", "2026-11-23",
      "Stage 2b: a name two ATT&CK entities share goes to the one its context names, and the "
      "other no longer blocks a mention of its own (ADR-0105; #914)",
