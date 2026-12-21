@@ -32,6 +32,13 @@ previous behaviour by default (`contract/config.json`, `.env.example`).
 - **Security: requests that carry an API key never follow a redirect (#1195).** The LLM diagnostic and the
   vision (VLM) clients no longer follow an HTTP redirect when the request holds a key, so a redirecting endpoint
   cannot receive the credential on another host. Covered by `tests/test_issue_1195.py`.
+- **Stages 3d and 3t no longer fail on a server that wants an object at the root of a JSON schema.** Their
+  answers are lists. Since #955 the OpenAI-compatible providers (vLLM, Ollama, LM Studio, Mistral, Gemini) were sent
+  that list as a `response_format` schema, which a server enforcing OpenAI's rule refuses with a 400, losing every
+  3d and 3t call. These two calls are now sent without a schema and parsed and repaired as before #955; every other
+  call keeps its constraint, and Anthropic keeps `output_config.format`. The run settings list `verify_3d` and
+  `type_3t` under `json_schema.calls` only where they are constrained, so a checkpoint does not resume across the
+  change. Covered by `tests/test_array_root_json_schema.py`.
 - **Stage 2e GLiNER windows are sized in tokens under the model's 384-token limit (#1245).**
   With a tokenizer available, chunks are built token by token under `GLINER_CHUNK_TOKENS` (default 320, overlap
   `GLINER_OVERLAP_TOKENS` 64) so no band of a chunk is left unread; `GLINER_CHUNK_TOKENS=0` falls back to the old
