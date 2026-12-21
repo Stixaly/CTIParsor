@@ -148,7 +148,7 @@ afterEach(() => {
 
 const opened = () => screen.findAllByText('WellMess', {}, { timeout: 10_000 })
 
-const EXPORT_BUTTONS = ['Download STIX', /Export to OpenCTI/, /Accepted only/] as const
+const EXPORT_BUTTONS = ['Download STIX', /Export to OpenCTI/, /Accepted only/, /Human-reviewed only/] as const
 
 describe('Review — opening a report whose stored bundle is behind its rows (#1360)', () => {
   const STALE = { review_revision: 5, bundle_review_revision: 4, bundle_stale: true }

@@ -12,7 +12,7 @@ import type { ExportMode } from '../types'
  */
 export function bundleFilename(originalFilename?: string | null, mode?: ExportMode): string {
   const base = (originalFilename ?? '').trim().replace(/\.[^.]+$/, '').trim()
-  const suffix = mode === 'reviewed_only' ? '_stix_accepted_only' : '_stix'
+  const suffix = mode === 'reviewed_only' ? '_stix_accepted_only' : mode === 'human_only' ? '_stix_human_reviewed' : '_stix'
   return `${base || 'bundle'}${suffix}.json`
 }
 
@@ -37,7 +37,7 @@ export function bundleFilename(originalFilename?: string | null, mode?: ExportMo
  * @param jobId            The job whose bundle to download.
  * @param originalFilename The job's source filename; its extension is stripped
  *                         and `_stix.json` appended. Falls back to "bundle".
- * @param mode             The export mode: "all" (default) or "reviewed_only".
+ * @param mode             The export mode: "all" (default), "reviewed_only" or "human_only".
  */
 export async function downloadBundle(
   jobId: string,

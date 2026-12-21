@@ -1721,7 +1721,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
                     "FROM entities WHERE job_id=? AND " + withheld,
                     (job_id,),
                 ).fetchall()
-                excluded_entity_rows = withheld_entity_rows if mode == decisions.EXPORT_MODE_REVIEWED_ONLY else []
+                excluded_entity_rows = withheld_entity_rows if mode != decisions.EXPORT_MODE_ALL else []
                 # The per-state counts stamped on the Report.
                 summary = bundle_export.review_counts(conn, job_id)
 
@@ -1988,10 +1988,10 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     ]
     def _refusal_reason(row) -> str:
         # Why this row does not ship in the mode being built: rejected, held
-        # for review, or — in `reviewed_only` only — simply not read yet.
+        # for review, or — not in mode `all` — simply not read by anyone.
         if row["accepted"] == 0:
             return REJECTED_BY_ANALYST
-        if row["held_reason"]:
+        if row["accepted"] is None and row["held_reason"]:
             return HELD_FOR_REVIEW
         return NOT_REVIEWED
 
@@ -2087,10 +2087,13 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     # rows the mode left out are recorded in the ledger.
     ledger_dict = ledger.to_dict()
     doc = json.loads(bundle_json)
-    if mode == decisions.EXPORT_MODE_REVIEWED_ONLY:
-        bundle_export.drop_dangling_refs(doc, ledger_dict)
-        bundle_export.record_mode_exclusions(ledger_dict, excluded_entity_rows, withheld_rel_rows)
     status_map = bundle_export.status_map_from_ledger(ledger_dict, all_entity_rows, rel_rows)
+    if mode == decisions.EXPORT_MODE_HUMAN_ONLY:
+        bundle_export.drop_unread_objects(doc, ledger_dict, status_map)
+    if mode != decisions.EXPORT_MODE_ALL:
+        bundle_export.drop_dangling_refs(doc, ledger_dict)
+        bundle_export.drop_empty_reports(doc, ledger_dict)
+        bundle_export.record_mode_exclusions(ledger_dict, excluded_entity_rows, withheld_rel_rows)
     bundle_export.stamp_export_props(doc, mode=mode, summary=summary,
                                      status_map=status_map, ledger=ledger_dict)
     bundle_json = json.dumps(doc, indent=4, ensure_ascii=False)
@@ -2198,7 +2201,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
 def build_export_bundle(job_id: str, mode: str) -> dict | None:
     """The other export of a job, built on demand (ADR-0111, #929).
 
-    `mode` is the export mode to build ("all" or "reviewed_only"), resolved
+    `mode` is the export mode to build ("all", "reviewed_only" or "human_only"), resolved
     against the job exactly as a finalize resolves it.  The bundle is built
     from the rows as they stand, stamped (review status, mode, summary,
     verdict) and judged by Stage 5 like a published one, but nothing is

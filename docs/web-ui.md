@@ -111,11 +111,14 @@ A key pressed with Ctrl, Cmd or Alt held is ignored, so the browser's own shortc
 - **Rejected** ✗ — excluded from bundle
 
 **Exporting (ADR-0111, #929/#930).** Once the review is completed, the top bar offers
-two downloads: **Download STIX** (every element that ships, reviewed or not — the stored
+three downloads: **Download STIX** (every element that ships, reviewed or not — the stored
 bundle's mode) and **Accepted only** (only elements with a recorded positive decision,
 yours or the auto-accept policy's, built on demand with `?mode=reviewed_only`; its tooltip
 says how many were accepted automatically and read by nobody, and its label how many pending
 entities and relationships will be left out, from `GET /api/jobs/{id}/bundle/meta`).
+A third download, **Human-reviewed only** (`?mode=human_only`), keeps only what an analyst
+accepted, plus the objects of a STIX bundle supplied for enrichment. Nothing accepted
+automatically, inferred or pinned is in it, so it is empty until someone reviews the report.
 Next to them, a chip shows the stored bundle's Stage 5 verdict (**Validated** /
 **Unverified** / **Unknown** / **Refused**): the same verdict travels in the downloaded
 file (`x_ctiparsor_validation` on the Report), and the export mode in

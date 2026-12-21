@@ -7,7 +7,7 @@ downloaded file says on its own:
 * `x_ctiparsor_review_status` on every object built from a review row —
   `human` | `automatic` | `unreviewed` (pipeline.decisions.review_class);
 * `x_ctiparsor_export_mode` on the Report — the mode this bundle was exported
-  in (`all` | `reviewed_only`);
+  in (`all` | `reviewed_only` | `human_only`);
 * `x_ctiparsor_review_summary` on the Report — the job's rows per state at
   build time (accepted / rejected / pending / held, entities and
   relationships);
@@ -20,6 +20,10 @@ surface (contract/stix.json) does not move.  A stored bundle from before this
 module exists is stamped on the fly by the download route with the stored
 verdict (or `unknown`) and the stored export mode, so every served file is
 self-describing.
+
+`drop_unread_objects` is the human-only guarantee: Stage 4 also builds objects no
+review row carries (targeted sectors, embedded rules, inferred edges…), which
+nobody can have accepted, so they leave that export.
 
 `drop_dangling_refs` is the reviewed-only guarantee (ADR-0111 §4): in mode
 `reviewed_only` the unreviewed rows are filtered before Stage 4, and this
@@ -274,13 +278,61 @@ def drop_dangling_refs(doc: dict, ledger: dict) -> dict:
             return doc
 
 
+# The ledger origins an object of a `human_only` export may have.  The rows were
+# filtered before Stage 4, so `entity` and `extracted` come from a row a person
+# accepted; the others are derived from such a row one for one, or describe the
+# bundle itself.  A baseline origin is the analyst's own object (ADR-0090).
+_HUMAN_ONLY_ORIGINS = frozenset({
+    "entity", "extracted", "ioc_indicator", "ioc_based_on", "network_traffic_endpoint",
+    "report", "source_artifact", "author_identity", "marking",
+})
+
+
+def drop_unread_objects(doc: dict, ledger: dict, status_map: dict[str, str]) -> dict:
+    """Drop from a `human_only` export every object that no accepted row carries
+    and that says something about the report: an inferred or pinned edge, a
+    targeted sector or country, a remediation, an embedded rule, an IoC
+    association.  Each is recorded in `ledger["removed"]` with reason
+    `not_reviewed`.  Run before drop_dangling_refs, which cuts what pointed at them."""
+    objects = ledger.get("objects", {})
+    kept = []
+    for obj in doc.get("objects", []):
+        oid = obj.get("id")
+        origin = str((objects.get(oid) or {}).get("origin") or "")
+        if (origin in _HUMAN_ONLY_ORIGINS or origin.startswith("baseline")
+                or status_map.get(oid) == decisions.REVIEW_HUMAN):
+            kept.append(obj)
+        else:
+            _ledger_removed(ledger, oid, obj.get("type"), REASON_NOT_REVIEWED,
+                            name=obj.get("name"), origin=origin or None)
+    doc["objects"] = kept
+    return doc
+
+
+def drop_empty_reports(doc: dict, ledger: dict) -> dict:
+    """Drop a Report the export left with nothing to reference: STIX requires a
+    non-empty `object_refs`, so keeping it would make the whole file invalid.
+    Same outcome as Stage 4, which builds no Report for an empty bundle
+    (ADR-0111, known limit).  A baseline Report ships as received."""
+    objects = ledger.get("objects", {})
+    kept = []
+    for obj in doc.get("objects", []):
+        if (obj.get("type") == "report" and not obj.get("object_refs")
+                and (objects.get(obj.get("id")) or {}).get("origin") != "baseline"):
+            _ledger_removed(ledger, obj.get("id"), "report", REASON_NOT_REVIEWED, name=obj.get("name"))
+        else:
+            kept.append(obj)
+    doc["objects"] = kept
+    return doc
+
+
 def _row_exclusion_reason(row: Any) -> str:
-    """Why this row is left out of a `reviewed_only` export: rejected, held for
-    review, or simply not read yet (the reason strings are stage4b's)."""
+    """Why this row is left out of a `reviewed_only` or `human_only` export:
+    rejected, held for review, or simply not read by anyone (the reason strings are stage4b's)."""
     from pipeline.stage4b_graph_completion import HELD_FOR_REVIEW, NOT_REVIEWED, REJECTED_BY_ANALYST
     if row["accepted"] == 0:
         return REJECTED_BY_ANALYST
-    if row["held_reason"]:
+    if row["accepted"] is None and row["held_reason"]:
         return HELD_FOR_REVIEW
     return NOT_REVIEWED
 
@@ -289,8 +341,8 @@ def record_mode_exclusions(ledger: dict, excluded_entity_rows: list, excluded_re
     """Record in the ledger every row the export mode left out: entities as a
     `dropped` entry, relationships as a dropped entry (their refused triple is
     recorded separately, by Stage 4), each with its reason — `not_reviewed` for
-    a pending row, the refusal reason otherwise.  Only the `reviewed_only`
-    mode calls this — mode `all` leaves the ledger exactly as it was."""
+    a row nobody read, the refusal reason otherwise.  Only the `reviewed_only` and
+    `human_only` modes call this — mode `all` leaves the ledger exactly as it was."""
     for row in excluded_entity_rows:
         ledger.setdefault("entities", []).append({
             "value": row["value"], "entity_type": row["entity_type"],

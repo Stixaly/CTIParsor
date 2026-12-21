@@ -666,7 +666,7 @@ export interface StixBundle {
 // analyst chooses an export — Stage 5's verdict, the stored export mode, the
 // job's rows per review state, and how many ship unreviewed in mode `all`.
 export type BundleValidation = 'validated' | 'unverified' | 'unknown' | 'invalid'
-export type ExportMode = 'all' | 'reviewed_only'
+export type ExportMode = 'all' | 'reviewed_only' | 'human_only'
 export interface ReviewCounts { accepted: number; rejected: number; pending: number; held: number }
 export interface BundleMeta {
   validation: BundleValidation

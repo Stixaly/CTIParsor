@@ -1067,7 +1067,7 @@ export default function Review() {
     if (!jobId) return
     const verdict = bundleMeta?.validation
     if (verdict === 'unverified' || verdict === 'unknown') {
-      const what = mode === 'reviewed_only' ? 'the accepted-only export' : 'this bundle'
+      const what = mode === 'reviewed_only' ? 'the accepted-only export' : mode === 'human_only' ? 'the human-reviewed export' : 'this bundle'
       if (!window.confirm(
         `This bundle's validation verdict is "${verdict}" — ` +
         (verdict === 'unverified'

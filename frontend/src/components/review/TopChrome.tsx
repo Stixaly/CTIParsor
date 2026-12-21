@@ -522,6 +522,17 @@ export default function TopChrome({
                 ? ` · ${unreviewed.entities + unreviewed.relationships} pending left out`
                 : ''}
             </button>
+            <button
+              className="btn-ghost"
+              onClick={() => onDownload('human_only')}
+              title={
+                'Download the STIX 2.1 bundle with only what an analyst accepted, plus the objects of your own STIX bundle. ' +
+                'Nothing accepted automatically or inferred is in it: it is empty until someone reviews the report.'
+              }
+            >
+              <Download size={14} />
+              Human-reviewed only
+            </button>
           </>
         ) : readOnly ? null : (
           <button

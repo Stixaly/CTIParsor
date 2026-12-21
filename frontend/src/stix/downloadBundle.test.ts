@@ -70,6 +70,7 @@ describe('bundleFilename', () => {
   it('strips the extension and appends the mode suffix', () => {
     expect(bundleFilename('Report.PDF')).toBe('Report_stix.json')
     expect(bundleFilename('report.pdf', 'reviewed_only')).toBe('report_stix_accepted_only.json')
+    expect(bundleFilename('report.pdf', 'human_only')).toBe('report_stix_human_reviewed.json')
   })
 
   it('falls back to "bundle" for a blank or extension-only name (#630)', () => {
