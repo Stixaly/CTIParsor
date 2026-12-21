@@ -1178,6 +1178,12 @@
         "string"
       ]
     },
+    "GET /api/jobs response:200[].entity_count": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
     "GET /api/jobs response:200[].extraction_scope": {
       "required": true,
       "types": [
@@ -1226,6 +1232,12 @@
       "required": true,
       "types": [
         "string"
+      ]
+    },
+    "GET /api/jobs response:200[].relationship_count": {
+      "required": true,
+      "types": [
+        "integer"
       ]
     },
     "GET /api/jobs response:200[].status": {
