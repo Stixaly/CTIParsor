@@ -7974,8 +7974,13 @@ as a capped producer score (ADR-0134); a versioned documentation site (ADR-0141)
 start on the database. <code>.env</code> now pins two images by digest, <code>CTI_IMAGE</code> and <code>CTI_WORKER_IMAGE</code>: take both digests
 from these notes and follow <a href="../../upgrading/#from-one-release-to-the-next">docs/upgrading.md</a>. One default of
 the exported bundle changes: Stage 4b's ATT&amp;CK reference-grounding edges are withheld (#666); restore them with
-<code>"completion": {"reference": true}</code> in the relationship policy. Confidence values are capped by producer (#934). Stored bundles are marked stale and a finalize rebuilds them. Every new setting keeps the
-previous behaviour by default (<code>contract/config.json</code>, <code>.env.example</code>).</p>
+<code>"completion": {"reference": true}</code> in the relationship policy. Confidence values are capped by producer (#934).
+Stored bundles are marked stale and a finalize rebuilds them; until then a bundle stored by 1.0.0 is served with
+<code>x_ctiparsor_validation</code> and <code>x_ctiparsor_export_mode</code> added to its Report (ADR-0111), its stored bytes
+unchanged. Every new setting keeps the previous behaviour by default (<code>contract/config.json</code>, <code>.env.example</code>).
+The published images carry no spaCy model, as 1.0.0 did not: Stage 2's spaCy named-entity recognition is off on
+a Docker install, and each report now says so with Stage 2 <code>degraded</code> (#982); the measurement below ran from a
+development environment with <code>en_core_web_sm</code>.</p>
 <p><strong>Measurement.</strong> The in-house gold set (8 reports, gold v2), scored from the exported bundle, 1.0.0 then 1.1.0
 (precision / recall / F1): stated relationships 0.057 / 0.400 / 0.100 then 0.223 / 0.450 / 0.298 (false
 positives 2,107 then 503); ATT&amp;CK techniques 0.628 / 0.642 / 0.635 then 0.790 / 0.642 / 0.708; IoCs 0.390 /
