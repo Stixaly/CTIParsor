@@ -34,6 +34,10 @@ Model configuration (via .env):
   GLINER_THRESHOLD    = 0.40                         (lower than supervised NER: zero-shot)
   GLINER_ENABLED      = true                         (set false to disable stage)
   GLINER_ENTITY_TYPES = identity,location            (the types asked for; empty = stage off, ADR-0098)
+  GLINER_CHUNK_TOKENS = 320                          (window size in tokens, under the model's
+                                                      384-token limit — #1245; 0 = char-based windows)
+  GLINER_OVERLAP_TOKENS = 64                         (token overlap between consecutive windows)
+  GLINER_UNREAD_WARN_RATIO = 0.05                    (stage note reports unread text above this share)
 
 The model is downloaded from HuggingFace Hub on first use and cached locally.
 """
@@ -49,7 +53,7 @@ from typing import Any, Callable, Iterator
 # Initialize logging
 from api.logging_config import get_logger
 from models.schemas import EntityType, RawEntity
-from pipeline.env_flags import env_bool, env_bounded_float, env_bounded_int
+from pipeline.env_flags import env_bool, env_bounded_float, env_bounded_int, env_float, env_int
 from pipeline.overrides import drop_denied
 from pipeline.regex_safety import compile_pattern
 from pipeline.thresholds import get_threshold
@@ -113,23 +117,34 @@ def _configured_labels() -> list[str]:
 _GLINER_LABELS = _configured_labels()
 
 # ── Text chunking ─────────────────────────────────────────────────────────────
-# GLiNER medium supports up to 384 subword tokens.  CTI prose averages ~0.35
-# tokens/char; denser sections (IoC tables, code) hit ~0.55 tokens/char.
+# GLiNER reads at most 384 tokens of one chunk (config.max_len): it warns
+# "Sentence of length N has been truncated to 384" and cuts there.  Chars are
+# not tokens — prose runs ~0.35 tokens/char, dense sections (IoC tables, code,
+# base64) up to ~0.55 — so a 1 600-char chunk is ~560-880 tokens and the model
+# read only its first ~1 100 chars, while the next chunk started 200 chars
+# before its end: the ~1 100 → 1 400 band of every chunk was read by no chunk
+# at all (#1245).
 #
-# 1 600 chars ≈ 560 tokens at max density — may trigger the GLiNER truncation
-# warning on the densest chunks, but those are IoC tables that regex already
-# handles.  For normal prose, 1 600 chars ≈ 480-560 tokens — right at the limit.
-# Net effect: ~halves the number of GLiNER model passes compared to 800 chars.
+# Chunks are therefore sized in TOKENS, with the model's own tokenizer, under
+# the limit with a margin for the special tokens and the label prompt: a chunk
+# is built word by word while it stays under _CHUNK_TOKENS tokens.  Without a
+# tokenizer — or with GLINER_CHUNK_TOKENS=0, the kill switch — the previous
+# char-based windows (_CHUNK_CHARS / _OVERLAP_CHARS) apply, and whatever the
+# model then does not read in full is reported (GLiNER_UNREAD_WARN_RATIO,
+# see GLiNERRun.note).
 #
-# Configurable via GLINER_CHUNK_CHARS env var if you need to tune.
 # Bounded (#1246): GLINER_CHUNK_CHARS=0 or negative used to read zero chunks and
 # the stage was still recorded `ran` with 0 entities — now the read warns and
 # keeps the default, and run_gliner() fails the stage explicitly when a
 # non-empty text yields no chunk at all.
-_CHUNK_CHARS    = env_bounded_int("GLINER_CHUNK_CHARS", default=1600)
+_CHUNK_CHARS    = env_bounded_int("GLINER_CHUNK_CHARS", default=1600)   # fallback windows, when there is no tokenizer
 _OVERLAP_CHARS  = 200   # proportionally wider to avoid missing cross-boundary spans
 _MIN_CHUNK_CHARS = _CHUNK_CHARS // 4
+_CHUNK_TOKENS   = env_int("GLINER_CHUNK_TOKENS", default=320)   # < _MODEL_TOKEN_LIMIT (margin for labels
+                                                               # + specials); 0 = char-based windows
+_OVERLAP_TOKENS = env_int("GLINER_OVERLAP_TOKENS", default=64)  # token overlap between consecutive chunks
 _MODEL_TOKEN_LIMIT = 384   # GLiNER's max_len: the most tokens it reads from one chunk
+_UNREAD_WARN_RATIO = env_float("GLINER_UNREAD_WARN_RATIO", default=0.05)  # note() reports unread text above it
 
 # ── Batched inference ─────────────────────────────────────────────────────────
 # N chunks go to the model as one batch, through GLiNER's batch API (see
@@ -139,8 +154,23 @@ _MODEL_TOKEN_LIMIT = 384   # GLiNER's max_len: the most tokens it reads from one
 _BATCH_SIZE = env_bounded_int("GLINER_BATCH_SIZE", default=4)
 
 
-def _iter_chunks(text: str) -> Iterator[tuple[str, int]]:
-    """Yield (chunk_text, char_offset) pairs with overlap."""
+def _iter_chunks(text: str, tokenizer: Any = None) -> Iterator[tuple[str, int]]:
+    """Yield (chunk_text, char_offset) pairs with overlap.
+
+    With *tokenizer* (the model's own) and _CHUNK_TOKENS > 0, the windows are
+    sized in tokens so that each stays under the model's token limit and is read
+    in full (#1245).  Otherwise the char-based windows of _CHUNK_CHARS /
+    _OVERLAP_CHARS apply (the fallback, and the GLINER_CHUNK_TOKENS=0 kill
+    switch).
+    """
+    if tokenizer is None or _CHUNK_TOKENS <= 0:
+        yield from _iter_chunks_chars(text)
+    else:
+        yield from _iter_chunks_tokens(text, tokenizer)
+
+
+def _iter_chunks_chars(text: str) -> Iterator[tuple[str, int]]:
+    """Yield (chunk_text, char_offset) pairs with overlap, in characters."""
     start = 0
     length = len(text)
     while start < length:
@@ -157,6 +187,101 @@ def _iter_chunks(text: str) -> Iterator[tuple[str, int]]:
             # else: a mid-token cut at full width
         yield text[start:end], start
         start = max(start + 1, end - _OVERLAP_CHARS) if end < length else length
+
+
+def _iter_chunks_tokens(text: str, tokenizer: Any) -> Iterator[tuple[str, int]]:
+    """#1245 — windows of at most _CHUNK_TOKENS tokens (so under the model's
+    _MODEL_TOKEN_LIMIT, read in full), overlapping by up to _OVERLAP_TOKENS
+    tokens.  Built word by word, never cutting inside a word; one word longer
+    than the budget is yielded whole (the model will cut it, and that cut is
+    counted, not hidden — #982)."""
+    words = [(m.start(), m.end()) for m in re.finditer(r"\S+", text)]
+    n = len(words)
+    i = 0
+    while i < n:
+        start = words[i][0]
+        end = words[i][1]
+        j = i
+        while j + 1 < n and _count_tokens(tokenizer, text[start:words[j + 1][1]]) <= _CHUNK_TOKENS:
+            j += 1
+            end = words[j][1]
+        yield text[start:end], start
+        if j + 1 >= n:
+            return
+        # Overlap: start the next window at the latest word whose tail of the
+        # current window stays within _OVERLAP_TOKENS tokens — always moving
+        # forward, so the iteration cannot stall.
+        k = j
+        while k > i and _count_tokens(tokenizer, text[words[k][0]:end]) > _OVERLAP_TOKENS:
+            k -= 1
+        i = max(k, i + 1)
+
+
+def _tokenizer_of(model: Any) -> Any:
+    """The model's transformer tokenizer, or None when it cannot be reached.
+
+    gliner 0.2.29 exposes it as model.data_processor.transformer_tokenizer; a
+    wrapped model may keep it one level down.  None means the stage falls back
+    to char-based windows.
+    """
+    for path in ("data_processor.transformer_tokenizer",
+                 "data_processor.tokenizer",
+                 "model.data_processor.transformer_tokenizer",
+                 "tokenizer"):
+        obj = model
+        try:
+            for attr in path.split("."):
+                obj = getattr(obj, attr)
+        except AttributeError:
+            continue
+        if obj is not None and callable(getattr(obj, "encode", None)):
+            return obj
+    return None
+
+
+def _count_tokens(tokenizer: Any, text: str) -> int:
+    """Subword tokens of *text* without the special tokens — the margin between
+    _CHUNK_TOKENS and _MODEL_TOKEN_LIMIT covers those and the label prompt."""
+    if not text:
+        return 0
+    encoded = tokenizer(text, add_special_tokens=False)
+    ids = encoded["input_ids"] if isinstance(encoded, dict) else encoded.input_ids
+    return len(ids)
+
+
+def _chars_within_token_limit(tokenizer: Any, chunk_text: str) -> int:
+    """The longest prefix of *chunk_text* that stays within _MODEL_TOKEN_LIMIT
+    tokens — the part of a chunk the model really read before cutting it."""
+    lo, hi = 0, len(chunk_text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if _count_tokens(tokenizer, chunk_text[:mid]) <= _MODEL_TOKEN_LIMIT:
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
+
+
+def _unread_share(text: str, chunks: list[tuple[str, int]], tokenizer: Any) -> tuple[int, float]:
+    """How many chars of *text* no window the model read in full covers, and
+    their share of the document (#1245).  A window over the token limit read
+    only its first _MODEL_TOKEN_LIMIT tokens; with the tokenizer the chars
+    those cover are found by binary search, so the unread tail is measured,
+    not guessed."""
+    if not chunks:
+        return (len(text), 1.0) if text.strip() else (0, 0.0)
+    covered = 0
+    last_end = 0
+    for chunk_text, offset in sorted(chunks, key=lambda c: c[1]):
+        end = offset + len(chunk_text)
+        if tokenizer is not None and _count_tokens(tokenizer, chunk_text) > _MODEL_TOKEN_LIMIT:
+            end = offset + _chars_within_token_limit(tokenizer, chunk_text)
+        start = max(offset, last_end)
+        if end > start:
+            covered += end - start
+            last_end = max(last_end, end)
+    unread = max(0, len(text) - covered)
+    return unread, (unread / len(text)) if text else 0.0
 
 
 # ── Lazy-loaded model ─────────────────────────────────────────────────────────
@@ -228,6 +353,8 @@ class GLiNERRun:
     answered: int = 0             # windows with a well-formed answer from the model
     retried_batches: int = 0      # batch answers refused, asked again chunk by chunk
     truncated_chunks: int = 0     # answered chunks GLiNER cut to its token limit before reading them
+    unread_chars: int = 0         # chars of the text in no window the model read in full (#1245)
+    unread_ratio: float = 0.0     # unread_chars over the text length
     error: str = ""               # why nothing was loaded, or the last unanswered chunk's error
 
     @property
@@ -251,7 +378,8 @@ class GLiNERRun:
 
     def note(self) -> str:
         """What a stage that ran still has to say: chunks left unanswered, batches
-        the batch API did not answer, and chunks cut to the token limit."""
+        the batch API did not answer, chunks cut to the token limit, and — #1245 —
+        text no window read in full, once it passes GLINER_UNREAD_WARN_RATIO."""
         parts = []
         if self.unanswered:
             parts.append(f"{self.unanswered} of {self.chunks} chunks unanswered: {self.error}")
@@ -259,6 +387,9 @@ class GLiNERRun:
             parts.append(f"{self.retried_batches} batch answers refused, asked again chunk by chunk")
         if self.truncated_chunks:
             parts.append(f"{self.truncated_chunks} chunks truncated at {_MODEL_TOKEN_LIMIT} tokens")
+        if self.unread_chars and self.unread_ratio > _UNREAD_WARN_RATIO:
+            parts.append(f"{100 * self.unread_ratio:.0f}% of the text ({self.unread_chars} chars) "
+                         f"read by no chunk")
         return "; ".join(parts)
 
 
@@ -343,7 +474,10 @@ def run_gliner(text: str) -> GLiNERRun:
     entities and what the model was asked (see GLiNERRun).
 
     The function processes the text in overlapping windows to avoid token-limit
-    issues with long CTI reports (PDFs, DOCX).
+    issues with long CTI reports (PDFs, DOCX).  With the model's tokenizer the
+    windows are sized in tokens under the model's 384-token limit, so each is
+    read in full (#1245); any text no window read in full is reported in the
+    run (unread_chars / unread_ratio, and note() above GLINER_UNREAD_WARN_RATIO).
 
     Results are deduplicated by (value.lower(), entity_type) keeping the
     highest-confidence occurrence of each span.
@@ -354,6 +488,7 @@ def run_gliner(text: str) -> GLiNERRun:
     model = _load_gliner()
     if model is None:
         return GLiNERRun(error="the model could not be loaded")
+    tokenizer = _tokenizer_of(model)
     label_map = {label: _LABEL_MAP[label] for label in labels}
 
     # ADR-0051 — one cutoff per entity type, calibrated from analyst decisions
@@ -375,14 +510,17 @@ def run_gliner(text: str) -> GLiNERRun:
     mention_spans: dict[tuple[str, EntityType], list[tuple[int, int]]] = {}
     unmapped: dict[tuple[str, EntityType], list[str]] = {}
 
-    # Build the flat list of (chunk_text, char_offset) upfront
-    all_chunks = [(t, off) for t, off in _iter_chunks(text) if t.strip()]
+    # Build the flat list of (chunk_text, char_offset) upfront.  #1245: with the
+    # model's own tokenizer the windows are sized in tokens under its limit,
+    # so the model reads each of them in full.
+    all_chunks = [(t, off) for t, off in _iter_chunks(text, tokenizer) if t.strip()]
     run = GLiNERRun(loaded=True, chunks=len(all_chunks))
     if not all_chunks and text.strip():
         # #1246: a chunk size of 0 (or any setting that yields no window) reads
         # nothing of a non-empty text — that is a failure, not an empty success.
         run.error = (f"the chunk size GLINER_CHUNK_CHARS={_CHUNK_CHARS} reads no chunk "
                      f"of the {len(text)} chars of text")
+    run.unread_chars, run.unread_ratio = _unread_share(text, all_chunks, tokenizer)
 
     for batch_start in range(0, len(all_chunks), _BATCH_SIZE):
         batch      = all_chunks[batch_start : batch_start + _BATCH_SIZE]

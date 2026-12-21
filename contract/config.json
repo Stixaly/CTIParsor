@@ -597,6 +597,12 @@
         "1600"
       ]
     },
+    "env GLINER_CHUNK_TOKENS": {
+      "set": false,
+      "values": [
+        "320"
+      ]
+    },
     "env GLINER_ENABLED": {
       "set": true,
       "values": [
@@ -615,10 +621,22 @@
         "urchade/gliner_large-v2.1"
       ]
     },
+    "env GLINER_OVERLAP_TOKENS": {
+      "set": false,
+      "values": [
+        "64"
+      ]
+    },
     "env GLINER_THRESHOLD": {
       "set": true,
       "values": [
         "0.40"
+      ]
+    },
+    "env GLINER_UNREAD_WARN_RATIO": {
+      "set": false,
+      "values": [
+        "0.05"
       ]
     },
     "env GRAFANA_ADMIN_USER": {

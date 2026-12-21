@@ -260,6 +260,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "turns across types; Snort rules with quoted ';' or ',' and nested IP lists now parse "
      "(#789-#793, #968-#970)",
      "extraction"),
+    ("310d7528", "2026-12-19",
+     "Stage 2e GLiNER windows are sized in tokens under the 384-token model limit (GLINER_CHUNK_TOKENS=320): text "
+     "bands previously skipped between character chunks are now read, which can add GLiNER entities and mentions "
+     "(#1245)",
+     "extraction"),
     ("f42dd75", "2026-11-22",
      "ATT&CK ids written in a report: a tactic gives no attack-pattern, a revoked id becomes its "
      "successor's with the written id kept as a reference, an unknown one is held for review; "
