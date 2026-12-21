@@ -42,6 +42,11 @@ class JobSummary(ApiResponse):
     extraction_scope: ExtractionScope | None = Field(description=_SCOPE_DESCRIPTION)
     created_at: str
     updated_at: str
+    # #1361: the same counters GET /api/jobs/{id} returns — the number of rows of the
+    # report, 0 when it has none, never null.  Declared so the list schema and the
+    # versioned contract carry them, not only the detail's.
+    entity_count: int
+    relationship_count: int
 
 
 class ExcludedObject(ApiResponse):
