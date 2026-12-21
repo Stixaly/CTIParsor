@@ -406,6 +406,10 @@ theme.
   New Reports carry `report_types: ["threat-report"]`. Enrichment preserves both fields
   on the baseline Report, and direct OpenCTI export sends both.
 
+- **verifier-bench mutations can no longer collide with true gold relations (#1197).** `mauvais_sujet` /
+  `mauvais_objet` / `mauvais_type` now skip a mutated triple already present in the gold (like
+  `sens_inversé`); the bench is re-run and republished (`docs/eval/verifier-bench-2026-12-19.json` + delta
+  note): 12 biased items removed on the real gold, 3b F1 0.329 → 0.340.
 - **`GET /api/jobs/{id}/bundle` answers 304 to a bundle the page already holds, and the browser keeps no
   copy (#1064).** The stored bundle carries a strong `ETag` (the sha256 of the bundle, its verdict, its export
   mode and its ledger) and a matching `If-None-Match` gets a 304; a refused bundle is still a 409 first. The
