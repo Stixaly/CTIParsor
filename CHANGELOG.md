@@ -10,6 +10,12 @@ theme.
 
 ## [Unreleased]
 
+- **Queue: a rebuild whose worker thread cannot start is handed back, and the heartbeat only stamps rebuilds with a live thread (#1230).**
+  If `threading.Thread` construction or `start()` fails after the rebuild was claimed `running`, the row is set back to
+  `pending` (conditional `UPDATE … WHERE status='running' AND worker_id=?`) and the handle is dropped, so the lease
+  expires and `requeue_orphan_rebuilds` can take it again; the give-back no longer NOTIFYs (no claim→fail→notify hot loop
+  across workers). `heartbeat_rebuilds` accepts `only_job_ids`, and the loop only heartbeats rebuilds present in
+  `running_rebuild_ids`: a `running` row without a live thread is no longer refreshed forever.
 ## [1.1.0] - 2026-12-21
 
 CTIParsor 1.1.0 is the first minor release of the 1.x line: everything merged on `main` since 1.0.0
