@@ -7969,14 +7969,18 @@ names a released image: the same digest as the <code>sha-</code> tag of the rele
 commit, with nothing rebuilt (ADR-0085). <code>X.Y</code> is set too and follows the highest
 patch release of that line. A registry tag name can be pushed again and a digest
 cannot change, so the Release notes give the digests, and <code>.env</code> pins them, as
-above (see <a href="../releasing/">releasing.md</a>); for 1.0.0:</p>
+above (see <a href="../releasing/">releasing.md</a>); for 1.1.0:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a># .env
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:93fc081530d1f7f014221935ffb05ba2ecf3fa166e4de6af483806c5621af28d
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:ae333094d46f8dde58354f70c07647b5db9266831ce60a33e8b3dc48ae913fd1
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@sha256:86891982f013216072bdad2a0992ee4c9a11caa783dcbec3dafc65b590310b27
 </code></pre></div>
-<p>(1.0.0 predates #1067: it shipped one image, so it has no <code>CTI_WORKER_IMAGE</code>
-to pin; from the first two-image release on, the Release notes give both
-digests and <code>.env</code> pins both, as above.)</p>
-<p>1.0.0, the latest release, is the image of commit ee7847f, digest
+<p>(1.0.0 and earlier predate #1067: they shipped one image, so they have no
+<code>CTI_WORKER_IMAGE</code> to pin.)</p>
+<p>1.1.0, the latest release, is the image of commit 5ce8d9e, digest
+<code>sha256:ae333094d46f8dde58354f70c07647b5db9266831ce60a33e8b3dc48ae913fd1</code>, and its worker image
+<code>sha256:86891982f013216072bdad2a0992ee4c9a11caa783dcbec3dafc65b590310b27</code>; on 2026-12-21 the names <code>1.1.0</code>, <code>1.1</code>, <code>latest</code> and
+<code>sha-5ce8d9ea3a4dbc0e7bb22d8464f3356fd8f138c8</code> all pointed to them.
+1.0.0 is the image of commit ee7847f, digest
 <code>sha256:93fc081530d1f7f014221935ffb05ba2ecf3fa166e4de6af483806c5621af28d</code>; on
 2026-11-15 the names <code>1.0.0</code>, <code>1.0</code> and <code>sha-ee7847f359cbc5001a871768439e33439a0b7d94</code>
 all pointed to it. 0.8.0 is the image of commit 5b6b5c3, digest
