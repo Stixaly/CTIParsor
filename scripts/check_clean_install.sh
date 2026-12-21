@@ -663,7 +663,7 @@ else
     step "migration" FAIL 0 "schema $SCHEMA_BEFORE -> $SCHEMA_AFTER, log: ${MIGRATED:-none}"
 fi
 "${JOURNEY[@]}" bundle --api "$API" --job "$A_JOB" --out "$OUT/A-after-upgrade.meta.json" --expect-sha256 "$A_SHA" --expect-status "$A_STATUS" >/dev/null \
-    && step "report A after upgrade" PASS 0 "status and bundle sha256 unchanged" \
+    && step "report A after upgrade" PASS 0 "status and stored bundle unchanged$("$PYTHON" -c 'import json, sys; m = json.load(open(sys.argv[1])); print("" if m.get("sha256") == sys.argv[2] else " (served with the ADR-0111 export stamps on its Report)")' "$OUT/A-after-upgrade.meta.json" "$A_SHA" 2>/dev/null)" \
     || step "report A after upgrade" FAIL 0 "$(cat "$OUT/A-after-upgrade.meta.json" 2>/dev/null)"
 for volume in cti-cache cti-state; do
     note "$volume-after-upgrade" "$(volume_mb "$PROJECT" "$NEW_DIR" "$volume")" sizes
@@ -679,7 +679,7 @@ if "${JOURNEY[@]}" report --api "$API" --out "$OUT" --name C --accept APT29:thre
     [ "$C_VALID" = validated ] && step "report C" PASS $((SECONDS - t0)) "job $C_JOB, X-Bundle-Validation: $C_VALID" \
         || step "report C" FAIL $((SECONDS - t0)) "X-Bundle-Validation: $C_VALID, expected validated"
     STAGES_C="$(stages "$PROJECT" "$NEW_DIR" "$C_JOB" "$REQUIRED")" \
-        && step "stages C" PASS 0 "$(grep -c '^stage' <<<"$STAGES_C") stages, none failed${REQUIRED:+, $REQUIRED ran}" \
+        && step "stages C" PASS 0 "$(grep -c '^stage' <<<"$STAGES_C") stages, none failed${REQUIRED:+, $REQUIRED ran}$(grep '^known' <<<"$STAGES_C" | sed 's/^/; /' | paste -sd ' ')" \
         || step "stages C" FAIL 0 "$(grep '^problem' <<<"$STAGES_C" | paste -sd ';')"
     printf '%s\n' "$STAGES_C" >"$OUT/stages-C.txt"
 else

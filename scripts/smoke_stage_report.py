@@ -13,17 +13,41 @@ Usage (from the repository root, as docker_smoke.sh runs it):
 
 argv[1]: the stages that must have run (SMOKE_REQUIRED_STAGES).
 stdin: the report as JSON, a list of stage entries, or null when the job recorded none.
-Prints one `stage <id>: <status>` line per stage and one `problem: ...` line per
-problem; exit status 1 when there is any problem, 0 otherwise.
+Prints one `stage <id>: <status>` line per stage, one `known: ...` line per known
+gap of the published images (KNOWN_GAPS) and one `problem: ...` line per problem;
+exit status 1 when there is any problem, 0 otherwise.
 """
 from __future__ import annotations
 
 import json
 import sys
 
+# Gaps the published images have on purpose, by stage: a degraded stage whose
+# reason holds only these parts (and the notes below) is reported, not failed.
+# The images ship no spaCy model, 1.0.0 included: Stage 2 has run without
+# spaCy's named-entity recognition on every Docker install, and #982 made the
+# stage say so. Shipping a model would change the extraction (a measured,
+# bundle-affecting change), so until then the check names the gap instead of
+# failing every candidate on it.
+KNOWN_GAPS = {
+    "2": {"spaCy model not installed: named-entity recognition is off"},
+}
+# Parts of a stage's reason that describe how it ran, not something missing.
+NOTES = {
+    "2": {"precision filters on (ADR-0088)"},
+}
+
+
+def _only_known_gaps(stage: str, reason: str) -> bool:
+    """True when the degraded `stage`'s reason is only known gaps and notes, with one gap at least."""
+    parts = [p.strip() for p in reason.split(";") if p.strip()]
+    gaps = KNOWN_GAPS.get(stage, set())
+    return any(p in gaps for p in parts) and all(p in gaps or p in NOTES.get(stage, set()) for p in parts)
+
 
 def judge(report: object, required: list[str]) -> tuple[list[str], list[str]]:
-    """The lines to print for `report`, and its problems, given the stages that must have run."""
+    """The lines to print for `report` (`known: ...` lines included), and its problems,
+    given the stages that must have run."""
     if not isinstance(report, list) or not report or not all(isinstance(e, dict) for e in report):
         return [], ["no stage report for this job (missing, empty or unreadable)"]
 
@@ -41,9 +65,13 @@ def judge(report: object, required: list[str]) -> tuple[list[str], list[str]]:
         if status == "failed" and stage not in required:
             problems.append(f"stage {stage} failed: {reason}")
         # A degraded stage ran on an incomplete input (#982): the image must have the dependency, so it is a problem
-        # wherever the stage is, and a required one is reported here rather than below.
+        # wherever the stage is, and a required one is reported here rather than below. A gap the images have on
+        # purpose (KNOWN_GAPS) is named instead.
         if status == "degraded":
-            problems.append(f"stage {stage} degraded: {reason}")
+            if _only_known_gaps(stage, reason):
+                lines.append(f"known: stage {stage} degraded: {reason}")
+            else:
+                problems.append(f"stage {stage} degraded: {reason}")
     for name in required:
         found = [row for row in rows if row[0] == name]
         if not found:

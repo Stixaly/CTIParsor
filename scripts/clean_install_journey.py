@@ -80,6 +80,24 @@ def _write(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
+# The Report properties GET /bundle stamps on the fly on a bundle stored before
+# them (ADR-0111, pipeline.bundle_export.stamp_export_props): a bundle stored by
+# an older release is served with them after an upgrade, its stored bytes unchanged.
+EXPORT_STAMPS = ("x_ctiparsor_validation", "x_ctiparsor_export_mode")
+
+
+def unstamped_sha256(data: bytes) -> str:
+    """The sha256 of the served bundle without the ADR-0111 stamps, serialized as the
+    API serializes it (compact, UTF-8 kept): the stored bytes of an older bundle."""
+    bundle = json.loads(data)
+    for obj in bundle.get("objects", []):
+        if obj.get("type") == "report":
+            for key in EXPORT_STAMPS:
+                obj.pop(key, None)
+    body = json.dumps(bundle, ensure_ascii=False, allow_nan=False, indent=None, separators=(",", ":"))
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
 def bundle_of(api: str, job_id: str) -> dict[str, Any]:
     """The job's status and its stored bundle, as GET /api/jobs/{id}/bundle serves it."""
     job = call(api, "GET", f"/api/jobs/{job_id}")
@@ -88,7 +106,8 @@ def bundle_of(api: str, job_id: str) -> dict[str, Any]:
     if status == 200:
         out.update(sha256=hashlib.sha256(data).hexdigest(), bytes=len(data),
                    objects=len(json.loads(data).get("objects", [])),
-                   validation=headers.get("x-bundle-validation", "absent"))
+                   validation=headers.get("x-bundle-validation", "absent"),
+                   sha256_without_export_stamps=unstamped_sha256(data))
     return out
 
 
@@ -260,7 +279,11 @@ def main(argv: list[str] | None = None) -> int:
         result = bundle_of(api, args.job)
         _write(args.out, result)
         print(json.dumps(result))
-        same = ((not args.expect_sha256 or result.get("sha256") == args.expect_sha256)
+        # The stored bundle is unchanged when its bytes are, or when they are once
+        # the ADR-0111 stamps an upgrade adds on the fly are taken off.
+        same_bundle = result.get("sha256") == args.expect_sha256 or (
+            result.get("sha256_without_export_stamps") == args.expect_sha256)
+        same = ((not args.expect_sha256 or same_bundle)
                 and (not args.expect_status or result.get("status") == args.expect_status))
         return 0 if same else 1
     except (Refused, urllib.error.URLError, OSError, ValueError, KeyError) as exc:
