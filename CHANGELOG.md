@@ -10,7 +10,66 @@ theme.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-21
 
+CTIParsor 1.1.0 is the first minor release of the 1.x line: everything merged on `main` since 1.0.0
+(245 pull requests). No stable surface changes incompatibly: `contract/` at v1.0.0 and at this release differ by
+558 entries, all classed `compatible` by `scripts/contract.py` (no `breaking`, no `default`). Highlights: two
+container images from one commit (`api` and `worker`, ADR-0133); export to OpenCTI from the review page with a
+preview (ADR-0136) and a TAXII 2.1 push client (ADR-0137); the extraction scope by STIX type (ADR-0117);
+paginated search across reports (ADR-0115); merge and split of entities (ADR-0126); related reports (ADR-0131);
+aliases and rich object properties (ADR-0132, ADR-0139); office formats PPTX, XLSX, CSV (ADR-0113); confidence
+as a capped producer score (ADR-0134); a versioned documentation site (ADR-0141); and the fixes planned for
+1.0.1, which was never published.
+
+**Upgrade notes.** Back up first: migrations v0023 to v0031 run at the first start, and 1.0.0 then refuses to
+start on the database. `.env` now pins two images by digest, `CTI_IMAGE` and `CTI_WORKER_IMAGE`: take both digests
+from these notes and follow [docs/upgrading.md](docs/upgrading.md#from-one-release-to-the-next). One default of
+the exported bundle changes: Stage 4b's ATT&CK reference-grounding edges are withheld (#666); restore them with
+`"completion": {"reference": true}` in the relationship policy. Confidence values are capped by producer (#934). Stored bundles are marked stale and a finalize rebuilds them. Every new setting keeps the
+previous behaviour by default (`contract/config.json`, `.env.example`).
+
+- **Security: requests that carry an API key never follow a redirect (#1195).** The LLM diagnostic and the
+  vision (VLM) clients no longer follow an HTTP redirect when the request holds a key, so a redirecting endpoint
+  cannot receive the credential on another host. Covered by `tests/test_issue_1195.py`.
+- **Stage 2e GLiNER windows are sized in tokens under the model's 384-token limit (#1245).**
+  With a tokenizer available, chunks are built token by token under `GLINER_CHUNK_TOKENS` (default 320, overlap
+  `GLINER_OVERLAP_TOKENS` 64) so no band of a chunk is left unread; `GLINER_CHUNK_TOKENS=0` falls back to the old
+  character windows, and an unread share above `GLINER_UNREAD_WARN_RATIO` (0.05) is reported in the stage note.
+  Bundle-affecting (BUNDLE_AFFECTING). Covered by `tests/test_issue_1245.py`.
+- **Renaming an entity via PATCH value now re-points its relationships in the same transaction (#1254).**
+  A rename answers 409 on an alias collision with an existing value or when a shipping bundle relationship still
+  references the old value, instead of orphaning the relations. `changeType` also reports superseded failures
+  distinctly, and the dead `edit` popover mode / unused `deleteEntity` client were removed. Covered by
+  `tests/test_issue_1254.py` and `Review.issue1254.test.ts`.
+- **Async finalize no longer reports "Completed" when the rebuild failed or timed out (#1256).**
+  `waitForBundleCurrent` results are now checked and the job status re-read from the server before marking the bundle
+  current/completed; a failed or timed-out rebuild keeps the stale state and alerts instead of showing "Completed".
+  Covered by `frontend/src/pages/Review.finalizeOutcome.test.ts` and `useDebouncedFinalize.outcome.test.ts`.
+- **Blind 3d verification keys by verb, keeps quotes, and the verification flags join the stage 3 fingerprint (#1269).**
+  Blind items are keyed by (source, verb), an earlier non-empty quote is no longer overwritten, `context` is emitted,
+  blind+hold_non_statement no longer holds 100% of claims, flags are read at call time and `stage3_settings` carries
+  them. Default flags off: default bundles unchanged (BUNDLE_AFFECTING). Covered by `tests/test_issue_1269.py`.
+- **`GET /api/jobs` now exposes `entity_count` and `relationship_count` per job (#1272).**
+  The list computes the same counts as `GET /api/jobs/{id}` with one grouped COUNT per table restricted to the page,
+  so the Dashboard KPI and Kanban cards show real numbers instead of 0 / "awaiting extraction". Additive response
+  fields (no contract break). Covered by `tests/test_issue_1272.py`.
+- **Role-gated UI controls are hidden from unauthorized users (#1273).**
+  The coverage ZIP export requires write access, Revalidate is not offered in read-only mode, and the dashboard Delete
+  button only appears when the API's `can_delete` (now exposed per job in `GET /api/jobs`, additive) allows it —
+  readers and other analysts' reports no longer trigger 403s. Covered by `tests/test_issue_1273.py` and vitest suites.
+- **Seven small confirmed defects fixed (#1275).**
+  Detection artifact matching is whole-word (CamelCase aware) instead of substring, `license: null` no longer crashes
+  rule building, the progress SSE stream accepts `cancelled`, an empty upload answers 400 (was 500), the CLI exits
+  non-zero when the TAXII push had failures, `/graph/:jobId` is keyed by job, the debounced-finalize timer is nulled
+  on cleanup, and SECURITY.md names CIRCL (not NVD) for the stage 2f lookup. Covered by `tests/test_issue_1275.py`.
+- **CI: a new commit on a pull request cancels the runs of the commit it
+  replaces.** The CI, CodeQL and Fuzzing workflows no longer queue checks for
+  commits nobody will merge. Runs on `main`, scheduled runs and releases are
+  never cancelled.
+- **Each change has its own changelog file, `changelog.d/<issue>.md`.** Every pull request used to add its
+  entry at the same place in `CHANGELOG.md`, so each merge put the others in conflict.
+  `scripts/release.py prepare` moves the files into the release's section and deletes them.
 - **PostgreSQL back to 18 (#1204).** A Dependabot bump (`5924a8d8`, 2026-11-28) had moved the `postgres`,
   `backup` and `backup-init` images to `postgres:19-alpine` without a data move, while CI, the docs and
   `scripts/db_upgrade.sh` stayed on 18: an existing stack stopped at its next start (the 19 image starts an
@@ -733,8 +792,8 @@ theme.
   The script reads `CTIPARSOR_ROLE` and skips the checks outside the image's role (ML imports for `api`, browser for
   `worker`), so `app check` and `worker check` each validate their own image; README and docs now say
   `worker cli` / `worker check` where the full pipeline stack is required. Covered by `tests/test_issue_1260.py`.
-- **BREAKING (before 1.0): the exported bundle no longer carries Stage 4b's ATT&CK
-  reference-grounding edges by default (#666, ADR-0106).** Those `attack-reference:`
+- **Changed default: the exported bundle no longer carries Stage 4b's ATT&CK
+  reference-grounding edges (#666, ADR-0106).** Those `attack-reference:`
   SROs (`x_evidence_label="external-reference"`, `x_inference_rule="attack-reference:<idA>><idB>"`)
   are facts MITRE states, not the report — 316 of the 2,041 relation false positives
   (15.5 %, precision 0.006) of the in-house eval. The completion policy's
