@@ -392,6 +392,11 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "relation denied by its own citation ships with x_assertion_polarity=denied instead of affirmed, and an "
      "analyst PATCH survives finalize (#1194)",
      "mapping"),
+    ("ea282907", "2026-12-21",
+     "Stages 3d and 3t send no response_format schema with an array root to the OpenAI-compatible providers: "
+     "a server that requires an object root refused every 3d and 3t call with a 400, and vLLM's answers are no "
+     "longer constrained there (as before #955)",
+     "extraction"),
 )
 
 
