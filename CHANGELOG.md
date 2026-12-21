@@ -10,6 +10,12 @@ theme.
 
 ## [Unreleased]
 
+- **`JobSummary` declares `entity_count` / `relationship_count` (#1361).** `GET /api/jobs` already returned the two
+  counters (from #1272/#1336) but the list schema did not declare them, so a client built from the schema could not
+  rely on them and the versioned contract had no entry. Both are now required integers on `JobSummary` (same
+  semantics as `JobDetail`: rows of the report, `0` never `null`), `contract/openapi.json` is regenerated (+2 entries,
+  `GET /api/jobs response:200[].*`), and `docs/api.md` documents them. Schema-level assertion added so the omission
+  cannot come back silently.
 ## [1.1.0] - 2026-12-21
 
 CTIParsor 1.1.0 is the first minor release of the 1.x line: everything merged on `main` since 1.0.0
