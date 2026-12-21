@@ -90,6 +90,45 @@ def test_degraded_stage_outside_the_required_list_is_a_problem_too():
     assert problems == ["stage 1 degraded: 2 of 5 pages could not be read by OCR"]
 
 
+
+SPACY_GAP = "spaCy model not installed: named-entity recognition is off"
+
+
+def test_stage_2_without_a_spacy_model_is_a_known_gap_not_a_problem():
+    # The published images ship no spaCy model (1.0.0 included); #982 made Stage 2 say so.
+    reason = f"precision filters on (ADR-0088); {SPACY_GAP}"
+    lines, problems = ssr.judge([row("2c", "ran"), row("2", "degraded", reason)], ["2c"])
+
+    assert problems == []
+    assert lines[-1] == f"known: stage 2 degraded: {reason}"
+    assert ssr.judge([row("2", "degraded", SPACY_GAP)], [])[1] == []
+
+
+@pytest.mark.parametrize("reason", [
+    f"{SPACY_GAP}; iocextract not installed: IPv6 addresses are not extracted",
+    "precision filters on (ADR-0088); host artifact extraction capped",
+    "precision filters on (ADR-0088)",
+])
+def test_stage_2_degraded_for_anything_else_is_still_a_problem(reason):
+    _, problems = ssr.judge([row("2", "degraded", reason)], [])
+
+    assert problems == [f"stage 2 degraded: {reason}"]
+
+
+def test_the_spacy_gap_is_known_for_stage_2_only():
+    _, problems = ssr.judge([row("2e", "degraded", SPACY_GAP)], [])
+
+    assert problems == [f"stage 2e degraded: {SPACY_GAP}"]
+
+
+def test_main_exits_0_and_prints_the_known_gap():
+    done = run_main(json.dumps([row(s, "ran") for s in ("2c", "2d", "2e", "3")] + [row("2", "degraded", SPACY_GAP)]))
+
+    assert done.returncode == 0
+    assert f"known: stage 2 degraded: {SPACY_GAP}" in done.stdout
+    assert "problem:" not in done.stdout
+
+
 def test_required_stage_absent_from_the_report_is_a_problem():
     _, problems = ssr.judge([row("2c", "ran")], ["2c", "3"])
 

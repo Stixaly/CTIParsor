@@ -11,6 +11,7 @@ maintainer's path is left in a public document.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -414,6 +415,49 @@ def test_bundle_fails_on_a_different_status_as_well_as_on_a_different_sha256(tmp
     assert bundle("--expect-sha256", "cd" * 32, "--expect-status", "completed") == 1
     assert bundle("--expect-sha256", "ab" * 32) == 0
     assert bundle() == 0
+
+
+
+def _stamped_and_stored(report_extra: dict | None = None) -> tuple[bytes, bytes]:
+    """A stored bundle as an older release served it, and the same bundle served with the
+    ADR-0111 stamps on its Report, both serialized as the API serializes them."""
+    def dump(bundle):
+        return json.dumps(bundle, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    report = {"type": "report", "id": "report--1", "name": "Café é", "object_refs": ["identity--1"]}
+    stored = {"type": "bundle", "id": "bundle--1",
+              "objects": [{"type": "identity", "id": "identity--1", "name": "CTIParsor"}, report]}
+    served = json.loads(dump(stored))
+    served["objects"][1].update({"x_ctiparsor_validation": "validated", "x_ctiparsor_export_mode": "all",
+                                 **(report_extra or {})})
+    return dump(stored), dump(served)
+
+
+def test_the_export_stamps_an_upgrade_adds_on_the_fly_are_not_a_change_of_the_stored_bundle():
+    # ADR-0111: GET /bundle stamps x_ctiparsor_validation and x_ctiparsor_export_mode on the Report of a
+    # bundle stored before them. The 1.1.0 candidate served 1.0.0's report A that way: same stored bytes.
+    stored, served = _stamped_and_stored()
+    assert hashlib.sha256(served).hexdigest() != hashlib.sha256(stored).hexdigest()
+    assert journey.unstamped_sha256(served) == hashlib.sha256(stored).hexdigest()
+    assert journey.unstamped_sha256(stored) == hashlib.sha256(stored).hexdigest()
+
+
+def test_any_other_change_of_the_served_bundle_still_fails():
+    stored, served = _stamped_and_stored({"description": "rewritten"})
+    assert journey.unstamped_sha256(served) != hashlib.sha256(stored).hexdigest()
+
+
+def test_bundle_passes_on_the_unstamped_sha256_and_fails_without_it(tmp_path, monkeypatch):
+    stored_sha = "ab" * 32
+    served = {"job_id": "j", "status": "completed", "sha256": "cd" * 32, "sha256_without_export_stamps": stored_sha}
+    monkeypatch.setattr(journey, "bundle_of", lambda api, job_id: served)
+    out = tmp_path / "A.meta.json"
+
+    def bundle(*expect: str) -> int:
+        return journey.main(["bundle", "--api", "http://127.0.0.1:1", "--job", "j", "--out", str(out), *expect])
+
+    assert bundle("--expect-sha256", stored_sha, "--expect-status", "completed") == 0
+    assert bundle("--expect-sha256", "ef" * 32, "--expect-status", "completed") == 1
+    assert bundle("--expect-sha256", stored_sha, "--expect-status", "for_review") == 1
 
 
 # ── The report ───────────────────────────────────────────────────────────────
