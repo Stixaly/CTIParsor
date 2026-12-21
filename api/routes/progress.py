@@ -28,7 +28,7 @@ _SSE: dict[int | str, dict[str, Any]] = {200: {
         "Server-sent events of one job. First `connected` ({job_id}). Then the job's progress events, "
         "each with an `id` that a reconnect sends back as Last-Event-ID; their event names are the stored "
         "event types. Last `done` ({status}, plus `error` when the stream timed out or the job was not found), "
-        "once the job is for_review, completed or failed, or after 45 minutes."),
+        "once the job is for_review, completed, failed or cancelled, or after 45 minutes."),
     "content": {"text/event-stream": {"schema": {"type": "string"}}},
 }}
 
@@ -120,7 +120,7 @@ async def progress_stream(job_id: str, request: Request):
                     return
 
             status = await asyncio.to_thread(_fetch_job_status, job_id)
-            if status in ("for_review", "completed", "failed"):
+            if status in ("for_review", "completed", "failed", "cancelled"):  # cancelled is terminal too (#1275)
                 # The stored done event may land just after the status: forward it when it does.
                 waited = 0.0
                 while True:

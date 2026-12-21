@@ -107,10 +107,11 @@ export function useDebouncedFinalize(jobId: string | undefined) {
   }, [run])
 
   // Leaving the page must not drop a pending rebuild: run it on the way out —
-  // and stop polling /bundle/status for it (#1231).
+  // and stop polling /bundle/status for it (#1231).  The timer ref is nulled
+  // too, so a stale id is never cleared or awaited (#1275).
   useEffect(() => () => {
     pollAbort.abort()
-    if (timer.current) { clearTimeout(timer.current); if (jobId) void finalizeJobQuick(jobId).catch(() => {}) }
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; if (jobId) void finalizeJobQuick(jobId).catch(() => {}) }
   }, [jobId, pollAbort])
 
   return { markDirty, flush, rebuild: run, pending, running, failed }
