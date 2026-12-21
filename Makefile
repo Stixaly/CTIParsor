@@ -228,7 +228,7 @@ docker-build:
 	esac; \
 	: "$${CTI_DB_PASSWORD_VALUE:?Set CTI_DB_PASSWORD in $(CTI_ENV_FILE) (e.g. openssl rand -hex 24, or just run: bash setup.sh)}"; \
 	printf '%s' "$$CTI_DB_PASSWORD_VALUE" > .secrets/db_password
-	chmod 600 .secrets/db_password
+	chmod 644 .secrets/db_password  # read by the containers' own uids; the 700 directory keeps host accounts out (see setup.sh)
 
 ## Start the full stack -- API, worker, and Postgres -- in the background
 ## (http://127.0.0.1:8000 by default). `app` alone would leave every upload

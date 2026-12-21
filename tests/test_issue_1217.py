@@ -8,7 +8,9 @@ FORCE=1 backup, umask, the alpine digest pin, and `bash -n` on them all.
   value (env_value extracted from setup.sh, the Makefile target run for real),
   then end to end: `bash setup.sh` and `make .secrets/db_password` on the same
   .env must produce byte-identical .secrets/db_password files.
-- .secrets/db_password is 600 and .secrets 700 after setup.sh (#271, #1217).
+- .secrets/db_password is 644 inside a 700 .secrets after setup.sh and the
+  Makefile (#271, #1217): the containers read the file under their own uids,
+  so a 600 file stops postgres at start on a native-Linux daemon.
 - scripts/db_upgrade.sh runs on a fake `docker` (the pattern of
   test_db_upgrade_issue_539.py): FORCE=1 must pg_dump the TARGET database into
   backups/ before any `pg_restore --clean`, and umask 077 must make the dumps
@@ -150,7 +152,8 @@ def _run_setup_sh(tmp_path: Path, env_bytes: bytes) -> subprocess.CompletedProce
 @requires_make
 def test_setup_sh_and_make_write_the_same_secret_and_the_rights_hold(tmp_path):
     """(#1217, #271) End to end: quoted password -> identical secret from `bash setup.sh`
-    and `make .secrets/db_password`; .secrets/db_password is 600, .secrets 700, .env 600."""
+    and `make .secrets/db_password`; .secrets/db_password is 644 (the containers' uids read
+    it), .secrets 700, .env 600."""
     env_bytes = b'LLM_PROVIDER=anthropic\nANTHROPIC_API_KEY=\nCTI_DB_PASSWORD="s3cr3t p@ss #1 $x"\n'
 
     done = _run_setup_sh(tmp_path, env_bytes)
@@ -158,11 +161,14 @@ def test_setup_sh_and_make_write_the_same_secret_and_the_rights_hold(tmp_path):
 
     setup_secret = tmp_path / "setup-run" / ".secrets" / "db_password"
     assert setup_secret.read_bytes() == b"s3cr3t p@ss #1 $x"
-    assert stat.S_IMODE(setup_secret.stat().st_mode) == 0o600
+    assert stat.S_IMODE(setup_secret.stat().st_mode) == 0o644
     assert stat.S_IMODE((tmp_path / "setup-run" / ".secrets").stat().st_mode) == 0o700
     assert stat.S_IMODE((tmp_path / "setup-run" / ".env").stat().st_mode) == 0o600
 
     assert _make_secret(tmp_path / "make-run", env_bytes) == setup_secret.read_bytes()
+    make_secret = tmp_path / "make-run" / ".secrets" / "db_password"
+    assert stat.S_IMODE(make_secret.stat().st_mode) == 0o644
+    assert stat.S_IMODE(make_secret.parent.stat().st_mode) == 0o700
 
 
 # ── Points 2+3: db_upgrade.sh on a fake docker ────────────────────────────────
