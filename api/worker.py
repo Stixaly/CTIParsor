@@ -38,7 +38,7 @@ from api.db import (
 )
 from api.paths import output_dir, uploads_dir
 from api.run_config import BuildKind, build_record, run_build_record, utc_stamp
-from models.schemas import AssertionPolarity, EntityType, RawEntity, assertion_from_json, assertion_to_json
+from models.schemas import EntityType, RawEntity, assertion_from_json, assertion_to_json
 from pipeline import baseline_stix, bundle_export, decisions
 from pipeline.baseline_stix import BaselineBuild, BaselineError, BaselineIndex, Reconciliation
 from pipeline.decisions import BASELINE_STIX
@@ -331,28 +331,6 @@ def _ttp_ids_covered(llm_result) -> tuple[set[str], set[str]]:
 # A detector's names keep their own confidences, and calibration (ADR-0051)
 # can raise a source past the level once auto_accept_audit has measured it.
 LLM_NAME_CONFIDENCE = 0.5
-
-
-def _without_denied_presence(row: tuple, denied_ends: set[str]) -> tuple:
-    """An entities row (15 fields), held when the report denies every mention of
-    its name ("we did not observe Mimikatz"): the reason in field 14, the denying
-    sentence as its evidence, graded `gap` like every held row (ADR-0082).
-
-    A name an explicit denied relationship is about stays, since ADR-0119 ships
-    that edge with its polarity; only its confidence is lowered, so that nothing
-    accepts it automatically.  A row already held keeps its own reason."""
-    from pipeline.entity_negation import NAMED_TYPES, denied_presence
-    from pipeline.object_mentions import mentions_from_json
-
-    if row[3] not in NAMED_TYPES or row[14] is not None:
-        return row
-    denial = denied_presence(row[2], mentions_from_json(row[13]))
-    if denial is None:
-        return row
-    if str(row[2]).lower() in denied_ends:
-        return (*row[:5], min(row[5], LLM_NAME_CONFIDENCE), *row[6:])
-    return (*row[:9], denial.sentence, "gap", denial.start, denial.end, row[13],
-            decisions.DENIED_PRESENCE_REASON)
 
 
 def _stage3r_entity(row: tuple, reconciliation: Reconciliation | None, now: str) -> tuple:
@@ -695,15 +673,6 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
             _llm_mentions_json(held_ent.name, _quote), held_ent.reason,
         ))
 
-    # The names an explicit denied relationship is about (ADR-0119): that edge ships
-    # with its polarity, so its ends must ship too and are not held below.
-    _denied_ends = {
-        str(value).lower()
-        for rel in llm_result.relationships
-        if getattr(getattr(rel, "assertion", None), "polarity", None) == AssertionPolarity.DENIED
-        for value in (rel.source_value, rel.target_value)
-    }
-
     with _lock:
         with get_conn() as conn:
             # Only TTP rows carry evidence (ADR-0028) and only held rows a
@@ -714,7 +683,6 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
                 r if len(r) == 15 else (*r, None) if len(r) == 14 else (*r, None, None, None, None, None, None)
                 for r in rows_ioc + rows_llm
             ] + rows_held + rows_held_entities
-            _entity_rows = [_without_denied_presence(r, _denied_ends) for r in _entity_rows]
             # Stage 3r (ADR-0090): each row's status against the baseline, then the
             # rows the baseline adds, pre-accepted with origin baseline_stix.
             _now = now_iso()
@@ -1047,6 +1015,14 @@ class _WorkerHooks(Hooks):
                 f"Stage 3 results could be saved (worker_id={self.owner}) - discarding this run"
             )
             raise RunAborted
+        # A name the report only denies ("we did not observe Mimikatz") is held for the
+        # analyst.  In place: Stage 4 builds the run's bundle from these same objects.
+        from pipeline.entity_negation import hold_denied_names
+        hold_denied_names(entities, llm_result, text, decisions.DENIED_PRESENCE_REASON,
+                          keep=lambda name, etype: (
+                              self.reconciliation is not None
+                              and self.reconciliation.entity(etype, name)[0] == baseline_stix.MATCHED),
+                          lowered=LLM_NAME_CONFIDENCE)
         # #1259: the guard travels WITH the write — _save_entities runs its
         # DELETE/INSERT in one transaction whose first statement is
         # `WHERE id=? AND worker_id=? AND status='processing'`, so a cancel or a
@@ -2164,6 +2140,11 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
                         (bundle_json, ledger_json, *verdict, build, revision, not quick and not invalid, invalid,
                          now_iso(), job_id, revision, revision),
                     ).rowcount == 1
+                    if published and not invalid:
+                        # The bundle now is what the rows build, so an earlier rebuild that failed no
+                        # longer makes it stale (a running or pending one settles its own row).
+                        conn.execute("UPDATE rebuild_jobs SET status='done', result='published' "
+                                     "WHERE job_id=? AND status='failed'", (job_id,))
                     if published:
                         os.replace(tmp, final)
     finally:

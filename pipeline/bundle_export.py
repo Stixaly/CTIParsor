@@ -292,15 +292,20 @@ def drop_unread_objects(doc: dict, ledger: dict, status_map: dict[str, str]) -> 
     """Drop from a `human_only` export every object that no accepted row carries
     and that says something about the report: an inferred or pinned edge, a
     targeted sector or country, a remediation, an embedded rule, an IoC
-    association.  Each is recorded in `ledger["removed"]` with reason
+    association.  An end of a relationship the analyst accepted stays: "APT29
+    targets France" needs its France.  Each is recorded in `ledger["removed"]` with reason
     `not_reviewed`.  Run before drop_dangling_refs, which cuts what pointed at them."""
     objects = ledger.get("objects", {})
+    read_ends = {obj.get(end) for obj in doc.get("objects", [])
+                 if obj.get("type") == "relationship" and status_map.get(obj.get("id")) == decisions.REVIEW_HUMAN
+                 for end in ("source_ref", "target_ref")}
     kept = []
     for obj in doc.get("objects", []):
         oid = obj.get("id")
         origin = str((objects.get(oid) or {}).get("origin") or "")
         if (origin in _HUMAN_ONLY_ORIGINS or origin.startswith("baseline")
-                or status_map.get(oid) == decisions.REVIEW_HUMAN):
+                or status_map.get(oid) == decisions.REVIEW_HUMAN
+                or (oid in read_ends and obj.get("type") != "relationship")):
             kept.append(obj)
         else:
             _ledger_removed(ledger, oid, obj.get("type"), REASON_NOT_REVIEWED,

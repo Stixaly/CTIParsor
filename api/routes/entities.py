@@ -218,7 +218,8 @@ def update_entity(job_id: str, entity_id: str, patch: EntityPatch):
                  or ("mitre_id" in patch.model_fields_set and patch.mitre_id != row["mitre_id"]))
     # Correcting a row accepted automatically is reading it: a real change that states no
     # decision makes the acceptance the analyst's, in the same write (decisions.edit_confirms).
-    if corrected and not decide and decisions.edit_confirms(row):
+    confirms = corrected and not decide and decisions.edit_confirms(row)
+    if confirms:
         decide, accepted, origin = True, True, decisions.HUMAN_BULK
 
     if patch.entity_type is not None:
@@ -292,10 +293,12 @@ def update_entity(job_id: str, entity_id: str, patch: EntityPatch):
                         )
                 if decide:
                     decided = decisions.record(
-                        conn, "entity", "id=? AND job_id=?", (entity_id, job_id),
+                        conn, "entity",
+                        f"id=? AND job_id=? AND {decisions.STILL_UNREAD}" if confirms else "id=? AND job_id=?",
+                        (entity_id, job_id),
                         accepted=accepted, origin=origin, decided_at=now_iso(),
                     )
-                    if decided == 0:
+                    if decided == 0 and not confirms:
                         raise HTTPException(404, "Entity not found or was deleted")
                 renew_retention(conn, job_id)
             updated = conn.execute(

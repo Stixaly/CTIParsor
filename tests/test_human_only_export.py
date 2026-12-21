@@ -85,6 +85,20 @@ def test_only_the_rows_an_analyst_accepted_ship(db, temp_db_client, monkeypatch)
     _assert_no_dangling(body)
 
 
+def test_the_country_of_an_accepted_relationship_stays(db, monkeypatch):  # noqa: F811
+    """No review row carries a targeted country, so the accepted edge is what vouches for it."""
+    _stage5_validated(monkeypatch)
+    job = _job(db)
+    _entity(db, job, "APT29", "threat_actor", accepted=1, origin="human")
+    _rel(db, job, "APT29", "targets", "France", accepted=1, origin="human")
+    _llm_json(db, job)
+    worker.re_run_final_stages(job, quick=True, mode="human_only")
+    body = _row(db)["bundle_json"]
+    assert _triples(body) == {("APT29", "targets", "France")}
+    assert _names(body, "location") == ["France"]
+    assert "energy" not in body
+
+
 @pytest.mark.parametrize("mode", decisions.REVIEW_EXPORT_MODES)
 def test_each_row_ships_or_is_withheld_never_both_nor_neither(db, mode):  # noqa: F811
     job = _job(db)

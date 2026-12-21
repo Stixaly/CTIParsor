@@ -217,6 +217,12 @@ def review_class(row: Any) -> str:
     return REVIEW_AUTOMATIC
 
 
+# What `edit_confirms` read, repeated in the write: a rejection that landed in
+# between must not be undone by the correction.
+_ORIGINS = ", ".join(f"'{o}'" for o in HUMAN_ORIGINS)
+STILL_UNREAD = f"accepted = 1 AND (decision_origin IS NULL OR decision_origin NOT IN ({_ORIGINS}))"
+
+
 def edit_confirms(row: Any) -> bool:
     """Does correcting this row (its type, its name, its verb…) make its
     acceptance the analyst's?

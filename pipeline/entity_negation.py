@@ -7,8 +7,8 @@ and exported.  ADR-0119 records the polarity of a RELATIONSHIP; this module does
 the same reading for an entity on its own.
 
 `denied_presence` answers only when EVERY mention of the name is denied: one
-plain mention is enough to say the report talks about it.  The caller holds the
-row for an analyst with the sentence (ADR-0082); nothing is deleted.
+plain mention is enough to say the report talks about it.  `hold_denied_names`
+holds such a name for an analyst with the sentence (ADR-0082); nothing is deleted.
 
 The rules are narrow on purpose, because a held row leaves the bundle:
 
@@ -18,14 +18,16 @@ The rules are narrow on purpose, because a held row leaves the bundle:
 * a verb of observation counts only for the report's own authors ("the antivirus
   did not detect Emotet" says it was there);
 * a bound in time or place ("not observed since 2021", "had not been seen
-  before", "outside Ukraine") says the name exists elsewhere, and is no denial.
+  before", "outside Ukraine") says the name exists elsewhere, and is no denial;
+* neither is an inability ("logging gaps: we could not observe Mimikatz").
 """
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import Any
 
-from models.schemas import Mention
+from models.schemas import AssertionPolarity, Mention
 
 #: The entity types a denial is read for: names an analyst would act on.  An
 #: observable listed in a report is there on purpose, whatever its sentence says.
@@ -34,7 +36,7 @@ NAMED_TYPES: frozenset[str] = frozenset({"malware", "tool", "threat_actor", "cam
 _OBSERVE = r"(?:observ|identif|f[io]u?nd|se(?:e|en)|detect|uncover|discover|recover)\w*"
 _PRESENT = (r"(?:observed|identified|found|seen|detected|used|deployed|installed|dropped|delivered|executed"
             r"|involved|present|recovered)")
-_NOT = r"(?:did\s+not|didn['’]t|do\s+not|don['’]t|have\s+not|haven['’]t|has\s+not|could\s+not|were\s+not\s+able\s+to)"
+_NOT = r"(?:did\s+not|didn['’]t|do\s+not|don['’]t|have\s+not|haven['’]t|has\s+not)"
 _AUTHORS = r"(?:we|our\s+\w+|researchers?|analysts?|investigators?|(?:the|this)\s+(?:investigation|analysis))"
 _ACTORS = r"(?:attackers?|actors?|operators?|adversar(?:y|ies)|group|intruders?|they)"
 
@@ -63,13 +65,19 @@ _AFTER = re.compile(
 # drop, not Emotet, while "did not see Emotet on any host" denies Emotet.
 _ENDS = re.compile(
     r"^[\"”'’)]*(?:\s*$|\s*[,.!?)]|\s+(?i:and|or|nor|on|in|at|within|during|among|anywhere|itself|activity"
-    r"|infections?|malware|ransomware|backdoor|tool|loader|being)\b)")
+    r"|infections?|malware|ransomware|backdoor|tool|loader)\b)")
+
+# After "and", the name must close the list: "no evidence of Emotet and TrickBot
+# activity continued" may start a new statement with TrickBot.
+_LIST_END = re.compile(r"^[\"”'’)]*\s*(?:$|[,.!?)])")
+_AND = re.compile(r"(?i)\band\b")
 
 _BOUNDED = re.compile(
     r"(?i)\b(?:until|since|before|prior|previous(?:ly)?|earlier|again|any\s?more|any\s+longer|outside|beyond"
-    r"|except|other\s+than|only|initially|at\s+first|yet|related|linked|connect\w*|variants?|samples?|versions?)\b")
+    r"|except|other\s+than|only|initially|at\s+first|yet|related|linked|connect\w*|variants?|samples?|versions?|first|initial|early|stages?|phases?"
+    r"|during(?!\s+(?:the|this|our)\s+(?:investigation|intrusion|incident|analysis|engagement)\b))\b")
 _CLAUSE = re.compile(
-    r"(?i);|:\s|\s[–—-]\s|,?\s+\b(?:but|however|although|though|while|whereas|instead|which|who|because)\b")
+    r"(?i);|:\s|\s[–—-]\s|,\s+and\b|,?\s+\b(?:but|however|although|though|while|whereas|instead|which|who|because)\b")
 
 
 def _clause(sentence: str, start: int, end: int) -> tuple[str, str]:
@@ -89,7 +97,10 @@ def _denied_at(sentence: str, start: int, end: int) -> bool:
     if _BOUNDED.search(before) or _BOUNDED.search(after):
         return False
     before, after = " ".join(before.split()) + " ", " " + " ".join(after.split())
-    if _AFTER.search(after) or (_ENDS.search(after) and any(p.search(before) for p in _BEFORE)):
+    if _AFTER.search(after):
+        return True
+    reach = next((m for p in _BEFORE if (m := p.search(before))), None)
+    if reach is not None and _ENDS.search(after) and (_LIST_END.match(after) or not _AND.search(reach.group())):
         return True
     return bool(_BEFORE_THAT.search(before) and _AFTER_THAT.search(after))
 
@@ -108,3 +119,68 @@ def denied_presence(value: str, mentions: Sequence[Mention]) -> Mention | None:
         if not found or not all(_denied_at(sentence, s, e) for s, e in found):
             return None
     return mentions[0]
+
+
+def hold_denied_names(entities: list, llm_result: Any, text: str, reason: str, *,
+                      keep: Callable[[str, str], bool] = lambda name, etype: False,
+                      lowered: float = 0.5) -> None:
+    """Move every name the report only denies out of `entities` and of the LLM's
+    lists, into `llm_result.entity_review`, IN PLACE.
+
+    Before Stage 4 and before the rows are stored, so that both read the same
+    thing: the run's bundle and ledger hold the name as they hold a Stage 3t one,
+    and its row waits for an analyst (ADR-0082).
+
+    `keep(name, type)` exempts a name, such as one the analyst's own STIX bundle
+    holds.  The end of an explicit denied relationship stays too, since ADR-0119
+    ships that edge with its polarity: only its confidence is lowered to
+    `lowered`, so that nothing accepts it automatically."""
+    from pipeline.named_entities import NAMED_LISTS
+    from pipeline.object_mentions import MentionIndex, spans_to_mentions
+    from pipeline.stage3_llm import EntityTypeReview
+
+    lists = {etype.value: field for etype, field in NAMED_LISTS.items()}
+    claims = [(e.value, e.entity_type.value, e.source or "llm") for e in entities
+              if e.entity_type.value in NAMED_TYPES]
+    claims += [(name, etype, "llm") for etype, field in lists.items() for name in getattr(llm_result, field)]
+    if llm_result.campaign_name:
+        claims.append((llm_result.campaign_name, "campaign", "llm"))
+    if not claims or not text:
+        return
+
+    index = MentionIndex(text)
+    denials: dict[str, Mention | None] = {}
+    for name, _etype, _source in claims:
+        key = name.strip().lower()
+        if key not in denials:
+            denials[key] = denied_presence(name, spans_to_mentions(index, index.spans(name))[0])
+    if not any(denials.values()):
+        return
+
+    denied_ends = {
+        str(value).strip().lower() for rel in llm_result.relationships
+        if getattr(rel.assertion, "polarity", None) == AssertionPolarity.DENIED
+        for value in (rel.source_value, rel.target_value)
+    }
+    held: dict[tuple[str, str], EntityTypeReview] = {}
+    for name, etype, source in claims:
+        key = name.strip().lower()
+        denial = denials[key]
+        if denial is not None and key not in denied_ends and not keep(name, etype):
+            held.setdefault((key, etype), EntityTypeReview(
+                name=name, entity_type=etype, source=source, reason=reason, quote=denial.sentence))
+
+    def stays(name: str, etype: str) -> bool:
+        return (name.strip().lower(), etype) not in held
+
+    for i, e in enumerate(entities):
+        key = e.value.strip().lower()
+        if e.entity_type.value in NAMED_TYPES and key in denied_ends and denials.get(key) is not None:
+            entities[i] = e.model_copy(update={"confidence": min(e.confidence, lowered)})
+    entities[:] = [e for e in entities if stays(e.value, e.entity_type.value)]
+    for etype, field in lists.items():
+        setattr(llm_result, field, [n for n in getattr(llm_result, field) if stays(n, etype)])
+    if llm_result.campaign_name and not stays(llm_result.campaign_name, "campaign"):
+        llm_result.campaign_name = None
+    known = {(h.name.strip().lower(), h.entity_type) for h in llm_result.entity_review}
+    llm_result.entity_review = [*llm_result.entity_review, *(h for k, h in held.items() if k not in known)]

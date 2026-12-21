@@ -7,6 +7,7 @@ B5: a row the analyst corrected is the analyst's.
 from __future__ import annotations
 
 import json
+import time
 from uuid import uuid4
 
 import pytest
@@ -19,7 +20,7 @@ from models.schemas import (
     RawEntity,
 )
 from pipeline import decisions
-from pipeline.entity_negation import denied_presence
+from pipeline.entity_negation import denied_presence, hold_denied_names
 from pipeline.object_mentions import entity_mentions
 from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipExtracted
 from tests.test_opencti_export import (  # noqa: F401 - pytest fixtures, used as arguments below
@@ -60,6 +61,11 @@ def test_a_denied_name_is_read_as_denied(name, text):
     ("Mimikatz", "The actor used not only Mimikatz."),
     ("Mimikatz", "We did not observe Mimikatz at first. Later, Mimikatz dumped credentials."),
     ("Mimikatz", "APT29 used it."),
+    ("TrickBot", "We found no evidence of Emotet, and TrickBot activity continued for weeks."),
+    ("TrickBot", "We found no evidence of Emotet and TrickBot activity continued for weeks."),
+    ("Mimikatz", "We did not detect Mimikatz being run from disk."),
+    ("Emotet", "We did not observe Emotet during the first stage."),
+    ("Mimikatz", "Because of logging gaps we could not observe Mimikatz."),
 ])
 def test_a_name_the_report_does_talk_about_is_not_denied(name, text):
     assert denied_presence(name, entity_mentions(text, name)) is None
@@ -82,32 +88,64 @@ def _raw(name, text):
                      mentions=entity_mentions(text, name))
 
 
-def test_a_denied_name_is_held_with_its_sentence_and_not_accepted(temp_db, monkeypatch):
+def _extracted(db, monkeypatch, text, entities, llm):
+    """The worker's own hook, between Stage 3 and Stage 4."""
     monkeypatch.setenv("REVIEW_CONTROL_SAMPLE_RATE", "0")
-    job, text = _run_job(temp_db), DENIED + " WellMess was deployed."
-    worker._save_entities(job, [_raw(n, text) for n in ("Mimikatz", "Emotet", "WellMess")],
-                          LLMEnrichmentResult(), report_text=text)
-    worker._apply_auto_accept(job)
-    rows = {r["value"]: r for r in _rows(temp_db)}
+    job = _run_job(db)
+    worker._WorkerHooks(job, None, time.monotonic()).extraction_ready(entities, llm, text)
+    return {r["value"]: r for r in _rows(db)}
+
+
+def test_a_denied_name_is_held_with_its_sentence_and_not_accepted(temp_db, monkeypatch):
+    text = DENIED + " WellMess was deployed."
+    llm = LLMEnrichmentResult(tools=["Mimikatz"], malware_families=["Emotet", "WellMess"], campaign_name="Emotet")
+    entities = [_raw("Emotet", text), _raw("WellMess", text)]
+    rows = _extracted(temp_db, monkeypatch, text, entities, llm)
     for name in ("Mimikatz", "Emotet"):
         assert rows[name]["accepted"] is None
         assert rows[name]["held_reason"] == decisions.DENIED_PRESENCE_REASON
         assert rows[name]["evidence_text"] == DENIED
-        assert text[rows[name]["evidence_start"]:rows[name]["evidence_end"]] == name
+        assert text[rows[name]["evidence_start"]:rows[name]["evidence_end"]] == DENIED
     assert rows["WellMess"]["accepted"] == 1 and rows["WellMess"]["held_reason"] is None
+    # What Stage 4 is given afterwards: the same objects, without the held names.
+    assert [e.value for e in entities] == ["WellMess"]
+    assert (llm.tools, llm.malware_families, llm.campaign_name) == ([], ["WellMess"], None)
+
+
+def test_the_bundle_of_the_run_leaves_the_denied_name_out(temp_db, monkeypatch, tmp_path, mock_llm):
+    """The bundle a run stores is stamped current, so it must agree with the held row."""
+    from pipeline import orchestrator
+    text = DENIED + " APT29 deployed WellMess."
+    path = tmp_path / "r.txt"
+    path.write_text(text, encoding="utf-8")
+    monkeypatch.setenv("REVIEW_CONTROL_SAMPLE_RATE", "0")
+    mock_llm.return_value = json.dumps({
+        "tools": ["Mimikatz"], "malware_families": ["Emotet", "WellMess"], "threat_actors": ["APT29"]})
+    job = _run_job(temp_db)
+    result = orchestrator.run_document(
+        orchestrator.Document(file_path=str(path), original_filename="r.txt"),
+        orchestrator.RunOptions.from_env(), worker._WorkerHooks(job, None, time.monotonic()))
+    names = {o.get("name") for o in json.loads(result.bundle.serialize())["objects"]}
+    assert "WellMess" in names and not {"Mimikatz", "Emotet"} & names
+    held = {e["value"] for e in result.ledger["entities"] if e["outcome"] == "held"}
+    assert {"Mimikatz", "Emotet"} <= held
 
 
 def test_the_end_of_a_denied_relationship_still_ships_but_waits_for_the_analyst(temp_db, monkeypatch):
     """ADR-0119 ships "APT29 did not use Mimikatz" as a denied edge: holding its end would drop it."""
-    monkeypatch.setenv("REVIEW_CONTROL_SAMPLE_RATE", "0")
-    job, text = _run_job(temp_db), "The attackers did not use Mimikatz."
+    text = "The attackers did not use Mimikatz."
     rel = RelationshipExtracted(source_value="APT29", relationship_type="uses", target_value="Mimikatz",
                                 confidence=0.9, evidence_text=text,
                                 assertion=AssertionStatus(polarity=AssertionPolarity.DENIED))
-    worker._save_entities(job, [_raw("Mimikatz", text)], LLMEnrichmentResult(relationships=[rel]), report_text=text)
-    worker._apply_auto_accept(job)
-    (row,) = _rows(temp_db)
+    row = _extracted(temp_db, monkeypatch, text, [_raw("Mimikatz", text)],
+                     LLMEnrichmentResult(relationships=[rel]))["Mimikatz"]
     assert (row["accepted"], row["held_reason"], row["confidence"]) == (None, None, worker.LLM_NAME_CONFIDENCE)
+
+
+def test_a_name_of_the_analysts_own_bundle_is_not_held():
+    llm = LLMEnrichmentResult(malware_families=["Emotet"])
+    hold_denied_names([], llm, DENIED, "why", keep=lambda name, etype: (name, etype) == ("Emotet", "malware"))
+    assert llm.malware_families == ["Emotet"] and llm.entity_review == []
 
 
 # ── B5: a correction is a reading ────────────────────────────────────────────
@@ -168,6 +206,23 @@ def test_correcting_a_relationship(temp_db, temp_db_client, accepted, patch, exp
     assert (row["accepted"], row["decision_origin"]) == expected
 
 
+def test_a_rejection_landing_during_a_correction_is_kept(temp_db, temp_db_client, monkeypatch):
+    job = _run_job(temp_db)
+    eid = _entity(temp_db, job)
+    real = decisions.edit_confirms
+
+    def rejected_meanwhile(row):
+        with temp_db.get_conn() as conn:
+            decisions.record(conn, "entity", "id=?", (eid,), accepted=False, origin="human", decided_at="2026-01-01")
+            conn.commit()
+        return real(row)
+
+    monkeypatch.setattr(decisions, "edit_confirms", rejected_meanwhile)
+    assert temp_db_client.patch(f"/api/jobs/{job}/entities/{eid}", json={"value": "WellMail"}).status_code == 200
+    (row,) = _rows(temp_db)
+    assert (row["value"], row["accepted"], row["decision_origin"]) == ("WellMail", 0, "human")
+
+
 # ── B1: a stale bundle does not leave ────────────────────────────────────────
 
 @pytest.mark.parametrize("path", ["export/opencti", "export/opencti/preview", "push/taxii"])
@@ -190,3 +245,14 @@ def test_an_export_named_by_its_mode_is_built_from_the_current_rows(temp_db, tem
     assert names(temp_db_client.get(f"/api/jobs/{job}/bundle?mode=all")) == ["WellMess"]
     temp_db_client.patch(f"/api/jobs/{job}/entities/{eid}", json={"accepted": False})
     assert names(temp_db_client.get(f"/api/jobs/{job}/bundle?mode=all")) == []
+
+
+def test_a_finalize_that_succeeds_clears_an_earlier_failed_rebuild(temp_db, temp_db_client):
+    job = _run_job(temp_db)
+    _entity(temp_db, job)
+    with temp_db.get_conn() as conn:
+        conn.execute("INSERT INTO rebuild_jobs (job_id, requested_revision, status, attempts, quick, created_at) "
+                     "VALUES (?,0,'failed',3,1,?)", (job, temp_db.now_iso()))
+        conn.commit()
+    assert temp_db_client.post(f"/api/jobs/{job}/finalize?sync=1").status_code == 200
+    assert temp_db_client.get(f"/api/jobs/{job}/bundle/status").json()["bundle_stale"] is False

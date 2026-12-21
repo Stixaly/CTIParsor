@@ -415,7 +415,8 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
     # `accepted` is a decision (ADR-0058), written through decisions.record below.
     decide = "accepted" in patch.model_fields_set
     accepted, origin = patch.accepted, patch.decision_origin
-    if corrected and not decide:
+    confirms = corrected and not decide
+    if confirms:
         decide, accepted, origin = True, True, decisions.HUMAN_BULK
     if "evidence_text" in patch.model_fields_set:
         updates.append("evidence_text=?")
@@ -496,11 +497,13 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
                         raise HTTPException(404, "Relationship not found")
                 if decide:
                     decided = decisions.record(
-                        conn, "relationship", "id=? AND job_id=?", (rel_id, job_id),
+                        conn, "relationship",
+                        f"id=? AND job_id=? AND {decisions.STILL_UNREAD}" if confirms else "id=? AND job_id=?",
+                        (rel_id, job_id),
                         accepted=accepted, origin=origin,
                         decided_at=now_iso(),
                     )
-                    if decided == 0:
+                    if decided == 0 and not confirms:
                         raise HTTPException(404, "Relationship not found")
                 renew_retention(conn, job_id)
             updated = conn.execute(
