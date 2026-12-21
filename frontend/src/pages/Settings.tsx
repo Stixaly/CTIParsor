@@ -275,13 +275,17 @@ export default function Settings() {
                     {sync.isPending && sync.variables === c.name ? 'Downloading…' : 'Redownload'}
                   </button>
                 )}
-                <button
-                  type="button"
-                  style={{ ...btn, color: 'var(--no)', borderColor: 'var(--no)' }}
-                  onClick={() => remove.mutate(c.name)}
-                >
-                  Remove
-                </button>
+                {/* Private corpora are CLI-managed (ADR-0006): no Remove here, like
+                    Redownload above — the server refuses the DELETE as well (#1209). */}
+                {!c.private && (
+                  <button
+                    type="button"
+                    style={{ ...btn, color: 'var(--no)', borderColor: 'var(--no)' }}
+                    onClick={() => remove.mutate(c.name)}
+                  >
+                    Remove
+                  </button>
+                )}
               </div>
               {sync.isError && sync.variables === c.name && (
                 <p role="alert" style={{ gridColumn: '1 / -1', margin: 0, fontSize: 12, color: 'var(--no)', overflowWrap: 'anywhere' }}>

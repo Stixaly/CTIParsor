@@ -1,6 +1,6 @@
 # ADR-0119: The assertion status of a relationship — denied relations stay in the bundle, marked
 
-**Status:** Proposed (2026-12-12)
+**Status:** Accepted (2026-12-19; proposed 2026-12-12 — delivered on main: `AssertionStatus`, migration v0028, `x_assertion_*` on SROs, `tests/test_assertion_status.py`. Persistence end-to-end (`assertion_json` on the worker's INSERT) is #1194, open PR branch `fix/1194-worker-assertion-json`; see the amendment of 2026-12-19 below re #1047)
 **Date:** 2026-12-12
 **Deciders:** maintainer
 **Relates to:** ADR-0034 (a negated selection is not an atom), ADR-0028 (evidence kept apart from context), ADR-0063 (dates), ADR-0082 (held claims), ADR-0094 (the contract surfaces)
@@ -95,6 +95,33 @@ in the text itself:
    (`_stage3r_relation`) keeps the column on MATCHED rows; baseline-imported
    rows still store NULL (the baseline intake does not read `x_assertion_*`,
    a separate open point). The decision itself is unchanged.
+
+## Amendment (2026-12-19): #1047 asked for the opposite — not retained
+
+Issue #1047 (open, sub-task #954-c) asks that a denied relationship **not
+leave** ("niée → la relation ne part pas, décision au ledger"). This ADR
+decides the opposite, and this amendment records the explicit decision
+(ADR-0060) that closes the contradiction: **a denied relationship stays in
+the bundle, marked** `x_assertion_polarity=denied` (decision 3 above).
+
+Why #1047's reading is not retained: the denying sentence is itself the
+evidence. ADR-0034 already decided the equivalent question for Sigma
+selections and IoC atoms — **a negation is data, not an absence**. Dropping
+the denied relation would erase the proof and make "the report denies that X
+used Y" indistinguishable in the bundle from "the report says nothing about
+X and Y"; the denying quote stays in `evidence_text` / `assertion_json` as
+the citation that carries the denial. What #1047 rightly wants — that a
+denied link never *reads* as an affirmed one in OpenCTI, which drops `x_`
+properties at import — is covered by the readable Claim line in the SRO's
+description (ADR-0093) and the review-card badge (decision 4), not by
+suppression.
+
+Effectivity: on `main`, the status flows in-memory Stage 3 → 3d → 4 into the
+bundle, and the relationships API reads and writes `assertion_json`
+(migration v0028). #1194 (merged 2026-12-19) makes it effective end-to-end by
+persisting `assertion_json` on the worker's INSERT and giving it back to
+Stage 4 on a rebuild. #1047 stays open; its "ne part pas" requirement is
+explicitly not retained by this decision.
 
 ## Consequences
 

@@ -3,11 +3,12 @@ valid relationship types."""
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from psycopg.errors import ForeignKeyViolation
 from pydantic import BaseModel, Field, field_validator
 
 from api.db import _lock, get_conn, now_iso, transaction
+from api.logging_config import get_logger, one_line
 from api.response_models.relationships import (
     RelationshipBulkResult,
     RelationshipDeleted,
@@ -28,6 +29,8 @@ from pipeline.temporal import (
 )
 
 router = APIRouter(prefix="/api/jobs/{job_id}/relationships", tags=["relationships"])
+
+logger = get_logger(__name__)
 
 _IMPORTED_ROW: dict[int | str, dict[str, Any]] = {409: {
     "description": "A row imported from the analyst's STIX bundle (ADR-0090) cannot be edited or deleted: accept "
@@ -214,15 +217,24 @@ def _row_to_dict(row) -> dict:
     }
 
 
+#: Ceiling of the relationships list (#1233): the route never loads more rows than this; the
+#: response header X-Truncated is "true" when rows were left out.
+LIST_CAP = 5000
+
+
 @router.get("", response_model=list[RelationshipOut], response_model_exclude_unset=True)
-def list_relationships(job_id: str):
-    """List the relationships of a job, ordered by type. Answer 404 when the job does not exist."""
+def list_relationships(job_id: str, response: Response):
+    """List the relationships of a job, ordered by type, at most LIST_CAP of them (#1233); the
+    header X-Truncated is "true" when more rows exist. Answer 404 when the job does not exist."""
     with get_conn() as conn:
         require_job(conn, job_id)
         rows = conn.execute(
-            "SELECT * FROM relationships WHERE job_id=? ORDER BY relationship_type",
-            (job_id,),
+            "SELECT * FROM relationships WHERE job_id=? ORDER BY relationship_type, id LIMIT ?",
+            (job_id, LIST_CAP + 1),     # one row more: its presence says the list was cut
         ).fetchall()
+    if len(rows) > LIST_CAP:
+        response.headers["X-Truncated"] = "true"
+        rows = rows[:LIST_CAP]
     return [_row_to_dict(r) for r in rows]
 
 
@@ -605,8 +617,21 @@ def _revision_for_update(conn, job_id: str) -> int:
 
 
 def _require_revision(conn, job_id: str, expected: int | None) -> None:
+    # The signature is historic: tests wrap this helper and call it with exactly
+    # (conn, job_id, expected) (tests/test_graph_op_deleted_report_issue_1138.py).
     current = _revision_for_update(conn, job_id)
-    if expected is not None and expected != current:
+    if expected is None:
+        # #1239: the client sent no CAS token (its bundle-status request failed), so this
+        # merge/split runs without a conflict check and could overwrite another analyst's
+        # changes silently.  The contract keeps expected_revision optional — other API
+        # clients rely on it — so the write is still allowed, but it must not pass
+        # silently: it is logged.  The graph UI refuses to send a tokenless merge/split.
+        logger.warning(
+            "merge/split on job %s without expected_revision (current revision %s): applied "
+            "without a conflict check (#1239)",
+            one_line(job_id), current,
+        )
+    elif expected != current:
         raise HTTPException(
             409,
             f"conflict: another session changed this report's review rows since you loaded them "
@@ -675,6 +700,10 @@ def merge_entities(job_id: str, body: GraphMergeIn):
         with get_conn() as conn:
             with transaction(conn):
                 require_job(conn, job_id)
+                # (#1271) Take the job's row lock BEFORE reading the entities: with
+                # expected_revision omitted (None), a concurrent edit must not slip
+                # between the read and the lock.
+                _require_revision(conn, job_id, body.expected_revision)
                 keep = conn.execute(
                     "SELECT * FROM entities WHERE id=? AND job_id=?", (body.keep_id, job_id)
                 ).fetchone()
@@ -685,7 +714,6 @@ def merge_entities(job_id: str, body: GraphMergeIn):
                     raise HTTPException(404, "Keep entity not found")
                 if not absorb:
                     raise HTTPException(404, "Entity to absorb not found")
-                _require_revision(conn, job_id, body.expected_revision)
                 # ADR-0090: a row of the analyst's STIX bundle is accepted or rejected, never deleted.
                 if absorb["enrichment_status"] in baseline_stix.IMPORTED:
                     raise HTTPException(
@@ -774,6 +802,10 @@ def split_entity(job_id: str, body: GraphSplitIn):
         with get_conn() as conn:
             with transaction(conn):
                 require_job(conn, job_id)
+                # (#1271) Take the job's row lock BEFORE reading the entity: with
+                # expected_revision omitted (None), a concurrent edit must not slip
+                # between the read and the lock.
+                _require_revision(conn, job_id, body.expected_revision)
                 row = conn.execute(
                     "SELECT * FROM entities WHERE id=? AND job_id=?", (body.entity_id, job_id)
                 ).fetchone()
@@ -781,7 +813,6 @@ def split_entity(job_id: str, body: GraphSplitIn):
                     raise HTTPException(404, "Entity not found")
                 if new_value.lower() == str(row["value"]).strip().lower():
                     raise HTTPException(400, "new_value must differ from the entity's own value")
-                _require_revision(conn, job_id, body.expected_revision)
                 if row["enrichment_status"] in baseline_stix.IMPORTED:
                     raise HTTPException(
                         409,

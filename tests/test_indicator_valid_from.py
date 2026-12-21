@@ -57,12 +57,12 @@ def test_without_a_report_date_it_is_the_build_time():
             assert ledger["objects"][ind.id]["valid_from_basis"] == "build_time"
 
 
-def test_a_quoted_detection_rule_keeps_the_build_time():
-    """A rule still detects its family years later: not dated by the report."""
-    before = datetime.now(timezone.utc) - timedelta(seconds=5)
-    bundle, _, _ = _build(Anchor(value="2021-05-10", source="publication_meta"))
+def test_a_quoted_detection_rule_is_valid_from_the_report_date():
+    """Like the IoCs (#1219): the build time made each finalize a different bundle."""
+    bundle, _, ledger = _build(Anchor(value="2021-05-10", source="publication_meta"))
     rules = [o for o in bundle.objects if o["type"] == "indicator" and o["pattern_type"] == "yara"]
-    assert rules and all(_stamp(r["valid_from"]) >= before for r in rules)
+    assert rules and all(_stamp(r["valid_from"]) == datetime(2021, 5, 10, tzinfo=timezone.utc) for r in rules)
+    assert all(ledger["objects"][r.id]["valid_from_basis"] == "report_published" for r in rules)
 
 
 @pytest.mark.parametrize("source", ["publication_meta", "text_header", "analyst"])

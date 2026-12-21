@@ -208,21 +208,53 @@ export const finalizeJobQuick = (id: string) =>
 
 /** GET /api/jobs/{id}/bundle/status (#1063): the job's revisions and whether the stored
  *  bundle is the one the current rows build — stale while a rebuild is pending,
- *  running or failed, or the rows moved past the built bundle. */
-export const fetchBundleStatus = (id: string) =>
-  req<BundleStatus>(`/jobs/${encodeURIComponent(id)}/bundle/status`)
+ *  running or failed, or the rows moved past the built bundle.  `signal` aborts the
+ *  request itself (#1231). */
+export const fetchBundleStatus = (id: string, signal?: AbortSignal) =>
+  req<BundleStatus>(`/jobs/${encodeURIComponent(id)}/bundle/status`, { signal })
+
+/** The DOMException `fetch` rejects with when a signal aborts — same name, same shape. */
+function abortError(): DOMException {
+  return new DOMException('The operation was aborted.', 'AbortError')
+}
+
+/** Stops an async loop that takes a `signal`: called before every turn, so an aborted
+ *  wait never sends the next request (#1231). */
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortError()
+}
+
+/** `setTimeout` as a promise, but one a `signal` can cut short: on abort the timer is
+ *  cleared and the promise rejects with an AbortError instead of resolving late (#1231). */
+function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(abortError()); return }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => { clearTimeout(timer); reject(abortError()) }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
 
 /** Poll /bundle/status until the stored bundle is current (the async finalize's rebuild
  *  published it), or `timeoutMs` passes.  Resolves false on timeout — a `bundle_ready`
- *  SSE event says the same then.  The finalize request itself never waits on the rebuild. */
+ *  SSE event says the same then.  The finalize request itself never waits on the rebuild.
+ *  `signal` (#1231) stops the wait where it stands and the promise rejects with an
+ *  AbortError: the signal is checked before every request (an aborted wait sends nothing
+ *  more), passed to each fetch (an in-flight request aborts), and cuts the wait between
+ *  two polls short.  Callers that do not care already `.catch(() => false)`. */
 export async function waitForBundleCurrent(
-  id: string, { timeoutMs = 120_000, intervalMs = 1_000 }: { timeoutMs?: number; intervalMs?: number } = {},
+  id: string,
+  { timeoutMs = 120_000, intervalMs = 1_000, signal }: { timeoutMs?: number; intervalMs?: number; signal?: AbortSignal } = {},
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
   for (;;) {
-    if (!(await fetchBundleStatus(id)).bundle_stale) return true
+    throwIfAborted(signal)
+    if (!(await fetchBundleStatus(id, signal)).bundle_stale) return true
     if (Date.now() >= deadline) return false
-    await new Promise(r => setTimeout(r, intervalMs))
+    await abortableDelay(intervalMs, signal)
   }
 }
 export const deleteJob = (id: string) =>

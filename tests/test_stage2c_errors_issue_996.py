@@ -26,7 +26,7 @@ META = [
 ]
 TEXT = "The actor used spearphishing emails to deliver a payload."
 HIGH_DEFAULT = s2c._MODEL_THRESHOLDS[LEGACY][0]
-BAD_HIGH = f"TTP_HIGH_THRESHOLD='0,7' is not a number, the default {HIGH_DEFAULT} applies"
+BAD_HIGH = f"TTP_HIGH_THRESHOLD='0,7' is not a number in [0, 1], the default {HIGH_DEFAULT} applies"
 
 
 class _Scores:

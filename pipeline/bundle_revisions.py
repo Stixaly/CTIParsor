@@ -269,27 +269,56 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Stage 2b: a name two ATT&CK entities share goes to the one its context names, and the "
      "other no longer blocks a mention of its own (ADR-0105; #914)",
      "extraction"),
+    ("fc7a59aa", "2026-12-19",
+     "Baseline remap now tries every kept indicator (duplicate exact patterns remap too, fewer duplicate Indicators "
+     "ship) and the worker pass 2 stamps export props with the ledger, so kept baseline reports keep "
+     "x_ctiparsor_export_mode/x_ctiparsor_validation (#1270)",
+     "mapping"),
     ("acfd56f", "2026-11-23",
      "Stage 2 IoCs: no IPv4 after a version word, no technology name as a domain, no "
      "imphash/JA3/commit as a file hash; Windows paths with %VAR% or spaces, SHA-512, IPv4 "
      "ranges and new file extensions are extracted (#972, #973)",
      "extraction"),
+    ("e39534c8", "2026-12-19",
+     "Stage 3d blind verification keys by (source, verb), keeps earlier non-empty quotes and no longer holds every "
+     "claim under blind+hold_non_statement; stage3_settings gains the verification flags so the stage 3 checkpoint "
+     "fingerprint moves with them. Default flags off: default bundles unchanged (#1269)",
+     "extraction"),
     ("61d3fea", "2026-11-24",
      "Technique retrieval (select mode) also proposes Mobile and ICS candidates for a report that "
      "names those domains; the revoked table covers the three domains (#979)",
      "extraction"),
+    ("98691055", "2026-12-19",
+     "With COREF_RESOLUTION enabled, SROs now carry x_coref_chain (span-filtered anaphor resolution, persisted via "
+     "relationships.coref_chain_json, migration v0033); default off, bundles unchanged (#1268)",
+     "mapping"),
     ("dd75c9f", "2026-12-05",
      "An exported attack-pattern carries its ATT&CK tactics (kill_chain_phases, all of them, as "
      "MITRE's bundle lists them), its x_mitre_* properties, and the report sentence that justifies "
      "it in its description, quote first then the model's summary marked as such (ADR-0107; #976)",
      "mapping"),
+    ("bbea62ce", "2026-12-19",
+     "Two-pass candidate pairs validate mention offsets against the chunk text: pairs whose entities live outside "
+     "the current chunk are now produced instead of dropped, and inter-chunk offset collisions no longer create false "
+     "pairs; only affects TWO_PASS_RELATIONS=true multi-chunk reports (#1267)",
+     "extraction"),
     ("3d905cc", "2026-12-06",
      "Stage 4b's ATT&CK reference-grounding edges are withheld from the exported bundle by default "
      "(completion.reference off) and listed in the mapping ledger's withheld list (ADR-0106; #666)",
      "mapping"),
+    ("09ecf640", "2026-12-19",
+     "CVE and ATT&CK ids are stripped before dedup in Stage 4: a whitespace-padded value (ex. 'CVE-2024-1234 ') now "
+     "produces a single vulnerability with clean name/external_id/NVD URL instead of a duplicate object pair that "
+     "failed Stage 5 validation (#1264)",
+     "mapping"),
     ("e3e0c59", "2026-12-13",
      "A new Report uses the source publication date when known and carries the threat-report type "
      "(ADR-0120; #978)",
+     "mapping"),
+    ("c257d3a4", "2026-12-19",
+     "Stage 4 keys URL observables by their case-preserving URL key in value_to_sco/ioc_associations/"
+     "verify_ioc_coverage: two URLs differing only in path case now yield two SCOs, two indicators and "
+     "total_iocs=2 instead of sharing one indicator (#1263)",
      "mapping"),
     ("21ffbe46", "2026-12-14",
      "Stage 3t (off by default, ADR-0121): with ENABLE_ENTITY_TYPE_VERIFICATION=true each entity "
@@ -297,25 +326,51 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "entity without a valid citation is held for review with its reason instead of shipping "
      "(#949)",
      "extraction"),
+    ("b8b2f466", "2026-12-19",
+     "stated_in folds ligatures and Unicode normalization (NFKC) in words(): citations containing ligatures or "
+     "decomposed accents now match PDF text, so 3d/3f/4c evidence that was 'quote not found' can verify (#1252)",
+     "extraction"),
     ("a59c481e", "2026-12-16",
      "Stage 1 reads the Word headers, notes, text boxes and tracked insertions, the HTML encodings and "
      "table rows, and the text pages of mixed PDFs it lost (ADR-0123; #983)",
      "extraction"),
+    ("27b2febc", "2026-12-19",
+     "find_mentions lowercases names and text per character on both sides, so names containing U+0130 (ex. İstanbul) "
+     "get their 'Mentioned in …' description and citations again (#1250)",
+     "mapping"),
     ("bf689326", "2026-12-17",
      "Threat actors, malware and tools carry as aliases the other ATT&CK spellings the report writes "
      "(ADR-0132; #975)",
      "mapping"),
+    ("e8bf8319", "2026-12-19",
+     "Stage 3d verdicts: a duplicated n holds the claim for review (first verdict kept, conflict counted) and the "
+     "modality word must appear as a whole word in the quote (may no longer matches mayhem); affected claims move to "
+     "review instead of shipping (#1244)",
+     "extraction"),
     ("b52a8bd2", "2026-12-17",
      "Confidence is capped per production mode: a non-stated mode (including LLM edges without a cited "
      "sentence and rule-title edges) never reaches the 0.90 auto-accept tier (ADR-0134; #934)",
      "mapping"),
+    ("0f3e741f", "2026-12-19",
+     "Stage 3d paragraph_first filters the widened pass by claim identity, not by triple value: a second claim with "
+     "the same triple is re-verified on the whole text instead of disappearing; only affects "
+     "STIX_VERIFY_PARAGRAPH_FIRST=true (#1243)",
+     "extraction"),
     ("c10bd912", "2026-12-18",
      "The Stage 3 extraction prompt gains a coreference-notes section (\"None.\" while COREF_RESOLUTION=off), so "
      "the prompt fingerprint and the exported bundle change (ADR-0121; #951)",
      "extraction"),
+    ("66bda3a5", "2026-12-19",
+     "A domain-with-path LIKE pattern escapes the path's _ and % (STIX 2.1 §9.6), so an Indicator pattern "
+     "no longer matches any character at an underscore or any suffix at a percent (#1200)",
+     "mapping"),
     ("6756d36a", "2026-12-18",
      "Objects can carry cited governed properties (is_family only on a cited sample, indicator_types from the "
      "cited role/lexicon, malware_types, kill_chain_phases…) with x_ctiparsor_citations (ADR-0139; #975)",
+     "mapping"),
+    ("7703ba0c", "2026-12-19",
+     "Indicators of embedded rules (YARA/Suricata/Snort/Sigma) carry the report's publication date as "
+     "valid_from instead of the build time, like the IoC indicators (#1219)",
      "mapping"),
     ("0849e3be", "2026-12-19",
      "A relationship's assertion status (ADR-0119) survives the worker INSERT and the finalize rebuild: a "

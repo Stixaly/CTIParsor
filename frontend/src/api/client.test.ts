@@ -329,6 +329,57 @@ describe('waitForBundleCurrent (#1063, async finalize)', () => {
     serveStatuses([true])
     await expect(waitForBundleCurrent('j1', { intervalMs: 0, timeoutMs: 0 })).resolves.toBe(false)
   })
+
+  // #1231: an AbortSignal stops the wait where it stands — a page that unmounted
+  // must not keep polling /bundle/status (up to 120 requests after leaving).
+  describe('with an AbortSignal (#1231)', () => {
+    it('fetchBundleStatus forwards the signal to fetch', async () => {
+      serveStatuses([false])
+      const ac = new AbortController()
+      await fetchBundleStatus('j1', ac.signal)
+      expect(vi.mocked(fetch).mock.calls[0]?.[1]?.signal).toBe(ac.signal)
+    })
+
+    it('passes the signal to every poll of the loop', async () => {
+      serveStatuses([true, false])
+      const ac = new AbortController()
+      await expect(waitForBundleCurrent('j1', { intervalMs: 0, timeoutMs: 5000, signal: ac.signal })).resolves.toBe(true)
+      for (const call of vi.mocked(fetch).mock.calls) expect(call[1]?.signal).toBe(ac.signal)
+    })
+
+    it('rejects with an AbortError before any request when the signal is already aborted', async () => {
+      serveStatuses([true])
+      const ac = new AbortController()
+      ac.abort()
+      await expect(waitForBundleCurrent('j1', { intervalMs: 0, timeoutMs: 5000, signal: ac.signal }))
+        .rejects.toHaveProperty('name', 'AbortError')
+      expect(vi.mocked(fetch)).not.toHaveBeenCalled()
+    })
+
+    it('abort() after the first poll stops the loop: no further request, AbortError', async () => {
+      serveStatuses([true])   // stale forever: without abort the loop runs until the timeout
+      const ac = new AbortController()
+      const p = waitForBundleCurrent('j1', { intervalMs: 10, timeoutMs: 300, signal: ac.signal })
+      await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1))
+      ac.abort()   // the loop is sleeping between two polls
+      const outcome = await p.then(v => ({ resolved: v }), (e: unknown) => ({ rejected: e }))
+      expect(outcome).toEqual({ rejected: expect.objectContaining({ name: 'AbortError' }) })
+      expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1)
+    })
+
+    it('abort() during an in-flight poll aborts that fetch and rejects with AbortError', async () => {
+      // A fetch that only settles on abort, like a real request cut by its signal.
+      vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')), { once: true })
+        setTimeout(() => reject(new Error('fetch never saw the signal')), 300)
+      })))
+      const ac = new AbortController()
+      const p = waitForBundleCurrent('j1', { intervalMs: 10, timeoutMs: 5000, signal: ac.signal })
+      ac.abort()
+      await expect(p).rejects.toHaveProperty('name', 'AbortError')
+      expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1)
+    })
+  })
 })
 
 describe('downloadExportSelection errors (#547)', () => {

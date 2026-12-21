@@ -35,7 +35,7 @@ from pathlib import Path
 
 from models.schemas import EntityType, RawEntity
 from pipeline import ner_precision
-from pipeline.env_flags import env_bool, env_int
+from pipeline.env_flags import env_bool, env_bounded_int
 from pipeline.overrides import drop_denied
 from pipeline.regex_safety import PY_DIGIT, compile_pattern
 from pipeline.thresholds import get_threshold
@@ -78,9 +78,13 @@ _MEDIUM_THRESH = 0.70
 # the DeBERTa-v3 window.  Overlap catches spans cut at a boundary; the caller
 # dedups what the overlap re-reports.  The batch size only bounds how many
 # chunks one forward pass holds — memory is per chunk, not per document.
-_CHUNK_CHARS   = env_int("CYNER_CHUNK_CHARS", default=1600)
+# Both are bounded (#1246): CYNER_CHUNK_CHARS=0 or negative used to read zero
+# chunks and the stage was still recorded `ran` with 0 entities — now the read
+# warns and keeps the default, and run_cyner() fails the stage explicitly when
+# a non-empty text yields no chunk at all.
+_CHUNK_CHARS   = env_bounded_int("CYNER_CHUNK_CHARS", default=1600)
 _OVERLAP_CHARS = 200
-_BATCH_SIZE    = env_int("CYNER_BATCH_SIZE", default=4)
+_BATCH_SIZE    = env_bounded_int("CYNER_BATCH_SIZE", default=4)
 
 
 # A whitespace boundary closer than this to `start` makes a chunk not worth
@@ -422,10 +426,15 @@ class CyNERRun:
 
     def failure(self) -> str:
         """Why the stage cannot be recorded as run, "" when it can: no model,
-        or a model that answered none of the chunks it was given."""
+        or a model that answered none of the chunks it was given — and a model
+        that read NO chunk of a non-empty text did not run either (#1246)."""
         if not self.loaded:
             return self.error or "the model was not loaded"
-        if self.chunks and not self.answered:
+        if not self.chunks:
+            # A text with nothing to read is a run, not a failure; a non-empty
+            # text read as zero chunks is not — run_cyner() has said why.
+            return self.error
+        if not self.answered:
             return f"the model answered none of the {self.chunks} chunks: {self.error}"
         return ""
 
@@ -500,6 +509,12 @@ def run_cyner(text: str) -> CyNERRun:
     chunks = [c for c, _ in chunk_pairs]
     run = CyNERRun(loaded=True, chunks=len(chunks))
     if not chunks:
+        if text.strip():
+            # #1246: a chunk size of 0 (or any setting that yields no window)
+            # reads nothing of a non-empty text — that is a failure, not an
+            # empty success.
+            run.error = (f"the chunk size CYNER_CHUNK_CHARS={_CHUNK_CHARS} reads no chunk "
+                         f"of the {len(text)} chars of text")
         return run
     try:
         per_chunk = _per_chunk_predictions(ner_pipeline(chunks, batch_size=_BATCH_SIZE), len(chunks))

@@ -8,9 +8,11 @@ env var: it is read from OPENCTI_TOKEN_FILE (a chmod 600 file) at each export.
 
 An `analyst` then pushes the job's VALIDATED bundle (POST
 /api/jobs/{job_id}/export/opencti): 409 when the job has no bundle or Stage 5's
-schemas refused it (ADR-0084), and fail-closed 409 when the job's TLP is above the
-destination's max.  The push itself is bounded (OPENCTI_MAX_ATTEMPTS, 3, with
-backoff) and every attempt is written to `export_jobs` with the idempotency key
+verdict is not `validated` (ADR-0084 refused `invalid`; #1187 extends the refusal
+to `unverified`/`unknown`, aligned with the preview #1142), and fail-closed 409
+when the job's TLP is above the destination's max.  The push itself is bounded
+(OPENCTI_MAX_ATTEMPTS, 3, with backoff) and every attempt is written to
+`export_jobs` with the idempotency key
 (sha256 of the exact bundle bytes): a second export of the same bundle to the same
 destination answers the first one's record instead of pushing again, a row a dead
 process left mid-push is marked `failed` ("interrupted") by the next call, and a
@@ -361,8 +363,15 @@ def _export_input(job_id: str, destination: str, *, preview: bool = False) -> tu
         except ValueError:
             errors = []
         raise HTTPException(409, detail={"validation": "invalid", "errors": errors})
-    if preview and job["bundle_validation"] != "validated":
-        raise HTTPException(409, "a validated STIX bundle is required")
+    if job["bundle_validation"] != "validated":
+        # #1187: the push requires `validated` exactly like the preview (#1142,
+        # ADR-0136) — an `unverified`/`unknown` bundle never leaves either.  The
+        # 409 carries the verdict, and fires before any network call and before
+        # any export_jobs row is written.
+        raise HTTPException(409, detail={
+            "validation": job["bundle_validation"] or "unknown",
+            "detail": "a validated STIX bundle is required",
+        })
     job_tlp = job["tlp_level"] or tlp_default()
     if preview and (job_tlp not in TLP_LEVELS or dest["max_tlp"] not in TLP_LEVELS):
         raise HTTPException(409, "the job or destination TLP is unrecognized")
@@ -489,10 +498,12 @@ def preview_opencti(request: Request, job_id: str, body: ExportRequest) -> Expor
                  400: {"description": "The destination is not an administered name, or does not exist."},
                  404: {"description": "Job not found, or deleted during the export (`detail` then says that "
                                        "objects may already have been sent)."},
-                 409: {"description": "No STIX bundle yet, Stage 5 refused it (ADR-0084), the job's TLP is above "
-                                       "the destination's max (fail-closed), the bundle is too large, or an "
-                                       "export of this bundle is already in progress / already failed after its "
-                                       "attempts."},
+                 409: {"description": "No STIX bundle yet, the bundle's Stage 5 verdict is not `validated` "
+                                       "(ADR-0084 refused `invalid`; #1187 also refuses `unverified`/`unknown`, "
+                                       "like the preview #1142 — `detail` carries the verdict), the job's TLP is "
+                                       "above the destination's max (fail-closed), the bundle is too large, or "
+                                       "an export of this bundle is already in progress / already failed after "
+                                       "its attempts."},
                  502: {"description": "The destination could not be reached or refused the push after "
                                        "OPENCTI_MAX_ATTEMPTS attempts: `detail` is the ledger row, status `failed`."},
                  503: {"description": "OPENCTI_TOKEN_FILE is not set, unreadable, too open (chmod 600), or empty."},
@@ -501,8 +512,10 @@ def preview_opencti(request: Request, job_id: str, body: ExportRequest) -> Expor
 def export_opencti(request: Request, job_id: str, body: ExportRequest):
     """Push the job's validated STIX bundle to an administered OpenCTI destination.
 
-    The bundle is the stored one, sent as it stands (ADR-0084: 409 when absent or
-    refused by Stage 5's schemas).  Fail-closed on TLP: a job more restrictive than
+    The bundle is the stored one, sent as it stands (409 when absent or not
+    `validated`: ADR-0084 refused `invalid`, #1187 refuses `unverified`/`unknown`
+    too, like the preview #1142 — before any network call and any export_jobs
+    row).  Fail-closed on TLP: a job more restrictive than
     the destination's max_tlp is refused with 409.  The answer carries the ledger
     row: status, the idempotency key (sha256 of the bundle bytes), the attempts and
     the bounded result.  A second call with the same bundle and destination answers
@@ -551,6 +564,15 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
                     except psycopg.errors.ForeignKeyViolation as exc:
                         # The report was deleted after the read: the same answer as an unknown job (#1139).
                         raise HTTPException(404, "Job not found") from exc
+                    except psycopg.errors.UniqueViolation as exc:
+                        # Another process (API_WORKERS > 1, another replica — `_lock` is
+                        # in-process only) committed the same (job_id, destination,
+                        # idempotency_key) between our SELECT and this INSERT
+                        # (uq_export_jobs_job_dest_key, v0026): the same 409 the dedup
+                        # read above answers (#1271).
+                        raise HTTPException(
+                            409, "an export of this bundle to this destination is already in progress"
+                        ) from exc
                     attempts = 0
 
     client = OpenCTIClient(dest["url"], token=token)

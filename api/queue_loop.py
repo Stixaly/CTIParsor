@@ -325,26 +325,32 @@ def claim_next_queued(worker_id: str = WORKER_ID) -> tuple[str, str, str] | None
         return None
 
 
-def requeue_orphans(*, unconditional: bool = False) -> int:
+def requeue_orphans(*, unconditional: bool = False, exclude_ids: Iterable[str] = ()) -> int:
     """Put orphaned `processing` jobs back in the queue; returns how many.
 
     Lease-based by default: only rows whose heartbeat is older than
     WORKER_LEASE_TIMEOUT_S (or missing) on PostgreSQL server time are touched,
     so a job another worker is running stays with it.  `unconditional=True`
     resets every `processing` row — correct only in role `all`, where no other
-    process can be running one.
+    process can be running one.  `exclude_ids` (the calling loop's running_ids,
+    #1227) are never touched: during a database outage their heartbeats failed,
+    so their lease looks expired, and requeueing them would let kick() reclaim
+    them with the same worker_id and start a second subprocess on the same job.
     """
+    exclude = [str(j) for j in exclude_ids]
+    not_in = f" AND id NOT IN ({','.join('?' * len(exclude))})" if exclude else ""
     try:
         conn = get_conn()
         if unconditional:
-            where = "status='processing'"
-            params: tuple = ()
+            where = "status='processing'" + not_in
+            params: tuple = tuple(exclude)
         else:
             where = (
                 "status='processing' AND "
                 "(heartbeat_at IS NULL OR heartbeat_at::timestamptz < NOW() - make_interval(secs => ?))"
+                + not_in
             )
-            params = (LEASE_TIMEOUT_S,)
+            params = (LEASE_TIMEOUT_S, *exclude)
 
         # A job already claimed JOB_MAX_ATTEMPTS times is failed, not requeued
         # (ADR-0097 item 20).  Quarantine runs first: a row it fails has left
@@ -408,26 +414,32 @@ def claim_next_rebuild(worker_id: str = WORKER_ID) -> tuple[str, int, bool, str 
         return None
 
 
-def requeue_orphan_rebuilds(*, unconditional: bool = False) -> int:
+def requeue_orphan_rebuilds(*, unconditional: bool = False, exclude_ids: Iterable[str] = ()) -> int:
     """Put orphaned `running` rebuilds back to pending; returns how many.
 
     The same lease rule as requeue_orphans: only rows whose heartbeat is older than
     WORKER_LEASE_TIMEOUT_S (or missing) on PostgreSQL server time are touched,
     so a rebuild another worker is running stays with it.  A row claimed
     REBUILD_MAX_ATTEMPTS times is failed, not requeued.  Rows whose job no
-    longer exists are deleted.
+    longer exists are deleted.  `exclude_ids` (the calling loop's
+    running_rebuild_ids, #1227) are never touched, for the same reason as in
+    requeue_orphans: a failed heartbeat during an outage must not put the
+    loop's own running rebuild back to pending.
     """
+    exclude = [str(j) for j in exclude_ids]
+    not_in = f" AND job_id NOT IN ({','.join('?' * len(exclude))})" if exclude else ""
     try:
         conn = get_conn()
         if unconditional:
-            where = "status='running'"
-            params: tuple = ()
+            where = "status='running'" + not_in
+            params: tuple = tuple(exclude)
         else:
             where = (
                 "status='running' AND "
                 "(heartbeat_at IS NULL OR heartbeat_at::timestamptz < NOW() - make_interval(secs => ?))"
+                + not_in
             )
-            params = (LEASE_TIMEOUT_S,)
+            params = (LEASE_TIMEOUT_S, *exclude)
         with transaction(conn):
             # A rebuild of a deleted job has nothing to run for: the request goes with the job.
             conn.execute(
@@ -494,7 +506,9 @@ def run_rebuild(job_id: str, requested_revision: int, quick: bool, mode: str | N
     rebuild — `re_run_final_stages`, whose conditional publication (ADR-0086) alone
     decides what is stored — and settles the row: `done` when the build ran, back to
     `pending` when a request that arrived during the build was not covered by it (a
-    higher `requested_revision`, or another quick/mode), `failed` on an error or past
+    higher `requested_revision`, or another quick/mode; a successful build is
+    re-queued whatever the claim count — coalescing is not a crash, #1271), `failed`
+    on an error or, for a retry signal (refused/overtaken), past
     REBUILD_MAX_ATTEMPTS.  A job deleted meanwhile drops its row.
     """
     from api.worker import BundleInvalidError, FinalizeOvertaken, FinalizeRefused
@@ -550,12 +564,18 @@ def run_rebuild(job_id: str, requested_revision: int, quick: bool, mode: str | N
                     return result
                 # A request that arrived while this build ran (a higher requested_revision, or
                 # another quick/mode) is not covered by this build: put the row back to pending
-                # so the loop runs it again — bounded by attempts.
+                # so the loop runs it again.
                 executed = (requested_revision, quick, mode)
                 current = (int(rrow["requested_revision"]), bool(rrow["quick"]), rrow["mode"])
                 changed = current != executed
                 if result.startswith("error:"):
                     status, new_result = "failed", result
+                elif changed and result == "published":
+                    # (#1271) The build succeeded but a newer request is not covered by it:
+                    # re-queue it cleanly, whatever the claim count.  Coalescing is not a
+                    # crash — the REBUILD_MAX_ATTEMPTS bound below counts crash-lease
+                    # retries only and must not settle a success as 'failed'/'published'.
+                    status, new_result = "pending", None
                 elif changed or result in ("refused", "overtaken"):
                     if rrow["attempts"] < REBUILD_MAX_ATTEMPTS:
                         status, new_result = "pending", None
@@ -742,7 +762,17 @@ class WorkerLoop:
                 break
             job_id, file_path, original_filename = claimed
             with self._lock:
-                self._handles[job_id] = None
+                if job_id in self._handles:
+                    # #1227: the row was requeued and reclaimed while this loop still
+                    # runs it — never start a second subprocess on the same job; the
+                    # handle already there is the one to keep.
+                    already_running = True
+                else:
+                    already_running = False
+                    self._handles[job_id] = None
+            if already_running:
+                logger.warning(f"Job {one_line(job_id)} is already running in this loop; not starting it twice")
+                continue
             token = claimed_by.set(self.worker_id)
             try:
                 handle = (self._spawn or _default_spawn)(job_id, file_path, original_filename, self._on_exit)
@@ -777,6 +807,12 @@ class WorkerLoop:
                 break
             job_id, requested_revision, quick, mode = rebuild
             with self._lock:
+                if job_id in self._rebuild_handles:
+                    # #1227: the row was requeued and reclaimed while this loop still
+                    # runs it — the thread already there owns it; never start a second one.
+                    logger.warning(f"Rebuild of job {one_line(job_id)} is already running in this loop; "
+                                   "not starting it twice")
+                    continue
                 self._rebuild_handles[job_id] = None
             thread = threading.Thread(
                 target=self._rebuild_worker, args=(job_id, requested_revision, quick, mode),
@@ -785,7 +821,32 @@ class WorkerLoop:
             with self._lock:
                 if job_id in self._rebuild_handles:
                     self._rebuild_handles[job_id] = thread
-            thread.start()
+            try:
+                thread.start()
+            except Exception as exc:
+                # #1230: a failed start must not leave the row `running` forever —
+                # heartbeat_rebuilds would refresh it endlessly and the handle would
+                # never be released.  Drop the handle and give the row back, still
+                # conditioned on this claim's ownership; the next kick() reclaims it.
+                with self._lock:
+                    self._rebuild_handles.pop(job_id, None)
+                safe_exc = _safe_error(exc)
+                logger.error("Failed to start the rebuild thread of job %s: %s", one_line(job_id), safe_exc)
+                try:
+                    with _lock:
+                        with get_conn() as conn:
+                            with transaction(conn):
+                                cur = conn.execute(
+                                    "UPDATE rebuild_jobs SET status='pending', worker_id=NULL, heartbeat_at=NULL, "
+                                    "result=? WHERE job_id=? AND status='running' AND worker_id=?",
+                                    (f"could not start the rebuild thread: {safe_exc}", job_id, self.worker_id),
+                                )
+                                if cur.rowcount > 0:
+                                    notify_rebuild_queued(conn)
+                except Exception as inner:
+                    logger.error("Could not give the rebuild of job %s back after a failed thread start: %s",
+                                 one_line(job_id), _safe_error(inner))
+                break               # do not spin on the same row within this kick
             started += 1
             logger.info(f"Started rebuild of job {job_id}")
         return started
@@ -944,8 +1005,13 @@ class WorkerLoop:
         alive file is touched only while the database answers. Return the number of jobs started."""
         db_ok = True
         try:
-            requeue_orphans()
-            requeue_orphan_rebuilds()
+            # #1227: never requeue the jobs (or rebuilds) this loop runs itself.  During
+            # a database outage their heartbeats failed, so their lease looks expired,
+            # and requeueing them would let kick() reclaim them with the same worker_id
+            # and start a second subprocess on the same job, overwriting the handle of
+            # the first.  Their heartbeat is refreshed below, on this same pass.
+            requeue_orphans(exclude_ids=self.running_ids)
+            requeue_orphan_rebuilds(exclude_ids=self.running_rebuild_ids)
         except Exception as exc:
             logger.error("Exception in run_once requeue_orphans: %s", _safe_error(exc))
             db_ok = False
