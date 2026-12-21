@@ -1,6 +1,6 @@
 # ADR-0118: Export a validated bundle to an administered OpenCTI destination, with a push ledger
 
-**Status:** Proposed (2026-12-12)
+**Status:** Accepted (2026-12-19; proposed 2026-12-12 — delivered on main: `api/routes/export.py`, `api/opencti_client.py`, `export_jobs`. The dated amendment of #1187 (the push requires `validated` exactly, not only `invalid` refused) lives on the open PR branch `fix/1187-export-requires-validated`, not yet merged on main)
 **Date:** 2026-12-12
 **Deciders:** maintainer
 **Relates to:** ADR-0084 (only a validated bundle leaves), ADR-0097 (roles, network
@@ -114,3 +114,17 @@ The two risks that shape the decision:
   is what the project's own A4 check uses.
 - **Letting httpx follow redirects**: it would re-resolve DNS per hop without the
   per-hop re-validation and header stripping the policy requires.
+
+## Amendment (2026-12-19, #1187): the push requires the verdict `validated`, like the preview
+
+Issue #1187 found that decision 2's 409 covered only an `invalid` bundle: a
+bundle whose Stage 5 verdict was `unverified` (the STIX 2.1 schemas were
+missing) or `unknown` (built before the verdict was stored) was pushed to the
+destination, while the preview (#1142, ADR-0136) and the UI both required
+`validated`. Decision: **the push now requires `validated` exactly like the
+preview** — any other verdict is refused with 409 before any network call and
+before any `export_jobs` row is written, and `detail` carries the verdict
+(`{"validation": "invalid", "errors": [...]}` for a refused bundle,
+`{"validation": "unverified"|"unknown", "detail": "a validated STIX bundle is
+required"}` otherwise). The route already answered 409 in those cases, so
+`contract/openapi.json` needed no change.

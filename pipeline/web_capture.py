@@ -201,9 +201,14 @@ _DEFAULT_TIMEOUT_MS = 30_000
 _MAX_PDF_BYTES = 50 * 1024 * 1024
 
 # Largest response the capture keeps, in bytes (CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES; 0 or below
-# is unset).  route.fetch cannot stream: the body is read whole into memory, then measured, so
-# this refuses to hand an oversized response to the browser but does not stop it being read;
-# the capture timeout bounds how long that takes.
+# is unset).  route.fetch cannot stream: a body is read whole into memory, then measured.  The
+# cap is enforced BEFORE the read for everything that declares its size on the wire — a
+# Content-Length above the cap is refused unread, and so is a Content-Encoding with no
+# Content-Length (see _refuse_encoded_response), so a compressed body cannot be decoded past
+# the cap into memory (#1201).  What is still read whole before being measured is a response
+# with neither a declared length nor an encoding (chunked, identity): there the capture
+# timeout bounds how long the read takes, not how much memory it can use.  SECURITY.md §8
+# documents this bound.
 _DEFAULT_MAX_RESPONSE_BYTES = 50 * 1024 * 1024
 
 _VIEWPORT: ViewportSize = {"width": 1280, "height": 1696}
@@ -531,7 +536,8 @@ def _launch_hint(exc: Exception, *, sandboxed: bool) -> str:
     first version of this message said only "could not start" and sent the
     reader looking in the wrong place.
     """
-    reason = str(exc).strip().splitlines()[0][:200]
+    lines = str(exc).strip().splitlines()
+    reason = (lines[0] if lines else type(exc).__name__)[:200]
     is_root = hasattr(os, "geteuid") and os.geteuid() == 0
 
     if is_root and sandboxed:
@@ -812,6 +818,31 @@ def _refuse_declared_length(response, max_bytes: int) -> None:
         raise _ResponseTooLarge(f"declared {declared} bytes, above the {max_bytes}-byte limit")
 
 
+def _refuse_encoded_response(response, max_bytes: int) -> None:
+    """
+    Refuse a response that carries a Content-Encoding but no Content-Length, before its body
+    is read (#1201).
+
+    Every fetch asks for `accept-encoding: identity` (see _fetch_following_redirects), so a
+    compliant server sends no encoding at all.  One that sends an encoding anyway and declares
+    no length is the decompression bomb: route.fetch cannot stream and `response.body()`
+    returns the DECODED body, read whole into memory — a few MiB of gzip can decode to GiB of
+    RAM, and with no Content-Length nothing bounds even the transfer.  A declared length, by
+    contrast, bounds the compressed bytes on the wire (checked by _refuse_declared_length);
+    what it cannot bound is the decoded size, which SECURITY.md §8 documents as the residual.
+    """
+    encoding = response.headers.get("content-encoding", "").strip().lower()
+    if not encoding or encoding == "identity":
+        return
+    declared = response.headers.get("content-length", "").strip()
+    if declared.isdigit():
+        return
+    raise _ResponseTooLarge(
+        f"content-encoding {encoding!r} with no Content-Length refused: the body is decoded "
+        f"whole on read, so nothing bounds it under the {max_bytes}-byte limit"
+    )
+
+
 def _decoded_body_headers(response) -> dict[str, str]:
     """The headers to fulfil with a body Playwright has already decoded (see _REWRITTEN_RESPONSE_HEADERS)."""
     return {
@@ -824,7 +855,11 @@ def _read_bounded_body(response, max_bytes: int) -> bytes:
     """The body of `response`, refused when it is above `max_bytes` once read.
 
     Playwright's route.fetch cannot stream, so `response.body()` reads the whole body into memory
-    first: the limit decides whether the browser gets it, not how much is received."""
+    first: the limit decides whether the browser gets it, not how much is received.  A response
+    with a Content-Encoding and no Content-Length is refused before that read
+    (_refuse_encoded_response), because it is the decoded body that lands in memory and no
+    header bounds it (#1201)."""
+    _refuse_encoded_response(response, max_bytes)
     body = response.body()
     if len(body) > max_bytes:
         raise _ResponseTooLarge(f"{len(body)} bytes read, above the {max_bytes}-byte limit")
@@ -849,7 +884,10 @@ def _fetch_following_redirects(route, request, *, timeout_ms: int, max_bytes: in
     to a host the page never named.  A hop within the same origin keeps them.
 
     A response whose Content-Length, or whose body once read, is above `max_bytes`
-    raises _ResponseTooLarge.
+    raises _ResponseTooLarge, and so does a response carrying a Content-Encoding with
+    no Content-Length: every request is sent with `accept-encoding: identity`, and an
+    undeclared encoded answer is refused before its body is read, because the body is
+    decoded whole into memory on read and nothing bounds the decoded size (#1201).
 
     Returns (response, final_url, hops).  Raises _RedirectRefused when a hop fails
     the policy or the chain is longer than _MAX_REDIRECT_HOPS.
@@ -861,6 +899,12 @@ def _fetch_following_redirects(route, request, *, timeout_ms: int, max_bytes: in
         name: value for name, value in request.headers.items()
         if name.lower() not in _HOP_DROPPED_REQUEST_HEADERS
     }
+    # Ask for the body as it is on the wire.  route.fetch cannot stream and response.body()
+    # decodes what the server sent, so a compressed answer would be expanded whole in memory
+    # before the size cap is applied — a gzip of a few MiB can decode to GiB (#1201).
+    # `identity` is an encoding every server can send, so nothing legitimate is lost.
+    headers = {name: value for name, value in headers.items() if name.lower() != "accept-encoding"}
+    headers["accept-encoding"] = "identity"
     hops = 0
     while True:
         response = route.fetch(
@@ -868,6 +912,7 @@ def _fetch_following_redirects(route, request, *, timeout_ms: int, max_bytes: in
             max_redirects=0, timeout=timeout_ms,
         )
         _refuse_declared_length(response, max_bytes)
+        _refuse_encoded_response(response, max_bytes)
         location = response.headers.get("location")
         if response.status not in _REDIRECT_STATUSES or not location:
             return response, url, hops
@@ -984,8 +1029,12 @@ def capture_url_to_pdf(
             # Every redirect hop is checked too (#801): the response is fetched
             # here, not by Chromium, so Chromium never follows a 3xx unchecked.
             # The body is read here too, once, so its size is measured before the
-            # browser gets it (CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES).  It is read whole first:
-            # an oversized one is refused, not stopped.
+            # browser gets it (CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES).  The fetch asks
+            # for identity encoding and an encoded response with no Content-Length is
+            # refused before the read, so a compressed body cannot be decoded into
+            # memory with nothing bounding it (#1201); an identity body is still read
+            # whole first — an oversized one is refused after the read, not stopped
+            # mid-stream.
             try:
                 response, final_url, hops = _fetch_following_redirects(
                     route, request, timeout_ms=timeout_ms, max_bytes=max_response,

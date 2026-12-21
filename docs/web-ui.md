@@ -62,7 +62,7 @@ A report whose bundle Stage 5 refuses (the STIX 2.1 JSON schemas, ADR-0084) does
 
 ## Review page
 
-Four view modes toggled at the top of the document pane:
+Five view modes toggled at the top of the document pane:
 
 | Mode | Content |
 |---|---|
@@ -70,6 +70,7 @@ Four view modes toggled at the top of the document pane:
 | **Preview** | Rendered markdown — VS Code-like typography (headings, tables, code blocks, task lists). Works on all file types; most useful for `.md` reports |
 | **Source** | The original file, rendered inline for every supported format: **PDF** (pdf.js pages), **HTML/HTM** (sandboxed iframe), **TXT/MD** (raw source). PDF and TXT/MD carry the same entity highlights as the Text view and support click-to-locate; **DOCX** falls back to a download link (no browser-native rendering) |
 | **Detections** | Sigma rules **ranked by this report's own technical content** — hashes, domains, binaries, paths, registry keys, CVEs — and by platform, each with the evidence behind its rank (ADR-0014) |
+| **Table** | The report's entities and relationships as a filterable, sortable triage table — state, provenance, citation per row — with checkbox selection (the header checkbox selects the shown, filtered rows only) and bulk accept/reject/reset over that selection (#718, ADR-0127) |
 
 **Top bar exports:** **Summary · MD** downloads a readable Markdown synthesis of the report (`<report>_summary.md`: identity and TLP/PAP, provenance, review state, what ships in the STIX bundle with the quoted evidence, what does not ship, coverage limits — ADR-0114, #695), and **Summary · HTML** opens the same synthesis as a printable HTML page in a new tab (Ctrl+P there). Both are reads, so a reader sees them too; a bundle Stage 5 refused answers 409 to both, as it does to the bundle download.
 

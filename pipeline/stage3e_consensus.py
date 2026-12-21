@@ -41,6 +41,14 @@ _DISAGREE_REVIEW = env_bool("CONSENSUS_DISAGREE_REVIEW", default=False)
 CONSENSUS_HELD_REASON = "verification answer silent on this claim"
 
 
+def disagree_review_enabled() -> bool:
+    """CONSENSUS_DISAGREE_REVIEW read at CALL time (issue #1269).  The
+    module-level constant above is only the import-time default:
+    stage3_settings()'s Stage 3 fingerprint reads the environment
+    dynamically, so the execution must read the same value the same way."""
+    return env_bool("CONSENSUS_DISAGREE_REVIEW", default=_DISAGREE_REVIEW)
+
+
 def consensus_disabled_reason() -> str | None:
     """The sentence the warning gives when consensus was asked for and refused
     (#998), None otherwise, including when it was not asked for."""
@@ -100,7 +108,7 @@ def reconcile(
     from pipeline import llm_stats
     from pipeline.stage3_llm import RelationshipReview
 
-    review = _DISAGREE_REVIEW if disagree_review is None else disagree_review
+    review = disagree_review_enabled() if disagree_review is None else disagree_review
     sec_labels: dict[tuple[str, str, str], list[EvidenceLabel]] = {}
     for r in secondary.relationships:
         key = (r.source_value.lower(), r.relationship_type, r.target_value.lower())

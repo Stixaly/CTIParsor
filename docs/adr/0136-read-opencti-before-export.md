@@ -1,6 +1,6 @@
 # ADR-0136: Read OpenCTI before export
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-19 — delivered on main: the read-only preview in `api/routes/export.py` with the `new`/`joins`/`ambiguous`/`unverified` states, `tests/test_opencti_preview_issue_1142.py`)
 **Date:** 2026-12-18
 **Relates to:** [ADR-0066](0066-stix-ids-are-opencti-standard-ids.md), [ADR-0118](0118-export-a-validated-bundle-to-opencti.md), [ADR-0132](0132-object-aliases-come-from-attack-spellings-the-report-writes.md), issue #1142
 

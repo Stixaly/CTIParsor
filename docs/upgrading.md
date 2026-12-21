@@ -8,8 +8,8 @@ ADR-0044/0045/0046/0053/0054 (September 2026).
 ## From one release to the next
 
 Read the new release's notes first: its section of the
-[CHANGELOG](../CHANGELOG.md) says what changed, and the notes give the digest
-of its image.
+[CHANGELOG](../CHANGELOG.md) says what changed, and the notes give the
+digests of its two images.
 
 1. **Back up**, in the directory of the installed release (`ctiparsor-0.1.0`
    below), with the commands of [docker.md, Data and
@@ -17,9 +17,11 @@ of its image.
    shows. The backup is the way back: the new release migrates the database at
    its first start, and the old one then refuses to start on it.
 2. **Install the new release beside the old one and start it**, from the
-   directory that holds `ctiparsor-0.8.0`. The first line names the release
-   you have and the one you install, with its digest; the example moves 0.8.0
-   to 1.0.0. An install made from a clone (the README's until 0.2.0) has no
+   directory that holds `ctiparsor-0.8.0`. The first two lines name the
+   release you have and the one you install, with the digests of its images;
+   the example moves 0.8.0 to 1.0.0 (1.0.0 predates the second image, #1067,
+   so both lines carry the same digest; for a newer release, take the three
+   values from its notes). An install made from a clone (the README's until 0.2.0) has no
    such directory: rename the clone first, for one at v0.2.0 `mv CTIParsor
    ctiparsor-0.2.0`, and work from its parent. `compose.yaml` names the Compose
    project `ctiparsor` whatever the directory is called, so the containers and
@@ -28,6 +30,7 @@ of its image.
 <!-- scripts/check_clean_install.sh: UPGRADE_COMMANDS -->
 ```bash
 old=0.8.0 new=1.0.0 digest=sha256:93fc081530d1f7f014221935ffb05ba2ecf3fa166e4de6af483806c5621af28d
+worker_digest=sha256:93fc081530d1f7f014221935ffb05ba2ecf3fa166e4de6af483806c5621af28d
 curl -fsSLO https://github.com/Stixaly/CTIParsor/releases/download/v$new/ctiparsor-$new.tar.gz
 curl -fsSLO https://github.com/Stixaly/CTIParsor/releases/download/v$new/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
@@ -35,8 +38,9 @@ tar xzf ctiparsor-$new.tar.gz
 cp ctiparsor-$old/.env ctiparsor-$new/
 cd ctiparsor-$new
 bash setup.sh
-sed -i '/^CTI_IMAGE=/d' .env
+sed -i -e '/^CTI_IMAGE=/d' -e '/^CTI_WORKER_IMAGE=/d' .env
 echo "CTI_IMAGE=ghcr.io/stixaly/ctiparsor@$digest" >> .env
+echo "CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@$worker_digest" >> .env
 docker compose pull
 docker compose up -d
 docker compose --profile bootstrap run --rm bootstrap

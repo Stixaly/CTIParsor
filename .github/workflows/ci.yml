@@ -216,6 +216,44 @@ jobs:
           fail-on-severity: high
           comment-summary-in-pr: never
 
+  # ── Secrets scan — gitleaks on the commits of every pull request ───────────
+  # gitleaks was only an optional pre-commit hook (.pre-commit-config.yaml);
+  # here it gates the PR.  Same scanner version as the hook (v8.30.1), pinned
+  # to the multi-arch index digest the tag resolved to on 2026-12-19 (Docker
+  # Hub); move a tag and its digest together.  The scan covers every commit of
+  # the PR (base..head), so a secret added in an early commit is caught even
+  # after a later commit removes it.  It does not cover the whole history:
+  # without --log-opts gitleaks walks `git log --all`, and the old commits hold
+  # known false positives (test keys, openapi.json ids) that cannot be rewritten.
+  # fetch-depth: 0 so base..head is available.  --redact keeps the finding in
+  # the log without printing the secret itself.
+  secrets-scan:
+    name: Secrets scan (gitleaks)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: gitleaks detect (the PR's commits, findings redacted)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # an empty or unreadable range would scan nothing and pass silently
+          count=$(git rev-list --count "$BASE_SHA..$HEAD_SHA") || count=0
+          if [ "$count" -eq 0 ]; then
+            echo "::error::no commits in $BASE_SHA..$HEAD_SHA, nothing to scan"
+            exit 1
+          fi
+          docker run --rm \
+            -v "$PWD:/repo" -w /repo \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            detect --source /repo --log-opts="$BASE_SHA..$HEAD_SHA" --redact --no-banner --exit-code 1
+
   # ── Frontend — lint + type check + unit tests (vitest) ─────────────────────
   # The same three steps as `npm run check` (frontend/package.json).
   frontend-tests:
@@ -665,6 +703,13 @@ jobs:
     name: Publish image to GHCR
     needs: [fast-tests, frontend-tests, browser-e2e, container-image, dependency-audit]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # One publish at a time across runs, and never cancelled mid-push: a
+    # cancelled publish could leave sha-<sha> pushed without its attestations
+    # (or latest half-moved), and the next run re-pushes the same digests
+    # anyway.  A queued run waits for the running one instead.
+    concurrency:
+      group: publish-image
+      cancel-in-progress: false
     runs-on: ubuntu-26.04
     permissions:
       contents: read

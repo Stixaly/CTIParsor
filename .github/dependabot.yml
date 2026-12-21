@@ -9,7 +9,9 @@ version: 2
 updates:
   # The optional local hooks of .pre-commit-config.yaml, pinned by commit SHA (#941).
   # Not ruff nor reuse: they must stay at the version requirements-ci.lock.txt
-  # installs, which `make update-deps` moves (#1176).
+  # installs, which `make update-deps` moves in the lock (#1176). The matching
+  # revs in .pre-commit-config.yaml are moved by hand afterwards; `make
+  # update-deps` does not touch that file.
   - package-ecosystem: pre-commit
     directory: /
     schedule:
