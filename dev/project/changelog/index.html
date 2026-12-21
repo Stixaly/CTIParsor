@@ -7960,6 +7960,14 @@ turns those and <code>[Unreleased]</code> into the release's section
 (<a href="../../releasing/">docs/releasing.md</a>). Within a section, entries group by
 theme.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Queue: a rebuild whose worker thread cannot start is handed back, and the heartbeat only stamps rebuilds with a live thread (#1230).</strong>
+  If <code>threading.Thread</code> construction or <code>start()</code> fails after the rebuild was claimed <code>running</code>, the row is set back to
+  <code>pending</code> (conditional <code>UPDATE … WHERE status='running' AND worker_id=?</code>) and the handle is dropped, so the lease
+  expires and <code>requeue_orphan_rebuilds</code> can take it again; the give-back no longer NOTIFYs (no claim→fail→notify hot loop
+  across workers). <code>heartbeat_rebuilds</code> accepts <code>only_job_ids</code>, and the loop only heartbeats rebuilds present in
+  <code>running_rebuild_ids</code>: a <code>running</code> row without a live thread is no longer refreshed forever.</li>
+</ul>
 <h2 id="110---2026-12-21">[1.1.0] - 2026-12-21<a class="headerlink" href="#110---2026-12-21" title="Permanent link">&para;</a></h2>
 <p>CTIParsor 1.1.0 is the first minor release of the 1.x line: everything merged on <code>main</code> since 1.0.0
 (245 pull requests). No stable surface changes incompatibly: <code>contract/</code> at v1.0.0 and at this release differ by
