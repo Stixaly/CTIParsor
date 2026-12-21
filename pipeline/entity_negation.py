@@ -51,15 +51,20 @@ _BEFORE = [re.compile(p) for p in (
     rf"(?i:\b{_ACTORS}\s+(?:did\s+not|didn['’]t|never)\s+(?:use|deploy|install|drop|execute|deliver)d?)" + _GAP,
     r"(?i:\b(?:no|without\s+any)\s+(?:evidence|signs?|traces?|indications?)\s+(?:of|for))" + _GAP,
 )]
+# "Mimikatz was not used to dump LSASS" denies the purpose, "was not found by the
+# scanner" the scanner's success: neither denies Mimikatz.
+_NOT_QUALIFIED = r"(?!\s+(?i:by|to|for|as|with|via|through|from|against)\b)"
 # "no evidence that Emotet was deployed": the verb after the name decides, since
 # "no evidence that Emotet is linked to TrickBot" denies the link, not Emotet.
 _BEFORE_THAT = re.compile(r"(?i:\bno\s+(?:evidence|signs?|indications?)\s+that)" + _GAP)
 _AFTER_THAT = re.compile(
     rf"^[\"”'’)]*(?:\s+(?:or|and|nor|{_NAME}))*\s+(?i:was|were|is|has\s+been|had\s+been|have\s+been)\s+"
-    rf"(?i:ever\s+|actually\s+)?(?i:{_PRESENT})\b")
+    rf"(?i:ever\s+|actually\s+)?(?i:{_PRESENT})\b" + _NOT_QUALIFIED)
+# Not `detected`: "Emotet was not detected" often says it went unnoticed.
 _AFTER = re.compile(
     rf"^[\"”'’)]*(?i:\s+(?:malware|ransomware|backdoor|tool|loader|itself))?\s+"
-    rf"(?i:(?:was|were|has\s+been|have\s+been)\s+(?:not|never)(?:\s+been)?|(?:wasn|weren)['’]t)\s+(?i:{_PRESENT})\b")
+    rf"(?i:(?:was|were|has\s+been|have\s+been)\s+(?:not|never)(?:\s+been)?|(?:wasn|weren)['’]t)"
+    rf"\s+(?!(?i:detected))(?i:{_PRESENT})\b" + _NOT_QUALIFIED)
 
 # What may follow the name itself: "did not see Emotet drop TrickBot" denies the
 # drop, not Emotet, while "did not see Emotet on any host" denies Emotet.
@@ -121,6 +126,14 @@ def denied_presence(value: str, mentions: Sequence[Mention]) -> Mention | None:
     return mentions[0]
 
 
+def _all_seen(name: str, text: str, seen: int) -> bool:
+    """Whether `seen` mentions are all the occurrences of `name` in `text`.  The
+    mention index reads the name as it is spelled, so "Cobalt\\nStrike", split by a
+    PDF line, is not among them — and it may be the one that affirms the name."""
+    parts = [re.escape(p) for p in re.split(r"[\s-]+", name.strip()) if p]
+    return len(re.findall(r"(?i)(?<!\w)" + r"[\s-]*".join(parts) + r"(?!\w)", text)) <= seen
+
+
 def hold_denied_names(entities: list, llm_result: Any, text: str, reason: str, *,
                       keep: Callable[[str, str], bool] = lambda name, etype: False,
                       lowered: float = 0.5) -> None:
@@ -131,8 +144,8 @@ def hold_denied_names(entities: list, llm_result: Any, text: str, reason: str, *
     thing: the run's bundle and ledger hold the name as they hold a Stage 3t one,
     and its row waits for an analyst (ADR-0082).
 
-    `keep(name, type)` exempts a name, such as one the analyst's own STIX bundle
-    holds.  The end of an explicit denied relationship stays too, since ADR-0119
+    `keep(name, type)` exempts a name, such as one the analyst already
+    decided.  The end of an explicit denied relationship stays too, since ADR-0119
     ships that edge with its polarity: only its confidence is lowered to
     `lowered`, so that nothing accepts it automatically."""
     from pipeline.named_entities import NAMED_LISTS
@@ -153,7 +166,9 @@ def hold_denied_names(entities: list, llm_result: Any, text: str, reason: str, *
     for name, _etype, _source in claims:
         key = name.strip().lower()
         if key not in denials:
-            denials[key] = denied_presence(name, spans_to_mentions(index, index.spans(name))[0])
+            mentions = spans_to_mentions(index, index.spans(name))[0]
+            denial = denied_presence(name, mentions)
+            denials[key] = denial if denial and _all_seen(name, text, len(mentions)) else None
     if not any(denials.values()):
         return
 

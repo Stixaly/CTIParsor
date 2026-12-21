@@ -800,6 +800,18 @@ def _apply_run_overrides(job_id: str) -> None:
                 f"{', '.join(sorted(overrides))}")
 
 
+def _accepted_on_parent(job_id: str) -> set[tuple[str, str]]:
+    """The (value, entity_type) an analyst accepted on the parent job, when this
+    rerun inherits its decisions (_apply_inherited_decisions); empty otherwise."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT e.value, e.entity_type FROM jobs j JOIN entities e ON e.job_id = j.parent_job_id "
+            "WHERE j.id=? AND j.inherit_decisions=1 AND e.accepted=1 AND e.decision_origin IN (?,?)",
+            (job_id, *decisions.HUMAN_ORIGINS),
+        ).fetchall()
+    return {(r["value"], r["entity_type"]) for r in rows}
+
+
 def _apply_inherited_decisions(job_id: str) -> None:
     """Re-apply the parent job's review decisions to this rerun's rows (#690).
 
@@ -1017,11 +1029,16 @@ class _WorkerHooks(Hooks):
             raise RunAborted
         # A name the report only denies ("we did not observe Mimikatz") is held for the
         # analyst.  In place: Stage 4 builds the run's bundle from these same objects.
+        # What the analyst already decided is theirs: a name of their STIX bundle, one their
+        # deny list drops (Stage 4 records it as `denied`), one accepted on the parent job.
         from pipeline.entity_negation import hold_denied_names
+        from pipeline.overrides import is_denied
+        accepted = _accepted_on_parent(self.job_id)
         hold_denied_names(entities, llm_result, text, decisions.DENIED_PRESENCE_REASON,
                           keep=lambda name, etype: (
-                              self.reconciliation is not None
-                              and self.reconciliation.entity(etype, name)[0] == baseline_stix.MATCHED),
+                              (name, etype) in accepted or is_denied(name, etype)
+                              or (self.reconciliation is not None
+                                  and self.reconciliation.entity(etype, name)[0] == baseline_stix.MATCHED)),
                           lowered=LLM_NAME_CONFIDENCE)
         # #1259: the guard travels WITH the write — _save_entities runs its
         # DELETE/INSERT in one transaction whose first statement is

@@ -65,6 +65,9 @@ def test_a_denied_name_is_read_as_denied(name, text):
     ("TrickBot", "We found no evidence of Emotet and TrickBot activity continued for weeks."),
     ("Mimikatz", "We did not detect Mimikatz being run from disk."),
     ("Emotet", "We did not observe Emotet during the first stage."),
+    ("Mimikatz", "Mimikatz was not used to dump LSASS; ProcDump was."),
+    ("Mimikatz", "Mimikatz was not detected by the antivirus."),
+    ("Mimikatz", "Mimikatz was not found by the scanner."),
     ("Mimikatz", "Because of logging gaps we could not observe Mimikatz."),
 ])
 def test_a_name_the_report_does_talk_about_is_not_denied(name, text):
@@ -146,6 +149,34 @@ def test_a_name_of_the_analysts_own_bundle_is_not_held():
     llm = LLMEnrichmentResult(malware_families=["Emotet"])
     hold_denied_names([], llm, DENIED, "why", keep=lambda name, etype: (name, etype) == ("Emotet", "malware"))
     assert llm.malware_families == ["Emotet"] and llm.entity_review == []
+
+
+def test_a_name_split_by_a_line_break_still_counts_as_a_mention():
+    llm = LLMEnrichmentResult(tools=["Cobalt Strike"])
+    hold_denied_names([], llm, "We did not observe Cobalt Strike. Later the actor deployed Cobalt\nStrike.", "why")
+    assert llm.tools == ["Cobalt Strike"] and llm.entity_review == []
+
+
+def test_a_name_accepted_on_the_parent_job_is_not_held_again(temp_db, monkeypatch):
+    monkeypatch.setenv("REVIEW_CONTROL_SAMPLE_RATE", "0")
+    parent, job = _run_job(temp_db, "p1"), _run_job(temp_db, "j2")
+    with temp_db.get_conn() as conn:
+        conn.execute("INSERT INTO entities (id, job_id, value, entity_type, accepted, decision_origin) "
+                     "VALUES ('e1',?,'Emotet','malware',1,'human')", (parent,))
+        conn.execute("UPDATE jobs SET parent_job_id=?, inherit_decisions=1 WHERE id=?", (parent, job))
+        conn.commit()
+    llm = LLMEnrichmentResult(malware_families=["Emotet"], tools=["Mimikatz"])
+    worker._WorkerHooks(job, None, time.monotonic()).extraction_ready([], llm, DENIED)
+    assert (llm.malware_families, llm.tools) == (["Emotet"], [])
+    rows = {r["value"]: r for r in _rows(temp_db) if r["job_id"] == job}
+    assert (rows["Emotet"]["accepted"], rows["Emotet"]["decision_origin"]) == (1, "inherited")
+
+
+def test_a_name_on_the_deny_list_is_left_to_the_deny_list(temp_db, monkeypatch):
+    monkeypatch.setattr("pipeline.overrides.is_denied", lambda name, etype: name == "Emotet")
+    llm = LLMEnrichmentResult(malware_families=["Emotet"])
+    worker._WorkerHooks(_run_job(temp_db), None, time.monotonic()).extraction_ready([], llm, DENIED)
+    assert llm.entity_review == []
 
 
 # ── B5: a correction is a reading ────────────────────────────────────────────
