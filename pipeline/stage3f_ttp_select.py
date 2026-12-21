@@ -402,7 +402,11 @@ def parse_selection(raw: str) -> list[dict] | None:
             choices = [x for x in obj["selected"] if isinstance(x, dict)]
             if choices:
                 return choices
-            abstention = []     # an empty `selected` is read like a bare [] (#905)
+            if not obj["selected"]:
+                abstention = []     # an empty `selected` is read like a bare [] (#905)
+            # else: a non-empty list with no choice in it (raw ids as strings)
+            # is not an abstention — keep scanning; unparseable if nothing
+            # after it answers (#1241).
         elif isinstance(obj, list) and all(isinstance(x, dict) for x in obj):
             if obj:
                 return list(obj)
@@ -746,9 +750,16 @@ def llm_proposals_as_candidates(ttps: Sequence) -> tuple[list[TtpCandidate], dic
     labels: dict[str, EvidenceLabel] = {}
     no_id = 0
     index = _load_index()
+    if index is None:
+        # No ATT&CK data: an id's shape alone proves nothing (T9999 passes the
+        # regex) — every proposal is unvalidated, so none becomes a candidate
+        # and each is counted in no_id (#1241).
+        logger.warning("[Stage 3f] ATT&CK index unavailable — %d LLM proposal(s) dropped, "
+                       "no id can be validated without it", len(ttps))
     for t in ttps:
         name, tid, _ = _resolve(t.technique_name, t.mitre_id)
-        if not tid or not re.match(r"^T\d{4}(\.\d{3})?$", tid.upper()) or (index and tid.lower() not in index):
+        if (not tid or not re.match(r"^T\d{4}(\.\d{3})?$", tid.upper())
+                or index is None or tid.lower() not in index):
             no_id += 1
             continue
         out.append(TtpCandidate(attack_id=tid.upper(), name=name, passage=t.evidence_text or "",

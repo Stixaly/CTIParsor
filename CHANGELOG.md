@@ -399,6 +399,10 @@ theme.
   258 true-typed ones held for review, so the default stays `false`
   (`ENTITY_TYPE_VERIFY_BATCH_SIZE=40`, `ENTITY_TYPE_VERIFY_MIN_ENTITIES=1`).
 
+- **Stage 3f: a `selected` list of raw id strings is no longer read as an abstention (#1241).**
+  `{"selected": ["T1059"]}` now falls through to UNPARSED (all candidates go to review) instead of selecting nothing
+  silently, and when no ATT&CK index is available LLM proposals are counted as `no_id` instead of being accepted on
+  regex shape alone. Covered by `tests/test_issue_1241.py`.
 - **A STIX Report uses the source publication date (#978, ADR-0120).** `published`
   uses the same source day at midnight UTC or build time as IoC Indicators' `valid_from`.
   A source anchor before 1990 falls back to build time and the Report's mapping ledger
