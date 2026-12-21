@@ -110,6 +110,12 @@ def _check_origin(origin: str) -> None:
         )
 
 
+def _not_imported_sql() -> str:
+    """Same guard as api.routes.relationships: rows of the analyst's STIX bundle
+    (ADR-0090) are never rewired."""
+    return f"(enrichment_status IS NULL OR enrichment_status NOT IN ({', '.join('?' * len(baseline_stix.IMPORTED))}))"
+
+
 #: Ceiling of the entities list (#1233): the route never loads more rows than this; the response
 #: header X-Truncated is "true" when rows were left out.
 LIST_CAP = 5000
@@ -168,8 +174,10 @@ def create_entity(job_id: str, body: EntityCreate):
 
 @router.patch("/{entity_id}", response_model=EntityOut, response_model_exclude_unset=True, responses=_IMPORTED_ROW)
 def update_entity(job_id: str, entity_id: str, patch: EntityPatch):
-    """Accept, reject or edit an entity. Answer 404 when it does not exist, and 409 when it is held for review or is a
-    row of the analyst's STIX bundle, which can only be accepted or rejected."""
+    """Accept, reject or edit an entity. A rename (value) re-points the relationships referencing the old value in
+    the same transaction, like /merge (#1254); it is refused with 409 when another entity of the report already
+    owns the new value. Answer 404 when it does not exist, and 409 when it is held for review or is a row of the
+    analyst's STIX bundle, which can only be accepted or rejected."""
     _check_origin(patch.decision_origin)
     with get_conn() as conn:
         row = conn.execute(
@@ -189,6 +197,9 @@ def update_entity(job_id: str, entity_id: str, patch: EntityPatch):
     if patch.entity_type is not None or patch.value is not None:
         _refuse_unsafe_command_line(patch.entity_type or row["entity_type"],
                                     patch.value if patch.value is not None else row["value"])
+    # A real rename (the new value differs from the stored one), as opposed to a
+    # patch that merely repeats the current value.
+    renaming = patch.value is not None and patch.value != row["value"]
 
     updates: list[str] = []
     # SQL parameter values are heterogeneous (strings, None for NULL-clearing).
@@ -224,6 +235,37 @@ def update_entity(job_id: str, entity_id: str, patch: EntityPatch):
     with _lock:
         with get_conn() as conn:
             with transaction(conn):
+                if renaming:
+                    # Relationships name their ends by VALUE (source_value/target_value):
+                    # a rename re-points them in this same transaction, the way /merge
+                    # and /split rewire edges — otherwise every relation of the old
+                    # value would dangle (#1254).
+                    clash = conn.execute(
+                        "SELECT value, entity_type FROM entities WHERE job_id=? AND id<>? "
+                        "AND lower(btrim(value))=lower(btrim(?))",
+                        (job_id, entity_id, patch.value),
+                    ).fetchone()
+                    if clash:
+                        raise HTTPException(
+                            409,
+                            f"alias collision: '{clash['value']}' already exists as {clash['entity_type']} "
+                            f"in this report",
+                        )
+                    shipping = conn.execute(
+                        f"SELECT id FROM relationships WHERE job_id=? "
+                        f"AND enrichment_status IN ({', '.join('?' * len(baseline_stix.IMPORTED))}) "
+                        "AND COALESCE(accepted, 1)<>0 AND ("
+                        "lower(btrim(source_value))=lower(btrim(?)) "
+                        "OR lower(btrim(target_value))=lower(btrim(?)))",
+                        (job_id, *baseline_stix.IMPORTED, row["value"], row["value"]),
+                    ).fetchall()
+                    if shipping:
+                        shown = ", ".join(r["id"] for r in shipping[:10]) + ("…" if len(shipping) > 10 else "")
+                        raise HTTPException(
+                            409,
+                            f"{len(shipping)} relationship(s) of your STIX bundle reference "
+                            f"'{row['value']}' and cannot be rewired ({shown}); reject them first",
+                        )
                 if updates:
                     result = conn.execute(
                         f"UPDATE entities SET {', '.join(updates)} WHERE id=? AND job_id=?",
@@ -231,6 +273,13 @@ def update_entity(job_id: str, entity_id: str, patch: EntityPatch):
                     )
                     if result.rowcount == 0:
                         raise HTTPException(404, "Entity not found or was deleted")
+                if renaming:
+                    for col in ("source_value", "target_value"):
+                        conn.execute(
+                            f"UPDATE relationships SET {col}=? WHERE job_id=? "
+                            f"AND lower(btrim({col}))=lower(btrim(?)) AND {_not_imported_sql()}",
+                            (patch.value, job_id, row["value"], *baseline_stix.IMPORTED),
+                        )
                 if decide:
                     decided = decisions.record(
                         conn, "entity", "id=? AND job_id=?", (entity_id, job_id),

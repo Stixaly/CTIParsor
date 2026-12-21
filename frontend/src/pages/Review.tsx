@@ -97,6 +97,27 @@ interface WriteFailure {
   retry?: () => void
 }
 
+/** The failure banner's note for a type change the server did not save (#1254).
+ *  An OLDER change that fails while a newer one was already sent is reported too —
+ *  the newer one stands, and no retry is offered for the older one (the same rule
+ *  setAccepted applies).  Returns null when the write succeeded. */
+export function changeTypeFailureNote(
+  res: WriteResult,
+  label: string,
+): { message: string; canRetry: boolean } | null {
+  if (res.ok) return null
+  if (!res.latest) {
+    return {
+      message: `An earlier type change on "${label}" was not saved; the newer one stands.`,
+      canRetry: false,
+    }
+  }
+  return {
+    message: `The type of "${label}" was not saved; the page shows the server's copy again.`,
+    canRetry: true,
+  }
+}
+
 /** Polls while `busy()` holds, up to `capMs`, then returns anyway.  Never throws. */
 async function waitWhile(busy: () => boolean, capMs = 10_000, stepMs = 50): Promise<void> {
   const deadline = Date.now() + capMs
@@ -607,10 +628,10 @@ export default function Review() {
     }
     setLocalEntities(es => es.map(e => e.id === id ? { ...e, entity_type } : e))
     void entityWrite([id], () => updateEntity(jobId!, id, { entity_type })).then(res => {
-      if (!res.ok && res.latest) {
-        reportWriteFailure(`The type of "${entity?.value ?? id}" was not saved; the page shows the server's copy again.`,
-          () => changeType(id, entity_type))
-      }
+      // An older change that fails while a newer one was sent is reported too (#1254).
+      const note = changeTypeFailureNote(res, entity?.value ?? id)
+      if (!note) return
+      reportWriteFailure(note.message, note.canRetry ? () => changeType(id, entity_type) : undefined)
     })
   }
 

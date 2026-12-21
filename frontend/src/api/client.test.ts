@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import {
   BundleRefusedError, bulkUpdateEntities, bulkUpdateRelationships,
   createEntity, createRelationship, acceptAllPendingEntities,
-  deleteEntity, deleteJob, deleteRelationship, detectionsExportUrl, downloadExportSelection, errorDetail, fetchAttackIndex,
+  deleteJob, deleteRelationship, detectionsExportUrl, downloadExportSelection, errorDetail, fetchAttackIndex,
   cancelJob,
   fetchBaselineIntake, fetchBaselineStatus, fetchBundle, fetchBundleLedger, fetchCoverage, fetchCoverageReportRules,
   fetchCoverageRules, fetchDetectionProposals, fetchEntities, fetchJob, fetchRelationships, finalizeJob, finalizeJobQuick,
@@ -244,7 +244,6 @@ describe('path segments are encoded (#551)', () => {
     ['fetchBaselineIntake', () => fetchBaselineIntake(SLASHED), `/api/jobs/${ENC}/baseline/intake`],
     ['fetchEntities', () => fetchEntities(SLASHED), `/api/jobs/${ENC}/entities`],
     ['updateEntity', () => updateEntity(SLASHED, SLASHED, {}), `/api/jobs/${ENC}/entities/${ENC}`],
-    ['deleteEntity', () => deleteEntity(SLASHED, SLASHED), `/api/jobs/${ENC}/entities/${ENC}`],
     ['createEntity', () => createEntity(SLASHED, { value: 'v', entity_type: 't' }), `/api/jobs/${ENC}/entities`],
     ['acceptAllPendingEntities', () => acceptAllPendingEntities(SLASHED), `/api/jobs/${ENC}/entities/accept-pending`],
     ['bulkUpdateEntities', () => bulkUpdateEntities(SLASHED, 'malware', 'accept'), `/api/jobs/${ENC}/entities/bulk`],
