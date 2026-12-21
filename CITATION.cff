@@ -6,7 +6,7 @@ authors:
   - name: "CTIParsor contributors"
 abstract: "Turn unstructured CTI reports into validated STIX 2.1 bundles, with the evidence behind every claim. CTIParsor reads a threat-intelligence report — a PDF, DOCX, PPTX, XLSX, CSV, HTML, TXT or Markdown file, pasted text, or a URL — and produces a valid STIX 2.1 bundle ready for OpenCTI."
 license: AGPL-3.0-only
-version: "1.0.0"
-date-released: "2026-11-15"
+version: "1.1.0"
+date-released: "2026-12-21"
 repository-code: "https://github.com/Stixaly/CTIParsor"
 url: "https://github.com/Stixaly/CTIParsor"

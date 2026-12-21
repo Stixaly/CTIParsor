@@ -10,7 +10,83 @@ theme.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-21
 
+CTIParsor 1.1.0 is the first minor release of the 1.x line: everything merged on `main` since 1.0.0
+(245 pull requests). No stable surface changes incompatibly: `contract/` at v1.0.0 and at this release differ by
+558 entries, all classed `compatible` by `scripts/contract.py` (no `breaking`, no `default`). Highlights: two
+container images from one commit (`api` and `worker`, ADR-0133); export to OpenCTI from the review page with a
+preview (ADR-0136) and a TAXII 2.1 push client (ADR-0137); the extraction scope by STIX type (ADR-0117);
+paginated search across reports (ADR-0115); merge and split of entities (ADR-0126); related reports (ADR-0131);
+aliases and rich object properties (ADR-0132, ADR-0139); office formats PPTX, XLSX, CSV (ADR-0113); confidence
+as a capped producer score (ADR-0134); a versioned documentation site (ADR-0141); and the fixes planned for
+1.0.1, which was never published.
+
+**Upgrade notes.** Back up first: migrations v0023 to v0031 run at the first start, and 1.0.0 then refuses to
+start on the database. `.env` now pins two images by digest, `CTI_IMAGE` and `CTI_WORKER_IMAGE`: take both digests
+from these notes and follow [docs/upgrading.md](docs/upgrading.md#from-one-release-to-the-next). One default of
+the exported bundle changes: Stage 4b's ATT&CK reference-grounding edges are withheld (#666); restore them with
+`"completion": {"reference": true}` in the relationship policy. Confidence values are capped by producer (#934). Stored bundles are marked stale and a finalize rebuilds them. Every new setting keeps the
+previous behaviour by default (`contract/config.json`, `.env.example`).
+
+**Measurement.** The in-house gold set (8 reports, gold v2), scored from the exported bundle, 1.0.0 then 1.1.0
+(precision / recall / F1): stated relationships 0.057 / 0.400 / 0.100 then 0.223 / 0.450 / 0.298 (false
+positives 2,107 then 503); ATT&CK techniques 0.628 / 0.642 / 0.635 then 0.790 / 0.642 / 0.708; IoCs 0.390 /
+0.667 / 0.492 then 0.502 / 0.639 / 0.562; malware F1 0.355 then 0.367; threat actors F1 0.400 then 0.408; tools
+0.647 / 0.538 / 0.587 then 0.686 / 0.496 / 0.576; campaigns 0 both times. Two recalls drop: tools by 0.042 (5
+fewer found) and IoCs by 0.028 (7 fewer found); neither is analysed yet. The two runs do not use the same model:
+1.0.0 ran Qwen3.8 27B (NVFP4), 1.1.0 ran Qwen4 35B-A3B (MXFP8) with vision off, both on vLLM at temperature 0
+and seed 13, so the differences mix the release and the model. Runs `qualified-vllm-inhouse-2-gold2-20261221`
+(the 1.0.0 run re-scored on gold v2) and `inhouse-rel-1.1.0-b60d6d07`.
+
+- **Security: requests that carry an API key never follow a redirect (#1195).** The LLM diagnostic and the
+  vision (VLM) clients no longer follow an HTTP redirect when the request holds a key, so a redirecting endpoint
+  cannot receive the credential on another host. Covered by `tests/test_issue_1195.py`.
+- **Stages 3d and 3t no longer fail on a server that wants an object at the root of a JSON schema.** Their
+  answers are lists. Since #955 the OpenAI-compatible providers (vLLM, Ollama, LM Studio, Mistral, Gemini) were sent
+  that list as a `response_format` schema, which a server enforcing OpenAI's rule refuses with a 400, losing every
+  3d and 3t call. These two calls are now sent without a schema and parsed and repaired as before #955; every other
+  call keeps its constraint, and Anthropic keeps `output_config.format`. The run settings list `verify_3d` and
+  `type_3t` under `json_schema.calls` only where they are constrained, so a checkpoint does not resume across the
+  change. Covered by `tests/test_array_root_json_schema.py`.
+- **Stage 2e GLiNER windows are sized in tokens under the model's 384-token limit (#1245).**
+  With a tokenizer available, chunks are built token by token under `GLINER_CHUNK_TOKENS` (default 320, overlap
+  `GLINER_OVERLAP_TOKENS` 64) so no band of a chunk is left unread; `GLINER_CHUNK_TOKENS=0` falls back to the old
+  character windows, and an unread share above `GLINER_UNREAD_WARN_RATIO` (0.05) is reported in the stage note.
+  Bundle-affecting (BUNDLE_AFFECTING). Covered by `tests/test_issue_1245.py`.
+- **Renaming an entity via PATCH value now re-points its relationships in the same transaction (#1254).**
+  A rename answers 409 on an alias collision with an existing value or when a shipping bundle relationship still
+  references the old value, instead of orphaning the relations. `changeType` also reports superseded failures
+  distinctly, and the dead `edit` popover mode / unused `deleteEntity` client were removed. Covered by
+  `tests/test_issue_1254.py` and `Review.issue1254.test.ts`.
+- **Async finalize no longer reports "Completed" when the rebuild failed or timed out (#1256).**
+  `waitForBundleCurrent` results are now checked and the job status re-read from the server before marking the bundle
+  current/completed; a failed or timed-out rebuild keeps the stale state and alerts instead of showing "Completed".
+  Covered by `frontend/src/pages/Review.finalizeOutcome.test.ts` and `useDebouncedFinalize.outcome.test.ts`.
+- **Blind 3d verification keys by verb, keeps quotes, and the verification flags join the stage 3 fingerprint (#1269).**
+  Blind items are keyed by (source, verb), an earlier non-empty quote is no longer overwritten, `context` is emitted,
+  blind+hold_non_statement no longer holds 100% of claims, flags are read at call time and `stage3_settings` carries
+  them. Default flags off: default bundles unchanged (BUNDLE_AFFECTING). Covered by `tests/test_issue_1269.py`.
+- **`GET /api/jobs` now exposes `entity_count` and `relationship_count` per job (#1272).**
+  The list computes the same counts as `GET /api/jobs/{id}` with one grouped COUNT per table restricted to the page,
+  so the Dashboard KPI and Kanban cards show real numbers instead of 0 / "awaiting extraction". Additive response
+  fields (no contract break). Covered by `tests/test_issue_1272.py`.
+- **Role-gated UI controls are hidden from unauthorized users (#1273).**
+  The coverage ZIP export requires write access, Revalidate is not offered in read-only mode, and the dashboard Delete
+  button only appears when the API's `can_delete` (now exposed per job in `GET /api/jobs`, additive) allows it —
+  readers and other analysts' reports no longer trigger 403s. Covered by `tests/test_issue_1273.py` and vitest suites.
+- **Seven small confirmed defects fixed (#1275).**
+  Detection artifact matching is whole-word (CamelCase aware) instead of substring, `license: null` no longer crashes
+  rule building, the progress SSE stream accepts `cancelled`, an empty upload answers 400 (was 500), the CLI exits
+  non-zero when the TAXII push had failures, `/graph/:jobId` is keyed by job, the debounced-finalize timer is nulled
+  on cleanup, and SECURITY.md names CIRCL (not NVD) for the stage 2f lookup. Covered by `tests/test_issue_1275.py`.
+- **CI: a new commit on a pull request cancels the runs of the commit it
+  replaces.** The CI, CodeQL and Fuzzing workflows no longer queue checks for
+  commits nobody will merge. Runs on `main`, scheduled runs and releases are
+  never cancelled.
+- **Each change has its own changelog file, `changelog.d/<issue>.md`.** Every pull request used to add its
+  entry at the same place in `CHANGELOG.md`, so each merge put the others in conflict.
+  `scripts/release.py prepare` moves the files into the release's section and deletes them.
 - **PostgreSQL back to 18 (#1204).** A Dependabot bump (`5924a8d8`, 2026-11-28) had moved the `postgres`,
   `backup` and `backup-init` images to `postgres:19-alpine` without a data move, while CI, the docs and
   `scripts/db_upgrade.sh` stayed on 18: an existing stack stopped at its next start (the 19 image starts an
@@ -733,8 +809,8 @@ theme.
   The script reads `CTIPARSOR_ROLE` and skips the checks outside the image's role (ML imports for `api`, browser for
   `worker`), so `app check` and `worker check` each validate their own image; README and docs now say
   `worker cli` / `worker check` where the full pipeline stack is required. Covered by `tests/test_issue_1260.py`.
-- **BREAKING (before 1.0): the exported bundle no longer carries Stage 4b's ATT&CK
-  reference-grounding edges by default (#666, ADR-0106).** Those `attack-reference:`
+- **Changed default: the exported bundle no longer carries Stage 4b's ATT&CK
+  reference-grounding edges (#666, ADR-0106).** Those `attack-reference:`
   SROs (`x_evidence_label="external-reference"`, `x_inference_rule="attack-reference:<idA>><idB>"`)
   are facts MITRE states, not the report — 316 of the 2,041 relation false positives
   (15.5 %, precision 0.006) of the in-house eval. The completion policy's
