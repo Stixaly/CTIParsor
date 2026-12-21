@@ -414,6 +414,10 @@ theme.
   a session end (a 401, a sign-out, even one whose request fails or is pending) drops it, and an answer that
   arrives after the end is shown but not kept. Only an exact `*` is the `If-None-Match` wildcard, on this
   route and on `/api/attack/index` (`W/*` no longer matches).
+- **Graph rendering no longer re-renders React on every simulation tick (#1247).**
+  Node/edge positions are written straight to the DOM while the force simulation runs (React re-renders only on data
+  or layout change and at `end`), markers are precomputed per color, and the radial BFS uses a head index (O(n+m)
+  instead of O(n²)); large bundles no longer freeze. Covered by `graphLayout.test.ts` and `GraphCanvas.ticks.test.tsx`.
 - **A finalize no longer holds the job's row while it writes the export file (#1064).** The bundle is written
   to `output/.ctiparsor-export-<16 hex>.tmp` before the publication's transaction and renamed into place
   inside it, so the file is still the last bundle published, keeps its mode, and is not written by a refused

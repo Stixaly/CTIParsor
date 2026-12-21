@@ -378,11 +378,13 @@ export function layoutRadial(
     if (score > best) { best = score; root = n }
   }
 
-  // BFS depth from root
+  // BFS depth from root.  #1247: dequeue with a head index (q[head++]) —
+  // Array.prototype.shift() moves the whole remaining queue on every call,
+  // which made the traversal O(n²) on large bundles.
   const depth = new Map<string, number>([[root.id, 0]])
   const q = [root.id]
-  while (q.length) {
-    const cur = q.shift()!
+  for (let head = 0; head < q.length; head++) {
+    const cur = q[head]
     const dCur = depth.get(cur) ?? 0
     own(adj, cur)?.forEach(nb => {
       if (!depth.has(nb)) { depth.set(nb, dCur + 1); q.push(nb) }
