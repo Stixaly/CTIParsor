@@ -8253,7 +8253,7 @@ own rule whatever the mode: loopback clients, or the <code>METRICS_TOKEN</code> 
 <tr>
 <td><code>GET</code></td>
 <td><code>/api/jobs</code></td>
-<td>List all jobs (with <code>pipeline_mode</code> and <code>extraction_scope</code>, <code>null</code> for every type). Optional <code>limit</code> (1 to 500) returns one page, newest first; when more jobs follow, the <code>X-Next-Cursor</code> header holds the <code>cursor</code> of the next page. <code>cursor</code> without <code>limit</code> is 400. Without <code>limit</code>, the first page of 500, newest first — when more jobs follow, the <code>X-Next-Cursor</code> header holds the <code>cursor</code> of the next page (#1233)</td>
+<td>List all jobs (with <code>pipeline_mode</code> and <code>extraction_scope</code>, <code>null</code> for every type). Every entry also carries <code>entity_count</code> and <code>relationship_count</code>, the same values <code>GET /api/jobs/{id}</code> returns (#1272, #1361): the number of rows of the report, <code>0</code> when it has none, never <code>null</code> — both are declared on the list schema <code>JobSummary</code>, like on <code>JobDetail</code>. Optional <code>limit</code> (1 to 500) returns one page, newest first; when more jobs follow, the <code>X-Next-Cursor</code> header holds the <code>cursor</code> of the next page. <code>cursor</code> without <code>limit</code> is 400. Without <code>limit</code>, the first page of 500, newest first — when more jobs follow, the <code>X-Next-Cursor</code> header holds the <code>cursor</code> of the next page (#1233)</td>
 </tr>
 <tr>
 <td><code>GET</code></td>
