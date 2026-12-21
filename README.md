@@ -75,9 +75,11 @@ Two ways to use it:
   provider has a figure reader, its model passes the image probe, TLP allows the
   call and Stage 3 is enabled.
 - **Built against hallucination** — every LLM-returned name is checked against
-  the source text, relationships and techniques must be backed by a verbatim
-  quote, and each relationship is graded `observed` / `reported` / `assessed` /
-  `inferred` / `gap`.
+  the source text, a technique must be backed by a verbatim quote, and the
+  relationships the LLM extracts are asked for one and checked against it. Each
+  relationship carries a label for how the report states it (`observed` /
+  `reported` / `assessed` / `inferred` / `gap`). The label is not a reliability
+  level: [measured precision per label](docs/pipeline.md#what-the-evidence-label-does-not-say).
 - **Clean STIX 2.1** — ATT&CK normalisation, alias canonicalisation
   (`APT34` = `OilRig`), IoCs routed through Indicators, TLP/PAP markings and
   `created_by_ref` on every object, the source document embedded as an
@@ -282,7 +284,7 @@ ran, were skipped (disabled, model missing, no LLM provider) or failed.
 | **3r** Baseline reconciliation | Matches the run's entities and relationships to the STIX 2.1 bundle the analyst gave, and imports the bundle's entries nothing extracted; Stage 4 then merges what the report adds into that bundle (ADR-0090) | enrich jobs only — `STIX_ENRICHMENT_ENABLED`, on by default |
 | **2f** CVE enrichment | Description and CVSS v3 score for each CVE, from a local cache; the CIRCL lookup that fills it is opt-in | always (cache) — network with `CVE_ENRICHMENT` |
 | **4** STIX mapping | SCOs, SDOs, Indicators, relationships, TLP/PAP markings, authoring identity | always |
-| **4b** Graph completion | ATT&CK-curated edges and transitive inference, each labelled as inferred or reported | on by default — policy `completion` |
+| **4b** Graph completion | ATT&CK-curated edges and transitive inference, each labelled as inferred or reported; the ATT&CK-curated ones stay out of the exported bundle unless `completion.reference` is on (ADR-0106) | on by default — policy `completion` |
 | **4c** Long-distance prediction | The LLM links disconnected sub-graphs — a quote is required | opt-in — policy `completion.long_distance` |
 | **5** Validation & export | `stix2` + `stix2-validator`, then `output/{report}_bundle.json` | always |
 
@@ -564,7 +566,8 @@ served at `http://localhost:8000/docs`; the reference is
   Sigma rule quoted in the report becomes an `indicator` holding the rule
   itself — only if it compiles or parses the way OpenCTI requires.
 - **Relationships** — `relationship` SROs with a confidence score and an
-  evidence grade (`x_evidence_label`); edges added by graph completion or by
+  label for how the report states them (`x_evidence_label`, not a reliability
+  level); edges added by graph completion or by
   the policy say which rule produced them.
 - **Provenance** — a TLP (and optional PAP) marking and `created_by_ref` on
   every object, the source document as an `artifact` SCO, and a `report` SDO

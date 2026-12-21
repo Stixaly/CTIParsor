@@ -10,7 +10,7 @@ import Review from './Review'
 
 // #1257 — reloading (or reopening) a report the server already marked
 // `completed` must still show "Download STIX", "Export to OpenCTI" and
-// "Reviewed only".  The buttons were driven by a `useState(false)` that only a
+// "Accepted only".  The buttons were driven by a `useState(false)` that only a
 // finalize in the SAME page session could flip, so they disappeared on every
 // reload even though GET /api/jobs/:id says "status": "completed".
 
@@ -64,6 +64,8 @@ const api = vi.hoisted(() => ({
   finalizeJob: vi.fn(),
   fetchCoverageReportRules: vi.fn(),
   fetchJobFunnel: vi.fn(),
+  fetchBundleStatus: vi.fn(),
+  waitForBundleCurrent: vi.fn(),
 }))
 
 vi.mock('../api/client', async importOriginal => {
@@ -83,7 +85,8 @@ vi.mock('../api/client', async importOriginal => {
     updateRelationship: api.updateRelationship,
     createEntity: vi.fn(), createRelationship: vi.fn(),
     finalizeJob: api.finalizeJob, finalizeJobQuick: vi.fn(() => Promise.resolve({})),
-    waitForBundleCurrent: vi.fn(() => Promise.resolve(true)),
+    fetchBundleStatus: api.fetchBundleStatus,
+    waitForBundleCurrent: api.waitForBundleCurrent,
     fetchBundleWithVerdict: vi.fn(() => Promise.resolve({ bundle: {}, validation: 'validated', exportMode: 'all' })),
     bulkUpdateEntities: vi.fn(),
     sourceUrl: (id: string) => `/api/jobs/${id}/source`,
@@ -126,6 +129,8 @@ beforeEach(() => {
   api.updateEntity.mockClear()
   api.updateRelationship.mockClear()
   api.finalizeJob.mockReset()
+  api.waitForBundleCurrent.mockReset().mockResolvedValue(true)
+  api.fetchBundleStatus.mockReset().mockResolvedValue({ review_revision: 1, bundle_review_revision: 1, bundle_stale: false })
   api.fetchJob.mockReset().mockImplementation(() => Promise.resolve(JOB))
   api.fetchEntities.mockReset().mockImplementation(() => Promise.resolve(ENTITIES))
   api.fetchRelationships.mockReset().mockImplementation(() => Promise.resolve(RELS))
@@ -143,10 +148,38 @@ afterEach(() => {
 
 const opened = () => screen.findAllByText('WellMess', {}, { timeout: 10_000 })
 
-const EXPORT_BUTTONS = ['Download STIX', /Export to OpenCTI/, /Reviewed only/] as const
+const EXPORT_BUTTONS = ['Download STIX', /Export to OpenCTI/, /Accepted only/] as const
+
+describe('Review — opening a report whose stored bundle is behind its rows (#1360)', () => {
+  const STALE = { review_revision: 5, bundle_review_revision: 4, bundle_stale: true }
+
+  it('says "Bundle outdated" and offers no download, although nothing was edited in this session', async () => {
+    api.fetchJob.mockImplementation(() => Promise.resolve(JOB_COMPLETED))
+    api.fetchBundleStatus.mockResolvedValue(STALE)
+    api.waitForBundleCurrent.mockResolvedValue(false)   // the rebuild failed: nothing will publish
+    renderReview()
+    await opened()
+    expect(await screen.findByText(/Bundle outdated/)).toBeInTheDocument()
+    for (const name of EXPORT_BUTTONS) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Complete Review/ })).toBeInTheDocument()
+  }, 20_000)
+
+  it('becomes current again when a rebuild already running publishes', async () => {
+    api.fetchJob.mockImplementation(() => Promise.resolve(JOB_COMPLETED))
+    api.fetchBundleStatus.mockResolvedValue(STALE)
+    let publish: (ok: boolean) => void = () => {}
+    api.waitForBundleCurrent.mockImplementation(() => new Promise<boolean>(r => { publish = r }))
+    renderReview()
+    await opened()
+    expect(await screen.findByText(/Bundle outdated/)).toBeInTheDocument()
+    publish(true)
+    expect(await screen.findByText(/Bundle current/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Download STIX' })).toBeInTheDocument()
+  }, 20_000)
+})
 
 describe('Review — reloading a completed report (#1257)', () => {
-  it('shows Download STIX, Export to OpenCTI and Reviewed only from the server status alone, without any finalize', async () => {
+  it('shows Download STIX, Export to OpenCTI and Accepted only from the server status alone, without any finalize', async () => {
     api.fetchJob.mockImplementation(() => Promise.resolve(JOB_COMPLETED))
     renderReview()
     await opened()
@@ -154,7 +187,7 @@ describe('Review — reloading a completed report (#1257)', () => {
     // The reload case: no finalize ever ran in this session.
     expect(await screen.findByRole('button', { name: 'Download STIX' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Export to OpenCTI/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Reviewed only/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Accepted only/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Complete Review/ })).not.toBeInTheDocument()
     expect(api.finalizeJob).not.toHaveBeenCalled()
   }, 20_000)
@@ -180,7 +213,7 @@ describe('Review — reloading a completed report (#1257)', () => {
     await screen.findByText(/Bundle current/)
     expect(await screen.findByRole('button', { name: 'Download STIX' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Export to OpenCTI/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Reviewed only/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Accepted only/ })).toBeInTheDocument()
   }, 20_000)
 
   it('presses F on a reloaded completed report: downloads the bundle instead of re-running finalize', async () => {

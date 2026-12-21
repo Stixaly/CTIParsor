@@ -3,10 +3,12 @@ import { downloadBundle, bundleFilename } from './downloadBundle'
 
 const api = vi.hoisted(() => ({
   fetchBundleWithVerdict: vi.fn(),
+  fetchBundleStatus: vi.fn(),
 }))
 vi.mock('../api/client', async (orig) => ({ ...(await orig<object>()), ...api }))
 
 beforeEach(() => {
+  api.fetchBundleStatus.mockReset().mockResolvedValue({ review_revision: 1, bundle_review_revision: 1, bundle_stale: false })
   api.fetchBundleWithVerdict.mockReset().mockResolvedValue({
     bundle: { id: 'bundle-1', type: 'bundle', objects: [] },
     validation: 'validated',
@@ -39,10 +41,35 @@ describe('downloadBundle — the object URL is revoked even when the save click 
   })
 })
 
+describe('downloadBundle — a stored bundle older than the review (#1360)', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    api.fetchBundleStatus.mockResolvedValue({ review_revision: 4, bundle_review_revision: 3, bundle_stale: true })
+  })
+
+  it('downloads nothing when the analyst declines', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    expect(await downloadBundle('job-1', 'report.pdf')).toBeNull()
+    expect(confirm.mock.calls[0][0]).toMatch(/older than your review/)
+    expect(api.fetchBundleWithVerdict).not.toHaveBeenCalled()
+  })
+
+  it('downloads it when the analyst confirms', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    expect(await downloadBundle('job-1', 'report.pdf')).toBe('validated')
+  })
+
+  it('asks nothing for an export named by its mode, which is built from the current rows', async () => {
+    const confirm = vi.spyOn(window, 'confirm')
+    expect(await downloadBundle('job-1', 'report.pdf', 'reviewed_only')).toBe('validated')
+    expect(confirm).not.toHaveBeenCalled()
+  })
+})
+
 describe('bundleFilename', () => {
   it('strips the extension and appends the mode suffix', () => {
     expect(bundleFilename('Report.PDF')).toBe('Report_stix.json')
-    expect(bundleFilename('report.pdf', 'reviewed_only')).toBe('report_stix_reviewed_only.json')
+    expect(bundleFilename('report.pdf', 'reviewed_only')).toBe('report_stix_accepted_only.json')
   })
 
   it('falls back to "bundle" for a blank or extension-only name (#630)', () => {

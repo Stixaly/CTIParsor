@@ -78,6 +78,7 @@ def _add_job(db, job_id: str, *, status: str = "completed", **cols) -> None:
         "id": job_id,
         "original_filename": "report.txt",
         "status": status,
+        "bundle_review_revision": 0,   # a bundle of the current rows
         "created_at": ts,
         "updated_at": ts,
         **cols,

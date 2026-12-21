@@ -91,6 +91,11 @@ TYPE_HELD_REASONS: tuple[str, ...] = (
     "no type established for this name",
 )
 
+# ── held_reason of a name the report denies ─────────────────────────────────
+# Every mention of the name is in a sentence that says it was not found
+# (pipeline/entity_negation.py): held with that sentence, never deleted.
+DENIED_PRESENCE_REASON = "the report says it was not observed"
+
 # ── held_reason vocabulary of Stage 3d, relationship verification (#670) ────────
 # Same rule as TYPE_HELD_REASONS above: one vocabulary shared by the producer
 # (pipeline/stage3d_verify.py, which refuses any reason outside it) and the
@@ -196,6 +201,21 @@ def review_class(row: Any) -> str:
     if row["decision_origin"] in HUMAN_ORIGINS:
         return REVIEW_HUMAN
     return REVIEW_AUTOMATIC
+
+
+def edit_confirms(row: Any) -> bool:
+    """Does correcting this row (its type, its name, its verb…) make its
+    acceptance the analyst's?
+
+    Yes for a row accepted automatically: whoever corrects it has read it.  Any
+    other row keeps its decision — a pending one is still to be decided (a held
+    one on its own card, ADR-0082), a rejected one does not come back, and one
+    the analyst accepted is already theirs.
+
+    The acceptance is recorded as `human_bulk`, not `human`: calibration and the
+    auto-accept audit read `human` as "what the extractor said was right", and a
+    row that had to be corrected says the opposite."""
+    return row["accepted"] == 1 and row["decision_origin"] not in HUMAN_ORIGINS
 
 
 def held_from_bulk_accept(row: Any, accepted: bool | None, origin: str) -> bool:

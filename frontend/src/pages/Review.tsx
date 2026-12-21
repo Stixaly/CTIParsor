@@ -19,7 +19,7 @@ import {
   finalizeJob, finalizeJobQuick, sourceUrl, bulkUpdateEntities,
   fetchCoverageReportRules, detectionsExportUrl,
   errorDetail, fetchThresholds, BundleRefusedError, apiFetch, fetchBundleMeta, fetchBundleWithVerdict,
-  waitForBundleCurrent, fetchBundleLedger,
+  fetchBundleStatus, waitForBundleCurrent, fetchBundleLedger,
   summaryUrl, summaryFilename, downloadNavigatorLayer, NAVIGATOR_DOMAINS, type NavigatorDomain,
 } from '../api/client'
 import { downloadBundle } from '../stix/downloadBundle'
@@ -46,7 +46,7 @@ import RelationshipCreator from '../components/review/RelationshipCreator'
 import DragRubberBand from '../components/review/DragRubberBand'
 import KeyboardHelp from '../components/review/KeyboardHelp'
 import TriageTable, { type TriageAction } from '../components/TriageTable'
-import { heldPending, typeLabel } from '../components/review/tokens'
+import { acceptedUnread, editDecision, heldPending, typeLabel } from '../components/review/tokens'
 import EntityPopover from '../components/EntityPopover'
 import { usePromotedRules } from '../hooks/usePromotedRules'
 import { RowWrites, trackWrite, tallyWriteFailures, type WriteResult } from '../components/review/rowWrites'
@@ -411,6 +411,27 @@ export default function Review() {
    *  The route keys <Review> by jobId (App.tsx), so unmount is this controller's only end. */
   const [pollAbort] = useState(() => new AbortController())
 
+  // #1360: `bundleStale` starts false, so a page opened on a bundle older than its rows
+  // (a failed rebuild, an edit from another page) claimed "Bundle current" while the
+  // file still held a rejected element.  Ask the server once the report is reviewable,
+  // then follow a rebuild that may already be running.  An edit made meanwhile has its
+  // own rebuild, whose answer decides (editSeqRef, #809).
+  const reviewable = job?.status === 'for_review' || job?.status === 'completed'
+  useEffect(() => {
+    if (!jobId || !reviewable) return
+    const seq = editSeqRef.current
+    const { signal } = pollAbort
+    void (async () => {
+      const status = await fetchBundleStatus(jobId, signal)
+      if (!status.bundle_stale || editSeqRef.current !== seq) return
+      setBundleStale(true)
+      const current = await waitForBundleCurrent(jobId, { signal, intervalMs: 3_000 })
+      if (!current || editSeqRef.current !== seq) return
+      setBundleStale(false)
+      for (const key of ['bundle', 'bundle-ledger', 'bundleMeta']) qc.invalidateQueries({ queryKey: [key, jobId] })
+    })().catch(() => { /* the page was left, or the status is unreachable: nothing new is claimed */ })
+  }, [jobId, reviewable, pollAbort, qc])
+
   // A drawer belongs to the width it was opened at: crossing a fold puts the
   // panel back in its column (or away), and the drawer state must not
   // survive to reopen it by surprise the next time the window narrows.
@@ -456,6 +477,10 @@ export default function Review() {
     ).length
     return { chars, approxChunks, iocCount, nerCount, llmCount, ttpCount, relCount: localRels.length }
   }, [job, localEntities, localRels])
+
+  const acceptedUnreadCount = useMemo(
+    () => localEntities.filter(acceptedUnread).length + localRels.filter(acceptedUnread).length,
+    [localEntities, localRels])
 
   const autoAcceptedCount = localEntities.filter(e => e.autoAccepted && e.accepted === true).length
 
@@ -626,7 +651,7 @@ export default function Review() {
       hintFromBundle(`"${entity.value}"`)
       return
     }
-    setLocalEntities(es => es.map(e => e.id === id ? { ...e, entity_type } : e))
+    setLocalEntities(es => es.map(e => e.id === id ? { ...e, entity_type, ...editDecision(e), autoAccepted: false } : e))
     void entityWrite([id], () => updateEntity(jobId!, id, { entity_type })).then(res => {
       // An older change that fails while a newer one was sent is reported too (#1254).
       const note = changeTypeFailureNote(res, entity?.value ?? id)
@@ -744,7 +769,7 @@ export default function Review() {
       hintFromBundle(`"${rel.source_value} → ${rel.target_value}"`)
       return
     }
-    setLocalRels(rs => rs.map(r => r.id === id ? { ...r, relationship_type } : r))
+    setLocalRels(rs => rs.map(r => r.id === id ? { ...r, relationship_type, ...editDecision(r) } : r))
     if (!rel?._localOnly) {
       void relWrite([id], () => updateRelationship(jobId!, id, { relationship_type }))
         .then(res => reportRelWrite(res, 'Could not update relationship', () => setRelType(id, relationship_type)))
@@ -760,7 +785,7 @@ export default function Review() {
       hintFromBundle(`"${rel.source_value} → ${rel.target_value}"`)
       return
     }
-    setLocalRels(rs => rs.map(r => r.id === id ? { ...r, ...patch } : r))
+    setLocalRels(rs => rs.map(r => r.id === id ? { ...r, ...patch, ...editDecision(r) } : r))
     if (!rel?._localOnly) {
       void relWrite([id], () => updateRelationship(jobId!, id, patch))
         .then(res => reportRelWrite(res, 'Could not update relationship', () => setRelDates(id, patch)))
@@ -1042,7 +1067,7 @@ export default function Review() {
     if (!jobId) return
     const verdict = bundleMeta?.validation
     if (verdict === 'unverified' || verdict === 'unknown') {
-      const what = mode === 'reviewed_only' ? 'the reviewed-only export' : 'this bundle'
+      const what = mode === 'reviewed_only' ? 'the accepted-only export' : 'this bundle'
       if (!window.confirm(
         `This bundle's validation verdict is "${verdict}" — ` +
         (verdict === 'unverified'
@@ -1362,6 +1387,7 @@ export default function Review() {
         navigatorDownloading={downloadingNavigator}
         bundleValidation={bundleMeta?.validation ?? null}
         unreviewed={bundleMeta?.unreviewed ?? null}
+        acceptedUnread={acceptedUnreadCount}
         onRevalidate={readOnly ? undefined : handleRevalidate}
         revalidating={revalidating}
         onDownloadSigma={handleDownloadSigma}

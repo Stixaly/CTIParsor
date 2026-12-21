@@ -754,6 +754,27 @@ ledger with its origin (ADR-0013, amendment of 2026-10-26).
 - The finalize also reads the rejected and held relationship rows, but only to refuse
   their triples; it never ships them (`api/worker.py`).
 
+## What the evidence label does not say
+
+`x_evidence_label` (`observed`, `reported`, `assessed`, `inferred`, `gap`) names how the
+report states a relationship. The language model or the rule that built the relationship
+chooses it, and no check confirms it. It is **not** a reliability level. On the bundles
+CTIParsor 1.1.0 built from the eight in-house reports (320 gold relationships, 647 scored),
+the strongest label was not the most precise one:
+
+| Label | Correct | Wrong | Precision |
+|---|--:|--:|--:|
+| `observed` | 28 | 175 | 0.138 |
+| `reported` | 108 | 275 | 0.282 |
+| `assessed` | 3 | 26 | 0.103 |
+| `inferred` | 5 | 45 | 0.100 |
+| all | 144 | 503 | 0.223 |
+
+Eight reports are a small sample, used to measure and never to tune (ADR-0060). Judge a
+relationship on its quoted sentence (`x_evidence_text`), and do not filter on the label to
+keep the "surest" ones. `confidence` does not replace it: at 90 or more, 95 of 338
+relationships were correct.
+
 ## MITRE ATT&CK data
 
 Stages 2b, 2c, 3c, 3f, 4 and 4b use pre-built local indexes in `pipeline/data/`. That

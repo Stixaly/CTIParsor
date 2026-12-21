@@ -739,7 +739,7 @@ _FINALIZE_RESPONSES: dict[int | str, dict[str, Any]] = {
 }
 
 
-def _bundle_stale(conn, job_id: str) -> bool:
+def bundle_is_stale(conn, job_id: str) -> bool:
     """Whether the job's stored bundle is not the one its current rows build (#1063).
 
     True when `review_revision` moved past `bundle_review_revision` (ADR-0086), or a
@@ -815,7 +815,7 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
                     # Deleted between the read in the route and this write: 404, and the
                     # transaction rolls the upsert back, so no orphan row is left.
                     raise HTTPException(404, "Job not found")
-                stale = _bundle_stale(conn, job_id)
+                stale = bundle_is_stale(conn, job_id)
                 queue_loop.notify_rebuild_queued(conn)
     # This process runs the jobs (role `all`): kick the loop so the rebuild starts
     # before the response is written, as enqueueing a job does (ADR-0046 item 5).
@@ -1208,12 +1208,15 @@ def _select_bundle_export(job_id: str, mode: str | None) -> tuple[Any, str, dict
             "bundle_ledger_json, original_filename FROM jobs WHERE id=?",
             (job_id,),
         ).fetchone()
+        stale = bundle_is_stale(conn, job_id)
     if not row:
         raise HTTPException(404, "Job not found")
     if not row["bundle_json"]:
         raise HTTPException(404, "Bundle not yet available")
     stored_mode = bundle_export.resolve_export_mode(None, row["bundle_build_json"])
-    if mode is None or mode == stored_mode:
+    # A mode asked for by name is always the current rows' (#1360): when the stored
+    # bundle is behind them, that export is built on demand like the other one.
+    if mode is None or (mode == stored_mode and not stale):
         if row["bundle_validation"] == "invalid":
             raise _bundle_refused(_stored_errors(row["bundle_validation_errors"]))
         return row, stored_mode, None
@@ -1337,7 +1340,7 @@ def get_bundle_status(job_id: str):
         row = conn.execute(
             "SELECT review_revision, bundle_review_revision FROM jobs WHERE id=?", (job_id,)
         ).fetchone()
-        stale = _bundle_stale(conn, job_id)
+        stale = bundle_is_stale(conn, job_id)
     return {"review_revision": row["review_revision"],
             "bundle_review_revision": row["bundle_review_revision"],
             "bundle_stale": stale}

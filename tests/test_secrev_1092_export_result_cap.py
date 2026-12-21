@@ -95,7 +95,7 @@ def _add_job(db, job_id, bundle_json):
     with db.get_conn() as conn:
         conn.execute(
             "INSERT INTO jobs (id, original_filename, status, bundle_json, bundle_validation, tlp_level, "
-            "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+            "bundle_review_revision, created_at, updated_at) VALUES (?,?,?,?,?,?,0,?,?)",
             (job_id, "report.txt", "completed", bundle_json, "validated", "CLEAR", ts, ts),
         )
         conn.commit()
