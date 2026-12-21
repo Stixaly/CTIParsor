@@ -9168,8 +9168,11 @@ and seed 13, so the differences mix the release and the model. Runs <code>qualif
 <li>
 <p><strong>Install/upgrade scripts hardened (#1217).</strong> <code>setup.sh</code> strips quotes from <code>CTI_DB_PASSWORD</code> exactly like
   the Makefile; <code>db_upgrade.sh FORCE=1</code> now <code>pg_dump</code>s the target database into <code>backups/</code> before any
-  <code>--clean</code>, and the script runs under <code>umask 077</code>; <code>.secrets/db_password</code> is <code>chmod 600</code>; <code>alpine:latest</code>
-  in the offline packaging scripts is pinned by digest.</p>
+  <code>--clean</code>, and the script runs under <code>umask 077</code>; <code>.secrets/db_password</code> stays <code>644</code> inside its <code>700</code>
+  directory, because postgres (uid 70) and app/worker (uid 1001) read the bind-mounted file under their own
+  uids: a <code>600</code> file, briefly on <code>main</code>, stopped postgres at start on a native-Linux Docker daemon (if you ran
+  <code>setup.sh</code> from <code>main</code> between #1299 and #1363, run it again); <code>alpine:latest</code> in the offline packaging
+  scripts is pinned by digest.</p>
 </li>
 <li><strong>The targets product needs one threat actor</strong> (ADR-0101). Stage 4 no longer links every threat actor of a
   report to every country and sector it targets: the product is built only if the report names one actor,
