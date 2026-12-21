@@ -106,18 +106,22 @@ names a released image: the same digest as the `sha-` tag of the release's
 commit, with nothing rebuilt (ADR-0085). `X.Y` is set too and follows the highest
 patch release of that line. A registry tag name can be pushed again and a digest
 cannot change, so the Release notes give the digests, and `.env` pins them, as
-above (see [releasing.md](releasing.md)); for 1.0.0:
+above (see [releasing.md](releasing.md)); for 1.1.0:
 
 ```dotenv
 # .env
-CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:93fc081530d1f7f014221935ffb05ba2ecf3fa166e4de6af483806c5621af28d
+CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:ae333094d46f8dde58354f70c07647b5db9266831ce60a33e8b3dc48ae913fd1
+CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@sha256:86891982f013216072bdad2a0992ee4c9a11caa783dcbec3dafc65b590310b27
 ```
 
-(1.0.0 predates #1067: it shipped one image, so it has no `CTI_WORKER_IMAGE`
-to pin; from the first two-image release on, the Release notes give both
-digests and `.env` pins both, as above.)
+(1.0.0 and earlier predate #1067: they shipped one image, so they have no
+`CTI_WORKER_IMAGE` to pin.)
 
-1.0.0, the latest release, is the image of commit ee7847f, digest
+1.1.0, the latest release, is the image of commit 5ce8d9e, digest
+`sha256:ae333094d46f8dde58354f70c07647b5db9266831ce60a33e8b3dc48ae913fd1`, and its worker image
+`sha256:86891982f013216072bdad2a0992ee4c9a11caa783dcbec3dafc65b590310b27`; on 2026-12-21 the names `1.1.0`, `1.1`, `latest` and
+`sha-5ce8d9ea3a4dbc0e7bb22d8464f3356fd8f138c8` all pointed to them.
+1.0.0 is the image of commit ee7847f, digest
 `sha256:93fc081530d1f7f014221935ffb05ba2ecf3fa166e4de6af483806c5621af28d`; on
 2026-11-15 the names `1.0.0`, `1.0` and `sha-ee7847f359cbc5001a871768439e33439a0b7d94`
 all pointed to it. 0.8.0 is the image of commit 5b6b5c3, digest

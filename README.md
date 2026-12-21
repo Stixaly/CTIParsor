@@ -140,15 +140,14 @@ Docker is the only supported way to install, develop and run CTIParsor
 [Releases page](https://github.com/Stixaly/CTIParsor/releases) has an archive
 of the repository at its tag (`compose.yaml`, `docker/`, `setup.sh`,
 `.env.example`: what Compose needs beside the images) and, in its notes, the
-digests of its images. The first two lines name 1.0.0, the latest release when
-this was written; for a newer one, take the three values from its notes.
-(1.0.0 predates the second image, #1067: it shipped one, so both lines carry
-the same digest and its `compose.yaml` reads no `CTI_WORKER_IMAGE`.)
+digests of its images: the `api` image and the `worker` image (#1067). The
+first two lines name 1.1.0, the latest release when this was written; for a
+newer one, take the three values from its notes.
 
 <!-- scripts/check_clean_install.sh: INSTALL_FILES -->
 ```bash
-version=1.0.0 digest=sha256:93fc081530d1f7f014221935ffb05ba2ecf3fa166e4de6af483806c5621af28d
-worker_digest=sha256:93fc081530d1f7f014221935ffb05ba2ecf3fa166e4de6af483806c5621af28d
+version=1.1.0 digest=sha256:ae333094d46f8dde58354f70c07647b5db9266831ce60a33e8b3dc48ae913fd1
+worker_digest=sha256:86891982f013216072bdad2a0992ee4c9a11caa783dcbec3dafc65b590310b27
 curl -fsSLO https://github.com/Stixaly/CTIParsor/releases/download/v$version/ctiparsor-$version.tar.gz
 curl -fsSLO https://github.com/Stixaly/CTIParsor/releases/download/v$version/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
@@ -159,7 +158,7 @@ echo "CTI_IMAGE=ghcr.io/stixaly/ctiparsor@$digest" >> .env
 echo "CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@$worker_digest" >> .env
 ```
 
-`sha256sum` must print `ctiparsor-1.0.0.tar.gz: OK` (with your version).
+`sha256sum` must print `ctiparsor-1.1.0.tar.gz: OK` (with your version).
 `setup.sh` writes `.env` from `.env.example` and a database password; it
 downloads and starts nothing. Choose the LLM provider in `.env` now
 ([Configuration](#configuration)). With `ANTHROPIC_API_KEY=` empty, Stage 3 is
@@ -209,7 +208,7 @@ a release): a clone at a release tag, with no `CTI_IMAGE` or
 
 ```bash
 git clone https://github.com/Stixaly/CTIParsor.git && cd CTIParsor
-git checkout v1.0.0              # a release tag; main is where development happens
+git checkout v1.1.0              # a release tag; main is where development happens
 bash setup.sh
 docker compose build             # or: make docker-build (stamps the git revision)
 docker compose up -d
