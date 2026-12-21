@@ -317,6 +317,8 @@ def test_reviewed_only_uses_the_on_demand_bundle(temp_db_client, temp_db):
             "VALUES (?,'nav',?,'ttp',?,?,?,'llm',0.95)",
             [("t1", "PowerShell", "T1059.001", 1, "human"), ("t2", "Valid Accounts", "T1078", None, None)],
         )
+        # The refused bundle is the current rows' one: a stale one would be built again (#1360).
+        conn.execute("UPDATE jobs SET bundle_review_revision=review_revision WHERE id='nav'")
         conn.commit()
     # A refused stored export must not prevent a request for the other mode.
     for mode, expected_status in (("all", 409), ("reviewed_only", 200)):
