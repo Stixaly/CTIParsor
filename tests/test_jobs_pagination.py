@@ -64,7 +64,7 @@ def test_without_params_the_whole_list_is_returned_as_before(temp_db_client, job
     assert len(body) == len(jobs)
     assert set(body[0]) == {"id", "original_filename", "status", "tlp_level", "pap_level", "pipeline_mode",
                             "extraction_scope", "created_at", "updated_at", "entity_count",
-                            "relationship_count"}  # counts added by #1272
+                            "relationship_count", "imported_by", "can_delete"}  # counts #1272, delete verdict #1273
     assert [job["created_at"] for job in body] == sorted((job["created_at"] for job in body), reverse=True)
 
 

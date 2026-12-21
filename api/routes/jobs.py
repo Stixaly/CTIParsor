@@ -314,7 +314,7 @@ def _stored_errors(raw: str | None) -> list[str]:
 
 
 _JOB_SUMMARY_COLUMNS = ("SELECT id, original_filename, status, tlp_level, pap_level, pipeline_mode, "
-                        "extraction_scope_json, created_at, updated_at FROM jobs")
+                        "extraction_scope_json, created_at, updated_at, imported_by FROM jobs")
 _CURSOR_MALFORMED = "malformed cursor"
 
 
@@ -344,7 +344,8 @@ def _counts_by_job(conn, job_ids: list[str]) -> dict[str, dict[str, int]]:
     return counts
 
 
-def _summary(row, counts: dict | None = None) -> dict:
+def _summary(row, user: User | None, counts: dict | None = None) -> dict:
+    imported_by = row["imported_by"]
     counts = counts or {}
     return {
         "id": row["id"],
@@ -356,6 +357,12 @@ def _summary(row, counts: dict | None = None) -> dict:
         "extraction_scope": _extraction_scope(row["extraction_scope_json"]),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
+        # #1273: who imported the report, and whether THIS user may delete it (the
+        # same verdict DELETE /api/jobs/{id} enforces, `may_delete` below), so the
+        # dashboard can show its Delete button only where it would not 403.  With
+        # AUTH_MODE=off there is no user and every write is allowed, as elsewhere.
+        "imported_by": imported_by,
+        "can_delete": user is None or may_delete(user, imported_by),
         # Additive fields (#1272), same values as GET /api/jobs/{id}; 0 until the job has rows.
         "entity_count": counts.get("entity_count", 0),
         "relationship_count": counts.get("relationship_count", 0),
@@ -391,12 +398,16 @@ def list_jobs(
     response: Response,
     limit: int | None = Query(None, ge=1, le=500, description="Most jobs in this page (1-500)."),
     cursor: str | None = Query(None, description="The X-Next-Cursor of the previous page."),
+    user: User | None = Depends(current_user),
 ):
     """Every job, newest first.  Without `limit`, the first page of 500 — the same ceiling as the
     explicit `limit` (#1233).  A page holds at most `limit` jobs, ordered by created_at DESC then id
     DESC; when more jobs follow, the response header X-Next-Cursor holds the cursor of the next page
     (keyset pagination, no OFFSET).  Every entry also carries entity_count and relationship_count,
-    the same values GET /api/jobs/{id} returns (#1272)."""
+    the same values GET /api/jobs/{id} returns (#1272).
+
+    Each entry also carries `imported_by` and `can_delete` (#1273): the delete verdict for the
+    signed-in user, so a client never offers a Delete the server would refuse."""
     if limit is None:
         if cursor is not None:
             raise HTTPException(400, "cursor needs limit")
@@ -419,7 +430,7 @@ def list_jobs(
     if len(rows) > limit:
         last = page[-1]
         response.headers["X-Next-Cursor"] = _encode_cursor(last["created_at"], last["id"])
-    return [_summary(row, counts.get(row["id"])) for row in page]
+    return [_summary(row, user, counts.get(row["id"])) for row in page]
 
 
 def _enrichment(conn, job_id: str) -> dict:

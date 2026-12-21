@@ -19,6 +19,7 @@ import {
 } from '../review/tokens'
 import TriCheckbox from './TriCheckbox'
 import { detectionsExportUrl, downloadExportSelection, errorDetail } from '../../api/client'
+import { useCanWrite } from '../../context/AuthContext'
 
 const mono = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
 
@@ -173,6 +174,9 @@ export default function CoverageExportPanel({
   // The server's own message (e.g. a 413 "at most 500 promoted rule ids…"),
   // not a boolean: the analyst must see WHY the export failed (#1249).
   const [error, setError] = useState<string | null>(null)
+  // The export is an analyst operation (GET/POST detections/export answer 403 to a
+  // reader): a reader gets no Download ZIP at all (#1273).
+  const canWrite = useCanWrite()
 
   // Distinct rule ids grouped by format, plus per-format corpus buckets.
   const { formatIds, byCorpus, corporaTotal, totalBytes } = useMemo(() => {
@@ -645,6 +649,17 @@ export default function CoverageExportPanel({
             }}
           >
             Nothing selected
+          </span>
+        ) : !canWrite ? (
+          <span
+            style={{
+              padding: '8px 16px',
+              color: 'var(--ink-4)',
+              fontSize: 14,
+              fontWeight: 500,
+            }}
+          >
+            ZIP export is available to analysts
           </span>
         ) : selection.excluded.size === 0 && !hasPromoted ? (
           // Full set rides the GET so the browser streams it — no blob in memory.

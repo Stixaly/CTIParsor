@@ -468,7 +468,7 @@ export default function TopChrome({
             {bundleValidation === 'validated' ? 'Validated' : bundleValidation === 'unverified' ? 'Unverified' : bundleValidation === 'unknown' ? 'Unknown' : 'Refused'}
           </span>
         ) : null}
-        {bundleValidation === 'unknown' && onRevalidate ? (
+        {!readOnly && bundleValidation === 'unknown' && onRevalidate ? (
           <button
             className="btn-ghost"
             onClick={onRevalidate}

@@ -110,3 +110,34 @@ describe('Dashboard — the remove button of an activity card (#875)', () => {
     expect(await screen.findByRole('button', { name: 'Remove job' })).toBeInTheDocument()
   })
 })
+
+// #1273 — DELETE /api/jobs/{id} is an admin's, or the importing analyst's
+// (server: may_delete, 403 otherwise). GET /api/jobs carries can_delete per
+// entry, and the dashboard shows Delete only where it is true.
+describe('Dashboard — Delete follows the server’s can_delete (#1273)', () => {
+  const OWN = { ...JOB, id: 'job-own', original_filename: 'own.pdf', can_delete: true } as Job
+  const FOREIGN = { ...JOB, id: 'job-foreign', original_filename: 'foreign.pdf', can_delete: false } as Job
+
+  it('an analyst sees Delete only on the report they may delete', async () => {
+    api.fetchJobs.mockResolvedValue([OWN, FOREIGN])
+    renderAs('analyst')
+
+    await screen.findByText('foreign.pdf')
+    expect(screen.getAllByRole('button', { name: 'Delete report' })).toHaveLength(1)
+  })
+
+  it('a reader sees no Delete even on a report marked can_delete', async () => {
+    api.fetchJobs.mockResolvedValue([OWN])
+    renderAs('reader')
+
+    await screen.findByText('own.pdf')
+    expect(screen.queryByRole('button', { name: 'Delete report' })).not.toBeInTheDocument()
+  })
+
+  it('an entry without can_delete (older server) keeps the analyst’s Delete', async () => {
+    api.fetchJobs.mockResolvedValue([JOB])
+    renderAs('analyst')
+
+    expect(await screen.findByRole('button', { name: 'Delete report' })).toBeInTheDocument()
+  })
+})
