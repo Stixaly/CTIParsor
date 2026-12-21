@@ -476,13 +476,28 @@ def requeue_orphan_rebuilds(*, unconditional: bool = False, exclude_ids: Iterabl
         return 0
 
 
-def heartbeat_rebuilds(worker_id: str = WORKER_ID) -> int:
-    """Stamp `heartbeat_at` on the `running` rebuild rows this worker owns; returns how many."""
+def heartbeat_rebuilds(worker_id: str = WORKER_ID, *, only_job_ids: Iterable[str] | None = None) -> int:
+    """Stamp `heartbeat_at` on the `running` rebuild rows this worker owns; returns how many.
+
+    `only_job_ids` (the calling loop's `running_rebuild_ids`, #1230) restricts the stamp to the
+    rebuilds this loop has a handle for: a `running` row whose handle is gone — a failed
+    `thread.start()`, or one whose give-back UPDATE also failed — is then left to its lease, and
+    `requeue_orphan_rebuilds` takes it back instead of the heartbeat refreshing it forever.
+    """
     try:
+        if only_job_ids is None:
+            where = "status='running' AND worker_id=?"
+            params: tuple = (worker_id,)
+        else:
+            ids = [str(j) for j in only_job_ids]
+            if not ids:
+                return 0
+            where = f"status='running' AND worker_id=? AND job_id IN ({','.join('?' * len(ids))})"
+            params = (worker_id, *ids)
         conn = get_conn()
         cur = conn.execute(
-            f"UPDATE rebuild_jobs SET heartbeat_at={_PG_NOW_ISO} WHERE status='running' AND worker_id=?",
-            (worker_id,),
+            f"UPDATE rebuild_jobs SET heartbeat_at={_PG_NOW_ISO} WHERE {where}",
+            params,
         )
         return cur.rowcount
     except Exception as exc:
@@ -814,14 +829,18 @@ class WorkerLoop:
                                    "not starting it twice")
                     continue
                 self._rebuild_handles[job_id] = None
-            thread = threading.Thread(
-                target=self._rebuild_worker, args=(job_id, requested_revision, quick, mode),
-                name=f"rebuild-{job_id}", daemon=True,
-            )
-            with self._lock:
-                if job_id in self._rebuild_handles:
-                    self._rebuild_handles[job_id] = thread
             try:
+                # #1230: the construction is inside the try too — a raise between the
+                # claim and start() (constructor included) must take the same path,
+                # or the `None` handle would stay forever and still count in
+                # running_rebuild_ids, so the heartbeat would refresh the row forever.
+                thread = threading.Thread(
+                    target=self._rebuild_worker, args=(job_id, requested_revision, quick, mode),
+                    name=f"rebuild-{job_id}", daemon=True,
+                )
+                with self._lock:
+                    if job_id in self._rebuild_handles:
+                        self._rebuild_handles[job_id] = thread
                 thread.start()
             except Exception as exc:
                 # #1230: a failed start must not leave the row `running` forever —
@@ -836,13 +855,17 @@ class WorkerLoop:
                     with _lock:
                         with get_conn() as conn:
                             with transaction(conn):
-                                cur = conn.execute(
+                                # No notify here (secrev-1230): the row keeps its
+                                # created_at, so a NOTIFY would make every listening
+                                # loop reclaim it at once and hot-loop
+                                # claim/fail/give-back/notify while thread resources
+                                # are exhausted. The next poll (WORKER_POLL_S) or
+                                # the next completed rebuild's kick reclaims it.
+                                conn.execute(
                                     "UPDATE rebuild_jobs SET status='pending', worker_id=NULL, heartbeat_at=NULL, "
                                     "result=? WHERE job_id=? AND status='running' AND worker_id=?",
                                     (f"could not start the rebuild thread: {safe_exc}", job_id, self.worker_id),
                                 )
-                                if cur.rowcount > 0:
-                                    notify_rebuild_queued(conn)
                 except Exception as inner:
                     logger.error("Could not give the rebuild of job %s back after a failed thread start: %s",
                                  one_line(job_id), _safe_error(inner))
@@ -905,7 +928,10 @@ class WorkerLoop:
         # error must not silence the liveness refresh for a whole period.
         if not self._stamp_ok or now - self._last_heartbeat >= self.heartbeat_s:
             heartbeat(self.running_ids, self.worker_id)
-            heartbeat_rebuilds(self.worker_id)
+            # #1230: stamp only the rebuilds this loop has a handle for, so a `running`
+            # row whose thread never started is left to its lease and requeued, not
+            # refreshed forever.
+            heartbeat_rebuilds(self.worker_id, only_job_ids=self.running_rebuild_ids)
             # A loop asked to stop writes no row: forget() may already have
             # deleted it (stop_embedded waits 5 s for the thread, then forgets).
             if not self._stop.is_set():

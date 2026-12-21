@@ -10,12 +10,12 @@ theme.
 
 ## [Unreleased]
 
-- **`JobSummary` declares `entity_count` / `relationship_count` (#1361).** `GET /api/jobs` already returned the two
-  counters (from #1272/#1336) but the list schema did not declare them, so a client built from the schema could not
-  rely on them and the versioned contract had no entry. Both are now required integers on `JobSummary` (same
-  semantics as `JobDetail`: rows of the report, `0` never `null`), `contract/openapi.json` is regenerated (+2 entries,
-  `GET /api/jobs response:200[].*`), and `docs/api.md` documents them. Schema-level assertion added so the omission
-  cannot come back silently.
+- **Queue: a rebuild whose worker thread cannot start is handed back, and the heartbeat only stamps rebuilds with a live thread (#1230).**
+  If `threading.Thread` construction or `start()` fails after the rebuild was claimed `running`, the row is set back to
+  `pending` (conditional `UPDATE … WHERE status='running' AND worker_id=?`) and the handle is dropped, so the lease
+  expires and `requeue_orphan_rebuilds` can take it again; the give-back no longer NOTIFYs (no claim→fail→notify hot loop
+  across workers). `heartbeat_rebuilds` accepts `only_job_ids`, and the loop only heartbeats rebuilds present in
+  `running_rebuild_ids`: a `running` row without a live thread is no longer refreshed forever.
 ## [1.1.0] - 2026-12-21
 
 CTIParsor 1.1.0 is the first minor release of the 1.x line: everything merged on `main` since 1.0.0
