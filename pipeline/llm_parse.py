@@ -327,6 +327,11 @@ def _gemini_subset(node: Any) -> Any:
     return node
 
 
+# Providers reached through the OpenAI-compatible `response_format` field.
+# Gemini is handled first below (its own keyword subset).
+_OPENAI_COMPATIBLE = ("mistral", "ollama", "lmstudio", "vllm", "gemini")
+
+
 def provider_json_constraint(provider: str | None, name: str, schema: dict) -> tuple[dict, str]:
     """The request fields that constrain `provider`'s answer to `schema`, and
     the path those fields take — what the run config records (issue #955).
@@ -352,20 +357,36 @@ def provider_json_constraint(provider: str | None, name: str, schema: dict) -> t
       as-is, every call would fail with a 400 INVALID_ARGUMENT.
     - anything else: no constraint; the answer is parsed and repaired as
       before.
+
+    An array at the root (3d and 3t answer a list) gets no `response_format`:
+    the OpenAI-compatible form expects an object there, and a server that
+    enforces it refuses the whole call with a 400 ("response_format schema
+    must have type object at its root"), measured on a llama.cpp-style
+    server.  vLLM accepted it, but the constraint is not worth a call lost
+    elsewhere: those answers are parsed and repaired as before #955.
     """
     prov = (provider or "").lower()
     if prov == "anthropic":
         return ({"output_config": {"format": {"type": "json_schema", "schema": schema}}},
                 "output_config.format")
+    if prov in _OPENAI_COMPATIBLE and schema.get("type") == "array":
+        return {}, "none"
     if prov == "gemini":
         return ({"response_format": {"type": "json_schema",
                                      "json_schema": {"name": name, "schema": _gemini_subset(schema)}}},
                 "response_format.json_schema")
-    if prov in ("mistral", "ollama", "lmstudio", "vllm"):
+    if prov in _OPENAI_COMPATIBLE:
         return ({"response_format": {"type": "json_schema",
                                      "json_schema": {"name": name, "schema": schema, "strict": True}}},
                 "response_format.json_schema")
     return {}, "none"
+
+
+def array_root_constrained(provider: str | None) -> bool:
+    """Whether `provider` gets a constraint for a schema whose root is an
+    array (the 3d and 3t answers): only where provider_json_constraint
+    sends one."""
+    return provider_json_constraint(provider, "response", {"type": "array"})[1] != "none"
 
 
 def json_constraint_path(provider: str | None) -> str:

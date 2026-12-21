@@ -38,6 +38,7 @@ from pipeline.llm_parse import (
     SPOTLIGHT_RULE,
     JsonScan,
     ScanExhausted,
+    array_root_constrained,
     effective_response_schema,
     fit_report,
     fit_report_kept,
@@ -1589,7 +1590,10 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
             "enabled": json_constraint_enabled(),
             "path": json_constraint_path(_PROVIDER),
             "consensus_path": json_constraint_path(second) if second else "",
-            "calls": (["extraction", "doc_relations", "verify_3d", "select_3f", "type_3t"]
+            # verify_3d and type_3t answer an array: listed only where the
+            # provider is sent a constraint for it (llm_parse).
+            "calls": ([c for c in ("extraction", "doc_relations", "verify_3d", "select_3f", "type_3t")
+                       if c not in ("verify_3d", "type_3t") or array_root_constrained(_PROVIDER)]
                       + (["extraction_no_rels", "pair_verdict"] if rel_mode == "two_pass" else [])),
         },
         # Issue #964: the two-pass relation mode changes what Stage 3 returns
