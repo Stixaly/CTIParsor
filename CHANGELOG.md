@@ -459,6 +459,12 @@ theme.
   scope`; Stage 4 builds no Indicator when `indicator` is left out; the Stage 4 record and the funnel count
   what was removed per type, without values. It is not reachable from the API or the page yet, and a run
   without a scope is unchanged.
+- **Coverage export streams the ZIP instead of buffering it in memory, and sanitizes the rule format path (#1249).**
+  The export ZIP is written to a `SpooledTemporaryFile` and returned as a `StreamingResponse` (no more 268 MB
+  `BytesIO`/`getvalue()`), the `format` column value goes through `_safe_slug` before entering a zip entry path (no
+  `..` segment), and the UI disables the download link while a request is pending and shows the server's error message
+  (e.g. the 413 promotion cap) instead of a generic one. Covered by `tests/test_issue_1249.py` and
+  `CoverageExportPanel.issue1249.test.tsx`.
 - **The review page gives the report its space back.** The skipped stages, the run configuration and the
   stage volumes are one folded "Run details" line instead of three; opened, the panel scrolls on its own
   instead of pushing the report out of the window. The relationship rail starts folded to its header while
