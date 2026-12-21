@@ -109,7 +109,9 @@ def test_a_denied_name_is_held_with_its_sentence_and_not_accepted(temp_db, monke
         assert rows[name]["held_reason"] == decisions.DENIED_PRESENCE_REASON
         assert rows[name]["evidence_text"] == DENIED
         assert text[rows[name]["evidence_start"]:rows[name]["evidence_end"]] == DENIED
-    assert rows["WellMess"]["accepted"] == 1 and rows["WellMess"]["held_reason"] is None
+    # One row per source: the detector's, above the auto-accept level, and the LLM's, below it.
+    wellmess = {r["source"]: (r["accepted"], r["held_reason"]) for r in _rows(temp_db) if r["value"] == "WellMess"}
+    assert wellmess == {"gazetteer": (1, None), "llm": (None, None)}
     # What Stage 4 is given afterwards: the same objects, without the held names.
     assert [e.value for e in entities] == ["WellMess"]
     assert (llm.tools, llm.malware_families, llm.campaign_name) == ([], ["WellMess"], None)
