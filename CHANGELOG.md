@@ -451,6 +451,11 @@ theme.
   `GET /api/jobs/{id}` return `extraction_scope`, and the run config records it. The worker runs with it and
   Finalize builds no Indicator when the scope leaves it out. A job without a scope is unchanged. The page does
   not offer the choice yet.
+- **Review/Graph messages are no longer misleading (#1251).**
+  The undo auto-accept tally counts only the latest failed writes (superseded ones are reported separately), the split
+  panel announces when the value already exists on an entity of the same type (and refuses a type collision up front),
+  and graph nodes sharing a value across different types are flagged. Covered by `rowWrites.issue1251.test.ts`,
+  `SplitPanel.issue1251.test.tsx`, `buildGraphData.issue1251.test.ts`.
 - **The pipeline can extract only the STIX types a report chooses (ADR-0117, lot 1, pipeline only).**
   `Document.extraction_types` (`None` = every type) and the new `pipeline/extraction_scope.py`: the 19 types
   offered, the four presets, and one filter applied after Stage 3r and before `extraction_ready`, once the

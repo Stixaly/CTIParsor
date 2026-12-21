@@ -37,7 +37,7 @@ import { isImported, type LedgerRelationship } from '../types'
 import { typeDot, typeSoft, typeInk, typeLabel, REL_TYPES, suggestRelType, confPct, TYPE_GROUPS, verbsForPair } from '../components/review/tokens'
 import GraphCanvas, { type GraphCanvasHandle } from '../components/graph/GraphCanvas'
 import { type GraphNode, type GraphEdge, type EdgeKind, getTier } from '../components/graph/graphLayout'
-import { buildGraphData, filterEntities, filterRelations, isRecord, normalizeLedger, safeText, type GraphData } from '../components/graph/buildGraphData'
+import { buildGraphData, filterEntities, filterRelations, findSharedValues, isRecord, normalizeLedger, safeText, type GraphData } from '../components/graph/buildGraphData'
 import { buildBundleGraph } from '../components/graph/buildBundleGraph'
 import {
   BaselineLegend, BundleMeta, BundleNodeDetail, DiffPanel, EdgeDetail, FateChip, ProvenanceLegend,
@@ -62,6 +62,9 @@ const SERIF: React.CSSProperties = { fontFamily: "'Source Serif 4', Georgia, ser
 function GraphSearch({ nodes, onPick }: { nodes: GraphNode[]; onPick: (id: string) => void }) {
   const [q, setQ]       = useState('')
   const [open, setOpen] = useState(false)
+  // #1251: values shared by several nodes — their by-value links land on one
+  // of them (last writer wins), so the homonyms are flagged in the results.
+  const sharedByValue = useMemo(() => findSharedValues(nodes), [nodes])
   const results = useMemo(() => {
     if (!q.trim()) return []
     const s = q.toLowerCase()
@@ -104,21 +107,31 @@ function GraphSearch({ nodes, onPick }: { nodes: GraphNode[]; onPick: (id: strin
           borderRadius: 8, marginTop: 3, boxShadow: 'var(--shadow-pop)',
           overflow: 'hidden',
         }}>
-          {results.map(n => (
-            <button key={n.id} onMouseDown={() => { onPick(n.id); setQ(''); setOpen(false) }}
-              style={{
-                width: '100%', display: 'flex', alignItems: 'center', gap: 7,
-                padding: '6px 10px', border: 'none', background: 'none',
-                cursor: 'pointer', textAlign: 'left', fontSize: 12,
-              }}
-              onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-soft)')}
-              onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-            >
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: typeDot(n.type), flexShrink: 0 }} />
-              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--ink)' }}>{n.name}</span>
-              <span style={{ fontSize: 10, color: 'var(--ink-4)', ...MONO }}>{typeLabel(n.type)}</span>
-            </button>
-          ))}
+          {results.map(n => {
+            // #1251: homonym flag when another node shares this value.
+            const twins = sharedByValue.get(n.name.trim().toLowerCase())?.filter(t => t.id !== n.id) ?? []
+            return (
+              <button key={n.id} onMouseDown={() => { onPick(n.id); setQ(''); setOpen(false) }}
+                style={{
+                  width: '100%', display: 'flex', alignItems: 'center', gap: 7,
+                  padding: '6px 10px', border: 'none', background: 'none',
+                  cursor: 'pointer', textAlign: 'left', fontSize: 12,
+                }}
+                onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-soft)')}
+                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+              >
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: typeDot(n.type), flexShrink: 0 }} />
+                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--ink)' }}>{n.name}</span>
+                {twins.length > 0 && (
+                  <span role="status" title={`This value is also held by: ${twins.map(t => typeLabel(t.type)).join(', ')} — links by value attach to one of these nodes`}
+                    style={{ fontSize: 9, color: 'var(--warn)', flexShrink: 0 }}>
+                    ⚠ {twins.length} homonym{twins.length > 1 ? 's' : ''}
+                  </span>
+                )}
+                <span style={{ fontSize: 10, color: 'var(--ink-4)', ...MONO }}>{typeLabel(n.type)}</span>
+              </button>
+            )
+          })}
         </div>
       )}
     </div>
@@ -204,7 +217,7 @@ function ConfBar({ value }: { value: number }) {
 // ── Detail Panel ──────────────────────────────────────────────────────────────
 
 function DetailPanel({
-  node, edges, byId, onClose, onPick, onPickEdge, fate, labelOf, canEdit, onMerge, onSplit,
+  node, edges, byId, onClose, onPick, onPickEdge, fate, labelOf, canEdit, onMerge, onSplit, sharedValues,
 }: {
   node: GraphNode
   edges: GraphEdge[]
@@ -219,8 +232,13 @@ function DetailPanel({
   canEdit?: boolean
   onMerge?: (id: string) => void
   onSplit?: (id: string) => void
+  /** #1251: value key → nodes sharing it, when several do (homonyms). */
+  sharedValues?: Map<string, GraphNode[]>
 }) {
   const incident = edges.filter(e => e.source === node.id || e.target === node.id)
+  // #1251: another visible node holds the same value — links resolve by value
+  // (last writer wins), so this node may look orphaned through no fault of its own.
+  const twins = sharedValues?.get(valKey(node.name))?.filter(n => n.id !== node.id) ?? []
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -246,6 +264,17 @@ function DetailPanel({
         </div>
         {typeof node.mitre_id === 'string' && node.mitre_id && (
           <div style={{ fontSize: 10, color: 'var(--ink-3)', ...MONO }}>{node.mitre_id}</div>
+        )}
+        {twins.length > 0 && (
+          <div role="status" style={{
+            fontSize: 10, color: 'var(--warn)', marginTop: 6,
+            background: 'color-mix(in oklab, var(--warn) 10%, transparent)',
+            borderRadius: 5, padding: '4px 7px',
+          }}>
+            ⚠ “{safeText(node.name)}” is also the value of{' '}
+            {twins.map(t => `${typeLabel(t.type)} “${safeText(t.name)}”`).join(', ')} — relationships resolve by value
+            and attach to one of these nodes ({twins.length + 1} sharing “{safeText(node.name)}”).
+          </div>
         )}
       </div>
 
@@ -971,6 +1000,46 @@ export function computeSplitPreview(
   return { moved, selfLoops, duplicates }
 }
 
+export interface SplitTargetCheck {
+  /** True when the server would refuse the split: the value is the entity's own,
+   *  or another entity holds it with a different type (409 alias collision). */
+  conflict: boolean
+  /** Alert text shown when `conflict` is true. */
+  message: string | null
+  /** Another entity (not the split one) already holding the new value with the
+   *  chosen type: the server attaches the moved relationships to it
+   *  (created=false) instead of creating a new entity — announced, not hidden (#1251). */
+  existing: GraphNode | null
+}
+
+/** What the server will do with a split's `newValue` (api/routes/relationships.py):
+ *  an existing entity of the same value AND type receives the moved relationships
+ *  (created=false); the same value under another type is refused (409).  Mirrors
+ *  that here so the preview says "attached to the existing entity" instead of
+ *  implying a new one will be created (#1251). */
+export function checkSplitTarget(
+  entity: GraphNode,
+  byId: Map<string, GraphNode>,
+  newValue: string,
+  newType: string,
+): SplitTargetCheck {
+  const nKey = valKey(newValue)
+  if (!nKey) return { conflict: false, message: null, existing: null }
+  if (nKey === valKey(entity.name)) {
+    return { conflict: true, message: `The new value must differ from “${safeText(entity.name)}”`, existing: null }
+  }
+  const twin = [...byId.values()].find(n => n.id !== entity.id && valKey(n.name) === nKey) ?? null
+  if (!twin) return { conflict: false, message: null, existing: null }
+  if (twin.type !== newType) {
+    return {
+      conflict: true,
+      message: `“${newValue.trim()}” already exists as ${typeLabel(twin.type)}, not ${typeLabel(newType)} — the server refuses this alias collision`,
+      existing: null,
+    }
+  }
+  return { conflict: false, message: null, existing: twin }
+}
+
 // ── MergePanel ────────────────────────────────────────────────────────────────
 
 export function MergePanel({
@@ -1208,7 +1277,13 @@ export function SplitPanel({
     () => computeSplitPreview(entity, edges, byId, moved, newValue),
     [entity, edges, byId, moved, newValue],
   )
-  const valueConflict = newValue.trim().toLowerCase() === eKey
+  // #1251: the new value may already belong to another entity — same type → the
+  // server attaches the moved links to it (announced below); other type → 409.
+  const target = useMemo(
+    () => checkSplitTarget(entity, byId, newValue, newType),
+    [entity, byId, newValue, newType],
+  )
+  const valueConflict = target.conflict
 
   const toggle = (id: string) => setMoved(prev => {
     const next = new Set(prev)
@@ -1253,7 +1328,7 @@ export function SplitPanel({
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>Split entity</div>
             <div style={{ fontSize: 10, color: 'var(--ink-3)' }}>
-              <span style={{ color: 'var(--ink-2)' }}>{safeText(entity.name)}</span> keeps its rows; the selected links move to a new entity
+              <span style={{ color: 'var(--ink-2)' }}>{safeText(entity.name)}</span> keeps its rows; the selected links move to the new value (a new entity, or the existing one with that value)
             </div>
           </div>
           <button onClick={onClose}
@@ -1269,9 +1344,15 @@ export function SplitPanel({
             <div style={{ fontSize: 10, color: 'var(--ink-4)', marginBottom: 2, fontWeight: 500 }}>New entity value</div>
             <input value={newValue} onChange={e => setNewValue(e.target.value)} placeholder="e.g. APT29 Cluster"
               className="field-ring" style={inputStyle} />
-            {valueConflict && (
+            {target.message && (
               <div role="alert" style={{ fontSize: 10, color: 'var(--no)', marginTop: 3 }}>
-                The new value must differ from “{safeText(entity.name)}”
+                {target.message}
+              </div>
+            )}
+            {target.existing && (
+              <div role="status" style={{ fontSize: 10, color: 'var(--warn)', marginTop: 3 }}>
+                “{safeText(target.existing.name)}” already exists as {typeLabel(target.existing.type)} — the moved links will be
+                attached to that entity, no new one will be created
               </div>
             )}
           </div>
@@ -1340,7 +1421,10 @@ export function SplitPanel({
         )}
         {preview.moved.length > 0 && (
           <div style={{ marginTop: 10, fontSize: 11, color: 'var(--ink-2)', display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <div>{preview.moved.length} relationship(s) will point at “{newValue.trim() || '…'}”</div>
+            <div>
+              {preview.moved.length} relationship(s) will point at “{newValue.trim() || '…'}”
+              {target.existing ? ` (the existing ${typeLabel(target.existing.type)} entity)` : ' (a new entity)'}
+            </div>
             {preview.selfLoops.length > 0 && (
               <div style={{ color: 'var(--warn)' }}>{preview.selfLoops.length} moved link(s) stay self-loops on the new entity</div>
             )}
@@ -1841,6 +1925,15 @@ export default function Graph() {
             </div>
           )}
 
+          {/* #1251: homonyms — several entities share a value, links by value land on one of them */}
+          {mode === 'review' && (review.sharedValues?.size ?? 0) > 0 && (
+            <RailNote tone="warn" role="status">
+              {(review.sharedValues?.size ?? 0)} value{(review.sharedValues?.size ?? 0) > 1 ? 's are' : ' is'} shared by several
+              entities (e.g. same name, different types): links resolve by value to one of them — the homonyms are
+              flagged in search and in the node detail.
+            </RailNote>
+          )}
+
           {bundleData && (
             <ProvenanceLegend
               kindCounts={bundleData.kindCounts}
@@ -2030,6 +2123,7 @@ export default function Graph() {
                 fate={review.fate}
                 labelOf={labelOf}
                 canEdit={!readOnly}
+                sharedValues={review.sharedValues}
                 onMerge={id => { setSplitId(null); setMergeSel({ absorbId: id, keepId: null }) }}
                 onSplit={id => { setMergeSel(null); setSplitId(id) }}
               />

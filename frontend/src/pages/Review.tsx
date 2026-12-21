@@ -49,7 +49,7 @@ import TriageTable, { type TriageAction } from '../components/TriageTable'
 import { heldPending, typeLabel } from '../components/review/tokens'
 import EntityPopover from '../components/EntityPopover'
 import { usePromotedRules } from '../hooks/usePromotedRules'
-import { RowWrites, trackWrite, type WriteResult } from '../components/review/rowWrites'
+import { RowWrites, trackWrite, tallyWriteFailures, type WriteResult } from '../components/review/rowWrites'
 import { ReadOnlyContext } from '../components/review/readOnly'
 import { useCanWrite } from '../context/AuthContext'
 
@@ -604,10 +604,12 @@ export default function Review() {
     // keeps auto-accept from ever re-accepting them.  One PATCH per row, so a
     // failure is per row: a row the server still holds as accepted comes back
     // on screen as auto-accepted, and the banner says how many did not undo (#706).
+    // A row whose undo failed only because a newer decision (e.g. a reject) was
+    // sent meanwhile is NOT "still accepted" — it shows that newer decision (#1251).
     void Promise.all(ids.map(id => entityWrite([id], () =>
       updateEntity(jobId!, id, { accepted: null, decision_origin: 'human_bulk' }))))
       .then(results => {
-        const failed = results.filter(r => !r.ok).length
+        const { failed } = tallyWriteFailures(results)
         if (failed > 0) {
           reportWriteFailure(
             `${failed} of ${ids.length} automatic acceptances could not be undone; they are still accepted.`,

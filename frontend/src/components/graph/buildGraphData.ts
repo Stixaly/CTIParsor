@@ -27,6 +27,29 @@ export interface GraphData {
    *  relationship row, by row id (ADR-0061).  Absent rows were not in the
    *  build (added since, or no ledger). */
   fate?: Map<string, LedgerRelationship>
+  /** value key (trimmed, lower-cased) → the visible nodes sharing it, when more
+   *  than one does (#1251).  Edges resolve by value with last-writer-wins, so
+   *  with a shared value all the links land on one node and the others look
+   *  orphaned: the UI marks these homonym nodes. */
+  sharedValues?: Map<string, GraphNode[]>
+}
+
+/** Groups nodes by value key (trimmed, lower-cased) and keeps only the keys
+ *  shared by more than one node — the homonyms whose by-value edges are
+ *  ambiguous (#1251). */
+export function findSharedValues(nodes: readonly GraphNode[]): Map<string, GraphNode[]> {
+  const byValue = new Map<string, GraphNode[]>()
+  for (const n of nodes) {
+    const k = n.name.trim().toLowerCase()
+    const arr = byValue.get(k)
+    if (arr) arr.push(n)
+    else byValue.set(k, [n])
+  }
+  const shared = new Map<string, GraphNode[]>()
+  for (const [k, arr] of byValue) {
+    if (arr.length > 1) shared.set(k, arr)
+  }
+  return shared
 }
 
 const relKey = (s: string, v: string, t: string) =>
@@ -293,5 +316,9 @@ export function buildGraphData(
   const typeCounts: Record<string, number> = Object.create(null) as Record<string, number>
   nodes.forEach(n => { typeCounts[n.type] = (typeCounts[n.type] || 0) + 1 })
 
-  return { nodes, edges, byId, deg, adj, typeCounts, unmatchedCount, fate }
+  // Homonyms: several visible nodes with the same value key (#1251) — the
+  // by-value edge resolution above picked one of them (last writer wins).
+  const sharedValues = findSharedValues(nodes)
+
+  return { nodes, edges, byId, deg, adj, typeCounts, unmatchedCount, fate, sharedValues }
 }

@@ -73,3 +73,24 @@ export function trackWrite(
     },
   )
 }
+
+/** Tallies the answers of a batch of writes (e.g. the per-row PATCHes of an
+ *  "Undo auto-accept").
+ *
+ *  `failed` counts only the writes that were still the newest on their row when
+ *  they failed — those are the rows the server did not apply, i.e. the ones
+ *  still in their previous state.  `superseded` counts older writes that failed
+ *  after a newer decision was sent on the row: the row already shows that newer
+ *  decision, so announcing it as "still" in the old state would be wrong (#1251). */
+export function tallyWriteFailures(
+  results: readonly WriteResult[],
+): { failed: number; superseded: number } {
+  let failed = 0
+  let superseded = 0
+  for (const r of results) {
+    if (r.ok) continue
+    if (r.latest) failed += 1
+    else superseded += 1
+  }
+  return { failed, superseded }
+}
