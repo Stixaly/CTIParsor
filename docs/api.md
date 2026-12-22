@@ -549,6 +549,7 @@ Valid `relationship_type` values, the sorted list `GET /api/jobs/{id}/relationsh
     "long_distance": false,
     "fuzzy_alias": false,
     "semantic_alias": false,
+    "comention_identify": false,
     "max_new_edges": 200
   }
 }
@@ -627,6 +628,7 @@ anything inference produces, so completion never contradicts an explicit choice.
 | `long_distance` | `false` | Stage 4c — LLM predicts links between disconnected sub-graphs. Needs a ready LLM provider; the model must quote a supporting sentence, and the quote must be in the report. |
 | `fuzzy_alias` | `false` | Extend the alias merge with rapidfuzz name matching (ratio ≥ 93). |
 | `semantic_alias` | `false` | Extend the alias merge with embedding cosine ≥ 0.6, catching aliases with no character overlap ("the Dukes" ↔ "APT29"). No-ops under `SKIP_HEAVY_MODELS=1`. |
+| `comention_identify` | `false` | Stamp the actor × target product's co-mention edges as identified inferences — `x_inference_rule="co-mention:actor-target-lists"`, `x_evidence_label="inferred"`, out of the Report's `object_refs` — instead of shipping them as bare `reported` edges. Off by default (ADR-0135, #667); cited relations, pins, IoC associations, engine edges and baseline objects are preserved. |
 | `max_new_edges` | `200` | Safety cap on edges added by grounding + inference. |
 
 Reference edges stay out of the exported bundle unless `reference` is `true`
