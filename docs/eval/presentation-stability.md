@@ -1,0 +1,127 @@
+# Presentation stability (#1393)
+
+The same report, written in another layout, should give the same bundle. This
+bench checks it on synthetic texts: it runs a base text and a variant through the
+pipeline and reports, stage by stage, where an entity, a pattern, a relation or a
+citation is lost or added.
+
+## Run
+
+From the repository root, with the project interpreter (`.venv`):
+
+```bash
+SKIP_HEAVY_MODELS=1 .venv/bin/python -m evaluation.stability
+```
+
+The exit code is `0` when no difference is unexpected, no mark is stale, and the
+negation witness changes its output. It is `1` otherwise.
+
+The tests are `tests/test_presentation_stability_1393.py`. They load no model and
+use no network or database.
+
+## What runs
+
+`evaluation/stability.py` calls `run_document` with Stages 1, 2, 3r and 4 only: no
+LLM, no gazetteer, no CyNER or GLiNER, no Stage 5. While it runs, spaCy is switched
+off, the host-artifact pass is pinned off, and the analyst overrides are not read
+from the database, so the environment does not change the result. Every switch is
+put back on exit, also when the run raises.
+
+## What is compared
+
+| Stage | Compared |
+|---|---|
+| `ingestion` | the value is in the text the pipeline read (`RunResult.text`) |
+| `extraction` | the union of the entities found chunk by chunk |
+| `merge` | `RunResult.entities` |
+| `export` | every observable of the bundle, by value: IPv4, IPv6, domain, URL, e-mail, MAC, AS, file name and hashes, registry key, mutex, command line, user account |
+
+A value the pipeline merged but no observable or pattern of the bundle carries is
+lost at the export. Indicator patterns and relationships (type, source value,
+target value; never an id) are compared too.
+
+Citations: only an observable that Stage 4 gives an Indicator carries one. A
+citation is the sentence of the report that names it. It is kept per observable,
+so a shifted sentence is not a loss. A sentence absent from the text read is an
+error.
+
+## Transformations
+
+| Variant | Transformation | Status |
+|---|---|---|
+| line breaks | newlines replaced by spaces | conforming |
+| chunk limit | neutral filler between two lines (4 chunks) | conforming |
+| repeated page header | page header before each line | conforming |
+| table | one row with separators against one cell per line | conforming |
+| observables: hash, IPv6, MAC | the same observables, one per line | conforming |
+| #1390 same chunk | two URLs of two chunks put in one chunk | known defect |
+| #1391 e-mail before the path | e-mail line added before `demo.example.com/guide` | known defect |
+| #1391 e-mail after the path | the same, after the path | known defect |
+| #1392 defanged domain | defanged domain added next to `asp.net` in prose | known defect |
+
+Negation is a witness, not a variant: "We observed Emotet" and "We did not observe
+Emotet" must give different outputs. The witness calls the real
+`pipeline.entity_negation.hold_denied_names` on the names the LLM would give.
+
+Statuses: `conforming`; `known defect` (a value of `known_lost` is missing from the
+variant); `stale mark` (a known issue is marked and nothing it loses is lost any
+more: remove the mark); `unexpected difference` (a change or a missing value that
+is neither allowed nor known).
+
+## Example diagnostic
+
+Copied from a run of `python -m evaluation.stability`:
+
+```text
+#1390 same chunk  [known defect]  (#1390)
+  transformation : the two URLs of two chunks put in one chunk
+  base           : 'WellMess was downloaded from https://demo.example.com/A.\n\nThis paragraph only describes the layout of the repo'
+  variant        : 'WellMess was downloaded from https://demo.example.com/A and https://demo.example.com/a.'
+  chunks         : base 4, variant 1
+  lost               url https://demo.example.com/a : first stage extraction  [known]
+  motif lost         [url:value = 'https://demo.example.com/a'] : first stage export  [known]
+  relation lost      based-on | [url:value = 'https://demo.example.com/a'] | https://demo.example.com/a : first stage export  [known]
+  absent  in the variant: url https://demo.example.com/a, first absent at extraction  [known]
+```
+
+## Known defects
+
+Each defect is checked three ways:
+
+- `xfail(strict=True, raises=AssertionError)` against the variant without its
+  mark, which must be `conforming`. It fails today. Once the defect is fixed, it
+  passes, which is reported as an unexpected pass: remove the mark.
+- a passing test that the marked variant still gives `known defect`;
+- a passing test that names the exact value lost and the stage where it is lost.
+
+The known values are: `url https://demo.example.com/a` (#1390), `url
+demo.example.com/guide` (#1391), `domain asp.net` (#1392).
+
+- **#1390**: `/A` and `/a` in one chunk. `/a` is lost at extraction: the local
+  deduplication lowercases the whole value.
+- **#1391**: an e-mail line beside `demo.example.com/guide`, in either order. The
+  path is lost at extraction: the path pass drops any domain that an e-mail of the
+  text has as host, wherever it stands.
+- **#1392**: `asp[.]net` (defanged) next to `asp.net` in prose. The defanged domain
+  is missing from the variant at extraction: normalization runs before the
+  extractor reads the written form, so `asp.net` is taken for a technology name.
+
+## Limits
+
+- Only synthetic texts, on `example.com` and RFC 5737 addresses (`asp.net` is the
+  one exception, as it is the technology name).
+- Model variability is not measured here. It belongs to a recorded configuration
+  (#1377).
+- Not done here: permuted paragraphs with opposed assertions and dates (#1406),
+  permuted lists over 30 indicators (#1408), long lists of URLs and e-mails for
+  cost and threshold work (#1413).
+- The quote content is not compared, only the observable it supports. A quote
+  that the pipeline joins across a line break (a page header or a table row) keeps
+  its words but changes its text; the bench does not report this yet.
+- AS numbers are compared without their `AS` prefix.
+- Negation is applied in `api/worker.py` (before Stage 4) through
+  `hold_denied_names`, not in `pipeline/decisions.py`. Without a model, the names
+  the negation rule acts on can only be supplied by hand, so the witness calls the
+  function directly.
+- The first import of the pipeline takes most of the run time on a Windows
+  filesystem; the bench itself takes a few seconds after that.

@@ -411,6 +411,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "beacons-to/exfiltrates-to fall back to communicates-with, and x_synthesis_stats gains "
      "related_to_downgrades (ADR-0142; #977)",
      "extraction"),
+    ("674c3883", "2026-12-22",
+     "Two URLs whose paths differ only by case in one chunk both ship (#1390), and a path written without a scheme "
+     "is kept beside an e-mail of the same domain (#1391)",
+     "extraction"),
 )
 
 
