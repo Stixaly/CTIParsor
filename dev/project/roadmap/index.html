@@ -655,6 +655,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="After 1.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#experimental-capabilities-and-open-questions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Experimental capabilities and open questions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -7670,6 +7687,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="After 1.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#experimental-capabilities-and-open-questions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Experimental capabilities and open questions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -7775,9 +7809,9 @@ remain experimental. The
 <a href="../../support-policy/#capabilities-implemented-qualified-limits">support policy</a>
 lists the scope and evidence for each capability.</p>
 <h2 id="after-10">After 1.0<a class="headerlink" href="#after-10" title="Permanent link">&para;</a></h2>
-<p>Nothing here is scheduled, and no date is promised. These are the capabilities
-the support policy marks experimental ("works, without commitment"; it can
-change, or go, in a minor release) and the gaps the documents name. Each
+<p>Milestones describe priorities without promising release dates. Changes on
+<code>main</code> may still await release. Experimental capabilities can change or
+disappear in a minor release. Each
 experimental row of the
 <a href="../../support-policy/#capability-matrix">capability matrix</a> gives its limits.</p>
 <p>Each version is a <a href="https://github.com/Stixaly/CTIParsor/milestones">GitHub milestone</a>
@@ -7799,6 +7833,14 @@ columns <em>À trier</em>, <em>Prêt</em>, <em>En cours</em>, <em>En revue</em>,
 <a href="../contributing/#the-backlog-labels-milestones-and-language">CONTRIBUTING.md</a>.
 The public benches #1156 and #932 and the evaluation #672 publish their results
 outside any milestone.</p>
+<p>The <a href="../../eval/review-effort/">initial review-effort measurement</a> (#946)
+is on <code>main</code>. The 1.3 pilot (#1423) will compare assisted and manual work.
+The 1.2 fixes cover URL evidence and review decisions (#1421, #1422).
+The 1.3 extraction work includes wrapped hashes and filenames (#1375, #1376).
+Companion IoC files belong to 1.4 (#1382). Measuring each optional stage,
+checking evidence outside CTIParsor and combining independent reports
+(#1424–#1426) remain under <em>Plus tard</em>.</p>
+<h3 id="experimental-capabilities-and-open-questions">Experimental capabilities and open questions<a class="headerlink" href="#experimental-capabilities-and-open-questions" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>LLM providers <code>gemini</code>, <code>mistral</code>, <code>lmstudio</code>, <code>ollama</code>, and vLLM with
   another model.</strong> Wired, with no recorded run in the repository. Each needs a
@@ -7815,47 +7857,37 @@ outside any milestone.</p>
   (<a href="../../adr/0094-what-1-0-promises/">ADR-0094</a>, decision 14). There is no
   connector and no import test today; a MISP-shaped STIX 2.1 bundle is
   accepted as a baseline to enrich.</li>
-<li><strong>A quality track for extraction (1.1).</strong> Proposed on 2026-11-08 and not
-  scheduled. Each step names what it should bring: better predictions, fewer
-  false positives, or a lower cost.</li>
-<li><strong>The CyNER and GLiNER contributions, by entity type.</strong> This comes first
-     because the evidence already points there: on AnnoCTR dev, CyNER produced
-     87 of the 98 false positive actors and 93 of the 132 false positive malware.
-     Four variants are compared with the rest of the pipeline unchanged: neither
-     model, CyNER, GLiNER, both. Per type, they show the right entities only one
-     model finds, the false positives it adds, and what the fusion loses.
-     A model stays on only for the types where it helps.</li>
-<li>
-<p><strong>ATT&amp;CK retrieval encoders.</strong> MiniLM (today's), ATTACK-BERT and a
-     cybersecurity sentence encoder, each with its vectors rebuilt on the same
-     corpus (descriptions and procedure examples). Measured with the existing
-     tools before any change:</p>
-<ul>
-<li><code>python -m evaluation retrieval</code>: candidate recall per chunk at several k,
-   the rank of the right technique, the useless candidates, time and memory;</li>
-<li><code>python -m evaluation ttp-errors</code> (ADR-0072): whether a technique is lost
-   at retrieval or at selection.</li>
-</ul>
-<p>If the right techniques are already retrieved and then rejected, the
- selection is the thing to fix, not the encoder. SecureBERT+ is a masked
- language model, not a sentence encoder: it is not a candidate as is.
-  3. <strong>Fusion rules by type and by kind of evidence.</strong> No model wins
- everywhere. The fusion keeps each mention's span, type, source, score and
- competing proposals, and separates detection, typing and resolution. Raw
- scores of two models are not compared; thresholds come from annotated
- results.
-  4. <strong>GLiNER's next version with explicit category definitions</strong>, against
- the best configuration of step 1: it needs an integration change, not
- only a variable.
-  5. <strong>Fine-tuning</strong>, only for the errors that remain after steps 1 to 4. The
- data is split by document into training, calibration and a final test.</p>
-</li>
+<li><strong>Extraction quality research.</strong> The following work spans several milestones.</li>
+<li><strong>CyNER and GLiNER contributions by entity type.</strong> Since #1372, GLiNER on
+     <code>main</code> defaults to <code>identity,location,infrastructure</code>. Keep the 1.1.0
+     setting (<code>identity,location</code>) as a historical comparison. Calibrate each
+     type with sufficient annotations (#671) and measure the exported bundle
+     and cost separately (#672). Compare neither model, CyNER alone, GLiNER
+     alone and both together. Report correct entities, false positives and
+     fusion losses by type.</li>
+<li><strong>ATT&amp;CK retrieval encoders.</strong> The <a href="../../eval/encoder-trial-2026-12/">first trial</a>
+     (#1414) retained MiniLM. Neither ATTACK-BERT nor the SecureBERT 2.0
+     bi-encoder met the criteria with BM25. The trial measured local recall
+     at parent level on AnnoCTR train and dev, with 10 candidates per passage
+     and up to 40 per chunk across all enabled domains. No LLM ran.
+     Remaining questions include sub-techniques, other cutoffs, candidate
+     rank, irrelevant candidates, time and memory. Use
+     <code>python -m evaluation ttp-errors</code> (ADR-0072) to separate retrieval
+     losses from selection errors before measuring the exported bundle.</li>
+<li><strong>Fusion rules by type and by kind of evidence.</strong> No model wins
+     everywhere. The fusion keeps each mention's span, type, source, score and
+     competing proposals, and separates detection, typing and resolution. Raw
+     scores of two models are not compared; thresholds come from annotated
+     results.</li>
+<li><strong>GLiNER with explicit category definitions.</strong> Verify candidate checkpoint
+     names, licences and integration requirements before comparing them
+     with the best configuration from step 1.</li>
+<li><strong>Fine-tuning</strong>, only for the errors that remain after steps 1 to 4. The
+     data is split by document into training, calibration and a final test.</li>
 </ul>
 <p>The rule for every step: models and thresholds are chosen on AnnoCTR train
   and dev. AnnoCTR test is read once per decision (ADR-0060), and the in-house
-  gold is never used to choose; it measures the release. The names of the
-  newer models (a "SecureBERT 2.0" bi-encoder, "GLiNER 2.5") must be checked
-  before the work starts.
+  gold measures the release and stays out of model selection.
 - <strong>The air-gapped install.</strong> Experimental; CI checks the bundle image
   round trip with <code>docker save</code> and <code>docker load</code>, not a full isolated install.
 - <strong>Reports in French.</strong> The named-entity models are English, and no gold
