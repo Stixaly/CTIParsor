@@ -75,6 +75,17 @@ precedence = "override"
 SPDX-FileCopyrightText = ["CTIParsor contributors", "Bosch Research and AnnoCTR contributors"]
 SPDX-License-Identifier = "CC-BY-SA-4.0"
 
+# The tutorial's sample report: CISA Cybersecurity Advisory AA25-266A, saved
+# as plain text from
+# https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-266a
+# (retrieved 2026-12-22).  A work of the U.S. Government, in the public domain
+# in the United States (17 U.S.C. §105), hence CC0-1.0: redistributable.
+[[annotations]]
+path = "docs/tutorial/sample-report.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "U.S. Cybersecurity and Infrastructure Security Agency (CISA) and co-authoring agencies"
+SPDX-License-Identifier = "CC0-1.0"
+
 # EclecticIQ's STIX icons, White/normal/SVG, unmodified.
 [[annotations]]
 path = "frontend/public/stix-icons/**"
