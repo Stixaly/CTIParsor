@@ -405,6 +405,12 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "A malware, tool, threat actor or campaign the report only names to deny it ('we did not observe "
      "Mimikatz') is held for review instead of shipped",
      "extraction"),
+    ("c9470ba9", "2026-12-22",
+     "ATT&CK-known groups (gazetteer id G…) ship as intrusion-set instead of threat-actor, which changes their "
+     "STIX id (ADR-0066); infrastructure objects and multiple campaigns per report are produced, verbs "
+     "beacons-to/exfiltrates-to fall back to communicates-with, and x_synthesis_stats gains "
+     "related_to_downgrades (ADR-0141; #977)",
+     "extraction"),
 )
 
 

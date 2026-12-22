@@ -612,7 +612,7 @@
     "env GLINER_ENTITY_TYPES": {
       "set": true,
       "values": [
-        "identity,location"
+        "identity,location,infrastructure"
       ]
     },
     "env GLINER_MODEL": {
