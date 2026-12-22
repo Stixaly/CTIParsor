@@ -276,6 +276,10 @@ describe('Review — reloading a completed report (#1257)', () => {
 const STATUS_STALE_9_8: BundleStatus = { review_revision: 9, bundle_review_revision: 8, bundle_stale: true }
 
 describe('Review — stale stored bundle at mount (#1360)', () => {
+  // While a stale bundle is shown, no rebuild publishes unless the test says so
+  // (the "becomes current again" cases set waitForBundleCurrent themselves).
+  beforeEach(() => { api.waitForBundleCurrent.mockResolvedValue(false) })
+
   it('asks /bundle/status at mount; bundle_stale=true (revisions 9 vs 8) → outdated, no export buttons, F downloads nothing', async () => {
     api.fetchJob.mockImplementation(() => Promise.resolve(JOB_COMPLETED))
     api.fetchBundleStatus.mockResolvedValue(STATUS_STALE_9_8)
@@ -365,6 +369,7 @@ describe('Review — stale stored bundle at mount (#1360)', () => {
 
     // the analyst rebuilds (Complete Review): once the server confirms current + completed
     fireEvent.click(screen.getByRole('button', { name: /^Complete Review/ }))
+    api.waitForBundleCurrent.mockResolvedValue(true)    // the rebuild publishes
     await waitFor(() => expect(api.finalizeJob).toHaveBeenCalledWith('job-1'))
     expect(await screen.findByRole('button', { name: 'Download STIX' })).toBeInTheDocument()
     await screen.findByText(/Bundle current/)

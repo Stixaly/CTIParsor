@@ -473,6 +473,17 @@ export default function Review() {
         // the edit count captured above guards the stale flag only.
         if (editSeqRef.current !== seq) return
         setBundleStale(st.bundle_stale)
+        // A rebuild already running may publish meanwhile: follow it, and clear
+        // the stale flag only when the server confirms the bundle is current.
+        if (st.bundle_stale) {
+          void (async () => {
+            const current = await waitForBundleCurrent(jobId, { signal, intervalMs: 3_000 })
+            if (!alive || signal.aborted || bundleStatusSeqRef.current !== mySeq || editSeqRef.current !== seq) return
+            if (!current) return
+            setBundleStale(false)
+            for (const key of ['bundle', 'bundle-ledger', 'bundleMeta']) qc.invalidateQueries({ queryKey: [key, jobId] })
+          })().catch(() => { /* the page was left: nothing new is claimed */ })
+        }
       })
       .catch(() => {
         // An error is an explicit state, never a success: the bundle stays
@@ -485,28 +496,7 @@ export default function Review() {
         setBundleStale(true)
       })
     return () => { alive = false }
-  }, [jobId, newPollSignal])
-
-  // #1360: `bundleStale` starts false, so a page opened on a bundle older than its rows
-  // (a failed rebuild, an edit from another page) claimed "Bundle current" while the
-  // file still held a rejected element.  Ask the server once the report is reviewable,
-  // then follow a rebuild that may already be running.  An edit made meanwhile has its
-  // own rebuild, whose answer decides (editSeqRef, #809).
-  const reviewable = job?.status === 'for_review' || job?.status === 'completed'
-  useEffect(() => {
-    if (!jobId || !reviewable) return
-    const seq = editSeqRef.current
-    const signal = newPollSignal()
-    void (async () => {
-      const status = await fetchBundleStatus(jobId, signal)
-      if (!status.bundle_stale || editSeqRef.current !== seq) return
-      setBundleStale(true)
-      const current = await waitForBundleCurrent(jobId, { signal, intervalMs: 3_000 })
-      if (!current || editSeqRef.current !== seq) return
-      setBundleStale(false)
-      for (const key of ['bundle', 'bundle-ledger', 'bundleMeta']) qc.invalidateQueries({ queryKey: [key, jobId] })
-    })().catch(() => { /* the page was left, or the status is unreachable: nothing new is claimed */ })
-  }, [jobId, reviewable, newPollSignal, qc])
+  }, [jobId, newPollSignal, qc])
 
   // A drawer belongs to the width it was opened at: crossing a fold puts the
   // panel back in its column (or away), and the drawer state must not

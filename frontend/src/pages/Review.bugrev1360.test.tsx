@@ -342,12 +342,14 @@ describe('bugrev-1360 — Revalidate sur un bundle stale au montage', () => {
     api.fetchJob.mockImplementation(() => Promise.resolve(JOB_COMPLETED))
     api.fetchBundleStatus.mockResolvedValue(STATUS_STALE_9_8)
     api.fetchBundleMeta.mockResolvedValue({ ...BUNDLE_META, validation: 'unknown' })
+    api.waitForBundleCurrent.mockResolvedValue(false)   // nothing publishes at mount
     renderReview()
     await opened()
     await screen.findByText(/Bundle outdated/)
     expect(screen.queryByRole('button', { name: 'Download STIX' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /^Revalidate$/ }))
+    api.waitForBundleCurrent.mockResolvedValue(true)    // the rebuild publishes
     await waitFor(() => expect(api.finalizeJobQuick).toHaveBeenCalledWith('job-1'))
 
     await screen.findByText(/Bundle current/)
