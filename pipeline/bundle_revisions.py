@@ -415,7 +415,7 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Two URLs whose paths differ only by case in one chunk both ship (#1390), and a path written without a scheme "
      "is kept beside an e-mail of the same domain (#1391)",
      "extraction"),
-    ("0000000", "2026-12-22",
+    ("126323af", "2026-12-22",
      "In enrich mode a URL whose path differs only by case from the analyst's one no longer shares its review "
      "decision: `/a` beside `/A` is `new` instead of auto-accepted `baseline_stix`, and `/A` is no longer counted "
      "present in the report when only `/a` is cited (#1422)",
