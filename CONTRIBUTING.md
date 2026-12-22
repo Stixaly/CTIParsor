@@ -33,6 +33,45 @@ material and retain its own notices and licence. The project's
 [name and logo policy](TRADEMARKS.md) does not grant contributors the right
 to imply official endorsement of an independent product or service.
 
+## The backlog: labels, milestones and language
+
+Issues are the backlog. [ROADMAP.md](ROADMAP.md) links each planned version to
+its GitHub milestone, and triage happens on the GitHub Projects board through
+the columns *À trier*, *Prêt*, *En cours*, *En revue*, *Fait*. The issue forms in
+`.github/ISSUE_TEMPLATE/` apply no label on their own: labels are set at triage.
+
+- **Priorities** say how urgent a ticket is, not when it will be done — the
+  milestone says that. `P0` is a critical quality or security blocker: do it
+  first. `P1` is high value at low cost: next. `P2` is useful at medium effort.
+  `P3` is nice to have. Every `P0` or `P1` carries a milestone, or its body says
+  why it is tracked outside a version.
+- **`area:*`** names the part of the codebase a ticket touches — exactly one per
+  ticket: `area:api` (HTTP API, queue, worker, auth routes), `area:ci` (workflows
+  and checks), `area:community` (governance, repository presentation, backlog
+  hygiene), `area:deploy` (Docker, Compose, operations), `area:detection` (rule
+  corpora and rule store), `area:eval` (evaluation harness and metrics),
+  `area:frontend` (React UI), `area:pipeline` (extraction stages),
+  `area:security` (security, egress, signing, auth hardening). A milestone may
+  add its own ordering labels (the 1.3 waves are `1.3-v1` … `1.3-v9`): they rank
+  work inside the milestone, they do not replace the priority.
+- **`needs-adr`** — the design decision is still open; an ADR in
+  [`docs/adr/`](docs/adr/) is required before implementation. **`needs-eval`** —
+  the change must be measured on AnnoCTR or the in-house gold before it merges
+  (ADR-0060). **`blocked`** — the ticket depends on another issue; its body
+  names the dependency.
+- **Language** — write a new issue in French, with the type prefix the backlog
+  already uses (`feature:`, `perf:`, …). Code, comments and documentation stay
+  in English.
+
+Two exceptions to attaching work to a version: the public benches
+[#1156](https://github.com/Stixaly/CTIParsor/issues/1156) and
+[#932](https://github.com/Stixaly/CTIParsor/issues/932), and the evaluation
+[#672](https://github.com/Stixaly/CTIParsor/issues/672), publish their results
+separately, outside any milestone; none of the three gates a release, and #1156
+has priority over #932. The old labels `v1-required` and `v1-quality-review`
+are reserved for the history of the closed 1.0 tickets: do not put them on a new
+ticket without an explicit justification in its body.
+
 ## Environment
 
 Docker is the only supported way to develop CTIParsor (ADR-0054) — nothing
