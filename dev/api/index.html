@@ -8988,9 +8988,10 @@ accepts it gets a 409. The columns are described in
 <a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a><span class="w">    </span><span class="nt">"long_distance"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
 <a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a><span class="w">    </span><span class="nt">"fuzzy_alias"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
 <a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a><span class="w">    </span><span class="nt">"semantic_alias"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
-<a id="__codelineno-5-17" name="__codelineno-5-17" href="#__codelineno-5-17"></a><span class="w">    </span><span class="nt">"max_new_edges"</span><span class="p">:</span><span class="w"> </span><span class="mi">200</span>
-<a id="__codelineno-5-18" name="__codelineno-5-18" href="#__codelineno-5-18"></a><span class="w">  </span><span class="p">}</span>
-<a id="__codelineno-5-19" name="__codelineno-5-19" href="#__codelineno-5-19"></a><span class="p">}</span>
+<a id="__codelineno-5-17" name="__codelineno-5-17" href="#__codelineno-5-17"></a><span class="w">    </span><span class="nt">"comention_identify"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+<a id="__codelineno-5-18" name="__codelineno-5-18" href="#__codelineno-5-18"></a><span class="w">    </span><span class="nt">"max_new_edges"</span><span class="p">:</span><span class="w"> </span><span class="mi">200</span>
+<a id="__codelineno-5-19" name="__codelineno-5-19" href="#__codelineno-5-19"></a><span class="w">  </span><span class="p">}</span>
+<a id="__codelineno-5-20" name="__codelineno-5-20" href="#__codelineno-5-20"></a><span class="p">}</span>
 </code></pre></div>
 <ul>
 <li><code>global</code>: <code>"enforce"</code> (apply rules) · <code>"auto"</code> (ignore rules)</li>
@@ -9116,6 +9117,11 @@ anything inference produces, so completion never contradicts an explicit choice.
 <td><code>semantic_alias</code></td>
 <td><code>false</code></td>
 <td>Extend the alias merge with embedding cosine ≥ 0.6, catching aliases with no character overlap ("the Dukes" ↔ "APT29"). No-ops under <code>SKIP_HEAVY_MODELS=1</code>.</td>
+</tr>
+<tr>
+<td><code>comention_identify</code></td>
+<td><code>false</code></td>
+<td>Stamp the actor × target product's co-mention edges as identified inferences — <code>x_inference_rule="co-mention:actor-target-lists"</code>, <code>x_evidence_label="inferred"</code>, out of the Report's <code>object_refs</code> — instead of shipping them as bare <code>reported</code> edges. Off by default (ADR-0135, #667); cited relations, pins, IoC associations, engine edges and baseline objects are preserved.</td>
 </tr>
 <tr>
 <td><code>max_new_edges</code></td>
