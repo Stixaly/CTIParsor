@@ -2264,6 +2264,8 @@
       
         
       
+        
+      
     
     
     
@@ -6098,6 +6100,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0142-intrusion-set-vs-threat-actor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0142: intrusion-set or threat-actor for a group — the ATT&CK gazetteer decides
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8533,11 +8563,11 @@ If <code>OLLAMA_MODEL</code> is left unset the code falls back to <code>llama3.2
 <a id="__codelineno-10-41" name="__codelineno-10-41" href="#__codelineno-10-41"></a>GLINER_ENABLED=true
 <a id="__codelineno-10-42" name="__codelineno-10-42" href="#__codelineno-10-42"></a># ADR-0098 — the entity types Stage 2e asks its model for, separated by commas,
 <a id="__codelineno-10-43" name="__codelineno-10-43" href="#__codelineno-10-43"></a># among: identity (targeted sectors), location (targeted countries), campaign,
-<a id="__codelineno-10-44" name="__codelineno-10-44" href="#__codelineno-10-44"></a># infrastructure, malware, threat_actor.  Default: identity,location.  Empty:
-<a id="__codelineno-10-45" name="__codelineno-10-45" href="#__codelineno-10-45"></a># the stage is skipped ("disabled: GLINER_ENTITY_TYPES names no entity type")
-<a id="__codelineno-10-46" name="__codelineno-10-46" href="#__codelineno-10-46"></a># and its model is not loaded.  Each type named adds entities to the bundles:
-<a id="__codelineno-10-47" name="__codelineno-10-47" href="#__codelineno-10-47"></a># the measures per type are in the ADR.
-<a id="__codelineno-10-48" name="__codelineno-10-48" href="#__codelineno-10-48"></a>GLINER_ENTITY_TYPES=identity,location
+<a id="__codelineno-10-44" name="__codelineno-10-44" href="#__codelineno-10-44"></a># infrastructure, malware, threat_actor.  Default: identity,location,infrastructure
+<a id="__codelineno-10-45" name="__codelineno-10-45" href="#__codelineno-10-45"></a># (ADR-0098, #977).  Empty: the stage is skipped ("disabled: GLINER_ENTITY_TYPES
+<a id="__codelineno-10-46" name="__codelineno-10-46" href="#__codelineno-10-46"></a># names no entity type") and its model is not loaded.  Each type named adds
+<a id="__codelineno-10-47" name="__codelineno-10-47" href="#__codelineno-10-47"></a># entities to the bundles: the measures per type are in the ADR.
+<a id="__codelineno-10-48" name="__codelineno-10-48" href="#__codelineno-10-48"></a>GLINER_ENTITY_TYPES=identity,location,infrastructure
 <a id="__codelineno-10-49" name="__codelineno-10-49" href="#__codelineno-10-49"></a>
 <a id="__codelineno-10-50" name="__codelineno-10-50" href="#__codelineno-10-50"></a># ADR-0051 — per-(source, entity_type) cutoffs calibrated from the analysts'
 <a id="__codelineno-10-51" name="__codelineno-10-51" href="#__codelineno-10-51"></a># accept/reject decisions override GLINER_THRESHOLD / CyNER's 0.70 once stored

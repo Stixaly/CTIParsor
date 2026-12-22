@@ -1877,6 +1877,8 @@
       
         
       
+        
+      
     
     
     
@@ -5711,6 +5713,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0142-intrusion-set-vs-threat-actor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0142: intrusion-set or threat-actor for a group — the ATT&CK gazetteer decides
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -7543,6 +7573,13 @@
 becomes, which custom properties carry evidence and provenance, and how a
 detection rule quoted in the report itself is represented.</p>
 <h2 id="stix-objects-produced">STIX objects produced<a class="headerlink" href="#stix-objects-produced" title="Permanent link">&para;</a></h2>
+<p>Each row says how the object is produced: <strong>produit automatiquement</strong> (the pipeline
+emits it from the report), <strong>sous condition</strong> (a stage must be enabled/available
+and find it), or <strong>saisi par l'analyste</strong> (the review UI; the type exists in the
+ingestion forms and the overrides' <code>NAMED_TYPES</code>). #977 / ADR-0142: re-typing a group
+<code>threat-actor</code> → <code>intrusion-set</code> changes its deterministic id (ADR-0066), so it is a
+BUNDLE_AFFECTING, breaking change; in enrich mode (ADR-0090) the received type is
+kept, and the merge still meets because both types are the <code>actor</code> family.</p>
 <table>
 <thead>
 <tr>
@@ -7625,35 +7662,35 @@ detection rule quoted in the report itself is represented.</p>
 </tr>
 <tr>
 <td>Malware family</td>
-<td><code>malware</code> SDO (<code>is_family: true</code>)</td>
+<td><code>malware</code> SDO (<code>is_family: true</code>) — produit automatiquement</td>
 </tr>
 <tr>
 <td>Threat actor</td>
-<td><code>threat-actor</code> SDO</td>
+<td><code>threat-actor</code> SDO — <strong>produit automatiquement</strong> pour un groupe que le gazetteer ATT&amp;CK ne connaît pas (ADR-0142)</td>
 </tr>
 <tr>
 <td>Offensive tool</td>
-<td><code>tool</code> SDO</td>
+<td><code>tool</code> SDO — produit automatiquement</td>
 </tr>
 <tr>
 <td>Campaign</td>
-<td><code>campaign</code> SDO</td>
+<td><code>campaign</code> SDO — <strong>produit automatiquement</strong>, une par campagne nommée par le rapport (liste LLM <code>campaigns</code>, une entrée par opération avec la phrase qui la nomme, fusion inter-chunk par nom normalisé sans vote, #977) ; une campagne <strong>saisie par l'analyste</strong> s'ajoute</td>
 </tr>
 <tr>
 <td>Intrusion set</td>
-<td><code>intrusion-set</code> SDO</td>
+<td><code>intrusion-set</code> SDO — <strong>produit automatiquement</strong> quand le gazetteer ATT&amp;CK reconnaît le groupe (id <code>G…</code>, ADR-0142) ; <strong>saisi par l'analyste</strong> sinon (le type <code>intrusion_set</code> existe dans les saisies et les overrides)</td>
 </tr>
 <tr>
 <td>Targeted country</td>
-<td><code>location</code> SDO (ISO 3166-1, 80+ countries)</td>
+<td><code>location</code> SDO (ISO 3166-1, 80+ countries) — produit automatiquement</td>
 </tr>
 <tr>
 <td>Targeted sector</td>
-<td><code>identity</code> SDO (<code>identity_class: class</code>)</td>
+<td><code>identity</code> SDO (<code>identity_class: class</code>) — produit automatiquement</td>
 </tr>
 <tr>
 <td>Infrastructure</td>
-<td><code>infrastructure</code> SDO</td>
+<td><code>infrastructure</code> SDO — <strong>sous condition</strong> : GLiNER est demandé pour le label « attack infrastructure » (défaut de <code>GLINER_ENTITY_TYPES</code>, #977) et le trouve dans le texte (un « C2 server », un « staging server », un « botnet ») ; <strong>saisie par l'analyste</strong> sinon. <code>infrastructure_types</code> reste <code>["unknown"]</code> (le sous-type n'est pas inféré)</td>
 </tr>
 <tr>
 <td>Remediation step</td>
@@ -7669,7 +7706,7 @@ detection rule quoted in the report itself is represented.</p>
 </tr>
 <tr>
 <td>Relationship between an SDO and an observable (LLM-extracted or policy-pinned)</td>
-<td>kept on the observable when STIX 2.1 defines that verb for the pair (<code>malware communicates-with domain-name</code>, <code>malware drops</code>/<code>downloads file</code>, <code>infrastructure consists-of &lt;any observable&gt;</code>); every other claim — <code>related-to</code> included — goes through the observable's <code>indicator</code> (ADR-0041, ADR-0062)</td>
+<td>kept on the observable when STIX 2.1 defines that verb for the pair (<code>malware communicates-with domain-name</code>, <code>malware drops</code>/<code>downloads file</code>, <code>infrastructure consists-of &lt;any observable&gt;</code>); every other claim — <code>related-to</code> included — goes through the observable's <code>indicator</code> (ADR-0041, ADR-0062). #977: <code>beacons-to</code> / <code>exfiltrates-to</code> towards a bare observable (no infrastructure object) keeps a typed edge as <code>communicates-with</code> when STIX lists it for the pair, instead of degrading to <code>related-to</code> (<code>stix_rel_spec.fallback_verb</code>)</td>
 </tr>
 <tr>
 <td>Detection rule quoted verbatim in the report (YARA, Suricata, Snort, or Sigma)</td>
@@ -7713,7 +7750,7 @@ detection rule quoted in the report itself is represented.</p>
 </tr>
 <tr>
 <td>Synthesis accounting</td>
-<td><code>x_synthesis_stats</code> on the <code>report</code> SDO that CTIParsor builds (in a re-issued baseline Report, the same figures sit under <code>x_ctiparsor_enrichment.synthesis</code>) — per-rule <code>candidates / emitted / truncated</code> for the pin pass, plus Stage 4b's completion counters</td>
+<td><code>x_synthesis_stats</code> on the <code>report</code> SDO that CTIParsor builds (in a re-issued baseline Report, the same figures sit under <code>x_ctiparsor_enrichment.synthesis</code>) — per-rule <code>candidates / emitted / truncated</code> for the pin pass, Stage 4b's completion counters, and #963's <code>related_to_downgrades</code>: every relation rewritten to <code>related-to</code> because its verb is not suggested for the pair, counted per type pair as <code>"&lt;source-type&gt;&gt;&lt;target-type&gt;": {"total": n, "verbs": {verb: n}}</code></td>
 </tr>
 <tr>
 <td>Sharing markings</td>
@@ -7748,8 +7785,9 @@ Offsets in <code>x_ctiparsor_mentions</code> point into that same text.</p>
 <code>command_line</code>. The review mention spans (<code>x_ctiparsor_mentions</code>) stay in the
 STIX bundle and are not fields of the typed GraphQL mutation.</p>
 <h2 id="names-and-aliases-of-actors-malware-and-tools-975">Names and aliases of actors, malware, and tools (#975)<a class="headerlink" href="#names-and-aliases-of-actors-malware-and-tools-975" title="Permanent link">&para;</a></h2>
-<p>Stage 4 keeps the canonical name and STIX ID of a generated <code>threat-actor</code>,
-<code>malware</code> or <code>tool</code>. It adds as <code>aliases</code> the other ATT&amp;CK spellings of its
+<p>Stage 4 keeps the canonical name and STIX ID of a generated <code>intrusion-set</code>,
+<code>threat-actor</code>, <code>malware</code> or <code>tool</code> (an intrusion-set is an actor, ADR-0142: its
+ATT&amp;CK spellings alias it exactly like a threat-actor's). It adds as <code>aliases</code> the other ATT&amp;CK spellings of its
 identifier that the report writes as whole words, or that one of its rows
 carries (<code>pipeline/object_aliases.py</code>). The aliases are deduplicated and sorted;
 an object with none has no <code>aliases</code> property. The <code>name</code> and the <code>id</code> do not

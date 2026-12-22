@@ -1799,6 +1799,8 @@
       
         
       
+        
+      
     
     
     
@@ -5636,6 +5638,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="0142-intrusion-set-vs-threat-actor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0142: intrusion-set or threat-actor for a group — the ATT&CK gazetteer decides
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8127,6 +8157,11 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 <td><a href="0126-graph-merge-split/">0126</a></td>
 <td>Merge and split of entities from the graph (#704): <code>POST …/relationships/merge</code> and <code>…/split</code> rewire relationships by value in one transaction and report rewired/self-loop/duplicate rows; conflicts (stale <code>expected_revision</code> vs <code>jobs.review_revision</code> FOR UPDATE, alias collision between types, baseline rows per ADR-0090) are 409 with nothing changed; the UI previews the operation and shows the 409; no migration — the existing <code>review_revision</code> is the CAS token</td>
 <td>Accepted</td>
+</tr>
+<tr>
+<td><a href="0142-intrusion-set-vs-threat-actor/">0142</a></td>
+<td>intrusion-set or threat-actor for a group (#977): the ATT&amp;CK gazetteer decides — a group it recognises with a <code>G…</code> id ships as <code>intrusion-set</code>, an unknown group stays <code>threat-actor</code>; applied at Stage 4's SDO registration; re-typing changes the deterministic id (ADR-0066) so the change is BUNDLE_AFFECTING / breaking, and enrich mode keeps the received type (ADR-0090) while still matching by the actor family</td>
+<td>Proposed</td>
 </tr>
 </tbody>
 </table>
