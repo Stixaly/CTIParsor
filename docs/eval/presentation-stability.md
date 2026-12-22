@@ -54,9 +54,9 @@ error.
 | repeated page header | page header before each line | conforming |
 | table | one row with separators against one cell per line | conforming |
 | observables: hash, IPv6, MAC | the same observables, one per line | conforming |
-| #1390 same chunk | two URLs of two chunks put in one chunk | known defect |
-| #1391 e-mail before the path | e-mail line added before `demo.example.com/guide` | known defect |
-| #1391 e-mail after the path | the same, after the path | known defect |
+| #1390 same chunk | two URLs of two chunks put in one chunk | conforming (fixed by #1428) |
+| #1391 e-mail before the path | e-mail line added before `demo.example.com/guide` | conforming (fixed by #1428) |
+| #1391 e-mail after the path | the same, after the path | conforming (fixed by #1428) |
 | #1392 defanged domain | defanged domain added next to `asp.net` in prose | known defect |
 
 Negation is a witness, not a variant: "We observed Emotet" and "We did not observe
@@ -70,7 +70,8 @@ is neither allowed nor known).
 
 ## Example diagnostic
 
-Copied from a run of `python -m evaluation.stability`:
+Copied from a run of `python -m evaluation.stability` before #1428 fixed #1390
+(the same variant now reports `conforming`):
 
 ```text
 #1390 same chunk  [known defect]  (#1390)
@@ -94,14 +95,13 @@ Each defect is checked three ways:
 - a passing test that the marked variant still gives `known defect`;
 - a passing test that names the exact value lost and the stage where it is lost.
 
-The known values are: `url https://demo.example.com/a` (#1390), `url
-demo.example.com/guide` (#1391), `domain asp.net` (#1392).
+The known value is: `domain asp.net` (#1392).
 
-- **#1390**: `/A` and `/a` in one chunk. `/a` is lost at extraction: the local
-  deduplication lowercases the whole value.
-- **#1391**: an e-mail line beside `demo.example.com/guide`, in either order. The
-  path is lost at extraction: the path pass drops any domain that an e-mail of the
-  text has as host, wherever it stands.
+- **#1390** (fixed by #1428): `/A` and `/a` in one chunk no longer lose `/a` at
+  extraction; the local deduplication used to lowercase the whole value.
+- **#1391** (fixed by #1428): an e-mail line beside `demo.example.com/guide`, in
+  either order, no longer loses the path; the path pass used to drop any domain
+  that an e-mail of the text has as host, wherever it stands.
 - **#1392**: `asp[.]net` (defanged) next to `asp.net` in prose. The defanged domain
   is missing from the variant at extraction: normalization runs before the
   extractor reads the written form, so `asp.net` is taken for a technology name.
