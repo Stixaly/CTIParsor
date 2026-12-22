@@ -577,9 +577,6 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
             raise HTTPException(409, "the bundle changed since the preview; preview again")
 
     idempotency_key = hashlib.sha256(bundle).hexdigest()
-    token = _read_export_token()
-
-    client = OpenCTIClient(dest["url"], token=token)
 
     # The ledger answers per (job, destination, bundle): a second export of an
     # already delivered bundle returns its row here, BEFORE any network call — so a
@@ -592,6 +589,14 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
             "created_at, updated_at FROM export_jobs WHERE job_id=? AND destination=? AND idempotency_key=?",
             (job_id, dest["name"], idempotency_key),
         ).fetchone()
+
+    # The client (and its destination DNS re-check) is built only after the ledger
+    # answered: a duplicate push must never pay a network resolution (#1271).  In
+    # draft mode the client is needed earlier, to resolve the draft workspace.
+    token = _read_export_token()
+    client: OpenCTIClient | None = None
+    if body.mode == "draft":
+        client = OpenCTIClient(dest["url"], token=token)
     if done is not None and done["status"] == "delivered":
         try:
             prev = json.loads(done["result_json"] or "{}")
@@ -608,6 +613,8 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
         # ADR-0143: the draft is resolved BEFORE any ledger row and any object
         # mutation.  A destination without draft workspaces (OpenCTI < 6.6.0) is an
         # explicit 409 refusal here — never a silent push to the base.
+        if client is None:  # direct mode builds it later, after the ledger row
+            client = OpenCTIClient(dest["url"], token=token)
         draft_name = f"{DRAFT_NAME_PREFIX}{idempotency_key[:16]}"
         try:
             draft = client.ensure_draft(draft_name)
@@ -665,6 +672,11 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
                             409, "an export of this bundle to this destination is already in progress"
                         ) from exc
                     attempts = 0
+
+    if client is None:
+        # direct mode: the client is built only now, after the ledger row exists —
+        # a racing duplicate answers 409 without paying a DNS resolution (#1271).
+        client = OpenCTIClient(dest["url"], token=token)
 
     error: str | None = None
     pushed = False
