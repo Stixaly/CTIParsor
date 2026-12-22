@@ -2,6 +2,15 @@
  "ledger": {
   "entities": [
    {
+    "entity_type": "intrusion_set",
+    "outcome": "merged",
+    "reason": "baseline_match",
+    "stix_id": "intrusion-set--4f4f0eaf-960c-43f3-9319-4fb9a8d3ae7c",
+    "stix_name": "APT29",
+    "stix_type": "intrusion-set",
+    "value": "Cozy Bear"
+   },
+   {
     "entity_type": "malware",
     "outcome": "emitted",
     "stix_id": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
@@ -16,15 +25,6 @@
     "stix_id": "file--c7abdbaa-36f3-531e-8ce2-78743f8252dd",
     "stix_type": "file",
     "value": "9f2b6c1d4a7e3085b1d6f4e2a9c37d58e0b4a1f6c2d93e7a5b80c4d1f6e3a972"
-   },
-   {
-    "entity_type": "threat_actor",
-    "outcome": "merged",
-    "reason": "baseline_match",
-    "stix_id": "intrusion-set--4f4f0eaf-960c-43f3-9319-4fb9a8d3ae7c",
-    "stix_name": "APT29",
-    "stix_type": "threat-actor",
-    "value": "Cozy Bear"
    }
   ],
   "objects": {
@@ -127,7 +127,7 @@
     "kind": "object",
     "reason": "baseline_match",
     "replaced_by": "intrusion-set--4f4f0eaf-960c-43f3-9319-4fb9a8d3ae7c",
-    "stix_id": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884"
+    "stix_id": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12"
    }
   ],
   "version": 1
@@ -725,7 +725,8 @@
       "total_candidates": 0,
       "total_emitted": 0,
       "total_truncated": 0
-     }
+     },
+     "related_to_downgrades": {}
     }
    }
   }

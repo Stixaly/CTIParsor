@@ -477,7 +477,7 @@ def test_finalize_applies_every_reviewer_rejection_to_the_llm_blob(db):
 
     bundle = worker.re_run_final_stages("j1", quick=False)
 
-    assert _objects(bundle, "threat-actor") == ["APT29"]
+    assert _objects(bundle, "intrusion-set") == ["APT29"]   # ADR-0141: APT29 is G0016
     assert _objects(bundle, "tool") == ["Mimikatz"]
     assert _objects(bundle, "attack-pattern") == ["Masquerading"]
     assert _objects(bundle, "campaign") == []
@@ -560,7 +560,7 @@ def test_finalize_survives_a_corrupt_llm_blob_and_an_unreadable_anchor(db, monke
     with caplog.at_level(logging.ERROR, logger="api.worker"):
         bundle = worker.re_run_final_stages("j1", quick=True)
 
-    assert _objects(bundle, "threat-actor") == ["APT29"]
+    assert _objects(bundle, "intrusion-set") == ["APT29"]   # ADR-0141: APT29 is G0016
     assert _row(db)["status"] == "reviewing"                      # the quick rebuild leaves it alone
     # The techniques and targets of that blob are gone from the bundle: said, not silent.
     assert any("j1" in r.getMessage() and "stored LLM result cannot be read" in r.getMessage()

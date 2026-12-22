@@ -1332,6 +1332,9 @@ class _Run:
                 add(name, etype.value, "llm")
         if r.llm_result.campaign_name:
             add(r.llm_result.campaign_name, EntityType.CAMPAIGN.value, "llm")
+        for c in getattr(r.llm_result, "campaigns", ()) or ():
+            if c.name:
+                add(c.name, EntityType.CAMPAIGN.value, "llm")
         return [cands[k] for k in order]
 
     def _apply_type_verification(self, ver, candidates) -> None:
@@ -1373,6 +1376,14 @@ class _Run:
             campaign_key = next(iter(campaigns), "")
         shipped_campaign = campaigns.get(campaign_key)
         update["campaign_name"] = shipped_campaign.name if shipped_campaign else None
+        # #977 — the campaigns list follows the same verification: a held
+        # campaign leaves it (entity_review carries it), a verified one stays,
+        # with the naming phrase of its original entry.
+        from pipeline.stage3_llm import CampaignExtracted
+        phrase_by_key = {c.name.strip().lower(): c.naming_phrase
+                         for c in (r.llm_result.campaigns or [])}
+        update["campaigns"] = [CampaignExtracted(name=c.name, naming_phrase=phrase_by_key.get(key))
+                              for key, c in campaigns.items()]
         update["entity_review"] = [*r.llm_result.entity_review, *ver.held]
         r.llm_result = r.llm_result.model_copy(update=update)
 

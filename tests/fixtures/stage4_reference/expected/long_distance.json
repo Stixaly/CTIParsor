@@ -221,7 +221,8 @@
      "total_candidates": 0,
      "total_emitted": 0,
      "total_truncated": 0
-    }
+    },
+    "related_to_downgrades": {}
    }
   },
   {

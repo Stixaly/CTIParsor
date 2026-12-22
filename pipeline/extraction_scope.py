@@ -29,8 +29,8 @@ SCO_TYPES_OFFERED: tuple[str, ...] = (
     "mac-addr", "url", "windows-registry-key",
 )
 SDO_TYPES_OFFERED: tuple[str, ...] = (
-    "attack-pattern", "campaign", "course-of-action", "identity", "indicator", "location",
-    "malware", "threat-actor", "tool", "vulnerability",
+    "attack-pattern", "campaign", "course-of-action", "identity", "indicator", "intrusion-set",
+    "location", "malware", "threat-actor", "tool", "vulnerability",
 )
 #: Offered only where GLiNER is asked for it and can run: no other stage finds it.
 OPTIONAL_TYPE = "infrastructure"
@@ -44,8 +44,8 @@ PRESETS: dict[str, frozenset[str] | None] = {
     "everything": None,
     "iocs": _IOCS,
     "technical": _IOCS | {"malware", "tool", "attack-pattern", "vulnerability"},
-    "threat-profile": frozenset({"threat-actor", "campaign", "identity", "location", "malware",
-                                 "tool", "attack-pattern", "vulnerability"}),
+    "threat-profile": frozenset({"threat-actor", "intrusion-set", "campaign", "identity", "location",
+                                 "malware", "tool", "attack-pattern", "vulnerability"}),
 }
 
 # Types a scope may hold without any stage after Stage 2 having work to do.
@@ -84,11 +84,16 @@ def parse_types(types: Collection[str] | None) -> frozenset[str] | None:
 
 def stix_type_of(entity_type: Any, value: str) -> str | None:
     """The STIX type Stage 4 gives an entity (`ENTITY_TO_STIX`), None when it has
-    none.  A URL written without a scheme is a `domain-name`, as Stage 4 maps it."""
+    none.  A URL written without a scheme is a `domain-name`, as Stage 4 maps it.
+    A threat actor follows ADR-0141: a group the ATT&CK gazetteer knows (G… id)
+    is an `intrusion-set`, so a scope names it under that type."""
     from pipeline.baseline_stix import ENTITY_TO_STIX
-    from pipeline.stage4_stix_mapping import _schemeless_url_path
+    from pipeline.stage4_stix_mapping import _schemeless_url_path, actor_stix_type
 
-    stix = ENTITY_TO_STIX.get(str(getattr(entity_type, "value", entity_type)))
+    et = str(getattr(entity_type, "value", entity_type))
+    if et == "threat_actor":
+        return actor_stix_type(value)
+    stix = ENTITY_TO_STIX.get(et)
     if stix == "url" and _schemeless_url_path(value) is not None:
         return "domain-name"
     return stix
@@ -146,7 +151,7 @@ def apply_scope(
     from pipeline.aliases import alias_surface_forms, canonical_name
     from pipeline.baseline_stix import ENTITY_TO_STIX, MATCHED
     from pipeline.named_entities import with_named_entities
-    from pipeline.overrides import without_denied_listed
+    from pipeline.overrides import is_denied, without_denied_listed
     from pipeline.stage4_stix_mapping import verb_ships_as_written
 
     rec = reconciliation
@@ -176,7 +181,7 @@ def apply_scope(
               or (stix in types and (_key(value), entity_type) not in conflict_gone))
         keys = tuple(k for k in dict.fromkeys(_key(v) for v in (value, *extra)) if k)
         aliases: frozenset[str] = frozenset()
-        if stix in ("threat-actor", "malware", "tool"):
+        if stix in ("threat-actor", "intrusion-set", "malware", "tool"):
             aliases = frozenset({canonical_name(value, stix).strip().lower(),
                                  *alias_surface_forms(value, stix)})
         if keys:
@@ -189,11 +194,17 @@ def apply_scope(
         if judge(e.entity_type.value, e.value, stix, e.mitre_id if stix == "attack-pattern" else None):
             kept_entities.append(e)
     llm = llm_result
-    actors = [n for n in llm.threat_actors if judge("threat_actor", n, "threat-actor")]
+    actors = [n for n in llm.threat_actors
+              if judge("threat_actor", n, stix_type_of("threat_actor", n))]
     malware = [n for n in llm.malware_families if judge("malware", n, "malware")]
     tools = [n for n in llm.tools if judge("tool", n, "tool")]
     campaign = (llm.campaign_name
                 if llm.campaign_name and judge("campaign", llm.campaign_name, "campaign") else None)
+    # #977 — the campaigns list follows the same rule as the legacy slot (scope
+    # and active deny rows alike), so an out-of-scope campaign ships nothing.
+    campaigns = [c for c in llm.campaigns
+                 if c.name and not is_denied(c.name, "campaign")
+                 and judge("campaign", c.name, "campaign")]
     ttps = [t for t in llm.ttps if judge("ttp", t.technique_name, "attack-pattern", t.mitre_id)]
     ttp_review = [t for t in llm.ttp_review
                   if judge("ttp", t.name or t.attack_id, "attack-pattern", t.attack_id)]
@@ -271,7 +282,7 @@ def apply_scope(
 
     scoped = llm.model_copy(update={
         "threat_actors": actors, "malware_families": malware, "tools": tools,
-        "campaign_name": campaign, "ttps": ttps, "ttp_review": ttp_review,
+        "campaigns": campaigns, "campaign_name": campaign, "ttps": ttps, "ttp_review": ttp_review,
         "targeted_sectors": sectors, "targeted_countries": countries,
         "course_of_action": mitigations, "relationships": relationships,
         "rel_review": rel_review, "ioc_associations": associations,

@@ -6,6 +6,14 @@ detection rule quoted in the report itself is represented.
 
 ## STIX objects produced
 
+Each row says how the object is produced: **produit automatiquement** (the pipeline
+emits it from the report), **sous condition** (a stage must be enabled/available
+and find it), or **saisi par l'analyste** (the review UI; the type exists in the
+ingestion forms and the overrides' `NAMED_TYPES`). #977 / ADR-0141: re-typing a group
+`threat-actor` → `intrusion-set` changes its deterministic id (ADR-0066), so it is a
+BUNDLE_AFFECTING, breaking change; in enrich mode (ADR-0090) the received type is
+kept, and the merge still meets because both types are the `actor` family.
+
 | Source | STIX object |
 |---|---|
 | IPv4 / IPv6, and an IPv4 range (`203.0.113.0/24`) | `ipv4-addr` / `ipv6-addr` SCO; a range keeps its prefix in `value` and is judged benign by its network address when that is reserved |
@@ -26,18 +34,18 @@ detection rule quoted in the report itself is represented.
 | Network traffic † | `network-traffic` SCO |
 | CVE | `vulnerability` SDO |
 | MITRE ATT&CK TTP (internal type `ttp`) | `attack-pattern` SDO. Its `external_references` holds the ATT&CK id as `external_id` and its URL (`/techniques/…`, or `/tactics/…` for a `TA…` tactic); a CAPEC id uses source `capec`. A technique the run's ATT&CK release holds also carries its `kill_chain_phases` — **all** its tactics, as MITRE's official bundle lists them, `kill_chain_name` per domain (`mitre-attack`, `mitre-mobile-attack`, `mitre-ics-attack`) — and `x_mitre_id`, `x_mitre_is_subtechnique`, `x_mitre_domains` (plus `x_mitre_platforms` once the index is rebuilt with them); its `description` quotes the report (below). A tactic (`TA…`), a CAPEC id or an unknown id ships with none of these, as before (ADR-0107) |
-| Malware family | `malware` SDO (`is_family: true`) |
-| Threat actor | `threat-actor` SDO |
-| Offensive tool | `tool` SDO |
-| Campaign | `campaign` SDO |
-| Intrusion set | `intrusion-set` SDO |
-| Targeted country | `location` SDO (ISO 3166-1, 80+ countries) |
-| Targeted sector | `identity` SDO (`identity_class: class`) |
-| Infrastructure | `infrastructure` SDO |
+| Malware family | `malware` SDO (`is_family: true`) — produit automatiquement |
+| Threat actor | `threat-actor` SDO — **produit automatiquement** pour un groupe que le gazetteer ATT&CK ne connaît pas (ADR-0141) |
+| Offensive tool | `tool` SDO — produit automatiquement |
+| Campaign | `campaign` SDO — **produit automatiquement**, une par campagne nommée par le rapport (liste LLM `campaigns`, une entrée par opération avec la phrase qui la nomme, fusion inter-chunk par nom normalisé sans vote, #977) ; une campagne **saisie par l'analyste** s'ajoute |
+| Intrusion set | `intrusion-set` SDO — **produit automatiquement** quand le gazetteer ATT&CK reconnaît le groupe (id `G…`, ADR-0141) ; **saisi par l'analyste** sinon (le type `intrusion_set` existe dans les saisies et les overrides) |
+| Targeted country | `location` SDO (ISO 3166-1, 80+ countries) — produit automatiquement |
+| Targeted sector | `identity` SDO (`identity_class: class`) — produit automatiquement |
+| Infrastructure | `infrastructure` SDO — **sous condition** : GLiNER est demandé pour le label « attack infrastructure » (défaut de `GLINER_ENTITY_TYPES`, #977) et le trouve dans le texte (un « C2 server », un « staging server », un « botnet ») ; **saisie par l'analyste** sinon. `infrastructure_types` reste `["unknown"]` (le sous-type n'est pas inféré) |
 | Remediation step | `course-of-action` SDO |
 | Any accepted IoC | `indicator` SDO (STIX pattern) + `based-on` SRO; `valid_from` is the report's publication date when the document gives one (else the build time), no `valid_until`: OpenCTI derives it from its decay rule, so an IoC of an old report arrives revoked |
 | IoC linked to malware | extra `indicates` SRO Indicator → Malware; an association that cannot be built is recorded in the ledger, not skipped (see below) |
-| Relationship between an SDO and an observable (LLM-extracted or policy-pinned) | kept on the observable when STIX 2.1 defines that verb for the pair (`malware communicates-with domain-name`, `malware drops`/`downloads file`, `infrastructure consists-of <any observable>`); every other claim — `related-to` included — goes through the observable's `indicator` (ADR-0041, ADR-0062) |
+| Relationship between an SDO and an observable (LLM-extracted or policy-pinned) | kept on the observable when STIX 2.1 defines that verb for the pair (`malware communicates-with domain-name`, `malware drops`/`downloads file`, `infrastructure consists-of <any observable>`); every other claim — `related-to` included — goes through the observable's `indicator` (ADR-0041, ADR-0062). #977: `beacons-to` / `exfiltrates-to` towards a bare observable (no infrastructure object) keeps a typed edge as `communicates-with` when STIX lists it for the pair, instead of degrading to `related-to` (`stix_rel_spec.fallback_verb`) |
 | Detection rule quoted verbatim in the report (YARA, Suricata, Snort, or Sigma) | `indicator` SDO with `pattern_type` set to the format and `pattern` holding the rule text as-is; auto-linked with `indicates` to a malware/tool whose name appears in the rule's own title (ADR-0042) |
 | Source document (PDF, DOCX, …) | `artifact` SCO — `payload_bin` (base64) + SHA-256 hash + MIME type, so the bundle carries the original file, not just a pointer to it (ADR-0043). The same file is also on the Report as `x_opencti_files`, which OpenCTI attaches to the Report on import (ADR-0093); the bundle holds the file twice |
 | Threat actor → country / sector | `targets` SRO, built when the report names one threat actor (two spellings that Stage 4b merges are one); with several, only the `targets` rows the report states (the other pairs are in the ledger `refused`) |
@@ -48,7 +56,7 @@ detection rule quoted in the report itself is represented.
 | TTP evidence (ADR-0028) | each extracted technique keeps a **verbatim quote** from the report (`evidence_text`), its `evidence_label`, and the resolved character offsets (`evidence_start`, `evidence_end`) on its `entities` row in the database, which the entities API reads (`api/routes/entities.py`). The quote Stage 3f verified also goes into the `attack-pattern`'s `description` in the bundle: a blockquote, then the extractor's summary marked `**Model summary:**` (ADR-0107) — see "Named objects" below. Measured across four reports, quotes locate to a sentence **85.6%** of the time and descriptions **38.9%**. A quote that cannot be located stores a NULL offset and demotes the grade one step; the technique is never dropped. The quote of a relationship is on the relationship (`x_evidence_text`, above), not the technique's; what the actor did concretely (the procedure) stays on the `uses` relationship's `description`, which already carries its own evidence (ADR-0107) |
 | Completed edge (Stage 4b/4c) | `relationship` SRO + `x_inference_rule` (`transitive:uses+uses`, `attack-reference:G0016>S0002`, `long-distance`) and `x_inferred_from` (premise edge ids); long-distance edges also carry `x_evidence_text` (the quoted sentence), and are built only when the model answers `related: true` and that sentence is found in the report text. MITRE's edges are graded `x_evidence_label: "external-reference"`; they and the transitive ones are in the bundle but not in the Report's `object_refs`, since the report does not state them (ADR-0013 amendment) |
 | Policy-materialised edge | `relationship` SRO + `x_evidence_label="assessed"` and `x_policy_rule` (`"malware uses attack-pattern"`) — the analyst's link model, not a claim the document made, so it fails the review auto-accept gate |
-| Synthesis accounting | `x_synthesis_stats` on the `report` SDO that CTIParsor builds (in a re-issued baseline Report, the same figures sit under `x_ctiparsor_enrichment.synthesis`) — per-rule `candidates / emitted / truncated` for the pin pass, plus Stage 4b's completion counters |
+| Synthesis accounting | `x_synthesis_stats` on the `report` SDO that CTIParsor builds (in a re-issued baseline Report, the same figures sit under `x_ctiparsor_enrichment.synthesis`) — per-rule `candidates / emitted / truncated` for the pin pass, Stage 4b's completion counters, and #963's `related_to_downgrades`: every relation rewritten to `related-to` because its verb is not suggested for the pair, counted per type pair as `"<source-type>><target-type>": {"total": n, "verbs": {verb: n}}` |
 | Sharing markings | the job's TLP `marking-definition` (+ optional PAP statement marking), referenced by `object_marking_refs` on every object CTIParsor builds (not the markings, the author identity, or the baseline objects it keeps); a `full` bundle holds exactly one TLP. An enriched bundle (ADR-0090) also ships the baseline's own marking-definitions, which the objects it keeps and the re-issued Report still reference, so it can hold several TLPs: a TLP:GREEN baseline in a TLP:AMBER job ships GREEN on the baseline's objects and AMBER on CTIParsor's. A baseline marking with the job's id and level ships once. The job's TLP is at least as restrictive as every TLP a baseline object carries, since a lower one is refused (D2). CLEAR, GREEN, AMBER and RED are the spec's objects; AMBER+STRICT is OpenCTI's own (`definition_type: "TLP"`, OpenCTI's extension and static id, two SHOULD warnings accepted by choice). An unknown level is refused, never defaulted (ADR-0073) |
 | Pipeline authorship | one authoring `identity` SDO; `created_by_ref` on every SDO/SRO CTIParsor builds (the pipeline, **not** the threat actor) |
 | Report wrapper | `report` SDO. Its `description` is Markdown: a Source document block, a table of the objects by STIX type, then the extracted text, escaped to read as written (ADR-0093). `x_opencti_files` holds the source file |
@@ -70,8 +78,9 @@ STIX bundle and are not fields of the typed GraphQL mutation.
 
 ## Names and aliases of actors, malware, and tools (#975)
 
-Stage 4 keeps the canonical name and STIX ID of a generated `threat-actor`,
-`malware` or `tool`. It adds as `aliases` the other ATT&CK spellings of its
+Stage 4 keeps the canonical name and STIX ID of a generated `intrusion-set`,
+`threat-actor`, `malware` or `tool` (an intrusion-set is an actor, ADR-0141: its
+ATT&CK spellings alias it exactly like a threat-actor's). It adds as `aliases` the other ATT&CK spellings of its
 identifier that the report writes as whole words, or that one of its rows
 carries (`pipeline/object_aliases.py`). The aliases are deduplicated and sorted;
 an object with none has no `aliases` property. The `name` and the `id` do not
