@@ -19,6 +19,7 @@
   hard-docs       list what makes candidate reports hard to ingest (tables, scans, columns)
   agreement       two independent annotations of one report, layer by layer
   verifier-bench  bench of the anti-hallucination barriers 3b/3d/3e on the gold (issue #960, measure only)
+  review-effort   review effort per report, from the decision journal (issue #946, read-only)
 
 Outputs go to data/eval/ (git-ignored).  Tune on `dev`; run `test` once per
 frozen configuration (see docs/eval/README.md).
@@ -45,7 +46,15 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from evaluation import annoctr, attack, dedup, evidence, inhouse, metrics  # noqa: E402
+from evaluation import (  # noqa: E402
+    annoctr,
+    attack,
+    dedup,
+    evidence,
+    inhouse,
+    metrics,
+    review_effort,
+)
 from evaluation import calibration as eval_calibration  # noqa: E402
 from pipeline import attack_data  # noqa: E402
 from pipeline.env_flags import env_bool  # noqa: E402
@@ -1908,6 +1917,17 @@ def main() -> None:
     p.add_argument("--out", help="rapport Markdown (défaut docs/eval/entity-type-citation-<date>.md) ; "
                    "le JSON est écrit à côté ; composants [a-z0-9-._], pas de traversal")
     p.set_defaults(fn=cmd_entity_type_citation)
+
+    p = sub.add_parser("review-effort")
+    p.add_argument("--db", help="postgresql:// URL of the job store (default: DATABASE_URL)")
+    p.add_argument("--gold", help="in-house gold root for the after-review P/R "
+                   "(default data/eval/inhouse when it exists)")
+    p.add_argument("--pause-threshold", type=float, default=review_effort.DEFAULT_PAUSE_THRESHOLD,
+                   help="seconds between two decisions counted as a pause (default 300)")
+    p.add_argument("--job", help="only this job id")
+    p.add_argument("--json", dest="json_path", help="also write the report as JSON to this path")
+    p.add_argument("--markdown", help="also write the tables as Markdown to this path")
+    p.set_defaults(fn=review_effort.cmd)
 
     p = sub.add_parser("calibration")
     p.add_argument("--name", help="run under data/eval/runs/<name> (its split's AnnoCTR gold)")
