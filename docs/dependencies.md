@@ -230,3 +230,12 @@ version; no reason is written down for those caps.
 | `openai` | `<3` | OpenAI SDK 2.x already had a breaking API rewrite from 1.x; 3.x unknown |
 | `sentence-transformers` | `<6` | Each major changed `encode()` return types and model-loading API |
 | `transformers` | `<6` | HuggingFace 5.x dropped several `AutoModel` keyword arguments |
+
+`gliner` is held back without a cap of its own. Its releases 0.2.25 to 0.2.30 refuse
+`transformers` 5.23.0 and later, and `transformers` starts at 5.25.0 here because of
+CVE-2026-145808. The lock therefore holds `gliner` 0.2.24, the newest release without
+that limit. A newer one comes back with `make update-deps` once upstream raises it.
+
+`transformers` also installs `kernels`, which replaces model layers with compiled code
+downloaded from the Hugging Face Hub, and turns it on by default. `pipeline/__init__.py`
+sets `USE_HUB_KERNELS=NO`; an operator who wants it sets `USE_HUB_KERNELS=YES`.
