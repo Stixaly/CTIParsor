@@ -80,7 +80,6 @@ vi.mock('../api/client', async () => ({
   bulkUpdateRelationships: api.bulkUpdateRelationships,
   createEntity: vi.fn(), createRelationship: api.createRelationship,
   finalizeJob: api.finalizeJob, finalizeJobQuick: api.finalizeJobQuick,
-  fetchBundleStatus: () => Promise.resolve({ review_revision: 1, bundle_review_revision: 1, bundle_stale: false }),
   waitForBundleCurrent: vi.fn(() => Promise.resolve(true)),
   fetchBundleWithVerdict: vi.fn(() => Promise.resolve({ bundle: {}, validation: 'validated', exportMode: 'all' })),
   sourceUrl: (id: string) => `/api/jobs/${id}/source`,

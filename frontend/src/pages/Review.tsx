@@ -496,7 +496,7 @@ export default function Review() {
   useEffect(() => {
     if (!jobId || !reviewable) return
     const seq = editSeqRef.current
-    const { signal } = pollAbort
+    const signal = newPollSignal()
     void (async () => {
       const status = await fetchBundleStatus(jobId, signal)
       if (!status.bundle_stale || editSeqRef.current !== seq) return
@@ -506,7 +506,7 @@ export default function Review() {
       setBundleStale(false)
       for (const key of ['bundle', 'bundle-ledger', 'bundleMeta']) qc.invalidateQueries({ queryKey: [key, jobId] })
     })().catch(() => { /* the page was left, or the status is unreachable: nothing new is claimed */ })
-  }, [jobId, reviewable, pollAbort, qc])
+  }, [jobId, reviewable, newPollSignal, qc])
 
   // A drawer belongs to the width it was opened at: crossing a fold puts the
   // panel back in its column (or away), and the drawer state must not

@@ -32,7 +32,6 @@ vi.mock('../api/client', async importOriginal => {
     updateRelationship: vi.fn(() => Promise.resolve({})),
     createEntity: vi.fn(), createRelationship: vi.fn(),
     finalizeJob: vi.fn(), finalizeJobQuick: vi.fn(() => Promise.resolve({})),
-    fetchBundleStatus: () => Promise.resolve({ review_revision: 1, bundle_review_revision: 1, bundle_stale: false }),
     waitForBundleCurrent: vi.fn(() => Promise.resolve(true)),
     fetchBundleWithVerdict: vi.fn(() => Promise.resolve({ bundle: {}, validation: 'validated', exportMode: 'all' })),
     bulkUpdateEntities: vi.fn(),
