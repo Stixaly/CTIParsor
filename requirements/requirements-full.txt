@@ -16,8 +16,8 @@ pytesseract>=0.3.10          # Tesseract OCR wrapper for scanned PDFs
 # Floor: 5.6.0 fixes its two OSV advisories.
 sentence-transformers>=5.6.0,<6
 # Upper bound: HuggingFace Transformers 6.x may drop APIs used in Stage 2d.
-# Floor: 5.10.0 is the last fix among the 50 OSV advisories on 4.35–5.9.
-transformers>=5.10.0,<6      # HuggingFace Transformers (CyNER model, Stage 2d)
+# Floor: 5.25.0 fixes CVE-2026-145808 (GHSA-p9cj-vqc4-6qf6, `transformers serve`).
+transformers>=5.25.0,<6      # HuggingFace Transformers (CyNER model, Stage 2d)
 # CyNER 2.0 is a deberta-v2 model — its tokenizer requires SentencePiece.
 sentencepiece>=0.2.1         # Tokenizer backend for CyNER 2.0 (DeBERTa-v3, Stage 2d); 0.2.1 fixes PYSEC-2026-1909
 
@@ -25,6 +25,9 @@ sentencepiece>=0.2.1         # Tokenizer backend for CyNER 2.0 (DeBERTa-v3, Stag
 # Generalist and Lightweight NER model — zero-shot, no fine-tuning needed.
 # Paper: "0-CTI: A Modular Framework for Zero-Shot CTI Extraction" (ADR-004 P2-A)
 # CPU-friendly (~300 MB). Discovers entity types CyNER cannot (sectors, campaigns…)
+# The lock holds 0.2.24, not the newest: 0.2.25 to 0.2.30 all cap transformers
+# (0.2.30: <5.23.0), below the 5.25.0 floor above.  `make lock LOCK_FLAGS=--upgrade`
+# takes a newer one as soon as a release allows it (urchade/GLiNER#423).
 gliner>=0.2.0
 
 # spaCy: the legacy NER fallback of Stage 2, imported with try/except — the
