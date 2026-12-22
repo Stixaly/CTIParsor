@@ -189,13 +189,15 @@ jobs:
       # files both list.  Every lock is audited before the step fails.
       - name: pip-audit (the four locks)
         run: |
-          # No --ignore-vuln: diskcache (PYSEC-2026-2447, no fix) is no longer
-          # in any lock (scripts/lock.sh); an exception added here goes in
-          # SECURITY.md with its reason.
+          # One exception: CVE-2026-137940, a crash in Pillow's ImageMath, which
+          # nothing here calls; no fixed release yet.  Remove it with Pillow
+          # 13.1.0.  An exception added here goes in SECURITY.md with its
+          # reason.  diskcache (PYSEC-2026-2447, no fix) needs none: it is no
+          # longer in any lock (scripts/lock.sh).
           status=0
           for lock in requirements/requirements.lock.txt requirements/requirements-ci.lock.txt requirements/requirements-audit.lock.txt requirements/requirements-uv.lock.txt; do
             echo "== $lock"
-            pip-audit -r "$lock" --no-deps --disable-pip --progress-spinner off || status=1
+            pip-audit -r "$lock" --no-deps --disable-pip --progress-spinner off --ignore-vuln CVE-2026-137940 || status=1
           done
           exit "$status"
 

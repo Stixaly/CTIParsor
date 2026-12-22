@@ -135,7 +135,7 @@ contract: .secrets/db_password
 ## the exact versions of the four PyPI locks (image, CI tools, scanner, the uv
 ## `make lock` runs), and the UI's production packages.  Accepted ones are
 ## listed in SECURITY.md.
-AUDIT_IGNORE ?=
+AUDIT_IGNORE ?= --ignore-vuln CVE-2026-137940
 audit:
 	docker run --rm -v "$$(pwd)":/audit -w /audit python:3.14-slim \
 	    sh -c "pip install --quiet --require-hashes -r requirements/requirements-audit.lock.txt && status=0 \
