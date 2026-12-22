@@ -50,6 +50,14 @@ export default function DocumentReader({
   // stays as the fallback for entities without spans.  (The PDF view rebuilds
   // per-page text and keeps the fallback only — see pdfGeometry.ts.)
   const ranges = useMemo(() => buildRanges(text, entities, true), [text, entities])
+  // #1412 — the render looks up the entity of every range: a scan of the list for
+  // each one is quadratic on a long report.  The first entity of a repeated id
+  // wins, as the scan it replaces did.
+  const entityById = useMemo(() => {
+    const byId = new Map<string, Entity>()
+    for (const e of entities) if (!byId.has(e.id)) byId.set(e.id, e)
+    return byId
+  }, [entities])
   const markRefs = useRef<Record<string, HTMLElement>>({})
   const lastSelRef = useRef(false)
 
@@ -78,7 +86,7 @@ export default function DocumentReader({
   // A rejected entity is in the text, just not highlighted (buildRanges drops it):
   // saying it was "not found in text" was wrong.  Same guard as SourceViewer.
   // A boolean, not the entity list, so the effect does not rerun on every decision.
-  const focusedRejected = entities.find(e => e.id === focusedId)?.accepted === false
+  const focusedRejected = focusedId !== null && entityById.get(focusedId)?.accepted === false
 
   // ── scroll focused mark into view ────────────────────────────────────────
   useEffect(() => {
@@ -180,7 +188,7 @@ export default function DocumentReader({
 
   for (const range of ranges) {
     if (range.start > cursor) emitPlain(cursor, range.start)
-    const entity = entities.find(e => e.id === range.entityId)
+    const entity = entityById.get(range.entityId)
     if (!entity) { cursor = range.end; continue }
 
     const occ = occCount[entity.id] = (occCount[entity.id] ?? -1) + 1
