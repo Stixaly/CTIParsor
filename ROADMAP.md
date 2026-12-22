@@ -66,11 +66,41 @@ lists the scope and evidence for each capability.
 
 ## After 1.0
 
-Nothing here is scheduled, and no date is promised. These are the capabilities
-the support policy marks experimental ("works, without commitment"; it can
-change, or go, in a minor release) and the gaps the documents name. Each
+Milestones describe priorities without promising release dates. Changes on
+`main` may still await release. Experimental capabilities can change or
+disappear in a minor release. Each
 experimental row of the
 [capability matrix](docs/support-policy.md#capability-matrix) gives its limits.
+
+Each version is a [GitHub milestone](https://github.com/Stixaly/CTIParsor/milestones)
+with an objective and an order of work:
+[1.2](https://github.com/Stixaly/CTIParsor/milestone/1) — reliable STIX exports and
+fewer unjustified relations, with the review-load measurement first;
+[1.3](https://github.com/Stixaly/CTIParsor/milestone/2) — extraction quality, every
+change measured separately against the 1.2 reference;
+[1.4](https://github.com/Stixaly/CTIParsor/milestone/3) — richer STIX bundles,
+explained filtering decisions and a reusable extraction chain;
+[1.5](https://github.com/Stixaly/CTIParsor/milestone/5) — integration and day-to-day
+report tracking; [2.0](https://github.com/Stixaly/CTIParsor/milestone/4) —
+reserved for breaking changes to the STIX contract; and
+[Plus tard](https://github.com/Stixaly/CTIParsor/milestone/6) — ideas without a
+planned version. Triage and progress are tracked on the
+[GitHub Projects board](https://github.com/Stixaly/CTIParsor/projects) through the
+columns *À trier*, *Prêt*, *En cours*, *En revue*, *Fait*; the labels used there
+(`P0`–`P3`, `area:*`, `needs-adr`, `needs-eval`, `blocked`) are defined in
+[CONTRIBUTING.md](CONTRIBUTING.md#the-backlog-labels-milestones-and-language).
+The public benches #1156 and #932 and the evaluation #672 publish their results
+outside any milestone.
+
+The [initial review-effort measurement](docs/eval/review-effort.md) (#946)
+is on `main`. The 1.3 pilot (#1423) will compare assisted and manual work.
+The 1.2 fixes cover URL evidence and review decisions (#1421, #1422).
+The 1.3 extraction work includes wrapped hashes and filenames (#1375, #1376).
+Companion IoC files belong to 1.4 (#1382). Measuring each optional stage,
+checking evidence outside CTIParsor and combining independent reports
+(#1424–#1426) remain under *Plus tard*.
+
+### Experimental capabilities and open questions
 
 - **LLM providers `gemini`, `mistral`, `lmstudio`, `ollama`, and vLLM with
   another model.** Wired, with no recorded run in the repository. Each needs a
@@ -87,44 +117,37 @@ experimental row of the
   ([ADR-0094](docs/adr/0094-what-1-0-promises.md), decision 14). There is no
   connector and no import test today; a MISP-shaped STIX 2.1 bundle is
   accepted as a baseline to enrich.
-- **A quality track for extraction (1.1).** Proposed on 2026-11-08 and not
-  scheduled. Each step names what it should bring: better predictions, fewer
-  false positives, or a lower cost.
-  1. **The CyNER and GLiNER contributions, by entity type.** This comes first
-     because the evidence already points there: on AnnoCTR dev, CyNER produced
-     87 of the 98 false positive actors and 93 of the 132 false positive malware.
-     Four variants are compared with the rest of the pipeline unchanged: neither
-     model, CyNER, GLiNER, both. Per type, they show the right entities only one
-     model finds, the false positives it adds, and what the fusion loses.
-     A model stays on only for the types where it helps.
-  2. **ATT&CK retrieval encoders.** MiniLM (today's), ATTACK-BERT and a
-     cybersecurity sentence encoder, each with its vectors rebuilt on the same
-     corpus (descriptions and procedure examples). Measured with the existing
-     tools before any change:
-     - `python -m evaluation retrieval`: candidate recall per chunk at several k,
-       the rank of the right technique, the useless candidates, time and memory;
-     - `python -m evaluation ttp-errors` (ADR-0072): whether a technique is lost
-       at retrieval or at selection.
-
-     If the right techniques are already retrieved and then rejected, the
-     selection is the thing to fix, not the encoder. SecureBERT+ is a masked
-     language model, not a sentence encoder: it is not a candidate as is.
+- **Extraction quality research.** The following work spans several milestones.
+  1. **CyNER and GLiNER contributions by entity type.** Since #1372, GLiNER on
+     `main` defaults to `identity,location,infrastructure`. Keep the 1.1.0
+     setting (`identity,location`) as a historical comparison. Calibrate each
+     type with sufficient annotations (#671) and measure the exported bundle
+     and cost separately (#672). Compare neither model, CyNER alone, GLiNER
+     alone and both together. Report correct entities, false positives and
+     fusion losses by type.
+  2. **ATT&CK retrieval encoders.** The [first trial](docs/eval/encoder-trial-2026-12.md)
+     (#1414) retained MiniLM. Neither ATTACK-BERT nor the SecureBERT 2.0
+     bi-encoder met the criteria with BM25. The trial measured local recall
+     at parent level on AnnoCTR train and dev, with 10 candidates per passage
+     and up to 40 per chunk across all enabled domains. No LLM ran.
+     Remaining questions include sub-techniques, other cutoffs, candidate
+     rank, irrelevant candidates, time and memory. Use
+     `python -m evaluation ttp-errors` (ADR-0072) to separate retrieval
+     losses from selection errors before measuring the exported bundle.
   3. **Fusion rules by type and by kind of evidence.** No model wins
      everywhere. The fusion keeps each mention's span, type, source, score and
      competing proposals, and separates detection, typing and resolution. Raw
      scores of two models are not compared; thresholds come from annotated
      results.
-  4. **GLiNER's next version with explicit category definitions**, against
-     the best configuration of step 1: it needs an integration change, not
-     only a variable.
+  4. **GLiNER with explicit category definitions.** Verify candidate checkpoint
+     names, licences and integration requirements before comparing them
+     with the best configuration from step 1.
   5. **Fine-tuning**, only for the errors that remain after steps 1 to 4. The
      data is split by document into training, calibration and a final test.
 
   The rule for every step: models and thresholds are chosen on AnnoCTR train
   and dev. AnnoCTR test is read once per decision (ADR-0060), and the in-house
-  gold is never used to choose; it measures the release. The names of the
-  newer models (a "SecureBERT 2.0" bi-encoder, "GLiNER 2.5") must be checked
-  before the work starts.
+  gold measures the release and stays out of model selection.
 - **The air-gapped install.** Experimental; CI checks the bundle image
   round trip with `docker save` and `docker load`, not a full isolated install.
 - **Reports in French.** The named-entity models are English, and no gold

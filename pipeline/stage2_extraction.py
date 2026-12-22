@@ -1053,7 +1053,6 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
     # Extract hostnames properly via urlparse so path components don't cause
     # false suppression (e.g. url "/data/evil.com/log" wouldn't suppress evil.com).
     url_hostnames = set()
-    email_hostnames: set[str] = set()
     url_host_paths: set[str] = set()
     for e in results:
         if e.entity_type == EntityType.URL:
@@ -1067,7 +1066,6 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
             parts = e.value.split("@")
             if len(parts) == 2:
                 url_hostnames.add(parts[1].lower())
-                email_hostnames.add(parts[1].lower())
     for m in _DOMAIN_PATTERN.finditer(text):
         domain = m.group().lower()
         if not _domain_accepted(domain):
@@ -1094,7 +1092,9 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
     # of inventing a scheme.  A trailing "/" alone ("evil.com/") is no path, an
     # email's host keeps its single entity, and a host+path already captured by a
     # schemed URL of the SAME path is deduplicated — a schemed URL of a DIFFERENT
-    # path on the same host does not suppress it.
+    # path on the same host does not suppress it.  The e-mail's host is excluded only
+    # where it is written inside that e-mail (#1391): the same host written elsewhere
+    # with a path is a path of its own.
     for m in _DOMAIN_PATTERN.finditer(text):
         start, end = m.span()
         domain = m.group().lower()
@@ -1105,7 +1105,7 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
             continue
         if domain in _TECH_NAMES and not _written_defanged(source, start, end, domain):
             continue
-        if domain in email_hostnames:
+        if _in_spans(start, email_spans):
             continue
         if any(s <= start < e for s, e in url_spans):
             continue
@@ -1601,10 +1601,15 @@ def _extract_ner_entities(text: str) -> list[RawEntity]:
 
 
 def _deduplicate(entities: list[RawEntity]) -> list[RawEntity]:
+    # A URL is keyed as Stage 4 keys it (#1390): its path keeps its case, so /A and
+    # /a are two entries, as in the merge between chunks (orchestrator, #289).
+    from pipeline.stage4_stix_mapping import _url_key
+
     seen: set[tuple] = set()
     unique = []
     for entity in entities:
-        key = (entity.value.lower(), entity.entity_type)
+        value = _url_key(entity.value) if entity.entity_type == EntityType.URL else entity.value.lower()
+        key = (value, entity.entity_type)
         if key not in seen:
             seen.add(key)
             unique.append(entity)
