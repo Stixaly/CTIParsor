@@ -7720,6 +7720,25 @@ the support policy marks experimental ("works, without commitment"; it can
 change, or go, in a minor release) and the gaps the documents name. Each
 experimental row of the
 <a href="../../support-policy/#capability-matrix">capability matrix</a> gives its limits.</p>
+<p>Each version is a <a href="https://github.com/Stixaly/CTIParsor/milestones">GitHub milestone</a>
+with an objective and an order of work:
+<a href="https://github.com/Stixaly/CTIParsor/milestone/1">1.2</a> — reliable STIX exports and
+fewer unjustified relations, with the review-load measurement first;
+<a href="https://github.com/Stixaly/CTIParsor/milestone/2">1.3</a> — extraction quality, every
+change measured separately against the 1.2 reference;
+<a href="https://github.com/Stixaly/CTIParsor/milestone/3">1.4</a> — richer STIX bundles,
+explained filtering decisions and a reusable extraction chain;
+<a href="https://github.com/Stixaly/CTIParsor/milestone/5">1.5</a> — integration and day-to-day
+report tracking; <a href="https://github.com/Stixaly/CTIParsor/milestone/4">2.0</a> —
+reserved for breaking changes to the STIX contract; and
+<a href="https://github.com/Stixaly/CTIParsor/milestone/6">Plus tard</a> — ideas without a
+planned version. Triage and progress are tracked on the
+<a href="https://github.com/Stixaly/CTIParsor/projects">GitHub Projects board</a> through the
+columns <em>À trier</em>, <em>Prêt</em>, <em>En cours</em>, <em>En revue</em>, <em>Fait</em>; the labels used there
+(<code>P0</code>–<code>P3</code>, <code>area:*</code>, <code>needs-adr</code>, <code>needs-eval</code>, <code>blocked</code>) are defined in
+<a href="../contributing/#the-backlog-labels-milestones-and-language">CONTRIBUTING.md</a>.
+The public benches #1156 and #932 and the evaluation #672 publish their results
+outside any milestone.</p>
 <ul>
 <li><strong>LLM providers <code>gemini</code>, <code>mistral</code>, <code>lmstudio</code>, <code>ollama</code>, and vLLM with
   another model.</strong> Wired, with no recorded run in the repository. Each needs a

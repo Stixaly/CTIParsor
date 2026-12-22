@@ -7398,6 +7398,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-backlog-labels-milestones-and-language" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The backlog: labels, milestones and language
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#environment" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -7629,6 +7640,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-backlog-labels-milestones-and-language" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The backlog: labels, milestones and language
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#environment" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -7771,6 +7793,43 @@ Only grant rights you hold or are authorised to grant. Identify third-party
 material and retain its own notices and licence. The project's
 <a href="https://github.com/Stixaly/CTIParsor/blob/main/TRADEMARKS.md">name and logo policy</a> does not grant contributors the right
 to imply official endorsement of an independent product or service.</p>
+<h2 id="the-backlog-labels-milestones-and-language">The backlog: labels, milestones and language<a class="headerlink" href="#the-backlog-labels-milestones-and-language" title="Permanent link">&para;</a></h2>
+<p>Issues are the backlog. <a href="../roadmap/">ROADMAP.md</a> links each planned version to
+its GitHub milestone, and triage happens on the GitHub Projects board through
+the columns <em>À trier</em>, <em>Prêt</em>, <em>En cours</em>, <em>En revue</em>, <em>Fait</em>. The issue forms in
+<code>.github/ISSUE_TEMPLATE/</code> apply no label on their own: labels are set at triage.</p>
+<ul>
+<li><strong>Priorities</strong> say how urgent a ticket is, not when it will be done — the
+  milestone says that. <code>P0</code> is a critical quality or security blocker: do it
+  first. <code>P1</code> is high value at low cost: next. <code>P2</code> is useful at medium effort.
+  <code>P3</code> is nice to have. Every <code>P0</code> or <code>P1</code> carries a milestone, or its body says
+  why it is tracked outside a version.</li>
+<li><strong><code>area:*</code></strong> names the part of the codebase a ticket touches — exactly one per
+  ticket: <code>area:api</code> (HTTP API, queue, worker, auth routes), <code>area:ci</code> (workflows
+  and checks), <code>area:community</code> (governance, repository presentation, backlog
+  hygiene), <code>area:deploy</code> (Docker, Compose, operations), <code>area:detection</code> (rule
+  corpora and rule store), <code>area:eval</code> (evaluation harness and metrics),
+  <code>area:frontend</code> (React UI), <code>area:pipeline</code> (extraction stages),
+  <code>area:security</code> (security, egress, signing, auth hardening). A milestone may
+  add its own ordering labels (the 1.3 waves are <code>1.3-v1</code> … <code>1.3-v9</code>): they rank
+  work inside the milestone, they do not replace the priority.</li>
+<li><strong><code>needs-adr</code></strong> — the design decision is still open; an ADR in
+  <a href="../../adr/"><code>docs/adr/</code></a> is required before implementation. <strong><code>needs-eval</code></strong> —
+  the change must be measured on AnnoCTR or the in-house gold before it merges
+  (ADR-0060). <strong><code>blocked</code></strong> — the ticket depends on another issue; its body
+  names the dependency.</li>
+<li><strong>Language</strong> — write a new issue in French, with the type prefix the backlog
+  already uses (<code>feature:</code>, <code>perf:</code>, …). Code, comments and documentation stay
+  in English.</li>
+</ul>
+<p>Two exceptions to attaching work to a version: the public benches
+<a href="https://github.com/Stixaly/CTIParsor/issues/1156">#1156</a> and
+<a href="https://github.com/Stixaly/CTIParsor/issues/932">#932</a>, and the evaluation
+<a href="https://github.com/Stixaly/CTIParsor/issues/672">#672</a>, publish their results
+separately, outside any milestone; none of the three gates a release, and #1156
+has priority over #932. The old labels <code>v1-required</code> and <code>v1-quality-review</code>
+are reserved for the history of the closed 1.0 tickets: do not put them on a new
+ticket without an explicit justification in its body.</p>
 <h2 id="environment">Environment<a class="headerlink" href="#environment" title="Permanent link">&para;</a></h2>
 <p>Docker is the only supported way to develop CTIParsor (ADR-0054) — nothing
 needs to be on the host but Docker itself, on Windows included (via Docker
