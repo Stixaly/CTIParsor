@@ -58,15 +58,6 @@
     "value": "government"
    },
    {
-    "entity_type": "intrusion_set",
-    "outcome": "emitted",
-    "reason": "alias_canonical",
-    "stix_id": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
-    "stix_name": "APT29",
-    "stix_type": "intrusion-set",
-    "value": "Cozy Bear"
-   },
-   {
     "entity_type": "ipv4",
     "outcome": "emitted",
     "stix_id": "ipv4-addr--ab2d6146-cc21-57a2-941a-aaa29f36f27d",
@@ -161,6 +152,15 @@
     "stix_id": "file--22f8ff52-8f62-5f03-a53a-6f50f54fd74c",
     "stix_type": "file",
     "value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   },
+   {
+    "entity_type": "threat_actor",
+    "outcome": "emitted",
+    "reason": "alias_canonical",
+    "stix_id": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
+    "stix_name": "APT29",
+    "stix_type": "intrusion-set",
+    "value": "Cozy Bear"
    },
    {
     "entity_type": "threat_actor",

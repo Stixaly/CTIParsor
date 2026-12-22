@@ -112,7 +112,11 @@ def test_a_row_that_ships_the_same_triple_keeps_the_edge(ner_found_it):
 
 def test_the_targets_product_refuses_the_verb_the_policy_gives_the_pair():
     """A pinned `threat-actor located-at location` rewrites the rejected row
-    and the product's edge alike; the pin pass would build it too."""
+    and the product's edge alike; the pin pass would build it too.  ADR-0141:
+    APT29 ships as an `intrusion-set` (G0016) and the STIX tables list
+    `located-at` for a threat-actor, not for an intrusion-set, so the pinned
+    verb applies through the actor-family peer but is then downgraded to
+    `related-to` (counted in the report's `related_to_downgrades`)."""
     policy = {"version": 1, "global": "enforce",
               "rules": [{"src": "threat-actor", "verb": "located-at", "tgt": "location",
                          "mode": "pin", "enabled": True}]}
@@ -121,9 +125,15 @@ def test_the_targets_product_refuses_the_verb_the_policy_gives_the_pair():
         relationship_policy=policy)
 
     assert not {e for e in _edges(bundle) if e[0] == "APT29" and e[2] == "France"}
-    assert ("APT29", "located-at", "Germany") in _edges(bundle)
+    assert ("APT29", "related-to", "Germany") in _edges(bundle)
+    assert ("APT29", "targets", "Government") in _edges(bundle)
+    report = next(o for o in bundle.objects if o.get("type") == "report")
+    assert report["x_synthesis_stats"]["related_to_downgrades"] == {
+        "intrusion-set>location": {"total": 1, "verbs": {"located-at": 1}}}
+    by_id = {o.id: o for o in bundle.objects}
     assert sorted((r["origin"], r["relationship_type"]) for r in ledger["refused"]) == [
-        ("policy_pin", "located-at"), ("targeted_location", "located-at")]
+        ("policy_pin", "related-to"), ("targeted_location", "related-to")]
+    assert all(by_id[r["source_ref"]].type == "intrusion-set" for r in ledger["refused"])
 
 
 # ── Policy-pinned edges (ADR-0026 / ADR-0024) ────────────────────────────────

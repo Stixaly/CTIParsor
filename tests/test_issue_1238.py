@@ -11,6 +11,7 @@ the bundle is emitted normally, never merged into None.
 """
 import stix2
 
+from pipeline import stix_ids
 from pipeline.bundle_ledger import MappingLedger
 from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipExtracted
 from pipeline.stage4_stix_mapping import _add_relationship, build_stix_bundle
@@ -80,7 +81,8 @@ def test_llm_row_on_the_triple_ships_after_a_refused_build(monkeypatch):
     sros = [o for o in bundle.objects if o.get("type") == "relationship"]
     (sro,) = [o for o in sros if o.relationship_type == "targets"]
     # The LLM row's edge is in the bundle, between the actor and the location.
-    assert sro.source_ref.startswith("threat-actor--")
+    # ADR-0141: APT29 is a gazetteer group (G0016), so the actor is an intrusion-set.
+    assert sro.source_ref == stix_ids.named_object_id("intrusion-set", "APT29")
     assert sro.target_ref.startswith("location--")
     entries = led.to_dict()["relationships"]
     # The refused product build is ledgered as dropped, the LLM row as emitted.

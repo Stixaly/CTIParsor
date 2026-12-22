@@ -8,6 +8,7 @@ or a verb the bundle rewrote, without saying so.
 import json
 
 from models.schemas import EntityType, RawEntity
+from pipeline import stix_ids
 from pipeline.bundle_ledger import MappingLedger
 from pipeline.stage3_llm import IoCAssociation, LLMEnrichmentResult, RelationshipExtracted
 from pipeline.stage4_stix_mapping import build_stix_bundle
@@ -223,7 +224,9 @@ def test_self_loop_is_dropped_and_names_the_object():
     bundle, led = _build(llm=llm)
     e = _entry(led, "APT29", "related-to", "apt29")
     assert e["outcome"] == "dropped" and e["reason"] == "self_loop"
-    assert _by_id(bundle)[e["stix_ref"]].type == "threat-actor"
+    # ADR-0141: APT29 is a gazetteer group (G0016), so the object is an intrusion-set.
+    assert _by_id(bundle)[e["stix_ref"]].type == "intrusion-set"
+    assert e["stix_ref"] == stix_ids.named_object_id("intrusion-set", "APT29")
 
 
 def test_observable_to_attack_pattern_is_dropped():

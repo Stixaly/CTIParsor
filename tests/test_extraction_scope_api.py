@@ -196,9 +196,11 @@ def test_the_listing_gives_the_types_their_kind_and_the_presets(client):
     resp = client.get("/api/extraction-scope")
     assert resp.status_code == 200
     body = resp.json()
-    assert [t["type"] for t in body["types"]] == list(offered_types()) and len(body["types"]) == 19
+    assert [t["type"] for t in body["types"]] == list(offered_types()) and len(body["types"]) == 20
     assert {t["type"]: t["kind"] for t in body["types"]}["url"] == "sco"
     assert {t["type"]: t["kind"] for t in body["types"]}["malware"] == "sdo"
+    # ADR-0141: intrusion-set is offered as an SDO alongside threat-actor.
+    assert {t["type"]: t["kind"] for t in body["types"]}["intrusion-set"] == "sdo"
     assert body["presets"][0] == {"name": "everything", "types": None}
     assert {p["name"]: p["types"] for p in body["presets"]} == {
         "everything": None, "iocs": IOCS, "technical": sorted(PRESETS["technical"]),
@@ -209,7 +211,7 @@ def test_the_listing_gives_the_types_their_kind_and_the_presets(client):
 def test_the_listing_adds_infrastructure_as_an_sdo_where_it_is_offered(client, monkeypatch):
     monkeypatch.setattr("api.routes.extraction_scope.offered_types", lambda: (*ALL_TYPES, "infrastructure"))
     types = client.get("/api/extraction-scope").json()["types"]
-    assert types[-1] == {"type": "infrastructure", "kind": "sdo"} and len(types) == 20
+    assert types[-1] == {"type": "infrastructure", "kind": "sdo"} and len(types) == len(ALL_TYPES) + 1
 
 
 # ── GET /api/jobs, GET /api/jobs/{id} ────────────────────────────────────────
@@ -387,7 +389,10 @@ def test_finalize_keeps_what_an_analyst_added_outside_the_scope(client, temp_db,
         conn.commit()
     worker.re_run_final_stages(job_id, quick=True)
     after = _bundle_of(temp_db, job_id)
-    assert [o["name"] for o in after if o["type"] == "threat-actor"] == ["Sandworm Team"]
+    # ADR-0141: Sandworm Team is a gazetteer group (G0034), so the manual row
+    # ships as an intrusion-set, not a threat-actor.
+    assert [o["name"] for o in after if o["type"] == "intrusion-set"] == ["Sandworm Team"]
+    assert "threat-actor" not in {o["type"] for o in after}
     assert "indicator" in {o["type"] for o in after}
 
 

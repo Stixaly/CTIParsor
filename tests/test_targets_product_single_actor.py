@@ -34,7 +34,9 @@ def test_two_actors_build_no_product_and_the_ledger_lists_every_pair():
     assert {(r["actor"], r["target"]) for r in refused} == {
         (a, t) for a in ("APT29", "APT28") for t in ("France", "Germany", "Government")}
     by_id = {o.id: o for o in bundle.objects}
-    assert all(by_id[r["source_ref"]].type == "threat-actor" and r["relationship_type"] == "targets"
+    # ADR-0141: APT29/APT28 are gazetteer groups (G0016/G0007), so the refused
+    # rows name intrusion-set sources.
+    assert all(by_id[r["source_ref"]].type == "intrusion-set" and r["relationship_type"] == "targets"
                for r in refused)
 
 

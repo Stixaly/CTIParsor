@@ -1261,14 +1261,17 @@ def build_stix_bundle(
 
     for actor_name in llm_result.threat_actors:
         # ADR-0141: a group the ATT&CK gazetteer knows (G… id) ships as
-        # intrusion-set; an unknown group stays threat-actor.
+        # intrusion-set; an unknown group stays threat-actor.  The ledger keeps
+        # the extracted entity's type (threat_actor, as the raw-entity branch
+        # below does): the review rows in the DB are keyed by (value,
+        # entity_type) and bundle_export joins on it; the shipped type is on
+        # the entry as `stix_type`.
         _actor_type = actor_stix_type(actor_name)
         _register_named(
             actor_name, _actor_type,
             (lambda n, i: stix2.IntrusionSet(name=n, id=i)) if _actor_type == "intrusion-set"
             else (lambda n, i: stix2.ThreatActor(name=n, id=i)),
-            EntityType.INTRUSION_SET.value if _actor_type == "intrusion-set"
-            else EntityType.THREAT_ACTOR.value,
+            EntityType.THREAT_ACTOR.value,
         )
 
     for malware_name in llm_result.malware_families:
