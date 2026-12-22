@@ -303,7 +303,7 @@ def test_a_run_without_the_llm_ships_the_gazetteers_entities(sample_cti_text, mo
     r = run_document(Document(text=sample_cti_text), options)
 
     names = {(o["type"], o.get("name")) for o in r.bundle.objects}
-    assert {("threat-actor", "APT29"), ("malware", "SUNBURST"), ("tool", "Cobalt Strike")} <= names
+    assert {("intrusion-set", "APT29"), ("malware", "SUNBURST"), ("tool", "Cobalt Strike")} <= names
     assert r.llm_result is not None and r.llm_result.threat_actors == []   # Stage 3's result untouched
     entries = r.ledger["entities"]
     assert {e["value"] for e in entries if e["outcome"] == "merged"} >= {"APT29", "SUNBURST", "Cobalt Strike"}

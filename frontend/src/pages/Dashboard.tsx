@@ -6,7 +6,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Loader2, AlertTriangle, RotateCw } from 'lucide-react'
-import { fetchJobs, updateJobStatus, deleteJob, cancelJob, rerunJob, errorDetail, BundleRefusedError, fetchLlmDiagnostic } from '../api/client'
+import { fetchJobs, updateJobStatus, deleteJob, cancelJob, rerunJob, errorDetail, BundleRefusedError, fetchLlmDiagnostic, fetchBundleStatus } from '../api/client'
 import type { Job, JobStatus } from '../types'
 import { JOB_STATUS_LABEL } from '../components/jobStatus'
 import ProgressModal from '../components/ProgressModal'
@@ -286,6 +286,13 @@ export default function Dashboard() {
   // The same download as the Review and Graph pages: the file is named <report>_stix.json (#881).
   const handleDownload = async (job: Job) => {
     try {
+      // #1360: the stored file may predate the latest review decision — never hand
+      // it out while the server says it is stale (same rule as the Review page).
+      const st = await fetchBundleStatus(job.id).catch(() => null)
+      if (!st || st.bundle_stale) {
+        alert('The stored bundle may be outdated — open the report and rebuild it (Finalize) before downloading.')
+        return
+      }
       await downloadBundle(job.id, job.original_filename)
     } catch (err) {
       alert(err instanceof BundleRefusedError ? err.summary() : 'Bundle not yet available')

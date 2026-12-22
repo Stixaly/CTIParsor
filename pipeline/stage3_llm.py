@@ -598,6 +598,18 @@ class NamedEntityQuote(BaseModel):
     evidence_text: str | None = None
 
 
+class CampaignExtracted(BaseModel):
+    """One campaign / operation the report names (#977).
+
+    `name` is the campaign's name as written in the text; `naming_phrase` the
+    sentence that names it, copied character for character (the same evidence
+    contract as `entity_quotes`, #966).  A report can describe several
+    operations: the answer carries one entry per distinct campaign, and the
+    inter-chunk merge groups them by normalised name."""
+    name: str
+    naming_phrase: str | None = None
+
+
 class LLMEnrichmentResult(BaseModel):
     threat_actors: list[str] = []
     malware_families: list[str] = []
@@ -612,6 +624,11 @@ class LLMEnrichmentResult(BaseModel):
     ioc_associations: list[IoCAssociation] = []
     targeted_sectors: list[str] = []
     targeted_countries: list[str] = []
+    # #977 — every campaign the report names, each with the sentence that names
+    # it.  `campaign_name` stays as the primary (first) campaign: every consumer
+    # written before the list keeps working, and the two fields are kept in sync
+    # by `_sync_campaign_fields` / `_merge_results`.
+    campaigns: list[CampaignExtracted] = []
     campaign_name: str | None = None
     course_of_action: list[str] = []   # recommended mitigations / remediation steps
     # ADR-0072 select mode: candidates Stage 3f could not decide (its call
@@ -816,7 +833,8 @@ Your job is therefore focused on what deterministic models cannot do:
   3. Identify MITRE ATT&CK TTPs NOT already found by semantic matching — focus on
      TTPs that require contextual understanding (multi-sentence reasoning, implicit
      references, novel phrasing not covered by embedding similarity).
-  4. Extract campaign-level intelligence: name, targeted sectors/countries, remediation.
+  4. Extract campaign-level intelligence: every campaign/operation name, targeted
+     sectors/countries, remediation.
   5. Link IoCs to specific malware families (ioc_associations).
 
 Rules:
@@ -855,11 +873,14 @@ Rules:
 - DO NOT re-list entities already present in "Already detected entities" in the
   threat_actors, malware_families, or tools fields — only add genuinely new ones.
 - Use the EXACT name as it appears in the text for novel entities.
-- For EVERY name you put in threat_actors / malware_families / tools / campaign_name,
+- For EVERY name you put in threat_actors / malware_families / tools / campaigns,
   add one entity_quotes entry: {"name": <the exact name>, "evidence_text": <the
   sentence of the text above that names it, COPIED CHARACTER FOR CHARACTER>}.
   Not a paraphrase — copy one sentence.  If no sentence names it, set
   evidence_text to "" — never fabricate a quote (#966).
+- A report can describe SEVERAL campaigns or operations: put one entry in
+  "campaigns" per distinct campaign/operation the text names — do not merge them
+  into one name, and do not invent one when the text names none.
 - Do NOT use generic terms like "infostealer", "malware", "payload", "stealer"
   as malware names — only specific named families (e.g. LummaC2, RedLine).
 - In ioc_associations, only reference IoC values from the "Already detected" list.
@@ -953,7 +974,12 @@ related-to|...",
   ],
   "targeted_sectors": ["targeted sectors (e.g. financial, government, healthcare)"],
   "targeted_countries": ["targeted countries (e.g. Ukraine, United States)"],
-  "campaign_name": "campaign name or null",
+  "campaigns": [
+    {{
+      "name": "campaign/operation name exactly as written in the text, ONE entry per distinct campaign",
+      "naming_phrase": "VERBATIM sentence from the text above that names this campaign (empty string if none)"
+    }}
+  ],
   "course_of_action": ["concrete remediation step 1", "concrete remediation step 2"]
 }}"""
 
@@ -1848,6 +1874,41 @@ def _normalize_llm_json(data: dict) -> dict:
                         break
         out[field] = fixed
 
+    # ── Campaigns — one entry per operation, {name, naming_phrase}; bare
+    #    strings and dicts with other key names are coerced (#977) ──────────────
+    raw_campaigns = out.get("campaigns")
+    norm_campaigns: list[dict] = []
+    if isinstance(raw_campaigns, list):
+        for item in raw_campaigns:
+            if isinstance(item, str):
+                if item.strip():
+                    norm_campaigns.append({"name": item.strip()})
+            elif isinstance(item, dict):
+                name = None
+                for key in ("name", "value", "label", "campaign", "title"):
+                    v = item.get(key)
+                    if isinstance(v, str) and v.strip():
+                        name = v.strip()
+                        break
+                if not name:
+                    continue
+                camp_entry: dict[str, Any] = {"name": name}
+                phrase = item.get("naming_phrase")
+                if phrase is None:
+                    for k in ("phrase", "naming_sentence", "evidence_text", "quote"):
+                        if isinstance(item.get(k), str) and item[k].strip():
+                            phrase = item[k].strip()
+                            break
+                if isinstance(phrase, str) and phrase.strip():
+                    camp_entry["naming_phrase"] = phrase.strip()
+                norm_campaigns.append(camp_entry)
+    out["campaigns"] = norm_campaigns
+    # A legacy answer carrying only `campaign_name` seeds the list.
+    cn = out.get("campaign_name")
+    if isinstance(cn, str) and cn.strip() \
+            and not any(c["name"].lower() == cn.strip().lower() for c in norm_campaigns):
+        norm_campaigns.insert(0, {"name": cn.strip()})
+
     # ── TTPs — rename "name"→"technique_name", "id"→"mitre_id" ───────────────
     raw_ttps = out.get("ttps")
     if isinstance(raw_ttps, list):
@@ -1959,7 +2020,7 @@ def _normalize_llm_json(data: dict) -> dict:
 _LIST_FIELDS = (
     "threat_actors", "malware_families", "tools", "ttps",
     "relationships", "ioc_associations", "targeted_sectors",
-    "targeted_countries", "course_of_action",
+    "targeted_countries", "course_of_action", "campaigns",
 )
 
 
@@ -2140,6 +2201,22 @@ def _result_key_score(obj: dict) -> tuple[int, int]:
     return filled, len(known)
 
 
+def _sync_campaign_fields(result: LLMEnrichmentResult) -> LLMEnrichmentResult:
+    """#977 — `campaigns` and `campaign_name` say the same thing: the list holds
+    every campaign the answer named (a legacy `campaign_name` alone seeds it), and
+    the legacy slot holds the first entry of the list."""
+    campaigns = list(result.campaigns)
+    name = (result.campaign_name or "").strip()
+    if name and not any(c.name.strip().lower() == name.lower() for c in campaigns):
+        campaigns.insert(0, CampaignExtracted(name=name))
+    if campaigns != list(result.campaigns) or (campaigns and not name):
+        update: dict[str, Any] = {"campaigns": campaigns}
+        if campaigns and not name:
+            update["campaign_name"] = campaigns[0].name
+        return result.model_copy(update=update)
+    return result
+
+
 def _parse_llm_response(raw_text: str) -> LLMEnrichmentResult | None:
     """
     Turn a raw LLM text response into an LLMEnrichmentResult, or None if
@@ -2244,7 +2321,7 @@ def _parse_llm_response(raw_text: str) -> LLMEnrichmentResult | None:
         else:
             if dropped:
                 logger.warning(f"LLM response: dropped {dropped} item(s) that failed schema validation")
-            return result
+            return _sync_campaign_fields(result)
     logger.warning(f"JSON schema validation failed after normalization: {error}")
     return None
 
@@ -3599,12 +3676,36 @@ def _merge_results(
 
     selected_ids = {(t.mitre_id or "").upper() for t in normalized_ttps}
 
-    # Pick the campaign name that appears most often across chunks;
-    # fall back to the first non-None name if all are unique.
-    all_campaigns = [r.campaign_name for r in results if r.campaign_name]
-    if all_campaigns:
-        from collections import Counter
-        campaign_name: str | None = Counter(c.strip() for c in all_campaigns).most_common(1)[0][0]
+    # Campaigns (#977): grouped by NORMALISED name across chunks — no vote, a
+    # report describing two operations keeps both.  One entry per distinct name,
+    # first-seen spelling, first non-empty naming phrase; the legacy
+    # `campaign_name` slot keeps the most frequent name (first-seen on ties), which
+    # is the old behaviour for a single campaign.
+    merged_campaigns: dict[str, CampaignExtracted] = {}
+    campaign_order: list[str] = []
+    campaign_counts: dict[str, int] = {}
+    for r in results:
+        items = list(r.campaigns)
+        cn = (r.campaign_name or "").strip()
+        if cn and cn.lower() not in {c.name.strip().lower() for c in items}:
+            items.append(CampaignExtracted(name=cn))
+        seen_in_chunk: set[str] = set()
+        for c in items:
+            camp_key = c.name.strip().lower()
+            if not camp_key or camp_key in seen_in_chunk:
+                continue
+            seen_in_chunk.add(camp_key)
+            campaign_counts[camp_key] = campaign_counts.get(camp_key, 0) + 1
+            if camp_key not in merged_campaigns:
+                merged_campaigns[camp_key] = c
+                campaign_order.append(camp_key)
+            elif not merged_campaigns[camp_key].naming_phrase and c.naming_phrase:
+                merged_campaigns[camp_key] = merged_campaigns[camp_key].model_copy(
+                    update={"naming_phrase": c.naming_phrase})
+    campaigns = [merged_campaigns[k] for k in campaign_order]
+    if campaigns:
+        best = max(campaign_order, key=lambda k: (campaign_counts[k], -campaign_order.index(k)))
+        campaign_name: str | None = merged_campaigns[best].name
     else:
         campaign_name = None
 
@@ -3638,6 +3739,7 @@ def _merge_results(
         ioc_associations=list(ioc_map.values()),
         targeted_sectors=_dedup_names(all_sectors),
         targeted_countries=_dedup_names(all_countries),
+        campaigns=campaigns,
         campaign_name=campaign_name,
         course_of_action=_dedup_names(all_coas),
         ttp_review=[rv for key, rv in review_map.items() if key not in selected_ids],

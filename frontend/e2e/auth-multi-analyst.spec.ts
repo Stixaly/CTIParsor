@@ -50,7 +50,7 @@ test('two analysts review the same report and the reader sees both decisions and
     expect(response.status()).toBe(200)
     expect(response.headers()['x-bundle-validation']).toBe('validated')
     const bundle = expectStixBundle(await response.json())
-    expect(bundle.objects.filter(o => o.type === 'threat-actor' && o.name === accepted.value)).toHaveLength(1)
+    expect(bundle.objects.filter(o => o.type === 'intrusion-set' && o.name === accepted.value)).toHaveLength(1)
     expect(bundle.objects.filter(o => o.value === rejected.value)).toHaveLength(0)
     const literals = bundle.objects.flatMap(o => typeof o.pattern === 'string'
       ? [...o.pattern.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map(match => match[1])
