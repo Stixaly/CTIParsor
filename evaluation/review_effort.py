@@ -141,20 +141,26 @@ def score_after_review(conn, job_id: str, doc: inhouse.InhouseDoc) -> dict:
     document's gold, on the annotated layers only: entities per type (micro), and
     the stated relations as strict (source, type, target) triples."""
     g = doc.gold
-    out: dict[str, dict] = {}
+    out: dict[str, metrics.Counts] = {}
     if "entities" in doc.layers:
-        pred = [(r["entity_type"], r["value"]) for r in conn.execute(
+        pred_ent: list[tuple[str, str]] = [(r["entity_type"], r["value"]) for r in conn.execute(
             "SELECT entity_type, value FROM entities WHERE job_id=? AND accepted=1", (job_id,),
         ).fetchall()]
-        gold = [(e["type"], e["value"], set(e.get("aliases") or [])) for e in g.get("entities", [])]
-        out["entities"] = metrics.micro(metrics.score_entities(pred, gold).values())
+        gold_ent: list[tuple[str, str, set[str]]] = [
+            (e["type"], e["value"], set(e.get("aliases") or [])) for e in g.get("entities", [])
+        ]
+        out["entities"] = metrics.micro(metrics.score_entities(pred_ent, gold_ent).values())
     if "relations" in doc.layers:
-        pred = {(r["source_value"], r["relationship_type"], r["target_value"]) for r in conn.execute(
-            "SELECT source_value, relationship_type, target_value FROM relationships "
-            "WHERE job_id=? AND accepted=1", (job_id,),
-        ).fetchall()}
-        gold = {(r["source"], r["type"], r["target"]) for r in inhouse.stated_relations(g)}
-        out["relations"] = metrics.score_relations(pred, gold)["strict"]
+        pred_rel: set[tuple[str, str, str]] = {
+            (r["source_value"], r["relationship_type"], r["target_value"]) for r in conn.execute(
+                "SELECT source_value, relationship_type, target_value FROM relationships "
+                "WHERE job_id=? AND accepted=1", (job_id,),
+            ).fetchall()
+        }
+        gold_rel: set[tuple[str, str, str]] = {
+            (r["source"], r["type"], r["target"]) for r in inhouse.stated_relations(g)
+        }
+        out["relations"] = metrics.score_relations(pred_rel, gold_rel)["strict"]
     return out
 
 
