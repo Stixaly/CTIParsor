@@ -160,8 +160,9 @@ def with_named_entities(
     keeps the list's spelling.  `entities` are RawEntity objects (a pipeline
     run), or `(entity_type, value)` pairs or `(entity_type, value, source)`
     triples (the job store's rows; a pair has no source).  A name typed several
-    ways leaves the lists of the outranked types, and `campaign_name` goes when
-    its campaign is outranked (ADR-0092).  The result holds `llm_result` itself
+    ways leaves the lists of the outranked types, and `campaign_name` (with its
+    `campaigns` list entry, #977) goes when its campaign is outranked
+    (ADR-0092).  The result holds `llm_result` itself
     when nothing is added and nothing is outranked.
 
     `baseline_holds(entity_type, value)` is a run's Stage 3r answer (enrich
@@ -191,6 +192,9 @@ def with_named_entities(
             note(name, etype, "llm")
     if llm_result.campaign_name:
         note(llm_result.campaign_name, EntityType.CAMPAIGN, "llm")
+    for c in getattr(llm_result, "campaigns", ()) or ():
+        if c.name:
+            note(c.name, EntityType.CAMPAIGN, "llm")
 
     added = False
     for e in entities:
@@ -250,4 +254,11 @@ def with_named_entities(
     }
     if llm_result.campaign_name and (_key(llm_result.campaign_name), EntityType.CAMPAIGN.value) in gone:
         update["campaign_name"] = None
+    # #977 — the campaigns list goes through the same comparison: an outranked
+    # campaign name leaves it too.
+    campaigns = getattr(llm_result, "campaigns", None)
+    if campaigns:
+        kept = [c for c in campaigns if (_key(c.name), EntityType.CAMPAIGN.value) not in gone]
+        if len(kept) != len(campaigns):
+            update["campaigns"] = kept
     return NamedEntities(llm_result.model_copy(update=update), tuple(outranked), away)

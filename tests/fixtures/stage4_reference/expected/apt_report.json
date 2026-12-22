@@ -157,18 +157,18 @@
     "entity_type": "threat_actor",
     "outcome": "emitted",
     "reason": "alias_canonical",
-    "stix_id": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "stix_id": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "stix_name": "APT29",
-    "stix_type": "threat-actor",
+    "stix_type": "intrusion-set",
     "value": "Cozy Bear"
    },
    {
     "entity_type": "threat_actor",
     "outcome": "merged",
     "reason": "alias_canonical",
-    "stix_id": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "stix_id": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "stix_name": "APT29",
-    "stix_type": "threat-actor",
+    "stix_type": "intrusion-set",
     "value": "Cozy Bear"
    },
    {
@@ -247,7 +247,7 @@
     "outcome": "emitted",
     "sentence": "Cozy Bear sent spearphishing emails with a malicious attachment from alerts@mail-notice-ministry.test to staff of foreign ministries in Germany and Poland.",
     "source": "attack_text",
-    "stix_id": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "stix_id": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "value": "Cozy Bear"
    }
   ],
@@ -407,6 +407,9 @@
     "sco_id": "email-addr--70046747-644f-5cc9-8f30-9c440f662609",
     "valid_from_basis": "report_published"
    },
+   "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12": {
+    "origin": "entity"
+   },
    "ipv4-addr--ab2d6146-cc21-57a2-941a-aaa29f36f27d": {
     "origin": "entity"
    },
@@ -560,9 +563,6 @@
     "origin": "report",
     "published_basis": "report_published"
    },
-   "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884": {
-    "origin": "entity"
-   },
    "tool--dae20ca4-ebdf-5248-83ac-0f7a52f94fcc": {
     "origin": "entity"
    },
@@ -585,7 +585,7 @@
     "source_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
     "source_value": "Midnight Frost",
     "stix_id": "relationship--R28",
-    "target_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "target_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "target_value": "Cozy Bear"
    },
    {
@@ -627,7 +627,7 @@
     "merged_with": "relationship--R12",
     "outcome": "merged",
     "relationship_type": "targets",
-    "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "source_value": "Cozy Bear",
     "stix_id": "relationship--R12",
     "target_ref": "location--7215cb31-5700-55b2-81b3-633c09c0351d",
@@ -639,7 +639,7 @@
     "merged_with": "relationship--R18",
     "outcome": "merged",
     "relationship_type": "uses",
-    "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "source_value": "Cozy Bear",
     "stix_id": "relationship--R18",
     "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
@@ -661,18 +661,7 @@
     "final_type": "uses",
     "outcome": "emitted",
     "relationship_type": "uses",
-    "source_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
-    "source_value": "SUNBURST",
-    "stix_id": "relationship--R31",
-    "target_ref": "attack-pattern--21379509-09c4-57a1-82c8-0c126fbf60ff",
-    "target_value": "Registry Run Keys / Startup Folder"
-   },
-   {
-    "changes": [],
-    "final_type": "uses",
-    "outcome": "emitted",
-    "relationship_type": "uses",
-    "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "source_value": "Cozy Bear",
     "stix_id": "relationship--R13",
     "target_ref": "attack-pattern--daf76c9d-477a-5004-be6c-73dc129b5e4d",
@@ -683,7 +672,7 @@
     "final_type": "uses",
     "outcome": "emitted",
     "relationship_type": "uses",
-    "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "source_value": "Cozy Bear",
     "stix_id": "relationship--R17",
     "target_ref": "tool--dae20ca4-ebdf-5248-83ac-0f7a52f94fcc",
@@ -694,7 +683,7 @@
     "final_type": "uses",
     "outcome": "emitted",
     "relationship_type": "uses",
-    "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "source_value": "Cozy Bear",
     "stix_id": "relationship--R18",
     "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
@@ -714,6 +703,17 @@
    },
    {
     "changes": [],
+    "final_type": "uses",
+    "outcome": "emitted",
+    "relationship_type": "uses",
+    "source_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
+    "source_value": "SUNBURST",
+    "stix_id": "relationship--R31",
+    "target_ref": "attack-pattern--21379509-09c4-57a1-82c8-0c126fbf60ff",
+    "target_value": "Registry Run Keys / Startup Folder"
+   },
+   {
+    "changes": [],
     "outcome": "dropped",
     "reason": "observable_to_attack_pattern",
     "relationship_type": "communicates-with",
@@ -728,7 +728,7 @@
     "reason": "self_loop",
     "relationship_type": "related-to",
     "source_value": "APT29",
-    "stix_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "stix_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "target_value": "Cozy Bear"
    },
    {
@@ -769,7 +769,7 @@
     "final_type": "related-to",
     "outcome": "emitted",
     "relationship_type": "deploys",
-    "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "source_value": "Cozy Bear",
     "stix_id": "relationship--R11",
     "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
@@ -784,7 +784,7 @@
     "reason": "reference_policy_off",
     "relationship_type": "uses",
     "rule": "attack-reference:G0016>T1566.001",
-    "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "target_ref": "attack-pattern--8180a360-cca4-5911-850e-07d17893cbf8"
    },
    {
@@ -792,7 +792,7 @@
     "reason": "reference_policy_off",
     "relationship_type": "uses",
     "rule": "attack-reference:G0016>T1059.001",
-    "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "target_ref": "attack-pattern--b4d20430-6a7e-59fd-b2e4-8d3f6be56a6a"
    },
    {
@@ -800,7 +800,7 @@
     "reason": "reference_policy_off",
     "relationship_type": "uses",
     "rule": "attack-reference:G0016>T1547.001",
-    "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "target_ref": "attack-pattern--21379509-09c4-57a1-82c8-0c126fbf60ff"
    },
    {
@@ -1395,6 +1395,23 @@
    }
   },
   {
+   "aliases": [
+    "Cozy Bear"
+   ],
+   "created": "<build-time>",
+   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
+   "description": "Mentioned in *Operation Midnight Frost*:\n\n> Cozy Bear sent spearphishing emails with a malicious attachment from alerts\\[@\\]mail-notice-ministry.test to staff of foreign ministries in Germany and Poland.\n\n> Cozy Bear dumped credentials from LSASS memory with Mimikatz.",
+   "id": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
+   "modified": "<build-time>",
+   "name": "APT29",
+   "object_marking_refs": [
+    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
+    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
+   ],
+   "spec_version": "2.1",
+   "type": "intrusion-set"
+  },
+  {
    "id": "ipv4-addr--ab2d6146-cc21-57a2-941a-aaa29f36f27d",
    "object_marking_refs": [
     "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
@@ -1518,7 +1535,7 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "relationship_type": "targets",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+   "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
    "spec_version": "2.1",
    "target_ref": "vulnerability--1060aa6d-d4be-5f85-b0a9-a725b3025f74",
    "type": "relationship",
@@ -1564,7 +1581,7 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "relationship_type": "related-to",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+   "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
    "spec_version": "2.1",
    "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
    "type": "relationship",
@@ -1586,7 +1603,7 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "relationship_type": "targets",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+   "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
    "spec_version": "2.1",
    "target_ref": "location--7215cb31-5700-55b2-81b3-633c09c0351d",
    "type": "relationship",
@@ -1608,7 +1625,7 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "relationship_type": "uses",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+   "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
    "spec_version": "2.1",
    "target_ref": "attack-pattern--daf76c9d-477a-5004-be6c-73dc129b5e4d",
    "type": "relationship",
@@ -1696,7 +1713,7 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "relationship_type": "uses",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+   "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
    "spec_version": "2.1",
    "target_ref": "tool--dae20ca4-ebdf-5248-83ac-0f7a52f94fcc",
    "type": "relationship",
@@ -1719,7 +1736,7 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "relationship_type": "uses",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+   "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
    "spec_version": "2.1",
    "target_ref": "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
    "type": "relationship",
@@ -1937,7 +1954,7 @@
    "relationship_type": "attributed-to",
    "source_ref": "campaign--b365b2d3-5581-5c02-b2d8-46f954ee7dd3",
    "spec_version": "2.1",
-   "target_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+   "target_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
    "type": "relationship",
    "x_assertion_epoch": "current",
    "x_assertion_modality": "certain",
@@ -2044,7 +2061,7 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "relationship_type": "targets",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+   "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
    "spec_version": "2.1",
    "target_ref": "location--1b912957-41a5-55bf-a3ae-547612b0fda2",
    "type": "relationship",
@@ -2061,7 +2078,7 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "relationship_type": "targets",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+   "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
    "spec_version": "2.1",
    "target_ref": "identity--166544e2-ba1f-5a6c-89cf-a63d0c01e91c",
    "type": "relationship",
@@ -2078,7 +2095,7 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "relationship_type": "targets",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+   "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
    "spec_version": "2.1",
    "target_ref": "identity--f67fbf06-f3cd-58b3-bad9-ed0b4582e8d8",
    "type": "relationship",
@@ -2201,7 +2218,7 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "relationship_type": "uses",
-   "source_ref": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+   "source_ref": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
    "spec_version": "2.1",
    "target_ref": "attack-pattern--21379509-09c4-57a1-82c8-0c126fbf60ff",
    "type": "relationship",
@@ -2215,7 +2232,7 @@
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "## Source document\n\n- **File:** midnight\\_frost.pdf\n- **SHA-256:** `adea1fcbba34d4236cba8135c79d7cd3624d9aee917f75ddd879aee86a0bd0d4`\n- **Published:** 2026-02-27 (publication\\_meta)\n- **Attached:** the original file is attached to this report.\n\n## What CTIParsor extracted\n\n| Object type | Count |\n|---|---|\n| `relationship` | 28 |\n| `indicator` | 9 |\n| `attack-pattern` | 5 |\n| `file` | 3 |\n| `identity` | 2 |\n| `location` | 2 |\n| `artifact` | 1 |\n| `campaign` | 1 |\n| `course-of-action` | 1 |\n| `domain-name` | 1 |\n| `email-addr` | 1 |\n| `ipv4-addr` | 1 |\n| `malware` | 1 |\n| `mutex` | 1 |\n| `threat-actor` | 1 |\n| `tool` | 1 |\n| `url` | 1 |\n| `vulnerability` | 1 |\n| `windows-registry-key` | 1 |\n\n## Document text\n\nOperation Midnight Frost: a spearphishing campaign against European ministries\n\nCozy Bear sent spearphishing emails with a malicious attachment from alerts\\[@\\]mail-notice-ministry.test to staff of foreign ministries in Germany and Poland. The campaign, tracked as Midnight Frost, targeted the government sector and the energy sector.\n\nThe attachment dropped a loader called SUNBURST. After execution SUNBURST created the mutex Global\\\\MidnightFrostMtx and wrote a persistence entry under HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\\\\FrostSvc. The loader also dropped the file svchost\\_update.dll, identified by the hashes 3f2504e04f8911d39a0c0305e82c3301 (MD5) and e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 (SHA-256).\n\nSUNBURST contacted the command-and-control server at 91.215.85.17 and resolved frostmail-cdn.test for its second stage, downloaded from hxxp://frostmail-cdn.test/stage/payload.bin. The operators used PowerShell to run commands on the compromised hosts. Cozy Bear dumped credentials from LSASS memory with Mimikatz.\n\nThe intrusion exploited CVE-2023-23397 in Microsoft Outlook to steal NTLM hashes before the attachment was opened. Defenders should block frostmail-cdn.test at the proxy and hunt for the registry key above.",
+   "description": "## Source document\n\n- **File:** midnight\\_frost.pdf\n- **SHA-256:** `adea1fcbba34d4236cba8135c79d7cd3624d9aee917f75ddd879aee86a0bd0d4`\n- **Published:** 2026-02-27 (publication\\_meta)\n- **Attached:** the original file is attached to this report.\n\n## What CTIParsor extracted\n\n| Object type | Count |\n|---|---|\n| `relationship` | 28 |\n| `indicator` | 9 |\n| `attack-pattern` | 5 |\n| `file` | 3 |\n| `identity` | 2 |\n| `location` | 2 |\n| `artifact` | 1 |\n| `campaign` | 1 |\n| `course-of-action` | 1 |\n| `domain-name` | 1 |\n| `email-addr` | 1 |\n| `intrusion-set` | 1 |\n| `ipv4-addr` | 1 |\n| `malware` | 1 |\n| `mutex` | 1 |\n| `tool` | 1 |\n| `url` | 1 |\n| `vulnerability` | 1 |\n| `windows-registry-key` | 1 |\n\n## Document text\n\nOperation Midnight Frost: a spearphishing campaign against European ministries\n\nCozy Bear sent spearphishing emails with a malicious attachment from alerts\\[@\\]mail-notice-ministry.test to staff of foreign ministries in Germany and Poland. The campaign, tracked as Midnight Frost, targeted the government sector and the energy sector.\n\nThe attachment dropped a loader called SUNBURST. After execution SUNBURST created the mutex Global\\\\MidnightFrostMtx and wrote a persistence entry under HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\\\\FrostSvc. The loader also dropped the file svchost\\_update.dll, identified by the hashes 3f2504e04f8911d39a0c0305e82c3301 (MD5) and e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 (SHA-256).\n\nSUNBURST contacted the command-and-control server at 91.215.85.17 and resolved frostmail-cdn.test for its second stage, downloaded from hxxp://frostmail-cdn.test/stage/payload.bin. The operators used PowerShell to run commands on the compromised hosts. Cozy Bear dumped credentials from LSASS memory with Mimikatz.\n\nThe intrusion exploited CVE-2023-23397 in Microsoft Outlook to steal NTLM hashes before the attachment was opened. Defenders should block frostmail-cdn.test at the proxy and hunt for the registry key above.",
    "external_references": [
     {
      "description": "Original CTI report: midnight_frost.pdf",
@@ -2244,7 +2261,7 @@
     "email-addr--70046747-644f-5cc9-8f30-9c440f662609",
     "location--7215cb31-5700-55b2-81b3-633c09c0351d",
     "location--1b912957-41a5-55bf-a3ae-547612b0fda2",
-    "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
+    "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12",
     "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa",
     "tool--dae20ca4-ebdf-5248-83ac-0f7a52f94fcc",
     "attack-pattern--8180a360-cca4-5911-850e-07d17893cbf8",
@@ -2334,25 +2351,9 @@
      "total_candidates": 0,
      "total_emitted": 0,
      "total_truncated": 0
-    }
+    },
+    "related_to_downgrades": {}
    }
-  },
-  {
-   "aliases": [
-    "Cozy Bear"
-   ],
-   "created": "<build-time>",
-   "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
-   "description": "Mentioned in *Operation Midnight Frost*:\n\n> Cozy Bear sent spearphishing emails with a malicious attachment from alerts\\[@\\]mail-notice-ministry.test to staff of foreign ministries in Germany and Poland.\n\n> Cozy Bear dumped credentials from LSASS memory with Mimikatz.",
-   "id": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884",
-   "modified": "<build-time>",
-   "name": "APT29",
-   "object_marking_refs": [
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
-    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
-   ],
-   "spec_version": "2.1",
-   "type": "threat-actor"
   },
   {
    "created": "<build-time>",

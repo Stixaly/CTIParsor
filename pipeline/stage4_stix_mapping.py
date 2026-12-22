@@ -27,7 +27,13 @@ from jsonschema import Draft202012Validator
 from api.logging_config import get_logger
 from models.schemas import PROPERTIES_BY_STIX_TYPE, STIX_RELATIONSHIP_TYPES, EntityType, RawEntity
 from pipeline import attack_data, attack_ids, gazetteer_policy, ioc_role, stix_ids
-from pipeline.aliases import alias_surface_forms, canonical_name, technique_name_for, type_conflict
+from pipeline.aliases import (
+    alias_surface_forms,
+    canonical_name,
+    mitre_id_for,
+    technique_name_for,
+    type_conflict,
+)
 from pipeline.benign import benign_reason
 from pipeline.bundle_ledger import ORIGIN_EXTRACTED, MappingLedger
 from pipeline.calibration import cap_confidence
@@ -66,7 +72,7 @@ from pipeline.stage4b_graph_completion import (
     stated_by_the_report,
 )
 from pipeline.stix_access import field as _field
-from pipeline.stix_rel_spec import rel_is_allowed, rel_is_listed
+from pipeline.stix_rel_spec import fallback_verb, rel_is_allowed, rel_is_listed
 from pipeline.temporal import export_mode, export_plan, merge_times, temporal_identity
 
 logger = get_logger(__name__)
@@ -777,6 +783,59 @@ def verb_ships_as_written(src_type: str, verb: str, tgt_type: str) -> bool:
     return rel_is_allowed(src_type, verb, tgt_type)
 
 
+def actor_stix_type(name: str, mitre_id: str | None = None) -> str:
+    """ADR-0142 — the STIX type a group gets: `intrusion-set` when the ATT&CK
+    gazetteer recognises it with a group id (`G…`), `threat-actor` otherwise
+    (a group unknown to ATT&CK is not established as tracked over time)."""
+    mid = (mitre_id or "").strip().upper()
+    if not mid:
+        mid = (mitre_id_for(name, "intrusion-set") or "").strip().upper()
+    return "intrusion-set" if mid.startswith("G") else "threat-actor"
+
+
+#: ADR-0142 — `threat-actor` and `intrusion-set` are one "actor" family: a
+#: relationship-policy rule written for one type applies to the other (every
+#: group was a `threat-actor` before #977, so the stored rules name it).
+_POLICY_TYPE_PEER = {"threat-actor": "intrusion-set", "intrusion-set": "threat-actor"}
+
+
+def _policy_pair_keys(src_type: str, tgt_type: str) -> list[str]:
+    """The `pol_index` keys to try for a (source, target) type pair: the exact
+    pair first, then the pair with the actor-family peer of either side."""
+    srcs = [src_type]
+    tgts = [tgt_type]
+    if src_type in _POLICY_TYPE_PEER:
+        srcs.append(_POLICY_TYPE_PEER[src_type])
+    if tgt_type in _POLICY_TYPE_PEER:
+        tgts.append(_POLICY_TYPE_PEER[tgt_type])
+    return [f"{s}>{t}" for s in srcs for t in tgts]
+
+
+def _effective_verb(src_type: str, verb: str, tgt_type: str) -> tuple[str, str | None]:
+    """The verb Stage 4 tries first for a direct pair: `verb` when STIX lists it,
+    else its suggested fallback (#977: `beacons-to`/`exfiltrates-to` towards an
+    observable becomes `communicates-with`), else `verb` unchanged — the caller
+    then routes through the Indicator or degrades to `related-to`.
+    Returns (verb, fallback_reason)."""
+    if rel_is_listed(src_type, verb, tgt_type):
+        return verb, None
+    fb = fallback_verb(src_type, verb, tgt_type)
+    if fb is not None and rel_is_listed(src_type, fb, tgt_type):
+        return fb, "verb_fallback"
+    return verb, None
+
+
+def _publish_downgrades(downgrades: dict[tuple[str, str, str], int]) -> dict:
+    """#963 — the relations Stage 4 rewrote to `related-to`, published per type
+    pair: `"<src>><tgt>": {"total": n, "verbs": {verb: n}}`."""
+    pairs: dict[str, dict] = {}
+    for (src, verb, tgt), n in sorted(downgrades.items()):
+        entry = pairs.setdefault(f"{src}>{tgt}", {"total": 0, "verbs": {}})
+        entry["total"] += n
+        entry["verbs"][verb] = entry["verbs"].get(verb, 0) + n
+    return pairs
+
+
 class _NameIndex:
     """Lower-cased name -> the STIX objects it denotes, one per STIX type.
 
@@ -1201,9 +1260,17 @@ def build_stix_bundle(
         return obj
 
     for actor_name in llm_result.threat_actors:
+        # ADR-0142: a group the ATT&CK gazetteer knows (G… id) ships as
+        # intrusion-set; an unknown group stays threat-actor.  The ledger keeps
+        # the extracted entity's type (threat_actor, as the raw-entity branch
+        # below does): the review rows in the DB are keyed by (value,
+        # entity_type) and bundle_export joins on it; the shipped type is on
+        # the entry as `stix_type`.
+        _actor_type = actor_stix_type(actor_name)
         _register_named(
-            actor_name, "threat-actor",
-            lambda n, i: stix2.ThreatActor(name=n, id=i),
+            actor_name, _actor_type,
+            (lambda n, i: stix2.IntrusionSet(name=n, id=i)) if _actor_type == "intrusion-set"
+            else (lambda n, i: stix2.ThreatActor(name=n, id=i)),
             EntityType.THREAT_ACTOR.value,
         )
 
@@ -1232,6 +1299,10 @@ def build_stix_bundle(
         _want = _named_stix_type.get(entity.entity_type)
         if _want is None:
             continue
+        if entity.entity_type == EntityType.THREAT_ACTOR:
+            # ADR-0142: the raw actor row meets the object under the type the
+            # gazetteer rule gives it (intrusion-set for a G… id).
+            _want = actor_stix_type(entity.value, entity.mitre_id)
         _hit = name_to_stix.of_type(entity.value.lower(), _want)
         if _hit is not None:
             led.entity(entity.value, entity.entity_type.value, "merged", obj=_hit,
@@ -1451,21 +1522,41 @@ def build_stix_bundle(
             led.entity(entity.value, EntityType.CVE.value, "emitted", obj=obj)
             led.object(obj, "entity")
 
-    if llm_result.campaign_name:
-        _camp_key = llm_result.campaign_name.lower()
-        campaign_id = stix_ids.named_object_id("campaign", llm_result.campaign_name)
+    # #977 — one Campaign SDO per campaign the report names: the `campaigns`
+    # list, plus the legacy `campaign_name` slot when it names another one.
+    _campaign_names: list[str] = []
+    for _c in getattr(llm_result, "campaigns", ()) or ():
+        if _c.name and _c.name.strip() and _c.name.strip().lower() not in {n.lower() for n in _campaign_names}:
+            _campaign_names.append(_c.name.strip())
+    if llm_result.campaign_name and llm_result.campaign_name.strip() \
+            and llm_result.campaign_name.strip().lower() not in {n.lower() for n in _campaign_names}:
+        _campaign_names.insert(0, llm_result.campaign_name.strip())
+    # ADR-0052 on the #977 list: an active deny row on a campaign name removes it
+    # here as well — `without_denied_listed` does not read `campaigns`, and this
+    # stamping is the one gate every path (pipeline, CLI, finalize) crosses.
+    from pipeline.overrides import is_denied
+    _kept_campaign_names: list[str] = []
+    for _n in _campaign_names:
+        if is_denied(_n, "campaign"):
+            led.entity(_n, EntityType.CAMPAIGN.value, "dropped", reason="denied")
+        else:
+            _kept_campaign_names.append(_n)
+    _campaign_names = _kept_campaign_names
+    for _camp_name in _campaign_names:
+        _camp_key = _camp_name.lower()
+        campaign_id = stix_ids.named_object_id("campaign", _camp_name)
         # A raw Campaign entity of that name may already be in the bundle, spelt
         # differently (the id is normalised, the key is not): find it by id too.
         _camp_existing = (name_to_stix.of_type(_camp_key, "campaign")
                           or next((o for o in stix_objects if getattr(o, "id", None) == campaign_id), None))
         if _camp_existing is None:
-            obj = stix2.Campaign(name=llm_result.campaign_name, id=campaign_id)
+            obj = stix2.Campaign(name=_camp_name, id=campaign_id)
             stix_objects.append(obj)
             name_to_stix.add(_camp_key, obj)
-            led.entity(llm_result.campaign_name, EntityType.CAMPAIGN.value, "emitted", obj=obj)
+            led.entity(_camp_name, EntityType.CAMPAIGN.value, "emitted", obj=obj)
             led.object(obj, "entity")
         else:
-            led.entity(llm_result.campaign_name, EntityType.CAMPAIGN.value, "merged",
+            led.entity(_camp_name, EntityType.CAMPAIGN.value, "merged",
                        obj=_camp_existing, reason="same_value")
 
     # --- Location SDOs (targeted countries) ---
@@ -1568,6 +1659,15 @@ def build_stix_bundle(
     # 4 generated (a `targets` from the targeted-country lists) that an LLM row
     # with dates repeats.
     _time_state: dict[tuple, dict] = {}
+    # #963 — every relation rewritten to `related-to` (verb not suggested for the
+    # pair), counted by (source type, asked verb, target type) and published on the
+    # Report's x_synthesis_stats as related_to_downgrades.
+    _downgrades: dict[tuple[str, str, str], int] = {}
+
+    def _note_downgrade(src_type: str, verb: str, tgt_type: str) -> None:
+        key = (src_type, verb, tgt_type)
+        _downgrades[key] = _downgrades.get(key, 0) + 1
+
 
     # Indicator ─based-on→ SCO, directly (ADR-0061).  This used to go through an
     # ObservedData wrapper (SCO ◄─object_refs─ observed-data ◄─based-on─
@@ -1580,7 +1680,7 @@ def build_stix_bundle(
     def _based_on(indicator, sco) -> None:
         rel = _add_relationship(stix_objects, indicator, "based-on", sco, confidence=0.9,
                                 pol_index=None, seen=seen_rel_keys, custom=_EV_OBSERVED,
-                                ledger=led)
+                                ledger=led, downgrades=_downgrades)
         if rel is not None:
             led.object(rel, "ioc_based_on")
 
@@ -1602,6 +1702,7 @@ def build_stix_bundle(
                 return False
             if getattr(s, "type", "") == "attack-pattern":
                 s, t = t, s
+        verb, _ = _effective_verb(getattr(s, "type", ""), verb, getattr(t, "type", ""))
         s, t = _route_observables_through_indicators(s, verb, t, sco_id_to_indicator)
         return (s is not None and t is not None
                 and rel_is_allowed(getattr(s, "type", ""), verb, getattr(t, "type", "")))
@@ -1687,6 +1788,16 @@ def build_stix_bundle(
             rel_type = "related-to"   # safe fallback for any LLM hallucination
             changes.append({"kind": "verb", "from": asked, "to": rel_type,
                             "reason": "unknown_verb"})
+
+        # #977: a verb STIX does not list for the direct pair first tries its
+        # suggested fallback (beacons-to/exfiltrates-to towards an observable →
+        # communicates-with), so the edge keeps a typed verb on the observable
+        # instead of being routed to its Indicator and degraded to related-to.
+        _fb_verb, _fb_reason = _effective_verb(getattr(source, "type", ""), rel_type,
+                                               getattr(target, "type", ""))
+        if _fb_verb != rel_type:
+            changes.append({"kind": "verb", "from": rel_type, "to": _fb_verb, "reason": _fb_reason})
+            rel_type = _fb_verb
 
         # ADR-0041, amended by ADR-0062: an observable opposite an SDO is
         # replaced by its Indicator (or the edge is dropped) unless STIX lists
@@ -1897,7 +2008,7 @@ def build_stix_bundle(
                 rel = _add_relationship(
                     stix_objects, existing_indicator, "indicates", malware,
                     confidence=0.8, pol_index=_pol_index, seen=seen_rel_keys,
-                    custom=_EV_REPORTED, ledger=led,
+                    custom=_EV_REPORTED, ledger=led, downgrades=_downgrades,
                 )
                 if rel is not None:
                     led.object(rel, "ioc_association", ioc_value=assoc.ioc_value,
@@ -1955,7 +2066,7 @@ def build_stix_bundle(
                     rel = _add_relationship(
                         stix_objects, indicator, "indicates", malware,
                         confidence=0.8, pol_index=_pol_index, seen=seen_rel_keys,
-                        custom=_EV_REPORTED, ledger=led,
+                        custom=_EV_REPORTED, ledger=led, downgrades=_downgrades,
                     )
                     if rel is not None:
                         led.object(rel, "ioc_association", ioc_value=assoc.ioc_value,
@@ -1989,7 +2100,8 @@ def build_stix_bundle(
             if not _association_refused(sco, indicator, malware, assoc):
                 rel = _add_relationship(stix_objects, indicator, "indicates", malware,
                                         confidence=0.8, pol_index=_pol_index,
-                                        seen=seen_rel_keys, custom=_EV_REPORTED, ledger=led)
+                                        seen=seen_rel_keys, custom=_EV_REPORTED, ledger=led,
+                                        downgrades=_downgrades)
                 if rel is not None:
                     led.object(rel, "ioc_association", ioc_value=assoc.ioc_value,
                                malware_name=assoc.malware_name)
@@ -2164,8 +2276,11 @@ def build_stix_bundle(
     # aliases, since two spellings of one actor are one actor (resolved below,
     # after graph completion).  A `targets` row the report states still ships,
     # whatever the number of actors.
+    # ADR-0142: the actor may ship as an intrusion-set (G… group), not only a
+    # threat-actor — the product reads the object under either type.
     _actors = [(name, obj) for name in llm_result.threat_actors
-               if (obj := name_to_stix.of_type(name.lower(), "threat-actor"))]
+               if (obj := (name_to_stix.of_type(name.lower(), "threat-actor")
+                           or name_to_stix.of_type(name.lower(), "intrusion-set")))]
     _single_actor = len({_field(obj, "id") for _, obj in _actors}) == 1
     _pending_product: list[tuple[str, Any, Any, str]] = []
 
@@ -2178,7 +2293,7 @@ def build_stix_bundle(
             return
         rel = _add_relationship(stix_objects, actor, "targets", tgt,
                                 pol_index=_pol_index, seen=seen_rel_keys,
-                                custom=_EV_REPORTED, ledger=led)
+                                custom=_EV_REPORTED, ledger=led, downgrades=_downgrades)
         if rel is not None:
             led.object(rel, "targeted_location", actor=actor_name, target=target_name)
 
@@ -2205,6 +2320,13 @@ def build_stix_bundle(
         source, rel_type, target = row_edge.source, row_edge.rel_type, row_edge.target
         changes = row_edge.changes
         rel_key = (source.id, rel_type, target.id)
+        # #963 — this row ships as related-to because its verb is not suggested for
+        # the pair: count it once, by (source type, asked verb, target type).
+        for _ch in changes:
+            if _ch.get("reason") == "not_suggested":
+                _note_downgrade(getattr(source, "type", ""), str(_ch.get("from", rel_type)),
+                                getattr(target, "type", ""))
+                break
 
         try:
             # Evidence label has no native STIX 2.1 field — carry it as a custom
@@ -2341,6 +2463,7 @@ def build_stix_bundle(
     _pin_stats = _materialise_pinned_edges(
         stix_objects, relationship_policy, seen_rel_keys, report_text,
         sco_id_to_indicator=sco_id_to_indicator, forbidden=_forbidden, ledger=led,
+        downgrades=_downgrades,
     )
     for _r in _pin_stats.refused:
         led.refused_edge(_r["source_ref"], _r["relationship_type"], _r["target_ref"],
@@ -2444,7 +2567,7 @@ def build_stix_bundle(
             else:
                 rel = _add_relationship(stix_objects, actor, "targets", tgt,
                                         pol_index=_pol_index, seen=set(_present),
-                                        custom=_EV_REPORTED, ledger=led)
+                                        custom=_EV_REPORTED, ledger=led, downgrades=_downgrades)
                 if rel is not None:
                     _present.add(pair_key)
                     led.object(rel, "targeted_location", actor=actor_name, target=target_name)
@@ -2556,6 +2679,8 @@ def build_stix_bundle(
                 "capped":                _completion_stats.capped,
                 "notes":                 list(_completion_stats.notes),
             },
+            # #963 — relations rewritten to related-to, per type pair.
+            "related_to_downgrades": _publish_downgrades(_downgrades),
         }
         report_kwargs["allow_custom"] = True
         report_kwargs["x_synthesis_stats"] = synthesis
@@ -2689,6 +2814,9 @@ def build_stix_bundle(
                                   *llm_result.tools) if n}
         if llm_result.campaign_name:
             _llm_names.add(llm_result.campaign_name)
+        for _c in getattr(llm_result, "campaigns", ()) or ():
+            if _c.name:
+                _llm_names.add(_c.name)
         for t in llm_result.ttps:
             if t.technique_name:
                 _llm_names.add(t.technique_name)
@@ -4062,6 +4190,7 @@ def _materialise_pinned_edges(
     sco_id_to_indicator: dict | None = None,
     forbidden: dict[tuple[str, str, str], str] | None = None,
     ledger: MappingLedger | None = None,
+    downgrades: dict | None = None,
 ) -> PinStats:
     """Materialise policy-pinned edges under a per-rule budget (ADR-0026).
 
@@ -4164,8 +4293,16 @@ def _materialise_pinned_edges(
 
         candidates: list[tuple] = []
         blocked = 0
-        for _s_obj in _type_to_objs.get(_src_type, []):
-            for _t_obj in _type_to_objs.get(_tgt_type, []):
+        # ADR-0142: a rule naming threat-actor also pins the intrusion-set objects
+        # (and vice versa) — the actor family is one for the policy too.
+        _src_objs = list(_type_to_objs.get(_src_type, []))
+        if _src_type in _POLICY_TYPE_PEER:
+            _src_objs += _type_to_objs.get(_POLICY_TYPE_PEER[_src_type], [])
+        _tgt_objs = list(_type_to_objs.get(_tgt_type, []))
+        if _tgt_type in _POLICY_TYPE_PEER:
+            _tgt_objs += _type_to_objs.get(_POLICY_TYPE_PEER[_tgt_type], [])
+        for _s_obj in _src_objs:
+            for _t_obj in _tgt_objs:
                 if sco_id_to_indicator is not None:
                     _s_obj, _t_obj = _route_observables_through_indicators(
                         _s_obj, _verb, _t_obj, sco_id_to_indicator
@@ -4219,6 +4356,7 @@ def _materialise_pinned_edges(
             _add_relationship(
                 stix_objects, _s_obj, _verb, _t_obj,
                 pol_index=None, seen=seen_rel_keys, custom=_custom, ledger=ledger,
+                downgrades=downgrades,
             )
             if len(stix_objects) > _before:
                 emitted += 1
@@ -4272,7 +4410,11 @@ def _apply_policy(
     if pol_index:
         src_type = getattr(source, "type", "")
         tgt_type = getattr(target, "type", "")
-        rule = pol_index.get(f"{src_type}>{tgt_type}")
+        rule = None
+        for _key in _policy_pair_keys(src_type, tgt_type):
+            rule = pol_index.get(_key)
+            if rule is not None:
+                break
         if rule and rule.get("enabled", True) and rule.get("mode") == "pin":
             pinned_verb = rule.get("verb", rel_type)
             if pinned_verb in VALID_REL_TYPES:
@@ -4290,6 +4432,7 @@ def _add_relationship(
     seen: set | None = None,
     custom: dict | None = None,
     ledger: MappingLedger | None = None,
+    downgrades: dict | None = None,
 ):
     """Appends a Relationship SRO if source and target have ids, and returns it
     (None when nothing was appended: no ids, a self-pair, a duplicate key, or
@@ -4327,8 +4470,18 @@ def _add_relationship(
     # (source-type → target-type) pair to the universal 'related-to'.  Applies to
     # the targets/indicates/based-on helpers and to policy-forced edges alike;
     # `indicator based-on <SCO>` is the one documented exception (ADR-0061).
+    # #977: the suggested fallback is tried first (beacons-to/exfiltrates-to
+    # towards an observable → communicates-with); what still has none is
+    # counted per type pair (#963) in `downgrades` when given.
     if not rel_is_allowed(getattr(source, "type", ""), rel_type, getattr(target, "type", "")):
-        rel_type = "related-to"
+        _fb, _ = _effective_verb(getattr(source, "type", ""), rel_type, getattr(target, "type", ""))
+        if _fb != rel_type and rel_is_allowed(getattr(source, "type", ""), _fb, getattr(target, "type", "")):
+            rel_type = _fb
+        else:
+            if downgrades is not None:
+                _key = (getattr(source, "type", ""), rel_type, getattr(target, "type", ""))
+                downgrades[_key] = downgrades.get(_key, 0) + 1
+            rel_type = "related-to"
 
     if seen is not None:
         key = (source.id, rel_type, target.id)

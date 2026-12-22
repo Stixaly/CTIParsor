@@ -236,6 +236,26 @@ def rel_is_allowed(src_type: str, verb: str, tgt_type: str) -> bool:
     return tgt_type in targets or ("*SCO*" in targets and tgt_type in SCO_TYPES)
 
 
+#: Verbs with a suggested stand-in for the same pair (#977): a `beacons-to` /
+#: `exfiltrates-to` towards a bare observable is not a suggested pair, but
+#: `communicates-with` is (`malware → domain/ip/url`), so the edge keeps a typed
+#: verb on the observable instead of degrading to `related-to`.
+_VERB_FALLBACK_OBSERVABLE_TARGET: frozenset[str] = frozenset({"beacons-to", "exfiltrates-to"})
+
+
+def fallback_verb(src_type: str, verb: str, tgt_type: str) -> str | None:
+    """A suggested verb that says the same thing for this pair, when `verb` itself
+    is not suggested: `beacons-to`/`exfiltrates-to` towards an SCO becomes
+    `communicates-with`, but only where the spec lists that verb for the source
+    (there is no `intrusion-set communicates-with <SCO>`).  None when there is no
+    such fallback — the caller then degrades to `related-to`."""
+    verb = (verb or "").strip().lower()
+    if verb in _VERB_FALLBACK_OBSERVABLE_TARGET and tgt_type in SCO_TYPES:
+        if rel_is_suggested(src_type, "communicates-with", tgt_type):
+            return "communicates-with"
+    return None
+
+
 def rel_is_listed(src_type: str, verb: str, tgt_type: str) -> bool:
     """True when `verb` is named for this exact pair: by the spec's per-object
     relationship tables, or by a project extension (ADR-0061).

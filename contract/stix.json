@@ -75,6 +75,9 @@
     "id apt_report indicator name=\"Malicious IoC: http://frostmail-cdn.test/stage/payload.bin\"": {
       "id": "indicator--ed78c78e-753b-5156-9ff9-085a1edd5604"
     },
+    "id apt_report intrusion-set name=\"APT29\"": {
+      "id": "intrusion-set--36319194-19e1-50ac-9163-778b56a1bf12"
+    },
     "id apt_report ipv4-addr value=\"91.215.85.17\"": {
       "id": "ipv4-addr--ab2d6146-cc21-57a2-941a-aaa29f36f27d"
     },
@@ -98,9 +101,6 @@
     },
     "id apt_report report name=\"Operation Midnight Frost\"": {
       "id": "random"
-    },
-    "id apt_report threat-actor name=\"APT29\"": {
-      "id": "threat-actor--7f47ce54-16c8-5fb1-b905-8006861f4884"
     },
     "id apt_report tool name=\"Mimikatz\"": {
       "id": "tool--dae20ca4-ebdf-5248-83ac-0f7a52f94fcc"

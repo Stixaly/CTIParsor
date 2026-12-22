@@ -492,6 +492,10 @@ def test_every_row_resolves_to_the_object_stage_4_built_for_it():
         found = bs.resolve(strong, bs.ENTITY_TO_STIX[entity_type], by_key, lambda o: o["type"])
         assert isinstance(found, dict), (entity_type, value, found)
         expected = bs.ENTITY_TO_STIX[entity_type]
+        if entity_type == "threat_actor":
+            # ADR-0142: a G… group (Cozy Bear) builds an intrusion-set, and the
+            # baseline row still meets it across the actor family (ADR-0090).
+            expected = s4.actor_stix_type(value)
         assert found["type"] == expected, (entity_type, value)
 
 

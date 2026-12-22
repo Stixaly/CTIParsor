@@ -151,8 +151,10 @@ def test_apt_report_covers_the_observables_and_the_edge_decisions(forms):
     types = {o["type"] for o in c["objects"]}
     assert {"ipv4-addr", "domain-name", "url", "file", "windows-registry-key", "mutex", "email-addr",
             "vulnerability", "campaign", "location", "identity", "attack-pattern", "indicator",
-            "threat-actor", "malware", "tool", "course-of-action"} <= types
-    assert [o["name"] for o in _of(c, "threat-actor")] == ["APT29"]
+            "intrusion-set", "malware", "tool", "course-of-action"} <= types
+    # ADR-0142: Cozy Bear is an ATT&CK group (G0016) → one intrusion-set named APT29.
+    assert [o["name"] for o in _of(c, "intrusion-set")] == ["APT29"]
+    assert not _of(c, "threat-actor")
     outcomes = {(e["outcome"], e.get("reason")) for e in c["ledger"]["relationships"]}
     assert {("emitted", None), ("merged", None), ("dropped", "self_loop"),
             ("dropped", "unresolved_target"), ("dropped", "observable_to_attack_pattern")} <= outcomes

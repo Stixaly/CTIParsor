@@ -38,7 +38,8 @@ def test_alias_actors_merge_into_one_sdo():
     into a single ThreatActor SDO — the Option B pipeline merge."""
     llm = LLMEnrichmentResult(threat_actors=["APT34", "OilRig"])
     bundle = build_stix_bundle([], llm, "alias_merge")
-    actors = [o for o in bundle.objects if getattr(o, "type", "") == "threat-actor"]
+    # ADR-0142: OilRig/APT34 is an ATT&CK group (G0049) → one intrusion-set.
+    actors = [o for o in bundle.objects if getattr(o, "type", "") == "intrusion-set"]
     assert len(actors) == 1, f"expected 1 merged actor, got {[a.name for a in actors]}"
     assert actors[0].name == "OilRig"   # canonical name wins
 
@@ -59,7 +60,7 @@ def test_relationship_resolves_via_alias():
         ],
     )
     bundle = build_stix_bundle([], llm, "alias_rel")
-    actors = [o for o in bundle.objects if getattr(o, "type", "") == "threat-actor"]
+    actors = [o for o in bundle.objects if getattr(o, "type", "") == "intrusion-set"]
     rels = [o for o in bundle.objects if getattr(o, "type", "") == "relationship"]
     assert len(actors) == 1
     assert any(r.source_ref == actors[0].id for r in rels), "alias edge should resolve"
@@ -263,10 +264,11 @@ def test_bundle_is_stix_bundle():
     assert isinstance(bundle, stix2.Bundle)
 
 
-def test_bundle_contains_threat_actor():
+def test_bundle_contains_intrusion_set():
+    # ADR-0142: APT29 is an ATT&CK group (G0016) → intrusion-set, not threat-actor.
     bundle = build_stix_bundle([], _make_minimal_llm_result(), "test_report")
     types = [obj.get("type") for obj in bundle.objects]
-    assert "threat-actor" in types
+    assert "intrusion-set" in types
 
 
 def test_bundle_contains_malware():
@@ -410,9 +412,9 @@ def _rel_verbs(bundle):
 
 def test_enforce_pin_overrides_inferred_verb():
     llm = LLMEnrichmentResult(
-        threat_actors=["APT29"], malware_families=["WINELOADER"],
+        threat_actors=["Novel Gang"], malware_families=["WINELOADER"],
         relationships=[RelationshipExtracted(
-            source_value="APT29", relationship_type="related-to",
+            source_value="Novel Gang", relationship_type="related-to",
             target_value="WINELOADER", confidence=0.9)],
     )
     verbs = _rel_verbs(build_stix_bundle([], llm, "r", relationship_policy=_PIN_POLICY))
@@ -422,7 +424,7 @@ def test_enforce_pin_overrides_inferred_verb():
 
 def test_enforce_pin_creates_missing_edge():
     """Pin rule materialises the edge even when no stage inferred it."""
-    llm = LLMEnrichmentResult(threat_actors=["APT29"],
+    llm = LLMEnrichmentResult(threat_actors=["Novel Gang"],
                               malware_families=["WINELOADER", "ROOTSAW"])
     bundle = build_stix_bundle([], llm, "r", relationship_policy=_PIN_POLICY)
     # 1 actor × 2 malware → 2 forced "uses" edges
@@ -431,9 +433,9 @@ def test_enforce_pin_creates_missing_edge():
 
 def test_enforce_pin_does_not_duplicate_existing_edge():
     llm = LLMEnrichmentResult(
-        threat_actors=["APT29"], malware_families=["WINELOADER"],
+        threat_actors=["Novel Gang"], malware_families=["WINELOADER"],
         relationships=[RelationshipExtracted(
-            source_value="APT29", relationship_type="controls",
+            source_value="Novel Gang", relationship_type="controls",
             target_value="WINELOADER", confidence=0.8)],
     )
     bundle = build_stix_bundle([], llm, "r", relationship_policy=_PIN_POLICY)
@@ -463,7 +465,7 @@ def _find_rel(bundle, src_type, tgt_type):
 
 
 def test_non_suggested_verb_downgraded_to_related_to():
-    # malware --targets--> threat-actor is permitted but NOT suggested → related-to
+    # malware --targets--> intrusion-set is permitted but NOT suggested → related-to
     llm = LLMEnrichmentResult(
         threat_actors=["APT29"], malware_families=["WINELOADER"],
         relationships=[RelationshipExtracted(
@@ -471,7 +473,7 @@ def test_non_suggested_verb_downgraded_to_related_to():
             target_value="APT29", confidence=0.9)],
     )
     bundle = build_stix_bundle([], llm, "r")
-    rel = _find_rel(bundle, "malware", "threat-actor")
+    rel = _find_rel(bundle, "malware", "intrusion-set")
     assert rel is not None and rel.relationship_type == "related-to"
 
 
@@ -483,7 +485,7 @@ def test_suggested_verb_preserved():
             target_value="WINELOADER", confidence=0.9)],
     )
     bundle = build_stix_bundle([], llm, "r")
-    rel = _find_rel(bundle, "threat-actor", "malware")
+    rel = _find_rel(bundle, "intrusion-set", "malware")
     assert rel is not None and rel.relationship_type == "uses"
 
 
@@ -577,7 +579,7 @@ def test_a_name_in_two_lists_keeps_both_objects_and_an_unsettled_row_is_dropped(
     )
     led = MappingLedger()
     bundle = build_stix_bundle([], llm, "r", ledger=led, graph_completion=False)
-    [actor] = _of_type(bundle, "threat-actor")
+    [actor] = _of_type(bundle, "intrusion-set")      # Carbanak is G0008
     [malware] = _of_type(bundle, "malware")
     [phishing] = _of_type(bundle, "attack-pattern")
     [france] = _of_type(bundle, "location")
@@ -653,7 +655,7 @@ def test_a_raw_entity_of_a_name_two_lists_share_is_merged_into_its_own_type():
 
     [row] = [e for e in led.entities
              if e["entity_type"] == EntityType.THREAT_ACTOR.value and e["outcome"] != "emitted"]
-    assert row["outcome"] == "merged" and row["stix_type"] == "threat-actor"
+    assert row["outcome"] == "merged" and row["stix_type"] == "intrusion-set"   # ADR-0142: Carbanak is G0008
 
 
 def test_a_raw_technique_is_not_merged_into_a_tool_of_the_same_name():
@@ -761,7 +763,7 @@ def test_a_bare_attack_id_merges_into_its_technique_already_here_by_name():
     bundle = build_stix_bundle([RawEntity(value="T1059.001", entity_type=EntityType.TTP, mitre_id="T1059.001")],
                                llm, "r", ledger=led, graph_completion=False)
     [ap] = _of_type(bundle, "attack-pattern")
-    [actor] = _of_type(bundle, "threat-actor")
+    [actor] = _of_type(bundle, "intrusion-set")         # ADR-0142: APT29 is G0016
 
     assert ap.name == "PowerShell"
     assert (actor.id, "uses", ap.id) in _sros(bundle)
@@ -781,7 +783,7 @@ def test_a_relationship_resolves_a_renamed_technique_by_its_name_and_its_id():
     bundle = build_stix_bundle([RawEntity(value="T1059.001", entity_type=EntityType.TTP, mitre_id="T1059.001")],
                                llm, "r", graph_completion=False)
     [ap] = _of_type(bundle, "attack-pattern")
-    [actor] = _of_type(bundle, "threat-actor")
+    [actor] = _of_type(bundle, "intrusion-set")          # ADR-0142: APT29 is G0016
     [malware] = _of_type(bundle, "malware")
 
     assert {(actor.id, "uses", ap.id), (malware.id, "uses", ap.id)} <= set(_sros(bundle))
@@ -869,7 +871,7 @@ def test_a_name_paired_with_itself_leaves_the_other_reading():
     )
     led = MappingLedger()
     bundle = build_stix_bundle([], llm, "r", ledger=led, graph_completion=False)
-    [actor] = _of_type(bundle, "threat-actor")
+    [actor] = _of_type(bundle, "intrusion-set")          # ADR-0142: Carbanak is G0008
     [malware] = _of_type(bundle, "malware")
     [tool] = _of_type(bundle, "tool")
     [technique] = _of_type(bundle, "attack-pattern")
