@@ -5045,6 +5045,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-21-the-name-reviewed_only-promised-a-reading" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-21): the name reviewed_only promised a reading
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -7681,6 +7692,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-21-the-name-reviewed_only-promised-a-reading" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-21): the name reviewed_only promised a reading
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -7851,6 +7873,29 @@ re-judges the bundle) instead of leaving it in that state.</p>
   the <code>X-Export-Mode</code> and <code>X-Bundle-Validation</code> headers are the only surfaces that say the mode
   and the verdict. Pointing <code>object_refs</code> at the author identity just to satisfy the schema
   would file bundle provenance as report content in OpenCTI, so it is not done.</li>
+</ul>
+<h2 id="amendment-2026-12-21-the-name-reviewed_only-promised-a-reading">Amendment (2026-12-21): the name <code>reviewed_only</code> promised a reading<a class="headerlink" href="#amendment-2026-12-21-the-name-reviewed_only-promised-a-reading" title="Permanent link">&para;</a></h2>
+<p><code>reviewed_only</code> ships what the auto-accept policy accepted, so a fresh report nobody opened
+gave a "Reviewed only" file with 13 entities, one of them a malware the report says it did
+not find. The predicate is unchanged; the words are:</p>
+<ul>
+<li>the interface and the documentation call the mode <strong>Accepted only</strong>, its file ends in
+  <code>_stix_accepted_only.json</code>, and the button says how many elements nobody read. The
+  identifier <code>reviewed_only</code> stays: it is in the contract (ADR-0094).</li>
+<li>A third mode, <code>human_only</code> ("Human-reviewed only"), ships what a person decided:
+  <code>accepted = 1</code> with origin <code>human</code> or <code>human_bulk</code>, plus the analyst's own baseline
+  (<code>baseline_stix</code>, ADR-0090). The objects Stage 4 builds without a review row (inferred and
+  pinned edges, targeted sectors and countries, remediations, embedded rules, IoC
+  associations) are dropped, reason <code>not_reviewed</code>, since nobody could accept them. This
+  reopens the first rejected alternative above: the export of a fresh report is empty, and
+  that is the right answer to "what did a person read?". It is an addition, so <code>all</code> and
+  <code>reviewed_only</code> keep their meaning.</li>
+<li>Correcting a row accepted automatically (its type, name, verb, ends or dates) gives the
+  acceptance the origin <code>human_bulk</code>, since the analyst read it: it used to keep
+  <code>auto_policy</code>. Not <code>human</code>, which calibration (ADR-0058) reads as "the extractor was
+  right". Pending, held and rejected rows keep their state, as before.</li>
+<li>A stored bundle older than the review is said to be so when the page opens, and is refused
+  by the OpenCTI and TAXII pushes (#1360).</li>
 </ul>
 
 

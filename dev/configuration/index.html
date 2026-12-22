@@ -8674,12 +8674,14 @@ environment resolves to and why, without starting the pipeline.</p>
 <a id="__codelineno-13-43" name="__codelineno-13-43" href="#__codelineno-13-43"></a>
 <a id="__codelineno-13-44" name="__codelineno-13-44" href="#__codelineno-13-44"></a># Stage 4/5 export — the mode of the bundle a finalize stores (ADR-0111, #929):
 <a id="__codelineno-13-45" name="__codelineno-13-45" href="#__codelineno-13-45"></a># all (default, the historical behaviour) ships pending rows too; reviewed_only
-<a id="__codelineno-13-46" name="__codelineno-13-46" href="#__codelineno-13-46"></a># ships only elements with a recorded positive decision (accepted = 1).  Either
-<a id="__codelineno-13-47" name="__codelineno-13-47" href="#__codelineno-13-47"></a># export stays downloadable per report (?mode=… on GET /api/jobs/{id}/bundle).
-<a id="__codelineno-13-48" name="__codelineno-13-48" href="#__codelineno-13-48"></a># EXPORT_MODE=all
-<a id="__codelineno-13-49" name="__codelineno-13-49" href="#__codelineno-13-49"></a>
-<a id="__codelineno-13-50" name="__codelineno-13-50" href="#__codelineno-13-50"></a># HuggingFace token (removes rate limits on model downloads)
-<a id="__codelineno-13-51" name="__codelineno-13-51" href="#__codelineno-13-51"></a>HF_TOKEN=
+<a id="__codelineno-13-46" name="__codelineno-13-46" href="#__codelineno-13-46"></a># ships only elements with a recorded positive decision (accepted = 1),
+<a id="__codelineno-13-47" name="__codelineno-13-47" href="#__codelineno-13-47"></a># an analyst's or the auto-accept policy's; human_only ships only what an analyst
+<a id="__codelineno-13-48" name="__codelineno-13-48" href="#__codelineno-13-48"></a># accepted, plus the objects of a supplied STIX bundle.  Every
+<a id="__codelineno-13-49" name="__codelineno-13-49" href="#__codelineno-13-49"></a># export stays downloadable per report (?mode=… on GET /api/jobs/{id}/bundle).
+<a id="__codelineno-13-50" name="__codelineno-13-50" href="#__codelineno-13-50"></a># EXPORT_MODE=all
+<a id="__codelineno-13-51" name="__codelineno-13-51" href="#__codelineno-13-51"></a>
+<a id="__codelineno-13-52" name="__codelineno-13-52" href="#__codelineno-13-52"></a># HuggingFace token (removes rate limits on model downloads)
+<a id="__codelineno-13-53" name="__codelineno-13-53" href="#__codelineno-13-53"></a>HF_TOKEN=
 </code></pre></div>
 <h2 id="ttp-mode-select-or-verify">TTP mode: select or verify<a class="headerlink" href="#ttp-mode-select-or-verify" title="Permanent link">&para;</a></h2>
 <p><code>TTP_MODE</code> (ADR-0072) decides how techniques are found.</p>

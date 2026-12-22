@@ -1580,6 +1580,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#5a-names-the-report-only-denies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5a. Names the report only denies
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#5b-entity-type-verification-stage-3t-issue-949" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1647,6 +1658,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-evidence-label-does-not-say" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the evidence label does not say
+      
+    </span>
+  </a>
   
 </li>
       
@@ -7758,6 +7780,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#5a-names-the-report-only-denies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5a. Names the report only denies
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#5b-entity-type-verification-stage-3t-issue-949" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -7825,6 +7858,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-evidence-label-does-not-say" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the evidence label does not say
+      
+    </span>
+  </a>
   
 </li>
       
@@ -8658,6 +8702,8 @@ own (<code>pipeline/orchestrator.py</code>).</p>
 <p>Fuzzy-matched against the full ATT&amp;CK corpus. The ~40% of wrong or invented MITRE IDs it was expected to remove is an estimate, not measured here. Merge precision (ADR-0011): only a <strong>high-confidence</strong> semantic match overrides the LLM — a medium-confidence one is kept only when the LLM is silent and never wins the dedup. When a sub-technique (<code>T1059.001</code>) is present, its parent (<code>T1059</code>) is dropped as redundant.</p>
 <h3 id="5-relationship-self-verification-stage-3d">5. Relationship self-verification (Stage 3d)<a class="headerlink" href="#5-relationship-self-verification-stage-3d" title="Permanent link">&para;</a></h3>
 <p>Second LLM call per chunk quotes the exact supporting sentence for every relationship. Unsupported relationships are dropped. The aCTIon paper reports a hallucination rate falling from ~27% to ~8% on its own benchmark; CTIParsor's measured figure is the grounding harness's (≈ 11 % named-entity relationship hallucination on a 4-report corpus, see the ADR-0012 note below).</p>
+<h3 id="5a-names-the-report-only-denies">5a. Names the report only denies<a class="headerlink" href="#5a-names-the-report-only-denies" title="Permanent link">&para;</a></h3>
+<p>Before Stage 4, the API worker holds every malware, tool, threat actor and campaign whose mentions are <strong>all</strong> denied ("We did not observe Mimikatz") with the denying sentence, like the other held rows (ADR-0082): out of the bundle until an analyst accepts it (<code>pipeline/entity_negation.py</code>). The rules are narrow: a denial bounded in time ("not observed since 2021"), an inability ("could not observe") or a denied link holds nothing, and the ends of an explicit denied relationship (ADR-0119) ship with it. The command line (<code>main.py</code>) does not hold them.</p>
 <h3 id="5b-entity-type-verification-stage-3t-issue-949">5b. Entity type verification (Stage 3t, issue #949)<a class="headerlink" href="#5b-entity-type-verification-stage-3t-issue-949" title="Permanent link">&para;</a></h3>
 <p>The type of a named entity used to come from whichever list put the name there (the LLM's) or from the source's rank when two sources disagreed (ADR-0092) — never from the report itself. Stage 3t closes that: one document-level pass, in batches of <code>ENTITY_TYPE_VERIFY_BATCH_SIZE</code> (default 40), asks the model for each candidate (every source: gazetteer, CyNER, GLiNER, LLM) a type from the closed list <code>malware | tool | threat_actor | campaign | aucun</code>, <strong>with the exact sentence that establishes it</strong>. The code verifies the citation as 3d verifies its quotes — located in the report word for word (<code>evidence_span.stated_in</code>, never a substring match) — and additionally that the quoted sentence <strong>contains the entity's name as a whole word</strong> (<code>APT28</code> is not cited by a sentence naming only <code>APT280</code>). A valid citation that establishes a different type retypes the candidate (the claimed type is recorded <code>dropped / type_retyped</code> in the MappingLedger). No valid citation — failed call, unparseable answer, silent answer, missing or out-of-list type, missing quote, quote not in the text, quote not naming the entity, or <code>aucun</code> — <strong>holds</strong> the candidate: stored pending with its <code>held_reason</code> (ADR-0082), out of the bundle until an analyst accepts it, listed in the MappingLedger as <code>held</code> with its reason, visible on the review card. Nothing is ever dropped silently. A provider outage holds every candidate it could not ask about and the stage reports <code>degraded</code> (ADR-0104). The unambiguous gazetteer ATT&amp;CK entries (one MITRE id, one type) are exempt from the pass. The pass is behind <code>ENABLE_ENTITY_TYPE_VERIFICATION</code>; its default is the one ADR-0121 fixed from the published measurement (<code>docs/eval/entity-type-citation-*.md</code>), with the neutral witness (pass off, same seed) and the cost in calls/tokens/seconds/cut answers. Stage report counters: <code>candidates</code>, <code>exempt</code>, <code>verified</code>, <code>retyped</code>, <code>held</code>, <code>calls</code>, <code>provider_failures</code>, <code>at_ceiling</code>, <code>prompt_tokens</code>, <code>completion_tokens</code>, <code>ok</code>, <code>unparsed</code>, <code>failed</code>.</p>
 <h3 id="6-ttp-self-verification-stage-3f">6. TTP self-verification (Stage 3f)<a class="headerlink" href="#6-ttp-self-verification-stage-3f" title="Permanent link">&para;</a></h3>
@@ -8768,6 +8814,58 @@ ledger with its origin (ADR-0013, amendment of 2026-10-26).</p>
 <li>The finalize also reads the rejected and held relationship rows, but only to refuse
   their triples; it never ships them (<code>api/worker.py</code>).</li>
 </ul>
+<h2 id="what-the-evidence-label-does-not-say">What the evidence label does not say<a class="headerlink" href="#what-the-evidence-label-does-not-say" title="Permanent link">&para;</a></h2>
+<p><code>x_evidence_label</code> (<code>observed</code>, <code>reported</code>, <code>assessed</code>, <code>inferred</code>, <code>gap</code>) names how the
+report states a relationship. The language model or the rule that built the relationship
+chooses it, and no check confirms it. It is <strong>not</strong> a reliability level. On the bundles
+CTIParsor 1.1.0 built from the eight in-house reports (320 gold relationships, 647 scored),
+the strongest label was not the most precise one:</p>
+<table>
+<thead>
+<tr>
+<th>Label</th>
+<th style="text-align: right;">Correct</th>
+<th style="text-align: right;">Wrong</th>
+<th style="text-align: right;">Precision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>observed</code></td>
+<td style="text-align: right;">28</td>
+<td style="text-align: right;">175</td>
+<td style="text-align: right;">0.138</td>
+</tr>
+<tr>
+<td><code>reported</code></td>
+<td style="text-align: right;">108</td>
+<td style="text-align: right;">275</td>
+<td style="text-align: right;">0.282</td>
+</tr>
+<tr>
+<td><code>assessed</code></td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">26</td>
+<td style="text-align: right;">0.103</td>
+</tr>
+<tr>
+<td><code>inferred</code></td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">45</td>
+<td style="text-align: right;">0.100</td>
+</tr>
+<tr>
+<td>all</td>
+<td style="text-align: right;">144</td>
+<td style="text-align: right;">503</td>
+<td style="text-align: right;">0.223</td>
+</tr>
+</tbody>
+</table>
+<p>Eight reports are a small sample, used to measure and never to tune (ADR-0060). Judge a
+relationship on its quoted sentence (<code>x_evidence_text</code>), and do not filter on the label to
+keep the "surest" ones. <code>confidence</code> does not replace it: at 90 or more, 95 of 338
+relationships were correct.</p>
 <h2 id="mitre-attck-data">MITRE ATT&amp;CK data<a class="headerlink" href="#mitre-attck-data" title="Permanent link">&para;</a></h2>
 <p>Stages 2b, 2c, 3c, 3f, 4 and 4b use pre-built local indexes in <code>pipeline/data/</code>. That
 directory is the <strong>default track</strong>, ATT&amp;CK 19.2 (named by
