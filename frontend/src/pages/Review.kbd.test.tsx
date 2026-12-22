@@ -63,11 +63,13 @@ const api = vi.hoisted(() => ({
   finalizeJobQuick: vi.fn(),
   createRelationship: vi.fn(),
   fetchCoverageReportRules: vi.fn(),
+  fetchBundleStatus: vi.fn(),
 }))
 
 vi.mock('../api/client', async () => ({
   BundleRefusedError: (await vi.importActual<typeof import('../api/client')>('../api/client')).BundleRefusedError,
   fetchJob: api.fetchJob,
+  fetchBundleStatus: api.fetchBundleStatus,
   fetchEntities: api.fetchEntities,
   fetchRelationships: api.fetchRelationships,
   fetchThresholds: () => Promise.resolve({ enabled: true, auto_accept_level: 0.9, control_sample_rate: 0.1 }),
@@ -139,6 +141,9 @@ beforeEach(() => {
   api.fetchEntities.mockReset().mockImplementation(() => Promise.resolve(store.entities.map(e => ({ ...e }))))
   api.fetchRelationships.mockReset().mockImplementation(() => Promise.resolve(store.rels.map(r => ({ ...r }))))
   api.fetchCoverageReportRules.mockReset().mockImplementation(() => Promise.resolve(NO_BASE_RULES))
+  // #1360: by default the stored bundle is current at mount.
+  api.fetchBundleStatus.mockReset()
+    .mockResolvedValue({ review_revision: 2, bundle_review_revision: 2, bundle_stale: false })
   api.finalizeJob.mockReset().mockImplementation(() => Promise.resolve({}))
   api.finalizeJobQuick.mockReset().mockImplementation(() => Promise.resolve({}))
   api.createRelationship.mockReset()

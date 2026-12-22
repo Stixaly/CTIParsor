@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { BaselineIntake, Job, LlmDiagnostic } from '../types'
@@ -39,6 +39,7 @@ const api = vi.hoisted(() => ({
   fetchBaselineStatus: vi.fn(),
   inspectBaseline: vi.fn(),
   fetchBundleWithVerdict: vi.fn(),
+  fetchBundleStatus: vi.fn(),
   fetchLlmDiagnostic: vi.fn(),
   deleteJob: vi.fn(),
   cancelJob: vi.fn(),
@@ -52,6 +53,7 @@ vi.mock('../api/client', async importOriginal => ({
   fetchBaselineStatus: api.fetchBaselineStatus,
   inspectBaseline: api.inspectBaseline,
   fetchBundleWithVerdict: api.fetchBundleWithVerdict,
+  fetchBundleStatus: api.fetchBundleStatus,
   fetchLlmDiagnostic: api.fetchLlmDiagnostic,
   deleteJob: api.deleteJob,
   cancelJob: api.cancelJob,
@@ -99,6 +101,9 @@ beforeEach(() => {
   api.inspectBaseline.mockReset()
   api.fetchLlmDiagnostic.mockReset().mockResolvedValue(diag(true))
   api.fetchBundleWithVerdict.mockReset()
+  // #1360: by default the stored bundle is current at the download click.
+  api.fetchBundleStatus.mockReset()
+    .mockResolvedValue({ review_revision: 2, bundle_review_revision: 2, bundle_stale: false })
   api.deleteJob.mockReset()
   api.cancelJob.mockReset()
   api.rerunJob.mockReset()
@@ -454,5 +459,49 @@ describe('Dashboard — deleting a report (#1240)', () => {
     expect(await screen.findByText('apt29.pdf')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Delete report' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Remove job' })).not.toBeInTheDocument()
+  })
+})
+
+// #1360 — the dashboard's "Download bundle" serves the stored file too, so it must
+// follow the same freshness rule as the Review page: never hand out a bundle the
+// server says is stale (a decision landed after the last build).
+describe('Dashboard — the bundle download refuses a stale stored bundle (#1360)', () => {
+  const COMPLETED: Job = { ...JOB, id: 'job-stale', original_filename: 'apt29.pdf', status: 'completed' }
+
+  beforeEach(() => {
+    api.fetchJobs.mockResolvedValue([COMPLETED])
+    api.fetchBundleWithVerdict.mockResolvedValue({
+      bundle: { type: 'bundle', id: 'bundle--1', objects: [] },
+      validation: 'validated', exportMode: 'all',
+    })
+    URL.createObjectURL = vi.fn(() => 'blob:bundle')
+    URL.revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    window.alert = vi.fn()
+  })
+
+  it('bundle_stale=true → no download of the stored file, an explicit alert', async () => {
+    api.fetchBundleStatus.mockResolvedValue({ review_revision: 9, bundle_review_revision: 8, bundle_stale: true })
+    renderDashboard()
+    fireEvent.click(await screen.findByRole('button', { name: 'Download bundle' }))
+    await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+    expect(api.fetchBundleWithVerdict).not.toHaveBeenCalled()
+    expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(/outdated/i))
+  })
+
+  it('a failed status check is fail-closed too — no silent download', async () => {
+    api.fetchBundleStatus.mockRejectedValue(new Error('500: database unavailable'))
+    renderDashboard()
+    fireEvent.click(await screen.findByRole('button', { name: 'Download bundle' }))
+    await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+    expect(api.fetchBundleWithVerdict).not.toHaveBeenCalled()
+    expect(window.alert).toHaveBeenCalled()
+  })
+
+  it('control: bundle_stale=false → the download goes through', async () => {
+    api.fetchBundleStatus.mockResolvedValue({ review_revision: 8, bundle_review_revision: 8, bundle_stale: false })
+    renderDashboard()
+    fireEvent.click(await screen.findByRole('button', { name: 'Download bundle' }))
+    await waitFor(() => expect(api.fetchBundleWithVerdict).toHaveBeenCalledWith('job-stale', undefined))
   })
 })

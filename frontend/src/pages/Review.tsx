@@ -382,8 +382,17 @@ export default function Review() {
   /** Brief "not found in text" hint shown when a focused entity has no text mark. */
   const [notInTextHint, setNotInTextHint] = useState<string | null>(null)
   const notInTextTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  /** True after any mutation until the background auto-finalize succeeds. */
-  const [bundleStale,    setBundleStale]    = useState(false)
+  /** True after any mutation until the background auto-finalize succeeds — and,
+   *  on every page load, until the mount-time /bundle/status check confirms the
+   *  stored bundle is current (#1360): `job.status === 'completed'` alone does not
+   *  prove it — a decision taken after the last build leaves bundle_stale=true
+   *  server-side.  Starting unconfirmed means no "Bundle current" banner and no
+   *  download before the server has answered. */
+  const [bundleStale,    setBundleStale]    = useState(true)
+  /** #1360: the mount-time GET /bundle/status check — 'checking' until it answers,
+   *  'ok' once it did (stale or not), 'error' when it failed.  An error is an
+   *  explicit state, never a silent "current". */
+  const [bundleStatusCheck, setBundleStatusCheck] = useState<'checking' | 'ok' | 'error'>('checking')
   /** #1257 — the buttons must survive a reload of a completed report: derive
    *  the shown state from the server's status too, not only from this session's
    *  finalize.  markDirty() sets bundleStale, which hides them again until
@@ -395,6 +404,14 @@ export default function Review() {
   /** Counts every edit (markDirty).  A rebuild that started before an edit does not
    *  describe the page any more, so its answer must not clear bundleStale (#809). */
   const editSeqRef = useRef(0)
+  /** Monotonic token of the freshest bundle-freshness information: the mount-time
+   *  /bundle/status check captures it, and every later server-confirmed outcome
+   *  (finalize, auto-finalize, revalidate) bumps it, so a late answer to an older
+   *  check is discarded whole — check state AND stale flag (#1360 race: editSeqRef
+   *  alone does not cover a finalize that completed in between).  A plain edit does
+   *  NOT bump it: the check still answered, so its state is recorded, and editSeqRef
+   *  alone keeps the answer from clearing the dirty flag. */
+  const bundleStatusSeqRef = useRef(0)
   /** Row writes (entityWrite, relWrite) still unanswered.  They run through trackWrite,
    *  so qc.isMutating() does not count them: finalize waits for both (see handleFinalize). */
   const writesInFlight = useRef(0)
@@ -408,8 +425,67 @@ export default function Review() {
   const failureKey = useRef(0)
   /** Aborts the /bundle/status polls when the page unmounts (#1231): a wait in flight
    *  used to keep querying after the analyst left (up to 120 requests per finalize).
-   *  The route keys <Review> by jobId (App.tsx), so unmount is this controller's only end. */
-  const [pollAbort] = useState(() => new AbortController())
+   *  The route keys <Review> by jobId (App.tsx), so unmount is this controller's only end.
+   *  StrictMode (main.tsx) also runs that cleanup once on a SIMULATED unmount in dev,
+   *  which would abort the controller for good — so newPollSignal() hands out a
+   *  fresh one when the current one is aborted: only a real unmount is final, since
+   *  nothing runs after it (#1360 bugrev). */
+  const pollAbortRef = useRef(new AbortController())
+  /** Signal for a NEW poll/fetch: fresh if the current one was aborted (StrictMode's
+   *  simulated unmount), so a live page is never tied to a dead controller. */
+  const newPollSignal = useCallback(() => {
+    if (pollAbortRef.current.signal.aborted) pollAbortRef.current = new AbortController()
+    return pollAbortRef.current.signal
+  }, [])
+  /** The current signal, without resetting: aborted means the page left (#1231). */
+  const pollSignal = useCallback(() => pollAbortRef.current.signal, [])
+
+  // ── #1360: confirm the stored bundle's freshness at mount ─────────────
+  // `job.status === 'completed'` does not imply the stored bundle is the current
+  // one: a decision taken after the last build leaves bundle_stale=true on the
+  // server while the page used to start with bundleStale=false — "✓ Bundle current"
+  // and a download of the outdated file.  So the page starts unconfirmed and asks
+  // GET /bundle/status; only its answer clears the state, and `bundle_stale` — not
+  // revision equality — decides (a pending/running/failed rebuild counts as stale
+  // even with equal revisions).
+  useEffect(() => {
+    if (!jobId) return
+    const signal = newPollSignal()
+    // A status answer that lands after an edit in this session must not clear the
+    // dirty flag the edit set (same rule as #809 for rebuilds): the edit count
+    // captured now guards the answer.  bundleStatusSeqRef guards against any newer
+    // server-confirmed outcome (a finalize that completed meanwhile): the whole
+    // answer — check state included — is then discarded (#1360 race).  `alive`
+    // covers a jobId change without remount.
+    const seq = editSeqRef.current
+    const mySeq = ++bundleStatusSeqRef.current
+    let alive = true
+    setBundleStatusCheck('checking')
+    setBundleStale(true)
+    fetchBundleStatus(jobId, signal)
+      .then(st => {
+        if (!alive || signal.aborted) return
+        // A server-confirmed outcome since the request was sent (a finalize that
+        // completed meanwhile) discards the whole answer — check state included.
+        if (bundleStatusSeqRef.current !== mySeq) return
+        setBundleStatusCheck('ok')
+        // An edit in this session must not be cleared by this answer (#809 rule):
+        // the edit count captured above guards the stale flag only.
+        if (editSeqRef.current !== seq) return
+        setBundleStale(st.bundle_stale)
+      })
+      .catch(() => {
+        // An error is an explicit state, never a success: the bundle stays
+        // unconfirmed, so nothing is announced "current" and nothing downloads
+        // until a check succeeds.
+        if (!alive || signal.aborted) return
+        if (bundleStatusSeqRef.current !== mySeq) return
+        setBundleStatusCheck('error')
+        if (editSeqRef.current !== seq) return
+        setBundleStale(true)
+      })
+    return () => { alive = false }
+  }, [jobId, newPollSignal])
 
   // #1360: `bundleStale` starts false, so a page opened on a bundle older than its rows
   // (a failed rebuild, an edit from another page) claimed "Bundle current" while the
@@ -965,7 +1041,7 @@ export default function Review() {
       // timeout (false) or a failed status poll means the rebuild did not publish,
       // and the page must not claim a completion the server never made.
       // Aborted on unmount (#1231): leaving the page stops the poll.
-      const cur = await waitForBundleCurrent(jobId, { signal: pollAbort.signal }).catch(() => false)
+      const cur = await waitForBundleCurrent(jobId, { signal: newPollSignal() }).catch(() => false)
       qc.invalidateQueries({ queryKey: ['jobs'] })
       qc.invalidateQueries({ queryKey: ['bundle', jobId] })
       qc.invalidateQueries({ queryKey: ['bundle-ledger', jobId] })
@@ -973,7 +1049,10 @@ export default function Review() {
       // bundle meta (verdict, unreviewed counts) — refetch it with the rest.
       qc.invalidateQueries({ queryKey: ['bundleMeta', jobId] })
       // The page was left during the wait (#1231): no outcome to report.
-      if (pollAbort.signal.aborted) return
+      if (pollSignal().aborted) return
+      // From here the finalize's outcome is the freshest freshness information:
+      // a late mount-time status answer must not overwrite it (#1360 race).
+      bundleStatusSeqRef.current += 1
       // A refused rebuild is stored, not served: reading the bundle says so (409).
       let refused: BundleRefusedError | null = null
       try {
@@ -1019,6 +1098,7 @@ export default function Review() {
           // the page stays outdated and keeps "Complete Review" until the next rebuild.
           if (editSeqRef.current === seq) {
             setBundleStale(false)      // bundle is now definitively current
+            setBundleStatusCheck('ok') // the finalize's own status poll confirmed it (#1360)
             setReviewCompleted(true)   // flips the primary button to "Download STIX"
           }
           // Stay on the page — the bundle is downloadable in place. A brief toast
@@ -1049,7 +1129,7 @@ export default function Review() {
       finalizeInFlight.current = false
       setFinalizing(false)
     }
-  }, [jobId, qc, readOnly, pollAbort])
+  }, [jobId, qc, readOnly, newPollSignal, pollSignal])
 
   // ── download the finalized STIX bundle ────────────────────────────────────
   // Available once the review is completed; the bundle is guaranteed current in
@@ -1065,6 +1145,15 @@ export default function Review() {
   const [compareOpen, setCompareOpen] = useState(false)
   const handleDownload = useCallback(async (mode?: ExportMode) => {
     if (!jobId) return
+    // #1360: the click and the F key follow the same rule — no download while the
+    // stored bundle's freshness is not confirmed current (mount check still
+    // pending or failed, or an edit marked the bundle stale since).
+    if (bundleStale) {
+      alert(bundleStatusCheck === 'error'
+        ? 'The bundle freshness could not be confirmed (the status request failed) — not downloading until it is.'
+        : 'The stored bundle may be outdated — not downloading until its freshness is confirmed current.')
+      return
+    }
     const verdict = bundleMeta?.validation
     if (verdict === 'unverified' || verdict === 'unknown') {
       const what = mode === 'reviewed_only' ? 'the accepted-only export' : mode === 'human_only' ? 'the human-reviewed export' : 'this bundle'
@@ -1081,7 +1170,7 @@ export default function Review() {
     } catch (e) {
       alert(e instanceof BundleRefusedError ? e.summary() : 'Bundle not yet available')
     }
-  }, [jobId, job?.original_filename, bundleMeta?.validation])
+  }, [jobId, job?.original_filename, bundleMeta?.validation, bundleStale, bundleStatusCheck])
 
   // ── revalidate an `unknown` bundle (ADR-0111, #930) ────────────────────────
   // A quick finalize rebuilds and re-judges the bundle instead of leaving the
@@ -1094,22 +1183,32 @@ export default function Review() {
       // #1256: check the wait's answer — a timeout (false) means the rebuild did
       // not publish; the stored bundle stays outdated and the analyst is told.
       // Aborted on unmount (#1231): leaving the page stops the poll.
-      const cur = await waitForBundleCurrent(jobId, { signal: pollAbort.signal }).catch(() => false)
+      const seq = editSeqRef.current
+      const cur = await waitForBundleCurrent(jobId, { signal: newPollSignal() }).catch(() => false)
       qc.invalidateQueries({ queryKey: ['bundleMeta', jobId] })
       qc.invalidateQueries({ queryKey: ['bundle', jobId] })
       qc.invalidateQueries({ queryKey: ['jobs'] })
       qc.invalidateQueries({ queryKey: ['job', jobId] })
-      if (!cur && !pollAbort.signal.aborted) {   // a page left during the wait is no timeout (#1231)
+      if (pollSignal().aborted) return   // a page left during the wait is no timeout (#1231)
+      bundleStatusSeqRef.current += 1
+      if (cur && editSeqRef.current === seq) {
+        // The rebuild published: the bundle is current again — same rule as the
+        // auto-finalize, the check state included (#1360: the mount check had
+        // left the page stale, a confirmed revalidate must clear it).
+        setBundleStale(false)
+        setBundleStatusCheck('ok')
+      } else if (!cur) {
         setBundleStale(true)
         alert('The rebuild did not finish in time — the bundle may be outdated. Run Finalize again once the server has caught up.')
       }
     } catch {
+      bundleStatusSeqRef.current += 1
       setBundleStale(true)
       alert('Revalidation failed — check server logs')
     } finally {
       setRevalidating(false)
     }
-  }, [jobId, revalidating, qc, pollAbort])
+  }, [jobId, revalidating, qc, newPollSignal, pollSignal])
 
   // ── export the readable summary (ADR-0114) ───────────────────────────────
   // The Markdown downloads; the printable HTML opens in a new tab (Ctrl+P
@@ -1249,7 +1348,7 @@ export default function Review() {
       // #1256: the answer is checked — a timeout (false) or a failed poll means
       // the rebuild did not publish, so the bundle stays outdated.
       // Aborted on unmount (#1231): leaving the page stops the poll.
-      const cur = await waitForBundleCurrent(jobId, { signal: pollAbort.signal }).catch(() => false)
+      const cur = await waitForBundleCurrent(jobId, { signal: newPollSignal() }).catch(() => false)
       qc.invalidateQueries({ queryKey: ['jobs'] })
       qc.invalidateQueries({ queryKey: ['bundle', jobId] })
       qc.invalidateQueries({ queryKey: ['bundle-ledger', jobId] })
@@ -1259,7 +1358,11 @@ export default function Review() {
       // An edit during the rebuild has its own debounce timer, so the bundle is
       // rebuilt again; until then it stays outdated (#809).  Neither does a
       // rebuild that did not publish (#1256): bundleStale is not cleared.
-      if (cur && editSeqRef.current === seq) setBundleStale(false)
+      if (cur && editSeqRef.current === seq) {
+        bundleStatusSeqRef.current += 1
+        setBundleStale(false)
+        setBundleStatusCheck('ok')   // the rebuild's status poll confirmed freshness (#1360)
+      }
     } catch {
       // Non-blocking — keep stale=true so the user knows the bundle is outdated.
       // They can always click the manual Finalize button.
@@ -1269,6 +1372,9 @@ export default function Review() {
   }
 
   const markDirty = () => {
+    // editSeqRef alone guards the late status answer's stale flag here; the check
+    // STATE is still recorded when the answer lands (a check did answer) — only a
+    // server-confirmed outcome (bundleStatusSeqRef) discards the whole answer.
     editSeqRef.current += 1
     setBundleStale(true)
     // A STIX object changed/was added → the completed bundle is no longer in
@@ -1283,7 +1389,7 @@ export default function Review() {
   // pending bundle rebuild still runs on the way out, as useDebouncedFinalize does.
   useEffect(() => () => {
     // Unmounting aborts the /bundle/status polls still in flight (#1231).
-    pollAbort.abort()
+    pollAbortRef.current.abort()
     if (autoFinalizeTimer.current) {
       clearTimeout(autoFinalizeTimer.current)
       if (jobId) void finalizeJobQuick(jobId).catch(() => {})
@@ -1292,7 +1398,7 @@ export default function Review() {
     if (notInTextTimer.current)    clearTimeout(notInTextTimer.current)
     if (finalizedTimer.current)    clearTimeout(finalizedTimer.current)
     detachDragListeners()
-  }, [jobId, detachDragListeners, pollAbort])
+  }, [jobId, detachDragListeners])
 
   // ── "not found verbatim" hint ─────────────────────────────────────────────
   // LLM-extracted entities (malware/actor/TTP/campaign names) are paraphrased
@@ -1395,6 +1501,7 @@ export default function Review() {
         sigmaDownloading={downloadingSigma}
         reviewCompleted={reviewCompletedShown}
         bundleStale={bundleStale}
+        bundleStatusCheck={bundleStatusCheck}
         autoFinalizing={autoFinalizing}
         onRerun={readOnly ? undefined : () => setRerunOpen(true)}
         onCompare={() => setCompareOpen(true)}

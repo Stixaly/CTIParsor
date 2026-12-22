@@ -52,6 +52,7 @@ const api = vi.hoisted(() => ({
   finalizeJob: vi.fn(),
   fetchCoverageReportRules: vi.fn(),
   fetchJobFunnel: vi.fn(),
+  fetchBundleStatus: vi.fn(),
 }))
 
 vi.mock('../api/client', async importOriginal => {
@@ -60,6 +61,7 @@ vi.mock('../api/client', async importOriginal => {
   return {
     BundleRefusedError, navigatorUrl, navigatorFilename, downloadNavigatorLayer, NAVIGATOR_DOMAINS, errorDetail,
     fetchJob: api.fetchJob,
+    fetchBundleStatus: api.fetchBundleStatus,
     fetchEntities: api.fetchEntities,
     fetchRelationships: api.fetchRelationships,
     fetchThresholds: () => Promise.resolve({ enabled: true, auto_accept_level: 0.9, control_sample_rate: 0.1 }),
@@ -115,6 +117,9 @@ beforeEach(() => {
   api.fetchRelationships.mockReset().mockImplementation(() => Promise.resolve(RELS))
   api.fetchCoverageReportRules.mockReset().mockImplementation(() => Promise.resolve(NO_BASE_RULES))
   api.fetchJobFunnel.mockReset().mockImplementation(() => Promise.resolve({ job_id: 'job-1', stages: [] }))
+  // #1360: by default the stored bundle is current at mount.
+  api.fetchBundleStatus.mockReset()
+    .mockResolvedValue({ review_revision: 2, bundle_review_revision: 2, bundle_stale: false })
   localStorage.clear()
 })
 
