@@ -58,13 +58,13 @@ test('enrich a STIX bundle, then read the differences and the match against it',
   const matched = ledger.removed.filter(r => r.kind === 'object' && r.reason === 'baseline_match')
   // Offline, what the report and the analyst's bundle share: the file (the
   // report names it and gives its SHA-256, two objects of CTIParsor's) and
-  // APT29 (CTIParsor's threat actor), each replaced by the analyst's object.
+  // APT29 (CTIParsor's intrusion-set, ADR-0141), each replaced by the analyst's object.
   const analysts = new Set(baseline.objects.map(o => o.id))
   const analystFile = baseline.objects.find(o => o.type === 'file' && o.name === 'svchost_update.dll')!.id
   const analystApt29 = baseline.objects.find(o => o.type === 'intrusion-set' && o.name === 'APT29')!.id
   for (const m of matched) expect(analysts.has(m.replaced_by ?? ''), `${m.stix_id} replaced by one of the analyst's objects`).toBe(true)
   expect(matched.map(m => `${m.stix_id.split('--')[0]} → ${m.replaced_by}`).sort(), 'the objects matched').toEqual(
-    [`file → ${analystFile}`, `file → ${analystFile}`, `threat-actor → ${analystApt29}`].sort())
+    [`file → ${analystFile}`, `file → ${analystFile}`, `intrusion-set → ${analystApt29}`].sort())
   const rows = ledger.entities.filter(e => e.reason === 'baseline_match')
   expect([...new Set(rows.map(e => `${e.entity_type} ${e.value} → ${e.stix_id}`))].sort(), 'the rows matched').toEqual([
     `file svchost_update.dll → ${analystFile}`, `sha256 ${SHA256} → ${analystFile}`, `threat_actor APT29 → ${analystApt29}`,

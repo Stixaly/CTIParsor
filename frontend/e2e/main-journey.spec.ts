@@ -83,7 +83,7 @@ test('import, follow, review, complete and download a report', async ({ page, re
 
   const named = (type: string, value: string) =>
     bundle.objects.filter(o => o.type === type && (o.name === value || o.value === value))
-  expect(named('threat-actor', 'APT29'), 'the accepted actor ships').toHaveLength(1)
+  expect(named('intrusion-set', 'APT29'), 'the accepted actor ships as an intrusion-set (ADR-0141)').toHaveLength(1)
   expect(named('domain-name', 'update-service.net'), 'the rejected domain does not ship').toHaveLength(0)
   // A pattern's string literals, each compared whole: a substring search would
   // also match another host that contains this one.
