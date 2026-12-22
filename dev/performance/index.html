@@ -5879,6 +5879,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#text-reader-in-the-review-page-1412" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Text reader in the review page (#1412)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#beforeafter-evidence-for-10621066" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5906,6 +5917,8 @@
   
     
     
+      
+        
       
         
       
@@ -6716,6 +6729,34 @@
     
   
     #975 — Object aliases: measurements and checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/presentation-stability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Presentation stability (#1393)
   
 
     
@@ -7626,6 +7667,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#text-reader-in-the-review-page-1412" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Text reader in the review page (#1412)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#beforeafter-evidence-for-10621066" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -7828,6 +7880,52 @@ instead of a measurement.</p>
 supervisor for each CLI run. It is the largest completed child, not the
 sum of the process tree or its aggregate memory at any instant. Compare
 this recipe with the same report, cached models, host and stage outcomes.</p>
+<h2 id="text-reader-in-the-review-page-1412">Text reader in the review page (#1412)<a class="headerlink" href="#text-reader-in-the-review-page-1412" title="Permanent link">&para;</a></h2>
+<p>Measured on 2026-12-22 in headless Chromium 160 on WSL2, with production
+builds of the reader before (<code>120d438e</code>) and after the entity index. The
+synthetic text holds each entity once, with served mention spans. Each
+figure is the median of 12 samples (three pages per version, interleaved,
+four mounts each) and covers the synchronous React update and the layout
+that follows. No local GATE ran at the same time.</p>
+<table>
+<thead>
+<tr>
+<th>Update</th>
+<th style="text-align: right;">500 entities, before / after</th>
+<th style="text-align: right;">5,000 entities, before / after</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>First render</td>
+<td style="text-align: right;">8.2 / 7.7 ms</td>
+<td style="text-align: right;">94.5 / 72.3 ms</td>
+</tr>
+<tr>
+<td>Hover</td>
+<td style="text-align: right;">1.9 / 1.4 ms</td>
+<td style="text-align: right;">37.2 / 16.8 ms</td>
+</tr>
+<tr>
+<td>Selection change</td>
+<td style="text-align: right;">2.9 / 1.9 ms</td>
+<td style="text-align: right;">30.1 / 10.5 ms</td>
+</tr>
+<tr>
+<td>One decision</td>
+<td style="text-align: right;">1.9 / 1.6 ms</td>
+<td style="text-align: right;">32.7 / 12.7 ms</td>
+</tr>
+</tbody>
+</table>
+<p>At 500 entities the ranges of the samples overlap: no gain is claimed there.
+Computing the highlight ranges took 0.9 ms at 5,000 entities. Building the
+paragraphs was not timed on its own. The updates that follow the first render
+stay near or under one 60 Hz frame (16.7 ms), so paragraphs were neither
+isolated nor virtualized.</p>
+<p>The harness mounts the reader alone, not the whole review page, and is not
+in the repository. Entities without served spans, which the reader searches
+for in the text, were not measured.</p>
 <h2 id="beforeafter-evidence-for-10621066">Before/after evidence for #1062–#1066<a class="headerlink" href="#beforeafter-evidence-for-10621066" title="Permanent link">&para;</a></h2>
 <p>Capture a before and an after artifact with the same workload, hardware and
 settings. For #1066, the <code>complete_graph</code> case can isolate CPU growth; use
