@@ -8631,6 +8631,12 @@ current truth.</p>
 </tr>
 <tr>
 <td>NER</td>
+<td><code>test_hub_kernels.py</code></td>
+<td style="text-align: right;">2</td>
+<td>importing the pipeline turns off compiled kernels from the Hugging Face Hub, and keeps the operator's <code>USE_HUB_KERNELS</code></td>
+</tr>
+<tr>
+<td>NER</td>
 <td><code>test_stage2e_gliner.py</code></td>
 <td style="text-align: right;">37</td>
 <td>per-type cutoffs, model loading (no deprecated <code>resume_download</code>), a batch goes through GLiNER's batch API and an answer of another shape is asked again chunk by chunk, the stage report is <code>failed</code> when the model answered nothing, <code>GLINER_ENTITY_TYPES</code> (ADR-0098), merge precedence</td>

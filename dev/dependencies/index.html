@@ -8131,6 +8131,13 @@ version; no reason is written down for those caps.</p>
 </tr>
 </tbody>
 </table>
+<p><code>gliner</code> is held back without a cap of its own. Its releases 0.2.25 to 0.2.30 refuse
+<code>transformers</code> 5.23.0 and later, and <code>transformers</code> starts at 5.25.0 here because of
+CVE-2026-145808. The lock therefore holds <code>gliner</code> 0.2.24, the newest release without
+that limit. A newer one comes back with <code>make update-deps</code> once upstream raises it.</p>
+<p><code>transformers</code> also installs <code>kernels</code>, which replaces model layers with compiled code
+downloaded from the Hugging Face Hub, and turns it on by default. <code>pipeline/__init__.py</code>
+sets <code>USE_HUB_KERNELS=NO</code>; an operator who wants it sets <code>USE_HUB_KERNELS=YES</code>.</p>
 
 
 

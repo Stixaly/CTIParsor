@@ -8236,6 +8236,12 @@ added together.</p>
 <td>That lock installs only the venv of the OpenCTI check (TESTING.md) on the maintainer's machine, never the image or CI, and the venv runs pycti as a client of a throwaway OpenCTI on loopback. opentelemetry-api's flaw is in parsing an inbound <code>tracestate</code> header, which only a server does; setuptools' are in building a source distribution on macOS and in installing a legacy egg on Windows, which the venv never does (pip installs wheels, on Linux). The image's lock has setuptools 84.1.0 and no opentelemetry (<code>pip-audit</code> against OSV reports no known advisory for setuptools 84.1.0, verified locally on 2026-12-19). Revisit when the check moves to a pycti that lifts the pins.</td>
 <td>2026-11-01</td>
 </tr>
+<tr>
+<td>CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) (<code>pip-audit</code>, OSV-Scanner, <code>requirements/requirements.lock.txt</code> and <code>requirements/requirements-ci.lock.txt</code>)</td>
+<td>Pillow 13.0.0, no fixed release</td>
+<td>An integer divide or modulo by -1 in <code>ImageMath</code> crashes the process on a crafted mode-<code>I</code> image. CTIParsor never calls <code>ImageMath</code>, and no Python package of the image's lock does outside Pillow itself (installed files searched on 2026-12-22). <code>pip-audit</code> ignores this one id (<code>ci.yml</code>). The fix is merged upstream (python-pillow/Pillow#10641). Remove the exception with Pillow 13.1.0, due on 2027-01-02.</td>
+<td>2026-12-22</td>
+</tr>
 </tbody>
 </table>
 <h2 id="supported-versions">Supported versions<a class="headerlink" href="#supported-versions" title="Permanent link">&para;</a></h2>
