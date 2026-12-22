@@ -19,6 +19,9 @@ test('a refused bundle is answered 409, and the interface says why', async ({ pa
   await page.goto('/dashboard')
   await kanbanCard(page, REFUSED).getByRole('button', { name: 'Analyse' }).click()
   await expect(page).toHaveURL(new RegExp(`/review/${job.id}$`))
+  // The URL changes before the dashboard leaves the page, and its cards have a
+  // Graph button too: wait for the review page itself.
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Reviewing')
   await page.getByRole('button', { name: 'Graph', exact: true }).click()
   const refusal = page.getByRole('alert').filter({ hasText: 'The last build was refused by the STIX 2.1 schemas and is not served' })
   await expect(refusal).toBeVisible()

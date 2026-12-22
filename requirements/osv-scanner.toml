@@ -35,3 +35,10 @@ reason = "setuptools in requirements-opencti.lock.txt only: building a source di
 id = "GHSA-xmj3-9gf7-h52w"
 ignoreUntil = 2027-02-01
 reason = "setuptools in requirements-opencti.lock.txt only: a legacy egg install on Windows, which the check's venv never does (SECURITY.md, reviewed 2026-11-01)"
+
+# Pillow 13.0.0: a crash in ImageMath's integer divide and modulo, no fixed
+# release yet.  Remove with Pillow 13.1.0 (SECURITY.md, Accepted vulnerabilities).
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-02-01
+reason = "Unreachable: neither CTIParsor nor its installed Python dependencies call ImageMath (SECURITY.md, reviewed 2026-12-22)"
