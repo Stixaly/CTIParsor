@@ -9,7 +9,7 @@ detection rule quoted in the report itself is represented.
 Each row says how the object is produced: **produit automatiquement** (the pipeline
 emits it from the report), **sous condition** (a stage must be enabled/available
 and find it), or **saisi par l'analyste** (the review UI; the type exists in the
-ingestion forms and the overrides' `NAMED_TYPES`). #977 / ADR-0141: re-typing a group
+ingestion forms and the overrides' `NAMED_TYPES`). #977 / ADR-0142: re-typing a group
 `threat-actor` → `intrusion-set` changes its deterministic id (ADR-0066), so it is a
 BUNDLE_AFFECTING, breaking change; in enrich mode (ADR-0090) the received type is
 kept, and the merge still meets because both types are the `actor` family.
@@ -35,10 +35,10 @@ kept, and the merge still meets because both types are the `actor` family.
 | CVE | `vulnerability` SDO |
 | MITRE ATT&CK TTP (internal type `ttp`) | `attack-pattern` SDO. Its `external_references` holds the ATT&CK id as `external_id` and its URL (`/techniques/…`, or `/tactics/…` for a `TA…` tactic); a CAPEC id uses source `capec`. A technique the run's ATT&CK release holds also carries its `kill_chain_phases` — **all** its tactics, as MITRE's official bundle lists them, `kill_chain_name` per domain (`mitre-attack`, `mitre-mobile-attack`, `mitre-ics-attack`) — and `x_mitre_id`, `x_mitre_is_subtechnique`, `x_mitre_domains` (plus `x_mitre_platforms` once the index is rebuilt with them); its `description` quotes the report (below). A tactic (`TA…`), a CAPEC id or an unknown id ships with none of these, as before (ADR-0107) |
 | Malware family | `malware` SDO (`is_family: true`) — produit automatiquement |
-| Threat actor | `threat-actor` SDO — **produit automatiquement** pour un groupe que le gazetteer ATT&CK ne connaît pas (ADR-0141) |
+| Threat actor | `threat-actor` SDO — **produit automatiquement** pour un groupe que le gazetteer ATT&CK ne connaît pas (ADR-0142) |
 | Offensive tool | `tool` SDO — produit automatiquement |
 | Campaign | `campaign` SDO — **produit automatiquement**, une par campagne nommée par le rapport (liste LLM `campaigns`, une entrée par opération avec la phrase qui la nomme, fusion inter-chunk par nom normalisé sans vote, #977) ; une campagne **saisie par l'analyste** s'ajoute |
-| Intrusion set | `intrusion-set` SDO — **produit automatiquement** quand le gazetteer ATT&CK reconnaît le groupe (id `G…`, ADR-0141) ; **saisi par l'analyste** sinon (le type `intrusion_set` existe dans les saisies et les overrides) |
+| Intrusion set | `intrusion-set` SDO — **produit automatiquement** quand le gazetteer ATT&CK reconnaît le groupe (id `G…`, ADR-0142) ; **saisi par l'analyste** sinon (le type `intrusion_set` existe dans les saisies et les overrides) |
 | Targeted country | `location` SDO (ISO 3166-1, 80+ countries) — produit automatiquement |
 | Targeted sector | `identity` SDO (`identity_class: class`) — produit automatiquement |
 | Infrastructure | `infrastructure` SDO — **sous condition** : GLiNER est demandé pour le label « attack infrastructure » (défaut de `GLINER_ENTITY_TYPES`, #977) et le trouve dans le texte (un « C2 server », un « staging server », un « botnet ») ; **saisie par l'analyste** sinon. `infrastructure_types` reste `["unknown"]` (le sous-type n'est pas inféré) |
@@ -79,7 +79,7 @@ STIX bundle and are not fields of the typed GraphQL mutation.
 ## Names and aliases of actors, malware, and tools (#975)
 
 Stage 4 keeps the canonical name and STIX ID of a generated `intrusion-set`,
-`threat-actor`, `malware` or `tool` (an intrusion-set is an actor, ADR-0141: its
+`threat-actor`, `malware` or `tool` (an intrusion-set is an actor, ADR-0142: its
 ATT&CK spellings alias it exactly like a threat-actor's). It adds as `aliases` the other ATT&CK spellings of its
 identifier that the report writes as whole words, or that one of its rows
 carries (`pipeline/object_aliases.py`). The aliases are deduplicated and sorted;

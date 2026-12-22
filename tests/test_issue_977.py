@@ -1,4 +1,4 @@
-"""Issue #977 — intrusion-set vs threat-actor (ADR-0141), infrastructure SDOs with
+"""Issue #977 — intrusion-set vs threat-actor (ADR-0142), infrastructure SDOs with
 typed relations, several campaigns per report, and the count of relations
 downgraded to `related-to` (#963).
 
@@ -35,7 +35,7 @@ def _report(bundle):
     return next(o for o in bundle.objects if getattr(o, "type", "") == "report")
 
 
-# ── ADR-0141: which STIX type a group gets ────────────────────────────────────
+# ── ADR-0142: which STIX type a group gets ────────────────────────────────────
 
 @pytest.mark.parametrize("name, expected", [
     ("Cozy Bear", "intrusion-set"),      # G0016 via the gazetteer
@@ -308,7 +308,7 @@ def test_a_denied_campaign_of_the_campaigns_list_ships_nothing(monkeypatch):
 
 
 def test_a_pin_rule_written_for_threat_actor_also_pins_the_intrusion_set():
-    """ADR-0141: threat-actor and intrusion-set are one actor family; a stored
+    """ADR-0142: threat-actor and intrusion-set are one actor family; a stored
     rule src=threat-actor (every group was a threat-actor before #977) must still
     pin edges for a group now shipped as an intrusion-set."""
     policy = {"version": 1, "global": "enforce",

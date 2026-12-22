@@ -47,7 +47,7 @@ COMENTION_RULE_PREFIX = "co-mention:"
 COMENTION_LABEL = "inferred"
 
 #: The product links the report's one actor to these target types: a country
-#: becomes a location, a sector an identity.  ADR-0141: that actor may ship as
+#: becomes a location, a sector an identity.  ADR-0142: that actor may ship as
 #: an `intrusion-set` (a gazetteer group, `G…` id), not only a `threat-actor`.
 COMENTION_SOURCE_TYPES: frozenset[str] = frozenset({"threat-actor", "intrusion-set"})
 COMENTION_TARGET_TYPES: frozenset[str] = frozenset({"location", "identity"})
@@ -61,7 +61,7 @@ def is_comention_product_edge(
     and no policy pin — the shape no cited row has (a row the report states
     always carries its confidence).  With `type_of` (ref -> STIX type), the
     endpoints are checked too: an actor (threat-actor or intrusion-set,
-    ADR-0141) targeting a location or an identity, whatever verb a pinned
+    ADR-0142) targeting a location or an identity, whatever verb a pinned
     rule gave the edge."""
     if stix_field(rel, "type") != "relationship":
         return False

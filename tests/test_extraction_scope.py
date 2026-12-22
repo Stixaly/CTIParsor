@@ -82,7 +82,7 @@ def _e(value, etype, source="gazetteer"):
 # ── Types, presets, parse_types ──────────────────────────────────────────────
 
 def test_the_types_offered_and_the_presets_have_the_sizes_the_adr_names():
-    assert (len(SDO_TYPES_OFFERED), len(SCO_TYPES_OFFERED)) == (11, 9)   # intrusion-set is offered (ADR-0141)
+    assert (len(SDO_TYPES_OFFERED), len(SCO_TYPES_OFFERED)) == (11, 9)   # intrusion-set is offered (ADR-0142)
     assert len(offered_types()) == 20                    # GLiNER cannot run here: no infrastructure
     assert PRESETS["everything"] is None
     assert [len(PRESETS[n]) for n in ("iocs", "technical", "threat-profile")] == [10, 14, 9]
@@ -442,7 +442,7 @@ def test_an_end_named_by_an_alias_follows_the_object_the_alias_belongs_to():
 
     gone = apply_scope(frozenset({"malware"}), entities, [], llm)
     assert gone.llm_result.relationships == []             # the alias reads the actor, which left
-    # ADR-0141: APT29 is a G… group, its STIX type is intrusion-set.
+    # ADR-0142: APT29 is a G… group, its STIX type is intrusion-set.
     kept = apply_scope(frozenset({"malware", "intrusion-set"}), entities, [], llm)
     assert len(kept.llm_result.relationships) == 1
 
@@ -548,7 +548,7 @@ def test_in_a_run_a_matched_entity_of_a_left_out_type_ships_with_its_relation(mo
         relation_status={baseline_stix._rel_key("APT29", "uses", "SUNBURST"): (MATCHED, "relationship--1")},
     )
     monkeypatch.setattr("pipeline.baseline_stix.reconcile", lambda *args: rec)
-    result = _run(sample_cti_text, frozenset({"intrusion-set"}), baseline=_index())   # ADR-0141
+    result = _run(sample_cti_text, frozenset({"intrusion-set"}), baseline=_index())   # ADR-0142
 
     assert [e.value for e in result.entities if e.entity_type == EntityType.MALWARE] == ["SUNBURST"]
     names = {o["name"] for o in _objects(result) if o["type"] == "malware"}
@@ -569,7 +569,7 @@ class _Capture(Hooks):
 
 def test_extraction_ready_receives_the_filtered_data(mock_llm, sample_cti_text):
     hooks = _Capture()
-    result = _run(sample_cti_text, frozenset({"intrusion-set", "ipv4-addr"}), hooks=hooks)  # ADR-0141
+    result = _run(sample_cti_text, frozenset({"intrusion-set", "ipv4-addr"}), hooks=hooks)  # ADR-0142
 
     entities, llm_result = hooks.ready
     assert llm_result.malware_families == []
@@ -584,7 +584,7 @@ def test_the_stage_report_counts_what_was_removed_without_a_value(mock_llm, samp
     assert entry["types"] == sorted(PRESETS["technical"])
     assert entry["removed"] == result.scope_removed
     assert entry["relationships_removed"] == result.scope_relationships_removed
-    assert entry["removed"].get("intrusion-set", 0) >= 1   # ADR-0141: APT29 is a G… group
+    assert entry["removed"].get("intrusion-set", 0) >= 1   # ADR-0142: APT29 is a G… group
     assert "APT29" not in str(entry)
 
 
@@ -601,7 +601,7 @@ def test_the_funnel_reads_the_removals_of_the_scope():
 def test_the_funnel_of_a_real_run_names_the_types_left_out(mock_llm, sample_cti_text):
     result = _run(sample_cti_text, PRESETS["technical"])
     row = next(r for r in funnel.stage_volumes(result.stage_report(), result.ledger) if r["stage"] == "4")
-    assert row["removed"].get("out_of_scope:intrusion-set", 0) >= 1   # ADR-0141
+    assert row["removed"].get("out_of_scope:intrusion-set", 0) >= 1   # ADR-0142
 
 
 # ── The live preview ─────────────────────────────────────────────────────────

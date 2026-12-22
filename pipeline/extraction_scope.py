@@ -85,7 +85,7 @@ def parse_types(types: Collection[str] | None) -> frozenset[str] | None:
 def stix_type_of(entity_type: Any, value: str) -> str | None:
     """The STIX type Stage 4 gives an entity (`ENTITY_TO_STIX`), None when it has
     none.  A URL written without a scheme is a `domain-name`, as Stage 4 maps it.
-    A threat actor follows ADR-0141: a group the ATT&CK gazetteer knows (G… id)
+    A threat actor follows ADR-0142: a group the ATT&CK gazetteer knows (G… id)
     is an `intrusion-set`, so a scope names it under that type."""
     from pipeline.baseline_stix import ENTITY_TO_STIX
     from pipeline.stage4_stix_mapping import _schemeless_url_path, actor_stix_type

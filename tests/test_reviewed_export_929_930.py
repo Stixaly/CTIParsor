@@ -142,7 +142,7 @@ def test_each_review_state_in_each_of_the_two_exports(db, monkeypatch):
 
     # Entities: accepted (human or automatic) ship in both; pending ships only in
     # `all`; held and rejected ship in neither.
-    # ADR-0141: APT29 is a gazetteer group (G0016), so it ships as an intrusion-set.
+    # ADR-0142: APT29 is a gazetteer group (G0016), so it ships as an intrusion-set.
     assert _names(all_json, "intrusion-set") == ["APT29"]
     assert _names(reviewed_json, "intrusion-set") == ["APT29"]
     assert _names(all_json, "malware") == ["SUNBURST", "WellMess"]

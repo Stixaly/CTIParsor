@@ -162,18 +162,6 @@ and seed 13, so the differences mix the release and the model. Runs `qualified-v
   Like cancelling a run, `handleDelete` confirms with the file name first, and the Delete/Cancel/Rerun buttons are
   disabled while their mutation is pending, so a double click no longer sends a second DELETE that 404s with a
   misleading alert. Covered by `frontend/src/pages/Dashboard.test.tsx`.
-- **Intrusion-set, infrastructure and multiple campaigns per report (#977, ADR-0141).** A group recognized by the
-  ATT&CK gazetteer (id `G…`) now ships as `intrusion-set`; an unknown group stays `threat-actor`. **Breaking change
-  on the object id** (ADR-0066: threat-actor hashes `{name, opencti_type}`, intrusion-set hashes the name) — recorded
-  in `BUNDLE_AFFECTING`; in enrich mode the received type is kept but the merge still meets the object (same `actor`
-  family, ADR-0090). `infrastructure` is produced when GLiNER is asked for it (new default
-  `GLINER_ENTITY_TYPES=identity,location,infrastructure`) and keeps `consists-of` / `beacons-to` / `exfiltrates-to`
-  typed; without an infrastructure object those verbs fall back to `communicates-with` toward the observable, never
-  `related-to` when STIX allows it. A report can now yield several `campaign`s: the LLM answers a list with the
-  naming sentence, chunks merge by normalized name (no more vote), and Stage 4 stamps one Campaign per name.
-  Relationships downgraded to `related-to` are counted per (source type, verb, target type) and published in
-  `x_synthesis_stats.related_to_downgrades` (#963). `docs/stix-output.md` now says, per type, whether it is produced
-  automatically, under condition, or entered by the analyst.
 - **Rich STIX object properties, each value only when the report states it with its sentence (#975, ADR-0139).**
   `is_family` is no longer hardcoded `true` and `indicator_types` no longer hardcoded `malicious-activity`: values
   come from a deterministic lexicon over the object's mention sentences or one closed enumerated LLM question per

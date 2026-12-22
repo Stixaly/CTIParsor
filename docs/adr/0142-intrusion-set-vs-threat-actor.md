@@ -1,4 +1,4 @@
-# ADR-0141: intrusion-set or threat-actor for a group — the ATT&CK gazetteer decides
+# ADR-0142: intrusion-set or threat-actor for a group — the ATT&CK gazetteer decides
 
 **Status:** Proposed (issue #977)
 **Date:** 2026-12-21

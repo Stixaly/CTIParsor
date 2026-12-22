@@ -784,7 +784,7 @@ def verb_ships_as_written(src_type: str, verb: str, tgt_type: str) -> bool:
 
 
 def actor_stix_type(name: str, mitre_id: str | None = None) -> str:
-    """ADR-0141 — the STIX type a group gets: `intrusion-set` when the ATT&CK
+    """ADR-0142 — the STIX type a group gets: `intrusion-set` when the ATT&CK
     gazetteer recognises it with a group id (`G…`), `threat-actor` otherwise
     (a group unknown to ATT&CK is not established as tracked over time)."""
     mid = (mitre_id or "").strip().upper()
@@ -793,7 +793,7 @@ def actor_stix_type(name: str, mitre_id: str | None = None) -> str:
     return "intrusion-set" if mid.startswith("G") else "threat-actor"
 
 
-#: ADR-0141 — `threat-actor` and `intrusion-set` are one "actor" family: a
+#: ADR-0142 — `threat-actor` and `intrusion-set` are one "actor" family: a
 #: relationship-policy rule written for one type applies to the other (every
 #: group was a `threat-actor` before #977, so the stored rules name it).
 _POLICY_TYPE_PEER = {"threat-actor": "intrusion-set", "intrusion-set": "threat-actor"}
@@ -1260,7 +1260,7 @@ def build_stix_bundle(
         return obj
 
     for actor_name in llm_result.threat_actors:
-        # ADR-0141: a group the ATT&CK gazetteer knows (G… id) ships as
+        # ADR-0142: a group the ATT&CK gazetteer knows (G… id) ships as
         # intrusion-set; an unknown group stays threat-actor.  The ledger keeps
         # the extracted entity's type (threat_actor, as the raw-entity branch
         # below does): the review rows in the DB are keyed by (value,
@@ -1300,7 +1300,7 @@ def build_stix_bundle(
         if _want is None:
             continue
         if entity.entity_type == EntityType.THREAT_ACTOR:
-            # ADR-0141: the raw actor row meets the object under the type the
+            # ADR-0142: the raw actor row meets the object under the type the
             # gazetteer rule gives it (intrusion-set for a G… id).
             _want = actor_stix_type(entity.value, entity.mitre_id)
         _hit = name_to_stix.of_type(entity.value.lower(), _want)
@@ -2276,7 +2276,7 @@ def build_stix_bundle(
     # aliases, since two spellings of one actor are one actor (resolved below,
     # after graph completion).  A `targets` row the report states still ships,
     # whatever the number of actors.
-    # ADR-0141: the actor may ship as an intrusion-set (G… group), not only a
+    # ADR-0142: the actor may ship as an intrusion-set (G… group), not only a
     # threat-actor — the product reads the object under either type.
     _actors = [(name, obj) for name in llm_result.threat_actors
                if (obj := (name_to_stix.of_type(name.lower(), "threat-actor")
@@ -4293,7 +4293,7 @@ def _materialise_pinned_edges(
 
         candidates: list[tuple] = []
         blocked = 0
-        # ADR-0141: a rule naming threat-actor also pins the intrusion-set objects
+        # ADR-0142: a rule naming threat-actor also pins the intrusion-set objects
         # (and vice versa) — the actor family is one for the policy too.
         _src_objs = list(_type_to_objs.get(_src_type, []))
         if _src_type in _POLICY_TYPE_PEER:

@@ -81,7 +81,7 @@ def test_llm_row_on_the_triple_ships_after_a_refused_build(monkeypatch):
     sros = [o for o in bundle.objects if o.get("type") == "relationship"]
     (sro,) = [o for o in sros if o.relationship_type == "targets"]
     # The LLM row's edge is in the bundle, between the actor and the location.
-    # ADR-0141: APT29 is a gazetteer group (G0016), so the actor is an intrusion-set.
+    # ADR-0142: APT29 is a gazetteer group (G0016), so the actor is an intrusion-set.
     assert sro.source_ref == stix_ids.named_object_id("intrusion-set", "APT29")
     assert sro.target_ref.startswith("location--")
     entries = led.to_dict()["relationships"]

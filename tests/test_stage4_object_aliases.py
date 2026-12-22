@@ -66,7 +66,7 @@ def test_row_spelling_becomes_alias_and_keeps_identity():
     _, objects, ledger = _build("Cozy Bear used Test Loader.", actors=["Cozy Bear"],
                                 malware=["Test Loader"], relations=[rel])
     actor = objects["intrusion-set", "APT29"]
-    # ADR-0141: APT29 is a gazetteer group (G0016) — the object is an
+    # ADR-0142: APT29 is a gazetteer group (G0016) — the object is an
     # intrusion-set under its own deterministic id, and the relationship
     # points at it.
     assert actor.id == stix_ids.named_object_id("intrusion-set", "APT29")
@@ -116,7 +116,7 @@ def test_snake_does_not_cross_actor_and_malware():
                                 actors=["Snake"], malware=["Snake"], withheld={})
     assert "aliases" not in objects["intrusion-set", "Turla"]
     assert "aliases" not in objects["malware", "Uroburos"]
-    # ADR-0141: the "Snake" actor row resolves to Turla (G0010), an intrusion-set.
+    # ADR-0142: the "Snake" actor row resolves to Turla (G0010), an intrusion-set.
     assert {(e["stix_id"].split("--")[0], e["reason"]) for e in _rows(ledger)} == {
         ("intrusion-set", "generic_or_short"), ("malware", "generic_or_short"),
     }
@@ -192,7 +192,7 @@ def test_case_form_needs_an_initial_capital():
     assert _rows(ledger)[0]["sentence"] == f"{name.title()} was active."
 
 
-# ADR-0141: every gazetteer threat_actor entry carries a group id (G…), so a
+# ADR-0142: every gazetteer threat_actor entry carries a group id (G…), so a
 # gazetteer actor ships as an intrusion-set.
 _LIST = {"threat_actor": ("actors", "intrusion-set"), "malware": ("malware", "malware"),
          "tool": ("tools", "tool")}
@@ -504,7 +504,7 @@ def test_new_alias_does_not_merge_two_objects_in_stage_4b():
     objects = [o for o in bundle.objects if o.type != "marking-definition"]
     complete_graph(objects, policy={"completion": {"alias": True}},
                    report_text="APT29 and Cozy-Bear were seen.")
-    # ADR-0141: APT29 ships as an intrusion-set (G0016); "Cozy-Bear" is no
+    # ADR-0142: APT29 ships as an intrusion-set (G0016); "Cozy-Bear" is no
     # gazetteer group and stays a threat-actor — one actor family, two objects.
     actors = [o for o in objects if o.get("type") in ("threat-actor", "intrusion-set")]
     assert len(actors) == 2, [(a.get("type"), a.get("name"), a.get("aliases")) for a in actors]

@@ -58,7 +58,7 @@ test('enrich a STIX bundle, then read the differences and the match against it',
   const matched = ledger.removed.filter(r => r.kind === 'object' && r.reason === 'baseline_match')
   // Offline, what the report and the analyst's bundle share: the file (the
   // report names it and gives its SHA-256, two objects of CTIParsor's) and
-  // APT29 (CTIParsor's intrusion-set, ADR-0141), each replaced by the analyst's object.
+  // APT29 (CTIParsor's intrusion-set, ADR-0142), each replaced by the analyst's object.
   const analysts = new Set(baseline.objects.map(o => o.id))
   const analystFile = baseline.objects.find(o => o.type === 'file' && o.name === 'svchost_update.dll')!.id
   const analystApt29 = baseline.objects.find(o => o.type === 'intrusion-set' && o.name === 'APT29')!.id

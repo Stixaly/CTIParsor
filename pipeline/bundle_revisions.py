@@ -409,7 +409,7 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "ATT&CK-known groups (gazetteer id G…) ship as intrusion-set instead of threat-actor, which changes their "
      "STIX id (ADR-0066); infrastructure objects and multiple campaigns per report are produced, verbs "
      "beacons-to/exfiltrates-to fall back to communicates-with, and x_synthesis_stats gains "
-     "related_to_downgrades (ADR-0141; #977)",
+     "related_to_downgrades (ADR-0142; #977)",
      "extraction"),
 )
 

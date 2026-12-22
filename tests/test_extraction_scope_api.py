@@ -199,7 +199,7 @@ def test_the_listing_gives_the_types_their_kind_and_the_presets(client):
     assert [t["type"] for t in body["types"]] == list(offered_types()) and len(body["types"]) == 20
     assert {t["type"]: t["kind"] for t in body["types"]}["url"] == "sco"
     assert {t["type"]: t["kind"] for t in body["types"]}["malware"] == "sdo"
-    # ADR-0141: intrusion-set is offered as an SDO alongside threat-actor.
+    # ADR-0142: intrusion-set is offered as an SDO alongside threat-actor.
     assert {t["type"]: t["kind"] for t in body["types"]}["intrusion-set"] == "sdo"
     assert body["presets"][0] == {"name": "everything", "types": None}
     assert {p["name"]: p["types"] for p in body["presets"]} == {
@@ -389,7 +389,7 @@ def test_finalize_keeps_what_an_analyst_added_outside_the_scope(client, temp_db,
         conn.commit()
     worker.re_run_final_stages(job_id, quick=True)
     after = _bundle_of(temp_db, job_id)
-    # ADR-0141: Sandworm Team is a gazetteer group (G0034), so the manual row
+    # ADR-0142: Sandworm Team is a gazetteer group (G0034), so the manual row
     # ships as an intrusion-set, not a threat-actor.
     assert [o["name"] for o in after if o["type"] == "intrusion-set"] == ["Sandworm Team"]
     assert "threat-actor" not in {o["type"] for o in after}

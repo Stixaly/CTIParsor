@@ -87,7 +87,7 @@ def test_a_named_object_the_report_never_describes_quotes_the_report():
     assert malware["WellMess"].description.startswith("Mentioned in *APT29 report*:")
     assert "WellMess is a backdoor." in malware["WellMess"].description
     assert "description" not in malware["SUNBURST"]
-    # ADR-0141: APT29 is a gazetteer group (G0016), so the actor is an intrusion-set.
+    # ADR-0142: APT29 is a gazetteer group (G0016), so the actor is an intrusion-set.
     (actor,) = _of(bundle, "intrusion-set")
     assert actor.description.startswith("Mentioned in *APT29 report*:")
 
@@ -184,6 +184,6 @@ def test_a_name_that_is_also_an_ordinary_word_is_quoted_only_where_it_has_its_ca
     text = "The group went into silence for a month. Silence used a loader."
     bundle = build_stix_bundle([], LLMEnrichmentResult(threat_actors=["Silence"]), "APT report",
                                report_text=text)
-    # ADR-0141: Silence is a gazetteer group (G0091), so the actor is an intrusion-set.
+    # ADR-0142: Silence is a gazetteer group (G0091), so the actor is an intrusion-set.
     (actor,) = _of(bundle, "intrusion-set")
     assert actor.description == "Mentioned in *APT report*:\n\n> Silence used a loader."

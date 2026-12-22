@@ -224,7 +224,7 @@ def test_self_loop_is_dropped_and_names_the_object():
     bundle, led = _build(llm=llm)
     e = _entry(led, "APT29", "related-to", "apt29")
     assert e["outcome"] == "dropped" and e["reason"] == "self_loop"
-    # ADR-0141: APT29 is a gazetteer group (G0016), so the object is an intrusion-set.
+    # ADR-0142: APT29 is a gazetteer group (G0016), so the object is an intrusion-set.
     assert _by_id(bundle)[e["stix_ref"]].type == "intrusion-set"
     assert e["stix_ref"] == stix_ids.named_object_id("intrusion-set", "APT29")
 

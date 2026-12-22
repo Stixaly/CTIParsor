@@ -67,7 +67,7 @@ def _final(job_id: str, mode: str | None = None) -> list[dict]:
 
 
 def _aliases(objects: list[dict], name: str = "APT29") -> list[str] | None:
-    # ADR-0141: APT29 (G0016) ships as an intrusion-set, not a threat-actor.
+    # ADR-0142: APT29 (G0016) ships as an intrusion-set, not a threat-actor.
     actor = next((o for o in objects if o.get("type") in ("threat-actor", "intrusion-set")
                   and o.get("name") == name), None)
     return None if actor is None else actor.get("aliases")
@@ -119,7 +119,7 @@ def test_the_text_spelling_ships_in_the_run_and_in_both_finalize_builds(temp_db)
     assert _aliases(run) == ["Cozy Bear"]
     first, second = _final(job), _final(job)
     assert _alias_map(run) == _alias_map(first) == _alias_map(second)
-    assert _alias_map(run) == [("intrusion-set", "APT29", ("Cozy Bear",))]   # ADR-0141
+    assert _alias_map(run) == [("intrusion-set", "APT29", ("Cozy Bear",))]   # ADR-0142
 
 
 def test_rejecting_the_apt29_row_leaves_no_object_and_no_alias(temp_db):
@@ -192,7 +192,7 @@ def test_a_name_that_ships_in_one_row_and_is_rejected_in_another_is_refused(temp
 
 def _actor(objects):
     return next((o for o in objects if o.get("type") in ("threat-actor", "intrusion-set")
-                 and o.get("name") == "APT29"), None)   # ADR-0141
+                 and o.get("name") == "APT29"), None)   # ADR-0142
 
 
 def _set_row_kept(db, job, value) -> bool:

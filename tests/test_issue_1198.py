@@ -143,7 +143,7 @@ def test_finalize_with_a_working_read_still_drops_the_denied_name(db):
 
     bundle = worker.re_run_final_stages("j1", quick=False)
 
-    # ADR-0141: APT29 is a gazetteer group (G0016), so the control ships as an intrusion-set.
+    # ADR-0142: APT29 is a gazetteer group (G0016), so the control ships as an intrusion-set.
     assert _objects(bundle, "intrusion-set") == ["APT29"]            # the control ships
     assert _objects(bundle, "threat-actor") == []
     assert "France" not in _objects(bundle, "location")                # the denied name is dropped

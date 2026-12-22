@@ -30,7 +30,7 @@ def test_alias_pair_does_not_produce_a_self_edge():
         ],
     )
     bundle = build_stix_bundle([], llm, "self_edge_alias")
-    # ADR-0141: APT34/OilRig is a gazetteer group (G0049), so the one actor
+    # ADR-0142: APT34/OilRig is a gazetteer group (G0049), so the one actor
     # object is an intrusion-set.
     actors = [o for o in bundle.objects if getattr(o, "type", "") == "intrusion-set"]
     assert len(actors) == 1

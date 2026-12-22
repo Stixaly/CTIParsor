@@ -112,7 +112,7 @@ def test_a_row_that_ships_the_same_triple_keeps_the_edge(ner_found_it):
 
 def test_the_targets_product_refuses_the_verb_the_policy_gives_the_pair():
     """A pinned `threat-actor located-at location` rewrites the rejected row
-    and the product's edge alike; the pin pass would build it too.  ADR-0141:
+    and the product's edge alike; the pin pass would build it too.  ADR-0142:
     APT29 ships as an `intrusion-set` (G0016) and the STIX tables list
     `located-at` for a threat-actor, not for an intrusion-set, so the pinned
     verb applies through the actor-family peer but is then downgraded to
