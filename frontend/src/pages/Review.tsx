@@ -275,6 +275,17 @@ export default function Review() {
     enabled: !!jobId,
   })
 
+  // #1402 — the entity list is capped server-side (LIST_CAP = 5000, header X-Truncated):
+  // bundleMeta.counts.entities is the UNCAPPED server total, so the page can tell an
+  // incomplete list (received rows < total) and announce "5 000 / N" instead of only the
+  // rows it received, and refuse the by-type action while the list is cut.
+  const serverEntityTotal = useMemo(() => {
+    const c = bundleMeta?.counts?.entities
+    return c ? c.accepted + c.rejected + c.pending + c.held : null
+  }, [bundleMeta])
+  const entitiesTruncated =
+    serverEntityTotal !== null && !entLoading && remoteEntities.length < serverEntityTotal
+
   // #975 lot 2 (ADR-0139): the stored bundle's mapping ledger, which carries each
   // governed STIX property value with its citation and the emitted aliases.
   const { data: bundleLedger } = useQuery({
@@ -759,7 +770,10 @@ export default function Review() {
   /** Accept all pending entities of type `t` — local-first, single API call.
    *  Held rows (ADR-0082) stay pending: the server skips them too. */
   const acceptAllOfType = (t: string) => {
-    if (readOnly) return
+    // #1402: while the list is truncated the by-type perimeter is not the one the
+    // analyst sees — the server answers 409; the rail disables the button, this is
+    // the second guard.
+    if (readOnly || entitiesTruncated) return
     const ids = localEntitiesRef.current
       .filter(e => e.entity_type === t && e.accepted === null && !heldPending(e))
       .map(e => e.id)
@@ -777,7 +791,7 @@ export default function Review() {
 
   /** Reject all pending entities of type `t` — local-first, single API call. */
   const rejectAllOfType = (t: string) => {
-    if (readOnly) return
+    if (readOnly || entitiesTruncated) return
     const ids = localEntitiesRef.current
       .filter(e => e.entity_type === t && e.accepted === null)
       .map(e => e.id)
@@ -1580,6 +1594,8 @@ export default function Review() {
             toggleType={toggleType}
             onAcceptAllOfType={acceptAllOfType}
             onRejectAllOfType={rejectAllOfType}
+            truncated={entitiesTruncated}
+            serverTotal={serverEntityTotal}
             onClose={() => setDrawer(null)}
           />
 

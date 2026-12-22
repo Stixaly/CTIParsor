@@ -571,3 +571,44 @@ describe('Review — finalize refreshes the bundle verdict without a reload (#12
     expect(invalidations).not.toHaveBeenCalledWith({ queryKey: ['bundleMeta', 'job-1'] })
   }, 20_000)
 })
+
+// #1402 — the entity list is capped server-side (LIST_CAP, X-Truncated): when the server
+// holds more rows than the list sent, the rail announces "received / total" and the
+// by-type action is disabled (the server would answer 409).
+describe('Review — a truncated entity list (#1402)', () => {
+  it('announces "received / total" and disables the by-type action; no bulk call is sent', async () => {
+    // The server holds 5 001 entities (bundle meta's uncapped counts) but the list
+    // route sent only what fetchEntities returns (3 rows here — the comparison is
+    // on counts, the scenario does not need 5 000 real rows).
+    api.fetchBundleMeta.mockReset().mockImplementation(() => Promise.resolve({
+      ...bundleMeta('validated'),
+      counts: {
+        entities: { accepted: 1, rejected: 0, pending: 4999, held: 1 },   // total 5 001
+        relationships: { accepted: 0, rejected: 0, pending: 1, held: 0 },
+      },
+      unreviewed: { entities: 4999, relationships: 1 },
+    }))
+    renderReview()
+    await opened()
+
+    // The rail announces the server total, not only the received rows.
+    expect(screen.getByText('3 / 5 001')).toBeInTheDocument()
+
+    // The by-type buttons are there but disabled, with an explicit title.
+    const bulkBtns = screen.getAllByTitle(/^List incomplete/)
+    expect(bulkBtns.length).toBeGreaterThan(0)
+    for (const b of bulkBtns) expect(b).toBeDisabled()
+    fireEvent.click(bulkBtns[0])
+    expect(api.bulkUpdateEntities).not.toHaveBeenCalled()
+    // Nothing was decided locally either.
+    expect(card('e-high')).not.toHaveClass('accepted')
+  }, 20_000)
+
+  it('with a complete list the by-type action stays enabled and announces the received count', async () => {
+    renderReview()
+    await opened()
+    expect(screen.queryByText(/\/ 5 001/)).not.toBeInTheDocument()
+    const acceptBtn = screen.getByTitle(/^Accept all/)
+    expect(acceptBtn).toBeEnabled()
+  }, 20_000)
+})
