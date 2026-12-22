@@ -5826,6 +5826,8 @@
       
         
       
+        
+      
     
     
     
@@ -6029,6 +6031,34 @@
     
   
     Courbe de fiabilité de la confiance (2026-12-17)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="encoder-trial-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ATT&CK retrieval encoder, December 2026: MiniLM, ATTACK-BERT and SecureBERT 2.0
   
 
     
@@ -7945,6 +7975,7 @@ baseline-dev-r2</code>) and <code>compare</code> the two; the interval is the no
 <li><a href="ner-precision-2026-10/">ner-precision-2026-10.md</a> — the CyNER and spaCy precision filters (ADR-0088), designed on train and measured on dev; two adopted.</li>
 <li><a href="ner-malware-2026-10/">ner-malware-2026-10.md</a> — one malware-precision lead, measured once on AnnoCTR test (2026-10-19): not adopted.</li>
 <li><a href="ner-swap-2026-11/">ner-swap-2026-11.md</a> — Stage 2d (CyNER) against a candidate model in its seat and against no cyber NER, offline and end to end on AnnoCTR dev and the 8 in-house reports (2026-11-10 and 11); the basis of ADR-0099.</li>
+<li><a href="encoder-trial-2026-12/">encoder-trial-2026-12.md</a> — ATTACK-BERT and SecureBERT 2.0 against MiniLM as the ATT&amp;CK retrieval encoder, on AnnoCTR train and dev, no LLM (2026-12-22): not adopted, MiniLM stays.</li>
 <li><a href="selection-cut-off-2026-10/">selection-cut-off-2026-10.md</a> — Stage 3f selection answers cut off at <code>LLM_MAX_OUTPUT_TOKENS</code> on dev, and the fix that keeps their complete choices (technique F1 0.584 → 0.610).</li>
 <li><a href="selection-loop-2026-10/">selection-loop-2026-10.md</a> — the Stage 3f selection loop (about one call in 65 on AnnoCTR dev) and three changes measured against it.</li>
 <li><a href="selection-once-2026-10/">selection-once-2026-10.md</a> — a sentence added to the selection prompt, "write that object once, then stop", as a follow-up to selection-loop-2026-10.</li>
