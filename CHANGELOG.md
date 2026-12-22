@@ -16,6 +16,12 @@ theme.
   expires and `requeue_orphan_rebuilds` can take it again; the give-back no longer NOTIFYs (no claim→fail→notify hot loop
   across workers). `heartbeat_rebuilds` accepts `only_job_ids`, and the loop only heartbeats rebuilds present in
   `running_rebuild_ids`: a `running` row without a live thread is no longer refreshed forever.
+- **The review UI never offers a stale bundle for download again (#1360).** On opening `/review/{id}`, the bundle's
+  freshness is now confirmed with `GET /bundle/status` (`bundle_stale`, not just revision equality) before the
+  "Bundle current" banner, Download, Export to OpenCTI or "Reviewed only" appear; while unconfirmed the page shows
+  "Checking bundle…", on error "Bundle status unknown", and neither the click nor the `F` key downloads. The same
+  fail-closed check now guards the Dashboard and Graph download buttons, and the OpenCTI export dialog (secrev).
+
 ## [1.1.0] - 2026-12-21
 
 CTIParsor 1.1.0 is the first minor release of the 1.x line: everything merged on `main` since 1.0.0
