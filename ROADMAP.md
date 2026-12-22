@@ -72,6 +72,26 @@ change, or go, in a minor release) and the gaps the documents name. Each
 experimental row of the
 [capability matrix](docs/support-policy.md#capability-matrix) gives its limits.
 
+Each version is a [GitHub milestone](https://github.com/Stixaly/CTIParsor/milestones)
+with an objective and an order of work:
+[1.2](https://github.com/Stixaly/CTIParsor/milestone/1) — reliable STIX exports and
+fewer unjustified relations, with the review-load measurement first;
+[1.3](https://github.com/Stixaly/CTIParsor/milestone/2) — extraction quality, every
+change measured separately against the 1.2 reference;
+[1.4](https://github.com/Stixaly/CTIParsor/milestone/3) — richer STIX bundles,
+explained filtering decisions and a reusable extraction chain;
+[1.5](https://github.com/Stixaly/CTIParsor/milestone/5) — integration and day-to-day
+report tracking; [2.0](https://github.com/Stixaly/CTIParsor/milestone/4) —
+reserved for breaking changes to the STIX contract; and
+[Plus tard](https://github.com/Stixaly/CTIParsor/milestone/6) — ideas without a
+planned version. Triage and progress are tracked on the
+[GitHub Projects board](https://github.com/Stixaly/CTIParsor/projects) through the
+columns *À trier*, *Prêt*, *En cours*, *En revue*, *Fait*; the labels used there
+(`P0`–`P3`, `area:*`, `needs-adr`, `needs-eval`, `blocked`) are defined in
+[CONTRIBUTING.md](CONTRIBUTING.md#the-backlog-labels-milestones-and-language).
+The public benches #1156 and #932 and the evaluation #672 publish their results
+outside any milestone.
+
 - **LLM providers `gemini`, `mistral`, `lmstudio`, `ollama`, and vLLM with
   another model.** Wired, with no recorded run in the repository. Each needs a
   recorded run to become supported
