@@ -137,6 +137,32 @@ supervisor for each CLI run. It is the largest completed child, not the
 sum of the process tree or its aggregate memory at any instant. Compare
 this recipe with the same report, cached models, host and stage outcomes.
 
+## Text reader in the review page (#1412)
+
+Measured on 2026-12-22 in headless Chromium 160 on WSL2, with production
+builds of the reader before (`120d438e`) and after the entity index. The
+synthetic text holds each entity once, with served mention spans. Each
+figure is the median of 12 samples (three pages per version, interleaved,
+four mounts each) and covers the synchronous React update and the layout
+that follows. No local GATE ran at the same time.
+
+| Update | 500 entities, before / after | 5,000 entities, before / after |
+|---|---:|---:|
+| First render | 8.2 / 7.7 ms | 94.5 / 72.3 ms |
+| Hover | 1.9 / 1.4 ms | 37.2 / 16.8 ms |
+| Selection change | 2.9 / 1.9 ms | 30.1 / 10.5 ms |
+| One decision | 1.9 / 1.6 ms | 32.7 / 12.7 ms |
+
+At 500 entities the ranges of the samples overlap: no gain is claimed there.
+Computing the highlight ranges took 0.9 ms at 5,000 entities. Building the
+paragraphs was not timed on its own. The updates that follow the first render
+stay near or under one 60 Hz frame (16.7 ms), so paragraphs were neither
+isolated nor virtualized.
+
+The harness mounts the reader alone, not the whole review page, and is not
+in the repository. Entities without served spans, which the reader searches
+for in the text, were not measured.
+
 ## Before/after evidence for #1062–#1066
 
 Capture a before and an after artifact with the same workload, hardware and

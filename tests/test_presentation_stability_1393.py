@@ -1,0 +1,274 @@
+"""Presentation stability of entities and citations (#1393): the bench's variants as tests.
+
+Each variant must give the same bundle in both presentations.  The known defects
+(#1390, #1391, #1392) are checked three ways: `xfail(strict=True)` against the
+variant without its mark (it must conform once fixed), a passing test that the
+marked variant still reproduces the defect, and a passing test that names the exact
+value lost and the stage where it is lost.
+"""
+from __future__ import annotations
+
+import dataclasses
+import logging
+import socket
+
+import psycopg
+import pytest
+
+import api.db as db
+from evaluation import stability as st
+from pipeline import host_artifacts, overrides, stage2_extraction
+from pipeline.orchestrator import STAGES, Document, RunOptions, run_document
+
+CONFORMING = [v for v in st.VARIANTS if v.known_issue is None]
+KNOWN = [v for v in st.VARIANTS if v.known_issue is not None]
+HOST_TEXT = "The malware created the mutex Local\\SysMtx01 and ran cmd.exe /c whoami /all."
+MUTEX = ("mutex", "Local\\SysMtx01")
+
+
+def _variant(name: str) -> st.Variant:
+    return next(v for v in st.VARIANTS if v.name == name)
+
+
+def _unmarked(variant: st.Variant) -> st.Variant:
+    """The variant as if its defect were fixed: no mark, nothing known to lose."""
+    return dataclasses.replace(variant, known_issue=None, known_lost=frozenset())
+
+
+@pytest.fixture
+def no_database_no_network(monkeypatch):
+    """Every database connection and every socket connection is refused; returns the attempts."""
+    attempts: list[str] = []
+
+    def refuse(name):
+        def _refused(*args, **kwargs):
+            attempts.append(name)
+            raise ConnectionError(f"{name} refused by the test")
+        return _refused
+
+    monkeypatch.setattr(psycopg, "connect", refuse("psycopg.connect"))
+    monkeypatch.setattr(socket.socket, "connect", refuse("socket.connect"))
+    monkeypatch.setattr(db, "get_conn", refuse("api.db.get_conn"))
+    monkeypatch.setattr(db, "DATABASE_URL", "postgresql://analyst@127.0.0.1:5432/ctiparsor")
+    return attempts
+
+
+@pytest.mark.parametrize("variant", CONFORMING, ids=[v.name for v in CONFORMING])
+def test_presentation_gives_the_same_bundle(variant):
+    diagnosis = st.compare(variant)
+    assert diagnosis.status == "conforming", st.render(diagnosis)
+
+
+@pytest.mark.parametrize("variant", [
+    pytest.param(v, id=v.name, marks=pytest.mark.xfail(strict=True, raises=AssertionError,
+                                                       reason=f"#{v.known_issue}"))
+    for v in KNOWN
+])
+def test_known_defect_is_fixed(variant):
+    diagnosis = st.compare(_unmarked(variant))
+    assert diagnosis.status == "conforming", st.render(diagnosis)
+
+
+@pytest.mark.parametrize("variant", KNOWN, ids=[v.name for v in KNOWN])
+def test_marked_defect_still_reproduces(variant):
+    assert st.compare(variant).status == "known defect"
+
+
+def test_1390_second_url_is_lost_at_extraction():
+    diagnosis = st.compare(_variant("#1390 same chunk"))
+    lost = [(c.pair, c.stage) for c in diagnosis.changes if c.kind == "lost" and c.pair]
+    assert lost == [(("url", "https://demo.example.com/a"), "extraction")]
+    assert ("url", "https://demo.example.com/A") in diagnosis.var.export
+
+
+def test_1390_both_urls_survive_in_two_chunks():
+    base = st.snapshot(st.TWO_CHUNKS)
+    assert base.chunks >= 2
+    assert {st.URL_A, st.URL_LOWER_A} <= base.export
+    assert st.snapshot(st.SAME_CHUNK).chunks == 1
+
+
+@pytest.mark.parametrize("name", ["#1391 e-mail before the path", "#1391 e-mail after the path"])
+def test_1391_path_is_lost_at_extraction_beside_an_email(name):
+    diagnosis = st.compare(_variant(name))
+    lost = [(c.pair, c.stage) for c in diagnosis.changes if c.kind == "lost" and c.pair]
+    assert lost == [(("url", "demo.example.com/guide"), "extraction")]
+    added = [(c.pair, c.stage, c.verdict) for c in diagnosis.changes if c.kind == "added" and c.pair]
+    assert added == [(("email", "info@demo.example.com"), "ingestion", "licit")]
+
+
+def test_1392_defanged_domain_is_missing_from_the_variant_at_extraction():
+    diagnosis = st.compare(_variant("#1392 defanged domain"))
+    assert [(m.pair, m.verdict) for m in diagnosis.missing] == [(("domain", "asp.net"), "known")]
+    assert "first absent at extraction" in diagnosis.missing[0].text
+    assert ("domain", "demo.example.com") in diagnosis.var.export
+
+
+def test_a_fixed_1392_is_conforming_unmarked_and_stale_when_marked():
+    variant = _variant("#1392 defanged domain")
+    base = st.snapshot(variant.base)
+    written = st.snapshot(variant.variant)
+    fixed = dataclasses.replace(
+        written,
+        extraction=written.extraction | {st.ASP_PAIR},
+        merge=written.merge | {st.ASP_PAIR},
+        export=written.export | {st.ASP_PAIR},
+        cited=written.cited | {st.ASP_PAIR},
+    )
+    assert st.diagnose(_unmarked(variant), base, fixed).status == "conforming"
+    assert st.diagnose(variant, base, fixed).status == "stale mark"
+
+
+def test_marked_defect_that_loses_more_is_an_unexpected_difference():
+    base_text = st.TWO_CHUNKS + "\n\n" + st.PLAIN_LINES[1]
+    variant = st.Variant("#1390 and more", "two chunks put in one, C2 line lost too",
+                         base_text, st.SAME_CHUNK,
+                         expected=frozenset({st.URL_A, st.URL_LOWER_A, ("ipv4", "192.0.2.10"),
+                                             ("email", "info@demo.example.com")}),
+                         known_lost=frozenset({st.URL_LOWER_A}), known_issue=1390)
+    diagnosis = st.compare(variant)
+    assert diagnosis.status == "unexpected difference", st.render(diagnosis)
+    assert diagnosis.status in st.FAILING
+    unexpected = {c.pair for c in diagnosis.changes if c.verdict == "UNEXPECTED"}
+    assert {("ipv4", "192.0.2.10"), ("email", "info@demo.example.com")} <= unexpected
+
+
+def test_a_fixed_known_defect_with_its_mark_is_stale():
+    variant = st.Variant("stale", "identical texts", st.PLAIN, st.PLAIN,
+                         expected=st.PLAIN_EXPECTED, known_issue=999)
+    assert st.compare(variant).status == "stale mark"
+
+
+def test_an_unexpected_loss_is_a_failure():
+    variant = st.Variant("loss", "text replaced", st.PLAIN, "Nothing is named here.",
+                         expected=st.PLAIN_EXPECTED)
+    diagnosis = st.compare(variant)
+    assert diagnosis.status == "unexpected difference"
+    assert len(diagnosis.missing) == len(st.PLAIN_EXPECTED)
+
+
+def test_a_type_change_keeps_every_loss_and_addition():
+    base = st.snapshot(st.PLAIN)
+    var = dataclasses.replace(
+        base,
+        extraction=(base.extraction - {("ipv4", "192.0.2.10")}) | {("domain", "192.0.2.10")},
+        merge=(base.merge - {("ipv4", "192.0.2.10")}) | {("domain", "192.0.2.10")},
+        export=(base.export - {("ipv4", "192.0.2.10")}) | {("domain", "192.0.2.10")},
+    )
+    diagnosis = st.diagnose(st.Variant("type", "ipv4 becomes domain", st.PLAIN, st.PLAIN), base, var)
+    kinds = [(c.kind, c.subject) for c in diagnosis.changes if c.pair]
+    assert ("lost", "ipv4 192.0.2.10") in kinds
+    assert ("added", "domain 192.0.2.10") in kinds
+    assert [c.subject for c in diagnosis.changes if c.kind == "type"] == ["192.0.2.10: ipv4 -> domain"]
+    assert diagnosis.status == "unexpected difference"
+
+
+def test_a_merged_value_missing_from_the_export_is_lost_there():
+    base = st.snapshot(st.SCO_TEXT)
+    var = dataclasses.replace(base, export=frozenset(), patterns=frozenset(), cited=frozenset())
+    variant = st.Variant("no export", "export emptied", st.SCO_TEXT, st.SCO_TEXT, expected=st.SCO_EXPECTED)
+    diagnosis = st.diagnose(variant, base, var)
+    lost = {c.pair: c.stage for c in diagnosis.changes if c.kind == "lost" and c.pair}
+    assert st.SCO_EXPECTED <= set(lost)
+    assert {lost[pair] for pair in st.SCO_EXPECTED} == {"export"}
+    assert diagnosis.status == "unexpected difference"
+
+
+def test_hash_ipv6_and_mac_reach_the_export():
+    assert st.SCO_EXPECTED <= st.snapshot(st.SCO_TEXT).export
+
+
+def test_a_url_without_scheme_is_exported_only_as_its_whole_value():
+    base = st.snapshot("Host demo.example.com/guide2 only.")
+    snap = dataclasses.replace(base, export=frozenset(),
+                               patterns=frozenset({"[url:value LIKE '%://demo.example.com/guide2%']"}))
+    assert st._present(snap, ("url", "demo.example.com/guide2"))["export"] is True
+    assert st._present(snap, ("url", "demo.example.com/guide"))["export"] is False
+
+
+def test_a_domain_quoted_only_by_a_url_pattern_is_not_exported():
+    base = st.snapshot("Host demo.example.com/guide only.")
+    snap = dataclasses.replace(base, export=frozenset(),
+                               patterns=frozenset({"[url:value LIKE '%://demo.example.com/guide%']"}))
+    assert st._present(snap, ("domain", "demo.example.com"))["export"] is False
+
+
+def test_the_chunk_limit_variant_really_has_several_chunks():
+    variant = _variant("chunk limit")
+    assert st.snapshot(variant.base).chunks == 1
+    assert st.snapshot(variant.variant).chunks >= 2
+
+
+def test_negation_changes_the_meaning_and_the_output():
+    affirmed = st.names_kept(st.NEGATION_AFFIRMED, ("Emotet",))
+    denied = st.names_kept(st.NEGATION_DENIED, ("Emotet",))
+    assert affirmed == frozenset({"Emotet"})
+    assert denied == frozenset()
+    _, differs = st.render_negation()
+    assert differs
+
+
+def test_a_quote_missing_from_the_text_is_an_error():
+    with pytest.raises(st.CitationNotFound):
+        st.locate_citation("Emotet was deployed.", "We observed Mimikatz in the intrusion.")
+
+
+def test_a_quote_joined_across_a_line_break_is_found():
+    st.locate_citation("WellMess was downloaded.", "Header\nWellMess was\ndownloaded.")
+
+
+def test_the_host_artifact_switch_changes_a_raw_run(monkeypatch):
+    options = RunOptions(disabled=frozenset(STAGES) - st.RUN_STAGES)
+    monkeypatch.setenv("EXTRACT_HOST_ARTIFACTS", "0")
+    off = {(e.entity_type.value, e.value) for e in run_document(Document(text=HOST_TEXT), options).entities}
+    monkeypatch.setenv("EXTRACT_HOST_ARTIFACTS", "1")
+    on = {(e.entity_type.value, e.value) for e in run_document(Document(text=HOST_TEXT), options).entities}
+    assert MUTEX not in off
+    assert MUTEX in on
+
+
+def test_snapshot_ignores_the_host_artifact_switch(monkeypatch):
+    st.snapshot.cache_clear()
+    monkeypatch.setenv("EXTRACT_HOST_ARTIFACTS", "0")
+    off = st.snapshot(HOST_TEXT)
+    st.snapshot.cache_clear()
+    monkeypatch.setenv("EXTRACT_HOST_ARTIFACTS", "1")
+    on = st.snapshot(HOST_TEXT)
+    assert off == on
+    assert MUTEX not in on.merge
+
+
+def test_isolation_is_put_back_when_the_run_raises(monkeypatch):
+    before = (stage2_extraction._nlp, host_artifacts.enabled, overrides._load_active)
+
+    def failing_run(*args, **kwargs):
+        raise RuntimeError("run failed on purpose")
+
+    monkeypatch.setattr(st, "run_document", failing_run)
+    with pytest.raises(RuntimeError):
+        st.snapshot("A text no other test reads, 1393.")
+    assert (stage2_extraction._nlp, host_artifacts.enabled, overrides._load_active) == before
+
+
+def test_snapshot_reads_no_database_and_no_network(no_database_no_network, caplog):
+    with caplog.at_level(logging.WARNING):
+        result = st.snapshot("Host demo.example.com/neverseen1393 and 192.0.2.77.")
+    assert no_database_no_network == []
+    assert ("domain", "demo.example.com") in result.export
+    assert not any("unreadable" in r.getMessage() for r in caplog.records)
+
+
+def test_the_refusal_is_real_outside_the_isolation(no_database_no_network):
+    with pytest.raises(ConnectionError):
+        overrides._read_active()
+    assert no_database_no_network == ["api.db.get_conn"]
+
+
+def test_main_cuts_the_pipeline_logs_and_restores_the_level(capsys):
+    st.snapshot.cache_clear()
+    before = logging.root.manager.disable
+    assert st.main() == 0
+    out = capsys.readouterr().out
+    assert "[INFO" not in out and "[WARNING" not in out
+    assert "negation witness" in out
+    assert logging.root.manager.disable == before
