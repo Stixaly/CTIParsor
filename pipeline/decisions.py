@@ -91,6 +91,11 @@ TYPE_HELD_REASONS: tuple[str, ...] = (
     "no type established for this name",
 )
 
+# ── held_reason of a name the report denies ─────────────────────────────────
+# Every mention of the name is in a sentence that says it was not found
+# (pipeline/entity_negation.py): held with that sentence, never deleted.
+DENIED_PRESENCE_REASON = "the report says it was not observed"
+
 # ── held_reason vocabulary of Stage 3d, relationship verification (#670) ────────
 # Same rule as TYPE_HELD_REASONS above: one vocabulary shared by the producer
 # (pipeline/stage3d_verify.py, which refuses any reason outside it) and the
@@ -125,26 +130,37 @@ REL_HELD_REASONS: tuple[str, ...] = (
 # positive decision recorded — `accepted = 1`, whatever decided it (an
 # analyst, the auto-accept policy, the pipeline's own relationships).  A
 # pending row (`accepted IS NULL`) is "non relu" and ships only in mode `all`;
-# a rejected row ships in neither.  The two predicates sit beside SHIPS and the
+# a rejected row ships in none.  The mode `human_only` ships only what a person
+# decided: an analyst's acceptance, or the analyst's own STIX bundle (ADR-0090,
+# `baseline_stix`), whose objects they brought.  The predicates sit beside SHIPS and the
 # helpers below are the only way a reader picks one, so no reader writes the
 # SQL twice.
 EXPORT_MODE_ALL = "all"
 EXPORT_MODE_REVIEWED_ONLY = "reviewed_only"
+EXPORT_MODE_HUMAN_ONLY = "human_only"
 # Named REVIEW_EXPORT_MODES, not EXPORT_MODES: pipeline/temporal.py already has
 # an EXPORT_MODES (its temporal_export modes).
-REVIEW_EXPORT_MODES: tuple[str, ...] = (EXPORT_MODE_ALL, EXPORT_MODE_REVIEWED_ONLY)
+REVIEW_EXPORT_MODES: tuple[str, ...] = (EXPORT_MODE_ALL, EXPORT_MODE_REVIEWED_ONLY, EXPORT_MODE_HUMAN_ONLY)
 
 REVIEWED_ONLY = "accepted = 1"
 # The rows that do not ship in mode `reviewed_only`: rejected, or not decided
 # yet (held or not).  Written out for the same NULL reason as WITHHELD.
 _REVIEWED_ONLY_WITHHELD = "(accepted = 0 OR accepted IS NULL)"
 
+_PERSONAL_ORIGINS = ", ".join(f"'{o}'" for o in (*HUMAN_ORIGINS, BASELINE_STIX))
+HUMAN_ONLY = f"(accepted = 1 AND decision_origin IN ({_PERSONAL_ORIGINS}))"
+# Its complement, NULLs included: `NOT IN` is NULL for a row with no origin.
+_HUMAN_ONLY_WITHHELD = (f"(accepted = 0 OR accepted IS NULL OR decision_origin IS NULL "
+                        f"OR decision_origin NOT IN ({_PERSONAL_ORIGINS}))")
+
 
 def ship_predicate(mode: str = EXPORT_MODE_ALL) -> str:
     """The WHERE predicate of an export mode: `all` -> SHIPS, `reviewed_only`
-    -> REVIEWED_ONLY.  Any other mode is a caller's bug, not a silent `all`."""
+    -> REVIEWED_ONLY, `human_only` -> HUMAN_ONLY.  Any other mode is a caller's bug, not a silent `all`."""
     if mode == EXPORT_MODE_REVIEWED_ONLY:
         return REVIEWED_ONLY
+    if mode == EXPORT_MODE_HUMAN_ONLY:
+        return HUMAN_ONLY
     if mode == EXPORT_MODE_ALL:
         return SHIPS
     raise ValueError(f"unknown export mode {mode!r}; known: {', '.join(REVIEW_EXPORT_MODES)}")
@@ -153,9 +169,12 @@ def ship_predicate(mode: str = EXPORT_MODE_ALL) -> str:
 def withheld_predicate(mode: str = EXPORT_MODE_ALL) -> str:
     """The WHERE predicate of the rows that do NOT ship in `mode` (the refused
     triples Stage 4 may not build back): `all` -> WITHHELD, `reviewed_only` ->
-    every rejected or undecided row."""
+    every rejected or undecided row, `human_only` -> those and every row
+    accepted automatically."""
     if mode == EXPORT_MODE_REVIEWED_ONLY:
         return _REVIEWED_ONLY_WITHHELD
+    if mode == EXPORT_MODE_HUMAN_ONLY:
+        return _HUMAN_ONLY_WITHHELD
     if mode == EXPORT_MODE_ALL:
         return WITHHELD
     raise ValueError(f"unknown export mode {mode!r}; known: {', '.join(REVIEW_EXPORT_MODES)}")
@@ -196,6 +215,27 @@ def review_class(row: Any) -> str:
     if row["decision_origin"] in HUMAN_ORIGINS:
         return REVIEW_HUMAN
     return REVIEW_AUTOMATIC
+
+
+# What `edit_confirms` read, repeated in the write: a rejection that landed in
+# between must not be undone by the correction.
+_ORIGINS = ", ".join(f"'{o}'" for o in HUMAN_ORIGINS)
+STILL_UNREAD = f"accepted = 1 AND (decision_origin IS NULL OR decision_origin NOT IN ({_ORIGINS}))"
+
+
+def edit_confirms(row: Any) -> bool:
+    """Does correcting this row (its type, its name, its verb…) make its
+    acceptance the analyst's?
+
+    Yes for a row accepted automatically: whoever corrects it has read it.  Any
+    other row keeps its decision — a pending one is still to be decided (a held
+    one on its own card, ADR-0082), a rejected one does not come back, and one
+    the analyst accepted is already theirs.
+
+    The acceptance is recorded as `human_bulk`, not `human`: calibration and the
+    auto-accept audit read `human` as "what the extractor said was right", and a
+    row that had to be corrected says the opposite."""
+    return row["accepted"] == 1 and row["decision_origin"] not in HUMAN_ORIGINS
 
 
 def held_from_bulk_accept(row: Any, accepted: bool | None, origin: str) -> bool:

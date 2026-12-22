@@ -219,9 +219,9 @@ describe('#1276 TopChrome — secondary actions are foldable, primary CTAs are n
     expect(cta.className).not.toContain('top-action-secondary')
   })
 
-  it('once completed, Download STIX / Export to OpenCTI / Reviewed only are primary too', () => {
+  it('once completed, Download STIX / Export to OpenCTI / Accepted only are primary too', () => {
     renderTopChrome({ reviewCompleted: true })
-    for (const name of ['Download STIX', 'Export to OpenCTI', 'Reviewed only']) {
+    for (const name of ['Download STIX', 'Export to OpenCTI', 'Accepted only']) {
       const el = screen.getByRole('button', { name: new RegExp(name) })
       expect(el.className, `« ${name} » should stay visible`).not.toContain('top-action-secondary')
     }

@@ -433,7 +433,9 @@ STIX_AUTHOR_NAME=CTIParsor
 
 # Stage 4/5 export — the mode of the bundle a finalize stores (ADR-0111, #929):
 # all (default, the historical behaviour) ships pending rows too; reviewed_only
-# ships only elements with a recorded positive decision (accepted = 1).  Either
+# ships only elements with a recorded positive decision (accepted = 1),
+# an analyst's or the auto-accept policy's; human_only ships only what an analyst
+# accepted, plus the objects of a supplied STIX bundle.  Every
 # export stays downloadable per report (?mode=… on GET /api/jobs/{id}/bundle).
 # EXPORT_MODE=all
 

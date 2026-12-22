@@ -41,7 +41,7 @@ function shippedTimes(sro: StixObject | null): ShippedTime[] {
   }
   return out
 }
-import { typeDot, typeInk, typeLabel, typeSoft } from '../review/tokens'
+import { EVIDENCE_LABEL_HINT, typeDot, typeInk, typeLabel, typeSoft } from '../review/tokens'
 
 const MONO: React.CSSProperties = { fontFamily: "'JetBrains Mono', ui-monospace, monospace" }
 const SERIF: React.CSSProperties = { fontFamily: "'Source Serif 4', Georgia, serif" }
@@ -473,7 +473,7 @@ export function EdgeDetail({
               )
             })()}
             <dl style={{ display: 'flex', flexDirection: 'column', gap: 4, margin: 0 }}>
-              {typeof sro.x_evidence_label === 'string' && <Row k="evidence">{sro.x_evidence_label}</Row>}
+              {typeof sro.x_evidence_label === 'string' && <Row k="stated as"><span title={EVIDENCE_LABEL_HINT}>{sro.x_evidence_label}</span></Row>}
               {typeof sro.confidence === 'number' && <Row k="confidence">{sro.confidence}</Row>}
               {typeof sro.x_policy_rule === 'string' && <Row k="policy rule"><span style={MONO}>{sro.x_policy_rule}</span></Row>}
               {typeof sro.x_pin_evidence === 'string' && <Row k="pin evidence">{sro.x_pin_evidence}</Row>}

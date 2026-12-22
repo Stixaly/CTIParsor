@@ -354,6 +354,21 @@ export function heldPending(r: { accepted: boolean | null; held_reason?: string 
   return r.accepted === null && !!r.held_reason
 }
 
+/** Accepted, but by the auto-accept policy or by default: nobody read it.  A row of the
+ *  analyst's own STIX bundle is not one. */
+export function acceptedUnread(r: { accepted: boolean | null; decision_origin?: string | null }): boolean {
+  return r.accepted === true && !['human', 'human_bulk', 'baseline_stix'].includes(r.decision_origin ?? '')
+}
+
+/** What correcting a row does to its decision, as the server records it
+ *  (decisions.edit_confirms): an acceptance nobody read becomes the analyst's.
+ *  Every other row keeps its decision. */
+export function editDecision(
+  r: { accepted: boolean | null; decision_origin?: string | null },
+): { decision_origin: 'human_bulk' } | Record<string, never> {
+  return acceptedUnread(r) ? { decision_origin: 'human_bulk' } : {}
+}
+
 export function heldTitle(reason: string): string {
   return `Held for review: ${reason}. Not in the bundle until you accept it here.`
 }
@@ -619,3 +634,10 @@ export function buildRanges(text: string, entities: RangeEntity[], useMentions =
   }
   return ranges.sort((a, b) => a.start - b.start)
 }
+
+/** What the evidence label of a relationship says, and what it does not: it names how
+ *  the text states the link, as the extractor read it.  `observed` was the least precise
+ *  of the two common labels when it was measured (docs/pipeline.md). */
+export const EVIDENCE_LABEL_HINT =
+  'How the report states this link, as the extractor read it (observed, reported, assessed, inferred). ' +
+  'Not a reliability level: an "observed" link is not more often right than a "reported" one. Read the quote.'

@@ -69,7 +69,8 @@ BUNDLE_JSON = json.dumps(BUNDLE)
 
 def _add_job(db, job_id: str, *, status: str = "completed", **cols) -> None:
     ts = db.now_iso()
-    fields = {"id": job_id, "original_filename": "report.txt", "status": status,
+    # bundle_review_revision 0, the column default of review_revision: a bundle of the current rows.
+    fields = {"id": job_id, "original_filename": "report.txt", "status": status, "bundle_review_revision": 0,
               "created_at": ts, "updated_at": ts, **cols}
     with db.get_conn() as conn:
         conn.execute(

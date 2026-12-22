@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Entity, Relationship } from '../types'
 import {
-  confPct, heldTitle, SOURCE_LABEL, typeInk, typeLabel, typeSoft,
+  confPct, EVIDENCE_LABEL_HINT, heldTitle, SOURCE_LABEL, typeInk, typeLabel, typeSoft,
 } from './review/tokens'
 import { useReadOnly } from './review/readOnly'
 
@@ -284,7 +284,7 @@ export default function TriageTable({
 
   const provenanceLabel = (row: TriageRow): { label: string; hint: string } => {
     if (resource === 'entities') return SOURCE_LABEL[row.provenance] ?? { label: row.provenance, hint: '' }
-    return { label: row.provenance || '—', hint: '' }
+    return { label: row.provenance || '—', hint: EVIDENCE_LABEL_HINT }
   }
 
   const filtersActive = filter.text !== '' || filter.state !== 'all' || filter.type !== 'all'

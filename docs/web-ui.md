@@ -106,15 +106,19 @@ Five view modes toggled at the top of the document pane:
 A key pressed with Ctrl, Cmd or Alt held is ignored, so the browser's own shortcuts (Ctrl+C to copy, Ctrl+F to find) keep working. So are keys typed in a form field.
 
 **Entity states:**
-- **Pending** (default) — included in bundle (mode `all`); left out of the `reviewed_only` export
-- **Accepted** ✓ — explicitly confirmed, included in both exports
+- **Pending** (default) — included in bundle (mode `all`); left out of the **Accepted only** export
+- **Accepted** ✓ — by you, or by the auto-accept policy (90 % and above, marked `auto`); included in both exports. Correcting an `auto` row (its type, its name, its verb, its dates) makes the acceptance yours
 - **Rejected** ✗ — excluded from bundle
 
 **Exporting (ADR-0111, #929/#930).** Once the review is completed, the top bar offers
-two downloads: **Download STIX** (every element that ships, reviewed or not — the stored
-bundle's mode) and **Reviewed only** (only elements with a recorded positive decision,
-built on demand with `?mode=reviewed_only`; the button's label counts how many unreviewed
+three downloads: **Download STIX** (every element that ships, reviewed or not — the stored
+bundle's mode) and **Accepted only** (only elements with a recorded positive decision,
+yours or the auto-accept policy's, built on demand with `?mode=reviewed_only`; its tooltip
+says how many were accepted automatically and read by nobody, and its label how many pending
 entities and relationships will be left out, from `GET /api/jobs/{id}/bundle/meta`).
+A third download, **Human-reviewed only** (`?mode=human_only`), keeps only what an analyst
+accepted, plus the objects of a STIX bundle supplied for enrichment. Nothing accepted
+automatically, inferred or pinned is in it, so it is empty until someone reviews the report.
 Next to them, a chip shows the stored bundle's Stage 5 verdict (**Validated** /
 **Unverified** / **Unknown** / **Refused**): the same verdict travels in the downloaded
 file (`x_ctiparsor_validation` on the Report), and the export mode in
@@ -126,7 +130,12 @@ and a rebuild that passes clears it. Each object of the bundle carries
 `x_ctiparsor_review_status` (`human` / `automatic` / `unreviewed`), and the Report carries
 the per-state counts (`x_ctiparsor_review_summary`).
 
-**Held for review** (ADR-0082): a relationship Stage 3d could not decide, or a technique Stage 3f's selection could not, is stored pending with a `held` chip whose tooltip says why (the verification call failed, the answer said nothing about it, its quote is not in the text…). Unlike other pending rows it is **not** in the bundle until you accept it, and only on its own card: accepting a type, a group or a selection skips it, and auto-accept never takes it. Rejecting a group may include it.
+When the stored bundle is older than the review (a rebuild that failed, an edit made from
+another page), the page says **Bundle outdated** as soon as it opens and offers no download
+until the bundle is rebuilt; a download from the dashboard or the graph asks for a
+confirmation, and the OpenCTI and TAXII exports are refused (409).
+
+**Held for review** (ADR-0082): a relationship Stage 3d could not decide, or a technique Stage 3f's selection could not, is stored pending with a `held` chip whose tooltip says why (the verification call failed, the answer said nothing about it, its quote is not in the text…). A malware, tool, threat actor or campaign that the report only names to say it was **not** observed is held too, with that sentence. Unlike other pending rows it is **not** in the bundle until you accept it, and only on its own card: accepting a type, a group or a selection skips it, and auto-accept never takes it. Rejecting a group may include it.
 
 **Auto-accept:** when a job finishes, the worker accepts its entities with confidence ≥ 90% and records them as `auto_policy` (ADR-0058); opening the page writes nothing. A banner shows the count with an Undo option, and each card carries an `auto` chip. About one in ten of those entities (`REVIEW_CONTROL_SAMPLE_RATE`, default 0.10) is left pending with a `confirm` chip: your verdict on it measures how often auto-accept is right (`GET /api/thresholds` → `auto_accept_audit`).
 

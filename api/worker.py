@@ -800,6 +800,18 @@ def _apply_run_overrides(job_id: str) -> None:
                 f"{', '.join(sorted(overrides))}")
 
 
+def _accepted_on_parent(job_id: str) -> set[tuple[str, str]]:
+    """The (value, entity_type) an analyst accepted on the parent job, when this
+    rerun inherits its decisions (_apply_inherited_decisions); empty otherwise."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT e.value, e.entity_type FROM jobs j JOIN entities e ON e.job_id = j.parent_job_id "
+            "WHERE j.id=? AND j.inherit_decisions=1 AND e.accepted=1 AND e.decision_origin IN (?,?)",
+            (job_id, *decisions.HUMAN_ORIGINS),
+        ).fetchall()
+    return {(r["value"], r["entity_type"]) for r in rows}
+
+
 def _apply_inherited_decisions(job_id: str) -> None:
     """Re-apply the parent job's review decisions to this rerun's rows (#690).
 
@@ -1015,6 +1027,19 @@ class _WorkerHooks(Hooks):
                 f"Stage 3 results could be saved (worker_id={self.owner}) - discarding this run"
             )
             raise RunAborted
+        # A name the report only denies ("we did not observe Mimikatz") is held for the
+        # analyst.  In place: Stage 4 builds the run's bundle from these same objects.
+        # What the analyst already decided is theirs: a name of their STIX bundle, one their
+        # deny list drops (Stage 4 records it as `denied`), one accepted on the parent job.
+        from pipeline.entity_negation import hold_denied_names
+        from pipeline.overrides import is_denied
+        accepted = _accepted_on_parent(self.job_id)
+        hold_denied_names(entities, llm_result, text, decisions.DENIED_PRESENCE_REASON,
+                          keep=lambda name, etype: (
+                              (name, etype) in accepted or is_denied(name, etype)
+                              or (self.reconciliation is not None
+                                  and self.reconciliation.entity(etype, name)[0] == baseline_stix.MATCHED)),
+                          lowered=LLM_NAME_CONFIDENCE)
         # #1259: the guard travels WITH the write — _save_entities runs its
         # DELETE/INSERT in one transaction whose first statement is
         # `WHERE id=? AND worker_id=? AND status='processing'`, so a cancel or a
@@ -1689,7 +1714,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
                     "FROM entities WHERE job_id=? AND " + withheld,
                     (job_id,),
                 ).fetchall()
-                excluded_entity_rows = withheld_entity_rows if mode == decisions.EXPORT_MODE_REVIEWED_ONLY else []
+                excluded_entity_rows = withheld_entity_rows if mode != decisions.EXPORT_MODE_ALL else []
                 # The per-state counts stamped on the Report.
                 summary = bundle_export.review_counts(conn, job_id)
 
@@ -1956,10 +1981,10 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     ]
     def _refusal_reason(row) -> str:
         # Why this row does not ship in the mode being built: rejected, held
-        # for review, or — in `reviewed_only` only — simply not read yet.
+        # for review, or — not in mode `all` — simply not read by anyone.
         if row["accepted"] == 0:
             return REJECTED_BY_ANALYST
-        if row["held_reason"]:
+        if row["accepted"] is None and row["held_reason"]:
             return HELD_FOR_REVIEW
         return NOT_REVIEWED
 
@@ -2055,10 +2080,13 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     # rows the mode left out are recorded in the ledger.
     ledger_dict = ledger.to_dict()
     doc = json.loads(bundle_json)
-    if mode == decisions.EXPORT_MODE_REVIEWED_ONLY:
-        bundle_export.drop_dangling_refs(doc, ledger_dict)
-        bundle_export.record_mode_exclusions(ledger_dict, excluded_entity_rows, withheld_rel_rows)
     status_map = bundle_export.status_map_from_ledger(ledger_dict, all_entity_rows, rel_rows)
+    if mode == decisions.EXPORT_MODE_HUMAN_ONLY:
+        bundle_export.drop_unread_objects(doc, ledger_dict, status_map)
+    if mode != decisions.EXPORT_MODE_ALL:
+        bundle_export.drop_dangling_refs(doc, ledger_dict)
+        bundle_export.drop_empty_reports(doc, ledger_dict)
+        bundle_export.record_mode_exclusions(ledger_dict, excluded_entity_rows, withheld_rel_rows)
     bundle_export.stamp_export_props(doc, mode=mode, summary=summary,
                                      status_map=status_map, ledger=ledger_dict)
     bundle_json = json.dumps(doc, indent=4, ensure_ascii=False)
@@ -2129,6 +2157,11 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
                         (bundle_json, ledger_json, *verdict, build, revision, not quick and not invalid, invalid,
                          now_iso(), job_id, revision, revision),
                     ).rowcount == 1
+                    if published and not invalid:
+                        # The bundle now is what the rows build, so an earlier rebuild that failed no
+                        # longer makes it stale (a running or pending one settles its own row).
+                        conn.execute("UPDATE rebuild_jobs SET status='done', result='published' "
+                                     "WHERE job_id=? AND status='failed'", (job_id,))
                     if published:
                         os.replace(tmp, final)
     finally:
@@ -2166,7 +2199,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
 def build_export_bundle(job_id: str, mode: str) -> dict | None:
     """The other export of a job, built on demand (ADR-0111, #929).
 
-    `mode` is the export mode to build ("all" or "reviewed_only"), resolved
+    `mode` is the export mode to build ("all", "reviewed_only" or "human_only"), resolved
     against the job exactly as a finalize resolves it.  The bundle is built
     from the rows as they stand, stamped (review status, mode, summary,
     verdict) and judged by Stage 5 like a published one, but nothing is

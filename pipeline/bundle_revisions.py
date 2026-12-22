@@ -397,6 +397,14 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "a server that requires an object root refused every 3d and 3t call with a 400, and vLLM's answers are no "
      "longer constrained there (as before #955)",
      "extraction"),
+    ("86156e15", "2026-12-21",
+     "Stage 2 keeps a domain listed on its own when it is also the host of a URL or an e-mail of the report; "
+     "every occurrence was dropped",
+     "extraction"),
+    ("5b8f9a3f", "2026-12-21",
+     "A malware, tool, threat actor or campaign the report only names to deny it ('we did not observe "
+     "Mimikatz') is held for review instead of shipped",
+     "extraction"),
 )
 
 

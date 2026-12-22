@@ -351,7 +351,9 @@ def bulk_update_relationships(job_id: str, body: RelBulk):
 @router.patch("/{rel_id}", response_model=RelationshipOut, response_model_exclude_unset=True, responses=_IMPORTED_ROW)
 def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
     # `is not None`, not truthiness: '' used to skip this check and was stored as the verb (issue #438).
-    """Change a relationship: its type, its ends, its dates or its decision. Answer 400 for an invalid value."""
+    """Change a relationship: its type, its ends, its dates or its decision. A correction (type,
+    ends or dates) of a row accepted automatically makes the acceptance the analyst's. Answer 400 for an invalid
+    value."""
     if patch.relationship_type is not None and patch.relationship_type not in VALID_REL_TYPES:
         raise HTTPException(400, f"Unknown relationship_type '{patch.relationship_type}'")
     if patch.decision_origin not in decisions.CLIENT_ORIGINS:
@@ -376,10 +378,11 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
     # edited: its endpoints, verb and dates are the baseline object's (ADR-0090).
     # A date counts as an edit whenever it is sent.
     edited = {"source_value", "relationship_type", "target_value", "start_time", "stop_time"}
+    corrected = False
     if edited & patch.model_fields_set:
         with get_conn() as conn:
             current = conn.execute(
-                "SELECT enrichment_status, source_value, relationship_type, target_value "
+                "SELECT enrichment_status, source_value, relationship_type, target_value, accepted, decision_origin "
                 "FROM relationships WHERE id=? AND job_id=?", (rel_id, job_id)
             ).fetchone()
         if current and current["enrichment_status"] in baseline_stix.IMPORTED and (
@@ -388,6 +391,13 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
                 or (patch.relationship_type is not None and patch.relationship_type != current["relationship_type"])
                 or (patch.target_value is not None and patch.target_value.strip() != current["target_value"])):
             raise HTTPException(409, "row from the analyst's STIX bundle: accept or reject it")
+        # Correcting a row accepted automatically is reading it: a real change that states no
+        # decision makes the acceptance the analyst's, in the same write (decisions.edit_confirms).
+        corrected = bool(current) and decisions.edit_confirms(current) and (
+            bool({"start_time", "stop_time"} & patch.model_fields_set)
+            or any(sent is not None and sent.strip() != current[field] for field, sent in (
+                ("source_value", patch.source_value), ("relationship_type", patch.relationship_type),
+                ("target_value", patch.target_value))))
 
     # Build dynamic SET clause from whichever fields were sent
     updates: list[str] = []
@@ -404,6 +414,10 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
         values.append(patch.target_value.strip())
     # `accepted` is a decision (ADR-0058), written through decisions.record below.
     decide = "accepted" in patch.model_fields_set
+    accepted, origin = patch.accepted, patch.decision_origin
+    confirms = corrected and not decide
+    if confirms:
+        decide, accepted, origin = True, True, decisions.HUMAN_BULK
     if "evidence_text" in patch.model_fields_set:
         updates.append("evidence_text=?")
         values.append(patch.evidence_text)
@@ -483,11 +497,13 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
                         raise HTTPException(404, "Relationship not found")
                 if decide:
                     decided = decisions.record(
-                        conn, "relationship", "id=? AND job_id=?", (rel_id, job_id),
-                        accepted=patch.accepted, origin=patch.decision_origin,
+                        conn, "relationship",
+                        f"id=? AND job_id=? AND {decisions.STILL_UNREAD}" if confirms else "id=? AND job_id=?",
+                        (rel_id, job_id),
+                        accepted=accepted, origin=origin,
                         decided_at=now_iso(),
                     )
-                    if decided == 0:
+                    if decided == 0 and not confirms:
                         raise HTTPException(404, "Relationship not found")
                 renew_retention(conn, job_id)
             updated = conn.execute(

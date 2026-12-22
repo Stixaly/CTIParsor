@@ -739,7 +739,7 @@ _FINALIZE_RESPONSES: dict[int | str, dict[str, Any]] = {
 }
 
 
-def _bundle_stale(conn, job_id: str) -> bool:
+def bundle_is_stale(conn, job_id: str) -> bool:
     """Whether the job's stored bundle is not the one its current rows build (#1063).
 
     True when `review_revision` moved past `bundle_review_revision` (ADR-0086), or a
@@ -815,7 +815,7 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
                     # Deleted between the read in the route and this write: 404, and the
                     # transaction rolls the upsert back, so no orphan row is left.
                     raise HTTPException(404, "Job not found")
-                stale = _bundle_stale(conn, job_id)
+                stale = bundle_is_stale(conn, job_id)
                 queue_loop.notify_rebuild_queued(conn)
     # This process runs the jobs (role `all`): kick the loop so the rebuild starts
     # before the response is written, as enqueueing a job does (ADR-0046 item 5).
@@ -838,7 +838,8 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
 @limiter.limit("10/minute")
 def finalize_job(request: Request, job_id: str, quick: bool = False, sync: bool = False,
                  mode: str | None = Query(None, description="Export mode of the rebuilt bundle (ADR-0111): "
-                                              "'all' (default) or 'reviewed_only'. Without it, the stored bundle's "
+                                              "'all' (default), 'reviewed_only' (accepted rows) or "
+                                              "'human_only' (accepted by an analyst). Without it, the stored bundle's "
                                               "mode is kept, else the installation default EXPORT_MODE.")):
     """
     Re-run Stages 4+5 and regenerate the STIX bundle.
@@ -863,7 +864,7 @@ def finalize_job(request: Request, job_id: str, quick: bool = False, sync: bool 
         Call via POST /api/jobs/{id}/finalize?quick=true
 
     mode — the export mode of the bundle of record for this report (ADR-0111,
-        #929): "all" or "reviewed_only".  It is stamped into the bundle and
+        #929): "all", "reviewed_only" or "human_only".  It is stamped into the bundle and
         recorded in the build record; the other export stays available on
         GET /bundle?mode=….  400 for any other value.
 
@@ -1169,7 +1170,9 @@ BUNDLE_VALIDATION_VALUES = ("validated", "unverified", "unknown")
 # The values of the `X-Export-Mode` header (ADR-0111): the export mode the served bundle was built in.
 EXPORT_MODE_VALUES = list(EXPORT_MODES)
 
-_MODE_PARAM = Query(None, description="Export mode of the served bundle (ADR-0111): 'all' or 'reviewed_only'. "
+_MODE_PARAM = Query(None, description="Export mode of the served bundle (ADR-0111): 'all', "
+                          "'reviewed_only' (accepted rows, automatically or not) or "
+                          "'human_only' (accepted by an analyst). "
                           "Without it, the stored bundle is served. With a mode the stored bundle was not built "
                           "in, that export is built on demand from the current rows (never stored).")
 
@@ -1208,12 +1211,15 @@ def _select_bundle_export(job_id: str, mode: str | None) -> tuple[Any, str, dict
             "bundle_ledger_json, original_filename FROM jobs WHERE id=?",
             (job_id,),
         ).fetchone()
+        stale = bundle_is_stale(conn, job_id)
     if not row:
         raise HTTPException(404, "Job not found")
     if not row["bundle_json"]:
         raise HTTPException(404, "Bundle not yet available")
     stored_mode = bundle_export.resolve_export_mode(None, row["bundle_build_json"])
-    if mode is None or mode == stored_mode:
+    # A mode asked for by name is always the current rows' (#1360): when the stored
+    # bundle is behind them, that export is built on demand like the other one.
+    if mode is None or (mode == stored_mode and not stale):
         if row["bundle_validation"] == "invalid":
             raise _bundle_refused(_stored_errors(row["bundle_validation_errors"]))
         return row, stored_mode, None
@@ -1254,7 +1260,7 @@ def _decode_bundle_export(row: Any, built: dict | None) -> tuple[Any, Any, str]:
             "schema": {"type": "string", "enum": list(BUNDLE_VALIDATION_VALUES)},
         },
         "X-Export-Mode": {
-            "description": "The export mode of the served bundle (ADR-0111): all or reviewed_only.",
+            "description": "The export mode of the served bundle (ADR-0111): all, reviewed_only or human_only.",
             "schema": {"type": "string", "enum": EXPORT_MODE_VALUES},
         },
         "ETag": {
@@ -1289,7 +1295,7 @@ def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM):
     view and the download both read this route, and an invalid bundle is not
     served by either; a rebuild (POST /finalize) that passes replaces it.
 
-    `mode` (ADR-0111, #929) — "all" or "reviewed_only" (400 otherwise).  Without
+    `mode` (ADR-0111, #929) — "all", "reviewed_only" or "human_only" (400 otherwise).  Without
     it, the stored bundle is served, with its own export mode in
     `X-Export-Mode`.  With a mode the stored bundle was not built in, that
     export is rebuilt on demand from the current rows (never stored) and served
@@ -1337,7 +1343,7 @@ def get_bundle_status(job_id: str):
         row = conn.execute(
             "SELECT review_revision, bundle_review_revision FROM jobs WHERE id=?", (job_id,)
         ).fetchone()
-        stale = _bundle_stale(conn, job_id)
+        stale = bundle_is_stale(conn, job_id)
     return {"review_revision": row["review_revision"],
             "bundle_review_revision": row["bundle_review_revision"],
             "bundle_stale": stale}

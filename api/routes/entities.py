@@ -176,7 +176,9 @@ def create_entity(job_id: str, body: EntityCreate):
 def update_entity(job_id: str, entity_id: str, patch: EntityPatch):
     """Accept, reject or edit an entity. A rename (value) re-points the relationships referencing the old value in
     the same transaction, like /merge (#1254); it is refused with 409 when another entity of the report already
-    owns the new value. Answer 404 when it does not exist, and 409 when it is held for review or is a row of the
+    owns the new value. Correcting a row (type, value or
+    mitre_id) accepted automatically makes the acceptance the analyst's.
+    Answer 404 when it does not exist, and 409 when it is held for review or is a row of the
     analyst's STIX bundle, which can only be accepted or rejected."""
     _check_origin(patch.decision_origin)
     with get_conn() as conn:
@@ -210,6 +212,15 @@ def update_entity(job_id: str, entity_id: str, patch: EntityPatch):
     # null resets to pending, and still counts as the analyst's decision —
     # which is what keeps auto-accept from re-accepting it.
     decide = "accepted" in patch.model_fields_set
+    accepted, origin = patch.accepted, patch.decision_origin
+    corrected = (renaming
+                 or (patch.entity_type is not None and patch.entity_type != row["entity_type"])
+                 or ("mitre_id" in patch.model_fields_set and patch.mitre_id != row["mitre_id"]))
+    # Correcting a row accepted automatically is reading it: a real change that states no
+    # decision makes the acceptance the analyst's, in the same write (decisions.edit_confirms).
+    confirms = corrected and not decide and decisions.edit_confirms(row)
+    if confirms:
+        decide, accepted, origin = True, True, decisions.HUMAN_BULK
 
     if patch.entity_type is not None:
         if patch.entity_type not in VALID_TYPES:
@@ -282,10 +293,12 @@ def update_entity(job_id: str, entity_id: str, patch: EntityPatch):
                         )
                 if decide:
                     decided = decisions.record(
-                        conn, "entity", "id=? AND job_id=?", (entity_id, job_id),
-                        accepted=patch.accepted, origin=patch.decision_origin, decided_at=now_iso(),
+                        conn, "entity",
+                        f"id=? AND job_id=? AND {decisions.STILL_UNREAD}" if confirms else "id=? AND job_id=?",
+                        (entity_id, job_id),
+                        accepted=accepted, origin=origin, decided_at=now_iso(),
                     )
-                    if decided == 0:
+                    if decided == 0 and not confirms:
                         raise HTTPException(404, "Entity not found or was deleted")
                 renew_retention(conn, job_id)
             updated = conn.execute(

@@ -63,6 +63,7 @@ from api.response_models.export import (
     TaxiiPushResponse,
 )
 from api.routes._common import require_job, storable_text, tlp_at_least
+from api.routes.jobs import bundle_is_stale
 from api.taxii_client import (
     TaxiiAuthError,
     TaxiiBundleError,
@@ -338,6 +339,14 @@ def list_exports(job_id: str):
     return [_record_dict(r) for r in rows]
 
 
+def _refuse_stale(stale: bool) -> None:
+    """A bundle the current rows no longer build never leaves: it can still hold an
+    element the analyst rejected since (#1360)."""
+    if stale:
+        raise HTTPException(409, "the stored bundle is older than the review: an element rejected or corrected "
+                                 "since may still be in it. Finalize the job again, then retry")
+
+
 def _export_input(job_id: str, destination: str, *, preview: bool = False) -> tuple[dict, bytes]:
     if "://" in destination:
         raise HTTPException(400, "destination is the name of an administered destination, not a URL — "
@@ -351,6 +360,7 @@ def _export_input(job_id: str, destination: str, *, preview: bool = False) -> tu
         if job is None:
             # The report was deleted between require_job and this read: the same answer as an unknown job (#1139).
             raise HTTPException(404, "Job not found")
+        stale = bundle_is_stale(conn, job_id)
         dest = _destination_row(conn, destination)
     if dest is None:
         raise HTTPException(400, f"unknown destination {destination!r}: administer it first "
@@ -372,6 +382,7 @@ def _export_input(job_id: str, destination: str, *, preview: bool = False) -> tu
             "validation": job["bundle_validation"] or "unknown",
             "detail": "a validated STIX bundle is required",
         })
+    _refuse_stale(stale)
     job_tlp = job["tlp_level"] or tlp_default()
     if preview and (job_tlp not in TLP_LEVELS or dest["max_tlp"] not in TLP_LEVELS):
         raise HTTPException(409, "the job or destination TLP is unrecognized")
@@ -674,6 +685,7 @@ def push_taxii(request: Request, job_id: str) -> TaxiiPushResponse:
             "SELECT bundle_json, bundle_validation, bundle_validation_errors, tlp_level FROM jobs WHERE id=?",
             (job_id,),
         ).fetchone()
+        stale = bundle_is_stale(conn, job_id)
     if job is None:
         raise HTTPException(404, "Job not found")
     if not job["bundle_json"]:
@@ -686,6 +698,7 @@ def push_taxii(request: Request, job_id: str) -> TaxiiPushResponse:
         raise HTTPException(409, detail={"validation": "invalid", "errors": errors})
     if job["bundle_validation"] != "validated":
         raise HTTPException(409, "a validated STIX bundle is required")
+    _refuse_stale(stale)
 
     bundle = job["bundle_json"].encode("utf-8")
     max_bundle = env_int("TAXII_MAX_BUNDLE_BYTES", default=DEFAULT_MAX_BUNDLE_BYTES)

@@ -105,6 +105,8 @@ interface Props {
   /** Rows that ship unreviewed in mode `all` but not in `reviewed_only`
    *  (GET /bundle/meta) — shown before the export, ADR-0111 #929. */
   unreviewed?: { entities: number; relationships: number } | null
+  /** Rows accepted by the auto-accept policy or by default, which nobody read. */
+  acceptedUnread?: number
   /** Rebuild and re-judge the bundle (quick finalize) — offered when the
    *  verdict is `unknown` (#930). */
   onRevalidate?: () => void
@@ -144,7 +146,7 @@ export default function TopChrome({
   onDownloadNavigator, navigatorDownloading, onDownloadSigma,
   sigmaRuleCount, sigmaDownloading, reviewCompleted,
   bundleStale, autoFinalizing,
-  bundleValidation, unreviewed, onRevalidate, revalidating,
+  bundleValidation, unreviewed, acceptedUnread = 0, onRevalidate, revalidating,
   onRerun, onCompare,
 }: Props) {
   // The label says what is applied — it used to know only "dark" and
@@ -508,16 +510,28 @@ export default function TopChrome({
               className="btn-ghost"
               onClick={() => onDownload('reviewed_only')}
               title={
-                `Download the STIX 2.1 bundle with reviewed elements only (ADR-0111). ` +
+                `Download the STIX 2.1 bundle with accepted elements only, whether an analyst or the auto-accept policy accepted them (ADR-0111). ` +
+                (acceptedUnread > 0 ? `${acceptedUnread} were accepted automatically and nobody has read them. ` : '') +
                 (unreviewed && (unreviewed.entities > 0 || unreviewed.relationships > 0)
-                  ? `${unreviewed.entities} entities and ${unreviewed.relationships} relationships are not reviewed yet and will be left out.`
-                  : 'Every shipped element has been reviewed.')
+                  ? `${unreviewed.entities} entities and ${unreviewed.relationships} relationships are still pending and will be left out.`
+                  : 'No element is pending.')
               }
             >
               <Download size={14} />
-              Reviewed only{unreviewed && (unreviewed.entities > 0 || unreviewed.relationships > 0)
-                ? ` · ${unreviewed.entities + unreviewed.relationships} unreviewed left out`
+              Accepted only{unreviewed && (unreviewed.entities > 0 || unreviewed.relationships > 0)
+                ? ` · ${unreviewed.entities + unreviewed.relationships} pending left out`
                 : ''}
+            </button>
+            <button
+              className="btn-ghost"
+              onClick={() => onDownload('human_only')}
+              title={
+                'Download the STIX 2.1 bundle with only what an analyst accepted, plus the objects of your own STIX bundle. ' +
+                'Nothing accepted automatically or inferred is in it: it is empty until someone reviews the report.'
+              }
+            >
+              <Download size={14} />
+              Human-reviewed only
             </button>
           </>
         ) : readOnly ? null : (

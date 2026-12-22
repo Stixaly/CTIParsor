@@ -653,6 +653,10 @@ Fuzzy-matched against the full ATT&CK corpus. The ~40% of wrong or invented MITR
 
 Second LLM call per chunk quotes the exact supporting sentence for every relationship. Unsupported relationships are dropped. The aCTIon paper reports a hallucination rate falling from ~27% to ~8% on its own benchmark; CTIParsor's measured figure is the grounding harness's (≈ 11 % named-entity relationship hallucination on a 4-report corpus, see the ADR-0012 note below).
 
+### 5a. Names the report only denies
+
+Before Stage 4, the API worker holds every malware, tool, threat actor and campaign whose mentions are **all** denied ("We did not observe Mimikatz") with the denying sentence, like the other held rows (ADR-0082): out of the bundle until an analyst accepts it (`pipeline/entity_negation.py`). The rules are narrow: a denial bounded in time ("not observed since 2021"), an inability ("could not observe") or a denied link holds nothing, and the ends of an explicit denied relationship (ADR-0119) ship with it. The command line (`main.py`) does not hold them.
+
 ### 5b. Entity type verification (Stage 3t, issue #949)
 
 The type of a named entity used to come from whichever list put the name there (the LLM's) or from the source's rank when two sources disagreed (ADR-0092) — never from the report itself. Stage 3t closes that: one document-level pass, in batches of `ENTITY_TYPE_VERIFY_BATCH_SIZE` (default 40), asks the model for each candidate (every source: gazetteer, CyNER, GLiNER, LLM) a type from the closed list `malware | tool | threat_actor | campaign | aucun`, **with the exact sentence that establishes it**. The code verifies the citation as 3d verifies its quotes — located in the report word for word (`evidence_span.stated_in`, never a substring match) — and additionally that the quoted sentence **contains the entity's name as a whole word** (`APT28` is not cited by a sentence naming only `APT280`). A valid citation that establishes a different type retypes the candidate (the claimed type is recorded `dropped / type_retyped` in the MappingLedger). No valid citation — failed call, unparseable answer, silent answer, missing or out-of-list type, missing quote, quote not in the text, quote not naming the entity, or `aucun` — **holds** the candidate: stored pending with its `held_reason` (ADR-0082), out of the bundle until an analyst accepts it, listed in the MappingLedger as `held` with its reason, visible on the review card. Nothing is ever dropped silently. A provider outage holds every candidate it could not ask about and the stage reports `degraded` (ADR-0104). The unambiguous gazetteer ATT&CK entries (one MITRE id, one type) are exempt from the pass. The pass is behind `ENABLE_ENTITY_TYPE_VERIFICATION`; its default is the one ADR-0121 fixed from the published measurement (`docs/eval/entity-type-citation-*.md`), with the neutral witness (pass off, same seed) and the cost in calls/tokens/seconds/cut answers. Stage report counters: `candidates`, `exempt`, `verified`, `retyped`, `held`, `calls`, `provider_failures`, `at_ceiling`, `prompt_tokens`, `completion_tokens`, `ok`, `unparsed`, `failed`.
@@ -753,6 +757,27 @@ ledger with its origin (ADR-0013, amendment of 2026-10-26).
   (`pipeline/stage4_stix_mapping.py`).
 - The finalize also reads the rejected and held relationship rows, but only to refuse
   their triples; it never ships them (`api/worker.py`).
+
+## What the evidence label does not say
+
+`x_evidence_label` (`observed`, `reported`, `assessed`, `inferred`, `gap`) names how the
+report states a relationship. The language model or the rule that built the relationship
+chooses it, and no check confirms it. It is **not** a reliability level. On the bundles
+CTIParsor 1.1.0 built from the eight in-house reports (320 gold relationships, 647 scored),
+the strongest label was not the most precise one:
+
+| Label | Correct | Wrong | Precision |
+|---|--:|--:|--:|
+| `observed` | 28 | 175 | 0.138 |
+| `reported` | 108 | 275 | 0.282 |
+| `assessed` | 3 | 26 | 0.103 |
+| `inferred` | 5 | 45 | 0.100 |
+| all | 144 | 503 | 0.223 |
+
+Eight reports are a small sample, used to measure and never to tune (ADR-0060). Judge a
+relationship on its quoted sentence (`x_evidence_text`), and do not filter on the label to
+keep the "surest" ones. `confidence` does not replace it: at 90 or more, 95 of 338
+relationships were correct.
 
 ## MITRE ATT&CK data
 

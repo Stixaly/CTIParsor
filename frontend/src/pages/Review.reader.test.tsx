@@ -73,6 +73,7 @@ vi.mock('../api/client', async () => ({
   fetchThresholds: () => Promise.resolve({ enabled: true, auto_accept_level: 0.9, control_sample_rate: 0.1 }),
   fetchCoverageReportRules: api.fetchCoverageReportRules,
   fetchBundleMeta: api.fetchBundleMeta,
+  fetchBundleStatus: () => Promise.resolve({ review_revision: 1, bundle_review_revision: 1, bundle_stale: false }),
   updateEntity: api.updateEntity,
   updateRelationship: api.updateRelationship,
   bulkUpdateEntities: api.bulkUpdateEntities,

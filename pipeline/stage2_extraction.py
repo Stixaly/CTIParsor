@@ -11,6 +11,8 @@ pipeline.regex_safety.
 
 import ipaddress
 import re
+import sys
+from bisect import bisect_right
 from collections.abc import Iterator
 from contextvars import ContextVar
 from typing import Any
@@ -1034,6 +1036,7 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
         results.append(RawEntity(value=url, entity_type=EntityType.URL))
 
     # Emails
+    email_spans: list[tuple[int, int]] = []
     userinfo_at = {m.end() - 1 for m in _URL_USERINFO_PATTERN.finditer(text)}
     for m in _EMAIL_PATTERN.finditer(text):
         if text.index("@", m.start(), m.end()) in userinfo_at:
@@ -1044,6 +1047,7 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
         if glued_to_a_word(text, start, m.end()):
             continue
         results.append(RawEntity(value=m.group().lower(), entity_type=EntityType.EMAIL))
+        email_spans.append(m.span())
 
     # Domaines isolés (pas déjà capturés dans une URL)
     # Extract hostnames properly via urlparse so path components don't cause
@@ -1076,8 +1080,12 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
         if domain in _TECH_NAMES and not _written_defanged(source, start, end, domain):
             _discard("technology_name", m.group())
             continue
-        if domain not in url_hostnames:
-            results.append(RawEntity(value=domain, entity_type=EntityType.DOMAIN))
+        # The host of a URL or an e-mail is not a second observable, but only where it
+        # is written as that host: the same domain listed on its own elsewhere is one
+        # the author gives as an indicator, and it is kept.
+        if domain in url_hostnames and (_in_spans(start, url_spans) or _in_spans(start, email_spans)):
+            continue
+        results.append(RawEntity(value=domain, entity_type=EntityType.DOMAIN))
 
     # Domaine suivi d'un chemin, écrit SANS schéma ("evil-c2[.]com/gate.php", #1006):
     # the domain pass above keeps the domain; this adds the host+path (port optional)
@@ -1147,6 +1155,12 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
                                  evidence_text=citation, evidence_start=cstart))
 
     return results
+
+
+def _in_spans(pos: int, spans: list[tuple[int, int]]) -> bool:
+    """Is `pos` inside one of `spans`, sorted and disjoint as `finditer` gives them?"""
+    i = bisect_right(spans, (pos, sys.maxsize)) - 1
+    return i >= 0 and pos < spans[i][1]
 
 
 def _url_host_path(url: str) -> str:

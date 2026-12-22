@@ -169,3 +169,27 @@ re-judges the bundle) instead of leaving it in that state.
   the `X-Export-Mode` and `X-Bundle-Validation` headers are the only surfaces that say the mode
   and the verdict. Pointing `object_refs` at the author identity just to satisfy the schema
   would file bundle provenance as report content in OpenCTI, so it is not done.
+
+## Amendment (2026-12-21): the name `reviewed_only` promised a reading
+
+`reviewed_only` ships what the auto-accept policy accepted, so a fresh report nobody opened
+gave a "Reviewed only" file with 13 entities, one of them a malware the report says it did
+not find. The predicate is unchanged; the words are:
+
+- the interface and the documentation call the mode **Accepted only**, its file ends in
+  `_stix_accepted_only.json`, and the button says how many elements nobody read. The
+  identifier `reviewed_only` stays: it is in the contract (ADR-0094).
+- A third mode, `human_only` ("Human-reviewed only"), ships what a person decided:
+  `accepted = 1` with origin `human` or `human_bulk`, plus the analyst's own baseline
+  (`baseline_stix`, ADR-0090). The objects Stage 4 builds without a review row (inferred and
+  pinned edges, targeted sectors and countries, remediations, embedded rules, IoC
+  associations) are dropped, reason `not_reviewed`, since nobody could accept them. This
+  reopens the first rejected alternative above: the export of a fresh report is empty, and
+  that is the right answer to "what did a person read?". It is an addition, so `all` and
+  `reviewed_only` keep their meaning.
+- Correcting a row accepted automatically (its type, name, verb, ends or dates) gives the
+  acceptance the origin `human_bulk`, since the analyst read it: it used to keep
+  `auto_policy`. Not `human`, which calibration (ADR-0058) reads as "the extractor was
+  right". Pending, held and rejected rows keep their state, as before.
+- A stored bundle older than the review is said to be so when the page opens, and is refused
+  by the OpenCTI and TAXII pushes (#1360).
