@@ -17,9 +17,33 @@
 #   wsl -u root -e docker compose -f docker/opencti-test/compose.yaml down -v
 #
 # Only the platform's port is published, on 127.0.0.1.
+#
+# The medallion service is the OASIS TAXII 2.1 reference server (cti-taxii-server,
+# the ocddev image built from oasis-open/cti-taxii-server), pinned by digest like
+# every image here (#937, #1044).  It runs with an in-memory backend seeded
+# from the image's own default data: discovery at /taxii2/, default API root
+# http://localhost:5000/trustgroup1/, and the read+write collection
+# 365fed99-08fa-fdcd-a1b3-fb247eb41d01 (basic auth admin:Password0, the image's
+# baked-in test user).  The host port MUST stay 5000: the baked discovery
+# document advertises absolute http://localhost:5000/... URLs, which the push
+# client accepts only when they share the origin of TAXII_SERVER_URL.
+#   wsl -u root -e docker compose -f docker/opencti-test/compose.yaml up -d medallion
 name: ctiparsor-opencti-test
 
 services:
+  medallion:
+    image: ocddev/cti-taxii-server:latest@sha256:d87ce4798631a2d94cc8b604b48889bb937ede245cfb151db84a0718f1843fc8
+    entrypoint: sh
+    command:
+      - -c
+      - >-
+        printf '%s'
+        '{"backend": {"module_class": "MemoryBackend", "filename": "medallion/test/data/default_data.json"}, "users": {"admin": "Password0"}, "taxii": {"max_page_size": 100}}'
+        > /tmp/medallion.json && exec medallion --host 0.0.0.0 /tmp/medallion.json
+    ports:
+      - "127.0.0.1:5000:5000"
+    restart: unless-stopped
+
   redis:
     image: redis:8.12.2@sha256:e490f9a6ba3361161b216cfd6f2fc4126c6e41d63b4c3611fb36dd3f14757030
     restart: unless-stopped
