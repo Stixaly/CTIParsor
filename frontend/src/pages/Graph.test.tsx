@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import Graph, { RelEditor } from './Graph'
@@ -20,6 +20,9 @@ const api = vi.hoisted(() => ({
   createRelationship: vi.fn(),
   finalizeJobQuick: vi.fn(),
 }))
+
+const dl = vi.hoisted(() => ({ downloadBundle: vi.fn() }))
+vi.mock('../stix/downloadBundle', () => ({ downloadBundle: dl.downloadBundle }))
 
 vi.mock('../api/client', async importOriginal => ({
   ...(await importOriginal<typeof import('../api/client')>()),
@@ -845,5 +848,49 @@ describe('Graph page — no merge/split without the loaded revision (#1239)', ()
       method: 'POST',
       body: JSON.stringify({ keep_id: 'ent-c', absorb_id: 'ent-a', expected_revision: 3 }),
     }))
+  })
+})
+
+// #1360 — "Download STIX" on the graph serves the stored file too: `flush()` only
+// covers edits made in this session, so the server's bundle_stale must be checked
+// before handing the file out — same rule as the Review page.
+describe('Graph page — Download STIX refuses a stale stored bundle (#1360)', () => {
+  beforeEach(() => {
+    api.fetchJob.mockResolvedValue(JOB)
+    api.fetchEntities.mockResolvedValue(ENTITIES)
+    api.fetchRelationships.mockResolvedValue(RELATIONS)
+    api.fetchBundle.mockResolvedValue({ type: 'bundle', id: 'bundle--1', objects: [] })
+    api.fetchBundleLedger.mockResolvedValue(null)
+    api.finalizeJobQuick.mockResolvedValue(undefined)
+    dl.downloadBundle.mockReset().mockResolvedValue(undefined)
+    window.alert = vi.fn()
+  })
+
+  it('bundle_stale=true → no download of the stored file, an explicit alert', async () => {
+    api.fetchBundleStatus.mockResolvedValue({ review_revision: 9, bundle_review_revision: 8, bundle_stale: true })
+    renderGraph()
+    fireEvent.click(await screen.findByRole('button', { name: 'Download STIX' }))
+    await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+    expect(dl.downloadBundle).not.toHaveBeenCalled()
+    expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(/outdated/i))
+  })
+
+  it('a failed status check is fail-closed too — no silent download', async () => {
+    api.fetchBundleStatus.mockRejectedValue(new Error('500: database unavailable'))
+    renderGraph()
+    fireEvent.click(await screen.findByRole('button', { name: 'Download STIX' }))
+    await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+    expect(dl.downloadBundle).not.toHaveBeenCalled()
+    expect(window.alert).toHaveBeenCalled()
+  })
+
+  it('control: bundle_stale=false → the download goes through', async () => {
+    api.fetchBundleStatus.mockResolvedValue({ review_revision: 8, bundle_review_revision: 8, bundle_stale: false })
+    renderGraph()
+    await waitFor(() => expect(api.fetchJob).toHaveBeenCalled())
+    await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Download STIX' }))
+    await waitFor(() => expect(dl.downloadBundle).toHaveBeenCalled())
+    expect(dl.downloadBundle.mock.calls[0][0]).toBe('job-1')
   })
 })

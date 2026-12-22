@@ -132,6 +132,11 @@ interface Props {
   /** True while any entity/relationship mutation has fired but the bundle
    *  has not yet been regenerated. */
   bundleStale: boolean
+  /** #1360: the mount-time GET /bundle/status check — 'checking' while it runs,
+   *  'ok' once it answered (stale or not), 'error' when it failed.  While it is
+   *  not 'ok' the indicator never shows "current" (Review keeps bundleStale true in
+   *  those states, so the download stays blocked too). */
+  bundleStatusCheck?: 'checking' | 'ok' | 'error'
   /** True while the background quick-finalize API call is in-flight. */
   autoFinalizing: boolean
   /** #690: open the rerun dialog (analyst only — the button is hidden for a reader). */
@@ -145,7 +150,7 @@ export default function TopChrome({
   onBack, onGraph, onCoverage, onFinalize, onDownload, onDownloadSummary, onPrintSummary,
   onDownloadNavigator, navigatorDownloading, onDownloadSigma,
   sigmaRuleCount, sigmaDownloading, reviewCompleted,
-  bundleStale, autoFinalizing,
+  bundleStale, bundleStatusCheck = 'ok', autoFinalizing,
   bundleValidation, unreviewed, acceptedUnread = 0, onRevalidate, revalidating,
   onRerun, onCompare,
 }: Props) {
@@ -247,6 +252,15 @@ export default function TopChrome({
 
   const handleOpenCtiExport = async () => {
     if (!openCtiPreview || !openCtiSelected) return
+    // #1360: the dialog can outlive the state it was opened in — an edit behind the
+    // modal (the 'r' key still reaches the page) marks the stored bundle stale.
+    // The push sends the STORED bundle, so it follows the same rule as Review's
+    // handleDownload: no export while freshness is not confirmed current.
+    if (bundleStale || bundleStatusCheck !== 'ok') {
+      setOpenCtiError('The stored bundle is not confirmed current — rebuild it (Finalize) before exporting.')
+      setOpenCtiPreview(null)
+      return
+    }
     const gen = openCtiGeneration.current
     setOpenCtiExporting(true)
     setOpenCtiError(null)
@@ -412,6 +426,21 @@ export default function TopChrome({
           >
             <span className="bundle-status-spin">↻</span>
             Syncing
+          </span>
+        ) : bundleStatusCheck === 'checking' ? (
+          <span
+            className="bundle-status bundle-status-syncing"
+            title="Asking the server whether the stored bundle matches the current review…"
+          >
+            <span className="bundle-status-spin">↻</span>
+            Checking bundle…
+          </span>
+        ) : bundleStatusCheck === 'error' ? (
+          <span
+            className="bundle-status bundle-status-stale"
+            title="The bundle-status request failed — the bundle's freshness is unconfirmed, so it is not shown as current and not downloaded until a check succeeds."
+          >
+            ⚠ Bundle status unknown
           </span>
         ) : bundleStale ? (
           <span
