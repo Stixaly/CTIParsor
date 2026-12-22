@@ -337,3 +337,101 @@ describe('DocumentReader — a selection proposes whole, outermost mentions (#88
     expect(onCreate).toHaveBeenCalledWith('APT29 and Windows', expect.any(Number), expect.any(Number))
   })
 })
+
+describe('DocumentReader — entity lookup by id (#1412)', () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  const tool = (id: string, value: string, over: Partial<Entity> = {}): Entity => ({
+    id, value, entity_type: 'tool', context: '', confidence: 1,
+    mitre_id: null, accepted: null, source: 'test', ...over,
+  } as Entity)
+
+  it('follows a decision that changes between renders (no stale entity)', () => {
+    const text = 'The loader is APT29 here.'
+    const notInText = vi.fn()
+    const { container, rerender } = renderReader(text, [tool('e1', 'APT29')], {
+      focusedId: 'e1',
+      onEntityNotInText: notInText,
+    })
+    expect(container.querySelector('mark')!.classList.contains('tok-pending')).toBe(true)
+
+    rerender(readerElement(text, [tool('e1', 'APT29', { accepted: true })], {
+      focusedId: 'e1',
+      onEntityNotInText: notInText,
+    }))
+    expect(container.querySelector('mark')!.classList.contains('tok-accepted')).toBe(true)
+
+    // A rejected entity has no mark (buildRanges drops it) and is not reported absent.
+    rerender(readerElement(text, [tool('e1', 'APT29', { accepted: false })], {
+      focusedId: 'e1',
+      onEntityNotInText: notInText,
+    }))
+    expect(container.querySelector('mark')).toBeNull()
+    expect(container.querySelector('p.doc-para')!.textContent).toBe(text)
+    expect(notInText).not.toHaveBeenCalled()
+  })
+
+  it('keeps the whole text when an entity is filtered out of the list', () => {
+    const text = 'APT29 and Lazarus ran.'
+    const entities = [tool('e1', 'APT29'), tool('e2', 'Lazarus')]
+    const { container, rerender } = renderReader(text, entities)
+    expect(container.querySelectorAll('mark')).toHaveLength(2)
+
+    rerender(readerElement(text, [entities[0]]))
+    expect(container.querySelectorAll('mark')).toHaveLength(1)
+    expect(container.querySelector('p.doc-para')!.textContent).toBe(text)
+  })
+
+  it('takes the first entity of a repeated id', () => {
+    const text = 'APT29 and Lazarus ran.'
+    const { container } = renderReader(text, [
+      tool('dup', 'APT29', { accepted: true }),
+      tool('dup', 'Lazarus', { accepted: null }),
+    ])
+    const marks = [...container.querySelectorAll('mark')]
+    expect(marks.map(m => m.textContent)).toEqual(['APT29', 'Lazarus'])
+    // The first entity decides: both marks are accepted, neither pending.
+    for (const mark of marks) {
+      expect(mark.classList.contains('tok-accepted')).toBe(true)
+      expect(mark.classList.contains('tok-pending')).toBe(false)
+    }
+  })
+
+  it('marks every occurrence of a repeated entity and scrolls to the first', () => {
+    const { container } = renderReader('APT29 met APT29 and APT29 again.', [tool('e1', 'APT29')], {
+      focusedId: 'e1',
+    })
+    const marks = [...container.querySelectorAll('mark')]
+    expect(marks.map(m => m.textContent)).toEqual(['APT29', 'APT29', 'APT29'])
+    expect(marks.map(m => m.getAttribute('data-eid'))).toEqual(['e1', 'e1', 'e1'])
+    const scrolled = (Element.prototype.scrollIntoView as ReturnType<typeof vi.fn>).mock
+      .instances[0] as HTMLElement
+    expect(scrolled).toBe(marks[0])
+  })
+
+  // Each render reads the `id` of every entity a fixed number of times, so the
+  // total grows with the list.  A scan of the list per mention reads it once per
+  // earlier mention too: about four times the reads when the list doubles.
+  // Four-letter names share one length, so none is a fragment of another.
+  const name = (i: number) =>
+    [0, 1, 2, 3].map(k => String.fromCharCode(97 + (Math.floor(i / 26 ** k) % 26))).join('')
+  const idReads = (n: number) => {
+    let reads = 0
+    const names = Array.from({ length: n }, (_, i) => name(i))
+    const list = names.map((value, i) => ({
+      get id() { reads += 1; return `e${i}` },
+      value, entity_type: 'tool', context: '', confidence: 1,
+      mitre_id: null, accepted: null, source: 'test',
+    }) as unknown as Entity)
+    render(readerElement(names.join(' '), list))
+    return reads
+  }
+
+  it('reads entity ids a number of times that grows linearly with the list (#1412)', () => {
+    const small = idReads(500)
+    const large = idReads(1000)
+    expect(large / small).toBeLessThan(3)
+  })
+})
