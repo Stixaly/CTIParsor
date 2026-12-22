@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   fetchRelationships: vi.fn(),
   fetchCoverageReportRules: vi.fn(),
   fetchJobFunnel: vi.fn(),
+  fetchBundleStatus: vi.fn(),
 }))
 
 vi.mock('../api/client', async importOriginal => {
@@ -21,6 +22,7 @@ vi.mock('../api/client', async importOriginal => {
   return {
     ...orig,
     fetchJob: api.fetchJob,
+    fetchBundleStatus: api.fetchBundleStatus,
     fetchEntities: api.fetchEntities,
     fetchRelationships: api.fetchRelationships,
     fetchThresholds: () => Promise.resolve({ enabled: true, auto_accept_level: 0.9, control_sample_rate: 0.1 }),
@@ -30,7 +32,6 @@ vi.mock('../api/client', async importOriginal => {
     updateRelationship: vi.fn(() => Promise.resolve({})),
     createEntity: vi.fn(), createRelationship: vi.fn(),
     finalizeJob: vi.fn(), finalizeJobQuick: vi.fn(() => Promise.resolve({})),
-    fetchBundleStatus: () => Promise.resolve({ review_revision: 1, bundle_review_revision: 1, bundle_stale: false }),
     waitForBundleCurrent: vi.fn(() => Promise.resolve(true)),
     fetchBundleWithVerdict: vi.fn(() => Promise.resolve({ bundle: {}, validation: 'validated', exportMode: 'all' })),
     bulkUpdateEntities: vi.fn(),
@@ -90,6 +91,9 @@ beforeEach(() => {
   api.fetchRelationships.mockReset().mockResolvedValue(RELS)
   api.fetchCoverageReportRules.mockReset().mockResolvedValue(RULES)
   api.fetchJobFunnel.mockReset().mockResolvedValue({ job_id: 'job-1', stages: [] })
+  // #1360: by default the stored bundle is current at mount.
+  api.fetchBundleStatus.mockReset()
+    .mockResolvedValue({ review_revision: 2, bundle_review_revision: 2, bundle_stale: false })
   URL.createObjectURL = vi.fn(() => 'blob:sigma')
   URL.revokeObjectURL = vi.fn()
   vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['zip']), {

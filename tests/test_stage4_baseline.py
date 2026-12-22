@@ -133,7 +133,7 @@ def test_chosen_report_is_reissued_in_place_of_a_ctiparsor_report(fake_merge, fa
     assert reports[0]["x_ctiparsor_enrichment"]["baseline_bundle_id"] == BUNDLE_ID
 
     call = fake_reissue[0]
-    actor_id = next(o.id for o in bundle.objects if o.type == "threat-actor")
+    actor_id = next(o.id for o in bundle.objects if o.type == "intrusion-set")   # ADR-0142: APT29 is G0016
     rel_ids = {o.id for o in bundle.objects if o.type == "relationship"}
     assert actor_id in call["added"]
     assert rel_ids <= set(call["added"])
@@ -181,7 +181,7 @@ def test_kept_baseline_object_is_not_stamped(fake_merge, fake_reissue):
     assert "object_marking_refs" not in malware
     assert "created_by_ref" not in malware
 
-    actor = next(o for o in bundle.objects if o.type == "threat-actor")
+    actor = next(o for o in bundle.objects if o.type == "intrusion-set")   # ADR-0142: APT29 is G0016
     assert _tlp_marking("AMBER").id in actor.object_marking_refs
     assert actor.created_by_ref
 

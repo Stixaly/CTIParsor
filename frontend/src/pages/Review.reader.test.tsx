@@ -60,6 +60,7 @@ const api = vi.hoisted(() => ({
   fetchRelationships: vi.fn(),
   fetchCoverageReportRules: vi.fn(),
   fetchBundleMeta: vi.fn(),
+  fetchBundleStatus: vi.fn(),
 }))
 
 const WRITES = ['updateEntity', 'updateRelationship', 'bulkUpdateEntities', 'bulkUpdateRelationships',
@@ -68,12 +69,12 @@ const WRITES = ['updateEntity', 'updateRelationship', 'bulkUpdateEntities', 'bul
 vi.mock('../api/client', async () => ({
   BundleRefusedError: (await vi.importActual<typeof import('../api/client')>('../api/client')).BundleRefusedError,
   fetchJob: api.fetchJob,
+  fetchBundleStatus: api.fetchBundleStatus,
   fetchEntities: api.fetchEntities,
   fetchRelationships: api.fetchRelationships,
   fetchThresholds: () => Promise.resolve({ enabled: true, auto_accept_level: 0.9, control_sample_rate: 0.1 }),
   fetchCoverageReportRules: api.fetchCoverageReportRules,
   fetchBundleMeta: api.fetchBundleMeta,
-  fetchBundleStatus: () => Promise.resolve({ review_revision: 1, bundle_review_revision: 1, bundle_stale: false }),
   updateEntity: api.updateEntity,
   updateRelationship: api.updateRelationship,
   bulkUpdateEntities: api.bulkUpdateEntities,
@@ -127,6 +128,9 @@ beforeEach(() => {
   api.fetchEntities.mockReset().mockImplementation(() => Promise.resolve(ENTITIES()))
   api.fetchRelationships.mockReset().mockImplementation(() => Promise.resolve(RELS()))
   api.fetchCoverageReportRules.mockReset().mockResolvedValue(NO_BASE_RULES)
+  // #1360: by default the stored bundle is current at mount.
+  api.fetchBundleStatus.mockReset()
+    .mockResolvedValue({ review_revision: 2, bundle_review_revision: 2, bundle_stale: false })
   api.fetchBundleMeta.mockReset().mockResolvedValue({
     validation: 'validated', export_mode: 'reviewed_only',
     counts: { entities: { accepted: 1, rejected: 0, pending: 1, held: 0 },

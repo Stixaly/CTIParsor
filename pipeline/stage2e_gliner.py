@@ -33,7 +33,7 @@ Model configuration (via .env):
   GLINER_MODEL        = urchade/gliner_large-v2.1   (~800 MB, best zero-shot NER accuracy)
   GLINER_THRESHOLD    = 0.40                         (lower than supervised NER: zero-shot)
   GLINER_ENABLED      = true                         (set false to disable stage)
-  GLINER_ENTITY_TYPES = identity,location            (the types asked for; empty = stage off, ADR-0098)
+  GLINER_ENTITY_TYPES = identity,location,infrastructure   (the types asked for; empty = stage off, ADR-0098, #977)
   GLINER_CHUNK_TOKENS = 320                          (window size in tokens, under the model's
                                                       384-token limit — #1245; 0 = char-based windows)
   GLINER_OVERLAP_TOKENS = 64                         (token overlap between consecutive windows)
@@ -104,9 +104,11 @@ def _labels_for(raw: str | None) -> list[str]:
 
 
 # ADR-0098 — the labels the model is asked for.  Unset, the stage asks for
-# sectors and countries (the maintainer's choice of 2026-11-12); set to an
-# empty value, the stage is off and the model is not loaded.
-_DEFAULT_ENTITY_TYPES = "identity,location"
+# sectors, countries and attack infrastructure (#977: a report that names a C2
+# server, a staging server or a botnet gets an `infrastructure` SDO, wired with
+# `consists-of` / `beacons-to` / `exfiltrates-to`); set to an empty value, the
+# stage is off and the model is not loaded.
+_DEFAULT_ENTITY_TYPES = "identity,location,infrastructure"
 
 
 def _configured_labels() -> list[str]:

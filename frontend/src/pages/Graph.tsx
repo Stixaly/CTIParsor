@@ -1726,6 +1726,13 @@ export default function Graph() {
   const handleDownload = async () => {
     try {
       await finalize.flush()   // an edit still waiting for its rebuild goes in first
+      // #1360: flush() only covers this session's edits — ask the server whether the
+      // stored bundle is current before handing it out (same rule as the Review page).
+      const st = await fetchBundleStatus(jobId!).catch(() => null)
+      if (!st || st.bundle_stale) {
+        alert('The stored bundle may be outdated — rebuild it (Finalize) before downloading.')
+        return
+      }
       await downloadBundle(jobId!, job?.original_filename)
     } catch (e) {
       alert(e instanceof BundleRefusedError ? e.summary() : 'Bundle not yet available')

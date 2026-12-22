@@ -472,7 +472,10 @@ def test_the_bundle_rebuilt_after_a_merge_is_coherent(temp_db, temp_db_client, m
         if o["type"] == "relationship":
             assert o["source_ref"] in ids and o["target_ref"] in ids
             assert o["source_ref"] != o["target_ref"]               # the self-loop did not ship
-    assert _names(bundle_json, "threat-actor") == ["APT29"]           # the absorbed name is gone
+    # ADR-0142: APT29 is a gazetteer group (G0016), so the merged object is an
+    # intrusion-set; the absorbed name is gone.
+    assert _names(bundle_json, "intrusion-set") == ["APT29"]
+    assert _names(bundle_json, "threat-actor") == []
     pairs = _sro_pairs(bundle_json)
     assert ("APT29", "uses", "WellMess") in pairs
     # The duplicate rows collapsed into one shipped edge.
@@ -499,7 +502,10 @@ def test_the_bundle_rebuilt_after_a_split_is_coherent(temp_db, temp_db_client, m
     for o in doc["objects"]:
         if o["type"] == "relationship":
             assert o["source_ref"] in ids and o["target_ref"] in ids
-    assert _names(bundle_json, "threat-actor") == ["APT29", "APT29 Cluster"]
+    # ADR-0142: APT29 ships as an intrusion-set (G0016); "APT29 Cluster" is no
+    # gazetteer group, so the split-off actor stays a threat-actor.
+    assert _names(bundle_json, "intrusion-set") == ["APT29"]
+    assert _names(bundle_json, "threat-actor") == ["APT29 Cluster"]
     pairs = _sro_pairs(bundle_json)
     # Both moved edges now land on the cluster entity (Stage 4 may rewrite the
     # verb for an invalid pair — the endpoint is what the split moved).

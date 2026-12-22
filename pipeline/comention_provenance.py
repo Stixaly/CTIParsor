@@ -46,9 +46,10 @@ COMENTION_RULE_PREFIX = "co-mention:"
 #: inference Stage 4b emits.
 COMENTION_LABEL = "inferred"
 
-#: The product links the report's threat actor to these target types: a country
-#: becomes a location, a sector an identity.
-COMENTION_SOURCE_TYPE = "threat-actor"
+#: The product links the report's one actor to these target types: a country
+#: becomes a location, a sector an identity.  ADR-0142: that actor may ship as
+#: an `intrusion-set` (a gazetteer group, `G…` id), not only a `threat-actor`.
+COMENTION_SOURCE_TYPES: frozenset[str] = frozenset({"threat-actor", "intrusion-set"})
 COMENTION_TARGET_TYPES: frozenset[str] = frozenset({"location", "identity"})
 
 
@@ -59,8 +60,9 @@ def is_comention_product_edge(
     lists: label ``reported``, but no quote, no confidence, no inference rule
     and no policy pin — the shape no cited row has (a row the report states
     always carries its confidence).  With `type_of` (ref -> STIX type), the
-    endpoints are checked too: a threat actor targeting a location or an
-    identity, whatever verb a pinned rule gave the edge."""
+    endpoints are checked too: an actor (threat-actor or intrusion-set,
+    ADR-0142) targeting a location or an identity, whatever verb a pinned
+    rule gave the edge."""
     if stix_field(rel, "type") != "relationship":
         return False
     if stix_field(rel, "x_inference_rule") or stix_field(rel, "x_policy_rule"):
@@ -76,7 +78,7 @@ def is_comention_product_edge(
         return stix_field(rel, "relationship_type") == "targets"
     src = type_of(stix_field(rel, "source_ref") or "")
     tgt = type_of(stix_field(rel, "target_ref") or "")
-    return src == COMENTION_SOURCE_TYPE and tgt in COMENTION_TARGET_TYPES
+    return src in COMENTION_SOURCE_TYPES and tgt in COMENTION_TARGET_TYPES
 
 
 def _json_default(value: Any) -> str:

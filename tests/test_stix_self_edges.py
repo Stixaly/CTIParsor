@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from models.schemas import EntityType, RawEntity
+from pipeline import stix_ids
 from pipeline.stage3_llm import (
     LLMEnrichmentResult,
     RelationshipExtracted,
@@ -29,8 +30,11 @@ def test_alias_pair_does_not_produce_a_self_edge():
         ],
     )
     bundle = build_stix_bundle([], llm, "self_edge_alias")
-    actors = [o for o in bundle.objects if getattr(o, "type", "") == "threat-actor"]
+    # ADR-0142: APT34/OilRig is a gazetteer group (G0049), so the one actor
+    # object is an intrusion-set.
+    actors = [o for o in bundle.objects if getattr(o, "type", "") == "intrusion-set"]
     assert len(actors) == 1
+    assert actors[0].id == stix_ids.named_object_id("intrusion-set", "OilRig")
     assert all(r.source_ref != r.target_ref for r in _rels(bundle))
 
 
