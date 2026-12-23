@@ -105,6 +105,7 @@ first URL-capture request to fail; `/api/ingest/url` responds 503 until then.
 | `requirements-audit.txt` / `.lock.txt` | pip-audit, pinned, and its hashed lock | When you upgrade pip-audit on purpose |
 | `requirements-uv.lock.txt` | **Machine-generated** — the uv `make lock` installs, by hash, to resolve the other locks | Never by hand — `make lock` keeps it, `make update-deps` upgrades it |
 | `requirements-opencti.txt` / `.lock.txt` | pycti, pinned to the OpenCTI of `docker/opencti-test/compose.yaml`, and its hashed lock (`make lock`): the venv of the OpenCTI check (TESTING.md), never the image or CI | When the check moves to another OpenCTI version: the pin, the lock and the compose file together |
+| `requirements-opencti-overrides.txt` | **Human-managed** — fixed versions `make lock` puts in that lock where pycti's own ranges only allow vulnerable ones (opentelemetry, setuptools). The venv is installed with `--no-deps`, so pip accepts them | When pycti moves: drop the lines its ranges satisfy, then run the OpenCTI check (TESTING.md) |
 | `requirements-docs.txt` / `.lock.txt` | **Human-managed** ranges for MkDocs, MkDocs Material and `mike`, and their hashed lock (`make lock`, ADR-0141): `.github/workflows/docs.yml`, never the image or CI | When bumping the documentation toolchain or raising a floor after an OSV advisory |
 | `frontend/package.json` | npm semver ranges (`^`) | When you want to allow a new major version |
 | `frontend/package-lock.json` | npm lock file | Never by hand — run `make npm-update` to update it |
@@ -175,11 +176,26 @@ git add requirements/ frontend/package-lock.json
 git commit -m "chore: quarterly dependency update $(date +%Y-%m)"
 
 # 6. Review the accepted vulnerabilities (below)
-grep -n ignoreUntil requirements/osv-scanner.toml frontend/osv-scanner.toml
+grep -n 'ignoreUntil\|expires' requirements/*.toml frontend/osv-scanner.toml
 
 # 7. No range's floor may be a vulnerable version (below)
 python3 scripts/check_requirement_floors.py
 ```
+
+**Step 1: the audit.** `make audit` and the CI job `dependency-audit` run the same
+script, `scripts/audit_locks.py`, on the eight locks, one by one, and print one
+row per lock. pip-audit exits 0 when it could not look a package up, so the
+script compares its answer with the pins of the file:
+
+| State | Meaning | What to do |
+|---|---|---|
+| Verified | pip-audit looked up this name and version | Nothing |
+| Complemented | pip-audit left it out, so it was looked up on its own. That is the case of `torch 2.14.0+cpu`, a local version PyPI does not have: the public version, 2.14.0, was looked up | Before a release, read [PyTorch's advisories](https://github.com/pytorch/pytorch/security/advisories) too: a flaw of the CPU build alone would not show |
+| Excluded | The pin's marker is false on Linux x86_64 with CPython 3.14, wherever the audit runs; the marker is printed | Nothing: pip never installs that pin in the images, in CI or in the venvs. If a lock ever serves another platform, add that platform to `TARGET` in the script |
+| Unanalysable | None of the above | The audit fails. Find why, never skip the pin |
+
+A missing or empty lock, a lock the script does not list, a pin without a hash and a
+scanner error fail the audit too. The other locks are still audited.
 
 **Step 7: the floors.** The locks decide what is installed, and pip-audit
 checks them. Scorecard's scanner, OSV-Scanner, may instead read a range such
@@ -199,10 +215,13 @@ shipped"), each with its reason. Every quarter, for each one:
 2. If a fix has shipped, upgrade, then remove the row and its rule.
 3. If not, update the row's "Reviewed" date, and move its rule forward.
 
-The rules come in two kinds:
+The rules come in three kinds:
 
 - **`.grype.yaml`** (image scan): tied to the exact package version. A rule
   stops matching on its own when the image moves to another version.
+- **`requirements/audit-exceptions.toml`** (`make audit`, CI): tied to a package
+  version, to the locks it names and to a date, `expires`. After that date the
+  audit fails until the review.
 - **`osv-scanner.toml`** (Scorecard's Vulnerabilities check), in
   `requirements/` and in `frontend/`, next to the manifests they cover: tied to a date, `ignoreUntil`. After that date
   Scorecard reports the vulnerability again, and the score drops until the

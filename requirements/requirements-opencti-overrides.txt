@@ -1,0 +1,9 @@
+# Fixed versions `make lock` puts in requirements-opencti.lock.txt in place of the
+# ones pycti 7.261215.0 asks for (opentelemetry-api~=1.35.0, opentelemetry-sdk~=1.35.0,
+# setuptools~=82.0.0): those have known vulnerabilities and pycti has no newer release
+# (#1460).  The venv is installed with --no-deps, so pip does not refuse them.  The SDK
+# moves with the API, which it requires at its own version.  Check again when pycti
+# moves (docs/releasing.md): drop the lines its own ranges satisfy.
+opentelemetry-api>=1.45.2      # CVE-2026-126360 (1.45.2), CVE-2026-114603 (1.45.1)
+opentelemetry-sdk>=1.45.2
+setuptools>=84.1.0             # GHSA-xmj3-9gf7-h52w (84.1.0), CVE-2026-59890 (83.0.0)

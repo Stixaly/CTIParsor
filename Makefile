@@ -132,17 +132,13 @@ contract: .secrets/db_password
 # re-resolve against the current constraints instead of reusing old wheels).
 
 ## Scan the dependencies for known CVEs, as the CI dependency-audit job does:
-## the exact versions of the four PyPI locks (image, CI tools, scanner, the uv
-## `make lock` runs), and the UI's production packages.  Accepted ones are
-## listed in SECURITY.md.
-AUDIT_IGNORE ?= --ignore-vuln CVE-2026-137940
+## the exact versions of the eight Python locks (scripts/audit_locks.py), and the
+## UI's production packages.  Accepted ones are listed in SECURITY.md and
+## requirements/audit-exceptions.toml.
 audit:
 	docker run --rm -v "$$(pwd)":/audit -w /audit python:3.14-slim \
-	    sh -c "pip install --quiet --require-hashes -r requirements/requirements-audit.lock.txt && status=0 \
-	        && for lock in requirements/requirements.lock.txt requirements/requirements-ci.lock.txt requirements/requirements-audit.lock.txt requirements/requirements-uv.lock.txt; do \
-	            echo \"== \$$lock\"; python -m pip_audit -r \$$lock \
-	                --no-deps --disable-pip --progress-spinner off $(AUDIT_IGNORE) || status=1; done; \
-	        exit \$$status"
+	    sh -c "pip install --quiet --require-hashes -r requirements/requirements-audit.lock.txt \
+	        && python scripts/audit_locks.py"
 	@echo ""
 	@echo "=== npm dependency audit (production) ==="
 	docker run --rm -v "$$(pwd)/frontend":/ui -w /ui node:24-bookworm-slim \
