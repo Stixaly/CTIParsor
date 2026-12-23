@@ -1,6 +1,8 @@
 """Stage 3i: the associations of a run with their evidence, the added ones and the held ones (#1144)."""
 from __future__ import annotations
 
+import pytest
+
 from models.schemas import EntityType, RawEntity
 from pipeline.ioc_attribution import UNSUPPORTED, attribute, threat_spellings
 from pipeline.stage3_llm import IoCAssociation, LLMEnrichmentResult, RelationshipExtracted, RelationshipReview
@@ -52,8 +54,42 @@ def test_the_row_replaces_the_link_the_model_got_wrong():
 
 def test_the_quote_of_a_relationship_supports_the_association():
     rel = RelationshipExtracted(source_value=MD5, relationship_type="indicates", target_value="FooRat",
-                                evidence_text="This file is the RAT.")
-    out = attribute(f"FooRat came first.\n\n{MD5}\n", _md5(MD5), _llm((MD5, "FooRat"), relationships=[rel]))
+                                evidence_text="This file is the RAT that opened the door to the network.")
+    text = "FooRat came first.\n\nThis file is the RAT that opened the door to the network.\n\nHashes\n" + MD5 + "\n"
+    out = attribute(text, _md5(MD5), _llm((MD5, "FooRat"), relationships=[rel]))
+    assert _links(out) == [(MD5, "FooRat")] and out.held == []
+    # The same words, absent from the report, are the model's own.
+    out = attribute(f"FooRat came first.\n\nHashes\n{MD5}\n", _md5(MD5), _llm((MD5, "FooRat"), relationships=[rel]))
+    assert _links(out) == [] and len(out.held) == 1
+
+
+def test_a_link_the_model_read_as_denied_is_held_and_not_added_back():
+    rel = RelationshipExtracted(source_value=MD5, relationship_type="indicates", target_value="FooRat",
+                                assertion={"polarity": "denied"})
+    out = attribute(f"{MD5} FooRat\n", _md5(MD5), _llm((MD5, "FooRat"), relationships=[rel]))
+    assert out.associations == [] and len(out.held) == 1 and out.counts["abstained_denied"] == 1
+
+
+@pytest.mark.parametrize("entity, written", [("evil.example", "evil[.]example"), ("evil[.]example", "evil.example"),
+                                             ("http://evil.example/a", "hxxp://evil[.]example/a")])
+def test_a_value_the_model_writes_otherwise_follows_the_same_rule(entity, written):
+    kind = EntityType.URL if "/" in entity else EntityType.DOMAIN
+    entities = [RawEntity(value=entity, entity_type=kind, source="regex")]
+    out = attribute(f"FooRat came first.\n\nHosts\n{entity}\n", entities, _llm((written, "FooRat")))
+    assert out.associations == [] and len(out.held) == 1
+    out = attribute(f"{entity} FooRat\n", entities, _llm((written, "FooRat")))
+    assert [a.evidence_basis for a in out.associations] == ["row"] and out.held == []
+
+
+def test_two_paths_that_differ_by_case_are_two_values():
+    upper, lower = "http://evil.example/A", "http://evil.example/a"
+    entities = [RawEntity(value=v, entity_type=EntityType.URL, source="regex") for v in (upper, lower)]
+    out = attribute(f"{upper} FooRat\n{lower} BarLoader\n", entities, _llm())
+    assert _links(out) == [(upper, "FooRat"), (lower, "BarLoader")]
+
+
+def test_a_blank_name_is_left_out():
+    out = attribute(f"{MD5} FooRat\n", _md5(MD5), _llm((MD5, "   ")))
     assert _links(out) == [(MD5, "FooRat")] and out.held == []
 
 

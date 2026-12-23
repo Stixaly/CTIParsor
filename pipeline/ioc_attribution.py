@@ -9,14 +9,17 @@ report's own layout (`pipeline.ioc_layout`), with no model call, and:
 """
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from models.schemas import EntityType, RawEntity
+from models.schemas import AssertionPolarity, EntityType, RawEntity
 from pipeline.benign import benign_reason
+from pipeline.evidence_span import locate
 from pipeline.ioc_layout import NO_THREAT, NOT_FOUND, SENTENCE, IocLayout, Support
+from pipeline.ioc_role import _norm_with_map, cased_tail
 from pipeline.stage3_llm import IoCAssociation, LLMEnrichmentResult, RelationshipReview
 
 #: `relationships.held_reason` of an association no sentence, row or title links.
@@ -78,10 +81,30 @@ def _named_threats(entities: Sequence[RawEntity], llm: LLMEnrichmentResult) -> l
     return names
 
 
-def _quoted(llm: LLMEnrichmentResult) -> dict[tuple[str, str], str]:
-    """The sentence of each `indicates` relationship that carries one: Stage 3d read it."""
-    return {(r.source_value.casefold(), r.target_value.casefold()): r.evidence_text
-            for r in llm.relationships if r.relationship_type == "indicates" and r.evidence_text}
+#: A value as the report and the model may both write it: "evil[.]com" and "evil.com" are one, the paths /A and /a two.
+_ValueKey = tuple[str, str]
+_BRACKETS = re.compile(r"[\[\](){}]")
+
+
+def _value_key(value: str) -> _ValueKey:
+    bare = _BRACKETS.sub("", value.strip())
+    return _norm_with_map(bare)[0], cased_tail(bare)
+
+
+def _quoted(llm: LLMEnrichmentResult, text: str) -> tuple[dict[tuple[_ValueKey, str], str], set[tuple[_ValueKey, str]]]:
+    """What the model's `indicates` relationships say of each pair: the sentence it quotes, when the report holds
+    it, and the pairs the report denies."""
+    quotes: dict[tuple[_ValueKey, str], str] = {}
+    denied: set[tuple[_ValueKey, str]] = set()
+    for r in llm.relationships:
+        if r.relationship_type != "indicates":
+            continue
+        key = (_value_key(r.source_value), r.target_value.strip().casefold())
+        if r.assertion is not None and r.assertion.polarity == AssertionPolarity.DENIED:
+            denied.add(key)
+        elif r.evidence_text and locate(r.evidence_text, text) is not None:
+            quotes[key] = r.evidence_text
+    return quotes, denied
 
 
 def attribute(text: str, entities: Sequence[RawEntity], llm: LLMEnrichmentResult) -> Attribution:
@@ -89,8 +112,11 @@ def attribute(text: str, entities: Sequence[RawEntity], llm: LLMEnrichmentResult
 
     An association Stage 4 cannot build anyway (its value is not an observable of the report, or is on
     the list of legitimate values) stays as it is: Stage 4 records why it does not ship."""
-    values = {e.value.casefold(): e.value for e in entities if e.entity_type in _OBSERVABLES}
-    benign = {e.value.casefold() for e in entities
+    values = {_value_key(e.value): e.value for e in entities if e.entity_type in _OBSERVABLES}
+    by_text: dict[str, list[_ValueKey]] = {}
+    for known in values:
+        by_text.setdefault(known[0], []).append(known)
+    benign = {_value_key(e.value) for e in entities
               if e.entity_type in _OBSERVABLES and benign_reason(e.entity_type, e.value)}
     threats = threat_spellings(_named_threats(entities, llm))
     # The model may link an observable to a tool: its own names are searched too, for `support` only.
@@ -99,28 +125,32 @@ def attribute(text: str, entities: Sequence[RawEntity], llm: LLMEnrichmentResult
     cited = IocLayout(text, values.values(), linked)
     layout = IocLayout(text, values.values(), threats)
     owner = {s.casefold(): name for name, spellings in linked.items() for s in (name, *spellings)}
-    quoted = _quoted(llm)
-    already_held = {(r.source_value.casefold(), r.target_value.casefold()) for r in llm.rel_review}
+    quoted, denied = _quoted(llm, text)
+    already_held = {(_value_key(r.source_value), r.target_value.strip().casefold()) for r in llm.rel_review}
 
     out = Attribution()
     tally: Counter[str] = Counter()
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[_ValueKey, str]] = set()
     for assoc in llm.ioc_associations:
-        if not assoc.ioc_value or not assoc.malware_name:
+        name = (assoc.malware_name or "").strip()
+        if not assoc.ioc_value.strip() or not name:
             continue
-        value = values.get(assoc.ioc_value.casefold())
-        key = (assoc.ioc_value.casefold(), assoc.malware_name.casefold())
+        written = _value_key(assoc.ioc_value)
+        if written not in values and len(by_text.get(written[0], ())) == 1:     # the case of a path, read otherwise
+            written = by_text[written[0]][0]
+        value = values.get(written)
+        key = (written, name.casefold())
         if key in seen:
             continue
         seen.add(key)
         if value is None or key[0] in benign:
             out.associations.append(assoc)
             continue
-        found = cited.support(value, owner[key[1]])
+        found = None if key in denied else cited.support(value, owner.get(key[1], name))
         if found is not None:
             out.associations.append(_with_evidence(assoc, found, layout))
             tally[found.basis] += 1
-        elif key in quoted:
+        elif key in quoted and key not in denied:
             out.associations.append(assoc.model_copy(update={
                 "evidence_basis": SENTENCE, "evidence_text": quoted[key]}))
             tally[SENTENCE] += 1
@@ -132,13 +162,14 @@ def attribute(text: str, entities: Sequence[RawEntity], llm: LLMEnrichmentResult
                     target_value=assoc.malware_name, reason=UNSUPPORTED))
 
     same_threat = {s.casefold(): name for name, spellings in threats.items() for s in (name, *spellings)}
-    shipped = {(a.ioc_value.casefold(), same_threat.get((a.malware_name or "").casefold(), a.malware_name))
+    shipped = {(_value_key(a.ioc_value), same_threat.get((a.malware_name or "").casefold(), a.malware_name))
                for a in out.associations}
     for folded, value in values.items():
         if folded in benign:
             continue
         answer = layout.deduce(value)
-        if isinstance(answer, Support):
+        if isinstance(answer, Support) and not any(
+                pair == folded and same_threat.get(refused) == answer.threat for pair, refused in denied):
             if (folded, answer.threat) in shipped:
                 continue
             out.associations.append(_with_evidence(
@@ -147,9 +178,12 @@ def attribute(text: str, entities: Sequence[RawEntity], llm: LLMEnrichmentResult
             # The layout gives the link the model gave without evidence: nothing is left to decide.
             given = (folded, answer.threat)
             kept = [h for h in out.held
-                    if (h.source_value.casefold(), same_threat.get(h.target_value.casefold())) != given]
+                    if (_value_key(h.source_value), same_threat.get(h.target_value.casefold())) != given]
             tally["held"] -= len(out.held) - len(kept)
             out.held = kept
+            continue
+        if isinstance(answer, Support):              # the model read a sentence that denies the link
+            tally["abstained_denied"] += 1
             continue
         tally[f"abstained_{answer.reason}"] += 1
         if answer.reason not in (NO_THREAT, NOT_FOUND) and len(out.abstentions) < MAX_ABSTENTIONS:

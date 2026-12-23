@@ -25,6 +25,7 @@ from bisect import bisect_right
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
+from pipeline.evidence_span import sentence_bounds
 from pipeline.ioc_role import ReportContext, heading_title
 
 SENTENCE = "sentence"
@@ -40,6 +41,8 @@ NOT_FOUND = "not_found"                  # the report does not hold the value as
 
 _MAX_ROW_CHARS = 1_000
 _MAX_SENTENCE_CHARS = 1_000
+#: A sentence cut by the width of the page.  More lines is a table or a rule the sentence splitter read as one.
+_MAX_SENTENCE_LINES = 4
 _MAX_TITLE_CHARS = 80
 _MAX_TITLE_WORDS = 8
 #: The words a line may hold beside its observables and its threat, and still be a row.
@@ -54,8 +57,17 @@ _WORD = re.compile(r"[^\W\d_]{2,}")
 _CAPTION = re.compile(r"(?:table|tableau|appendix|annex|annexe)\s+[\dA-Z]{1,3}\b", re.IGNORECASE)
 #: Code, not a table: the strings of a YARA rule, an assignment.
 _CODE = re.compile(r"""^\s*[$\w.]+\s*\+?=\s*["'{\d]""")
+#: A line of prose, however short: "The sample <md5> was dropped by WellMess."
+_PROSE = re.compile(r"\b(?:is|are|was|were|be|been|has|have|had|by|that|which|est|sont|était|étaient|par|qui)\b",
+                    re.IGNORECASE)
+#: Words that deny ("is not linked to WellMess"): a line or a sentence that holds one is no evidence of a link.
+_DENIES = re.compile(r"\b(?:not|never|neither|nor|cannot|unrelated|"
+                     r"no (?:longer|link|evidence|relation(?:ship)?|connection|indication)|"
+                     r"ne|n['’]est|pas|aucune?|jamais|sans (?:lien|rapport))\b|n['’]t\b", re.IGNORECASE)
 _COLON_SPACE = re.compile(r":(?=\s)")
 _HEX = re.compile(r"[0-9a-fA-F]{32,128}")
+#: A run without a space longer than this around a name is a value; reading it whole for each name is quadratic.
+_MAX_WORD_CHARS = 300
 _SPACES = frozenset(" \t\r\n|")
 #: What a word holds when it is a path, a file name, a host or an address.
 _VALUE_CHARS = frozenset("./\\_@=%:")
@@ -96,10 +108,13 @@ def _is_part_of_a_value(text: str, start: int, end: int) -> bool:
     Read on the whole word, spaces to spaces, without the punctuation around it: "NIKOWIPER: hashes" and
     "NEARMISS/SDELETE" name a threat; "nikowiper.exe" and "https://host/nikowiper" do not."""
     lo, hi = start, end
-    while lo > 0 and text[lo - 1] not in _SPACES:
+    first, last = max(0, start - _MAX_WORD_CHARS), min(len(text), end + _MAX_WORD_CHARS)
+    while lo > first and text[lo - 1] not in _SPACES:
         lo -= 1
-    while hi < len(text) and text[hi] not in _SPACES:
+    while hi < last and text[hi] not in _SPACES:
         hi += 1
+    if start - lo == _MAX_WORD_CHARS or hi - end == _MAX_WORD_CHARS:
+        return True
     word = text[lo:hi].strip("()[]{}<>\"'“”‘’*`,;:.!?")
     if not any(c in _VALUE_CHARS for c in word):
         return False
@@ -122,6 +137,8 @@ class IocLayout:
         # "<hash>: WellMess" holds the hash: ReportContext reads a ":" as part of a word, whatever follows it.
         self._ctx = ReportContext(_COLON_SPACE.sub(";", text))
         self._ctx.index_values(self._values)
+        self._sentences = sentence_bounds(self._ctx.text)
+        self._sentence_starts = [start for start, _ in self._sentences]
         self._starts: list[int] = []
         self._lines: list[_Line] = []
         pos = 0
@@ -192,7 +209,9 @@ class IocLayout:
         text = self.text[line.start:line.end]
         if not line.observables or len(text) > _MAX_ROW_CHARS or _CODE.match(text):
             return False
-        return text.count("|") >= 2 or "\t" in text.strip() or self._words_beside(line) <= _MAX_ROW_WORDS
+        if text.count("|") >= 2 or "\t" in text.strip():
+            return True
+        return self._words_beside(line) <= _MAX_ROW_WORDS and not _PROSE.search(text)
 
     def _titles_of_rows(self) -> dict[int, _Line]:
         """For each row, by line number, the short title it stands under: the nearest one above, with only rows,
@@ -225,7 +244,7 @@ class IocLayout:
             line = self._lines[i]
             text = self._text_of(line)
             lengths = {len(h) for h in _HEX.findall(text)}
-            if not text or (lengths & seen):
+            if not text or len(text) > _MAX_ROW_CHARS or (lengths & seen):
                 return None
             seen |= lengths
             closed = _LABEL.search(text)
@@ -240,7 +259,11 @@ class IocLayout:
 
     def _source_of(self, index: int) -> tuple[str, _Line] | None:
         """The line that names the threats of the row at `index`, and what it is: the row itself, the name that
-        closes its entry, or the title above it."""
+        closes its entry, or the title above it.  None when that line denies something."""
+        source = self._naming_line(index)
+        return None if source is None or _DENIES.search(self._text_of(source[1])) else source
+
+    def _naming_line(self, index: int) -> tuple[str, _Line] | None:
         line = self._lines[index]
         if line.threats:
             return ROW, line
@@ -253,6 +276,16 @@ class IocLayout:
     def line_number(self, pos: int) -> int:
         """The 1-based number of the line that holds this offset."""
         return self._line_of(pos) + 1
+
+    def _sentence_at(self, pos: int) -> tuple[int, int]:
+        """The bounds of the sentence that holds this offset."""
+        at = bisect_right(self._sentence_starts, pos) - 1
+        return self._sentences[at] if at >= 0 else (pos, pos)
+
+    def _is_sentence(self, start: int, end: int) -> bool:
+        written = self.text[start:end].strip().splitlines()
+        return (end - start <= _MAX_SENTENCE_CHARS and len(written) <= _MAX_SENTENCE_LINES
+                and all(line.strip() for line in written) and not any(_CODE.match(line) for line in written))
 
     def _text_of(self, line: _Line) -> str:
         return self.text[line.start:line.end].strip()
@@ -297,19 +330,12 @@ class IocLayout:
         for at in self._ctx.mention_positions(value):
             index = self._line_of(at)
             line = self._lines[index]
-            is_row = self._is_row(line)
-            if threat in line.threats and (is_row or line.end - line.start <= _MAX_SENTENCE_CHARS):
-                here = Support(value, threat, ROW if is_row else SENTENCE, self._text_of(line), line.start)
-                if not is_row:
-                    return here
-                rows = rows or here
-                continue
-            if not is_row:
-                sentence = self._ctx.sentence_at(at)
-                start = self.text.rfind(sentence, 0, at + 1) if sentence else -1
-                if start >= 0 and len(sentence) <= _MAX_SENTENCE_CHARS \
-                        and threat in self._threats_in(start, start + len(sentence))[0]:
-                    return Support(value, threat, SENTENCE, " ".join(sentence.split()), start)
+            if not self._is_row(line):
+                start, end = self._sentence_at(at)
+                sentence = " ".join(self.text[start:end].split())
+                if self._is_sentence(start, end) and threat in self._threats_in(start, end)[0] \
+                        and not _DENIES.search(sentence):
+                    return Support(value, threat, SENTENCE, sentence, start)
                 continue
             answer = self._source_of(index)
             if answer is not None and threat in answer[1].threats:

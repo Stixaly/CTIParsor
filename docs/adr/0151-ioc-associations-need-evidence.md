@@ -31,14 +31,19 @@ title that names one malware. There is no sentence to quote.
    analyst accepts it. The observable and its Indicator still ship.
 6. **The role of the observable and the list of legitimate values keep the last word.** Stage 4 applies them to
    every association, whatever its evidence.
-7. **The evidence is never asked of the model.** The three fields are left out of the answer schema, and ignored in
+7. **Words that deny are no evidence.** A sentence, a row or a title that holds a negation, in English or in French,
+   supports nothing, nor does a pair the model read as denied: the association is held. A sentence is evidence whatever
+   it says otherwise, and on the recorded run the six associations a sentence supports are wrong; they ship with it.
+8. **The evidence is never asked of the model.** The three fields are left out of the answer schema, and ignored in
    an answer that carries them.
 
 ## Consequences
 
-- On the recorded run: 56 `indicates` instead of 183, 31 right instead of 39. Precision goes from 0.21 to 0.55 and
+- On the recorded run: 53 `indicates` instead of 183, 31 right instead of 39. Precision goes from 0.21 to 0.58 and
   recall from 0.64 to 0.51.
 - The review queue grows by the held associations. A row that gives the same link takes it out of the queue.
+- An association an analyst accepts ships without `x_evidence_text`: nothing in the report links the two, and the
+  decision is the reason. Rejected, it stays out of every rebuild. Its Indicator ships in both cases.
 - A report analysed before this decision keeps its associations when its bundle is rebuilt: they carry no evidence,
   and only a new analysis looks for it.
 - The strings and the metadata of a detection rule are code, not rows: the hashes of a YARA rule named after a malware
@@ -48,4 +53,4 @@ title that names one malware. There is no sentence to quote.
 
 - **Ask the model for a quote per association.** There is no sentence to quote in a table, and the list of values in
   a prompt is bounded (#1408).
-- **Drop the associations without evidence.** 19 of the 151 were right: an analyst can still accept them.
+- **Drop the associations without evidence.** 19 of the 152 were right: an analyst can still accept them.

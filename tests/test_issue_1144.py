@@ -98,7 +98,7 @@ def test_the_name_on_the_row_wins_over_the_title():
 
 # ── Abstentions ──────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("text", [f"{MD5} WellMess, dropped by APT29\n", f"## WellMess and CaddyWiper\n{MD5}\n",
+@pytest.mark.parametrize("text", [f"{MD5} WellMess (APT29)\n", f"## WellMess and CaddyWiper\n{MD5}\n",
                                   f"{MD5} WellMess caddywiper.exe\n"])
 def test_several_threats_give_nothing(text):
     answer = _layout(text, MD5).deduce(MD5)
@@ -182,3 +182,45 @@ def test_a_long_appendix_is_read_in_linear_time():
     seconds(200)
     small, large = min(seconds(1_000) for _ in range(2)), min(seconds(8_000) for _ in range(2))
     assert large < max(small, 0.02) * 24
+
+
+# ── Prose, denials, hostile text ─────────────────────────────────────────────
+
+def test_a_short_sentence_is_not_a_row():
+    layout = _layout(f"The sample {MD5} was dropped by WellMess.\n", MD5)
+    assert _reason(layout.deduce(MD5)) == NO_THREAT
+    assert layout.support(MD5, "WellMess").basis == SENTENCE
+
+
+@pytest.mark.parametrize("text", [
+    f"The hash {MD5} is not linked to WellMess, which is a separate family.\n",
+    f"We found no evidence that {MD5} belongs to the group behind the WellMess malware.\n",
+    f"Le fichier {MD5} n'est pas une variante du logiciel malveillant WellMess observé en mai.\n",
+    f"{MD5} | not WellMess | 2020\n", f"## Files unrelated to WellMess\n{MD5}\n"])
+def test_words_that_deny_the_link_are_no_evidence(text):
+    layout = _layout(text, MD5)
+    assert layout.support(MD5, "WellMess") is None and not isinstance(layout.deduce(MD5), Support)
+
+
+def test_only_the_sentence_of_the_value_counts():
+    text = f"The file {MD5} was sent in May to all the servers. WellMess came one year after that in another country.\n"
+    assert _layout(text, MD5).support(MD5, "WellMess") is None
+
+
+def test_a_block_of_lines_without_a_full_stop_is_not_a_sentence():
+    block = "\n".join(["These are the files that were seen on the servers of the victim", f"with the value {MD5} and",
+                       "many other things that nobody could explain at the time", "in the first months of the year",
+                       "and then a long list of names such as WellMess"])
+    assert _layout(block + "\n", MD5).support(MD5, "WellMess") is None
+
+
+def test_a_very_long_word_does_not_take_quadratic_time():
+    start = time.perf_counter()
+    layout = _layout("WellMess/" * 20_000 + f"\n{MD5} WellMess\n", MD5)
+    assert layout.deduce(MD5).threat == "WellMess"
+    assert time.perf_counter() - start < 10
+
+
+def test_the_evidence_of_an_entry_closed_by_a_name_is_bounded():
+    layout = _layout(f"{MD5}\n{'- ' * 1200}(WellMess)\n", MD5)
+    assert not isinstance(layout.deduce(MD5), Support)

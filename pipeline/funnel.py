@@ -116,7 +116,7 @@ def stage_volumes(stages: list[dict] | None, ledger: dict | None = None) -> list
                           n if isinstance(n, int) and not isinstance(n, bool) else 1)
             if sid == "3" and counts.get("ioc_omitted"):
                 _bump(removed, "ioc_omitted", counts["ioc_omitted"])
-        elif sid == "3d" and counts.get("held"):
+        elif sid in ("3d", "3i") and counts.get("held"):
             removed["held_for_review"] = counts["held"]
         elif sid == "3f" and counts.get("rejected"):
             removed["rejected_by_selection"] = counts["rejected"]
