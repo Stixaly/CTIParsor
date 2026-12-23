@@ -30,6 +30,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from api.admin_settings import freeze_for_job
 from api.auth.deps import importing_user_id
 from api.bundle_compare import compare_bundles
 from api.db import _lock, get_conn, now_iso, transaction
@@ -189,17 +190,21 @@ def rerun_job(request: Request, job_id: str, body: RerunRequest):
                     if again["status"] in FINALIZE_REFUSED_STATUSES:
                         raise HTTPException(409, f"Cannot rerun a job that is {again['status']!r}: its run is "
                                                  "still active — wait for it to finish")
+                    # The child takes the administrable settings' active revision as it is now (#1447), not the
+                    # parent's: its run reads the settings in force when it was asked for.
+                    settings_revision, settings_json = freeze_for_job(conn)
                     conn.execute(
                         "INSERT INTO jobs (id, original_filename, status, report_text, tlp_level, pap_level, "
                         "pipeline_mode, imported_by, extraction_scope_json, source_sha256, parent_job_id, run_label, "
-                        "run_config_overrides_json, inherit_decisions, created_at, updated_at) "
-                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        "run_config_overrides_json, inherit_decisions, settings_revision, settings_json, "
+                        "created_at, updated_at) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (child_id, parent["original_filename"], "uploaded", parent["report_text"],
                          parent["tlp_level"], parent["pap_level"], parent["pipeline_mode"],
                          importing_user_id(request) or parent["imported_by"],
                          parent["extraction_scope_json"], parent["source_sha256"], parent_id, label,
                          stored_overrides_json(overrides) if overrides else None,
-                         1 if body.inherit_decisions else 0, ts, ts),
+                         1 if body.inherit_decisions else 0, settings_revision, settings_json, ts, ts),
                     )
                     if parent["pipeline_mode"] == "enrich":
                         # The rerun enriches against the same baseline (ADR-0090).
