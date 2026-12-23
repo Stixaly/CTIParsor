@@ -481,15 +481,18 @@ def test_the_save_is_logged_with_its_revision_and_the_key_names_only(db, caplog)
     assert all("277" not in line and "0.31" not in line for line in lines), lines
 
 
-def test_the_put_is_in_the_audit_trail_without_its_values(auth_client, make_user, sign_in, db):
+def test_a_refused_put_is_in_the_audit_trail_without_what_it_held(auth_client, make_user, sign_in, db):
+    """What a saved set records is ADR-0150's (tests/test_issue_1449.py); a refused one records nothing it held."""
     headers = sign_in(make_user("admin"))
-    response = auth_client.put("/api/settings/llm", json={"values": {"LLM_TEMPERATURE": 1.7777},
-                                                          "expected_revision": None}, headers=headers)
-    assert response.status_code == 200, response.text
+    values = {"LLM_TEMPERATURE": 1.7777, "ANTHROPIC_API_KEY": "sk-SECRET-1448"}
+    response = auth_client.put("/api/settings/llm", json={"values": values, "expected_revision": None,
+                                                          "reason": "a refused reason"}, headers=headers)
+    assert response.status_code == 422, response.text
     with _conn(db) as conn:
-        rows = conn.execute("SELECT * FROM audit_events WHERE route = ?", ("/api/settings/llm",)).fetchall()
+        rows = [str(tuple(row)) for row in
+                conn.execute("SELECT * FROM audit_events WHERE route = ?", ("/api/settings/llm",)).fetchall()]
     assert rows, "no audit row for the PUT"
-    assert all("1.7777" not in str(row) for row in rows)
+    assert not any(text in row for row in rows for text in ("1.7777", "ANTHROPIC", "SECRET", "a refused reason"))
 
 
 @pytest.mark.parametrize("route", ["preview", "save"])

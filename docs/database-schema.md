@@ -464,7 +464,8 @@ CREATE TABLE audit_events (
     method     TEXT,
     route      TEXT NOT NULL,
     target     TEXT,                    -- JSON text of the path parameters, or of the
-                                        -- account or token a command-line change named
+                                        -- account or token a command-line change named, and for a settings
+                                        -- write its saved revisions, reason and changes (ADR-0150)
     status     INTEGER,
     outcome    TEXT NOT NULL CHECK (outcome IN ('ok','refused','error')),
     client     TEXT,

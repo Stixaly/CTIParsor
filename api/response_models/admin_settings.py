@@ -1,5 +1,5 @@
-"""Response models of the administrable settings (GET and PUT /api/settings/llm, the preview, #1447, #1448,
-ADR-0148, ADR-0149)."""
+"""Response models of the administrable settings (GET and PUT /api/settings/llm, the preview, the history and the
+restore, #1447, #1448, #1449, ADR-0148, ADR-0149, ADR-0150)."""
 from __future__ import annotations
 
 from typing import Literal
@@ -74,3 +74,42 @@ class LlmSettingsPreview(BaseModel):
     changes: list[SettingChange]
     warnings: list[SettingWarning]
     provider: ProviderState
+
+
+class RevisionChange(BaseModel):
+    """One name whose override differs between two revisions (#1449).  A null value is the deployment's value,
+    as the revision held no override for the name.  A name the registry no longer holds has no unit, and its
+    values are the stored text."""
+
+    key: str
+    old_value: float | int | bool | str | None
+    new_value: float | int | bool | str | None
+    unit: str
+    administrable: bool = Field(description="Whether the registry holds the name today.")
+
+
+class RevisionItem(BaseModel):
+    """One revision of the history, with its author, its reason and its changes against the revision before it."""
+
+    revision: int
+    created_at: str = Field(description="When the revision was appended, UTC, ISO 8601.")
+    author: str | None = Field(description="The username of the author; null when unknown or when there is no account.")
+    reason: str = Field(description="The reason stored with the revision; for a restore, it starts with "
+                                    "`Restored from revision <n>`.")
+    changes: list[RevisionChange]
+
+
+class LlmRevisionList(BaseModel):
+    """One page of the history, the newest revision first."""
+
+    active: int | None = Field(description="The active revision (the newest); null when there is none.")
+    revisions: list[RevisionItem]
+    next_before: int | None = Field(description="Pass it as `before` for the next page; null on the last page.")
+
+
+class LlmComparison(BaseModel):
+    """The changes from one revision to another; revision 0 is the state before any revision."""
+
+    from_revision: int
+    to_revision: int
+    changes: list[RevisionChange]

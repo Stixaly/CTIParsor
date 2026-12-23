@@ -21,7 +21,10 @@ class AuditEvent(Response):
     route: str = Field(description="The route template, for example /api/jobs/{job_id}; the raw path when no "
                                    "route matched; the command name for a command-line change.")
     target: dict | None = Field(description="The path parameters of the request, or the account or token id of "
-                                            "a command-line change.")
+                                            "a command-line change. A write of the administrable settings adds "
+                                            "saved_revision, previous_revision, reason (free text the administrator "
+                                            "wrote) and changes (name: [old, new], null for the deployment's value); "
+                                            "a path parameter keeps its name (#1449).")
     status: int | None = Field(description="The HTTP status of the answer; None for a command-line change.")
     outcome: str = Field(description="ok (2xx, 3xx), refused (401, 403, 404, 409, 429) or error (anything else).")
     client: str | None = Field(description="The client address as the application sees it.")

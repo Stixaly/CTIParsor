@@ -21,7 +21,7 @@ import json
 import math
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -253,7 +253,41 @@ def active_revision(conn: Any) -> tuple[int | None, dict[str, str]]:
                        "ORDER BY revision DESC LIMIT 1").fetchone()
     if row is None:
         return None, {}
-    return int(row[0]), json.loads(row[1])
+    values = _load(row[1])
+    if values is None:
+        raise RevisionUnreadable(int(row[0]))
+    return int(row[0]), values
+
+
+#: The widest revision number the table can hold (BIGINT).
+MAX_REVISION = 2**63 - 1
+
+
+class RevisionNotFound(LookupError):
+    """No revision has the number asked for (the routes answer 404)."""
+
+
+class RevisionUnreadable(ValueError):
+    """The stored values of a revision are not a JSON object (the routes of the history answer 409).  No route
+    writes such a row: only a write made in the database by hand can."""
+
+
+@dataclass(frozen=True)
+class Written:
+    """What one write did, as read under the write lock (#1449): the revision it answers (None: no revision),
+    the active one it replaced, the overrides before and after, and the reason it stored.  Nothing is
+    appended when `changed` is False."""
+
+    revision: int | None
+    previous: int | None
+    before: dict[str, str]
+    after: dict[str, str]
+    reason: str
+
+    @property
+    def changed(self) -> bool:
+        """Whether a revision was appended."""
+        return self.revision != self.previous
 
 
 def store_revision(conn: Any, values: Mapping[Any, Any], *, expected_revision: int | None,
@@ -267,6 +301,14 @@ def store_revision(conn: Any, values: Mapping[Any, Any], *, expected_revision: i
     and the active number is returned (None without a revision); the test runs under the lock,
     after the expected-revision check.
     """
+    return _write_revision(conn, values, expected_revision=expected_revision, author_id=author_id,
+                           reason=reason, if_changed=if_changed).revision
+
+
+def _write_revision(conn: Any, values: Mapping[Any, Any], *, expected_revision: int | None,
+                    author_id: str | None, reason: str, if_changed: bool) -> Written:
+    """store_revision's write, which also answers the previous revision and both sets of overrides (#1449):
+    all of it read under the lock, so an audit record names the revision this write really replaced."""
     clean = validate_settings(values)
     errors: dict[str, str] = {}
     if "\x00" in reason:
@@ -283,13 +325,13 @@ def store_revision(conn: Any, values: Mapping[Any, Any], *, expected_revision: i
         if active != expected_revision:
             raise SettingsConflict(active, expected_revision)
         if if_changed and clean == stored:
-            return active
+            return Written(active, active, stored, clean, reason)
         row = conn.execute(
             "INSERT INTO admin_setting_revisions (values_json, author_id, reason, created_at) "
             "VALUES (?,?,?,?) RETURNING revision",
             (json.dumps(clean, ensure_ascii=True, sort_keys=True), author_id, reason, now_iso()),
         ).fetchone()
-    return int(row[0])
+    return Written(int(row[0]), active, stored, clean, reason)
 
 
 def freeze_for_job(conn: Any) -> tuple[int | None, str | None]:
@@ -476,6 +518,20 @@ def plan(conn: Any, values: Mapping[Any, Any], environ: Mapping[str, str] | None
             "warnings": _warnings(clean, now, env)}
 
 
+def save_checked(conn: Any, values: Mapping[Any, Any], *, expected_revision: int | None, author_id: str | None,
+                 reason: str) -> Written:
+    """save, which answers what the write did (#1449, see Written).  Nothing is logged for an unchanged set."""
+    clean = validate_settings(values)
+    combined = check_combination(clean)
+    if combined:
+        raise SettingsRejected(combined)
+    written = _write_revision(conn, values, expected_revision=expected_revision, author_id=author_id,
+                              reason=reason, if_changed=True)
+    if written.changed:
+        logger.info(f"[settings] revision {written.revision} saved: {', '.join(sorted(clean)) or 'no override'}")
+    return written
+
+
 def save(conn: Any, values: Mapping[Any, Any], *, expected_revision: int | None, author_id: str | None,
          reason: str) -> int | None:
     """Append `values` as the next revision, or change nothing when it equals the active one (#1448).
@@ -483,13 +539,169 @@ def save(conn: Any, values: Mapping[Any, Any], *, expected_revision: int | None,
     validate_settings and check_combination first: a refusal writes nothing (SettingsRejected).  The write is
     store_revision's, with `if_changed`.  Logs the revision number and the names of the keys, never a value.
     """
-    clean = validate_settings(values)
-    combined = check_combination(clean)
-    if combined:
-        raise SettingsRejected(combined)
-    previous, _ = active_revision(conn)
-    revision = store_revision(conn, values, expected_revision=expected_revision, author_id=author_id,
-                              reason=reason, if_changed=True)
-    if revision != previous:
-        logger.info(f"[settings] revision {revision} saved: {', '.join(sorted(clean)) or 'no override'}")
-    return revision
+    return save_checked(conn, values, expected_revision=expected_revision, author_id=author_id, reason=reason).revision
+
+
+# ---------------------------------------------------------------------------
+# The history: the revisions, their comparison, a restore (#1449, ADR-0150)
+# ---------------------------------------------------------------------------
+
+def _load(text: str) -> dict[str, Any] | None:
+    """The overrides a stored text holds; None when it is not a JSON object."""
+    try:
+        values = json.loads(text)
+    except ValueError:
+        return None
+    return values if isinstance(values, dict) else None
+
+
+def _read_value(key: str, text: Any) -> Any:
+    """A stored text as the history answers it: the value of a registry setting, the text of any other name."""
+    spec = _BY_KEY.get(key)
+    if spec is None or not isinstance(text, str):
+        return text
+    try:
+        return _from_text(spec, text)
+    except ValueError:
+        return text
+
+
+def stored_values(conn: Any, revision: int) -> dict[str, str] | None:
+    """The overrides of one revision, as stored; None when no revision has that number, RevisionUnreadable when
+    its values are not a JSON object."""
+    if not 0 < revision <= MAX_REVISION:        # PostgreSQL refuses a number wider than its column
+        return None
+    row = conn.execute("SELECT values_json FROM admin_setting_revisions WHERE revision = ?", (revision,)).fetchone()
+    if row is None:
+        return None
+    values = _load(row[0])
+    if values is None:
+        raise RevisionUnreadable(revision)
+    return values
+
+
+def diff_values(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The names whose override differs between two sets, sorted by name.
+
+    A name a set does not hold is None: the deployment's value.  A registry name gives its value, a number or a
+    boolean; any other name gives its stored text, since it has no type any more.
+    """
+    out: list[dict[str, Any]] = []
+    for key in sorted(set(old) | set(new)):
+        before, after = old.get(key), new.get(key)
+        if before == after:
+            continue
+        spec = _BY_KEY.get(key)
+        out.append({
+            "key": key,
+            "old_value": None if before is None else _read_value(key, before),
+            "new_value": None if after is None else _read_value(key, after),
+            "unit": "" if spec is None else spec.unit,
+            "administrable": spec is not None,
+        })
+    return out
+
+
+def list_revisions(conn: Any, limit: int, before: int | None) -> dict[str, Any]:
+    """One page of the history, the newest revision first: at most `limit`, those below `before` when it is given.
+
+    Each revision names its author (the username, None when it is no account), its reason and its changes
+    against the revision before it.  `active` is the newest number and `next_before` the cursor of the next page
+    (None on the last).  A row whose values are not a JSON object is listed with no change and logged by its
+    number: it does not empty the page.
+    """
+    active = conn.execute("SELECT max(revision) FROM admin_setting_revisions").fetchone()[0]
+    where, params = ("WHERE r.revision < ? ", [before]) if before is not None else ("", [])
+    rows = conn.execute(
+        "SELECT r.revision, r.values_json, r.created_at, r.reason, u.username, "
+        "(SELECT p.values_json FROM admin_setting_revisions p WHERE p.revision < r.revision "
+        "ORDER BY p.revision DESC LIMIT 1) "
+        "FROM admin_setting_revisions r LEFT JOIN users u ON u.id = r.author_id "
+        f"{where}ORDER BY r.revision DESC LIMIT ?", (*params, limit + 1)).fetchall()
+    page = rows[:limit]
+    revisions = []
+    for number, text, created_at, reason, username, previous_text in page:
+        values = _load(text)
+        previous = {} if previous_text is None else _load(previous_text)
+        if values is None:
+            logger.error(f"[settings] revision {number}: its values are not readable")
+        changes = [] if values is None or previous is None else diff_values(previous, values)
+        revisions.append({"revision": int(number), "created_at": created_at, "author": username,
+                          "reason": reason, "changes": changes})
+    return {"active": None if active is None else int(active), "revisions": revisions,
+            "next_before": int(page[-1][0]) if len(rows) > limit else None}
+
+
+def compare_revisions(conn: Any, from_revision: int, to_revision: int) -> list[dict[str, Any]]:
+    """The changes from one revision to another.  Revision 0 is the state before any revision: no override.
+
+    RevisionNotFound when a revision does not exist.
+    """
+    old: dict[str, str] | None = {} if from_revision == 0 else stored_values(conn, from_revision)
+    new = stored_values(conn, to_revision)
+    if old is None or new is None:
+        raise RevisionNotFound(from_revision if old is None else to_revision)
+    return diff_values(old, new)
+
+
+def _candidate(revision: int, values: Mapping[str, str],
+               leave_out: Sequence[str]) -> tuple[dict[str, Any], dict[str, str]]:
+    """The overrides of `revision` without `leave_out`, typed as validate_settings reads them, and each name of
+    `leave_out` that the revision does not hold."""
+    unknown = {name: f"is not in revision {revision}" for name in leave_out if name not in values}
+    candidate = {key: _from_stored(key, text) for key, text in values.items() if key not in leave_out}
+    return candidate, unknown
+
+
+def restore_plan(conn: Any, revision: int, leave_out: Sequence[str],
+                 environ: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """What restoring `revision` would do, written nowhere (#1449): plan's answer for its overrides without `leave_out`.
+
+    A name of `leave_out` the revision does not hold is an error on that name.  RevisionNotFound when no revision
+    has the number.
+    """
+    values = stored_values(conn, revision)
+    if values is None:
+        raise RevisionNotFound(revision)
+    candidate, unknown = _candidate(revision, values, leave_out)
+    answer = plan(conn, candidate, environ)
+    errors = shown_errors({**answer["errors"], **unknown})
+    return {**answer, "errors": errors, "valid": not errors}
+
+
+def restore(conn: Any, revision: int, *, leave_out: Sequence[str], expected_revision: int | None,
+            author_id: str | None, reason: str) -> Written:
+    """Append a revision holding the overrides of `revision` without `leave_out` (#1449, ADR-0150).
+
+    The values come from the database, never from the caller, and are checked against today's registry, bounds
+    and combinations: each refused name is named in a SettingsRejected, and nothing is written.  A name the
+    registry no longer holds, or a value it now refuses, is refused unless `leave_out` names it: the deployment's
+    value then applies.  The stored reason is `Restored from revision <n>`, then `: <reason>` when there is one.
+    An identical set appends nothing (`Written.changed` is False).  RevisionNotFound when no revision has the number.
+    """
+    values = stored_values(conn, revision)
+    if values is None:
+        raise RevisionNotFound(revision)
+    candidate, unknown = _candidate(revision, values, leave_out)
+    _, refused = _check_fields(candidate)
+    if refused or unknown:
+        raise SettingsRejected({**refused, **unknown})
+    prefix = f"Restored from revision {revision}"
+    room = _MAX_REASON_CHARS - len(prefix) - 2
+    if len(reason) > room:
+        raise SettingsRejected({"reason": f"longer than {room} characters"})
+    text = prefix + (f": {reason}" if reason else "")
+    return save_checked(conn, candidate, expected_revision=expected_revision, author_id=author_id, reason=text)
+
+
+def audit_detail(written: Written) -> dict[str, Any]:
+    """What the audit trail records of a write that appended a revision (#1449): the two numbers, the reason (free
+    text the administrator wrote) and each name whose override changed, as [old, new]; null: the deployment's value."""
+    changes: dict[str, list[Any]] = {}
+    for key in sorted(set(written.before) | set(written.after)):
+        old, new = written.before.get(key), written.after.get(key)
+        if old != new:
+            changes[key] = [None if old is None else _read_value(key, old),
+                            None if new is None else _read_value(key, new)]
+    return {"saved_revision": written.revision, "previous_revision": written.previous, "reason": written.reason,
+            "changes": changes}

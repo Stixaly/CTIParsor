@@ -80,7 +80,8 @@ are unchanged.
 
 Both routes are administrator-only (`api/auth/permissions.py`). The preview is limited to 60 requests a minute, the
 save to 30. The body forbids unknown fields and takes at most 100 keys. The audit trail records each POST and PUT
-(ADR-0097 item 17) with its status and no body, so the audit row of a PUT holds no value; the preview is a POST and
+(ADR-0097 item 17) with its status and no body, so the audit row of a PUT holds no value
+(amended by ADR-0150: the row of a saved set holds its reason and its changes); the preview is a POST and
 is audited the same way.
 
 A body of the wrong shape (an unknown field, more than 100 settings, `values` that is not an object, no

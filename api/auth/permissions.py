@@ -116,6 +116,11 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/settings/llm"): "admin",
     ("POST", "/api/settings/llm/preview"): "admin",
     ("PUT", "/api/settings/llm"): "admin",
+    # The history (ADR-0150, #1449): two reads, a restore preview that writes nothing, and the restore itself.
+    ("GET", "/api/settings/llm/revisions"): "admin",
+    ("GET", "/api/settings/llm/compare"): "admin",
+    ("POST", "/api/settings/llm/revisions/{revision}/restore/preview"): "admin",
+    ("POST", "/api/settings/llm/revisions/{revision}/restore"): "admin",
     # settings.py
     ("GET", "/api/settings/corpora"): "admin",
     ("GET", "/api/settings/formats"): "admin",
