@@ -723,6 +723,12 @@
         "3"
       ]
     },
+    "env LLM_PROBE_TIMEOUT_S": {
+      "set": false,
+      "values": [
+        "3"
+      ]
+    },
     "env LLM_PROVIDER": {
       "set": true,
       "values": [
@@ -1351,6 +1357,12 @@
       "set": true,
       "values": [
         ""
+      ]
+    },
+    "env VISION_PROBE_TIMEOUT_S": {
+      "set": false,
+      "values": [
+        "10"
       ]
     },
     "env VISION_PROVIDER": {
