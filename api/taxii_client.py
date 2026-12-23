@@ -34,7 +34,7 @@ import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 import httpx
 
@@ -678,6 +678,30 @@ def parse_taxii_collections(data: bytes) -> list[TaxiiCollection]:
     return out
 
 
+def parse_taxii_objects(data: bytes) -> tuple[list[dict[str, Any]], bool, str | None]:
+    """Strictly parse a TAXII 2.1 objects response.
+
+    Returns (objects, more, next). Accepts both the TAXII envelope
+    ({"objects": [...], "more": ..., "next": ...}, as medallion returns) and a
+    STIX 2.1 bundle wrapper ({"type": "bundle", "objects": [...]}); every entry
+    must be a JSON object.
+    """
+    payload = _parse_json(data)
+    if not isinstance(payload, dict) or not isinstance(payload.get("objects"), list):
+        raise TaxiiResponseError("objects response must be an object with an 'objects' list")
+    if any(not isinstance(obj, dict) for obj in payload["objects"]):
+        raise TaxiiResponseError("objects response entries must be JSON objects")
+    more = payload.get("more", False)
+    if type(more) is not bool:
+        raise TaxiiResponseError("objects response: 'more' must be a boolean")
+    nxt = payload.get("next")
+    if nxt is not None and (not isinstance(nxt, str) or not nxt.strip()):
+        raise TaxiiResponseError("objects response: 'next' must be a non-empty string")
+    if more and not nxt:
+        raise TaxiiResponseError("objects response: 'more' is true without a 'next' cursor")
+    return list(payload["objects"]), more, nxt
+
+
 def parse_taxii_status(data: bytes) -> TaxiiStatus:
     """Strictly parse a TAXII 2.1 Status resource."""
     payload = _parse_json(data)
@@ -1051,6 +1075,41 @@ class TaxiiClient:
                     raise TaxiiCollectionError(f"TAXII collection {cid!r} does not allow writes")
                 return col
         raise TaxiiCollectionError(f"TAXII collection {cid!r} was not found")
+
+    def get_status(self, api_root: str, status_id: str) -> TaxiiStatus:
+        """Fetch a TAXII 2.1 Status resource (polling an asynchronous push)."""
+        sid = status_id.strip() if isinstance(status_id, str) else ""
+        if (
+            not sid
+            or len(sid) > 256
+            or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in sid)
+            or any(c in sid for c in "/?#")
+        ):
+            raise TaxiiResponseError("invalid TAXII status id")
+        status_url = f"{api_root.rstrip('/')}/status/{sid}/"
+        resp = self._request("GET", status_url, expected_statuses=(200,))
+        return parse_taxii_status(resp.content)
+
+    def get_objects(self, api_root: str, collection_id: str, *, max_pages: int = 10000) -> list[dict[str, Any]]:
+        """Read back the objects of a TAXII 2.1 collection (GET .../objects/).
+
+        Follows the `more`/`next` pagination of the TAXII envelope, bounded by
+        `max_pages`. Used to qualify a push against a real server (ADR-0145).
+        """
+        cid = validate_collection_id(collection_id)
+        base_url = f"{api_root.rstrip('/')}/collections/{cid}/objects/"
+        url = base_url
+        objects: list[dict[str, Any]] = []
+        for _page in range(max_pages):
+            resp = self._request("GET", url, expected_statuses=(200,))
+            page_objects, more, nxt = parse_taxii_objects(resp.content)
+            objects.extend(page_objects)
+            if not more:
+                return objects
+            if not nxt:
+                raise TaxiiResponseError("objects response: 'more' is true without a 'next' cursor")
+            url = f"{base_url}?next={quote(nxt, safe='')}"
+        raise TaxiiResponseError(f"objects pagination exceeded {max_pages} pages")
 
     def push_bundle(self, bundle: dict[str, Any] | bytes) -> TaxiiPushResult:
         """Validate, batch, and push a STIX 2.1 bundle to the configured TAXII collection.
