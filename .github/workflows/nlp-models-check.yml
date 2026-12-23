@@ -1,0 +1,57 @@
+name: NLP Models Provenance
+
+on:
+  schedule:
+    - cron: "19 6 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - requirements/nlp-models.toml
+      - scripts/check_nlp_models.py
+      - docker/warm_models.py
+      - .github/workflows/nlp-models-check.yml
+  pull_request:
+    paths:
+      - requirements/nlp-models.toml
+      - scripts/check_nlp_models.py
+      - docker/warm_models.py
+      - .github/workflows/nlp-models-check.yml
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Check mode to run
+        type: choice
+        default: inventory
+        options:
+          - inventory
+          - check-updates
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  provenance:
+    name: Audit NLP model manifest and upstream metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Offline inventory and warm_models.py cross-check
+        run: python scripts/check_nlp_models.py inventory --offline --markdown --summary-out "$GITHUB_STEP_SUMMARY"
+
+      - name: Check upstream model metadata (read-only)
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'check-updates')
+        env:
+          CHECK_MODE: ${{ inputs.mode }}
+        run: python scripts/check_nlp_models.py check-updates --markdown --summary-out "$GITHUB_STEP_SUMMARY"

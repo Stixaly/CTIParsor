@@ -118,4 +118,5 @@ nav:
       - Contributing: project/contributing.md
       - Releasing: releasing.md
       - Dependencies: dependencies.md
+      - NLP Models Provenance: nlp-models.md
       - OpenSSF Best Practices: openssf-best-practices.md

@@ -1,0 +1,130 @@
+# Authoritative manifest of upstream NLP model resources referenced by CTIParsor (#1466).
+#
+# Provenance policy:
+# - Never fabricate SHA-1 commit revisions or SHA-256 weight hashes.
+# - Leave unverified fields explicitly empty so `scripts/check_nlp_models.py inventory`
+#   reports them as metadata warnings until locked from a verified local cache or
+#   upstream release metadata.
+# - Adopting any model revision change or license change requires an evaluation run
+#   under ADR-0060 and #1377 before updating this manifest.
+#
+# To lock a verified Hugging Face revision and file hashes from an offline cache:
+#   1. Record the immutable 40-hex snapshot commit directory name in `approved_revision`.
+#   2. Compute SHA-256 for each cached weight/config file:
+#        sha256sum <cache>/models--<org>--<repo>/snapshots/<rev>/<filename>
+#   3. Populate `expected_sha256 = { "<filename>" = "<64-hex>" }`.
+#   4. Run `python scripts/check_nlp_models.py verify-cache --cache-dir <cache> --require-all`.
+#
+# To lock a verified spaCy model release:
+#   1. Record the exact release version (e.g. "3.8.0") in `approved_revision`.
+#   2. Populate `expected_sha256` with the verified wheel or archive files in your cache.
+
+schema_version = 1
+default_eval_gate = "ADR-0060 and #1377"
+
+[[models]]
+id = "all-MiniLM-L6-v2"
+provider = "huggingface"
+repo = "sentence-transformers/all-MiniLM-L6-v2"
+package = ""
+env_var = "TTP_EMBEDDING_MODEL"
+default_id = "all-MiniLM-L6-v2"
+enabled_by_default = true
+usage = "Stage 2c semantic TTP detection and ATT&CK retrieval index construction"
+license = "Apache-2.0"
+license_source = "THIRD_PARTY_NOTICES.md (cardData.license read 2026-11-01)"
+license_notes = "Base model nreimers/MiniLM-L6-H384-uncased (MIT); licenses of its training datasets are not verified."
+approved_revision = ""
+rebuilds_indexes = [
+  "pipeline/data/mitre_embeddings.npy",
+  "pipeline/data/mitre_embeddings_meta.json",
+  "pipeline/data/attack_retrieval_embeddings.npy",
+  "pipeline/data/attack/20.0/mitre_embeddings.npy",
+  "pipeline/data/attack/20.0/mitre_embeddings_meta.json",
+  "pipeline/data/attack/20.0/attack_retrieval_embeddings.npy",
+]
+rebuild_command = "python scripts/build_indexes.py --only embeddings && python scripts/build_indexes.py --only retrieval"
+eval_gate = "ADR-0060 and #1377"
+rollback_instructions = "Restore the previous approved_revision and expected_sha256 in requirements/nlp-models.toml, restore the matching HF_HOME snapshot, revert TTP_EMBEDDING_MODEL if overridden, and restore the matching mitre_embeddings* and attack_retrieval_embeddings.npy files from git."
+
+[models.expected_sha256]
+
+[[models]]
+id = "gliner_large-v2.1"
+provider = "huggingface"
+repo = "urchade/gliner_large-v2.1"
+package = ""
+env_var = "GLINER_MODEL"
+default_id = "urchade/gliner_large-v2.1"
+enabled_by_default = true
+usage = "Stage 2e GLiNER named-entity recognition"
+license = "Apache-2.0"
+license_source = "THIRD_PARTY_NOTICES.md (cardData.license read 2026-11-01)"
+license_notes = "Backbone microsoft/deberta-v3-large (MIT); training dataset urchade/pile-mistral-v0.1 (Apache-2.0)."
+approved_revision = ""
+rebuilds_indexes = []
+rebuild_command = ""
+eval_gate = "ADR-0060 and #1377"
+rollback_instructions = "Restore the previous approved_revision and expected_sha256 in requirements/nlp-models.toml, restore the matching HF_HOME snapshot, and revert GLINER_MODEL if overridden."
+
+[models.expected_sha256]
+
+[[models]]
+id = "CyNER-2.0-DeBERTa-v3-base"
+provider = "huggingface"
+repo = "PranavaKailash/CyNER-2.0-DeBERTa-v3-base"
+package = ""
+env_var = "CYNER_MODEL"
+default_id = "PranavaKailash/CyNER-2.0-DeBERTa-v3-base"
+enabled_by_default = false
+usage = "Stage 2d optional CyNER NER (CYNER_ENABLED=true)"
+license = "MIT"
+license_source = "THIRD_PARTY_NOTICES.md (cardData.license read 2026-11-01)"
+license_notes = "Base model microsoft/deberta-v3-base (MIT); augmented dataset MIT; original CyNER training dataset license is not verified."
+approved_revision = ""
+rebuilds_indexes = []
+rebuild_command = ""
+eval_gate = "ADR-0060 and #1377"
+rollback_instructions = "Restore the previous approved_revision and expected_sha256 in requirements/nlp-models.toml, restore the matching HF_HOME snapshot (or set CYNER_ENABLED=false), and revert CYNER_MODEL if overridden."
+
+[models.expected_sha256]
+
+[[models]]
+id = "en_core_web_lg"
+provider = "spacy"
+repo = "explosion/spacy-models"
+package = "en-core-web-lg"
+env_var = ""
+default_id = "en_core_web_lg"
+enabled_by_default = false
+usage = "Stage 2 optional spaCy NER (not baked into default Docker image, #1377)"
+license = "MIT"
+license_source = "Declared in manifest; verify upstream explosion/spacy-models release notes before install"
+license_notes = "Not installed by the Docker image or bootstrap; THIRD_PARTY_NOTICES.md states operator-installed spaCy models carry their own licenses."
+approved_revision = ""
+rebuilds_indexes = []
+rebuild_command = ""
+eval_gate = "ADR-0060 and #1377"
+rollback_instructions = "Reinstall the previously approved en-core-web-lg release wheel/version verified by SHA-256, or uninstall the optional package so Stage 2 disables spaCy NER cleanly."
+
+[models.expected_sha256]
+
+[[models]]
+id = "en_core_web_sm"
+provider = "spacy"
+repo = "explosion/spacy-models"
+package = "en-core-web-sm"
+env_var = ""
+default_id = "en_core_web_sm"
+enabled_by_default = false
+usage = "Stage 2 fallback optional spaCy NER (not baked into default Docker image, #1377)"
+license = "MIT"
+license_source = "Declared in manifest; verify upstream explosion/spacy-models release notes before install"
+license_notes = "Not installed by the Docker image or bootstrap; THIRD_PARTY_NOTICES.md states operator-installed spaCy models carry their own licenses."
+approved_revision = ""
+rebuilds_indexes = []
+rebuild_command = ""
+eval_gate = "ADR-0060 and #1377"
+rollback_instructions = "Reinstall the previously approved en-core-web-sm release wheel/version verified by SHA-256, or uninstall the optional package so Stage 2 disables spaCy NER cleanly."
+
+[models.expected_sha256]
