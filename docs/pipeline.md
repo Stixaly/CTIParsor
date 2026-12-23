@@ -417,11 +417,13 @@ rows; the build record carries no overrides, since Stages 4–5 never read them.
 Stage order note: 3b, 3d, 3f and 3e run **per chunk**; 3doc reads the whole
 document once and its result joins the per-chunk ones; 3t reads the whole
 document once, after the merge, on every named-entity candidate; 3c runs
-**once per document**, after every result has been merged; 3r (enrich mode
-only, ADR-0090) runs once per document after 3c, on the merged result; 2f runs
+**once per document**, after every result has been merged; 3i (ADR-0151) runs once
+per document after 3c, without a model call: it gives each IoC association the
+sentence, the table row or the title that links it, and holds the others; 3r (enrich mode
+only, ADR-0090) runs once per document after 3i, on the merged result; 2f runs
 right before Stage 4, whose Vulnerability objects it feeds. The boxes are drawn
 in that execution order, the order of the CLI's stage ids too:
-`1 1f 2 2b 2c 2d 2e 2g 3 3d 3f 3e 3doc 3t 3r 2f 4 4b 4c 5` (3b and 3c have no id of
+`1 1f 2 2b 2c 2d 2e 2g 3 3d 3f 3e 3doc 3t 3i 3r 2f 4 4b 4c 5` (3b and 3c have no id of
 their own: 3b is part of Stage 3, 3c always runs).
 
 ## Read bounds: when a stage does not read the whole document (#940, ADR-0110)

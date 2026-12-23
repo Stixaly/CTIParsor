@@ -296,6 +296,7 @@ const STEP_STATUS_LABELS: Record<string, string> = {
   not_configured: 'the provider is not configured',
   egress_refused: 'the TLP policy forbids sending the test to this provider',
   disabled: 'this step is disabled in the settings',
+  not_allowed: 'this deployment does not allow this provider',
   timeout: 'no answer in time',
   unreachable: 'the server cannot be reached',
   access_denied: 'the server refused the access (HTTP 401 or 403)',
@@ -308,8 +309,8 @@ const STEP_STATUS_LABELS: Record<string, string> = {
   wrong_answer: 'the answer is not the one that was expected',
   failed: 'the step failed',
 }
-// `disabled` and `egress_refused` are not run at all: neither a success nor a failure.
-const NOT_RUN_STATUSES = ['disabled', 'egress_refused']
+// `disabled`, `egress_refused` and `not_allowed` are not run at all: neither a success nor a failure.
+const NOT_RUN_STATUSES = ['disabled', 'egress_refused', 'not_allowed']
 const stepOutcome = (status: string): 'ok' | 'failed' | 'not_run' =>
   status === 'ok' ? 'ok' : NOT_RUN_STATUSES.includes(status) ? 'not_run' : 'failed'
 const OUTCOME_LABELS = { ok: 'Succeeded', failed: 'Failed', not_run: 'Not run' }

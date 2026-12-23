@@ -287,6 +287,57 @@ describe('SettingsHistory — late answers (#1449)', () => {
   })
 })
 
+describe('SettingsHistory — provider and model (#1450)', () => {
+  it('shows a change of provider and model in the restore preview, with their sources, and enables Restore', async () => {
+    api.previewRestore.mockResolvedValue(preview({
+      changes: [],
+      choice_change: {
+        old: { provider: 'vllm', model: 'served-model', source: 'revision' },
+        new: { provider: 'ollama', model: 'llama3', source: 'deployment' },
+      },
+    }))
+    renderHistory()
+    fireEvent.click(await restoreButton(2))
+    const region = await regionOf(2)
+    expect(await within(region).findByText('Provider')).toBeTruthy()
+    expect(within(region).getByText('Model')).toBeTruthy()
+    expect(region).toHaveTextContent('ollama (deployment)')
+    expect(region).toHaveTextContent('llama3 (deployment)')
+    expect(within(region).queryByText(/Nothing would change/)).toBeNull()
+    await waitFor(() => expect(within(region).getByRole('button', { name: 'Restore' })).toBeEnabled())
+  })
+
+  it('leaves out the refused provider by its name: the server leaves its model out with it', async () => {
+    api.previewRestore.mockImplementation(async (_revision: number, leaveOut: string[]) => (
+      leaveOut.includes('LLM_PROVIDER')
+        ? preview({ errors: {} })
+        : preview({ valid: false, changes: [], errors: { LLM_PROVIDER: 'the provider is not allowed' } })
+    ))
+    renderHistory()
+    fireEvent.click(await restoreButton(2))
+    const region = await regionOf(2)
+    fireEvent.click(await within(region).findByRole('button', { name: 'Leave out LLM_PROVIDER' }))
+    await waitFor(() => expect(api.previewRestore).toHaveBeenLastCalledWith(2, ['LLM_PROVIDER']))
+  })
+
+  it('shows two warnings of the same key, each with its own text', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    api.previewRestore.mockResolvedValue(preview({
+      warnings: [
+        { key: 'LLM_TIMEOUT', message: 'the budget is small' },
+        { key: 'LLM_TIMEOUT', message: 'the timeout is short' },
+      ],
+    }))
+    renderHistory()
+    fireEvent.click(await restoreButton(2))
+    const region = await regionOf(2)
+    expect(await within(region).findByText(/the budget is small/)).toBeTruthy()
+    expect(within(region).getByText(/the timeout is short/)).toBeTruthy()
+    expect(consoleError.mock.calls.some(call => String(call[0]).includes('same key'))).toBe(false)
+    consoleError.mockRestore()
+  })
+})
+
 describe('SettingsHistory — focus (#1449)', () => {
   it('moves the focus to the preview, which opens below the table', async () => {
     renderHistory()

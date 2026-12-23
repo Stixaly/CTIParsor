@@ -14,7 +14,8 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
@@ -50,6 +51,8 @@ from pipeline.llm_parse import (
     response_schema_ctx,
     strip_reasoning,
 )
+from pipeline.llm_providers import DEFAULT_ANTHROPIC_MODEL as _DEFAULT_ANTHROPIC_MODEL
+from pipeline.llm_providers import PROVIDER_MODEL_ENV as _PROVIDER_MODEL_ENV
 from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.stage3f_ttp_select import TtpReview
 from pipeline.stix_rel_spec import (
@@ -299,11 +302,32 @@ def _sanitize_text_for_prompt(text: str, max_length: int = 10000) -> str:
 
 _PROVIDER = os.environ.get("LLM_PROVIDER", "anthropic").lower()
 
-#: One place for the Anthropic default, because it was three and they disagreed:
-#: the call site said `claude-3-5-sonnet-latest` while the log label and
-#: .env.example both said `claude-sonnet-4-6`, so the model actually used was not
-#: the one the logs reported. 3-5-sonnet is also several generations behind.
-_DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
+#: (provider, model) for the text in this context, over the process's own (#1450): a process that
+#: serves several analyses (the API, the queue loop) reads the pair of one without touching os.environ.
+_TEXT_CHOICE: ContextVar[tuple[str, str] | None] = ContextVar("text_choice", default=None)
+
+
+@contextmanager
+def text_choice(choice: tuple[str, str] | None) -> Iterator[None]:
+    """Use `choice` (provider, model) for the text inside this block; None keeps the process's own."""
+    token = _TEXT_CHOICE.set(tuple(choice) if choice else None)  # type: ignore[arg-type]
+    try:
+        yield
+    finally:
+        _TEXT_CHOICE.reset(token)
+
+
+def chosen_text() -> tuple[str, str] | None:
+    """The (provider, model) of the context, None when the process's own applies."""
+    return _TEXT_CHOICE.get()
+
+
+def text_provider() -> str:
+    """The provider of the text here: the context's choice, else LLM_PROVIDER as read at import."""
+    chosen = _TEXT_CHOICE.get()
+    return chosen[0] if chosen is not None else _PROVIDER
+
+
 
 # --- Lazy client initialization ---
 _anthropic_client = None
@@ -585,6 +609,11 @@ class IoCAssociation(BaseModel):
     ioc_value: str
     malware_name: str | None = None
     relationship_type: str = "indicates"
+    # #1144: the words of the report that link the two, filled by Stage 3i after the answer
+    # (`_ASSOCIATION_EVIDENCE`): "sentence", "row" or "title", the text, its line in the report.
+    evidence_basis: str | None = None
+    evidence_text: str | None = None
+    evidence_line: int | None = None
 
 
 class NamedEntityQuote(BaseModel):
@@ -706,6 +735,19 @@ def _strip_review_fields(schema: dict) -> None:
         schema["required"] = [r for r in required if r not in _REVIEW_FIELDS]
 
 
+#: What Stage 3i writes on an association (#1144): never asked of the model, ignored in an answer.
+_ASSOCIATION_EVIDENCE = ("evidence_basis", "evidence_text", "evidence_line")
+
+
+def _strip_association_evidence(schema: dict) -> None:
+    """The associations' evidence leaves the wire schema: the code finds it in the report."""
+    items = schema["properties"]["ioc_associations"]["items"]
+    for name in _ASSOCIATION_EVIDENCE:
+        items["properties"].pop(name, None)
+    if isinstance(items.get("required"), list):
+        items["required"] = [r for r in items["required"] if r not in _ASSOCIATION_EVIDENCE]
+
+
 @lru_cache(maxsize=1)
 def extraction_response_schema() -> dict:
     """The chunk-extraction answer: LLMEnrichmentResult, with the closed lists."""
@@ -716,6 +758,7 @@ def extraction_response_schema() -> dict:
     # #1274: the internal review-queue fields are filled by the code after the
     # answer — they leave the wire schema too.
     _strip_review_fields(schema)
+    _strip_association_evidence(schema)
     return schema
 
 
@@ -746,6 +789,7 @@ def extraction_response_schema_no_rels() -> dict:
     # #1274: rel_review leaves with relationships; ttp_review / entity_review
     # are internal review-queue fields, not answer fields.
     _strip_review_fields(schema)
+    _strip_association_evidence(schema)
     return schema
 
 
@@ -1173,7 +1217,7 @@ def _call_anthropic_impl(system: str, user: str, max_tokens: int | None = None) 
     max_tokens = max_tokens or _MAX_OUTPUT_TOKENS
     t0 = time.monotonic()
     try:
-        _ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", _DEFAULT_ANTHROPIC_MODEL)
+        _ANTHROPIC_MODEL = provider_model("anthropic")
         _schema = effective_response_schema()
         _constraint, _path = (provider_json_constraint("anthropic", str(_schema.get("title", "response")), _schema)
                               if _schema is not None else ({}, "none"))
@@ -1411,7 +1455,7 @@ def _call_llm(system: str, user: str, provider: str | None = None,
     # entity list and answer format to the 32 000 default.
     sanitized_user = _sanitize_text_for_prompt(user, max_length=max_prompt_length or _MAX_PROMPT_LENGTH)
 
-    prov = (provider or _PROVIDER).lower()
+    prov = (provider or text_provider()).lower()
     # The seed is a standard parameter on these servers only; Mistral names it
     # differently and Gemini's compatibility layer does not document it.
     sampling = sampling_options(seed_ok=prov in ("vllm", "ollama", "lmstudio"))
@@ -1431,28 +1475,23 @@ def _dispatch_llm(prov: str, system: str, sanitized_user: str, sampling: dict,
         return _call_anthropic(system, sanitized_user, max_tokens=max_output_tokens)
     elif prov == "gemini":
         client = _get_gemini_client()
-        _GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-pro")
-        return _call_openai_compatible(client, _GEMINI_MODEL, system, sanitized_user, "Gemini",
+        return _call_openai_compatible(client, provider_model(prov), system, sanitized_user, "Gemini",
                                        sampling=sampling, max_tokens=max_output_tokens)
     elif prov == "mistral":
         client = _get_mistral_client()
-        _MISTRAL_MODEL = os.environ.get("MISTRAL_MODEL", "mistral-small-latest")
-        return _call_openai_compatible(client, _MISTRAL_MODEL, system, sanitized_user, "Mistral",
+        return _call_openai_compatible(client, provider_model(prov), system, sanitized_user, "Mistral",
                                        sampling=sampling, max_tokens=max_output_tokens)
     elif prov == "ollama":
         client = _get_ollama_client()
-        _OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.2")
-        return _call_openai_compatible(client, _OLLAMA_MODEL, system, sanitized_user, "Ollama",
+        return _call_openai_compatible(client, provider_model(prov), system, sanitized_user, "Ollama",
                                        sampling=sampling, max_tokens=max_output_tokens)
     elif prov == "lmstudio":
         client = _get_lmstudio_client()
-        _LMSTUDIO_MODEL = os.environ.get("LMSTUDIO_MODEL", "lmstudio-model")
-        return _call_openai_compatible(client, _LMSTUDIO_MODEL, system, sanitized_user, "LMStudio",
+        return _call_openai_compatible(client, provider_model(prov), system, sanitized_user, "LMStudio",
                                        sampling=sampling, max_tokens=max_output_tokens)
     elif prov == "vllm":
         client = _get_vllm_client()
-        _VLLM_MODEL = os.environ.get("VLLM_MODEL", "vllm-model")
-        return _call_openai_compatible(client, _VLLM_MODEL, system, sanitized_user, "vLLM",
+        return _call_openai_compatible(client, provider_model(prov), system, sanitized_user, "vLLM",
                                        extra_body=vllm_extra_body(), sampling=sampling,
                                        max_tokens=max_output_tokens)
     return ""
@@ -1478,15 +1517,6 @@ def sampling_options(seed_ok: bool = True) -> dict:
     return opts
 
 
-#: The env var and the default of each provider's model name.
-_PROVIDER_MODEL_ENV = {
-    "anthropic": ("ANTHROPIC_MODEL", _DEFAULT_ANTHROPIC_MODEL),
-    "gemini":    ("GEMINI_MODEL", "gemini-2.5-pro"),
-    "mistral":   ("MISTRAL_MODEL", "mistral-small-latest"),
-    "ollama":    ("OLLAMA_MODEL", "llama3.2"),
-    "lmstudio":  ("LMSTUDIO_MODEL", "lmstudio-model"),
-    "vllm":      ("VLLM_MODEL", "vllm-model"),
-}
 
 #: The display name of each provider, for `provider_label`.
 _PROVIDER_LABEL = {
@@ -1501,7 +1531,10 @@ _LABEL_PROVIDER = {label.lower(): prov for prov, label in _PROVIDER_LABEL.items(
 
 def provider_model(provider: str | None = None) -> str:
     """The model the given (or global) provider would use: its name only, never a key or a URL."""
-    prov = (provider or _PROVIDER).lower()
+    prov = (provider or text_provider()).lower()
+    chosen = _TEXT_CHOICE.get()
+    if chosen is not None and chosen[0] == prov:
+        return chosen[1]
     entry = _PROVIDER_MODEL_ENV.get(prov)
     if entry is None:
         return prov
@@ -1511,7 +1544,7 @@ def provider_model(provider: str | None = None) -> str:
 
 def provider_label(provider: str | None = None) -> str:
     """'Provider/model' for the given (or global) provider — what a run used."""
-    prov = (provider or _PROVIDER).lower()
+    prov = (provider or text_provider()).lower()
     label = _PROVIDER_LABEL.get(prov)
     if label is None:
         return prov
@@ -1522,7 +1555,7 @@ def provider_missing(provider: str | None = None) -> list[str]:
     """The NAMES of what the given (or global) provider still lacks: an env var
     name, or the SDK package.  Values never leave the process — a diagnostic may
     show these, never the key itself (ADR-0112)."""
-    prov = (provider or _PROVIDER).lower()
+    prov = (provider or text_provider()).lower()
     missing: list[str] = []
     if prov == "anthropic":
         if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
@@ -1607,19 +1640,19 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
         "consensus_model": provider_label(second) if second else "",
         "prompts": all_prompts_fingerprint(),
         "sampling": sampling_options(),
-        "vllm": vllm_extra_body() if _PROVIDER == "vllm" else {},
+        "vllm": vllm_extra_body() if text_provider() == "vllm" else {},
         # Issue #955: whether the per-call JSON schemas are sent, and through
         # which request field each provider takes them — the path the run
         # actually used, recorded here so a checkpoint never resumes across
         # a change of it.
         "json_schema": {
             "enabled": json_constraint_enabled(),
-            "path": json_constraint_path(_PROVIDER),
+            "path": json_constraint_path(text_provider()),
             "consensus_path": json_constraint_path(second) if second else "",
             # verify_3d and type_3t answer an array: listed only where the
             # provider is sent a constraint for it (llm_parse).
             "calls": ([c for c in ("extraction", "doc_relations", "verify_3d", "select_3f", "type_3t")
-                       if c not in ("verify_3d", "type_3t") or array_root_constrained(_PROVIDER)]
+                       if c not in ("verify_3d", "type_3t") or array_root_constrained(text_provider())]
                       + (["extraction_no_rels", "pair_verdict"] if rel_mode == "two_pass" else [])),
         },
         # Issue #964: the two-pass relation mode changes what Stage 3 returns
@@ -1670,7 +1703,7 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
 
 def _provider_ready(provider: str | None = None) -> bool:
     """Returns False if the given (or global) provider cannot make API calls."""
-    prov = (provider or _PROVIDER).lower()
+    prov = (provider or text_provider()).lower()
     if prov == "anthropic":
         _anthropic_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
         return bool(_anthropic_key)
@@ -2308,6 +2341,10 @@ def _parse_llm_response(raw_text: str) -> LLMEnrichmentResult | None:
     if isinstance(normalized_json, dict):
         for field_name in _REVIEW_FIELDS:
             normalized_json.pop(field_name, None)
+        for item in normalized_json.get("ioc_associations") or []:
+            if isinstance(item, dict):
+                for field_name in _ASSOCIATION_EVIDENCE:
+                    item.pop(field_name, None)
     dropped = 0
     for _ in range(5):
         try:

@@ -241,7 +241,8 @@ def test_a_restore_preview_writes_nothing_and_says_what_would_change(db, temp_db
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["valid"] is True and body["revision"] == 2 and body["errors"] == {}
-    assert [(c["key"], c["old_value"], c["new_value"]) for c in body["changes"]] == [("LLM_TIMEOUT", 300, 200)]
+    assert [(c["key"], c["old_value"], c["new_value"]) for c in body["changes"]] == [
+        ("LLM_TIMEOUT", 300, 200), ("LLM_RETRY_MAX_DELAY", 900, 600)]     # its default is 3 times the timeout
     assert body["provider"]["name"] == "anthropic"
     assert _rows(db) == before
 

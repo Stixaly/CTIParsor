@@ -98,6 +98,14 @@ def _why(kind: str, sro: Mapping[str, Any], info: Mapping[str, Any],
     return None
 
 
+#: What Stage 3i found the link in (#1144).
+_ASSOCIATION_BASIS = {
+    "sentence": "A sentence of the report",
+    "row": "A table row or a list entry of the report",
+    "title": "The title above the value in the report",
+}
+
+
 def _ioc_association(info: Mapping[str, Any]) -> str | None:
     ioc = _named(info.get("ioc_value"))
     if ioc is None:
@@ -105,6 +113,9 @@ def _ioc_association(info: Mapping[str, Any]) -> str | None:
     malware = _named(info.get("malware_name"))
     if malware is None:
         return f"The report associates the indicator value {ioc} with this malware."
+    where = _ASSOCIATION_BASIS.get(str(info.get("basis")))
+    if where is not None:
+        return f"{where} links the indicator value {ioc} to **{malware}**."
     return f"The report associates the indicator value {ioc} with **{malware}**."
 
 

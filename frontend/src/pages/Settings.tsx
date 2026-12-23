@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchCorpora, fetchFormats, addCorpus, setCorpusEnabled, removeCorpus, syncCorpus, rebuildCorpora, errorDetail } from '../api/client'
 import type { CorpusConfig, CorpusFileError, CorpusRebuildSummary, FormatInfo } from '../types'
+import SettingsEditor from '../components/settings/SettingsEditor'
 import SettingsHistory from '../components/settings/SettingsHistory'
 
 const inp: React.CSSProperties = {
@@ -426,6 +427,7 @@ export default function Settings() {
         rules until their parser ships.
       </p>
 
+      <SettingsEditor />
       <SettingsHistory />
     </div>
   )

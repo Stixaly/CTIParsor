@@ -691,6 +691,15 @@ _OBSERVABLE_SCO_TYPES: frozenset[str] = frozenset({
 _EV_OBSERVED = {"x_evidence_label": "observed"}
 _EV_REPORTED = {"x_evidence_label": "reported"}
 
+
+def _association_evidence(assoc: Any) -> dict[str, str]:
+    """The properties of the `indicates` an IoC association builds: the sentence, the row or the title
+    that links it, when Stage 3i recorded one (#1144; a report analysed before has none)."""
+    if not assoc.evidence_text:
+        return _EV_REPORTED
+    return {**_EV_REPORTED, "x_evidence_text": assoc.evidence_text}
+
+
 # The targets product is not built when the report names several threat actors
 # (ledger `refused` reason, beside the review reasons of Stage 4b).
 AMBIGUOUS_ACTOR = "ambiguous_actor"
@@ -2041,11 +2050,12 @@ def build_stix_bundle(
                 rel = _add_relationship(
                     stix_objects, existing_indicator, "indicates", malware,
                     confidence=0.8, pol_index=_pol_index, seen=seen_rel_keys,
-                    custom=_EV_REPORTED, ledger=led, downgrades=_downgrades,
+                    custom=_association_evidence(assoc), ledger=led, downgrades=_downgrades,
                 )
                 if rel is not None:
                     led.object(rel, "ioc_association", ioc_value=assoc.ioc_value,
-                               malware_name=assoc.malware_name)
+                               malware_name=assoc.malware_name, basis=assoc.evidence_basis,
+                               evidence_line=assoc.evidence_line)
             continue
 
         # #958 item 4: the figure origin is visible on the SCO's ledger entry on
@@ -2099,11 +2109,12 @@ def build_stix_bundle(
                     rel = _add_relationship(
                         stix_objects, indicator, "indicates", malware,
                         confidence=0.8, pol_index=_pol_index, seen=seen_rel_keys,
-                        custom=_EV_REPORTED, ledger=led, downgrades=_downgrades,
+                        custom=_association_evidence(assoc), ledger=led, downgrades=_downgrades,
                     )
                     if rel is not None:
                         led.object(rel, "ioc_association", ioc_value=assoc.ioc_value,
-                                   malware_name=assoc.malware_name)
+                                   malware_name=assoc.malware_name, basis=assoc.evidence_basis,
+                                   evidence_line=assoc.evidence_line)
                 # Same as a new Indicator: its SCO is based-on it (a no-op when
                 # the SCO is the one already linked, which the seen set decides).
                 _based_on(indicator, sco)
@@ -2133,11 +2144,12 @@ def build_stix_bundle(
             if not _association_refused(sco, indicator, malware, assoc):
                 rel = _add_relationship(stix_objects, indicator, "indicates", malware,
                                         confidence=0.8, pol_index=_pol_index,
-                                        seen=seen_rel_keys, custom=_EV_REPORTED, ledger=led,
+                                        seen=seen_rel_keys, custom=_association_evidence(assoc), ledger=led,
                                         downgrades=_downgrades)
                 if rel is not None:
                     led.object(rel, "ioc_association", ioc_value=assoc.ioc_value,
-                               malware_name=assoc.malware_name)
+                               malware_name=assoc.malware_name, basis=assoc.evidence_basis,
+                               evidence_line=assoc.evidence_line)
             _based_on(indicator, sco)
         except Exception as exc:
             logger.warning(f"[Stage 4] indicator not built for {assoc.ioc_value!r}: "

@@ -1,0 +1,75 @@
+name: Python locks maintenance
+
+# Quarterly regeneration of all eight Python lock files together (#1463,
+# ADR-0075, ADR-0080).  Runs `scripts/lock.sh` with LOCK_FLAGS=--upgrade without
+# GH_TOKEN, verifies shared versions and the ruff/reuse pre-commit hooks (#1176),
+# runs the #1460 audit (`scripts/audit_locks.py`), and proposes at most one
+# summary pull request on `chore/quarterly-python-locks` with no auto-merge.
+on:
+  schedule:
+    - cron: "17 6 1 1,4,7,10 *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Regenerate and verify locks without pushing a branch or opening a pull request"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  maintain-locks:
+    name: Regenerate and verify Python locks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'Stixaly/CTIParsor'
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Guard trusted ref
+        shell: bash
+        env:
+          TARGET_REF: ${{ github.ref }}
+        run: |
+          if [ "$TARGET_REF" != "refs/heads/main" ]; then
+            echo "::error::Python locks maintenance must run from refs/heads/main (got $TARGET_REF)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install audit and packaging tools (by hash, ADR-0080)
+        run: pip install --require-hashes --no-deps -r requirements/requirements-audit.lock.txt
+
+      - name: Regenerate, verify, and audit Python locks
+        shell: bash
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python scripts/maintain_python_locks.py prepare --report-out "$RUNNER_TEMP/lock-maintenance.json" --run-url "$RUN_URL"
+
+      - name: Publish maintenance pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          REPO: ${{ github.repository }}
+        run: |
+          args=(--report-in "$RUNNER_TEMP/lock-maintenance.json" --repo "$REPO")
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          python scripts/maintain_python_locks.py publish "${args[@]}"

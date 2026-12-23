@@ -19,15 +19,19 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from api import llm_choice
 from api.admin_settings import (
+    MAX_ATTEMPTS,
     MAX_REVISION,
     RevisionNotFound,
     RevisionUnreadable,
     SettingsConflict,
     SettingsRejected,
+    Written,
     active_revision,
     audit_detail,
     compare_revisions,
+    current_choice,
     effective_settings,
     list_revisions,
     plan,
@@ -47,7 +51,7 @@ from api.response_models.admin_settings import (
     LlmSettingsPreview,
     LlmSettingsResponse,
 )
-from api.routes.llm import _from_workers
+from api.routes.llm import _from_workers, ask_for_diagnostic
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -108,14 +112,25 @@ def _conflict(active: int | None) -> JSONResponse:
         "active_revision": active})
 
 
+def _refresh_after(written: Written) -> None:
+    """Ask for a new diagnostic when the write changed the provider or the model: the published one is about the
+    previous pair (#1450)."""
+    if current_choice(written.before) != current_choice(written.after):
+        ask_for_diagnostic()
+
+
 def _published_answer() -> dict[str, Any] | None:
     """The diagnostic the provider state is read from: the newest one a worker published (role api), or the
     local cache while it is fresh (other roles).  Nothing is probed here (#1448)."""
     if role() == "api":
         return _from_workers()
     from pipeline import llm_diagnostic
+    from pipeline.stage3_llm import text_choice
 
-    hit = llm_diagnostic._CACHE.get(llm_diagnostic._env_key())
+    with get_conn() as conn:
+        choice = llm_choice.active_choice(conn)
+    with text_choice(choice):
+        hit = llm_diagnostic._CACHE.get(llm_diagnostic._env_key())
     if hit is None or time.monotonic() - hit[0] >= llm_diagnostic._CACHE_TTL_S:
         return None
     return hit[1]
@@ -129,7 +144,10 @@ def _provider_state() -> dict[str, str]:
     if answer is None:
         from pipeline import stage3_llm
 
-        return {"name": stage3_llm._PROVIDER, "state": "unknown", "detail": "no diagnostic is available yet"}
+        with get_conn() as conn:
+            chosen = llm_choice.active_choice(conn)
+        return {"name": chosen.provider if chosen else stage3_llm._PROVIDER, "state": "unknown",
+                "detail": "no diagnostic is available yet"}
     if (answer.get("evaluated_by") or {}).get("state") in ("no_worker", "pending"):
         return {"name": answer["provider"], "state": "unknown", "detail": "no worker has published a diagnostic yet"}
     probe = answer["model_probe"]
@@ -148,7 +166,15 @@ def get_llm_settings(request: Request):
     (null when no revision exists).  A running analysis is never changed by this answer."""
     with get_conn() as conn:
         revision, values = active_revision(conn)
-    return {"revision": revision, "settings": effective_settings(values)}
+    choice, deployment = current_choice(values), llm_choice.deployment_choice()
+    allowed = llm_choice.allowed_providers()
+    return {"revision": revision, "provider": choice.provider, "max_attempts": MAX_ATTEMPTS,
+            "choice": {"provider": choice.provider, "model": choice.model,
+                       "source": "revision" if llm_choice.choice_in(values) else "deployment",
+                       "deployment_provider": deployment.provider, "deployment_model": deployment.model,
+                       "allowed": allowed, "model_keys": {name: llm_choice.MODEL_KEYS[name] for name in allowed},
+                       "refused": bool(llm_choice.check(values)[1])},
+            "settings": effective_settings(values)}
 
 
 @router.get("/llm/revisions", response_model=LlmRevisionList)
@@ -232,6 +258,7 @@ def restore_llm_settings(revision: int, body: RestoreBody, request: Request,
         return _conflict(exc.active)
     if written.changed:
         request.state.audit_detail = audit_detail(written)
+        _refresh_after(written)
     return get_llm_settings(request)
 
 
@@ -255,4 +282,5 @@ def put_llm_settings(body: SettingsSaveBody, request: Request,
         return _conflict(exc.active)
     if written.changed:
         request.state.audit_detail = audit_detail(written)
+        _refresh_after(written)
     return get_llm_settings(request)

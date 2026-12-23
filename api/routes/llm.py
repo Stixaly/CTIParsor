@@ -14,13 +14,14 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import ValidationError
 
-from api import inference_test
+from api import inference_test, llm_choice
 from api.db import get_conn, now_iso
 from api.queue_loop import _PG_NOW_ISO, LEASE_TIMEOUT_S, role
 from api.rate_limit import limiter
 from api.response_models.llm import (
     DiagnosticRefresh,
     EgressPreview,
+    InferenceTestBody,
     InferenceTestRequested,
     InferenceTestStatus,
     LlmDiagnostic,
@@ -47,20 +48,24 @@ def _verdict(decision: EgressDecision) -> dict:
             responses={400: {"description": "Unknown TLP level."}})
 def get_egress(tlp: str | None = Query(None, description="CLEAR, GREEN, AMBER, AMBER+STRICT or RED; "
                                                          "absent = the default marking.")):
-    """May a report marked `tlp` go to the configured text and figure providers?"""
+    """May a report marked `tlp` go to the text and figure providers a new analysis would use?"""
     from pipeline.orchestrator import text_egress
+    from pipeline.stage3_llm import text_choice
     from pipeline.vlm import vision_provider_name
 
     try:
         level = egress.effective_tlp(tlp)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    named = vision_provider_name()
-    return {
-        "tlp": level,
-        "text": _verdict(text_egress(level)),
-        "figures": _verdict(egress.decide(level, named)) if named else None,
-    }
+    with get_conn() as conn:
+        choice = llm_choice.active_choice(conn)
+    with text_choice(choice):
+        named = vision_provider_name()
+        return {
+            "tlp": level,
+            "text": _verdict(text_egress(level)),
+            "figures": _verdict(egress.decide(level, named)) if named else None,
+        }
 
 
 def _field(answer: dict[str, Any], dotted: str) -> Any:
@@ -97,8 +102,13 @@ def _published(result_json: str | None) -> dict[str, Any] | None:
 def _unworked(state: str, reason: str, workers: list[dict[str, Any]]) -> dict[str, Any]:
     """The API's own environment, nothing probed: no worker has an answer to serve (#1442)."""
     from pipeline.llm_diagnostic import from_environment
+    from pipeline.stage3_llm import text_choice
 
-    return {**from_environment(reason), "evaluated_by": {"role": "api", **_LOCAL, "state": state, "workers": workers}}
+    with get_conn() as conn:
+        choice = llm_choice.active_choice(conn)
+    with text_choice(choice):
+        answer = from_environment(reason)
+    return {**answer, "evaluated_by": {"role": "api", **_LOCAL, "state": state, "workers": workers}}
 
 
 def _from_workers() -> dict[str, Any]:
@@ -153,8 +163,13 @@ def get_diagnostic():
     if role() == "api":
         return _from_workers()
     from pipeline.llm_diagnostic import diagnostic
+    from pipeline.stage3_llm import text_choice
 
-    return {**diagnostic(), "evaluated_by": {"role": role(), **_LOCAL}}
+    with get_conn() as conn:
+        choice = llm_choice.active_choice(conn)
+    with text_choice(choice):
+        answer = diagnostic()
+    return {**answer, "evaluated_by": {"role": role(), **_LOCAL}}
 
 
 @router.post("/diagnostic/refresh", status_code=202, response_model=DiagnosticRefresh,
@@ -164,30 +179,47 @@ def refresh_diagnostic(request: Request):
     """Ask for a fresh diagnostic (#1442).  In role `api` the request is recorded and the
     worker publishes again within a few seconds; in role `all` the local cache is dropped.
     Answers 202 with the time the request was recorded."""
+    return {"requested_at": ask_for_diagnostic()}
+
+
+def ask_for_diagnostic() -> str:
+    """Ask for a fresh diagnostic, and return when it was asked: a route, or a save that changed the provider."""
     if role() == "api":
         with get_conn() as conn:
             conn.execute(
                 f"INSERT INTO diagnostic_requests (id, requested_at) VALUES (1, {_PG_NOW_ISO}) "
                 "ON CONFLICT (id) DO UPDATE SET requested_at = excluded.requested_at")
             row = conn.execute("SELECT requested_at FROM diagnostic_requests WHERE id = 1").fetchone()
-        return {"requested_at": row["requested_at"]}
+        return str(row["requested_at"])
     from pipeline.llm_diagnostic import reset_cache
 
     reset_cache()
-    return {"requested_at": now_iso()}
+    return now_iso()
 
 
 @router.post("/inference-test", status_code=202, response_model=InferenceTestRequested,
              responses={409: {"description": "A worker is not running, or a test is already queued or running."},
+                        422: {"description": "The provider is not one this deployment allows, or the model name is "
+                                             "refused."},
                         429: {"description": "The last test finished less than 30 s ago (Retry-After)."}})
 @limiter.limit("5/minute")
-def request_inference_test(request: Request):
-    """Ask a worker to test the text model and the vision model now (#1445). No parameter: the test sends its own
-    short prompt and its own generated image, to the providers the settings already name. Answers 202; the
-    answer comes from GET /api/llm/inference-test."""
+def request_inference_test(request: Request, body: InferenceTestBody | None = None):
+    """Ask a worker to test the text model and the vision model now (#1445). The test sends its own short prompt
+    and its own generated image. Without a body it uses the active settings; with one, the provider and the model
+    it names (#1450), which must be a provider the deployment allows: it is the test a change of provider or model
+    needs before it is saved. Answers 202; the answer comes from GET /api/llm/inference-test."""
+    candidate = None
+    if body is not None:
+        model_key = llm_choice.MODEL_KEYS.get(body.provider, "model")
+        clean, errors = llm_choice.check({llm_choice.PROVIDER_KEY: body.provider, model_key: body.model}
+                                         if body.provider in llm_choice.MODEL_KEYS
+                                         else {llm_choice.PROVIDER_KEY: body.provider})
+        if errors:
+            raise HTTPException(422, "; ".join(f"{key} {why}" for key, why in errors.items()))
+        candidate = llm_choice.choice_in(clean)
     if not inference_test.worker_running():
         raise HTTPException(409, "no worker is running: nothing was started")
-    asked = inference_test.request_test()
+    asked = inference_test.request_test(candidate)
     if asked is not None:
         return asked
     if inference_test.status()["state"] == "done":

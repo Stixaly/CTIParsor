@@ -1,5 +1,5 @@
 """Response models of api/routes/llm.py."""
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from api.response_models import Response as ApiResponse
 
@@ -48,6 +48,19 @@ class ModelProbe(ApiResponse):
                                         "/v1/models: at most 50, each at most 200 characters, redacted; never a URL.")
     suggestion: ModelSuggestion | None = Field(default=None, description="The one served id the configured name "
                                                "plausibly meant; null when none or several match.")
+
+
+class ProviderChoice(ApiResponse):
+    """One provider an administrator may choose (LLM_ADMIN_PROVIDERS), as the worker sees it (#1450)."""
+
+    provider: str
+    model: str = Field(description="The active model for the active provider; for another, the one the deployment "
+                                   "names for it.")
+    host: str | None = Field(description="The host the deployment's own address names; it cannot be changed here.")
+    local: bool = Field(description="Whether the host is local, so that every TLP marking may go to it.")
+    configured: bool = Field(description="Whether the worker has what it needs (a key, the SDK) to call it.")
+    missing: list[str] = Field(description="The NAMES of what it lacks; never a value.")
+    model_probe: ModelProbe
 
 
 class VisionStatus(ApiResponse):
@@ -112,11 +125,14 @@ class LlmDiagnostic(ApiResponse):
     exposes, booleans, and the NAMES of the missing settings — never a key or a
     base URL."""
 
-    provider: str = Field(description="LLM_PROVIDER as the pipeline reads it.")
+    provider: str = Field(description="The text provider a new analysis would use: the one chosen in the settings, "
+                                      "else LLM_PROVIDER.")
     model: str = Field(description="The model that provider would use.")
     provider_configured: bool = Field(description="Whether the provider has what it needs (a key, the SDK) to call.")
     missing: list[str] = Field(description="The NAMES of what the provider still lacks (env var names); never values.")
     model_probe: ModelProbe
+    choices: list[ProviderChoice] = Field(default_factory=list, description="The providers an administrator may "
+                                          "choose; empty when the worker is of an earlier version.")
     vision: VisionStatus
     egress: EgressPreview = Field(description="The egress verdicts for the default marking (STIX_TLP, AMBER if unset).")
     stage3: Stage3Status
@@ -136,7 +152,7 @@ class InferenceStep(ApiResponse):
     """One step of the on-demand inference test (#1445): a status and a fixed sentence, never the prompt, the
     image or the model's answer."""
 
-    status: str = Field(description="ok, not_configured, egress_refused, disabled, timeout, unreachable, "
+    status: str = Field(description="ok, not_configured, egress_refused, disabled, not_allowed, timeout, unreachable, "
                                     "access_denied, model_absent, http_error, incompatible, empty_answer, truncated, "
                                     "invalid_answer, wrong_answer or failed.")
     provider: str | None = Field(description="The provider's name (LLM_PROVIDER or VISION_PROVIDER); null when "
@@ -148,6 +164,22 @@ class InferenceStep(ApiResponse):
     structured: str = Field(description="json_schema when a schema was sent with the request, none otherwise.")
     probe_waived: bool | None = Field(description="Vision only: true when VISION_ASSUME_CAPABLE waives the probe; "
                                                   "null for the text step.")
+
+
+class InferenceTestBody(BaseModel):
+    """The provider and the model to test before they are saved (#1450)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str = Field(max_length=40)
+    model: str = Field(max_length=200)
+
+
+class InferenceCandidate(ApiResponse):
+    """The provider and the model a test was asked for."""
+
+    provider: str
+    model: str
 
 
 class InferenceTestRequested(ApiResponse):
@@ -167,6 +199,8 @@ class InferenceTestStatus(ApiResponse):
     started_at: str | None = Field(description="When a worker took it; null while queued.")
     finished_at: str | None = Field(description="When it finished; null while queued or running.")
     worker_id: str | None = Field(description="The queue loop that took it (`host:pid:hex`); null while queued.")
+    candidate: InferenceCandidate | None = Field(description="The provider and model the test was asked for (#1450); "
+                                                             "null when it tests the active settings.")
     text: InferenceStep | None = Field(description="The text step; null while unknown or when the stored answer "
                                                    "does not read.")
     vision: InferenceStep | None = Field(description="The vision step; null while unknown or when the stored answer "

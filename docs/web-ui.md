@@ -392,6 +392,18 @@ button runs it again. A refused start (403 for a non-administrator, 409 when no
 worker runs or a test is under way, 429 within 30 seconds of the last test's
 end) appears in an alert, and the last result stays on screen.
 
+**Provider and model** (#1450), at the top of the LLM settings on the Settings
+page, is for administrators. Off, the deployment's `LLM_PROVIDER` and its model
+apply. On, the form lists the providers the deployment allows
+(`LLM_ADMIN_PROVIDERS`), each with its host, whether it is local or remote, and
+what the worker lacks to call it. The models a local server lists are suggested,
+and a name can be typed. The address and the keys are not shown and cannot be
+changed there. **Test this provider and model** runs the inference test above on
+the pair typed, before it is saved. A new pair can be saved only when its text
+step succeeded less than 15 minutes before; the image step is shown and does not
+block. If the deployment withdraws the provider in use, the form says that new
+analyses fail until another choice is saved.
+
 The dashboard banner names its cause in the headline (#1442): “No worker is
 running”, “The worker has not reported its LLM state yet”, “No LLM is
 configured” when the provider lacks its key, or “The LLM stage would not run”

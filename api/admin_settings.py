@@ -25,6 +25,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from api import llm_choice
 from api.db import get_conn, now_iso, transaction
 from api.logging_config import get_logger
 from api.run_config_overrides import _FORBIDDEN_NAME as _RERUN_FORBIDDEN_NAME
@@ -61,6 +62,8 @@ class SettingSpec:
     effect with every provider, else the names of the providers it has one with.
     `when_refused` is what the code sends when the variable is set to a value it
     refuses, for the settings where that is not `default` (pipeline.stage3_llm.sampling_options).
+    `scales_with` is (name, factor) when the code's default is that setting times the factor (#1451):
+    `default` is then its value with every setting at its default.
     """
 
     key: str
@@ -71,6 +74,12 @@ class SettingSpec:
     providers: frozenset[str] | None
     description: str
     when_refused: Value = None
+    scales_with: tuple[str, int] | None = None
+
+
+#: How many times one call is tried in all (pipeline.stage3_llm._MAX_RETRIES).  Fixed in the code: the screen
+#: shows it beside the total time, which can be set.
+MAX_ATTEMPTS = 3
 
 
 #: The closed list of administrable settings (ADR-0148).  Each default is the
@@ -82,6 +91,9 @@ REGISTRY: tuple[SettingSpec, ...] = (
                 "Sampling seed. Unset: not sent. Sent only to the providers that accept one.", when_refused=0),
     SettingSpec("LLM_TIMEOUT", "int", 120, "s", "llm.limits", None,
                 "Timeout of one call to the model, in seconds."),
+    SettingSpec("LLM_RETRY_MAX_DELAY", "int", 360, "s", "llm.limits", None,
+                "Total time after which a failed call is not tried again. Unset: 3 times LLM_TIMEOUT.",
+                scales_with=("LLM_TIMEOUT", MAX_ATTEMPTS)),
     SettingSpec("LLM_PARALLELISM", "int", 3, "", "llm.concurrency", None,
                 "Number of chunks extracted in parallel."),
     SettingSpec("LLM_MAX_OUTPUT_TOKENS", "int", 8192, "tokens", "llm.budgets", None,
@@ -216,13 +228,16 @@ def _canonical(spec: SettingSpec, value: Any) -> str:
     return _render(spec, number)
 
 
-def _check_fields(values: Mapping[Any, Any]) -> tuple[dict[str, str], dict[str, str]]:
-    """(clean, errors): each field checked on its own, nothing raised.  validate_settings and plan use it."""
+def _check_fields(values: Mapping[Any, Any],
+                  environ: Mapping[str, str] | None = None) -> tuple[dict[str, str], dict[str, str]]:
+    """(clean, errors): each field checked on its own, nothing raised.  validate_settings and plan use it.
+    The provider and its model are checked together (api/llm_choice.py, #1450)."""
     if not isinstance(values, Mapping):
         return {}, {"values": "is not a set of settings"}
-    errors: dict[str, str] = {}
-    clean: dict[str, str] = {}
+    clean, errors = llm_choice.check(values, environ)
     for key in sorted(values, key=str):
+        if key in llm_choice.CHOICE_KEYS:
+            continue
         spec = _BY_KEY.get(key) if isinstance(key, str) else None
         if spec is None:
             errors[str(key)] = "not an administrable setting"
@@ -237,8 +252,9 @@ def _check_fields(values: Mapping[Any, Any]) -> tuple[dict[str, str], dict[str, 
 def validate_settings(values: Mapping[Any, Any]) -> dict[str, str]:
     """The canonical {name: text} of a settings set, or SettingsRejected naming every refused field.
 
-    Every key must be in REGISTRY; a value must have the setting's type and lie in its
-    ENV_NUMBER_BOUNDS range (a bool is never a number, nan and inf are never values).
+    Every key must be in REGISTRY, or be the provider and its model (llm_choice.CHOICE_KEYS).  A value must
+    have the setting's type and lie in its ENV_NUMBER_BOUNDS range (a bool is never a number, nan and inf are
+    never values).
     Strings are read as the environment would read them.  Nothing is partly accepted.
     """
     clean, errors = _check_fields(values)
@@ -394,37 +410,73 @@ def apply_job_settings(job_id: str) -> dict[str, str]:
     return clean
 
 
+def active_provider(environ: Mapping[str, str] | None = None) -> str:
+    """The text provider of the deployment, as pipeline.stage3_llm reads it."""
+    env = os.environ if environ is None else environ
+    return env.get("LLM_PROVIDER", "anthropic").lower()
+
+
+def current_choice(values: Mapping[str, str], environ: Mapping[str, str] | None = None) -> llm_choice.Choice:
+    """The provider and the model a new analysis would use with the overrides `values` (#1450)."""
+    return llm_choice.choice_in(values) or llm_choice.deployment_choice(environ)
+
+
+def _has_effect(spec: SettingSpec, env: Mapping[str, str]) -> bool:
+    """Whether a provider this deployment calls reads the setting: the text provider, the second one of the
+    consensus pass when it is on, and, for the vLLM option every vLLM call carries, a named vision provider."""
+    if spec.providers is None:
+        return True
+    called = {active_provider(env)}
+    if env.get("ENABLE_CONSENSUS", "").strip().lower() in _TRUE_WORDS:
+        called.add(env.get("CONSENSUS_PROVIDER", "").strip().lower())
+    if spec.key == "VLLM_ENABLE_THINKING":          # pipeline.vlm sends it; it sends no seed
+        called.add(env.get("VISION_PROVIDER", "").strip().lower())
+    return not spec.providers.isdisjoint(called)
+
+
 def effective_settings(values: Mapping[str, str], environ: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
     """Each administrable setting with the value a new analysis would use, and where it comes from.
 
     `source` is "revision" when `values` (a revision's overrides) holds the setting, "deployment"
     when the environment sets it to a value the code accepts, "default" otherwise.
     `deployment_value` is what the environment gives on its own, without the revision.  `applies`
-    is "next_analysis": a change never reaches a running job.
+    is "next_analysis": a change never reaches a running job.  `has_effect` is False for a setting
+    that no provider in use reads; `providers` names the ones that read it (None: all of them).
     """
-    env = os.environ if environ is None else environ
+    env = llm_choice.overlay(os.environ if environ is None else environ, values)
     out: list[dict[str, Any]] = []
+    # What each setting gives with the revision, and without it: a scaled default follows its base in both.
+    given: dict[str, tuple[Value, Value]] = {}
     for spec in REGISTRY:
+        default = deployment_default = spec.default
+        if spec.scales_with is not None:
+            base, factor = spec.scales_with
+            with_revision, without = given[base]
+            default, deployment_default = int(with_revision or 0) * factor, int(without or 0) * factor
         raw = env.get(spec.key)
         from_env = raw is not None and raw.strip() != "" and not _env_ignored(spec, raw)
-        deployment = _from_env(spec, raw) if raw is not None and from_env else spec.default
+        deployment = _from_env(spec, raw) if raw is not None and from_env else deployment_default
         if spec.key in values:
             source, value = "revision", _from_text(spec, values[spec.key])
         elif from_env:
             source, value = "deployment", deployment
         else:
-            source, value = "default", spec.default
+            source, value = "default", default
+        given[spec.key] = (value, deployment)
         bound = ENV_NUMBER_BOUNDS.get(spec.key)
         out.append({
             "key": spec.key,
             "value": value,
             "source": source,
             "deployment_value": deployment,
-            "default": spec.default,
+            "default": default,
             "bounds": None if bound is None else {"lo": bound.lo, "hi": bound.hi, "integer": bound.integer},
             "unit": spec.unit,
             "kind": spec.kind,
             "group": spec.group,
+            "description": spec.description,
+            "providers": None if spec.providers is None else sorted(spec.providers),
+            "has_effect": _has_effect(spec, env),
             "applies": "next_analysis",
         })
     return out
@@ -472,17 +524,19 @@ def check_combination(values: Mapping[str, str], environ: Mapping[str, str] | No
            "or a valid answer is cut and its block lost")
     refuse(("LLM_TIMEOUT",), job_timeout > 0 and eff["LLM_TIMEOUT"] > job_timeout,
            "must not exceed WORKER_JOB_TIMEOUT: the job would be cancelled first")
+    refuse(("LLM_RETRY_MAX_DELAY",), job_timeout > 0 and eff["LLM_RETRY_MAX_DELAY"] > job_timeout,
+           "must not exceed WORKER_JOB_TIMEOUT: the job would be cancelled first")
     return errors
 
 
 def _warnings(clean: Mapping[str, str], now: Mapping[str, dict[str, Any]],
               env: Mapping[str, str]) -> list[dict[str, str]]:
     """Settings of the set that the active provider ignores, and reasoning on a budget too small for it."""
-    provider = env.get("LLM_PROVIDER", "anthropic").lower()
+    env = llm_choice.overlay(env, clean)
+    provider = active_provider(env)
     out: list[dict[str, str]] = []
-    for key in sorted(clean):
-        providers = _BY_KEY[key].providers
-        if providers is not None and provider not in providers:
+    for key in sorted(set(clean) - llm_choice.CHOICE_KEYS):
+        if not _has_effect(_BY_KEY[key], env):
             out.append({"key": key, "message": f"has no effect with the {provider} provider"})
     touched = "VLLM_ENABLE_THINKING" in clean or "LLM_MAX_OUTPUT_TOKENS" in clean
     if touched and now["VLLM_ENABLE_THINKING"]["value"] is True \
@@ -490,6 +544,15 @@ def _warnings(clean: Mapping[str, str], now: Mapping[str, dict[str, Any]],
         out.append({"key": "VLLM_ENABLE_THINKING",
                     "message": f"reasoning shares the LLM_MAX_OUTPUT_TOKENS budget, below {_THINKING_MIN_TOKENS} "
                                "tokens: the answer may get no room"})
+    if "LLM_RETRY_MAX_DELAY" in clean or "LLM_TIMEOUT" in clean:
+        total, job_timeout = now["LLM_RETRY_MAX_DELAY"]["value"], _worker_job_timeout(env)
+        if total <= now["LLM_TIMEOUT"]["value"]:
+            out.append({"key": "LLM_RETRY_MAX_DELAY",
+                        "message": "is not above LLM_TIMEOUT: a call that times out is not tried again"})
+        elif 0 < job_timeout < total:                 # refused by check_combination when the set holds it
+            out.append({"key": "LLM_RETRY_MAX_DELAY",
+                        "message": f"is {total} s, above WORKER_JOB_TIMEOUT: the job may be cancelled "
+                                   "during the retries"})
     return out
 
 
@@ -511,8 +574,8 @@ def plan(conn: Any, values: Mapping[Any, Any], environ: Mapping[str, str] | None
     """
     env = os.environ if environ is None else environ
     revision, active = active_revision(conn)
-    clean, refused = _check_fields(values)
-    found = refused if refused else check_combination(clean, env)
+    clean, refused = _check_fields(values, env)
+    found = refused if refused else {**check_combination(clean, env), **_activation_errors(conn, clean, active, env)}
     errors = shown_errors(found)
     now = {item["key"]: item for item in effective_settings(clean, env)}
     before = {item["key"]: item for item in effective_settings(active, env)}
@@ -521,15 +584,42 @@ def plan(conn: Any, values: Mapping[Any, Any], environ: Mapping[str, str] | None
                 "applies": "next_analysis"}
                for key, new in now.items()
                if key not in refused and (before[key]["value"], before[key]["source"]) != (new["value"], new["source"])]
+    warnings = _warnings(clean, now, env)
+    choice_change = None
+    if not llm_choice.CHOICE_KEYS & set(refused):
+        choice_change = _choice_change(active, clean, env)
+        warnings = llm_choice.warnings(current_choice(clean, env), current_choice(active, env), env) + warnings
     return {"revision": revision, "valid": not errors, "errors": errors, "changes": changes,
-            "warnings": _warnings(clean, now, env)}
+            "choice_change": choice_change, "warnings": warnings}
+
+
+def _activation_errors(conn: Any, clean: Mapping[str, str], active: Mapping[str, str],
+                       environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The refusal of a provider and model no worker has answered for (llm_choice.activation_problem), {} when
+    the set may be saved."""
+    problem = llm_choice.activation_problem(conn, current_choice(clean, environ), current_choice(active, environ),
+                                            environ)
+    return {llm_choice.PROVIDER_KEY: problem} if problem else {}
+
+
+def _choice_change(active: Mapping[str, str], clean: Mapping[str, str],
+                   env: Mapping[str, str]) -> dict[str, dict[str, str]] | None:
+    """The provider and the model before and after a set, each with its source; None when neither changes."""
+    def side(values: Mapping[str, str]) -> dict[str, str]:
+        """The pair one set gives, with its source."""
+        choice = current_choice(values, env)
+        return {"provider": choice.provider, "model": choice.model,
+                "source": "revision" if llm_choice.choice_in(values) else "deployment"}
+
+    old, new = side(active), side(clean)
+    return None if old == new else {"old": old, "new": new}
 
 
 def save_checked(conn: Any, values: Mapping[Any, Any], *, expected_revision: int | None, author_id: str | None,
                  reason: str) -> Written:
     """save, which answers what the write did (#1449, see Written).  Nothing is logged for an unchanged set."""
     clean = validate_settings(values)
-    combined = check_combination(clean)
+    combined = {**check_combination(clean), **_activation_errors(conn, clean, active_revision(conn)[1])}
     if combined:
         raise SettingsRejected(combined)
     written = _write_revision(conn, values, expected_revision=expected_revision, author_id=author_id,
@@ -604,7 +694,7 @@ def diff_values(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str
             "old_value": None if before is None else _read_value(key, before),
             "new_value": None if after is None else _read_value(key, after),
             "unit": "" if spec is None else spec.unit,
-            "administrable": spec is not None,
+            "administrable": spec is not None or key in llm_choice.CHOICE_KEYS,
         })
     return out
 
@@ -654,9 +744,11 @@ def compare_revisions(conn: Any, from_revision: int, to_revision: int) -> list[d
 def _candidate(revision: int, values: Mapping[str, str],
                leave_out: Sequence[str]) -> tuple[dict[str, Any], dict[str, str]]:
     """The overrides of `revision` without `leave_out`, typed as validate_settings reads them, and each name of
-    `leave_out` that the revision does not hold."""
+    `leave_out` that the revision does not hold.  The provider and its model are left out together (#1450)."""
     unknown = {name: f"is not in revision {revision}" for name in leave_out if name not in values}
     candidate = {key: _from_stored(key, text) for key, text in values.items() if key not in leave_out}
+    if llm_choice.CHOICE_KEYS & set(leave_out) & set(values):
+        candidate = {key: value for key, value in candidate.items() if key not in llm_choice.CHOICE_KEYS}
     return candidate, unknown
 
 

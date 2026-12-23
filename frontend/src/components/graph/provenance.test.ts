@@ -91,6 +91,7 @@ describe('one type per name, by source rank (ADR-0092)', () => {
   it('explains a type that another source of the same name outranks, and how to keep it', () => {
     expect(entityReason('outranked_type')).toContain('ranks higher')
     expect(entityReason('outranked_type')).toContain('on its own')
+    expect(entityReason('outranked_type')).toContain('an infrastructure last')
   })
 })
 

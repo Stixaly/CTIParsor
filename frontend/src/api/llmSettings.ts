@@ -58,6 +58,18 @@ export interface RestoreWarning {
   message: string
 }
 
+/** The provider and the model a new analysis would use, before and after (#1450). */
+export interface ChoiceSide {
+  provider: string
+  model: string
+  source: 'revision' | 'deployment'
+}
+
+export interface ChoiceChange {
+  old: ChoiceSide
+  new: ChoiceSide
+}
+
 export interface RestorePreview {
   /** The active revision the preview was made against: the `expected_revision` of the restore. */
   revision: number | null
@@ -65,6 +77,8 @@ export interface RestorePreview {
   /** Each refused field and why; a value is never shown. */
   errors: Record<string, string>
   changes: RestoreChange[]
+  /** The change of provider or model (#1450); null or absent: none. Never in `changes`. */
+  choice_change?: ChoiceChange | null
   warnings: RestoreWarning[]
   provider: { name: string; state: 'ok' | 'failed' | 'unknown'; detail: string }
 }
@@ -90,6 +104,119 @@ export class RestoreRefusedError extends Error {
     super(`${status}: the restore was refused`)
     this.name = 'RestoreRefusedError'
   }
+}
+
+/** One administrable setting as GET /settings/llm answers it: its value now and the registry's description of it. */
+export interface LlmSetting {
+  key: string
+  value: number | boolean | null
+  source: SettingSource
+  deployment_value: number | boolean | null
+  default: number | boolean | null
+  bounds: { lo: number; hi: number; integer: boolean } | null
+  unit: string
+  kind: 'int' | 'float' | 'bool'
+  group: string
+  description: string
+  /** The providers that read the setting; null when every provider does. */
+  providers: string[] | null
+  /** False when the active provider never reads the setting: changing it has no effect. */
+  has_effect: boolean
+  applies: 'next_analysis'
+}
+
+/** The provider and the model of the text (#1450): the active revision's choice, or the deployment's. */
+export interface LlmChoice {
+  provider: string
+  model: string
+  source: 'revision' | 'deployment'
+  deployment_provider: string
+  deployment_model: string
+  /** The providers that may be chosen. */
+  allowed: string[]
+  /** The setting that names the model of each allowed provider. */
+  model_keys: Record<string, string>
+  /** True when the active revision names a provider this deployment no longer allows. */
+  refused: boolean
+}
+
+/** The choice on the form (#1450): whether it is on, and the provider and the model typed in it. */
+export interface ChoiceDraft {
+  on: boolean
+  provider: string
+  model: string
+}
+
+/** The settings now: the active revision's overrides over the deployment's values. `choice` is absent on an older server. */
+export interface LlmSettingsAnswer {
+  revision: number | null
+  provider: string
+  choice?: LlmChoice
+  max_attempts: number
+  settings: LlmSetting[]
+}
+
+/** The overrides to save: the complete set; a name left out takes the deployment's value. */
+export type LlmValues = Record<string, number | boolean | string>
+
+/** The choice on the form: the draft's when the administrator has touched it, else the active revision's. A refused
+ *  provider is not sent back: the deployment's values apply, so the save can go through. */
+export function choiceOf(choice: LlmChoice, draft: ChoiceDraft | null): ChoiceDraft {
+  if (draft) return draft
+  return choice.source === 'revision' && !choice.refused
+    ? { on: true, provider: choice.provider, model: choice.model }
+    : { on: false, provider: '', model: '' }
+}
+
+/** The values of a choice: LLM_PROVIDER and the model's setting, together or not at all (the server refuses one without the other). */
+export function choiceValues(draft: ChoiceDraft, modelKeys: Record<string, string>): LlmValues {
+  const modelKey = modelKeys[draft.provider]
+  if (!draft.on || modelKey === undefined) return {}
+  return { LLM_PROVIDER: draft.provider, [modelKey]: draft.model }
+}
+
+/** The problem with a chosen provider: its model must be named. The server checks the rest. */
+export function choiceError(draft: ChoiceDraft): string | null {
+  return draft.on && draft.model.trim() === '' ? 'Enter a model.' : null
+}
+
+export interface SettingsSaveBody {
+  values: LlmValues
+  expected_revision: number | null
+  reason: string
+}
+
+/** A save the server refused: 422 names the refused fields (`errors`), 409 gives the active revision it found. */
+export class SettingsRefusedError extends Error {
+  constructor(
+    readonly status: number,
+    readonly errors: Record<string, string>,
+    readonly activeRevision: number | null,
+  ) {
+    super(`${status}: the settings were refused`)
+    this.name = 'SettingsRefusedError'
+  }
+}
+
+/** The settings now, with the registry's description of each. */
+export const fetchSettings = () => req<LlmSettingsAnswer>('/settings/llm')
+
+/** What saving these values would do, without writing anything. The answer has the shape of a restore preview. */
+export const previewSettings = (values: LlmValues) =>
+  req<RestorePreview>('/settings/llm/preview', {
+    method: 'POST',
+    body: JSON.stringify({ values }),
+  })
+
+/** Saves the values as a new revision. A refusal is a SettingsRefusedError; other failures are errors as `req` throws them. */
+export async function saveSettings(body: SettingsSaveBody): Promise<LlmSettingsAnswer> {
+  const res = await apiFetch('/api/settings/llm', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (res.ok) return res.json()
+  throw await refusal(res, SettingsRefusedError)
 }
 
 /** One page of the history: `before` is the cursor (the `next_before` of the page before). */
@@ -125,6 +252,20 @@ function refusedFields(value: unknown): Record<string, string> {
   return fields
 }
 
+/** The error of a write that failed: 422 and 409 become `Refused`, any other status an error the way `req` throws it. */
+async function refusal(
+  res: Response,
+  Refused: new (status: number, errors: Record<string, string>, activeRevision: number | null) => Error,
+): Promise<Error> {
+  const text = await res.text().catch(() => res.statusText)
+  const detail = jsonObject(text) as { errors?: unknown; active_revision?: unknown } | null
+  if (res.status === 422) return new Refused(422, refusedFields(detail?.errors), null)
+  if (res.status === 409) {
+    return new Refused(409, {}, typeof detail?.active_revision === 'number' ? detail.active_revision : null)
+  }
+  return new Error(`${res.status}: ${text}`)
+}
+
 /** Appends the values of a revision as the next one.  A refusal is a RestoreRefusedError; other failures are
  *  errors the way `req` throws them. */
 export async function restoreRevision(revision: number, body: RestoreBody): Promise<RestoreAnswer> {
@@ -134,12 +275,5 @@ export async function restoreRevision(revision: number, body: RestoreBody): Prom
     body: JSON.stringify(body),
   })
   if (res.ok) return res.json()
-  const text = await res.text().catch(() => res.statusText)
-  const detail = jsonObject(text) as { errors?: unknown; active_revision?: unknown } | null
-  if (res.status === 422) throw new RestoreRefusedError(422, refusedFields(detail?.errors), null)
-  if (res.status === 409) {
-    const active = typeof detail?.active_revision === 'number' ? detail.active_revision : null
-    throw new RestoreRefusedError(409, {}, active)
-  }
-  throw new Error(`${res.status}: ${text}`)
+  throw await refusal(res, RestoreRefusedError)
 }

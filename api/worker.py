@@ -37,6 +37,7 @@ from api.db import (
     transaction,
 )
 from api.job_process import raise_settings_error, run_job
+from api.llm_choice import frozen_choice
 from api.paths import output_dir, uploads_dir
 from api.run_config import BuildKind, build_record, run_build_record, utc_stamp
 from api.run_config_overrides import apply_run_overrides as _apply_run_overrides
@@ -56,6 +57,7 @@ from pipeline.orchestrator import (
     lookup_cves,
     run_document,
 )
+from pipeline.stage3_llm import text_choice
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -639,6 +641,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
     # (migration v0033, reserved by the orchestrator; until it lands the
     # INSERT below stays 16 columns wide and the chain is not stored).
     from pipeline.coref import coref_chain_to_json
+    from pipeline.temporal import times_to_json  # before both loops: a report may only have held relationships
     rel_chains: list[str | None] = []
     for rel in llm_result.relationships:
         # evidence_label is an EvidenceLabel enum on the model — store its value
@@ -648,7 +651,6 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
         )
         # Dates as the source states them (ADR-0063); start_time/stop_time
         # stay NULL — the export decides the native bounds at build time.
-        from pipeline.temporal import times_to_json
         # Stored accepted, as they always were — but as the pipeline's
         # default, not anyone's decision (ADR-0058).
         rows_rel.append((
@@ -2095,25 +2097,31 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     # The run left the types outside the scope out and an analyst's own additions are never filtered:
     # the one thing left to do here is to build no Indicator when the scope has none (ADR-0117).
     scope = _stored_extraction_scope(job["extraction_scope_json"])
-    bundle = build_bundle(
-        raw_entities, llm_result,
-        report_name=report_name,
-        report_text=report_text,
-        original_filename=original_filename,
-        source_hash=source_hash,
-        source_bytes=source_bytes,
-        policy=policy,
-        tlp_level=job["tlp_level"],
-        pap_level=job["pap_level"],
-        cve_metadata=lookup_cves(raw_entities),
-        ledger=ledger,
-        document_anchor=document_anchor,
-        baseline=baseline_build,
-        refused_relationships=refused_relationships,
-        indicators=scope is None or "indicator" in scope["types"],
-        withheld_entity_names=withheld_names,
-        generic_review=generic,
-    )
+    # Stage 4c may ask the model again: the one this analysis was submitted with, never another (#1450).
+    choice, refused = frozen_choice(job["settings_json"])
+    if refused:
+        logger.warning("[finalize] this deployment no longer allows the analysis's provider: no long-distance question")
+    with text_choice(choice):
+        bundle = build_bundle(
+            raw_entities, llm_result,
+            report_name=report_name,
+            report_text=report_text,
+            original_filename=original_filename,
+            source_hash=source_hash,
+            source_bytes=source_bytes,
+            policy=policy,
+            tlp_level=job["tlp_level"],
+            pap_level=job["pap_level"],
+            cve_metadata=lookup_cves(raw_entities),
+            ledger=ledger,
+            document_anchor=document_anchor,
+            baseline=baseline_build,
+            refused_relationships=refused_relationships,
+            indicators=scope is None or "indicator" in scope["types"],
+            withheld_entity_names=withheld_names,
+            generic_review=generic,
+            long_distance=not refused,
+        )
     newly_held = [(row["source_value"], row["relationship_type"], row["target_value"], reason)
                   for i, reason in generic.held.items() if (row := rel_rows[i])["accepted"] == 1]
     released = [row["id"] for i, row in enumerate(rel_rows) if i in generic.shipped and _held_as_generic(row)]
@@ -2163,8 +2171,9 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     # longer served.
     kind: BuildKind = "quick" if quick else "finalize"
     try:
-        record = build_record(policy, kind=kind, export_mode=mode,
-                              baseline_sha256=baseline_row["sha256"] if baseline_row is not None else None)
+        with text_choice(choice):                 # the record names the model this rebuild could ask (#1450)
+            record = build_record(policy, kind=kind, export_mode=mode,
+                                  baseline_sha256=baseline_row["sha256"] if baseline_row is not None else None)
     except Exception as exc:
         # Metadata never fails a finalize (the run does the same with its run
         # config).  No git_rev: freshness falls back to the run's revision, as

@@ -9,10 +9,11 @@ shipped bundles with no actor and no malware — silently, and contrary to
 ADR-0059 ("one pipeline").  One helper now does it for both.
 
 The same helper keeps one type per name (ADR-0092).  A name typed as more than
-one of malware, threat actor, tool and campaign keeps the type or types of its
+one of malware, threat actor, tool, campaign and infrastructure keeps the type or types of its
 best-ranked source (`pipeline.base.TYPE_PRECEDENCE`, extended to the LLM and the
-analyst; a campaign ranks after every source but the analyst's), leaves the
-lists of the others and is recorded in the ledger.  Equal ranks all stay.
+analyst; a campaign ranks after every source but the analyst's, and an
+infrastructure after a campaign), leaves the lists of the others and is recorded in
+the ledger.  Equal ranks all stay.
 """
 from __future__ import annotations
 
@@ -36,13 +37,16 @@ NAMED_LISTS: dict[EntityType, str] = {
     EntityType.TOOL: "tools",
 }
 
-#: The types compared by name: the three lists, and the campaign.
-_COMPARED: frozenset[EntityType] = frozenset({*NAMED_LISTS, EntityType.CAMPAIGN})
+#: The types compared by name: the three lists, the campaign and the infrastructure.
+_COMPARED: frozenset[EntityType] = frozenset({*NAMED_LISTS, EntityType.CAMPAIGN, EntityType.INFRASTRUCTURE})
 #: The analyst's rank: nothing outranks it, and a campaign of it is not demoted.
 ANALYST_RANK: int = TYPE_PRECEDENCE["analyst"]
 #: A campaign ranks after every source but the analyst's: the LLM's `campaign_name`
 #: is the one field where it re-types a name the others already found.
 CAMPAIGN_RANK: int = DEFAULT_PRECEDENCE + 1
+#: An infrastructure ranks after a campaign: GLiNER, its one source, gives that label
+#: to malware and groups the others already typed (#977).
+INFRASTRUCTURE_RANK: int = CAMPAIGN_RANK + 1
 
 
 def stored_row_source(source: str | None, accepted: int | None, decision_origin: str | None) -> str:
@@ -65,6 +69,8 @@ def _rank(source: str, entity_type: EntityType) -> int:
     rank = TYPE_PRECEDENCE.get(source, DEFAULT_PRECEDENCE)
     if entity_type == EntityType.CAMPAIGN and rank > ANALYST_RANK:
         return CAMPAIGN_RANK
+    if entity_type == EntityType.INFRASTRUCTURE and rank > ANALYST_RANK:
+        return INFRASTRUCTURE_RANK
     return rank
 
 
