@@ -17,6 +17,12 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('../api/client', async (orig) => ({ ...(await orig<object>()), ...api }))
 
+// The settings history (#1449) loads with the page: an empty history keeps its alerts out of these tests.
+vi.mock('../api/llmSettings', async (orig) => ({
+  ...(await orig<object>()),
+  fetchRevisions: vi.fn(async () => ({ active: null, revisions: [], next_before: null })),
+}))
+
 const CORPORA: CorpusConfig[] = [
   { name: 'public-git', adapter: 'sigma', git: 'https://github.com/org/rules.git', subdir: 'rules', license: 'MIT', enabled: true, rules: 3, adapter_available: true },
   { name: 'et-open', adapter: 'sigma', tarball: 'https://example.com/et-open.tar.gz', license: 'BSD', enabled: true, rules: 5, adapter_available: true },

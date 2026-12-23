@@ -145,6 +145,12 @@ read from the API's environment (1800 s by default; 0 means no limit). The previ
 gives the provider's state from the diagnostic a worker published; it never probes the
 provider, and an unavailable probe does not make a set invalid.
 
+The earlier revisions stay in the history: `GET /api/settings/llm/revisions` lists them, newest first, and
+`GET /api/settings/llm/compare` compares two of them ([ADR-0150](adr/0150-settings-history-and-restore.md)). A restore
+of an earlier revision appends it as a new one. Its values are checked again against today's registry, bounds and
+combinations: a field that is no longer valid is refused until it is set aside, and then takes the deployment's
+value. A revision does not record the deployment's values of its time, so a comparison shows them as `null`.
+
 ### Qualified for 1.0
 
 The LLM configuration qualified for 1.0 is a local vLLM serving

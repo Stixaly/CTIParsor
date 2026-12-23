@@ -15,6 +15,10 @@ only when no route matched), the path parameters, the status, the outcome, the c
 address and, for a sign-in, the account it named.  It never holds a request or response
 body, a query string, a header, a cookie, a token or a password: the middleware does not
 read any of them, and `tests/test_audit.py` sends each one and searches the output for it.
+A route that changed something may add what it saved, in `request.state.audit_detail`
+(#1449): it is merged into `target` beside the path parameters, which keep their names.
+A settings write thus holds its reason (free text the administrator typed) and the
+settings it changed, by name, with their old and new values.
 
 The retention (`AUDIT_RETENTION_DAYS`, default 365, 0 keeps everything) is applied at most
 once an hour, by the process that writes a record.  A database error while writing the
@@ -238,6 +242,7 @@ def _keeps_row(record: dict[str, Any]) -> bool:
 
 def _record(scope: Scope, status: int) -> dict[str, Any]:
     user, auth = _actor(scope)
+    state = scope.get("state") or {}
     route = scope.get("route")
     template = getattr(route, "path", None)
     if not template:
@@ -254,11 +259,12 @@ def _record(scope: Scope, status: int) -> dict[str, Any]:
         "auth": auth,
         "method": scope["method"],
         "route": template,
-        "target": dict(scope.get("path_params") or {}),
+        # What the route saved (audit_detail, #1449) comes first: a path parameter of the same name wins.
+        "target": {**(state.get("audit_detail") or {}), **dict(scope.get("path_params") or {})},
         "status": status,
         "outcome": outcome_for(status),
         "client": client[0] if client else None,
-        "attempted": (scope.get("state") or {}).get("audit_attempted"),
+        "attempted": state.get("audit_attempted"),
     }
 
 
