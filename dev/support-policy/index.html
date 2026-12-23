@@ -2069,6 +2069,8 @@
       
         
       
+        
+      
     
     
     
@@ -5931,6 +5933,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0145-taxii-interop-qualification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0145: qualifying the TAXII 2.1 push client against real servers (medallion, OpenCTI)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8638,7 +8668,7 @@ distinguishes it from later runs against <code>main</code>.</p>
 <td>Push to a TAXII 2.1 server (#1023, <a href="../adr/0137-taxii-21-push-client/">ADR-0137</a>)</td>
 <td>experimental</td>
 <td>push-only via environment variables (<code>TAXII_*</code>, <a href="../configuration/#taxii-21-push-client-1023">configuration.md</a>); requires <code>bundle_validation == "validated"</code>; fail-closed <code>TAXII_MAX_TLP=GREEN</code> checked on job and STIX bundle markings; HTTPS required outside <code>TAXII_DEV_ALLOWLIST</code> (loopback-only) and private RFC 1918/ULA hosts restricted to <code>TAXII_ALLOWED_HOSTS</code> over HTTPS; TAXII 2.1 server, pull/polling, and channels (#701) are out of scope</td>
-<td><code>tests/test_taxii_client.py</code>, <code>tests/test_taxii_api_and_cli.py</code>, <code>fuzz/fuzz_taxii_response.py</code> (against local in-process mock and ephemeral TLS servers only). Live qualification against an OASIS <code>medallion</code> (<code>cti-taxii-server</code>) container and an OpenCTI TAXII 2.1 endpoint (<code>docker/opencti-test/compose.yaml</code>) is pending / not yet executed</td>
+<td><code>tests/test_taxii_client.py</code>, <code>tests/test_taxii_api_and_cli.py</code>, <code>fuzz/fuzz_taxii_response.py</code> (against local in-process mock and ephemeral TLS servers). Live qualification executed on 2026-12-22 (<a href="../adr/0145-taxii-interop-qualification/">ADR-0145</a>, <code>tests/test_issue_1044.py</code>, stack of <code>docker/opencti-test/compose.yaml</code>): medallion <code>ocddev/cti-taxii-server:latest@sha256:d87ce4798631a2d94cc8b604b48889bb937ede245cfb151db84a0718f1843fc8</code> — push, read-back, idempotent re-push and <code>modified</code> all pass; OpenCTI <code>7.261215.0</code> (<code>opencti/platform@sha256:83ffb14f5485c903c60868ad531d3360789627f86b833a6613fe2abd74a51279</code>) — TAXII push on an ingestion collection, status <code>complete</code> with 0 failures</td>
 </tr>
 <tr>
 <td>Import into MISP</td>
@@ -8934,9 +8964,9 @@ what it did not cover.</p>
 <tr>
 <td>TAXII 2.1 client push (<code>POST /api/jobs/{job_id}/push/taxii</code>, <code>main.py --push-taxii</code>)</td>
 <td><strong>yes</strong> (<a href="../adr/0137-taxii-21-push-client/">ADR-0137</a>): <code>api/taxii_client.py</code>, <code>api/routes/export.py</code>, <code>main.py</code>, <code>fuzz/fuzz_taxii_response.py</code></td>
-<td><strong>no</strong>: all HTTP/TLS tests so far ran locally against in-process mock and ephemeral TLS servers (<code>tests/test_taxii_client.py</code>, <code>tests/test_taxii_api_and_cli.py</code>). Live integration qualification against an OASIS <code>medallion</code> (<code>cti-taxii-server</code>) container and a running OpenCTI TAXII 2.1 endpoint (<code>docker/opencti-test/compose.yaml</code>) is pending / not yet executed</td>
+<td><strong>partly</strong> (2026-12-22): unit/API/CLI tests (<code>tests/test_taxii_client.py</code>, <code>tests/test_taxii_api_and_cli.py</code>) plus live interop on 2026-12-22 (<a href="../adr/0145-taxii-interop-qualification/">ADR-0145</a>, <code>tests/test_issue_1044.py</code>): medallion <code>ocddev/cti-taxii-server@sha256:d87ce479…843fc8</code> (push + read-back comparison + no duplicate on identical re-push + <code>modified</code> replaces, all pass) and OpenCTI <code>7.261215.0</code> <code>opencti/platform@sha256:83ffb14f…51279</code> TAXII 2.1 endpoint (push on an ingestion collection, status polls to <code>complete</code>, 0 failures, indicator verified via GraphQL). Not yet repeated on a release image</td>
 <td>Push-only via <code>TAXII_*</code> env vars (no <code>export_destinations</code>/<code>export_jobs</code> ledger); requires <code>bundle_validation == "validated"</code>; fail-closed <code>TAXII_MAX_TLP=GREEN</code>; TAXII 2.1 server, pull/polling, and channels (#701) are out of scope</td>
-<td>#1023 (live qualification), #701 (server/pull)</td>
+<td>#701 (server/pull); repeat the live run on a release candidate</td>
 </tr>
 <tr>
 <td>Import into MISP</td>
