@@ -126,6 +126,16 @@ that was active when it was submitted, and a rerun's own overrides win over it.
 `GET /api/settings/llm` shows each value and where it comes from. Secrets, server
 addresses and the TLP policy stay in `.env`.
 
+A set is checked before it is saved, and `POST /api/settings/llm/preview` says what
+would change without writing it ([ADR-0149](adr/0149-settings-preview-and-write.md)).
+Two combinations are refused: `LLM_MAX_RESPONSE_LENGTH` below four times
+`LLM_MAX_OUTPUT_TOKENS` (a valid answer would be cut) and `LLM_TIMEOUT` above
+`WORKER_JOB_TIMEOUT`. They are checked on
+the values a new analysis would use, deployment values included. `WORKER_JOB_TIMEOUT` is
+read from the API's environment (1800 s by default; 0 means no limit). The preview also
+gives the provider's state from the diagnostic a worker published; it never probes the
+provider, and an unavailable probe does not make a set invalid.
+
 ### Qualified for 1.0
 
 The LLM configuration qualified for 1.0 is a local vLLM serving

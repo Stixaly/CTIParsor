@@ -82,7 +82,7 @@ same revision and the same Stage 3 fingerprint (`stage3_settings` records `sampl
 `build_run_config` and `build_record` record `settings_revision` when the process applied one; the key is absent
 otherwise. `GET /api/settings/llm` (administrators) returns the active revision and, for each setting, the value a
 new analysis would use, its source (`revision`, `deployment` or `default`), the value of the deployment alone, its
-bounds, its unit, and `applies: "next_analysis"`. No write route exists here (#1448).
+bounds, its unit, and `applies: "next_analysis"`. The write (preview and save) is in [ADR-0149](0149-settings-preview-and-write.md).
 
 ## Consequences
 
