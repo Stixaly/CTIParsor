@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import RelationshipRail, { ENDS_BY_NAME_TITLE, type DatePatch } from './RelationshipRail'
 import { IMPORTED_TITLE } from './MarginaliaCard'
+import { ReadOnlyContext } from './readOnly'
 import type { Relationship, TemporalAssertion } from '../../types'
 
 const rel = (over: Partial<Relationship> = {}): Relationship => ({
@@ -403,5 +404,128 @@ describe('RelationshipRail — assertion status badge (ADR-0119, #954)', () => {
                                     modality_word: '<img src=x onerror=alert(1)>' } })])
     expect(screen.queryByRole('img')).toBeNull()
     expect(document.querySelector('.rel-assertion')?.innerHTML).toContain('&lt;img')
+  })
+})
+
+// ── ADR-0146 — generic links held for want of a precise verb ─────────────────
+
+const GENERIC = 'generic link: the model named no precise relationship'
+const genericRel = (over: Partial<Relationship> = {}) =>
+  rel({ accepted: null, held_reason: GENERIC, ...over })
+
+// STIX lists delivers and drops for tool > malware; location > tool lists nothing.
+const KINDS: Record<string, string> = {
+  Mimikatz: 'tool', Cobalt: 'tool', WellMess: 'malware', SUNBURST: 'malware', Ukraine: 'location',
+}
+const kindOf = (v: string) => KINDS[v]
+
+function railProps(rels: Relationship[], over: Record<string, unknown> = {}) {
+  return {
+    rels,
+    onAccept: vi.fn(), onReject: vi.fn(), onReset: vi.fn(), onJump: vi.fn(),
+    onChangeType: vi.fn(), onChangeDates: vi.fn(),
+    showInDoc: false, setShowInDoc: vi.fn(), onNewRelationship: vi.fn(),
+    onBulk: vi.fn(), getEntityType: kindOf,
+    ...over,
+  }
+}
+
+describe('RelationshipRail — generic links held for want of a verb (ADR-0146)', () => {
+  const g1 = () => genericRel({ id: 'g1', source_value: 'Mimikatz', target_value: 'WellMess' })
+  const g2 = () => genericRel({ id: 'g2', source_value: 'Cobalt', target_value: 'Ukraine' })
+  const other = () => rel({ id: 'h1', source_value: 'APT29', target_value: 'SUNBURST',
+    held_reason: 'quote not found in the text' })
+
+  it('names the link with a button per precise verb of the pair, never related-to', () => {
+    render(<RelationshipRail {...railProps([g1()])} />)
+    expect(screen.getByText('Name the link:')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Accept as delivers' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Accept as drops' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Accept as related-to' })).toBeNull()
+  })
+
+  it('a click on a verb names the link with it', async () => {
+    const user = userEvent.setup()
+    const props = railProps([g1()])
+    render(<RelationshipRail {...props} />)
+    await user.click(screen.getByRole('button', { name: 'Accept as drops' }))
+    expect(props.onChangeType).toHaveBeenCalledWith('g1', 'drops')
+  })
+
+  it('shows no verb buttons when the pair is unknown', () => {
+    render(<RelationshipRail {...railProps([g1()], { getEntityType: () => undefined })} />)
+    expect(screen.queryByText('Name the link:')).toBeNull()
+    expect(screen.getByText('held')).toBeTruthy()
+  })
+
+  it('shows no verb buttons when the pair allows no precise verb', () => {
+    render(<RelationshipRail {...railProps([genericRel({ source_value: 'Ukraine', target_value: 'Cobalt' })])} />)
+    expect(screen.queryByText('Name the link:')).toBeNull()
+  })
+
+  it('shows no verb buttons on a row held for another reason', () => {
+    render(<RelationshipRail {...railProps([other()], { getEntityType: kindOf })} />)
+    expect(screen.queryByText('Name the link:')).toBeNull()
+    expect(screen.getByText('held')).toBeTruthy()
+  })
+
+  it('shows no verb buttons, and no bulk reject, to a reader', async () => {
+    const user = userEvent.setup()
+    render(
+      <ReadOnlyContext.Provider value={true}>
+        <RelationshipRail {...railProps([g1(), other()])} />
+      </ReadOnlyContext.Provider>,
+    )
+    expect(screen.queryByText('Name the link:')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'generic 1' }))
+    expect(screen.queryByRole('button', { name: 'Reject all 1' })).toBeNull()
+  })
+
+  it('filters to the generic links and counts them', async () => {
+    const user = userEvent.setup()
+    render(<RelationshipRail {...railProps([g1(), g2(), other()])} />)
+    const filter = screen.getByRole('button', { name: 'generic 2' })
+    expect(filter.getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByText('SUNBURST')).toBeTruthy()
+    await user.click(filter)
+    expect(filter.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByText('SUNBURST')).toBeNull()
+    expect(screen.getByText('Ukraine')).toBeTruthy()
+  })
+
+  it('rejects in bulk only the generic links on screen, once confirmed', async () => {
+    const user = userEvent.setup()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const props = railProps([g1(), g2(), other()])
+    render(<RelationshipRail {...props} />)
+    await user.click(screen.getByRole('button', { name: 'generic 2' }))
+    await user.click(screen.getByRole('button', { name: 'Reject all 2' }))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(props.onBulk).toHaveBeenCalledWith(['g1', 'g2'], 'reject')
+    confirm.mockRestore()
+  })
+
+  it('rejects nothing when the confirmation is refused', async () => {
+    const user = userEvent.setup()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const props = railProps([g1(), other()])
+    render(<RelationshipRail {...props} />)
+    await user.click(screen.getByRole('button', { name: 'generic 1' }))
+    await user.click(screen.getByRole('button', { name: 'Reject all 1' }))
+    expect(props.onBulk).not.toHaveBeenCalled()
+    confirm.mockRestore()
+  })
+
+  it('switches its filter off when the last generic link is decided', async () => {
+    const user = userEvent.setup()
+    const props = railProps([g1(), other()])
+    const { rerender } = render(<RelationshipRail {...props} />)
+    await user.click(screen.getByRole('button', { name: 'generic 1' }))
+    expect(screen.queryByText('SUNBURST')).toBeNull()
+    rerender(<RelationshipRail {...props}
+      rels={[{ ...g1(), accepted: true, decision_origin: 'human_bulk', held_reason: null }, other()]} />)
+    expect(screen.queryByRole('button', { name: /^generic/ })).toBeNull()
+    expect(screen.getByText('SUNBURST')).toBeTruthy()
+    expect(screen.queryByText(/No relationship matches/)).toBeNull()
   })
 })

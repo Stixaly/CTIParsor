@@ -48,6 +48,7 @@ from api.paths import uploads_dir  # noqa: E402
 from models.schemas import EntityType, RawEntity  # noqa: E402
 from pipeline import baseline_stix as bs  # noqa: E402
 from pipeline.bundle_ledger import MappingLedger  # noqa: E402
+from pipeline.generic_relations import GenericReview, is_decided  # noqa: E402
 from pipeline.named_entities import stored_row_source, with_named_entities  # noqa: E402
 from pipeline.orchestrator import build_bundle, load_file_bytes  # noqa: E402
 from pipeline.stage1_ingestion import extract_anchor  # noqa: E402
@@ -178,6 +179,8 @@ def job_inputs(job: Mapping[str, Any], entity_rows: Sequence[Mapping[str, Any]],
         ],
     )
     return {"raw_entities": raw_entities, "llm_result": llm_result, "named": named, "unreadable": unreadable,
+            "decided": frozenset(i for i, r in enumerate(relationships)
+                                 if is_decided({"decision_origin": None, **r})),
             "entity_rows": len(rows), "relationship_rows": len(relationships)}
 
 
@@ -214,6 +217,7 @@ def build_enriched(job: Mapping[str, Any], inputs: Mapping[str, Any], policy: di
         original_filename=original_filename, source_hash=source_hash, source_bytes=source_bytes,
         policy=policy, tlp_level=job["tlp_level"], pap_level=job["pap_level"], cve_metadata={},
         ledger=ledger, document_anchor=anchor, baseline=baseline,
+        generic_review=GenericReview(decided=inputs["decided"]),
     )
     bundle_json = bs.serialize_bundle(bundle, baseline.verbatim)
     verdict = validate_bundle(bs.validation_json(bundle_json, baseline.trusted), quiet=True)
@@ -313,8 +317,8 @@ def load_inputs(dsn: str, only: Sequence[str]) -> tuple[list[dict[str, Any]], di
         entity_rows = conn.execute("SELECT job_id, value, entity_type, context, confidence, mitre_id, accepted, "
                                    "source FROM entities ORDER BY id").fetchall()
         relationship_rows = conn.execute("SELECT job_id, source_value, relationship_type, target_value, confidence, "
-                                         "accepted, evidence_text, evidence_label, start_time, stop_time "
-                                         "FROM relationships ORDER BY id").fetchall()
+                                         "accepted, decision_origin, evidence_text, evidence_label, start_time, "
+                                         "stop_time FROM relationships ORDER BY id").fetchall()
         policy_row = conn.execute("SELECT policy_json FROM relationship_policy WHERE id=1").fetchone()
     entities: dict[str, list[dict]] = {}
     for row in entity_rows:

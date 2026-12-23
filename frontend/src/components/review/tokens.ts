@@ -354,6 +354,13 @@ export function heldPending(r: { accepted: boolean | null; held_reason?: string 
   return r.accepted === null && !!r.held_reason
 }
 
+/** A held relationship whose verb is generic (ADR-0146): the model named no precise
+ *  relationship, or STIX does not list its verb for these two types.  The reason says
+ *  which (pipeline/generic_relations.py). */
+export function isGenericHeld(r: { accepted: boolean | null; held_reason?: string | null }): boolean {
+  return heldPending(r) && !!r.held_reason?.startsWith('generic link: ')
+}
+
 /** Accepted, but by the auto-accept policy or by default: nobody read it.  A row of the
  *  analyst's own STIX bundle is not one. */
 export function acceptedUnread(r: { accepted: boolean | null; decision_origin?: string | null }): boolean {
@@ -370,7 +377,10 @@ export function editDecision(
 }
 
 export function heldTitle(reason: string): string {
-  return `Held for review: ${reason}. Not in the bundle until you accept it here.`
+  const title = `Held for review: ${reason}. Not in the bundle until you accept it here.`
+  return reason.startsWith('generic link: ')
+    ? `${title} Choose a precise verb to accept it, or accept it as related-to.`
+    : title
 }
 
 /**
