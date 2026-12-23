@@ -585,6 +585,11 @@ class IoCAssociation(BaseModel):
     ioc_value: str
     malware_name: str | None = None
     relationship_type: str = "indicates"
+    # #1144: the words of the report that link the two, filled by Stage 3i after the answer
+    # (`_ASSOCIATION_EVIDENCE`): "sentence", "row" or "title", the text, its line in the report.
+    evidence_basis: str | None = None
+    evidence_text: str | None = None
+    evidence_line: int | None = None
 
 
 class NamedEntityQuote(BaseModel):
@@ -706,6 +711,19 @@ def _strip_review_fields(schema: dict) -> None:
         schema["required"] = [r for r in required if r not in _REVIEW_FIELDS]
 
 
+#: What Stage 3i writes on an association (#1144): never asked of the model, ignored in an answer.
+_ASSOCIATION_EVIDENCE = ("evidence_basis", "evidence_text", "evidence_line")
+
+
+def _strip_association_evidence(schema: dict) -> None:
+    """The associations' evidence leaves the wire schema: the code finds it in the report."""
+    items = schema["properties"]["ioc_associations"]["items"]
+    for name in _ASSOCIATION_EVIDENCE:
+        items["properties"].pop(name, None)
+    if isinstance(items.get("required"), list):
+        items["required"] = [r for r in items["required"] if r not in _ASSOCIATION_EVIDENCE]
+
+
 @lru_cache(maxsize=1)
 def extraction_response_schema() -> dict:
     """The chunk-extraction answer: LLMEnrichmentResult, with the closed lists."""
@@ -716,6 +734,7 @@ def extraction_response_schema() -> dict:
     # #1274: the internal review-queue fields are filled by the code after the
     # answer — they leave the wire schema too.
     _strip_review_fields(schema)
+    _strip_association_evidence(schema)
     return schema
 
 
@@ -746,6 +765,7 @@ def extraction_response_schema_no_rels() -> dict:
     # #1274: rel_review leaves with relationships; ttp_review / entity_review
     # are internal review-queue fields, not answer fields.
     _strip_review_fields(schema)
+    _strip_association_evidence(schema)
     return schema
 
 
@@ -2308,6 +2328,10 @@ def _parse_llm_response(raw_text: str) -> LLMEnrichmentResult | None:
     if isinstance(normalized_json, dict):
         for field_name in _REVIEW_FIELDS:
             normalized_json.pop(field_name, None)
+        for item in normalized_json.get("ioc_associations") or []:
+            if isinstance(item, dict):
+                for field_name in _ASSOCIATION_EVIDENCE:
+                    item.pop(field_name, None)
     dropped = 0
     for _ in range(5):
         try:

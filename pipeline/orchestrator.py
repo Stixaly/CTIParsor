@@ -54,7 +54,7 @@ DEGRADED = "degraded"
 # Every stage the orchestrator knows, in the order it runs them.
 STAGES: tuple[str, ...] = (
     "1", "1f", "2", "2b", "2c", "2d", "2e", "2g",
-    "3", "3d", "3f", "3e", "3doc", "3t", "3r", "2f", "4", "4b", "4c", "5",
+    "3", "3d", "3f", "3e", "3doc", "3t", "3i", "3r", "2f", "4", "4b", "4c", "5",
 )
 
 # Stages `disabled` refuses (`required` accepts them).  Stage 1 makes the text
@@ -69,6 +69,7 @@ STAGE_LABELS: dict[str, str] = {
     "3": "LLM enrichment", "3d": "relationship verification", "3f": "TTP verification",
     "3e": "cross-model consensus", "3doc": "document-level relations",
     "3t": "entity type verification",
+    "3i": "IoC attribution",
     "3r": "baseline reconciliation",
     "2f": "CVE enrichment", "4": "STIX mapping", "4b": "graph completion",
     "4c": "long-distance inference", "5": "validation",
@@ -1497,6 +1498,23 @@ class _Run:
                      f"their candidates held for review" if unparsed + failed else "")
             self.record("3t", RAN, notes, time.monotonic() - t0, **counts)
 
+    def attribute_iocs(self) -> None:
+        """Stage 3i (#1144, ADR-0151): each IoC association gets the sentence, the row or the title
+        that links it; what a row or a title gives is added; what nothing links is held (ADR-0082).
+        Pure and without a model call, so it runs when Stage 3 did not."""
+        if not self.gate("3i"):
+            return
+        from pipeline.ioc_attribution import attribute
+        r = self.r
+        if r.llm_result is None:   # enrich() always sets it
+            raise RuntimeError("Stage 3i reached without a Stage 3 result")
+        t0 = time.monotonic()
+        found = attribute(r.text, r.entities, r.llm_result)
+        r.llm_result = r.llm_result.model_copy(update={
+            "ioc_associations": found.associations, "rel_review": [*r.llm_result.rel_review, *found.held]})
+        self.record("3i", RAN, seconds=time.monotonic() - t0,
+                    details={"abstentions": found.abstentions} if found.abstentions else None, **found.counts)
+
     def reconcile(self) -> None:
         """Stage 3r (ADR-0090): match the run's extractions to the analyst's STIX
         bundle.  Pure; an error fails the run (no silent fall back to full mode)."""
@@ -2041,7 +2059,7 @@ class _Run:
             r.baseline_build = build
             if r.reconciliation is not None:
                 entities = r.entities + r.reconciliation.in_text_entities()
-        # What Stage 3d could not decide does not ship, and graph completion
+        # What Stage 3d could not decide, or Stage 3i found no evidence of, does not ship, and graph completion
         # may not add it back (ADR-0013, amendment 2026-10-26), as finalize
         # refuses the job store's held rows.
         held = [RefusedRelationship(h.source_value, h.relationship_type, h.target_value, HELD_FOR_REVIEW)
@@ -2295,6 +2313,7 @@ def run_document(document: Document, options: RunOptions | None = None,
     run.enrich()
     if run.r.llm_result is None:   # enrich() always sets it
         raise RuntimeError("Stage 3 left no result")
+    run.attribute_iocs()
     run.reconcile()
     run.apply_scope()
     run.hooks.type_conflicts_resolved(run.r.resolved_away)
