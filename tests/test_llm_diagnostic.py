@@ -67,7 +67,9 @@ def test_a_fresh_install_reports_no_llm_and_why(temp_db_client, monkeypatch):
 
     # The model is not probed: the provider is not configured, and it is hosted anyway.
     assert body["model_probe"] == {"probed": False, "reachable": None,
-                                   "detail": "not probed: the provider is not configured (missing: ANTHROPIC_API_KEY)"}
+                                   "detail": "not probed: the provider is not configured (missing: ANTHROPIC_API_KEY)",
+                                   "status": "not_probed", "timeout_s": None, "available_models": [],
+                                   "suggestion": None}
 
     # Figures follow the text provider under `auto`; with no key the probe cannot pass.
     assert body["vision"]["provider"] == "anthropic"
@@ -123,7 +125,9 @@ def test_a_local_vllm_is_probed_and_answers(temp_db_client, monkeypatch):
 
     assert body["provider_configured"] is True        # vllm needs no key
     assert body["missing"] == []
-    assert body["model_probe"] == {"probed": True, "reachable": True, "detail": ""}
+    assert body["model_probe"] == {"probed": True, "reachable": True, "detail": "", "status": "ok",
+                                   "timeout_s": 3.0, "available_models": ["Inferact/Qwen3.8-27B-NVFP4", "other-model"],
+                                   "suggestion": None}
     assert calls == ["http://127.0.0.1:8000"]
     # AMBER may go to a local server: Stage 3 would run.
     assert body["egress"]["text"] == {"tlp": "AMBER", "provider": "vllm", "host": "127.0.0.1",
@@ -138,7 +142,9 @@ def test_a_local_server_that_does_not_serve_the_model(temp_db_client, monkeypatc
                         lambda base, auth, timeout: ["someone-else"])
     body = _get(temp_db_client).json()
     assert body["model_probe"] == {"probed": True, "reachable": False,
-                                   "detail": "the server does not list wrong-model at /v1/models"}
+                                   "detail": "the server does not list wrong-model at /v1/models",
+                                   "status": "model_absent", "timeout_s": 3.0, "available_models": ["someone-else"],
+                                   "suggestion": None}
     # The provider is configured and local, so Stage 3 would still run: the run's
     # stage report is what records the model mismatch (a 404 on every call).
     assert body["stage3"]["would_run"] is True
@@ -177,7 +183,8 @@ def test_the_image_probe_of_a_local_vision_server(temp_db_client, monkeypatch):
                         lambda timeout_s=None: (Backend(True), "", True))
     body = _get(temp_db_client).json()
     assert body["vision"] == {"provider": "vllm", "model": "vlm", "image_probe": True,
-                              "probed": True, "waived": False, "reason": ""}
+                              "probed": True, "waived": False, "reason": "", "model_source": "VLLM_MODEL",
+                              "status": "ok", "timeout_s": 10.0, "available_models": [], "suggestion": None}
 
     monkeypatch.setattr("pipeline.vlm._resolve_backend",
                         lambda timeout_s=None: (Backend(False), "", True))
@@ -331,7 +338,9 @@ def test_a_probe_error_body_is_never_served(temp_db_client, monkeypatch, echo_au
     assert "Bearer" not in raw
     body = json.loads(raw)
     # The model probe reports the status code only — never the echoed body.
-    assert body["model_probe"] == {"probed": True, "reachable": False, "detail": "HTTP 400 on /v1/models"}
+    assert body["model_probe"] == {"probed": True, "reachable": False, "detail": "HTTP 400 on /v1/models",
+                                   "status": "http_error", "timeout_s": 3.0, "available_models": [],
+                                   "suggestion": None}
     # The image probe failed on the same 400; its reason carries no credential.
     assert body["vision"]["image_probe"] is False
     assert body["vision"]["probed"] is True

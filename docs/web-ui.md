@@ -348,6 +348,35 @@ figure reading — and linking to this page. The review page also folds in the
 run's own configuration (the allow-listed environment and models it ran with,
 ADR-0094 item 13) under “Run details”, in “Run configuration”.
 
+The page starts with **Evaluated by** (#1442): which process computed the
+probes. `this process` when the API evaluates them; `the worker, <time>` when a
+worker publishes them, with a warning when that answer is old, a note while a
+worker runs but has published nothing, and an error when no worker runs (queued
+reports wait). When several workers run, each one is listed with its state, and
+a warning names the fields on which they disagree. **Refresh** asks the worker
+to evaluate again (`POST /api/llm/diagnostic/refresh`). On a worker, the page
+then reads the diagnostic every 2 seconds for at most 20 seconds, and says the
+worker has not answered yet if no new answer arrives. A refused request (for
+example, too many in a minute) appears in an alert, and the data on screen stays.
+
+The probes say why they fail (#1443). The text probe words its status: the
+server answers but does not serve the model, lists no model, refuses the access
+(HTTP 401 or 403), gives no answer within the budget, cannot be reached, answers
+an HTTP error, redirects, or sends something that is not a model list. An older
+server that sends no status keeps the former wording. The image probe uses the
+same words and adds that the model does not read images, or that no vision model
+or backend is named. It also says where the vision model comes from: set by
+`VISION_MODEL`, inherited from `VLLM_MODEL`, or the provider's default. A model
+the server lists is shown under “Models the server lists (N)”, and listing a
+model never means it reads images. When the server suggests a model id for a
+name that does not match, the page shows `VARIABLE=value` with a **Copy**
+button. Nothing is applied: change the value in `.env`, then restart the worker.
+
+The dashboard banner names its cause in the headline (#1442): “No worker is
+running”, “The worker has not reported its LLM state yet”, “No LLM is
+configured” when the provider lacks its key, or “The LLM stage would not run”
+when the provider is configured but the marking or another check refuses it.
+
 ## Where the types, the API client and the hooks live
 
 For a developer changing the frontend (`frontend/src/`):

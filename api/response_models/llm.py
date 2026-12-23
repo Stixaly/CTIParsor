@@ -24,6 +24,14 @@ class EgressPreview(ApiResponse):
         description="The Stage 1f provider; null when the vision setting names no backend (nothing is sent).")
 
 
+class ModelSuggestion(ApiResponse):
+    """A copyable correction for the `.env`: never applied automatically (#1443)."""
+
+    variable: str = Field(description="The setting to change: VLLM_MODEL, OLLAMA_MODEL or LMSTUDIO_MODEL; for the "
+                                      "image probe VISION_MODEL, or VLLM_MODEL when the vision model inherits it.")
+    value: str = Field(description="The model id the server serves, the only one the configured name plausibly meant.")
+
+
 class ModelProbe(ApiResponse):
     """Whether the configured model answers.  Only a local server is probed: a
     hosted provider is never called from the diagnostic (ADR-0112)."""
@@ -32,6 +40,14 @@ class ModelProbe(ApiResponse):
     reachable: bool | None = Field(description="null when not probed; otherwise whether the server lists the model.")
     detail: str = Field(default="", description="Why not reachable, or why the server does not serve the model. "
                                                 "A status or an exception class, never a URL or a key.")
+    status: str = Field(description="ok, not_probed, model_absent, empty_list, access_denied (HTTP 401 or 403), "
+                                    "timeout, unreachable, http_error, redirect_refused or invalid_response.")
+    timeout_s: float | None = Field(description="The TOTAL budget the probe ran under (LLM_PROBE_TIMEOUT_S, 3 s by "
+                                                "default); null when not probed.")
+    available_models: list[str] = Field(default_factory=list, description="The model ids the server lists at "
+                                        "/v1/models: at most 50, each at most 200 characters, redacted; never a URL.")
+    suggestion: ModelSuggestion | None = Field(default=None, description="The one served id the configured name "
+                                               "plausibly meant; null when none or several match.")
 
 
 class VisionStatus(ApiResponse):
@@ -40,10 +56,24 @@ class VisionStatus(ApiResponse):
     provider: str | None = Field(description="The vision provider VISION_PROVIDER resolves to (under `auto`, the text "
                                              "provider); null when it names no backend.")
     model: str | None = Field(description="The vision model, when one is named or defaulted.")
-    image_probe: bool | None = Field(description="Whether the image-capability probe passed; null when it did not run.")
+    model_source: str | None = Field(description="Where the vision model comes from: VISION_MODEL, VLLM_MODEL (a vLLM "
+                                                 "server inherits it), `default` (the provider's default), or null.")
+    image_probe: bool | None = Field(description="Whether the image-capability probe passed; null when it did not run. "
+                                                 "Listed by the server is not capable: only a passed image "
+                                                 "request is true.")
     probed: bool = Field(description="False when the probe did not run (no backend, waived, hosted, or no key).")
     waived: bool = Field(description="True when VISION_ASSUME_CAPABLE waives the probe.")
+    status: str = Field(description="ok, not_probed, model_absent, empty_list, access_denied, timeout, unreachable, "
+                                    "http_error, redirect_refused, invalid_response, no_backend, waived, no_model or "
+                                    "incompatible (the server lists the model but refuses an image or does not "
+                                    "announce the capability).")
     reason: str = Field(default="", description="Why the probe did not pass or did not run.")
+    timeout_s: float | None = Field(description="The TOTAL budget the image probe ran under (VISION_PROBE_TIMEOUT_S, "
+                                                "10 s by default); null when not probed.")
+    available_models: list[str] = Field(default_factory=list, description="The model ids the vision server lists: at "
+                                        "most 50, each at most 200 characters, redacted; never a URL.")
+    suggestion: ModelSuggestion | None = Field(default=None, description="The one served id the vision model name "
+                                               "plausibly meant; null when none or several match.")
 
 
 class Stage3Status(ApiResponse):
@@ -53,6 +83,27 @@ class Stage3Status(ApiResponse):
     provider_ready: bool
     egress_allowed: bool = Field(description="Whether the default marking (STIX_TLP) may go to the text provider.")
     reasons: list[str] = Field(default_factory=list, description="Why Stage 3 would not run; empty when it would.")
+
+
+class WorkerDiagnostic(ApiResponse):
+    """One queue loop that runs now, and the state of the diagnostic it published (#1442)."""
+
+    worker_id: str = Field(description="The queue loop's id (`host:pid:hex`).")
+    built_at: str | None = Field(description="When it published its diagnostic (database clock); null when it has not.")
+    state: str = Field(description="current, stale (published more than 900 s ago) or pending (nothing published).")
+
+
+class EvaluatedBy(ApiResponse):
+    """Who computed the answer, and how fresh it is (#1442)."""
+
+    role: str = Field(description="The API's role: `all` evaluates here; `api` serves the worker's published answer.")
+    state: str = Field(description="current, stale, pending (a worker runs but has published nothing) or no_worker "
+                                   "(no queue loop runs: the queued reports wait).")
+    built_at: str | None = Field(description="When the served answer was computed; null when computed here or absent.")
+    workers: list[WorkerDiagnostic] = Field(default_factory=list,
+                                            description="The queue loops that run now (role api).")
+    divergent: list[str] = Field(default_factory=list, description="The fields whose value differs between the running "
+                                                                   "workers' answers, sorted.")
 
 
 class LlmDiagnostic(ApiResponse):
@@ -70,3 +121,12 @@ class LlmDiagnostic(ApiResponse):
     egress: EgressPreview = Field(description="The egress verdicts for the default marking (STIX_TLP, AMBER if unset).")
     stage3: Stage3Status
     configuration_doc: str = Field(description="Where the qualified configuration (ADR-0100) is documented, to copy.")
+    evaluated_by: EvaluatedBy = Field(description="Which process evaluated these probes, and whether the answer is "
+                                                  "current: the worker that runs the steps, not the API (#1442).")
+
+
+class DiagnosticRefresh(ApiResponse):
+    """POST /api/llm/diagnostic/refresh: the request is recorded (202)."""
+
+    requested_at: str = Field(description="When the refresh was requested (database clock in role api, this "
+                                          "process's clock in role all).")

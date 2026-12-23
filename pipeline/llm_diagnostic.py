@@ -15,17 +15,26 @@ reported as a refused redirect and the `Authorization` header it carries is
 never recopied to the Location's host (#1195).  Answers are cached for
 `_CACHE_TTL_S` seconds, keyed on the settings that produce them, so a page that
 polls does not hammer a local server.
+
+Each probe has a TOTAL budget (LLM_PROBE_TIMEOUT_S, VISION_PROBE_TIMEOUT_S, #1444):
+it runs on a daemon thread that is waited for at most that long, so a server that
+trickles its answer ends as `timeout`.  The worker publishes this same answer from
+its own environment (api/queue_loop.py, #1442); the API serves the published one.
 """
 from __future__ import annotations
 
+import difflib
 import json
 import logging
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from typing import Any
 
+from pipeline.env_flags import env_bounded_float
 from pipeline.regex_safety import PY_WHITESPACE as _WS
 from pipeline.regex_safety import compile_pattern
 
@@ -33,12 +42,19 @@ logger = logging.getLogger(__name__)
 
 #: How long a diagnostic answer is reused before the probes run again.
 _CACHE_TTL_S = 60.0
-#: Bound on the `/v1/models` reachability probe of a local server (one request).
+#: Default TOTAL budget of the `/v1/models` reachability probe of a local server
+#: (LLM_PROBE_TIMEOUT_S, #1444).
 _MODEL_PROBE_TIMEOUT_S = 3.0
 #: TOTAL budget of the image-capability probe of a local vision server (shorter
 #: than VISION_TIMEOUT_S: a diagnostic route must not hang a page load for 120 s).
 #: pipeline.vlm turns it into a monotonic deadline shared by the probe's requests.
+#: VISION_PROBE_TIMEOUT_S overrides it (#1444).
 _VISION_PROBE_TIMEOUT_S = 10.0
+#: The most model ids a probe reports, and the longest one (#1443).
+_MAX_SERVED_MODELS = 50
+_MAX_MODEL_ID_CHARS = 200
+#: The schema of the answer a worker publishes (#1442): another one is ignored.
+RESULT_SCHEMA = 1
 
 #: Credential-looking fragments redacted from every string the route serves
 #: (defense in depth on top of pipeline.vlm's own redaction — ADR-0112).
@@ -59,7 +75,6 @@ _CREDENTIAL_PATTERNS = (
 #: above is quadratic on input without `@` (#1253).
 _REDACT_MAX_CHARS = 2_000
 
-
 def _redact(text: str) -> str:
     """`text`, cut to `_REDACT_MAX_CHARS`, with anything that looks like a
     credential replaced."""
@@ -68,12 +83,24 @@ def _redact(text: str) -> str:
         text = pat.sub("<redacted>", text)
     return text
 
+
+#: A base URL a probe's reason may name (pipeline.vlm words its "does not serve" reason
+#: with the server's address): the answer never carries an address (ADR-0112, #1444).
+_URL_PATTERN = compile_pattern(r"https?://[^" + _WS + r"]+")
+
+
+def _serve(text: str) -> str:
+    """What the answer serves for `text`: credentials redacted, then every URL replaced
+    (a URL with credentials in it is one `<url>`, never a partial marker)."""
+    return _URL_PATTERN.sub("<url>", _redact(text))
+
 #: The settings a diagnostic answer depends on.  API keys enter the cache key
 #: by PRESENCE only, never by value.
 _ENV_KEY_NAMES = (
     "LLM_PROVIDER", "ANTHROPIC_BASE_URL", "VLLM_BASE_URL", "OLLAMA_BASE_URL", "LMSTUDIO_BASE_URL",
     "VLLM_MODEL", "OLLAMA_MODEL", "LMSTUDIO_MODEL", "ANTHROPIC_MODEL", "GEMINI_MODEL", "MISTRAL_MODEL",
     "VISION_PROVIDER", "VISION_MODEL", "VISION_ASSUME_CAPABLE", "VISION_TIMEOUT_S",
+    "LLM_PROBE_TIMEOUT_S", "VISION_PROBE_TIMEOUT_S",
     "STIX_TLP", "PIPELINE_DISABLED_STAGES", "LLM_LOCAL_HOSTS",
     "NO_PROXY", "no_proxy", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY",
 )
@@ -87,6 +114,18 @@ _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 def reset_cache() -> None:
     """Drop the cached answers (tests change the environment between calls)."""
     _CACHE.clear()
+
+
+def model_probe_timeout_s() -> float:
+    """The TOTAL budget of the model probe: LLM_PROBE_TIMEOUT_S, read on each call,
+    3 s by default, bounded to [1, 60]; a bad value is one warning and the default (#1444)."""
+    return env_bounded_float("LLM_PROBE_TIMEOUT_S", default=_MODEL_PROBE_TIMEOUT_S)
+
+
+def vision_probe_timeout_s() -> float:
+    """The TOTAL budget of the image probe: VISION_PROBE_TIMEOUT_S, read on each call,
+    10 s by default, bounded to [1, 60] (#1444).  VISION_TIMEOUT_S is the analysis's own."""
+    return env_bounded_float("VISION_PROBE_TIMEOUT_S", default=_VISION_PROBE_TIMEOUT_S)
 
 
 def _env_key() -> str:
@@ -103,15 +142,136 @@ def _served_models(base_url: str, auth_header: str | None, timeout: float) -> li
     Studio all serve it).  The URL is never returned nor logged: an operator's
     base URL may carry credentials.  The request goes through `vlm._open`: a
     3xx is refused, never followed — the default redirect handler would recopy
-    the Authorization header to the Location's host (#1195)."""
-    from pipeline.vlm import _open, _web_url
+    the Authorization header to the Location's host (#1195).  The body is read
+    under the response cap (`vlm._read_capped`, #1234)."""
+    from pipeline.vlm import _max_response_bytes, _open, _read_capped, _web_url
 
     req = urllib.request.Request(_web_url(f"{base_url.rstrip('/')}/v1/models"), method="GET")  # noqa: S310 — http(s) only, _web_url
     if auth_header:
         req.add_header("Authorization", f"Bearer {auth_header}")
     with _open(req, timeout=timeout) as resp:  # noqa: S310 — http(s), _web_url, no redirect followed (#1195)
-        data = json.loads(resp.read().decode("utf-8"))
+        data = json.loads(_read_capped(resp, _max_response_bytes()).decode("utf-8"))
     return [str(m["id"]) for m in data.get("data", []) if isinstance(m, dict) and m.get("id")]
+
+
+#: The most probe threads that may outlive their budget at once.  A response body ends at
+#: the deadline (vlm.limit_reads); headers sent a byte at a time do not, so past this
+#: number a probe reads as `timeout` without starting another thread.
+_MAX_LINGERING = 4
+_LINGERING: list[threading.Thread] = []
+_LINGERING_LOCK = threading.Lock()
+
+
+def _within(timeout_s: float, probe: Callable[[], Any]) -> tuple[bool, Any, Exception | None]:
+    """Run `probe` on a daemon thread and wait at most `timeout_s` for it: (finished,
+    value, error).  The bound covers the probe's WHOLE duration (#1444): a server that
+    answers a byte a second does not hold the diagnostic, and its thread stops reading at
+    the same deadline."""
+    from pipeline.vlm import limit_reads
+
+    box: dict[str, Any] = {}
+    deadline = time.monotonic() + timeout_s
+
+    def run() -> None:
+        limit_reads(deadline)
+        try:
+            box["value"] = probe()
+        except Exception as exc:  # noqa: BLE001 — every failure is classified by the caller
+            box["error"] = exc
+
+    with _LINGERING_LOCK:
+        _LINGERING[:] = [t for t in _LINGERING if t.is_alive()]
+        if len(_LINGERING) >= _MAX_LINGERING:
+            return False, None, None
+    thread = threading.Thread(target=run, name="llm-diagnostic-probe", daemon=True)
+    thread.start()
+    thread.join(timeout_s)
+    if thread.is_alive():
+        with _LINGERING_LOCK:
+            _LINGERING.append(thread)
+        return False, None, None
+    return True, box.get("value"), box.get("error")
+
+
+def _usable_ids(raw: list[Any]) -> list[str]:
+    """The served ids the diagnostic may keep (#1443): strings of at most 200
+    printable characters that are not a URL."""
+    return [i for i in raw if isinstance(i, str) and len(i) <= _MAX_MODEL_ID_CHARS
+            and i.isprintable() and "://" not in i]
+
+
+def _shown(ids: list[str]) -> list[str]:
+    """The ids as the answer serves them: the first 50, credential-looking fragments redacted."""
+    return [_serve(i) for i in ids[:_MAX_SERVED_MODELS]]
+
+
+def _serves(provider: str, model: str, served: list[str]) -> bool:
+    """Does the server list `model`?  Ollama's `x` and `x:latest` are one name (#1443)."""
+    if provider == "ollama":
+        return _ollama_name(model) in {_ollama_name(s) for s in served}
+    return model in served
+
+
+def _ollama_name(name: str) -> str:
+    return name[: -len(":latest")] if name.endswith(":latest") else name
+
+
+def _suggest_id(model: str, served: list[str]) -> str | None:
+    """The one served id the configured name plausibly meant, or None (#1443).
+
+    A candidate is an id that is the same name ignoring case, has the same part
+    after its last `/`, is a prefix or suffix of the configured name's family (the
+    name, at least 4 characters, is a prefix or suffix of the id), or is at
+    difflib ratio 0.9 or more.  Several candidates: None — never an arbitrary pick.
+    None too when the server lists the name itself: the name is not what is wrong."""
+    name = model.strip()
+    if not name or _ollama_name(name) in {_ollama_name(s) for s in served}:
+        return None
+    tail = name.rsplit("/", 1)[-1]
+    matches = []
+    for sid in served:
+        if (sid.lower() == name.lower()
+                or (tail and sid.rsplit("/", 1)[-1] == tail)
+                or (len(name) >= 4 and (sid.startswith(name) or sid.endswith(name)))
+                or difflib.SequenceMatcher(None, name, sid).ratio() >= 0.9):
+            matches.append(sid)
+    return matches[0] if len(matches) == 1 else None
+
+
+def _suggestion(variable: str, model: str, served: list[str]) -> dict[str, str] | None:
+    """A copyable `.env` correction (#1443): the variable and the served id.  Only an id
+    that redaction leaves intact, and that a `.env` line holds without quotes, is ever suggested."""
+    value = _suggest_id(model, served)
+    if value is None or _redact(value) != value or set(value) & set(" #'\"\\$`"):
+        return None
+    return {"variable": variable, "value": value}
+
+
+def _probe_answer(probed: bool, reachable: bool | None, detail: str, status: str, timeout_s: float | None = None,
+                  available: list[str] | None = None, suggestion: dict[str, str] | None = None) -> dict[str, Any]:
+    """The model probe's answer, every field set (#1443, #1444)."""
+    return {"probed": probed, "reachable": reachable, "detail": detail, "status": status,
+            "timeout_s": timeout_s, "available_models": available or [], "suggestion": suggestion}
+
+
+def _failure(exc: Exception, timeout_s: float) -> tuple[str, str]:
+    """(status, detail) of a failed model probe.  The detail never carries the URL: a
+    status code, a timeout, or the exception's class name."""
+    from pipeline import vlm
+
+    status = vlm.probe_failure_kind(exc)
+    if status == "redirect_refused":
+        # The local server answered 3xx: the probe does not follow it, so
+        # the Authorization header never reaches the Location's host (#1195).
+        return status, (f"unreachable: redirect refused (HTTP {vlm.http_code(exc)}) — "
+                        "the probe never follows a Location header")
+    if status == "timeout":
+        return status, f"no answer within {timeout_s:g} s at /v1/models"
+    code = vlm.http_code(exc)
+    if code is not None:
+        # The error's message embeds the URL: report the code only.
+        return status, f"HTTP {code} on /v1/models"
+    return status, _serve(f"{type(exc).__name__} on /v1/models")
 
 
 def _api_key_of(provider: str) -> str:
@@ -128,74 +288,132 @@ def _model_probe(prov: str, model: str, configured: bool, missing: list[str]) ->
         detail = "not probed: the provider is not configured"
         if missing:
             detail += f" (missing: {', '.join(missing)})"
-        return {"probed": False, "reachable": None, "detail": _redact(detail)}
+        return _probe_answer(False, None, _serve(detail), "not_probed")
     if prov in egress._BASE_URLS and egress.is_local(prov, host):
         var, default = egress._BASE_URLS[prov]
         base = os.environ.get(var, default).strip() or default
-        try:
-            served = _served_models(base, _api_key_of(prov) or None, _MODEL_PROBE_TIMEOUT_S)
-        except vlm.RedirectRefused as exc:
-            # The local server answered 3xx: the probe does not follow it, so
-            # the Authorization header never reaches the Location's host (#1195).
-            return {"probed": True, "reachable": False,
-                    "detail": f"unreachable: redirect refused (HTTP {exc.code}) — "
-                              "the probe never follows a Location header"}
-        except urllib.error.HTTPError as exc:
-            # The error's message embeds the URL: report the code only.
-            return {"probed": True, "reachable": False, "detail": f"HTTP {exc.code} on /v1/models"}
-        except Exception as exc:
-            return {"probed": True, "reachable": False,
-                    "detail": _redact(f"{type(exc).__name__} on /v1/models")}
-        if model in served:
-            return {"probed": True, "reachable": True, "detail": ""}
-        return {"probed": True, "reachable": False,
-                "detail": _redact(f"the server does not list {model} at /v1/models")}
-    return {"probed": False, "reachable": None,
-            "detail": "not probed: hosted provider — the diagnostic opens no connection to it; "
-                      "the first report's stage report answers"}
+        timeout = model_probe_timeout_s()
+        finished, served, error = _within(timeout, lambda: _served_models(base, _api_key_of(prov) or None, timeout))
+        if not finished:
+            return _probe_answer(True, False, f"no answer within {timeout:g} s at /v1/models", "timeout", timeout)
+        if error is not None:
+            status, detail = _failure(error, timeout)
+            return _probe_answer(True, False, detail, status, timeout)
+        usable = _usable_ids(served)
+        if not usable:
+            return _probe_answer(True, False, "the server lists no model at /v1/models", "empty_list", timeout)
+        if _serves(prov, model, usable):
+            return _probe_answer(True, True, "", "ok", timeout, _shown(usable))
+        return _probe_answer(True, False, _serve(f"the server does not list {model} at /v1/models"),
+                             "model_absent", timeout, _shown(usable),
+                             _suggestion(f"{prov.upper()}_MODEL", model, usable))
+    return _probe_answer(False, None, "not probed: hosted provider — the diagnostic opens no connection to it; "
+                                      "the first report's stage report answers", "not_probed")
 
 
-def _vision_status() -> dict[str, Any]:
-    """Would the image probe pass?  Like the model probe: only a local vision
-    server is probed; a hosted one is answered from its settings alone."""
+def _vision(**fields: Any) -> dict[str, Any]:
+    """One vision answer with every field set; the fields given override the defaults."""
+    answer: dict[str, Any] = {"provider": None, "model": None, "model_source": None, "image_probe": None,
+                              "probed": False, "waived": False, "status": "not_probed", "reason": "",
+                              "timeout_s": None, "available_models": [], "suggestion": None}
+    answer.update(fields)
+    return answer
+
+
+def _vision_model(named: str) -> tuple[str, str | None]:
+    """The vision model and where it comes from: VISION_MODEL, the vLLM server's own
+    VLLM_MODEL, or the provider's default (#1443)."""
+    from pipeline import vlm
+
+    own = os.environ.get("VISION_MODEL", "").strip()
+    if own:
+        return own, "VISION_MODEL"
+    inherited = vlm._default_model(named)
+    if not inherited:
+        return "", None
+    return inherited, "VLLM_MODEL" if named == "vllm" else "default"
+
+
+def _local_vision(base: dict[str, Any], model: str, source: str | None) -> dict[str, Any]:
+    """The image probe of a local vision server, under its TOTAL budget (#1444).  The
+    backend is built and probed on the probe's own thread, so `last_resolved_backend`
+    reads this probe's instance even when it found itself unavailable (#1443)."""
+    from pipeline import vlm
+
+    timeout = vision_probe_timeout_s()
+
+    def probe() -> tuple[Any, str, Any]:
+        backend, reason, _final = vlm._resolve_backend(timeout_s=timeout)
+        return backend, reason, vlm.last_resolved_backend()
+
+    finished, value, error = _within(timeout, probe)
+    answer = {**base, "probed": True, "timeout_s": timeout}
+    if not finished:
+        return _vision(**answer, image_probe=False, status="timeout",
+                       reason=f"the image probe did not answer within {timeout:g} s")
+    if error is not None:
+        return _vision(**answer, image_probe=False, status=vlm.probe_failure_kind(error),
+                       reason=_serve(f"{type(error).__name__} on the image probe"))
+    backend, reason, used = value
+    if backend is None and used is None:
+        return _vision(**answer, image_probe=False, status="no_backend", reason=_serve(reason))
+    # `_resolve_backend` gives back no backend when it found it unavailable: its reason is served as it always was.
+    # Listed is not capable: only a passed image request reads as `ok` (#1443).
+    instance = backend if backend is not None else used
+    if backend is not None and backend.available():
+        return _vision(**answer, image_probe=True, status="ok")
+    served = _usable_ids(list(getattr(instance, "served_models", None) or []))
+    variable = "VLLM_MODEL" if source == "VLLM_MODEL" else "VISION_MODEL"
+    text = reason or getattr(instance, "unavailable_reason", "") or "the probe failed"
+    return _vision(**answer, image_probe=False, status=getattr(instance, "failure_kind", None) or "unreachable",
+                   reason=_serve(text), available_models=_shown(served),
+                   suggestion=_suggestion(variable, model, served))
+
+
+def _vision_status(probe: bool = True) -> dict[str, Any]:
+    """Would the image probe pass?  Only a local vision server is probed, and only
+    when `probe` is set (the API process probes nothing, #1442); a hosted one is
+    answered from its settings alone."""
     from pipeline import egress, vlm
 
     named = vlm.vision_provider_name()
     if named is None:
-        return {"provider": None, "model": None, "image_probe": None, "probed": False, "waived": False,
-                "reason": "VISION_PROVIDER names no vision backend: no figure is ever sent"}
-    model = os.environ.get("VISION_MODEL", "").strip() or vlm._default_model(named)
-    base: dict[str, Any] = {"provider": named, "model": model or None, "probed": False, "waived": False}
+        return _vision(status="no_backend", reason="VISION_PROVIDER names no vision backend: no figure is ever sent")
+    model, source = _vision_model(named)
+    base: dict[str, Any] = {"provider": named, "model": model or None, "model_source": source}
     if vlm._assume_capable():
-        return {**base, "image_probe": True, "waived": True,
-                "reason": "VISION_ASSUME_CAPABLE waives the image probe"}
+        return _vision(**base, image_probe=True, waived=True, status="waived",
+                       reason="VISION_ASSUME_CAPABLE waives the image probe")
     if not model:
         hint = "VISION_MODEL (or VLLM_MODEL)" if named == "vllm" else "VISION_MODEL"
-        return {**base, "model": None, "image_probe": False,
-                "reason": f"{named} has no vision model: set {hint}"}
+        return _vision(**base, image_probe=False, status="no_model", reason=f"{named} has no vision model: set {hint}")
     host = egress.provider_host(named)
     if egress.is_local(named, host):
-        backend, reason, _final = vlm._resolve_backend(timeout_s=_VISION_PROBE_TIMEOUT_S)
-        if backend is None:
-            return {**base, "image_probe": False, "probed": True, "reason": _redact(reason)}
-        ok = backend.available()
-        return {**base, "image_probe": ok, "probed": True,
-                "reason": "" if ok else _redact(getattr(backend, "unavailable_reason", "") or "the probe failed")}
+        if not probe:
+            return _vision(**base, reason="the worker's diagnostic runs the image probe")
+        return _local_vision(base, model, source)
     key_name = {"anthropic": "ANTHROPIC_API_KEY", "mistral": "MISTRAL_API_KEY"}.get(named)
     if key_name and not os.environ.get(key_name, "").strip():
-        return {**base, "image_probe": False, "reason": f"no {key_name}"}
-    return {**base, "image_probe": None,
-            "reason": "hosted provider: not probed by the diagnostic; Stage 1f's first figure answers"}
+        return _vision(**base, image_probe=False, reason=f"no {key_name}")
+    return _vision(**base, reason="hosted provider: not probed by the diagnostic; Stage 1f's first figure answers")
 
 
-def _build() -> dict[str, Any]:
+def _build(probe: bool = True, reason: str = "") -> dict[str, Any]:
+    """The answer from this process's environment.  `probe` False: nothing is called,
+    and the SDK is not judged (the API process has none of its own, #1442); `reason`
+    then says why no worker's answer is served, and Stage 3 is shown as not running."""
     from pipeline import egress, stage3_llm, vlm
     from pipeline.orchestrator import text_egress
 
     prov = stage3_llm._PROVIDER
     model = stage3_llm.provider_model()
-    configured = stage3_llm._provider_ready()
     missing = stage3_llm.provider_missing()
+    if probe:
+        configured = stage3_llm._provider_ready()
+    else:
+        # The keys alone: what is still missing after the SDK entry is dropped.
+        missing = [m for m in missing if not m.startswith("the openai package")]
+        configured = not missing
 
     # The default marking a report without one carries, and what may leave for it.
     level = egress.effective_tlp(None)
@@ -219,18 +437,24 @@ def _build() -> dict[str, Any]:
     if not decision.allowed:
         # Listed whether or not the provider is configured: on a default AMBER
         # install both hold, and both are what the operator must change.
-        reasons.append(_redact(decision.reason))
+        reasons.append(_serve(decision.reason))
+    would_run = not disabled and configured and decision.allowed
+    if reason:
+        would_run = False
+        reasons.insert(0, reason)
 
     return {
         "provider": prov,
         "model": model,
         "provider_configured": configured,
         "missing": missing,
-        "model_probe": _model_probe(prov, model, configured, missing),
-        "vision": _vision_status(),
+        "model_probe": (_model_probe(prov, model, configured, missing) if probe else _probe_answer(
+            False, None, "not probed here: the API process does not call the model; the worker's diagnostic does",
+            "not_probed")),
+        "vision": _vision_status(probe),
         "egress": {"tlp": level, "text": text, "figures": figures},
         "stage3": {
-            "would_run": not disabled and configured and decision.allowed,
+            "would_run": would_run,
             "provider_ready": configured,
             "egress_allowed": decision.allowed,
             "reasons": reasons,
@@ -240,13 +464,41 @@ def _build() -> dict[str, Any]:
     }
 
 
-def diagnostic() -> dict[str, Any]:
-    """The diagnostic answer, cached for `_CACHE_TTL_S` seconds per setting set."""
+def diagnostic(fresh: bool = False) -> dict[str, Any]:
+    """The diagnostic answer, cached for `_CACHE_TTL_S` seconds per setting set.
+    `fresh` skips the cache and probes again: a worker always asks so, and a retry
+    must not reuse an answer it has seen (#1442, #1444)."""
     key = _env_key()
     now = time.monotonic()
     hit = _CACHE.get(key)
-    if hit is not None and now - hit[0] < _CACHE_TTL_S:
+    if not fresh and hit is not None and now - hit[0] < _CACHE_TTL_S:
         return hit[1]
     result = _build()
     _CACHE[key] = (now, result)
     return result
+
+
+def from_environment(reason: str) -> dict[str, Any]:
+    """The answer of the API process alone, for a state where no worker has published
+    (no worker runs, or it has not published yet): nothing is probed (#1442)."""
+    return _build(probe=False, reason=reason)
+
+
+def encode_published(result: dict[str, Any]) -> str:
+    """The text a worker publishes for `result`, under the schema number (#1442)."""
+    return json.dumps({"schema": RESULT_SCHEMA, "diagnostic": result}, sort_keys=True)
+
+
+def decode_published(text: str | None) -> dict[str, Any] | None:
+    """The answer a worker published, or None when it is unreadable or of another
+    schema: the API then counts that worker as not having published (#1442)."""
+    if not text:
+        return None
+    try:
+        envelope = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(envelope, dict) or envelope.get("schema") != RESULT_SCHEMA:
+        return None
+    result = envelope.get("diagnostic")
+    return result if isinstance(result, dict) else None

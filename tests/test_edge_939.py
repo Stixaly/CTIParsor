@@ -124,7 +124,9 @@ def test_an_unknown_llm_provider_is_not_configured_and_crashes_nothing(temp_db_c
     assert body["provider_configured"] is False
     assert body["missing"] == []
     assert body["model_probe"] == {"probed": False, "reachable": None,
-                                   "detail": "not probed: the provider is not configured"}
+                                   "detail": "not probed: the provider is not configured",
+                                   "status": "not_probed", "timeout_s": None, "available_models": [],
+                                   "suggestion": None}
     assert body["vision"]["provider"] is None
     assert body["stage3"]["would_run"] is False
     assert body["stage3"]["provider_ready"] is False
@@ -212,7 +214,8 @@ def test_llm_local_hosts_makes_an_arbitrary_name_probeable(temp_db_client, monke
     body = json.loads(raw)
 
     assert calls == ["http://gpu-box:8000"]
-    assert body["model_probe"] == {"probed": True, "reachable": True, "detail": ""}
+    assert body["model_probe"] == {"probed": True, "reachable": True, "detail": "", "status": "ok",
+                                   "timeout_s": 3.0, "available_models": ["m"], "suggestion": None}
     assert body["egress"]["text"]["host"] == "gpu-box"
     assert body["egress"]["text"]["local"] is True
     assert body["egress"]["text"]["allowed"] is True    # AMBER may go to a declared local name
@@ -424,7 +427,9 @@ def test_a_server_echoing_the_authorization_header_cannot_leak_it(temp_db_client
     # ...and nothing of it — nor of the echoed 400 body — comes back.
     assert fake_key not in raw
     assert "Bearer" not in raw
-    assert body["model_probe"] == {"probed": True, "reachable": False, "detail": "HTTP 400 on /v1/models"}
+    assert body["model_probe"] == {"probed": True, "reachable": False, "detail": "HTTP 400 on /v1/models",
+                                   "status": "http_error", "timeout_s": 3.0, "available_models": [],
+                                   "suggestion": None}
     assert body["vision"]["probed"] is True
     assert body["vision"]["image_probe"] is False
     assert body["vision"]["reason"].endswith("(the probe failed)")     # no server text at all
@@ -466,7 +471,9 @@ def test_vision_provider_none_or_unknown_names_no_backend(temp_db_client, monkey
     body = _get(temp_db_client).json()
     assert body["vision"] == {"provider": None, "model": None, "image_probe": None,
                               "probed": False, "waived": False,
-                              "reason": "VISION_PROVIDER names no vision backend: no figure is ever sent"}
+                              "reason": "VISION_PROVIDER names no vision backend: no figure is ever sent",
+                              "model_source": None, "status": "no_backend", "timeout_s": None,
+                              "available_models": [], "suggestion": None}
     assert body["egress"]["figures"] is None
 
     monkeypatch.setenv("VISION_PROVIDER", "foo")     # the cache key covers it
@@ -490,10 +497,13 @@ def test_vision_assume_capable_waives_the_probe_without_any_network(temp_db_clie
     body = _get(temp_db_client).json()
     assert body["vision"] == {"provider": "vllm", "model": "m", "image_probe": True,
                               "probed": False, "waived": True,
-                              "reason": "VISION_ASSUME_CAPABLE waives the image probe"}
+                              "reason": "VISION_ASSUME_CAPABLE waives the image probe",
+                              "model_source": "VLLM_MODEL", "status": "waived", "timeout_s": None,
+                              "available_models": [], "suggestion": None}
     assert calls == []
     # The text model probe still ran (local vLLM) and passed.
-    assert body["model_probe"] == {"probed": True, "reachable": True, "detail": ""}
+    assert body["model_probe"] == {"probed": True, "reachable": True, "detail": "", "status": "ok",
+                                   "timeout_s": 3.0, "available_models": ["m"], "suggestion": None}
 
 
 @pytest.mark.parametrize("value,disabled", [("3", True), (" 3 ", True), ("2,3", True), ("1, 2 ,3", True),

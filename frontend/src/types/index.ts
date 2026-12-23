@@ -129,15 +129,38 @@ export interface ModelProbe {
   probed: boolean
   reachable: boolean | null
   detail: string
+  /** ok, not_probed, model_absent, empty_list, access_denied, timeout, unreachable, http_error,
+   *  redirect_refused or invalid_response (#1443).  Absent on an older server. */
+  status?: string
+  /** The TOTAL budget the probe ran under, in seconds; null when not probed (#1443). */
+  timeout_s?: number | null
+  /** The model ids the server lists, redacted (#1443). */
+  available_models?: string[]
+  /** The one served id the configured name plausibly meant; never applied automatically (#1443). */
+  suggestion?: ModelSuggestion | null
+}
+
+/** A copyable correction for the `.env` (#1443): `variable=value`, changed by the user, never applied. */
+export interface ModelSuggestion {
+  variable: string
+  value: string
 }
 
 export interface VisionStatus {
   provider: string | null
   model: string | null
+  /** VISION_MODEL, VLLM_MODEL (a vLLM server inherits it), `default`, or null (#1443). */
+  model_source?: string | null
   image_probe: boolean | null
   probed: boolean
   waived: boolean
   reason: string
+  /** The image probe's status: the probe statuses plus no_backend, waived, no_model, incompatible (#1443). */
+  status?: string
+  /** The TOTAL budget of the image probe, in seconds; null when not probed (#1443). */
+  timeout_s?: number | null
+  available_models?: string[]
+  suggestion?: ModelSuggestion | null
 }
 
 export interface Stage3Status {
@@ -145,6 +168,25 @@ export interface Stage3Status {
   provider_ready: boolean
   egress_allowed: boolean
   reasons: string[]
+}
+
+/** One queue loop that runs now, and the state of the diagnostic it published (#1442). */
+export interface WorkerDiagnostic {
+  worker_id: string
+  built_at: string | null
+  state: 'current' | 'stale' | 'pending'
+}
+
+/** Who computed the diagnostic, and how fresh it is (#1442). */
+export interface EvaluatedBy {
+  /** `all` evaluates here; `api` serves the worker's published answer. */
+  role: string
+  state: 'current' | 'stale' | 'pending' | 'no_worker'
+  /** When the served answer was computed; null when computed here. */
+  built_at: string | null
+  workers?: WorkerDiagnostic[]
+  /** The fields whose values differ between the running workers, sorted. */
+  divergent?: string[]
 }
 
 export interface LlmDiagnostic {
@@ -159,6 +201,8 @@ export interface LlmDiagnostic {
   egress: EgressPreview
   stage3: Stage3Status
   configuration_doc: string
+  /** Absent on an older server (#1442). */
+  evaluated_by?: EvaluatedBy
 }
 
 // ── Enrich an existing STIX 2.1 bundle (ADR-0090) ────────────────────────────
