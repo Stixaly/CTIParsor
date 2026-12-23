@@ -8612,6 +8612,16 @@ dashboard and on every report processed without an LLM, and the
 <a href="../web-ui/#installation-page-adr-0112">Installation page</a> (<code>/install</code>), which
 reads <code>GET /api/llm/diagnostic</code> (<a href="../api/#install-diagnostic-adr-0112">api.md</a>)
 and lists what runs, what is skipped and why.</p>
+<p>The diagnostic is evaluated where the steps run: each worker publishes its own
+answer (#1442), and the API serves the newest one of a running worker, with
+<code>evaluated_by</code> naming the worker, how fresh the answer is, and the fields on which
+running workers disagree. Without a running worker the API probes nothing and
+says why (<code>no_worker</code>); <code>POST /api/llm/diagnostic/refresh</code> asks the worker to
+answer again. The model and image probes each have a TOTAL time budget:
+<code>LLM_PROBE_TIMEOUT_S</code> (3 s by default) and <code>VISION_PROBE_TIMEOUT_S</code> (10 s), within
+[1, 60]; a value out of range or not a number is one warning and the default. A
+probe that runs out of time is reported as <code>timeout</code>, and the budget it ran under
+is shown. They are not the analysis's own <code>LLM_TIMEOUT</code> and <code>VISION_TIMEOUT_S</code>.</p>
 <h3 id="qualified-for-10">Qualified for 1.0<a class="headerlink" href="#qualified-for-10" title="Permanent link">&para;</a></h3>
 <p>The LLM configuration qualified for 1.0 is a local vLLM serving
 <code>Inferact/Qwen3.8-27B-NVFP4</code>, for the text and for the figures

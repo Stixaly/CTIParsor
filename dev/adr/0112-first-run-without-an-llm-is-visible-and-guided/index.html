@@ -5061,6 +5061,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-23-the-worker-answers-the-probes-say-why-1442-1443-1444" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-23): the worker answers, the probes say why (#1442, #1443, #1444)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -7821,6 +7832,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-23-the-worker-answers-the-probes-say-why-1442-1443-1444" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-23): the worker answers, the probes say why (#1442, #1443, #1444)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -7985,6 +8007,47 @@ Location header</code>. <code>pipeline/llm_diagnostic._served_models</code> and
 <code>pipeline/vlm._http_json</code> / <code>_http_get_json</code> all go through it.
 <code>tests/test_issue_1195.py</code> covers the refusal for every 3xx status with local
 sockets and fake key values only, and that a plain 200 still answers.</p>
+<h2 id="amendment-2026-12-23-the-worker-answers-the-probes-say-why-1442-1443-1444">Amendment (2026-12-23): the worker answers, the probes say why (#1442, #1443, #1444)<a class="headerlink" href="#amendment-2026-12-23-the-worker-answers-the-probes-say-why-1442-1443-1444" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Who evaluates (#1442).</strong> Each queue loop of role <code>worker</code> computes the diagnostic
+  from its own environment and probes, and publishes it (<code>worker_diagnostics</code>,
+  migration v0034, database clock) on its own thread: on its first pass, every 300 s,
+  and when the API asks (<code>diagnostic_requests</code>, read at most every 2 s). In role <code>api</code>,
+  <code>GET /api/llm/diagnostic</code> serves the newest answer of a running worker, with
+  <code>evaluated_by</code>: the state (<code>current</code>, <code>stale</code> past 900 s, <code>pending</code>, <code>no_worker</code>),
+  each running worker, and the fields on which they diverge. The API probes nothing in
+  that role. Without a running worker it reports only what its own environment shows,
+  never judges the SDK (its image has none), and says <code>no_worker</code>. Role <code>all</code> computes
+  locally, as before. <code>POST /api/llm/diagnostic/refresh</code> (reader, 10 a minute) records
+  the request.</li>
+<li><strong>Served ids and suggestions (#1443).</strong> <code>model_probe</code> and <code>vision</code> gain <code>status</code>,
+  <code>available_models</code> (at most 50 ids, 200 characters each, redacted, never a URL) and
+  <code>suggestion</code> (<code>{variable, value}</code>): only when ONE served id plausibly matches the
+  configured name (same name ignoring case, same part after the last <code>/</code>, a name of 4
+  characters or more that is a prefix or suffix of an id, or difflib ratio 0.9 or
+  more). Several candidates: no suggestion. A correction is copied by the operator, never
+  applied. Ollama's <code>x</code> and <code>x:latest</code> are one name. <code>vision.model_source</code> names where
+  the vision model comes from (<code>VISION_MODEL</code>, <code>VLLM_MODEL</code>, <code>default</code>). A model the
+  server lists but that refuses the image (400 or 422) is <code>incompatible</code>; <code>ok</code> needs a
+  passed image request on vLLM, and the <code>vision</code> capability the server announces on
+  Ollama, never the listing alone. A name the server lists gets no suggestion.</li>
+<li><strong>Budgets (#1444).</strong> <code>LLM_PROBE_TIMEOUT_S</code> (3 s) and <code>VISION_PROBE_TIMEOUT_S</code> (10 s)
+  bound the WHOLE probe, within [1, 60] (<code>ENV_NUMBER_BOUNDS</code>). The probe runs on a daemon
+  thread that is waited for at most its budget, so a server that trickles its answer
+  ends as <code>timeout</code>; the thread stops reading at the same deadline, and at most four may
+  outlive it (headers sent a byte at a time). Each probe serves the budget it ran under (<code>timeout_s</code>).
+  <code>LLM_TIMEOUT</code> and <code>VISION_TIMEOUT_S</code> are unchanged. Statuses: <code>ok</code>, <code>not_probed</code>,
+  <code>model_absent</code>, <code>empty_list</code>, <code>access_denied</code> (401, 403), <code>timeout</code>, <code>unreachable</code>,
+  <code>http_error</code>, <code>redirect_refused</code>, <code>invalid_response</code>; for the vision probe also
+  <code>no_backend</code>, <code>waived</code>, <code>no_model</code>, <code>incompatible</code>.</li>
+<li><strong>What still holds.</strong> No key, no base URL and no report content in any answer. Every
+  served string goes through <code>_serve</code>: credentials redacted, then every URL replaced by
+  <code>&lt;url&gt;</code>. Redirects are still refused (#1195). Only local providers are probed; a
+  hosted one is never called from the diagnostic.</li>
+<li><strong>The Installation page</strong> shows who answered and when, each status in words, the served
+  ids and the correction to copy; its Refresh button asks the worker for a new answer.</li>
+<li><strong>Not in this change.</strong> The on-demand inference test (#1445).</li>
+</ul>
 
 
 
