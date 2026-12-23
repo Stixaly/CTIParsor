@@ -7845,17 +7845,17 @@ error.</p>
 <tr>
 <td>#1390 same chunk</td>
 <td>two URLs of two chunks put in one chunk</td>
-<td>known defect</td>
+<td>conforming (fixed by #1428)</td>
 </tr>
 <tr>
 <td>#1391 e-mail before the path</td>
 <td>e-mail line added before <code>demo.example.com/guide</code></td>
-<td>known defect</td>
+<td>conforming (fixed by #1428)</td>
 </tr>
 <tr>
 <td>#1391 e-mail after the path</td>
 <td>the same, after the path</td>
-<td>known defect</td>
+<td>conforming (fixed by #1428)</td>
 </tr>
 <tr>
 <td>#1392 defanged domain</td>
@@ -7872,7 +7872,8 @@ variant); <code>stale mark</code> (a known issue is marked and nothing it loses 
 more: remove the mark); <code>unexpected difference</code> (a change or a missing value that
 is neither allowed nor known).</p>
 <h2 id="example-diagnostic">Example diagnostic<a class="headerlink" href="#example-diagnostic" title="Permanent link">&para;</a></h2>
-<p>Copied from a run of <code>python -m evaluation.stability</code>:</p>
+<p>Copied from a run of <code>python -m evaluation.stability</code> before #1428 fixed #1390
+(the same variant now reports <code>conforming</code>):</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>#1390 same chunk  [known defect]  (#1390)
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>  transformation : the two URLs of two chunks put in one chunk
 <a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>  base           : 'WellMess was downloaded from https://demo.example.com/A.\n\nThis paragraph only describes the layout of the repo'
@@ -7892,14 +7893,13 @@ is neither allowed nor known).</p>
 <li>a passing test that the marked variant still gives <code>known defect</code>;</li>
 <li>a passing test that names the exact value lost and the stage where it is lost.</li>
 </ul>
-<p>The known values are: <code>url https://demo.example.com/a</code> (#1390), <code>url
-demo.example.com/guide</code> (#1391), <code>domain asp.net</code> (#1392).</p>
+<p>The known value is: <code>domain asp.net</code> (#1392).</p>
 <ul>
-<li><strong>#1390</strong>: <code>/A</code> and <code>/a</code> in one chunk. <code>/a</code> is lost at extraction: the local
-  deduplication lowercases the whole value.</li>
-<li><strong>#1391</strong>: an e-mail line beside <code>demo.example.com/guide</code>, in either order. The
-  path is lost at extraction: the path pass drops any domain that an e-mail of the
-  text has as host, wherever it stands.</li>
+<li><strong>#1390</strong> (fixed by #1428): <code>/A</code> and <code>/a</code> in one chunk no longer lose <code>/a</code> at
+  extraction; the local deduplication used to lowercase the whole value.</li>
+<li><strong>#1391</strong> (fixed by #1428): an e-mail line beside <code>demo.example.com/guide</code>, in
+  either order, no longer loses the path; the path pass used to drop any domain
+  that an e-mail of the text has as host, wherever it stands.</li>
 <li><strong>#1392</strong>: <code>asp[.]net</code> (defanged) next to <code>asp.net</code> in prose. The defanged domain
   is missing from the variant at extraction: normalization runs before the
   extractor reads the written form, so <code>asp.net</code> is taken for a technology name.</li>

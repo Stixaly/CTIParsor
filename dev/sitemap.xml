@@ -2,870 +2,870 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/api-permissions/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/api/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/architecture/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/configuration/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/contracts/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/database-schema/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/dependencies/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/deployment/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/detection-coverage/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/development/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/docker/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/gazetteer-ordinary-words/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/maintenance-continuity/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/openssf-best-practices/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/operations/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/performance/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/pipeline/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/related-reports/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/releasing/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/review-triage/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/security/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/stix-output/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/stix-relationships-review/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/support-policy/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/upgrading/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/web-ui/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0002-concurrent-report-ingestion/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0004-extraction-quality-enhancements/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0005-ioc-extraction-defang-robustness/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0006-multi-corpus-detection-ingestion/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0007-in-app-configuration-panel/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0008-detection-coverage-matrix/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0009-stix-trust-and-provenance/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0010-default-sigma-corpora-and-dedup/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0011-ttp-extraction-precision/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0012-hallucination-measurement-and-canonicalization/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0013-graph-completion/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0014-observable-driven-detection-proposals/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0015-multi-format-detection-matching/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0016-report-derived-sigma-synthesis/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0017-provenance-based-rule-dedup/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0018-technique-idf-ranking/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0019-multi-format-corpus-management/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0020-filtered-multi-format-export/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0021-type-aware-alias-resolution/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0022-per-format-coverage-breakdown/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0023-ttp-extraction-measurement-and-retrieval/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0024-edge-synthesis-provenance-and-run-config/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0025-evidence-keyed-detection-coverage/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0026-pin-budget-allocation-and-synthesis-stats/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0027-evidence-gated-pin-materialisation/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0028-ttp-evidence-contract/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0029-pasted-text-and-captured-url-ingestion/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0030-evidence-gated-coverage-and-corroboration-scoring/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0031-brand-evidence-from-campaign-domains/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0032-figure-derived-evidence/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0033-provider-agnostic-vision-calls/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0034-negated-selections-are-not-atoms/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0035-bundle-staleness-is-a-first-class-signal/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0036-architecture-service-multi-utilisateur/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0037-scaling-to-30-40-users/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0038-link-density-under-policy/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0039-per-stage-observability/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0040-offline-installation-bundle/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0041-observables-route-through-indicators/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0042-embedded-yara-rules-as-indicators/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0043-self-contained-bundle-embeds-source-pdf/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0044-container-images/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0045-postgresql-for-the-job-store/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0046-worker-container/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0047-publish-image-to-ghcr/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0048-queue-status-endpoint/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0049-redos-guard-actually-wired-in/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0050-cyner-generic-language-filter/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0051-calibrated-ner-thresholds/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0052-analyst-grown-deny-and-promote-lists/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0053-postgresql-only-sqlite-removed/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0054-full-docker-installation/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0055-stage2-precision-and-alias-list-fixes/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0056-domain-file-tld-exclusion-sync/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0057-document-level-relation-extraction/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0058-decision-provenance/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0059-one-pipeline-for-every-entry-point/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0060-evaluation-protocol/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0061-bundle-view-and-mapping-ledger/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0062-observables-keep-their-listed-relationships/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0063-relationship-dates-keep-what-the-source-said/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0064-whole-document-relation-steps-read-the-whole-document/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0065-review-what-nobody-decided-and-ioc-indicates-technique/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0066-stix-ids-are-opencti-standard-ids/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0067-quoted-yara-rules-ship-only-if-they-compile/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0068-an-indicator-does-not-inherit-its-malwares-techniques/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0069-the-ui-the-policy-and-stage5-say-what-ships/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0070-quoted-sigma-suricata-snort-rules-ship-only-if-opencti-parses-them/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0071-ci-blocks-on-every-deterministic-check/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0072-ttp-retrieve-then-select/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0073-tlp-fail-closed-and-amber-strict-as-opencti-defines-it/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0074-report-text-is-delimited-data-not-redacted/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0075-verifiable-supply-chain/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0076-postgresql-18-on-a-new-volume/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0077-versioned-database-migrations/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0078-repository-security-settings-and-workflow-hardening/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0079-python-3-14/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0080-hash-locked-installs/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0081-fuzzing-the-attacker-facing-parsers/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0082-what-the-model-could-not-decide-waits-for-an-analyst/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0083-a-hashless-file-keeps-its-path-in-name/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0084-a-bundle-stage-5-refuses-is-not-served/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0085-releases-promote-the-image-main-built/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0086-a-bundle-names-its-build-and-a-slower-build-does-not-overwrite-it/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0087-an-attack-release-is-a-track-a-run-selects/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0088-cyner-actors-and-spacy-places-must-look-like-names/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0089-the-malware-lead-measured-once-on-test/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0090-enriching-an-existing-stix-bundle/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0091-a-name-that-denotes-several-objects-resolves-by-the-verb/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0092-one-type-per-name-before-stage-4-by-source-rank/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0093-context-in-stix-descriptions/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0094-what-1-0-promises/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0095-a-legitimate-observable-is-never-an-indicator/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0096-score-the-exported-bundle/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0097-1-0-is-a-shared-service-for-one-team/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0098-stage-2e-asks-its-model/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0099-cyner-off-by-default/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0100-a-local-vllm-is-the-1-0-llm-configuration/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0101-the-targets-product-needs-one-actor/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0102-bug-triage-2026-11-14-behaviour-decisions/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0103-bug-triage-2026-11-15-behaviour-decisions/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0104-a-stage-that-could-not-do-its-work-says-so/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0105-a-name-two-attack-entities-share-is-resolved-by-its-context/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0106-attack-reference-edges-are-opt-in-for-the-exported-bundle/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0107-an-exported-technique-carries-its-tactics-and-the-report-sentence-that-justifies-it/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0109-the-funnel-accounts-losses-and-noise-per-stage/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0110-partial-reads-are-said-in-the-stage-report/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0111-reviewed-only-export-and-bundle-verdict/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0112-first-run-without-an-llm-is-visible-and-guided/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0113-office-formats-ingestion/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0114-readable-summary-export/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0115-paginated-search-in-reports/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0116-an-observables-role-in-its-citing-sentence-decides-its-indicator/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0117-an-analyst-chooses-the-stix-types-a-report-extracts/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0118-export-a-validated-bundle-to-opencti/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0119-the-assertion-status-of-a-relationship/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0120-report-published-is-the-source-date/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0121-entity-type-verification-is-off-by-default/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0122-monitoring-compose-profile-is-experimental/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0123-ingestion-reads-the-document-parts-it-lost/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0124-mutexes-and-command-lines-are-extracted-on-request/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0125-an-import-can-ask-before-analysing-content-already-imported/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0126-graph-merge-split/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0127-triage-table-view/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0131-related-reports-show-the-evidence-they-share/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0132-object-aliases-come-from-attack-spellings-the-report-writes/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0133-two-images-one-commit-api-worker-targets/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0134-confidence-score-policy/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0135-comention-edges-are-identified-inferences/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0136-read-opencti-before-export/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0137-taxii-21-push-client/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0138-verify3d-form/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0139-stix-object-properties-with-citations/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0140-two-pass-relations/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0141-versioned-documentation-site/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0142-intrusion-set-vs-threat-actor/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/annotation-guide/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/attack-v20-2026-10/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/baseline-2026-09/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/baseline-2026-10/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/campaign-fp-936/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/confidence-calibration-2026-12-17/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/encoder-trial-2026-12/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/entity-type-citation-2026-12-14-auto/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/entity-type-citation-2026-12-14-off/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/follow-ups-2026-12-19/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/funnel-baseline-dev/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/funnel-inhouse-bundle-0.6.0/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/funnel/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/gazetteer-policy-2026-10/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/host-artifacts-974/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/ingestion-983/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/inhouse-bundle-2026-11/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/inhouse-bundle-2026-12-13/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/inhouse-set/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/ioc-fp-causes-958/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/ioc-role-2026-12/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/ner-malware-2026-10/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/ner-precision-2026-10/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/ner-swap-2026-11/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/object-aliases-975/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/presentation-stability/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/related-reports-694/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/relation-false-positives-2026-11/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/relation-fp-taxonomy-2026-12-13/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/review-effort/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/selection-cut-off-2026-10/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/selection-loop-2026-10/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/selection-once-2026-10/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/ttp-exact-id-935-981/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/verifier-bench-2026-12-13/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/verifier-bench-2026-12-19-ecart/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/verify3d-forms-2026-12-18-r2/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/verify3d-forms-2026-12-18/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/releases/1.0-failure-recipe/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/releases/1.0-model-journey/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/releases/1.0-qualification/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/releases/1.0-readiness/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/releases/1.0-real-use/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/releases/multi-analyst-qualification/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/screenshots/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/tutorial/first-report/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/project/roadmap/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/project/changelog/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/project/security/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/project/testing/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/project/contributing/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/api-openapi/</loc>
-         <lastmod>2026-12-22</lastmod>
+         <lastmod>2026-12-23</lastmod>
     </url>
 </urlset>
