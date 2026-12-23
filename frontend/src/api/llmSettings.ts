@@ -58,6 +58,18 @@ export interface RestoreWarning {
   message: string
 }
 
+/** The provider and the model a new analysis would use, before and after (#1450). */
+export interface ChoiceSide {
+  provider: string
+  model: string
+  source: 'revision' | 'deployment'
+}
+
+export interface ChoiceChange {
+  old: ChoiceSide
+  new: ChoiceSide
+}
+
 export interface RestorePreview {
   /** The active revision the preview was made against: the `expected_revision` of the restore. */
   revision: number | null
@@ -65,6 +77,8 @@ export interface RestorePreview {
   /** Each refused field and why; a value is never shown. */
   errors: Record<string, string>
   changes: RestoreChange[]
+  /** The change of provider or model (#1450); null or absent: none. Never in `changes`. */
+  choice_change?: ChoiceChange | null
   warnings: RestoreWarning[]
   provider: { name: string; state: 'ok' | 'failed' | 'unknown'; detail: string }
 }
@@ -111,16 +125,60 @@ export interface LlmSetting {
   applies: 'next_analysis'
 }
 
-/** The settings now: the active revision's overrides over the deployment's values. */
+/** The provider and the model of the text (#1450): the active revision's choice, or the deployment's. */
+export interface LlmChoice {
+  provider: string
+  model: string
+  source: 'revision' | 'deployment'
+  deployment_provider: string
+  deployment_model: string
+  /** The providers that may be chosen. */
+  allowed: string[]
+  /** The setting that names the model of each allowed provider. */
+  model_keys: Record<string, string>
+  /** True when the active revision names a provider this deployment no longer allows. */
+  refused: boolean
+}
+
+/** The choice on the form (#1450): whether it is on, and the provider and the model typed in it. */
+export interface ChoiceDraft {
+  on: boolean
+  provider: string
+  model: string
+}
+
+/** The settings now: the active revision's overrides over the deployment's values. `choice` is absent on an older server. */
 export interface LlmSettingsAnswer {
   revision: number | null
   provider: string
+  choice?: LlmChoice
   max_attempts: number
   settings: LlmSetting[]
 }
 
 /** The overrides to save: the complete set; a name left out takes the deployment's value. */
-export type LlmValues = Record<string, number | boolean>
+export type LlmValues = Record<string, number | boolean | string>
+
+/** The choice on the form: the draft's when the administrator has touched it, else the active revision's. A refused
+ *  provider is not sent back: the deployment's values apply, so the save can go through. */
+export function choiceOf(choice: LlmChoice, draft: ChoiceDraft | null): ChoiceDraft {
+  if (draft) return draft
+  return choice.source === 'revision' && !choice.refused
+    ? { on: true, provider: choice.provider, model: choice.model }
+    : { on: false, provider: '', model: '' }
+}
+
+/** The values of a choice: LLM_PROVIDER and the model's setting, together or not at all (the server refuses one without the other). */
+export function choiceValues(draft: ChoiceDraft, modelKeys: Record<string, string>): LlmValues {
+  const modelKey = modelKeys[draft.provider]
+  if (!draft.on || modelKey === undefined) return {}
+  return { LLM_PROVIDER: draft.provider, [modelKey]: draft.model }
+}
+
+/** The problem with a chosen provider: its model must be named. The server checks the rest. */
+export function choiceError(draft: ChoiceDraft): string | null {
+  return draft.on && draft.model.trim() === '' ? 'Enter a model.' : null
+}
 
 export interface SettingsSaveBody {
   values: LlmValues

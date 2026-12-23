@@ -116,6 +116,8 @@ export default function SettingsHistory() {
       closeIfShowing(v.revision)
       setStatus(`Revision ${answer.revision} now holds the values of revision ${v.revision}.`)
       void qc.invalidateQueries({ queryKey: ['settings', 'llm'] })
+      // A restore may hold another provider or model: the installation page diagnoses them (#1450).
+      void qc.invalidateQueries({ queryKey: ['llmDiagnostic'] })
     },
     onError: (err, v) => {
       if (err instanceof RestoreRefusedError && err.status === 409) {
@@ -143,8 +145,10 @@ export default function SettingsHistory() {
   }
 
   const data: RestorePreview | undefined = preview.data
+  // The choice counts as a change: the server keeps it out of `changes`.
+  const choiceChange = data?.choice_change ?? null
   // The restore sends the revision the preview showed, never a fresh read.
-  const canRestore = data !== undefined && data.valid && data.changes.length > 0 &&
+  const canRestore = data !== undefined && data.valid && (data.changes.length > 0 || choiceChange !== null) &&
     !preview.isFetching && !restore.isPending
 
   const notice = (
@@ -277,7 +281,7 @@ export default function SettingsHistory() {
 
           {data && (
             <>
-              {data.changes.length > 0 && (
+              {(data.changes.length > 0 || choiceChange !== null) && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 8 }}>
                   <caption style={{ position: 'absolute', left: -9999 }}>Changes of the restore</caption>
                   <thead>
@@ -286,6 +290,22 @@ export default function SettingsHistory() {
                     </tr>
                   </thead>
                   <tbody>
+                    {choiceChange && (
+                      <>
+                        <tr>
+                          <td style={cell}>Provider</td>
+                          <td style={cell}>{choiceChange.old.provider} <span style={{ color: 'var(--ink-3)' }}>({SOURCE_LABELS[choiceChange.old.source]})</span></td>
+                          <td style={cell}>{choiceChange.new.provider} <span style={{ color: 'var(--ink-3)' }}>({SOURCE_LABELS[choiceChange.new.source]})</span></td>
+                          <td style={cell}>next analysis</td>
+                        </tr>
+                        <tr>
+                          <td style={cell}>Model</td>
+                          <td style={cell}>{choiceChange.old.model} <span style={{ color: 'var(--ink-3)' }}>({SOURCE_LABELS[choiceChange.old.source]})</span></td>
+                          <td style={cell}>{choiceChange.new.model} <span style={{ color: 'var(--ink-3)' }}>({SOURCE_LABELS[choiceChange.new.source]})</span></td>
+                          <td style={cell}>next analysis</td>
+                        </tr>
+                      </>
+                    )}
                     {data.changes.map(c => (
                       <tr key={c.key}>
                         <td style={cell}><code style={{ fontSize: 12 }}>{c.key}</code></td>
@@ -297,11 +317,12 @@ export default function SettingsHistory() {
                   </tbody>
                 </table>
               )}
-              {data.valid && data.changes.length === 0 && (
+              {data.valid && data.changes.length === 0 && choiceChange === null && (
                 <p style={{ fontSize: 13, color: 'var(--ink-3)' }}>Nothing would change: the active revision already holds these values.</p>
               )}
-              {data.warnings.map(w => (
-                <p key={w.key} style={{ fontSize: 12, color: 'var(--warn)', margin: '4px 0' }}>
+              {/* A warning key may come twice (#1450): the position keeps the React keys unique. */}
+              {data.warnings.map((w, i) => (
+                <p key={`${w.key}-${i}`} style={{ fontSize: 12, color: 'var(--warn)', margin: '4px 0' }}>
                   <code style={{ fontSize: 12 }}>{w.key}</code>: {w.message}
                 </p>
               ))}

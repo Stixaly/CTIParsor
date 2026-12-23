@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SettingsEditor from './SettingsEditor'
 import {
-  SettingsRefusedError, type LlmSetting, type LlmSettingsAnswer, type RestorePreview,
+  SettingsRefusedError, type LlmChoice, type LlmSetting, type LlmSettingsAnswer, type RestorePreview,
 } from '../../api/llmSettings'
 
 const api = vi.hoisted(() => ({
@@ -12,6 +12,14 @@ const api = vi.hoisted(() => ({
   saveSettings: vi.fn(),
 }))
 vi.mock('../../api/llmSettings', async (orig) => ({ ...(await orig<object>()), ...api }))
+
+// The provider and model form reads the worker's description and tests a pair (#1450).
+const client = vi.hoisted(() => ({
+  fetchLlmDiagnostic: vi.fn(),
+  fetchInferenceTest: vi.fn(),
+  requestInferenceTest: vi.fn(),
+}))
+vi.mock('../../api/client', async (orig) => ({ ...(await orig<object>()), ...client }))
 
 const TIMEOUT: LlmSetting = {
   key: 'LLM_TIMEOUT', value: 120, source: 'default', deployment_value: null, default: 120,
@@ -37,6 +45,28 @@ const NUM_CTX: LlmSetting = {
 const answer = (settings: LlmSetting[] = [TIMEOUT, TEMPERATURE, THINKING, NUM_CTX]): LlmSettingsAnswer => ({
   revision: 3, provider: 'vllm', max_attempts: 3, settings,
 })
+
+/** The active choice comes from a revision: vLLM with its served model. */
+const CHOICE: LlmChoice = {
+  provider: 'vllm', model: 'served-model', source: 'revision', deployment_provider: 'ollama', deployment_model: 'llama3',
+  allowed: ['ollama', 'vllm'], model_keys: { ollama: 'OLLAMA_MODEL', vllm: 'VLLM_MODEL' }, refused: false,
+}
+const withChoice = (choice: LlmChoice = CHOICE): LlmSettingsAnswer => ({ ...answer(), choice })
+const CHOICE_BOX = 'Override the deployment\'s provider and model'
+const CHOICES = [
+  {
+    provider: 'ollama', model: 'llama3', host: 'localhost', local: true, configured: true, missing: [],
+    model_probe: { probed: true, reachable: true, detail: 'the model is listed', available_models: ['llama3'] },
+  },
+  {
+    provider: 'vllm', model: 'served-model', host: 'gpu.example', local: false, configured: false, missing: ['VLLM_API_KEY'],
+    model_probe: { probed: false, reachable: null, detail: 'not probed' },
+  },
+]
+const NO_TEST = {
+  state: 'none', request_id: null, requested_at: null, started_at: null, finished_at: null, worker_id: null,
+  text: null, vision: null,
+}
 
 const preview = (over: Partial<RestorePreview> = {}): RestorePreview => ({
   revision: 3, valid: true, errors: {},
@@ -67,6 +97,9 @@ beforeEach(() => {
   api.fetchSettings.mockReset().mockImplementation(async () => answer())
   api.previewSettings.mockReset().mockImplementation(async () => preview())
   api.saveSettings.mockReset().mockImplementation(async () => answer())
+  client.fetchLlmDiagnostic.mockReset().mockResolvedValue({ choices: CHOICES })
+  client.fetchInferenceTest.mockReset().mockResolvedValue(NO_TEST)
+  client.requestInferenceTest.mockReset()
 })
 
 describe('SettingsEditor — list (#1451)', () => {
@@ -328,5 +361,146 @@ describe('SettingsEditor — another administrator, and a save under way (#1451)
     await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith({
       values: { LLM_TIMEOUT: 300, LLM_TEMPERATURE: 0.7, VLLM_ENABLE_THINKING: true }, expected_revision: 4, reason: '',
     }))
+  })
+})
+
+describe('SettingsEditor — provider and model (#1450)', () => {
+  it('sends the provider and its model together, and keeps them when another setting changes', async () => {
+    api.fetchSettings.mockResolvedValue(withChoice())
+    renderEditor()
+    fireEvent.click(await checkbox('LLM_TIMEOUT'))
+    fireEvent.change(await field('LLM_TIMEOUT'), { target: { value: '300' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }))
+    await waitFor(() => expect(api.previewSettings).toHaveBeenCalledWith({
+      VLLM_ENABLE_THINKING: true, LLM_TIMEOUT: 300, LLM_PROVIDER: 'vllm', VLLM_MODEL: 'served-model',
+    }))
+  })
+
+  it('sends neither key of the choice once the override is unchecked', async () => {
+    api.fetchSettings.mockResolvedValue(withChoice())
+    renderEditor()
+    fireEvent.click(await screen.findByRole('checkbox', { name: CHOICE_BOX }))
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }))
+    await waitFor(() => expect(api.previewSettings).toHaveBeenCalledWith({ VLLM_ENABLE_THINKING: true }))
+  })
+
+  it('allows the save of a change of provider alone, and saves the pair the preview showed', async () => {
+    api.fetchSettings.mockResolvedValue(withChoice())
+    api.previewSettings.mockResolvedValue(preview({
+      changes: [],
+      choice_change: {
+        old: { provider: 'vllm', model: 'served-model', source: 'revision' },
+        new: { provider: 'ollama', model: 'llama3', source: 'revision' },
+      },
+    }))
+    renderEditor()
+    // The worker's description is read first: the model of the provider chosen comes from it.
+    await screen.findByText('Host: gpu.example (remote). Missing: VLLM_API_KEY.')
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Provider' }), { target: { value: 'ollama' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }))
+    await waitFor(() => expect(api.previewSettings).toHaveBeenCalledWith({
+      VLLM_ENABLE_THINKING: true, LLM_PROVIDER: 'ollama', OLLAMA_MODEL: 'llama3',
+    }))
+    const region = await regionOf()
+    expect(within(region).getByText('Provider')).toBeTruthy()
+    expect(region).toHaveTextContent('vllm (revision)')
+    expect(region).toHaveTextContent('ollama (revision)')
+    await waitFor(() => expect(within(region).getByRole('button', { name: 'Save' })).toBeEnabled())
+    fireEvent.click(within(region).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith({
+      values: { VLLM_ENABLE_THINKING: true, LLM_PROVIDER: 'ollama', OLLAMA_MODEL: 'llama3' }, expected_revision: 3, reason: '',
+    }))
+  })
+
+  it('shows the server\'s refusal of the provider and keeps Save off', async () => {
+    api.fetchSettings.mockResolvedValue(withChoice())
+    api.previewSettings.mockResolvedValue(preview({
+      valid: false, changes: [], errors: { LLM_PROVIDER: 'run the inference test of this provider and model first' },
+    }))
+    renderEditor()
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview changes' }))
+    const region = await regionOf()
+    expect(within(region).getByRole('button', { name: 'Save' })).toBeDisabled()
+    // Beside the provider field, and in the list of the preview.
+    expect(screen.getAllByText(/run the inference test of this provider and model first/).length).toBeGreaterThan(1)
+  })
+
+  it('does not send back the refused pair: the deployment\'s values apply until a new choice is made', async () => {
+    api.fetchSettings.mockResolvedValue(withChoice({ ...CHOICE, refused: true }))
+    renderEditor()
+    expect(await screen.findByText(/no longer allowed by this deployment/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }))
+    await waitFor(() => expect(api.previewSettings).toHaveBeenCalledWith({ VLLM_ENABLE_THINKING: true }))
+  })
+
+  it('takes the choice away with the reset of all the settings', async () => {
+    api.fetchSettings.mockResolvedValue(withChoice())
+    renderEditor()
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset all to the deployment\'s values' }))
+    const box = await screen.findByRole('checkbox', { name: CHOICE_BOX })
+    expect(box).not.toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }))
+    await waitFor(() => expect(api.previewSettings).toHaveBeenCalledWith({}))
+  })
+
+  it('shows the choice that another administrator saved, when this page did not touch the choice', async () => {
+    api.fetchSettings.mockResolvedValueOnce(withChoice())
+    api.fetchSettings.mockResolvedValue({
+      ...withChoice({ ...CHOICE, provider: 'ollama', model: 'llama3', source: 'revision' }), revision: 4,
+    })
+    api.saveSettings.mockRejectedValueOnce(new SettingsRefusedError(409, {}, 4))
+    // The first preview is made against revision 3, the one this page read; the next one against revision 4.
+    api.previewSettings.mockResolvedValueOnce(preview()).mockResolvedValue(preview({ revision: 4 }))
+    renderEditor()
+    fireEvent.click(await checkbox('LLM_TIMEOUT'))
+    fireEvent.change(await field('LLM_TIMEOUT'), { target: { value: '300' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }))
+    const region = await regionOf()
+    await waitFor(() => expect(within(region).getByRole('button', { name: 'Save' })).toBeEnabled())
+    const loads = api.fetchSettings.mock.calls.length
+    fireEvent.click(within(region).getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('changed to 4')
+    await waitFor(() => expect(api.fetchSettings.mock.calls.length).toBeGreaterThan(loads))
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview changes' }))
+    await waitFor(() => expect(api.previewSettings).toHaveBeenLastCalledWith({
+      LLM_TIMEOUT: 300, VLLM_ENABLE_THINKING: true, LLM_PROVIDER: 'ollama', OLLAMA_MODEL: 'llama3',
+    }))
+  })
+
+  it('reloads the diagnostic after a save, since it shows the provider and the model', async () => {
+    api.fetchSettings.mockResolvedValue(withChoice())
+    renderEditor()
+    fireEvent.click(await checkbox('LLM_TIMEOUT'))
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }))
+    const region = await regionOf()
+    await waitFor(() => expect(within(region).getByRole('button', { name: 'Save' })).toBeEnabled())
+    const loads = client.fetchLlmDiagnostic.mock.calls.length
+    fireEvent.click(within(region).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(client.fetchLlmDiagnostic.mock.calls.length).toBeGreaterThan(loads))
+  })
+
+  it('shows nothing about the provider when the server gives no choice (an older server)', async () => {
+    renderEditor()
+    expect(await checkbox('LLM_TIMEOUT')).toBeTruthy()
+    expect(screen.queryByText('Provider and model')).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: CHOICE_BOX })).toBeNull()
+  })
+
+  it('shows two warnings of the same key, each with its own text', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    api.previewSettings.mockResolvedValue(preview({
+      warnings: [
+        { key: 'LLM_TIMEOUT', message: 'the budget is small' },
+        { key: 'LLM_TIMEOUT', message: 'the timeout is short' },
+      ],
+    }))
+    renderEditor()
+    fireEvent.click(await checkbox('LLM_TIMEOUT'))
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }))
+    const region = await regionOf()
+    expect(region).toHaveTextContent('LLM_TIMEOUT: the budget is small')
+    expect(region).toHaveTextContent('LLM_TIMEOUT: the timeout is short')
+    expect(consoleError.mock.calls.some(call => String(call[0]).includes('same key'))).toBe(false)
+    consoleError.mockRestore()
   })
 })
