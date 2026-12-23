@@ -29,11 +29,11 @@ Answers valid against the schema of their call, before any repair:
 | Extraction, by chunk | 121 / 121 | 121 / 121 | 95 / 121 | 100 / 121 |
 | Relationships of the whole document | 3 / 8 | 1 / 8 | 1 / 8 | 1 / 8 |
 | Technique selection (3f) | 115 / 115 | 115 / 115 | 114 / 115 | 113 / 115 |
-| Relationship verification (3d), never constrained | 129 / 137 | 132 / 139 | 125 / 130 | 118 / 128 |
+| Relationship verification (3d), never constrained | 129 / 137 | 133 / 139 | 126 / 130 | 119 / 128 |
 
 - **Extraction is where the schema counts**: every answer is valid, against about four in five without it.
-- **The document pass fails at the token limit, with or without the schema**: 5 to 7 answers of 8 are cut. A schema
-  does not make an answer shorter. Closed by the repair, they are all read with the schema; without it, 3 or 4 of the
+- **The document pass fails at the token limit, with or without the schema**: 5 to 7 answers of 8 are cut. The schema
+  does not prevent that. Closed by the repair, they are all read with the schema; without it, 3 or 4 of the
   8 could not be read at all.
 - **3d answers a list**, and `response_format` takes an object only: no schema is sent for it. Its server also returned
   an empty answer 0 to 5 times per run, in both arms. Those relationships are held for review, not lost.
@@ -45,12 +45,13 @@ Answers each repair path had to mend, over the 121 extraction, 8 document and 11
 | Repair | With | With, control | Without | Without, control |
 |---|--:|--:|--:|--:|
 | Extraction: a cut answer closed | 0 | 0 | 2 | 1 |
-| Extraction: a key or a shape put right | 0 | 0 | 24 | 20 |
+| Extraction: read, with a key, a shape or a value outside the schema | 0 | 0 | 24 | 20 |
 | Document pass: a cut answer closed | 5 | 7 | 7 | 7 |
 | Document pass: not readable | 0 | 0 | 3 | 4 |
 | Selection: complete choices of a cut answer kept | 0 | 0 | 0 | 0 |
 
-No run needed `_try_extract_complete_items`, `_drop_invalid_entries` or `salvage_selection`.
+`_normalize_llm_json` is what makes the 24 and 20 usable. It also adds default values to nearly every answer, the
+constrained ones included. No run needed `_try_extract_complete_items`, `_drop_invalid_entries` or `salvage_selection`.
 
 ## The score of the bundle
 
@@ -72,7 +73,7 @@ F1, with the true, false and missed counts of the relationships:
 | Blank line, with the schema | −0.011 | +0.005 |
 | Blank line, without the schema | −0.022 | −0.012 |
 
-**No effect of the schema on quality can be told apart.** A blank line moves the relationships more than the schema
+**No effect of the schema on the relationships can be told apart.** A blank line moves the relationships more than the schema
 does, and the schema's own effect changes sign from one pair of runs to the other. This is not proof of no effect: eight
 reports annotated by one maintainer with AI assistance do not detect a small one. Tools are a little lower with the
 schema in both pairs (−0.017 and −0.025), which is more than the blank line moves them (at most 0.005): 0 to 3

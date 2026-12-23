@@ -17,8 +17,9 @@ should make impossible. #955 asks for a default per provider decided from a meas
 that no longer serve.
 
 [The measurement](../eval/llm-json-schema-2026-12.md): on a local server, every extraction answer is valid with the
-schema, against about four in five without it. The score of the bundle does not move more than when a blank line is
-added to the prompts, and the time per report is the same.
+schema, against about four in five without it. The relationships of the bundle do not move more than when a
+blank line is added to the prompts, and the time per report is the same. Tools score a little lower with the schema in
+both comparisons (−0.017 and −0.025 of F1); techniques go down in one and not in the other.
 
 ## Decision
 
@@ -36,7 +37,7 @@ added to the prompts, and the time per report is the same.
 
    | Repair | With the schema |
    |---|---|
-   | `_normalize_llm_json` and its key tables (`_TIME_LIST_KEYS`, `_TIME_TEXT_KEYS`, `_TIME_VALUE_KEYS`) | mends nothing: every constrained answer has the right keys |
+   | `_normalize_llm_json` and its key tables (`_TIME_LIST_KEYS`, `_TIME_TEXT_KEYS`, `_TIME_VALUE_KEYS`) | no key or value to mend; it still adds the default values (`times`, the `assertion` fields) to nearly every answer, so the function stays |
    | `_drop_invalid_entries`, `_try_extract_complete_items` | not used in these runs, with or without the schema |
    | `salvage_selection` | not used in these runs; a selection cut at the limit would need it |
    | `_try_complete_truncated_json` | **needed**: 5 to 7 of the 8 document answers are cut at the token limit |
@@ -45,7 +46,7 @@ added to the prompts, and the time per report is the same.
 ## Alternatives considered
 
 - **Turn it off**: a fifth of the extraction answers would depend on the repairs again, and up to half of the document
-  passes would not be read, for no measured gain.
+  passes would not be read, for a gain of about 0.02 on tools alone, on eight reports.
 - **On for `vllm` only, off where nothing was measured** (rejected): it would change what 1.1 does for them with no
   evidence either way. The table says what was not measured instead.
 - **Remove the unused repairs now** (rejected): #955 leaves it to another ticket, and a removal must keep the providers

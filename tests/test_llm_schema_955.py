@@ -16,7 +16,10 @@ SCHEMA = {"title": "ttp_selection", "type": "object", "properties": {"selected":
     ("[]", "whole"),
     ('```json\n{"selected": []}\n```', "wrapped"),
     ('Here it is: {"selected": []}', "wrapped"),
+    ('Claim [1] holds.\n\n```json\n[{"id": 1}]\n```', "wrapped"),       # a bracket in the sentence before the answer
+    ('{\n  "selected": [\n    {"id": "T1566"},\n    {"id": "T15', "broken"),
     ('{"selected": [{"id": "T10', "broken"),
+    ('{"selected": [\n{"id": "T1566"},\n{"id": "T15', "broken"),          # cut: an inner object is not the answer
     ("No technique is described.", "broken"),
     ("  \n", "empty"),
 ])
@@ -83,7 +86,7 @@ def _line(step: str, raw: str, conform: bool = False) -> dict:
 
 @pytest.mark.parametrize(("step", "raw", "conform", "path"), [
     ("extraction", '{"malware_families": ["Emotet"]}', True, None),
-    ("extraction", '{"ttps": [{"id": "T1566", "name": "Phishing"}]}', False, "keys_mended"),
+    ("extraction", '{"ttps": [{"id": "T1566", "name": "Phishing"}]}', False, "off_schema"),
     ("extraction", '{"malware_families": ["Emotet"], "tools": ["PsE', False, "closed"),
     ("extraction", "nothing to report", False, "unreadable"),
     ("ttp_selection", '{"selected": [{"id": "T1566"}]}', True, None),

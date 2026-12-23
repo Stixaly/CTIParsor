@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import sys
 import threading
@@ -49,12 +50,13 @@ def read_answer(raw: str) -> tuple[str, Any]:
         return "whole", json.loads(text)
     except (ValueError, RecursionError):
         pass
-    starts = [i for i in (text.find("{"), text.find("[")) if i >= 0]
-    if starts:
+    # The first brace or bracket, then the ones that open a code fence: a sentence before the answer may hold one.
+    # Any other is inside a value, and reading it would hide that the answer was cut.
+    for start in [m.end() - 1 for m in (re.search(r"[{\[]", text), *re.finditer(r"```\w*\s*[{\[]", text)) if m]:
         try:
-            return "wrapped", json.JSONDecoder().raw_decode(text, min(starts))[0]
+            return "wrapped", json.JSONDecoder().raw_decode(text, start)[0]
         except (ValueError, RecursionError):
-            pass
+            continue
     return "broken", None
 
 
@@ -144,6 +146,21 @@ def summary(calls: list[dict]) -> dict:
             "median_seconds": round(statistics.median(c["seconds"] for c in calls), 1) if calls else 0.0}
 
 
+def reread(call: dict) -> dict:
+    """A journal line with its `kind` and `conform` read again: a journal keeps what `read_answer` said that day.
+    Only an answer that was `broken` can change, and only the 3d answers have their schema at hand here."""
+    if call["kind"] != "broken" or "raw" not in call:
+        return call
+    kind, value = read_answer(call["raw"])
+    if kind == "broken" or call["step"] != "verify_relationships":
+        return {**call, "kind": kind}
+    from pipeline.llm_parse import model_response_schema
+    from pipeline.stage3d_verify import _VerifyItem
+
+    schema = model_response_schema(_VerifyItem, name="verify_relationships", root_array=True)
+    return {**call, "kind": kind, "conform": conforms(value, schema)}
+
+
 def by_step(calls: list[dict]) -> dict[str, dict]:
     steps: dict[str, list[dict]] = defaultdict(list)
     for c in calls:
@@ -155,7 +172,7 @@ def cmd_report(args: argparse.Namespace) -> None:
     out = {}
     for name in args.runs:
         path = OUT / "inhouse-runs" / name / "calls.jsonl"
-        out[name] = by_step([json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()])
+        out[name] = by_step([reread(json.loads(line)) for line in path.read_text(encoding="utf-8").splitlines()])
     cols = ("calls", *KINDS, "conform", "at_ceiling", "failed", "tokens", "tokens_per_second", "seconds")
     for name, steps in out.items():
         print(f"\n{name}\n| step | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
@@ -165,7 +182,7 @@ def cmd_report(args: argparse.Namespace) -> None:
         Path(args.json).write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
 
 
-REPAIRS = ("answers", "closed", "items_kept", "keys_mended", "entries_dropped", "selection_salvaged", "unreadable")
+REPAIRS = ("answers", "closed", "items_kept", "off_schema", "entries_dropped", "selection_salvaged", "unreadable")
 
 
 def repairs(calls: list[dict]) -> dict[str, int]:
@@ -173,7 +190,8 @@ def repairs(calls: list[dict]) -> dict[str, int]:
 
     closed              _try_complete_truncated_json closed a cut answer
     items_kept          _try_extract_complete_items kept its complete items
-    keys_mended         _normalize_llm_json read a key or a shape the schema does not have
+    off_schema          read, though a key, a shape or a value is not the schema's: _normalize_llm_json is what
+                        makes it usable (it also adds default values to answers that have nothing to mend)
     entries_dropped     an entry the model of the answer refuses was left out
     selection_salvaged  salvage_selection kept the complete choices of a cut selection
     unreadable          no path read the answer"""
@@ -210,7 +228,7 @@ def repairs(calls: list[dict]) -> dict[str, int]:
         used["closed"] = used.get("closed", False) and not used.get("items_kept", False)
         for name, hit in used.items():
             out[name] += hit
-        out["keys_mended"] += result is not None and c["kind"] in ("whole", "wrapped") and not c["conform"]
+        out["off_schema"] += result is not None and c["kind"] in ("whole", "wrapped") and not c["conform"]
         out["unreadable"] += result is None
     return out
 
