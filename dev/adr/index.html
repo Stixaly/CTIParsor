@@ -1853,6 +1853,8 @@
       
         
       
+        
+      
     
     
     
@@ -6005,6 +6007,34 @@
   
   
     <li class="md-nav__item">
+      <a href="0154-relationship-score-and-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0154: The score of a relationship does not decide its review
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="0155-figures-and-ocr-settings/" class="md-nav__link">
         
   
@@ -6150,6 +6180,8 @@
   
     
     
+      
+        
       
         
       
@@ -7161,6 +7193,34 @@
     
   
     Relation false positives taxonomy, false negatives analysis and improvement plan — reference run 2026-12-13 (gold v2)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/relation-review-1364/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Which relationships should wait for review (#1364)
   
 
     
@@ -8711,6 +8771,11 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 <tr>
 <td><a href="0153-json-schema-default/">0153</a></td>
 <td>The answers of the model stay constrained by a JSON schema wherever the provider has the parameter (#955): measured on a local server, every extraction answer is valid against four in five, the relationships do not move more than with a blank line in the prompts, tools score about 0.02 lower; hosted providers not measured; the repairs a constrained answer no longer needs are listed and kept</td>
+<td>Proposed</td>
+</tr>
+<tr>
+<td><a href="0154-relationship-score-and-review/">0154</a></td>
+<td>The score of a relationship does not decide its review (#1364): nine rules by score, quote and production mode measured on recorded bundles, a threshold lowers the F1 and the others are not proven; a relationship waits for a reason that can be read (ADR-0082, 0146, 0151); the review decision and the exported confidence are two things</td>
 <td>Proposed</td>
 </tr>
 <tr>
