@@ -5481,6 +5481,164 @@
     "GET /api/llm/egress response:400": {
       "media": []
     },
+    "GET /api/llm/inference-test": {
+      "deprecated": false
+    },
+    "GET /api/llm/inference-test response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.finished_at": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.request_id": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.requested_at": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.started_at": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.state": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text.detail": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text.duration_ms": {
+      "required": true,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text.model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text.probe_waived": {
+      "required": true,
+      "types": [
+        "boolean",
+        "null"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text.provider": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text.status": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text.structured": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision.detail": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision.duration_ms": {
+      "required": true,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision.model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision.probe_waived": {
+      "required": true,
+      "types": [
+        "boolean",
+        "null"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision.provider": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision.status": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision.structured": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.worker_id": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
     "GET /api/overrides": {
       "deprecated": false
     },
@@ -6430,6 +6588,229 @@
         "integer",
         "null",
         "number"
+      ]
+    },
+    "GET /api/settings/llm/compare": {
+      "deprecated": false
+    },
+    "GET /api/settings/llm/compare param:query:from": {
+      "minimum": 0,
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/settings/llm/compare param:query:to": {
+      "minimum": 0,
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/settings/llm/compare response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/settings/llm/compare response:200.changes": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/settings/llm/compare response:200.changes[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/settings/llm/compare response:200.changes[].administrable": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/settings/llm/compare response:200.changes[].key": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/settings/llm/compare response:200.changes[].new_value": {
+      "required": true,
+      "types": [
+        "boolean",
+        "integer",
+        "null",
+        "number",
+        "string"
+      ]
+    },
+    "GET /api/settings/llm/compare response:200.changes[].old_value": {
+      "required": true,
+      "types": [
+        "boolean",
+        "integer",
+        "null",
+        "number",
+        "string"
+      ]
+    },
+    "GET /api/settings/llm/compare response:200.changes[].unit": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/settings/llm/compare response:200.from_revision": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/settings/llm/compare response:200.to_revision": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/settings/llm/compare response:404": {
+      "media": []
+    },
+    "GET /api/settings/llm/compare response:409": {
+      "media": []
+    },
+    "GET /api/settings/llm/revisions": {
+      "deprecated": false
+    },
+    "GET /api/settings/llm/revisions param:query:before": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "required": false,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "GET /api/settings/llm/revisions param:query:limit": {
+      "default": 20,
+      "maximum": 100,
+      "minimum": 1,
+      "required": false,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.active": {
+      "required": true,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.next_before": {
+      "required": true,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.revisions": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.revisions[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.revisions[].author": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.revisions[].changes": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.revisions[].changes[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.revisions[].changes[].administrable": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.revisions[].changes[].key": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.revisions[].changes[].new_value": {
+      "required": true,
+      "types": [
+        "boolean",
+        "integer",
+        "null",
+        "number",
+        "string"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.revisions[].changes[].old_value": {
+      "required": true,
+      "types": [
+        "boolean",
+        "integer",
+        "null",
+        "number",
+        "string"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.revisions[].changes[].unit": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.revisions[].created_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.revisions[].reason": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/settings/llm/revisions response:200.revisions[].revision": {
+      "required": true,
+      "types": [
+        "integer"
       ]
     },
     "GET /api/thresholds": {
@@ -10561,6 +10942,35 @@
     "POST /api/llm/diagnostic/refresh response:429": {
       "media": []
     },
+    "POST /api/llm/inference-test": {
+      "deprecated": false
+    },
+    "POST /api/llm/inference-test response:202": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/llm/inference-test response:202.request_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/llm/inference-test response:202.requested_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/llm/inference-test response:409": {
+      "media": []
+    },
+    "POST /api/llm/inference-test response:429": {
+      "media": []
+    },
     "POST /api/overrides": {
       "deprecated": false
     },
@@ -11678,6 +12088,385 @@
       "types": [
         "string"
       ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore": {
+      "deprecated": false
+    },
+    "POST /api/settings/llm/revisions/{}/restore body": {
+      "closed": true,
+      "media": [
+        "application/json"
+      ],
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore body.expected_revision": {
+      "required": true,
+      "types": [
+        "any"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore body.leave_out": {
+      "maxItems": 100,
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore body.leave_out[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore body.reason": {
+      "default": "",
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore param:path:0": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.revision": {
+      "required": true,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].applies": {
+      "enum": [
+        "next_analysis"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].bounds": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].bounds.hi": {
+      "required": true,
+      "types": [
+        "number"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].bounds.integer": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].bounds.lo": {
+      "required": true,
+      "types": [
+        "number"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].default": {
+      "required": true,
+      "types": [
+        "boolean",
+        "integer",
+        "null",
+        "number"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].deployment_value": {
+      "required": true,
+      "types": [
+        "boolean",
+        "integer",
+        "null",
+        "number"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].group": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].key": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].kind": {
+      "enum": [
+        "bool",
+        "float",
+        "int"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].source": {
+      "enum": [
+        "default",
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].unit": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].value": {
+      "required": true,
+      "types": [
+        "boolean",
+        "integer",
+        "null",
+        "number"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:404": {
+      "media": []
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:409": {
+      "media": []
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:422": {
+      "media": []
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview": {
+      "deprecated": false
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview body": {
+      "closed": true,
+      "media": [
+        "application/json"
+      ],
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview body.leave_out": {
+      "maxItems": 100,
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview body.leave_out[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview param:path:0": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.changes": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.changes[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.changes[].applies": {
+      "enum": [
+        "next_analysis"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.changes[].key": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.changes[].new_source": {
+      "enum": [
+        "default",
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.changes[].new_value": {
+      "required": true,
+      "types": [
+        "boolean",
+        "integer",
+        "null",
+        "number"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.changes[].old_source": {
+      "enum": [
+        "default",
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.changes[].old_value": {
+      "required": true,
+      "types": [
+        "boolean",
+        "integer",
+        "null",
+        "number"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.changes[].unit": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.errors": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.errors{*}": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.provider": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.provider.detail": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.provider.name": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.provider.state": {
+      "enum": [
+        "failed",
+        "ok",
+        "unknown"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.revision": {
+      "required": true,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.valid": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.warnings": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.warnings[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.warnings[].key": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.warnings[].message": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:404": {
+      "media": []
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:409": {
+      "media": []
     },
     "POST /api/thresholds/recalibrate": {
       "deprecated": false

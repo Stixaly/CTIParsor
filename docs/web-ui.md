@@ -372,6 +372,26 @@ model never means it reads images. When the server suggests a model id for a
 name that does not match, the page shows `VARIABLE=value` with a **Copy**
 button. Nothing is applied: change the value in `.env`, then restart the worker.
 
+**Inference test** (#1445) asks a worker to call the text model and the vision
+model once, now. The section says what is sent: one short fixed instruction and
+one image generated for the test, and no report. The page reads the last test
+when it opens and sends nothing by itself. Only an administrator sees the
+**Run the test** button (`POST /api/llm/inference-test`); the other roles see
+the last result and a sentence saying so. Each step is shown in its own block,
+**Text** then **Image**, with its result in words (Succeeded, Failed, or Not
+run), the provider, the model, the duration, the cause when it did not succeed, and whether the output
+was structured. A step the settings disable, or the TLP policy refuses, is
+**Not run**: neither a success nor a failure. An image step whose probe is
+waived by `VISION_ASSUME_CAPABLE` says that its result comes from a real read of
+the image. While the test is queued or running, the page reads it every 2
+seconds, and stops at the end of it or after three failed reads in a row. A
+result of an earlier request is never shown as the result of the new one; a later
+request, from another administrator, is followed instead. If no
+worker takes the test, or the worker stops, the test is **expired** and the
+button runs it again. A refused start (403 for a non-administrator, 409 when no
+worker runs or a test is under way, 429 within 30 seconds of the last test's
+end) appears in an alert, and the last result stays on screen.
+
 The dashboard banner names its cause in the headline (#1442): “No worker is
 running”, “The worker has not reported its LLM state yet”, “No LLM is
 configured” when the provider lacks its key, or “The LLM stage would not run”

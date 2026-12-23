@@ -205,6 +205,40 @@ export interface LlmDiagnostic {
   evaluated_by?: EvaluatedBy
 }
 
+/** One step of the inference test (#1445): a status and a fixed sentence, never the prompt, the image or the answer. */
+export interface InferenceStep {
+  /** ok, not_configured, egress_refused, disabled, timeout, unreachable, access_denied, model_absent, http_error,
+   *  incompatible, empty_answer, truncated, invalid_answer, wrong_answer or failed. */
+  status: string
+  provider: string | null
+  model: string | null
+  duration_ms: number | null
+  /** A fixed sentence for the status, plus an HTTP code or a budget. */
+  detail: string
+  /** json_schema when a schema was sent with the request, none otherwise. */
+  structured: string
+  /** Vision only: true when VISION_ASSUME_CAPABLE waives the probe; null for the text step. */
+  probe_waived: boolean | null
+}
+
+/** POST /api/llm/inference-test: the request is recorded (202). */
+export interface InferenceTestRequested {
+  request_id: string
+  requested_at: string
+}
+
+/** GET /api/llm/inference-test: the last test and its two answers (#1445). */
+export interface InferenceTestStatus {
+  state: 'none' | 'queued' | 'running' | 'done' | 'expired'
+  request_id: string | null
+  requested_at: string | null
+  started_at: string | null
+  finished_at: string | null
+  worker_id: string | null
+  text: InferenceStep | null
+  vision: InferenceStep | null
+}
+
 // ── Enrich an existing STIX 2.1 bundle (ADR-0090) ────────────────────────────
 
 export type PipelineMode = 'full' | 'enrich'

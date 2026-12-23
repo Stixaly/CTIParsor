@@ -651,6 +651,12 @@
         ""
       ]
     },
+    "env INFERENCE_TEST_TIMEOUT_S": {
+      "set": false,
+      "values": [
+        "60"
+      ]
+    },
     "env IOC_ROLE_FILTER": {
       "set": false,
       "values": [

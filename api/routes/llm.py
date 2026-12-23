@@ -14,10 +14,17 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import ValidationError
 
+from api import inference_test
 from api.db import get_conn, now_iso
 from api.queue_loop import _PG_NOW_ISO, LEASE_TIMEOUT_S, role
 from api.rate_limit import limiter
-from api.response_models.llm import DiagnosticRefresh, EgressPreview, LlmDiagnostic
+from api.response_models.llm import (
+    DiagnosticRefresh,
+    EgressPreview,
+    InferenceTestRequested,
+    InferenceTestStatus,
+    LlmDiagnostic,
+)
 from pipeline import egress
 from pipeline.egress import EgressDecision
 
@@ -168,3 +175,28 @@ def refresh_diagnostic(request: Request):
 
     reset_cache()
     return {"requested_at": now_iso()}
+
+
+@router.post("/inference-test", status_code=202, response_model=InferenceTestRequested,
+             responses={409: {"description": "A worker is not running, or a test is already queued or running."},
+                        429: {"description": "The last test finished less than 30 s ago (Retry-After)."}})
+@limiter.limit("5/minute")
+def request_inference_test(request: Request):
+    """Ask a worker to test the text model and the vision model now (#1445). No parameter: the test sends its own
+    short prompt and its own generated image, to the providers the settings already name. Answers 202; the
+    answer comes from GET /api/llm/inference-test."""
+    if not inference_test.worker_running():
+        raise HTTPException(409, "no worker is running: nothing was started")
+    asked = inference_test.request_test()
+    if asked is not None:
+        return asked
+    if inference_test.status()["state"] == "done":
+        raise HTTPException(429, "the last inference test ended less than 30 s ago",
+                            headers={"Retry-After": str(inference_test.cooldown_s())})
+    raise HTTPException(409, "an inference test is already in progress")
+
+
+@router.get("/inference-test", response_model=InferenceTestStatus)
+def get_inference_test():
+    """The state of the last inference test and its two answers (#1445). Starts nothing and writes nothing."""
+    return inference_test.status()

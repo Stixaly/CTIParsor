@@ -101,6 +101,9 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/llm/diagnostic"): "reader",
     # Read-only for the worker's answer; the refresh only asks the worker to answer again (#1442).
     ("POST", "/api/llm/diagnostic/refresh"): "reader",
+    # Calls the text and the vision model on demand (#1445): an admin asks, anyone reads the answer.
+    ("POST", "/api/llm/inference-test"): "admin",
+    ("GET", "/api/llm/inference-test"): "reader",
     # coverage.py
     ("GET", "/api/detection-corpora"): "reader",
     ("GET", "/api/jobs/{job_id}/coverage"): "reader",
@@ -116,6 +119,11 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/settings/llm"): "admin",
     ("POST", "/api/settings/llm/preview"): "admin",
     ("PUT", "/api/settings/llm"): "admin",
+    # The history (ADR-0150, #1449): two reads, a restore preview that writes nothing, and the restore itself.
+    ("GET", "/api/settings/llm/revisions"): "admin",
+    ("GET", "/api/settings/llm/compare"): "admin",
+    ("POST", "/api/settings/llm/revisions/{revision}/restore/preview"): "admin",
+    ("POST", "/api/settings/llm/revisions/{revision}/restore"): "admin",
     # settings.py
     ("GET", "/api/settings/corpora"): "admin",
     ("GET", "/api/settings/formats"): "admin",

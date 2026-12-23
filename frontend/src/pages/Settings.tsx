@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchCorpora, fetchFormats, addCorpus, setCorpusEnabled, removeCorpus, syncCorpus, rebuildCorpora, errorDetail } from '../api/client'
 import type { CorpusConfig, CorpusFileError, CorpusRebuildSummary, FormatInfo } from '../types'
+import SettingsHistory from '../components/settings/SettingsHistory'
 
 const inp: React.CSSProperties = {
   padding: '6px 8px',
@@ -424,6 +425,8 @@ export default function Settings() {
         <span style={{ color: 'var(--warn)' }}>adapter unavailable</span> can be configured now but will not ingest any
         rules until their parser ships.
       </p>
+
+      <SettingsHistory />
     </div>
   )
 }

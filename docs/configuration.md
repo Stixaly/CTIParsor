@@ -116,6 +116,15 @@ answer again. The model and image probes each have a TOTAL time budget:
 probe that runs out of time is reported as `timeout`, and the budget it ran under
 is shown. They are not the analysis's own `LLM_TIMEOUT` and `VISION_TIMEOUT_S`.
 
+`INFERENCE_TEST_TIMEOUT_S` (60 s by default, within [10, 300]) is the budget of each step of
+the on-demand inference test (`POST /api/llm/inference-test`, #1445). The text step and the
+vision step each run in their own child process, one after the other, and the child sets its
+own `LLM_TIMEOUT` to the same budget; the other administrable settings are those of the active
+revision, as for a new analysis. A step that outlives the budget plus 10 s is killed and
+reported as `timeout`. A hosted provider is called by this test only when the TLP policy allows
+the default marking, and only because an administrator asked for it. An out-of-range value is one
+warning and the default.
+
 ### Administrable LLM settings
 
 Ten LLM settings (sampling, timeout, parallelism, length and token budgets, JSON
@@ -135,6 +144,12 @@ the values a new analysis would use, deployment values included. `WORKER_JOB_TIM
 read from the API's environment (1800 s by default; 0 means no limit). The preview also
 gives the provider's state from the diagnostic a worker published; it never probes the
 provider, and an unavailable probe does not make a set invalid.
+
+The earlier revisions stay in the history: `GET /api/settings/llm/revisions` lists them, newest first, and
+`GET /api/settings/llm/compare` compares two of them ([ADR-0150](adr/0150-settings-history-and-restore.md)). A restore
+of an earlier revision appends it as a new one. Its values are checked again against today's registry, bounds and
+combinations: a field that is no longer valid is refused until it is set aside, and then takes the deployment's
+value. A revision does not record the deployment's values of its time, so a comparison shows them as `null`.
 
 ### Qualified for 1.0
 

@@ -370,6 +370,7 @@ _GATED_CALL_LLM = {
     ("pipeline/stage3_llm.py", "enrich_document_relations"),
     ("pipeline/stage3_llm.py", "_entity_type_call"),   # #949: Stage 3t, inside Stage 3's egress gate
     ("pipeline/stage4c_long_distance.py", "default_long_distance_inferer"),
+    ("api/inference_test.py", "_text_step"),   # #1445: the test's text call, gated by text_egress before it
 }
 
 
