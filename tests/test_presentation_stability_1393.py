@@ -1,10 +1,11 @@
 """Presentation stability of entities and citations (#1393): the bench's variants as tests.
 
-Each variant must give the same bundle in both presentations.  The known defects
-(#1390, #1391, #1392) are checked three ways: `xfail(strict=True)` against the
-variant without its mark (it must conform once fixed), a passing test that the
-marked variant still reproduces the defect, and a passing test that names the exact
-value lost and the stage where it is lost.
+Each variant must give the same bundle in both presentations.  The known defect
+(#1392) is checked three ways: `xfail(strict=True)` against the variant without
+its mark (it must conform once fixed), a passing test that the marked variant
+still reproduces the defect, and a passing test that names the exact value lost
+and the stage where it is lost.  #1390 and #1391 were fixed by #1428: their
+variants now conform and are covered by `test_presentation_gives_the_same_bundle`.
 """
 from __future__ import annotations
 
@@ -74,11 +75,14 @@ def test_marked_defect_still_reproduces(variant):
     assert st.compare(variant).status == "known defect"
 
 
-def test_1390_second_url_is_lost_at_extraction():
+def test_1390_second_url_survives_in_one_chunk():
+    """#1390 is fixed (#1428): in one chunk both /A and /a are extracted and exported."""
     diagnosis = st.compare(_variant("#1390 same chunk"))
     lost = [(c.pair, c.stage) for c in diagnosis.changes if c.kind == "lost" and c.pair]
-    assert lost == [(("url", "https://demo.example.com/a"), "extraction")]
-    assert ("url", "https://demo.example.com/A") in diagnosis.var.export
+    assert lost == []
+    assert st.URL_A in diagnosis.var.export
+    assert st.URL_LOWER_A in diagnosis.var.export
+    assert diagnosis.status == "conforming", st.render(diagnosis)
 
 
 def test_1390_both_urls_survive_in_two_chunks():
@@ -89,12 +93,14 @@ def test_1390_both_urls_survive_in_two_chunks():
 
 
 @pytest.mark.parametrize("name", ["#1391 e-mail before the path", "#1391 e-mail after the path"])
-def test_1391_path_is_lost_at_extraction_beside_an_email(name):
+def test_1391_path_survives_beside_an_email(name):
+    """#1391 is fixed (#1428): the path beside an e-mail line is kept; only the e-mail is added."""
     diagnosis = st.compare(_variant(name))
     lost = [(c.pair, c.stage) for c in diagnosis.changes if c.kind == "lost" and c.pair]
-    assert lost == [(("url", "demo.example.com/guide"), "extraction")]
+    assert lost == []
     added = [(c.pair, c.stage, c.verdict) for c in diagnosis.changes if c.kind == "added" and c.pair]
     assert added == [(("email", "info@demo.example.com"), "ingestion", "licit")]
+    assert diagnosis.status == "conforming", st.render(diagnosis)
 
 
 def test_1392_defanged_domain_is_missing_from_the_variant_at_extraction():
