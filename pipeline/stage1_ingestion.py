@@ -42,7 +42,7 @@ from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 # Initialize logging
 from api.logging_config import get_logger
-from pipeline.env_flags import env_int
+from pipeline.env_flags import env_bounded_int
 from pipeline.regex_safety import compile_pattern
 
 logger = get_logger(__name__)
@@ -535,12 +535,12 @@ _OCR_BATCH_PAGES = 10
 # WORKER_JOB_TIMEOUT (#1225); beyond the cap the read stops cleanly, as an
 # incomplete read (#994), with the unread pages counted as failed.  0 or less
 # means no cap.
-_OCR_MAX_PAGES_DEFAULT = 500
 
 
 def _ocr_max_pages() -> int:
-    """OCR_MAX_PAGES as an integer, or the default when unset or not a number."""
-    return env_int("OCR_MAX_PAGES", default=_OCR_MAX_PAGES_DEFAULT)
+    """OCR_MAX_PAGES as an integer within ENV_NUMBER_BOUNDS (#1452): 500 when unset or refused, 0 is no limit.
+    The default is written here, a literal: the registry of api/admin_settings.py reads it from this call."""
+    return env_bounded_int("OCR_MAX_PAGES", default=500)
 
 
 # The run-stop check the OCR loops consult between pages and batches, set while

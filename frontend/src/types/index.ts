@@ -205,6 +205,27 @@ export interface LlmDiagnostic {
   evaluated_by?: EvaluatedBy
   /** The providers an administrator may choose (#1450); absent or empty on an older worker. */
   choices?: ChoiceProvider[]
+  /** The OCR engine and the languages OCR_LANG asks for (#1452); null or absent on an older worker. */
+  ocr?: OcrState | null
+}
+
+/** The OCR side of the worker (#1452): the engine, and OCR_LANG against the languages Tesseract has data for.
+ *  Nothing is read or downloaded to get it. `status` is ok, engine_missing, languages_unknown, language_missing or
+ *  not_probed (the API process has no engine and judges nothing). */
+export interface OcrState {
+  status: string
+  /** The engine parts not found: tesseract, pdftoppm, pytesseract/pdf2image. */
+  missing: string[]
+  /** OCR_LANG as the environment gives it; `auto` when unset. */
+  language: string
+  /** The languages a page is read with; null when not probed or the engine is missing. */
+  used: string | null
+  missing_languages: string[]
+  /** The languages Tesseract has data for, at most 200, sorted. */
+  installed_languages: string[]
+  /** OCR_MAX_PAGES as the code reads it; 0 is no limit. */
+  max_pages: number
+  reason: string
 }
 
 /** One provider an administrator may choose on the LLM settings page (#1450), as the worker sees it.
@@ -256,6 +277,8 @@ export interface InferenceTestStatus {
   finished_at: string | null
   worker_id: string | null
   candidate?: InferenceCandidate | null
+  /** The figures' provider and model the test was asked for (#1452); absent or null when it asked for none. */
+  vision_candidate?: InferenceCandidate | null
   text: InferenceStep | null
   vision: InferenceStep | null
 }

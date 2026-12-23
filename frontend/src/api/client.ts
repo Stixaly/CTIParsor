@@ -502,14 +502,20 @@ export class InferenceTestError extends Error {
 
 /** POST /api/llm/inference-test (#1445): asks a worker to test the text and the vision model now.
  *  With `candidate` (#1450), it tests that provider and model before they are saved; without it, the active settings.
- *  Answers 202 with the request id; the answer comes from GET /llm/inference-test. */
-export async function requestInferenceTest(candidate?: { provider: string; model: string }): Promise<InferenceTestRequested> {
+ *  With `figures` (#1452), it tests the figures' provider and model too: the server keeps only the last test, and a
+ *  proof counts only for the pair it asked for.  Answers 202 with the request id; the answer comes from GET /llm/inference-test. */
+export async function requestInferenceTest(candidate?: { provider: string; model: string },
+  figures?: { provider: string; model: string }): Promise<InferenceTestRequested> {
   const res = candidate === undefined
     ? await apiFetch(`${BASE}/llm/inference-test`, { method: 'POST' })
     : await apiFetch(`${BASE}/llm/inference-test`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider: candidate.provider, model: candidate.model }),
+      body: JSON.stringify({
+        provider: candidate.provider,
+        model: candidate.model,
+        ...(figures === undefined ? {} : { vision_provider: figures.provider, vision_model: figures.model }),
+      }),
     })
   if (!res.ok) {
     const msg = await res.text().catch(() => res.statusText)

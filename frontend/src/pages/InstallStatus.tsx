@@ -267,6 +267,47 @@ function VisionBlock({ d }: { d: LlmDiagnostic }) {
   )
 }
 
+/** The OCR engine of the worker and the languages it has (#1452), on its own block: an OCR state is not a figures
+ *  state, and the reverse.  A worker of an earlier version publishes none. */
+function OcrBlock({ d }: { d: LlmDiagnostic }) {
+  const o = d.ocr
+  const engine = (): React.ReactNode => {
+    if (!o) return unknown('the worker is of an earlier version: its OCR state is not known')
+    switch (o.status) {
+      case 'ok':
+        return ok('ready')
+      case 'engine_missing':
+        return bad(`missing: ${o.missing.join(', ')}`)
+      case 'language_missing':
+        return bad(`Tesseract has no data for the deployment's ${o.missing_languages.join(', ')}`)
+      case 'languages_unknown':
+        return warn(`the languages cannot be listed${o.reason ? ` — ${o.reason}` : ''}`)
+      case 'not_probed':
+        return unknown('not checked: the API process has no OCR engine')
+      default:
+        return unknown(o.reason || o.status)
+    }
+  }
+  return (
+    <section style={{ background: 'var(--bg-elev)', border: '1px solid var(--rule)', borderRadius: 12, padding: '14px 18px' }}>
+      <h2 style={{ margin: '0 0 6px', fontFamily: SERIF, fontSize: 17, fontWeight: 700, color: 'var(--ink)' }}>
+        Scanned-page OCR (Stage 1)
+      </h2>
+      <Row label="Engine">{engine()}</Row>
+      {o && (
+        <>
+          {/* What the worker's environment gives: a saved revision may set another value (#1452). */}
+          <Row label="Deployment language">
+            <code style={{ fontFamily: MONO, fontSize: 12 }}>{o.language}</code>
+            {o.used && <span style={{ color: 'var(--ink-3)' }}> (read in: {o.used})</span>}
+          </Row>
+          <Row label="Deployment page limit">{o.max_pages === 0 ? 'no limit' : `${o.max_pages} pages`}</Row>
+        </>
+      )}
+    </section>
+  )
+}
+
 function EgressBlock({ d }: { d: LlmDiagnostic }) {
   const e = d.egress
   const verdict = (allowed: boolean, reason: string) =>
@@ -535,6 +576,7 @@ export default function InstallStatus() {
             {data.evaluated_by && <EvaluatedByBlock e={data.evaluated_by} />}
             <Stage3Block d={data} />
             <VisionBlock d={data} />
+            <OcrBlock d={data} />
             <EgressBlock d={data} />
 
             {/* ── the qualified configuration, to copy (ADR-0100) ── */}

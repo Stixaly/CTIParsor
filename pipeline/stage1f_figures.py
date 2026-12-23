@@ -21,7 +21,7 @@ from typing import Callable, Protocol
 
 import pdfplumber
 
-from pipeline.env_flags import env_int
+from pipeline.env_flags import env_bounded_int
 from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.vlm import PROMPT_VERSION, FigureRead, VisionBackend, prompt_with_context
 
@@ -280,9 +280,12 @@ def _context_bands(pdf_path: Path | str,
 
 # At most this many figures read per PDF (#940, ADR-0110): the bound is a cost
 # choice, and when it cuts the stage report says how many figures were left
-# unread (figures_partial_read()).  A positive integer is expected; a
-# non-positive value is clamped to 0.
-_MAX_FIGURES = env_int("FIGURES_MAX_READ", default=40)
+# unread (figures_partial_read()).  Read when a PDF is, not at import, so a
+# saved setting applies whatever was imported first; the range is
+# ENV_NUMBER_BOUNDS' (#1452).
+def _max_figures() -> int:
+    return env_bounded_int("FIGURES_MAX_READ", default=40)
+
 
 # What the last read_figures() call read under that cap: a PartialRead when the
 # cap cut, None when every candidate was read.  Per call, like _find_error.
@@ -301,7 +304,7 @@ def read_figures(pdf_path: Path | str, backend: VisionBackend,
                  ) -> list[tuple[FigureCandidate, FigureRead, str]]:
     """Read figures from a PDF using a vision backend."""
     if max_figures is None:
-        max_figures = _MAX_FIGURES
+        max_figures = _max_figures()
     # A negative cap would report a negative "read" count (#940 review):
     # clamped at 0, it means "read no figure".
     max_figures = max(0, max_figures)

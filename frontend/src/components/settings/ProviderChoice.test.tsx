@@ -186,7 +186,8 @@ describe('ProviderChoice — the pair to test (#1450)', () => {
     expect(api.requestInferenceTest).toHaveBeenCalledWith({ provider: 'ollama', model: 'llama3' })
     expect(await screen.findByText('Queued: the test waits for a worker to take it.')).toBeTruthy()
     expect(await screen.findByText('Text: ok. The step answered as expected.', {}, { timeout: 5000 })).toBeTruthy()
-    expect(screen.getByText('Vision: incompatible. the model does not read images')).toBeTruthy()
+    // This test asked for no pair for the figures: what the active figures setting gave is said here (#1452).
+    expect(screen.getByText('Vision: the model does not read images. the model does not read images')).toBeTruthy()
   })
 
   it('frees the button and says so when the result cannot be read', async () => {
