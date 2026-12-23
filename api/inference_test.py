@@ -1,7 +1,7 @@
 """The on-demand inference test (ADR-0112 amendment, #1445): does the text model and the
 vision model answer as an analysis needs, from the worker's own environment?
 
-The API records one request (`inference_tests`, migration v0035).  A queue loop of any role
+The API records one request (`inference_tests`, migration v0036).  A queue loop of any role
 takes it (`take`) and runs it on its own thread (`run`).  Each step runs in a child process
 (spawn, daemon) that calls the real clients, `stage3_llm._call_llm` and
 `VisionBackend.read_figure`, and sends its answer back by a pipe: a process, because
@@ -27,6 +27,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from api.admin_settings import active_environment
 from api.db import get_conn
 from api.logging_config import get_logger
 from api.queue_loop import _PG_NOW_ISO, LEASE_TIMEOUT_S
@@ -291,10 +292,12 @@ def _vision_step(send: Any, budget: int) -> dict[str, Any]:
     return _step(status, started, provider=provider, model=backend.model, structured="json_schema", waived=waived)
 
 
-def _child_entry(step: str, budget: int, send: Any) -> None:
-    """The child process of one step.  Its LLM_TIMEOUT and retry delay are set before `pipeline`
-    is imported (stage3_llm reads them then).  It sends its names, then its one answer, and never
-    touches the database."""
+def _child_entry(step: str, budget: int, send: Any, settings: dict[str, str] | None = None) -> None:
+    """The child process of one step.  `settings`, the active revision a new analysis would run under
+    (#1447), then its own LLM_TIMEOUT and retry delay are set before `pipeline` is imported
+    (stage3_llm reads them then).  It sends its names, then its one answer, and never touches the
+    database."""
+    os.environ.update(settings or {})
     os.environ["LLM_TIMEOUT"] = str(budget)
     os.environ["LLM_RETRY_MAX_DELAY"] = str(budget)
     started = time.monotonic()
@@ -318,13 +321,13 @@ def _reap(proc: Any, grace_s: float) -> None:
         proc.join(5)
 
 
-def _run_step(step: str, budget: int) -> dict[str, Any]:
+def _run_step(step: str, budget: int, settings: dict[str, str] | None = None) -> dict[str, Any]:
     """Run one step in its own child process and return its answer.  A child that outlives
     budget + grace is killed and the step is `timeout`; one that dies without an answer is `failed`."""
     ctx = mp.get_context("spawn")
     recv, send = ctx.Pipe(duplex=False)
     started = time.monotonic()
-    proc = ctx.Process(target=_child_entry, args=(step, budget, send), daemon=True,
+    proc = ctx.Process(target=_child_entry, args=(step, budget, send, settings), daemon=True,
                        name=f"inference-test-{step}")
     proc.start()
     send.close()
@@ -475,10 +478,11 @@ def run(request_id: str) -> None:
 
 
 def _step_safely(step: str, budget: int) -> dict[str, Any]:
-    """`_run_step`, or a `failed` step when the child cannot even be started."""
+    """`_run_step` under the active settings revision, or a `failed` step when that revision is refused
+    or the child cannot even be started."""
     started = time.monotonic()
     try:
-        return _run_step(step, budget)
+        return _run_step(step, budget, active_environment(get_conn()))
     except Exception as exc:
         logger.error("Exception in inference test %s step: %s", step, type(exc).__name__)
         return _step("failed", started)

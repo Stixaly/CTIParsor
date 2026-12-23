@@ -70,7 +70,8 @@ is not falsely marked `recognised` instead of running.
 | 30 | search indexes: HASH indexes on `relationships lower(source_value)` / `lower(target_value)` for the exact IoC match, and `idx_entities_value_lower` rebuilt as hash — a B-tree index row is capped at 2704 bytes, so a relationship end over ~2700 characters failed the insert and the upgrade (measured on 10 000 relationships: 2.9 ms → 0.013 ms and 3.4 ms → 0.011 ms; the search route's `strpos` substring arm still seq-scans). `entities (job_id, accepted)` was measured and not built: no gain over `idx_entities_job`. The rebuild's `DROP INDEX` takes an ACCESS EXCLUSIVE lock on `entities`: reads and writes wait until the version's transaction commits | #1065 |
 | 31 | `jobs.source_sha256` and its non-unique index: the server's SHA-256 of the report's source, for identical imports; existing rows stay NULL | 0125 (#682) |
 | 34 | `worker_diagnostics` (each queue loop's published LLM diagnostic, with the database clock) and `diagnostic_requests` (the API's single refresh request, `id` = 1); no existing table changes | 0034 (#1442) |
-| 35 | `inference_tests` (the on-demand inference test: one row, `id` = 1, the API's request, the worker that took it, when it started and ended, and its two answers in `result_json`); no existing table changes | 0035 (#1445) |
+| 35 | `admin_setting_revisions` (append-only revisions of the administrable LLM settings) and `jobs.settings_revision` / `settings_json` (the revision a job was submitted under and its values); existing rows stay NULL | 0148 (#1447) |
+| 36 | `inference_tests` (the on-demand inference test: one row, `id` = 1, the API's request, the worker that took it, when it started and ended, and its two answers in `result_json`); no existing table changes | 0035 (#1445) |
 
 Index builds in a migration run inside its transaction — `CREATE INDEX`, not
 `CONCURRENTLY`, which PostgreSQL refuses inside a transaction block and which
@@ -161,6 +162,8 @@ CREATE TABLE jobs (
                                     -- when none is known. The retention sweep keeps
                                     -- a report while this or updated_at is recent
     source_sha256   TEXT,           -- ADR-0125: SHA-256 of the source as imported; NULL before version 31
+    settings_revision BIGINT,       -- ADR-0148: the admin_setting_revisions row active at submission; NULL without one
+    settings_json   TEXT,           -- its values, checked again by the worker; NULL with settings_revision
     extraction_scope_json TEXT,     -- ADR-0117: the STIX types the report extracts, as
                                     -- {"preset": ..., "types": [sorted STIX types]};
                                     -- NULL = every type (never written for a choice
@@ -377,6 +380,17 @@ CREATE TABLE inference_tests (
     started_at   TEXT,
     finished_at  TEXT,              -- NULL until the vision step has answered
     result_json  TEXT               -- the steps so far: status, provider, model, duration, detail
+);
+
+-- Revisions of the administrable LLM settings (ADR-0148, #1447).  Each row is the
+-- COMPLETE set of overrides, {} meaning the deployment's own values; the highest
+-- revision is the active one.  Append-only: a trigger refuses UPDATE and DELETE.
+CREATE TABLE admin_setting_revisions (
+    revision     BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    values_json  TEXT NOT NULL,     -- {"LLM_TIMEOUT": "200", ...}: registry names only, no secret
+    author_id    TEXT,
+    reason       TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL
 );
 
 -- Accounts (ADR-0097 items 14 and 15).  A local account carries an Argon2id

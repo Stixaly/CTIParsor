@@ -22,11 +22,15 @@ from __future__ import annotations
 import functools
 import json
 import math
+import os
 import re
 from pathlib import Path
 from typing import Any
 
+from api.logging_config import get_logger
 from pipeline.env_flags import ENV_NUMBER_BOUNDS, number_bound_problem
+
+logger = get_logger(__name__)
 
 _CONTRACT = Path(__file__).resolve().parent.parent / "contract" / "config.json"
 
@@ -190,3 +194,27 @@ def parse_stored_overrides(raw: str | None) -> dict[str, str]:
         return {}
     parsed = json.loads(raw)
     return validate_run_config_overrides(parsed)
+
+
+def apply_run_overrides(job_id: str) -> None:
+    """Apply the job's `run_config_overrides_json` to this subprocess's environment (#690).
+
+    The overrides were validated against the allow-list when the rerun was
+    created; they are validated again here — a row written by anything else must
+    not reach the environment either — and they only ever become `os.environ`
+    entries of this isolated worker process: never a shell argument, never a
+    path, never a URL.  An invalid stored value raises, which fails the job loudly
+    rather than running it with a value the allow-list refused.  Applied after the
+    job's revision of the administrable settings (api/admin_settings.py, #1447),
+    so an override wins over it."""
+    from api.db import get_conn
+
+    with get_conn() as conn:
+        row = conn.execute("SELECT run_config_overrides_json FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if not row or not row["run_config_overrides_json"]:
+        return
+    overrides = parse_stored_overrides(row["run_config_overrides_json"])
+    for name, value in overrides.items():
+        os.environ[name] = value
+    logger.info(f"[rerun] job {job_id}: run_config_overrides applied to this worker: "
+                f"{', '.join(sorted(overrides))}")

@@ -1,4 +1,4 @@
-"""Version 35 — the on-demand inference test of the worker (ADR-0112 amendment, #1445).
+"""Version 36 — the on-demand inference test of the worker (ADR-0112 amendment, #1445).
 
 `inference_tests` holds one row (`id` = 1): the API's single request for a test of the
 text and the vision model, the worker that took it, when it started and finished, and
@@ -12,7 +12,7 @@ Restarted, it refuses the newer database, as for any version (ADR-0077).
 from api.migrations import Migration, columns_exist, table_exists
 
 MIGRATION = Migration(
-    version=35,
+    version=36,
     name="inference_tests",
     store="jobs",
     description="inference_tests: the on-demand test of the text and vision model, run by a worker",

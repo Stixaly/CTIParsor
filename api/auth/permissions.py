@@ -115,6 +115,8 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/jobs/{job_id}/detections/export"): "analyst",
     ("POST", "/api/jobs/{job_id}/detections/export"): "analyst",
     ("POST", "/api/rules/lookup"): "reader",
+    # admin_settings.py
+    ("GET", "/api/settings/llm"): "admin",
     # settings.py
     ("GET", "/api/settings/corpora"): "admin",
     ("GET", "/api/settings/formats"): "admin",

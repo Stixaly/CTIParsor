@@ -205,7 +205,7 @@ sockets and fake key values only, and that a plain 200 still answers.
 ## Amendment (2026-12-23): the inference test on demand (#1445)
 
 - **The administrator can test both models now.** `POST /api/llm/inference-test` (admin) records a request in
-  `inference_tests` (migration v0035). A queue loop of any role takes it and runs two steps on its own thread: the
+  `inference_tests` (migration v0036). A queue loop of any role takes it and runs two steps on its own thread: the
   text step, then the vision step. Each step runs in a child process (spawn, daemon), which calls the real clients
   (`stage3_llm._call_llm`, `VisionBackend.read_figure`) and sends one answer back by a pipe. The parent kills a child
   that outlives the budget plus 10 s and reports `timeout`. `GET /api/llm/inference-test` serves the state and the two

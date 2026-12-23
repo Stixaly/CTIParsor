@@ -834,6 +834,12 @@ contained around the matched terms. Measured on the test database (500 reports,
 full-text part independent of the stored volume. Latency target: a page under
 500 ms with up to ~1 000 stored reports.
 
+## Settings (LLM)
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/settings/llm` | The administrable LLM settings (ADR-0148, #1447): `{ revision, settings }`. `revision` is the active revision, `null` without one. Each setting has `key`, `value` (what a new analysis would use), `source` (`revision`, `deployment` or `default`), `deployment_value`, `default`, `bounds`, `unit`, `kind`, `group` and `applies` (`next_analysis`: a running analysis is never changed). No secret and no server address is in the registry. Admin |
+
 ## Settings (corpora)
 
 Manages the gitignored local overlay only — the committed registry is never edited by the app.

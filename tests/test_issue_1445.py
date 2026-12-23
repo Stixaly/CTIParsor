@@ -275,6 +275,26 @@ def test_the_child_freezes_the_step_s_budget_not_the_analysis_s():
     assert "SENT [17, 17]" in done.stdout, done.stderr[-2000:]
 
 
+def test_the_test_runs_under_the_active_settings_but_keeps_its_own_budget(temp_db, monkeypatch, fake_servers):
+    from api.admin_settings import store_revision
+
+    server = fake_servers(serving(echo))
+    _vllm(monkeypatch, server.url, LLM_TEMPERATURE="0")
+    store_revision(temp_db.get_conn(), {"LLM_TEMPERATURE": 0.7, "LLM_JSON_SCHEMA": False, "LLM_TIMEOUT": 600},
+                   expected_revision=None, author_id=None)
+    step = it._step_safely("text", 10)
+    assert (step["status"], step["structured"]) == ("ok", "none"), step
+    chat_request = server.chats()[0]
+    assert chat_request["temperature"] == 0.7 and "response_format" not in chat_request
+    assert os.environ["LLM_TEMPERATURE"] == "0"          # the worker's own environment is untouched
+
+
+def test_a_stored_revision_the_registry_refuses_fails_the_step_as_it_fails_a_job(temp_db, monkeypatch):
+    monkeypatch.setattr(it, "active_environment", lambda conn: (_ for _ in ()).throw(ValueError("refused")))
+    monkeypatch.setattr(it, "_run_step", lambda *args: pytest.fail("the step must not run"))
+    assert it._step_safely("text", 10)["status"] == "failed"
+
+
 def test_an_image_answer_cut_inside_its_json_is_truncated(monkeypatch, fake_servers):
     server = fake_servers(serving(lambda body: (200, chat('{"figure_kind": "x", "verb', finish="length"))))
     _vllm(monkeypatch, server.url)
@@ -523,7 +543,7 @@ def test_the_budget_is_read_within_its_bounds(monkeypatch):
 
 
 def test_a_run_whose_children_cannot_start_ends_as_failed(temp_db, monkeypatch):
-    def broken(step, budget):
+    def broken(*args):
         raise RuntimeError("the step broke")
 
     monkeypatch.setattr(it, "_run_step", broken)
@@ -539,7 +559,7 @@ def test_a_run_that_cannot_write_does_not_raise(monkeypatch):
     def broken(*args, **kwargs):
         raise RuntimeError("no database")
 
-    monkeypatch.setattr(it, "_run_step", lambda step, budget: it._step("ok", time.monotonic()))
+    monkeypatch.setattr(it, "_run_step", lambda *args: it._step("ok", time.monotonic()))
     monkeypatch.setattr(it, "_write", broken)
     assert it.run("0" * 32) is None
 

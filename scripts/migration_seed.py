@@ -47,10 +47,15 @@ FIXTURES = ROOT / "tests" / "fixtures"
 # ("table.column") that stay NULL in every seeded row, and why.  The version
 # table is the migration runner's own, and so are its `_pre_vNNNN_<table>` copies.
 NOT_SEEDED: dict[str, str] = {
+    # written only by the administration screens (#1447, version 35), never by a release
+    "admin_setting_revisions": "written by the administration screens (#1447), not by a release",
+    # NULL for a job submitted while no revision exists: the seed holds no revision
+    "jobs.settings_revision": "NULL for a job submitted while no revision exists: the seed has none",
+    "jobs.settings_json": "NULL for a job submitted while no revision exists: the seed has none",
     # process state of the running workers (#1442, version 34), never report data
     "worker_diagnostics": "written by a running worker, purged with its heartbeat",
     "diagnostic_requests": "written by the API's refresh route, not by a release",
-    # the on-demand inference test (#1445, version 35): one row, written by the API and a worker
+    # the on-demand inference test (#1445, version 36): one row, written by the API and a worker
     "inference_tests": "written by the API's request route and a running worker, never by a release",
     # written only by the export API (POST /api/jobs/{id}/export/opencti, #677), never by a release
     "export_destinations": "registered by an admin through the API, not by a release",

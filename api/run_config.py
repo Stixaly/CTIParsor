@@ -292,7 +292,7 @@ def build_record(policy: dict | None, *, kind: BuildKind, baseline_sha256: str |
     `export_mode` is the export mode the bundle was built in (ADR-0111); the
     key is absent for a bundle built before ADR-0111.
     """
-    record = {
+    record: dict = {
         "kind": kind,
         "built_at": utc_stamp(),
         "git_rev": _resolve_git_rev(),
@@ -304,6 +304,10 @@ def build_record(policy: dict | None, *, kind: BuildKind, baseline_sha256: str |
         record["baseline_sha256"] = baseline_sha256
     if export_mode is not None:
         record["export_mode"] = export_mode
+    # #1447: the revision of the administrable settings this process applied; the key is absent without one.
+    from api.admin_settings import applied_revision
+    if applied_revision() is not None:
+        record["settings_revision"] = applied_revision()
     return record
 
 
@@ -434,7 +438,7 @@ def build_run_config(policy: dict | None = None) -> dict:
         "skip_heavy_models": _skip_heavy,
     }
 
-    return {
+    run_config: dict = {
         "recorded_at": recorded_at,
         "git_rev": git_rev,
         "policy": policy,
@@ -446,3 +450,8 @@ def build_run_config(policy: dict | None = None) -> dict:
         "env": captured_env(),
         "manifest": build_manifest(),
     }
+    # #1447: the revision of the administrable settings this run applied; the key is absent without one.
+    from api.admin_settings import applied_revision
+    if applied_revision() is not None:
+        run_config["settings_revision"] = applied_revision()
+    return run_config

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 import api.worker as worker
+from api.job_process import run_job
 from api.paths import output_dir, uploads_dir
 from models.schemas import EntityType, RawEntity
 from pipeline.orchestrator import RunAborted
@@ -356,8 +357,7 @@ def _spawn(monkeypatch, exit_code, on_exit=None, on_join=None) -> threading.Even
 
     owner = worker._current_owner("j1")
     proc = worker._spawn_job("j1", "/u/j1.txt", "r.txt", exit_hook)
-    assert (proc.target, proc.args, proc.name) == (worker._subprocess_entry,
-                                                   ("j1", "/u/j1.txt", "r.txt", owner), "pipeline-j1")
+    assert (proc.target, proc.args, proc.name) == (run_job, ("j1", "/u/j1.txt", "r.txt", owner), "pipeline-j1")
     assert done.wait(5)
     return done
 

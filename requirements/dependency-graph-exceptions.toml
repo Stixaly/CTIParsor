@@ -1,0 +1,18 @@
+# The gaps between a Python lock and GitHub's dependency graph whose reason is known.
+# Read by scripts/compare_dependency_graph.py (#1462); docs/dependencies.md explains it.
+#
+# An exception explains a gap, it does not hide it: the report still lists it.  Each one
+# holds for one package version and the locks it names, so a new version is reviewed.
+# Delete the entry when the report says it matches no gap.
+
+[[exception]]
+package = "torch"
+version = "2.14.0+cpu"
+locks = ["requirements.lock.txt"]
+reason = "The lock also pins 2.14.0 for macOS, and GitHub keeps one version per file. Dependabot alerts on that public version; scripts/audit_locks.py looks up the same one for the CPU build."
+
+[[exception]]
+package = "magika"
+version = "0.6.3"
+locks = ["requirements.lock.txt"]
+reason = "The lock also pins 0.6.2 for Windows, and GitHub keeps one version per file: Dependabot does not alert on the version Linux installs. scripts/audit_locks.py audits it."

@@ -36,8 +36,10 @@ from api.db import (
     now_iso,
     transaction,
 )
+from api.job_process import raise_settings_error, run_job
 from api.paths import output_dir, uploads_dir
 from api.run_config import BuildKind, build_record, run_build_record, utc_stamp
+from api.run_config_overrides import apply_run_overrides as _apply_run_overrides
 from models.schemas import EntityType, RawEntity, assertion_from_json, assertion_to_json
 from pipeline import baseline_stix, bundle_export, decisions
 from pipeline.baseline_stix import BaselineBuild, BaselineError, BaselineIndex, Reconciliation
@@ -777,29 +779,6 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
                     )
 
 
-def _apply_run_overrides(job_id: str) -> None:
-    """Apply the job's `run_config_overrides_json` to this subprocess's environment (#690).
-
-    The overrides were validated against the allow-list when the rerun was
-    created (api/run_config_overrides.py); they are validated again here — a
-    row written by anything else must not reach the environment either — and
-    they only ever become `os.environ` entries of this isolated worker process:
-    never a shell argument, never a path, never a URL.  An invalid stored value
-    raises, which fails the job loudly rather than running it with a value the
-    allow-list refused."""
-    from api.run_config_overrides import parse_stored_overrides
-
-    with get_conn() as conn:
-        row = conn.execute("SELECT run_config_overrides_json FROM jobs WHERE id=?", (job_id,)).fetchone()
-    if not row or not row["run_config_overrides_json"]:
-        return
-    overrides = parse_stored_overrides(row["run_config_overrides_json"])
-    for name, value in overrides.items():
-        os.environ[name] = value
-    logger.info(f"[rerun] job {job_id}: run_config_overrides applied to this worker: "
-                f"{', '.join(sorted(overrides))}")
-
-
 def _accepted_on_parent(job_id: str) -> set[tuple[str, str]]:
     """The (value, entity_type) an analyst accepted on the parent job, when this
     rerun inherits its decisions (_apply_inherited_decisions); empty otherwise."""
@@ -1196,6 +1175,11 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
         # A rerun's validated overrides become this subprocess's environment
         # before any stage reads it (#690); an invalid stored value raises here
         # and fails the job through the generic handler below.
+        # #1447: the settings the job was submitted under, then the rerun's overrides, which win over them.
+        # run_job applied both before the import: what stopped it there fails the job here.
+        from api.admin_settings import apply_job_settings
+        raise_settings_error()
+        apply_job_settings(job_id)
         _apply_run_overrides(job_id)
 
         # Anti-resurrection (#1150): a cancel committed between the claim and this stamp
@@ -1395,7 +1379,7 @@ def _spawn_job(job_id: str, file_path: str, original_filename: str,
 
     ctx = mp.get_context("spawn")
     proc = ctx.Process(
-        target=_subprocess_entry,
+        target=run_job,
         args=(job_id, file_path, original_filename, owner_worker_id),
         daemon=True,
         name=f"pipeline-{job_id}",

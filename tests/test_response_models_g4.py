@@ -33,6 +33,7 @@ _PREFIXES = (
 _OPERATIONS = {
     ("GET", "/api/settings/corpora"),
     ("GET", "/api/settings/formats"),
+    ("GET", "/api/settings/llm"),
     ("POST", "/api/settings/corpora"),
     ("DELETE", "/api/settings/corpora/{name}"),
     ("PATCH", "/api/settings/corpora/{name}"),
@@ -94,7 +95,7 @@ def _operations() -> dict[tuple[str, str], dict]:
     return found
 
 
-def test_the_four_route_files_have_their_sixteen_operations():
+def test_the_four_route_files_have_their_seventeen_operations():
     assert set(_operations()) == _OPERATIONS
 
 
