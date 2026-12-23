@@ -681,6 +681,12 @@
         "3600"
       ]
     },
+    "env LLM_ADMIN_PROVIDERS": {
+      "set": false,
+      "values": [
+        ""
+      ]
+    },
     "env LLM_DOC_MAX_PROMPT_LENGTH": {
       "set": false,
       "values": [

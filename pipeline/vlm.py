@@ -159,6 +159,11 @@ def _default_model(provider: str) -> str:
     names it in VLLM_MODEL, so figures go to that same model by default.
     """
     if provider == "vllm":
+        from pipeline.stage3_llm import chosen_text
+
+        chosen = chosen_text()
+        if chosen is not None and chosen[0] == "vllm":
+            return chosen[1]
         return os.environ.get("VLLM_MODEL", "").strip()
     return _DEFAULT_MODEL.get(provider, "")
 
@@ -954,7 +959,13 @@ def follows_text() -> bool:
 
 
 def _text_provider() -> str:
-    """The provider chosen for the text, read as Stage 3 reads it (no strip)."""
+    """The provider chosen for the text, read as Stage 3 reads it (no strip); the one of the
+    context when it has one (stage3_llm.text_choice, #1450)."""
+    from pipeline.stage3_llm import chosen_text
+
+    chosen = chosen_text()
+    if chosen is not None:
+        return chosen[0]
     return os.environ.get("LLM_PROVIDER", _TEXT_PROVIDER_DEFAULT).lower()
 
 

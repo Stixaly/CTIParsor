@@ -733,6 +733,18 @@ def touch_alive(path: Path | None = None) -> None:
         pass
 
 
+def _chosen() -> tuple[str, str] | None:
+    """The provider and model of the active settings (#1450).  A database that does not answer gives None, the
+    deployment's own: the diagnostic computed then cannot be published either."""
+    from api.llm_choice import active_choice
+
+    try:
+        return active_choice(get_conn())
+    except Exception as exc:
+        logger.warning(f"[diagnostic] the active settings cannot be read ({type(exc).__name__})")
+        return None
+
+
 class WorkerLoop:
     """Claims, spawns, heartbeats; keeps its worker_heartbeats row, busy or idle.
 
@@ -1025,8 +1037,10 @@ class WorkerLoop:
         probes, published under this loop's id.  Never raises: a failure is logged."""
         try:
             from pipeline.llm_diagnostic import diagnostic, encode_published
+            from pipeline.stage3_llm import text_choice
 
-            result = encode_published(diagnostic(fresh=True))
+            with text_choice(_chosen()):                         # what a new analysis would use (#1450)
+                result = encode_published(diagnostic(fresh=True))
             if self._stop.is_set():
                 return                      # forget() ran meanwhile: no row for a stopped loop
             if publish_diagnostic(self.worker_id, result):

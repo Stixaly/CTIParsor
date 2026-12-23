@@ -257,7 +257,7 @@ def selection_max_output_tokens(provider: str | None = None) -> int:
         return min(n, ceiling)
     if n < 0:
         logger.warning("TTP_SELECT_MAX_OUTPUT_TOKENS=%d is not positive — using the default", n)
-    prov = (provider or stage3_llm._PROVIDER).lower()
+    prov = (provider or stage3_llm.text_provider()).lower()
     thinking = vllm_extra_body()["chat_template_kwargs"]["enable_thinking"]
     return min(_SELECT_MAX_OUTPUT_TOKENS, ceiling) if prov == "vllm" and not thinking else ceiling
 

@@ -64,10 +64,10 @@ DEFAULT_PROVIDER = "anthropic"
 
 
 def _code_default_model() -> str:
-    source = (REPO / "pipeline" / "stage3_llm.py").read_text(encoding="utf-8")
-    found = re.search(r'^_DEFAULT_ANTHROPIC_MODEL = "([^"]+)"', source, re.MULTILINE)
+    source = (REPO / "pipeline" / "llm_providers.py").read_text(encoding="utf-8")
+    found = re.search(r'^DEFAULT_ANTHROPIC_MODEL = "([^"]+)"', source, re.MULTILINE)
     if found is None:
-        raise SystemExit("pipeline/stage3_llm.py: _DEFAULT_ANTHROPIC_MODEL not found")
+        raise SystemExit("pipeline/llm_providers.py: DEFAULT_ANTHROPIC_MODEL not found")
     return found.group(1)
 
 

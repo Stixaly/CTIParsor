@@ -34,11 +34,28 @@ class SettingItem(BaseModel):
     applies: Literal["next_analysis"]
 
 
+class LlmChoice(BaseModel):
+    """The provider and the model of the text (#1450).  Their keys and their addresses stay in the deployment."""
+
+    provider: str = Field(description="The provider a new analysis would use.")
+    model: str = Field(description="The model a new analysis would ask for.")
+    source: Literal["revision", "deployment"]
+    deployment_provider: str = Field(description="LLM_PROVIDER, which applies without a choice.")
+    deployment_model: str
+    allowed: list[str] = Field(description="The providers that may be chosen: LLM_ADMIN_PROVIDERS and the "
+                                           "deployment's own. Their state is in GET /api/llm/diagnostic (`choices`).")
+    model_keys: dict[str, str] = Field(description="The setting that names the model of each allowed provider: a "
+                                                   "saved set holds LLM_PROVIDER and that one, or neither.")
+    refused: bool = Field(description="True when the active revision names a provider this deployment no longer "
+                                      "allows: a new analysis fails until another one is saved.")
+
+
 class LlmSettingsResponse(BaseModel):
     """The active revision (null: none, the deployment's values apply) and the settings."""
 
     revision: int | None
-    provider: str = Field(description="The text provider of the deployment (LLM_PROVIDER).")
+    provider: str = Field(description="The text provider a new analysis would use.")
+    choice: LlmChoice
     max_attempts: int = Field(description="How many times one call is tried in all; fixed in the code.")
     settings: list[SettingItem]
 
@@ -53,6 +70,21 @@ class SettingChange(BaseModel):
     new_source: Literal["revision", "deployment", "default"]
     unit: str
     applies: Literal["next_analysis"]
+
+
+class ChoiceSide(BaseModel):
+    """A provider and a model, and whether a revision or the deployment gives them."""
+
+    provider: str
+    model: str
+    source: Literal["revision", "deployment"]
+
+
+class ChoiceChange(BaseModel):
+    """The provider and the model a new analysis would use, before and after the set (#1450)."""
+
+    old: ChoiceSide
+    new: ChoiceSide
 
 
 class SettingWarning(BaseModel):
@@ -77,6 +109,7 @@ class LlmSettingsPreview(BaseModel):
     valid: bool
     errors: dict[str, str] = Field(description="Each refused field and why; a value is never shown.")
     changes: list[SettingChange]
+    choice_change: ChoiceChange | None = Field(description="The change of provider or model (#1450); null: none.")
     warnings: list[SettingWarning]
     provider: ProviderState
 

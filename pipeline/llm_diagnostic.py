@@ -23,6 +23,7 @@ its own environment (api/queue_loop.py, #1442); the API serves the published one
 """
 from __future__ import annotations
 
+import contextvars
 import difflib
 import json
 import logging
@@ -97,7 +98,8 @@ def _serve(text: str) -> str:
 #: The settings a diagnostic answer depends on.  API keys enter the cache key
 #: by PRESENCE only, never by value.
 _ENV_KEY_NAMES = (
-    "LLM_PROVIDER", "ANTHROPIC_BASE_URL", "VLLM_BASE_URL", "OLLAMA_BASE_URL", "LMSTUDIO_BASE_URL",
+    "LLM_PROVIDER", "LLM_ADMIN_PROVIDERS",
+    "ANTHROPIC_BASE_URL", "VLLM_BASE_URL", "OLLAMA_BASE_URL", "LMSTUDIO_BASE_URL",
     "VLLM_MODEL", "OLLAMA_MODEL", "LMSTUDIO_MODEL", "ANTHROPIC_MODEL", "GEMINI_MODEL", "MISTRAL_MODEL",
     "VISION_PROVIDER", "VISION_MODEL", "VISION_ASSUME_CAPABLE", "VISION_TIMEOUT_S",
     "LLM_PROBE_TIMEOUT_S", "VISION_PROBE_TIMEOUT_S",
@@ -133,7 +135,7 @@ def _env_key() -> str:
 
     snapshot: dict[str, Any] = {name: os.environ.get(name) for name in _ENV_KEY_NAMES}
     snapshot.update({name: bool((os.environ.get(name) or "").strip()) for name in _ENV_KEY_PRESENCE})
-    snapshot["_PROVIDER"] = stage3_llm._PROVIDER
+    snapshot["_TEXT"] = [stage3_llm.text_provider(), stage3_llm.provider_model()]
     return json.dumps(snapshot, sort_keys=True)
 
 
@@ -183,7 +185,9 @@ def _within(timeout_s: float, probe: Callable[[], Any]) -> tuple[bool, Any, Exce
         _LINGERING[:] = [t for t in _LINGERING if t.is_alive()]
         if len(_LINGERING) >= _MAX_LINGERING:
             return False, None, None
-    thread = threading.Thread(target=run, name="llm-diagnostic-probe", daemon=True)
+    # The probe reads the provider and model of the caller's context (stage3_llm.text_choice, #1450).
+    context = contextvars.copy_context()
+    thread = threading.Thread(target=context.run, args=(run,), name="llm-diagnostic-probe", daemon=True)
     thread.start()
     thread.join(timeout_s)
     if thread.is_alive():
@@ -398,6 +402,37 @@ def _vision_status(probe: bool = True) -> dict[str, Any]:
     return _vision(**base, reason="hosted provider: not probed by the diagnostic; Stage 1f's first figure answers")
 
 
+def _not_probed_here() -> dict[str, Any]:
+    return _probe_answer(
+        False, None, "not probed here: the API process does not call the model; the worker's diagnostic does",
+        "not_probed")
+
+
+def _choices(active: str, active_model: str, active_probe: dict[str, Any], probe: bool) -> list[dict[str, Any]]:
+    """Each provider an administrator may choose (LLM_ADMIN_PROVIDERS, #1450), as this process sees it: the host
+    of the deployment's own address, whether it is local, what it lacks, and the models a local server lists.
+    A hosted provider is never called from here."""
+    from api.llm_choice import allowed_providers
+    from pipeline import egress, stage3_llm
+
+    out = []
+    for name in allowed_providers():
+        model = active_model if name == active else stage3_llm.provider_model(name)
+        missing = stage3_llm.provider_missing(name)
+        if not probe:
+            missing = [m for m in missing if not m.startswith("the openai package")]
+        if name == active:
+            answer = active_probe
+        elif probe:
+            answer = _model_probe(name, model, not missing, missing)
+        else:
+            answer = _not_probed_here()
+        host = egress.provider_host(name)
+        out.append({"provider": name, "model": model, "host": host, "local": egress.is_local(name, host),
+                    "configured": not missing, "missing": missing, "model_probe": answer})
+    return out
+
+
 def _build(probe: bool = True, reason: str = "") -> dict[str, Any]:
     """The answer from this process's environment.  `probe` False: nothing is called,
     and the SDK is not judged (the API process has none of its own, #1442); `reason`
@@ -405,7 +440,7 @@ def _build(probe: bool = True, reason: str = "") -> dict[str, Any]:
     from pipeline import egress, stage3_llm, vlm
     from pipeline.orchestrator import text_egress
 
-    prov = stage3_llm._PROVIDER
+    prov = stage3_llm.text_provider()
     model = stage3_llm.provider_model()
     missing = stage3_llm.provider_missing()
     if probe:
@@ -414,6 +449,10 @@ def _build(probe: bool = True, reason: str = "") -> dict[str, Any]:
         # The keys alone: what is still missing after the SDK entry is dropped.
         missing = [m for m in missing if not m.startswith("the openai package")]
         configured = not missing
+    # The active settings name a provider the deployment has withdrawn: a new analysis fails on it (#1450).
+    from api.llm_choice import ALLOWED_ENV, withdrawn
+    if withdrawn(stage3_llm.chosen_text()):
+        missing, configured = [*missing, ALLOWED_ENV], False
 
     # The default marking a report without one carries, and what may leave for it.
     level = egress.effective_tlp(None)
@@ -443,14 +482,14 @@ def _build(probe: bool = True, reason: str = "") -> dict[str, Any]:
         would_run = False
         reasons.insert(0, reason)
 
+    model_probe = _model_probe(prov, model, configured, missing) if probe else _not_probed_here()
     return {
         "provider": prov,
         "model": model,
         "provider_configured": configured,
         "missing": missing,
-        "model_probe": (_model_probe(prov, model, configured, missing) if probe else _probe_answer(
-            False, None, "not probed here: the API process does not call the model; the worker's diagnostic does",
-            "not_probed")),
+        "model_probe": model_probe,
+        "choices": _choices(prov, model, model_probe, probe),
         "vision": _vision_status(probe),
         "egress": {"tlp": level, "text": text, "figures": figures},
         "stage3": {
