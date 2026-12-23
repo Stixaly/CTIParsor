@@ -2242,6 +2242,8 @@
       
         
       
+        
+      
     
     
     
@@ -6195,6 +6197,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../adr/0146-retain-llm-related-to/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0146: A generic related-to that nobody decided waits for review
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../adr/0148-administrable-settings-registry/" class="md-nav__link">
         
   
@@ -6396,6 +6426,8 @@
   
     
     
+      
+        
       
         
       
@@ -7261,6 +7293,34 @@
     
   
     Related reports (#694): performance and corpus counts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/related-to-1153/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generic related-to relationships, by origin (#1153)
   
 
     
@@ -9170,6 +9230,8 @@ back, null otherwise. A held row ships only once accepted on its own: the bulk
 and accept-pending routes skip it, and a <code>PATCH</code> labelled <code>human_bulk</code> that
 accepts it gets a 409. The columns are described in
 <code>docs/database-schema.md</code>.</p>
+<p>A relationship whose <code>held_reason</code> starts with <code>generic link:</code> would ship as a <code>related-to</code> nobody decided (ADR-0146). A
+<code>PATCH</code> that gives it a precise <code>relationship_type</code> also accepts it, unless the request states a decision of its own.</p>
 <h3 id="bulk-entity-update">Bulk entity update<a class="headerlink" href="#bulk-entity-update" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span><span class="w"> </span><span class="nt">"entity_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"malware"</span><span class="p">,</span><span class="w"> </span><span class="nt">"action"</span><span class="p">:</span><span class="w"> </span><span class="s2">"accept"</span><span class="p">,</span><span class="w"> </span><span class="nt">"scope"</span><span class="p">:</span><span class="w"> </span><span class="s2">"pending"</span><span class="w"> </span><span class="p">}</span>
 </code></pre></div>

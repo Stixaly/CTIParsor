@@ -1921,6 +1921,8 @@
       
         
       
+        
+      
     
     
     
@@ -5874,6 +5876,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../adr/0146-retain-llm-related-to/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0146: A generic related-to that nobody decided waits for review
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../adr/0148-administrable-settings-registry/" class="md-nav__link">
         
   
@@ -6075,6 +6105,8 @@
   
     
     
+      
+        
       
         
       
@@ -6940,6 +6972,34 @@
     
   
     Related reports (#694): performance and corpus counts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/related-to-1153/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generic related-to relationships, by origin (#1153)
   
 
     
@@ -8516,6 +8576,11 @@ listed under <a href="#what-ships">What ships</a>.</p>
 </ul>
 <p>An IoC with an observable and a pattern keeps its Indicator, unless it is
   benign. Only the <code>indicates</code> edge is missing.
+- <strong><code>held_for_review</code></strong> on a relationship (<code>outcome</code> <code>dropped</code>). It would ship as a <code>related-to</code> that nobody decided
+  (<a href="../adr/0146-retain-llm-related-to/">ADR-0146</a>): <code>detail</code> says whether the model asked for it, wrote a verb STIX does
+  not have, or a verb STIX does not list for these two types. It waits in Review. An analyst's acceptance, a pinned rule
+  or the analyst's own bundle ships it. A <code>related-to</code> the long-distance step proposes is listed under <code>refused</code> with
+  the reason <code>generic_link</code>.
 - <strong><code>refused</code></strong> (top-level key). A relationship that an analyst rejected
   (<code>rejected_by_analyst</code>), or that is held for review (<code>held_for_review</code>,
   <a href="../adr/0082-what-the-model-could-not-decide-waits-for-an-analyst/">ADR-0082</a>),

@@ -1843,6 +1843,8 @@
       
         
       
+        
+      
     
     
     
@@ -5799,6 +5801,34 @@
   
   
     <li class="md-nav__item">
+      <a href="0146-retain-llm-related-to/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0146: A generic related-to that nobody decided waits for review
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="0148-administrable-settings-registry/" class="md-nav__link">
         
   
@@ -6000,6 +6030,8 @@
   
     
     
+      
+        
       
         
       
@@ -6865,6 +6897,34 @@
     
   
     Related reports (#694): performance and corpus counts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/related-to-1153/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generic related-to relationships, by origin (#1153)
   
 
     
@@ -8436,6 +8496,11 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 <tr>
 <td><a href="0143-opencti-draft-export/">0143</a></td>
 <td>Draft-workspace export to OpenCTI (#1146): <code>mode: "draft"</code> on the push sends every mutation with the <code>opencti-draft-id</code> header into a draft CTIParsor creates or reuses (<code>ctiparsor-export-&lt;sha256[:16]&gt;</code>); OpenCTI &lt; 6.6.0 gets an explicit 409, never a silent push to the base; the export ledger keeps the draft id/name/url; second push of the same bundle is idempotent (ledger + upsert by stix_id)</td>
+<td>Proposed</td>
+</tr>
+<tr>
+<td><a href="0146-retain-llm-related-to/">0146</a></td>
+<td>A <code>related-to</code> that nobody decided (#1153), whether the model asked for it or lost a verb STIX refuses, waits for review instead of shipping: Stage 4 holds it with its reason, a precise verb accepts it, a pinned rule or the analyst's own bundle still ships it</td>
 <td>Proposed</td>
 </tr>
 <tr>
