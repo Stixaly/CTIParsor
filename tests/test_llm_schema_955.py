@@ -96,3 +96,37 @@ def _line(step: str, raw: str, conform: bool = False) -> dict:
 def test_each_repair_path_is_counted(step, raw, conform, path):
     counts = study.repairs([_line(step, raw, conform)])
     assert {k for k, v in counts.items() if v and k != "answers"} == ({path} if path else set())
+
+
+@pytest.mark.parametrize(("extra", "folder"), [([], "inhouse-runs"), (["--annoctr", "dev"], "runs")])
+def test_a_run_names_the_report_of_each_call(tmp_path, monkeypatch, extra, folder):
+    from evaluation import __main__ as main
+    from pipeline import orchestrator, stage3_llm
+
+    def dispatch(*_args):
+        llm_stats.record_call(at_ceiling=False)
+        return "{}"
+
+    monkeypatch.setattr(study, "OUT", tmp_path)
+    monkeypatch.setattr(stage3_llm, "_dispatch_llm", dispatch)
+    monkeypatch.setattr(orchestrator, "run_document", lambda *_a: stage3_llm._dispatch_llm("vllm", "s", "u", {}, None))
+    monkeypatch.setattr(main, "_run_file", lambda *_a: stage3_llm._dispatch_llm("vllm", "s", "u", {}, None))
+    seen = {}
+
+    def annoctr_run(args):
+        seen["split"] = args.split
+        orchestrator.run_document(orchestrator.Document(text="x", original_filename="report-1.txt"), None)
+
+    monkeypatch.setattr(main, "cmd_run", annoctr_run)
+    monkeypatch.setattr(study, "cmd_inhouse_run",
+                        lambda _args: main._run_file(tmp_path / "report-1" / "source.pdf"))
+    assert study.main(["run", "--name", "r", *extra]) == 0
+    assert (tmp_path / folder / "r" / "calls.jsonl").exists()
+    assert [c["doc_id"] for c in study.journal("r")] == ["report-1"]
+    assert seen == ({"split": "dev"} if extra else {})
+
+
+def test_a_run_without_a_journal_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(study, "OUT", tmp_path)
+    with pytest.raises(SystemExit, match="no calls.jsonl"):
+        study.main(["report", "absent"])
