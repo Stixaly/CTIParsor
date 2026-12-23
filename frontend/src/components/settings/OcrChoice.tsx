@@ -49,6 +49,8 @@ export default function OcrChoice({ ocr, value, errors, onChange, children }: {
   // Checked, the form starts from the active language; the deployment's applies when it is off.
   const toggle = (on: boolean) => onChange(on ? { on: true, value: ocr.value } : { on: false, value: '' })
   const engine = state ? engineText(state) : null
+  // The worker judges the deployment's language: with a revision's language in use, a missing one is not a problem.
+  const tone = state?.status === 'language_missing' && ocr.source === 'revision' ? 'ink' : engine?.tone ?? 'ink'
 
   return (
     <section style={{ marginTop: 16 }}>
@@ -70,7 +72,7 @@ export default function OcrChoice({ ocr, value, errors, onChange, children }: {
         </p>
       )}
       {engine && (
-        <p style={{ fontSize: 12, color: TONE_COLOR[engine.tone], margin: '0 0 4px' }}>{engine.text}</p>
+        <p style={{ fontSize: 12, color: TONE_COLOR[tone], margin: '0 0 4px' }}>{engine.text}</p>
       )}
 
       <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, margin: '4px 0' }}>

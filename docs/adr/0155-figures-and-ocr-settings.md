@@ -76,7 +76,8 @@ its place, and the TLP policy applies to the provider chosen.
 - **Values out of bounds are read as the default, with a warning.** `VISION_CONCURRENCY` had no upper bound before. In
   `.env`, a negative `FIGURES_MAX_READ` still reads no figure and a negative `OCR_MAX_PAGES` still means no limit: read
   as the default, a deployment that had turned the figures off would send them again.
-- **Every worker must run this version before a vision pair is chosen,** as for the text (ADR-0152).
+- **Every worker must run this version before a vision pair is chosen,** as for the text (ADR-0152). A worker of an earlier
+  version ignores the pair asked for and tests the active one: its answer names that other pair, and the save is refused.
 - **The proof is one generated image.** It shows that the model reads an image, not that it reads figures well.
 - **A deployment without vision or without Tesseract keeps working.** The screen says what is missing.
 

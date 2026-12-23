@@ -234,7 +234,8 @@ def test_a_language_list_or_auto_is_accepted_as_written(value):
 
 
 @pytest.mark.parametrize("value", [
-    "", " ", "eng ", " eng", "en", "eng+", "+eng", "eng++fra", "eng+eng", "eng+auto", "auto+eng", "e n g", "eng-fra",
+    "", " ", "eng ", " eng", "en", "eng+", "+eng", "eng++fra", "eng+eng", "eng+auto", "auto+eng",
+    "AUTO", "Auto", "eng+Auto", "e n g", "eng-fra",
     "eng;fra", "eng+fra+deu+spa+por+ita+pol+tur+vie+ind+rus", None, 3, ["eng"],
 ])
 def test_anything_else_is_refused_by_the_format(value):
@@ -542,19 +543,22 @@ def _put(db, values: dict, expected: int | None = None) -> int | None:
 
 
 def _proof(db, text_pair: llm_choice.Choice | None = None, figures: llm_choice.Choice | None = VCHOSEN, *,
-           vision: str = "ok", text: str = "ok", waived: bool | None = None, age_s: int = 0) -> None:
+           vision: str = "ok", text: str = "ok", waived: bool | None = None, age_s: int = 0,
+           read_with: llm_choice.Choice | None = None) -> None:
     """A finished inference test that asked for `text_pair` and `figures`: its text step answered `text`, its vision
-    step `vision`, and `waived` is the probe flag of both steps; `age_s` puts its end that far back."""
+    step `vision`, and `waived` is the probe flag of both steps; `age_s` puts its end that far back.
+    `read_with` is the pair the vision step says it used, the one asked for unless given."""
     with _conn(db) as conn:
         conn.execute("DELETE FROM inference_tests")
     asked = it.request_test(text_pair, figures)
     it.take("w-1452")
 
-    def step(status: str) -> dict:
+    def step(status: str, pair: llm_choice.Choice | None) -> dict:
         """A step's answer, with the fields a stored one carries."""
-        return {"status": status, "provider": None, "model": None, "duration_ms": 1, "detail": "",
+        provider, model = pair or (None, None)
+        return {"status": status, "provider": provider, "model": model, "duration_ms": 1, "detail": "",
                 "structured": "json_schema", "probe_waived": waived}
-    it._write(asked["request_id"], step(text), step(vision), finished=True)
+    it._write(asked["request_id"], step(text, text_pair), step(vision, read_with or figures), finished=True)
     if age_s:
         with _conn(db) as conn:
             conn.execute("UPDATE inference_tests SET finished_at = "
@@ -632,6 +636,9 @@ def test_a_figure_pair_the_vision_step_answered_ok_for_is_saved(db, listed):
     {"vision": "timeout"},
     {"vision": "failed"},
     {"waived": True, "vision": "incompatible"},
+    # A worker of the previous version ignores the pair asked for and reads the image with the active one.
+    {"read_with": llm_choice.Choice("vllm", "active-model")},
+    {"read_with": llm_choice.Choice("ollama", "another-model")},
 ])
 def test_a_test_of_something_else_or_not_ok_or_old_proves_no_figure_pair(db, listed, proof):
     _proof(db, **proof)
@@ -968,3 +975,10 @@ def test_the_migration_adds_the_figure_columns_and_a_test_reads_them_back(db):
     assert it.status()["vision_candidate"] == {"provider": "ollama", "model": "figure-1452"}
     assert it.status()["candidate"] is None
     assert _conn(db).execute("SELECT candidate_vision_provider FROM inference_tests").fetchone()[0] == "ollama"
+
+
+def test_a_language_installed_after_the_first_probe_is_seen_by_the_next_one(tesseract, monkeypatch):
+    monkeypatch.setenv("OCR_LANG", "deu")
+    assert llm_diagnostic._ocr_state(True)["status"] == "language_missing"
+    tesseract["installed"].append("deu")
+    assert llm_diagnostic._ocr_state(True)["status"] == "ok"

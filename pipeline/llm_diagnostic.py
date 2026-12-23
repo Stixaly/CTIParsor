@@ -419,7 +419,7 @@ def _ocr_state(probe: bool) -> dict[str, Any]:
     """The OCR side of the answer (#1452): the engine, the languages OCR_LANG asks for against the ones Tesseract has
     data for, and the page cap.  Languages are listed, never read: no page is OCR'd and nothing is downloaded.  The
     API process has no Tesseract of its own, so `probe` False judges nothing.  The languages are listed afresh on
-    each probe, never from an error kept earlier (stage1_ingestion._installed_languages retries a failed listing)."""
+    each probe: a package installed since the last one is seen without a restart."""
     from pipeline import stage1_ingestion as ocr
 
     setting = (os.environ.get("OCR_LANG") or "").strip() or ocr.OCR_LANG_DEFAULT
@@ -435,6 +435,7 @@ def _ocr_state(probe: bool) -> dict[str, Any]:
     if absent:
         return {**state, "status": "engine_missing", "missing": absent,
                 "reason": f"OCR cannot run: {', '.join(absent)} not found"}
+    ocr._installed_cache.pop("installed", None)
     installed = ocr._installed_languages()
     if installed is None:
         return {**state, "status": "languages_unknown",

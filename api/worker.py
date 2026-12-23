@@ -2103,7 +2103,10 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     if refused:
         logger.warning("[finalize] this deployment no longer allows the analysis's provider: no long-distance question")
     # The figures' choice of the analysis (#1452), for the record of the rebuild; no figure is read here.
-    figures, _figures_refused = frozen_vision_choice(job["settings_json"])
+    figures, figures_refused = frozen_vision_choice(job["settings_json"])
+    if figures_refused:
+        logger.warning("[finalize] this deployment no longer allows the analysis's figures provider: the record of "
+                       "this rebuild names the deployment's own")
     with text_choice(choice), vision_choice(figures):
         bundle = build_bundle(
             raw_entities, llm_result,

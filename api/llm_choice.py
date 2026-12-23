@@ -281,7 +281,8 @@ def vision_activation_problem(conn: Any, target: Choice | None, current: Choice 
     `target` is the pair `effective_vision` gives: none needs no test, nor a pair with no model (`auto` without one).
     A pair that is the active one or the deployment's own needs none either.  Otherwise the last inference test must
     have asked for this very vision pair, and its vision step must have answered `ok` less than PROOF_S ago: a text
-    test proves nothing here, and nor does a test whose vision step was skipped or waived."""
+    test proves nothing here, and nor does a test whose vision step was skipped.  The step must also say it read the
+    image with this pair: a worker of an earlier version ignores the pair asked for and tests the active one."""
     if target is None or not target.model or target in (current, deployment):
         return None
     row = conn.execute(
@@ -292,11 +293,15 @@ def vision_activation_problem(conn: Any, target: Choice | None, current: Choice 
             or not row["recent"]:
         return "run the inference test of this vision provider and model first: a worker has not answered for them"
     try:
-        status = json.loads(row["result_json"] or "{}")["vision"]["status"]
-    except (ValueError, KeyError, TypeError):
-        status = "failed"
+        step = json.loads(row["result_json"] or "{}")["vision"]
+        status, read_with = step["status"], (step.get("provider"), step.get("model"))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        status, read_with = "failed", (None, None)
     if status != "ok":
         return f"the inference test of this vision provider and model did not pass ({str(status)[:40]})"
+    if read_with != tuple(target):
+        return ("the inference test read the image with another provider or model: restart every worker on this "
+                "version, then run it again")
     return None
 
 

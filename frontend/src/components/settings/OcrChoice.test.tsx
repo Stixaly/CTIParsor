@@ -21,12 +21,12 @@ const READY: OcrState = {
 const withOcr = (ocr: Partial<OcrState>) => ({ ocr: { ...READY, ...ocr } })
 const EARLIER: Partial<LlmDiagnostic> = {}
 
-function renderOcr(over: Partial<{ value: OcrDraft; errors: Record<string, string> }> = {}) {
+function renderOcr(over: Partial<{ ocr: OcrLangSetting; value: OcrDraft; errors: Record<string, string> }> = {}) {
   const onChange = vi.fn()
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const utils = render(
     <QueryClientProvider client={qc}>
-      <OcrChoice ocr={OCR} value={over.value ?? ON} errors={over.errors ?? {}} onChange={onChange}>
+      <OcrChoice ocr={over.ocr ?? OCR} value={over.value ?? ON} errors={over.errors ?? {}} onChange={onChange}>
         <p>the page limit row</p>
       </OcrChoice>
     </QueryClientProvider>,
@@ -96,6 +96,13 @@ describe('OcrChoice — the engine of the worker (#1452)', () => {
     renderOcr()
     expect(await screen.findByText(text)).toBeTruthy()
   })
+
+  it.each([['deployment', 'var(--no)'], ['revision', 'var(--ink-3)']] as const)(
+    'shows a language the deployment lacks as a problem only while it is the one in use (%s)', async (source, color) => {
+      api.fetchLlmDiagnostic.mockResolvedValue(withOcr({ status: 'language_missing', missing_languages: ['deu'] }))
+      renderOcr({ ocr: { value: 'eng', source, deployment_value: 'deu' } })
+      expect((await screen.findByText(/no data for the deployment's deu/)).style.color).toBe(color)
+    })
 
   it('says a worker of an earlier version publishes no OCR state', async () => {
     api.fetchLlmDiagnostic.mockResolvedValue(EARLIER)
