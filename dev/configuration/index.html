@@ -2325,6 +2325,8 @@
       
         
       
+        
+      
     
     
     
@@ -6439,6 +6441,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0155-figures-and-ocr-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0155: the figures' model, the figure and OCR limits and the OCR language, from the settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8909,6 +8939,15 @@ Set the same value for the API and for the workers, and restart them. The keys a
 provider stay in <code>.env</code>. A new provider or model is saved only after a worker's inference test of that pair, less
 than 15 minutes before; going back to the deployment's own needs no test. When a provider is removed from the list,
 the analyses submitted with it fail and say so: no other provider takes its place.</p>
+<p>The figures and the OCR are set there too, apart from each other (<a href="../adr/0155-figures-and-ocr-settings/">ADR-0155</a>):</p>
+<ul>
+<li><strong>Figures:</strong> <code>VISION_PROVIDER</code> with <code>VISION_MODEL</code>, among the same allowed providers, <code>VISION_TIMEOUT_S</code>,
+  <code>VISION_CONCURRENCY</code> and <code>FIGURES_MAX_READ</code>. A new vision pair is saved only after a worker's inference test read
+  an image with it. A saved <code>VISION_PROVIDER</code> also replaces the deployment's <code>VISION_MODEL</code>.</li>
+<li><strong>OCR:</strong> <code>OCR_LANG</code> and <code>OCR_MAX_PAGES</code>. A language that a running worker does not have is refused. Install its
+  <code>tesseract-ocr-&lt;lang&gt;</code> package on the workers first.</li>
+</ul>
+<p><code>VISION_ASSUME_CAPABLE</code> stays in <code>.env</code>: it waives a check, and is not a proof that the model reads images.</p>
 <p>A set is checked before it is saved, and <code>POST /api/settings/llm/preview</code> says what
 would change without writing it (<a href="../adr/0149-settings-preview-and-write/">ADR-0149</a>).
 Three combinations are refused: <code>LLM_MAX_RESPONSE_LENGTH</code> below four times
@@ -9168,18 +9207,19 @@ until it says <code>auto</code>.</p>
 <a id="__codelineno-13-25" name="__codelineno-13-25" href="#__codelineno-13-25"></a># local workloads (ADR-0033 §5), and measured: raising it to 4 overlapped the
 <a id="__codelineno-13-26" name="__codelineno-13-26" href="#__codelineno-13-26"></a># work (1.89x) but inflated each call ~43s -&gt; ~127s, so per-figure throughput got
 <a id="__codelineno-13-27" name="__codelineno-13-27" href="#__codelineno-13-27"></a># worse. Raise it for a hosted endpoint. anthropic and mistral use 4 regardless.
-<a id="__codelineno-13-28" name="__codelineno-13-28" href="#__codelineno-13-28"></a># VISION_CONCURRENCY=1
-<a id="__codelineno-13-29" name="__codelineno-13-29" href="#__codelineno-13-29"></a>
-<a id="__codelineno-13-30" name="__codelineno-13-30" href="#__codelineno-13-30"></a># Waives the capability probe above. Only set this when you KNOW your model
-<a id="__codelineno-13-31" name="__codelineno-13-31" href="#__codelineno-13-31"></a># reads images and its provider does not publish a capability endpoint we can
-<a id="__codelineno-13-32" name="__codelineno-13-32" href="#__codelineno-13-32"></a># read (Mistral). It logs a warning every time it fires.
-<a id="__codelineno-13-33" name="__codelineno-13-33" href="#__codelineno-13-33"></a># VISION_ASSUME_CAPABLE=1
-<a id="__codelineno-13-34" name="__codelineno-13-34" href="#__codelineno-13-34"></a>
-<a id="__codelineno-13-35" name="__codelineno-13-35" href="#__codelineno-13-35"></a># At most this many figures read per PDF.  When the cap cuts, the stage report
-<a id="__codelineno-13-36" name="__codelineno-13-36" href="#__codelineno-13-36"></a># says how many figures were left unread (#940, ADR-0110).
-<a id="__codelineno-13-37" name="__codelineno-13-37" href="#__codelineno-13-37"></a># A positive integer is expected; 0 or a negative value is clamped to 0
-<a id="__codelineno-13-38" name="__codelineno-13-38" href="#__codelineno-13-38"></a># ("read no figure"), and reported as such.
-<a id="__codelineno-13-39" name="__codelineno-13-39" href="#__codelineno-13-39"></a># FIGURES_MAX_READ=40
+<a id="__codelineno-13-28" name="__codelineno-13-28" href="#__codelineno-13-28"></a># 1 to 32; another value is read as 1.
+<a id="__codelineno-13-29" name="__codelineno-13-29" href="#__codelineno-13-29"></a># VISION_CONCURRENCY=1
+<a id="__codelineno-13-30" name="__codelineno-13-30" href="#__codelineno-13-30"></a>
+<a id="__codelineno-13-31" name="__codelineno-13-31" href="#__codelineno-13-31"></a># Waives the capability probe above. Only set this when you KNOW your model
+<a id="__codelineno-13-32" name="__codelineno-13-32" href="#__codelineno-13-32"></a># reads images and its provider does not publish a capability endpoint we can
+<a id="__codelineno-13-33" name="__codelineno-13-33" href="#__codelineno-13-33"></a># read (Mistral). It logs a warning every time it fires.
+<a id="__codelineno-13-34" name="__codelineno-13-34" href="#__codelineno-13-34"></a># VISION_ASSUME_CAPABLE=1
+<a id="__codelineno-13-35" name="__codelineno-13-35" href="#__codelineno-13-35"></a>
+<a id="__codelineno-13-36" name="__codelineno-13-36" href="#__codelineno-13-36"></a># At most this many figures read per PDF.  When the cap cuts, the stage report
+<a id="__codelineno-13-37" name="__codelineno-13-37" href="#__codelineno-13-37"></a># says how many figures were left unread (#940, ADR-0110).
+<a id="__codelineno-13-38" name="__codelineno-13-38" href="#__codelineno-13-38"></a># A positive integer is expected; 0 or a negative value is clamped to 0
+<a id="__codelineno-13-39" name="__codelineno-13-39" href="#__codelineno-13-39"></a># ("read no figure"), and reported as such.
+<a id="__codelineno-13-40" name="__codelineno-13-40" href="#__codelineno-13-40"></a># FIGURES_MAX_READ=40
 </code></pre></div>
 <p><code>docker compose run --rm dev python -m pipeline.vlm</code> reports what the current
 environment resolves to and why, without starting the pipeline.</p>

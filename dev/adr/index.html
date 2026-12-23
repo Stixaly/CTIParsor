@@ -1849,6 +1849,8 @@
       
         
       
+        
+      
     
     
     
@@ -5966,6 +5968,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="0155-figures-and-ocr-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0155: the figures' model, the figure and OCR limits and the OCR language, from the settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8616,6 +8646,11 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 <tr>
 <td><a href="0152-provider-and-model-choice/">0152</a></td>
 <td>The text provider and its model chosen from the settings (#1450): the deployment sets the list (<code>LLM_ADMIN_PROVIDERS</code>), the addresses and the keys; a revision holds the pair or nothing; a new pair is saved only after a worker's inference test of that pair; an analysis and its rebuilds keep the pair it was submitted with; no provider takes the place of another</td>
+<td>Proposed</td>
+</tr>
+<tr>
+<td><a href="0155-figures-and-ocr-settings/">0155</a></td>
+<td>The figures' provider and model, the figure and OCR limits and the OCR language from the settings (#1452): figures and OCR are two subjects with their own states; a new vision pair is saved only after a worker read the test image with it; an OCR language that a running worker lacks is refused; the pipeline and the screen share the bounds</td>
 <td>Proposed</td>
 </tr>
 </tbody>
