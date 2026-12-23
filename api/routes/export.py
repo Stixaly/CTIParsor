@@ -23,13 +23,22 @@ The bundle is sent as it stands, hostile-report content included: OpenCTI is the
 one that must escape what it renders (ADR-0118).  The answer of OpenCTI is
 untrusted: read under a byte cap, parsed with a depth bound, never executed
 (api/opencti_client.py).
+
+The push can target the destination's knowledge base directly (`mode: "direct"`,
+the default) or one of its draft workspaces (`mode: "draft"`, #1146, ADR-0143):
+CTIParsor then creates (or reuses) a draft named `ctiparsor-export-<sha256 of
+the bundle bytes, first 16 hex chars>` and sends every mutation with the
+`opencti-draft-id` header, so nothing enters the base until the draft is
+validated in OpenCTI.  A destination older than OpenCTI 6.6.0 (no draft
+workspaces) gets an explicit 409 refusal — never a silent push to the base.  The
+ledger row keeps the draft id, name and UI link in its `result.draft`.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import time
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 import psycopg.errors
@@ -39,8 +48,10 @@ from pydantic import BaseModel, Field, field_validator
 from api.db import _lock, get_conn, now_iso, transaction
 from api.logging_config import get_logger, one_line
 from api.opencti_client import (
+    DRAFT_NAME_PREFIX,
     MAX_BUNDLE_OBJECTS,
     DestinationError,
+    DraftUnsupportedError,
     OpenCTIClient,
     PreviewMatch,
     ResponseError,
@@ -137,6 +148,14 @@ class ExportRequest(BaseModel):
     When provided and it differs from the stored bundle's SHA-256, the push is
     refused with 409 before any network call and without writing an export_jobs
     row.  Absent: no check, backwards compatible.
+
+    `mode` is where the bundle goes: `"direct"` (the default, backwards
+    compatible) writes into the destination's knowledge base; `"draft"` (#1146,
+    ADR-0143) sends every mutation with the `opencti-draft-id` header, into a
+    draft workspace CTIParsor creates or reuses on the destination — nothing
+    reaches the base until the draft is validated in OpenCTI.  A destination
+    without draft workspaces (OpenCTI < 6.6.0) is refused with an explicit 409
+    (`detail.error == "draft_not_supported"`), never silently pushed to the base.
     """
 
     destination: str = Field(min_length=1, max_length=255)
@@ -145,6 +164,12 @@ class ExportRequest(BaseModel):
         description="SHA-256 of the exact stored bundle bytes as previewed; refused "
         "with 409 when it differs from the stored bundle's SHA-256.  Absent: no "
         "check (backwards compatible).",
+    )
+    mode: Literal["direct", "draft"] = Field(
+        "direct",
+        description='"direct" writes into the destination\'s knowledge base; "draft" '
+        "sends the bundle to a draft workspace of the destination (OpenCTI >= 6.6.0), "
+        "refused with 409 when the destination has no draft workspaces.",
     )
 
     @field_validator("bundle_sha256")
@@ -512,9 +537,12 @@ def preview_opencti(request: Request, job_id: str, body: ExportRequest) -> Expor
                  409: {"description": "No STIX bundle yet, the bundle's Stage 5 verdict is not `validated` "
                                        "(ADR-0084 refused `invalid`; #1187 also refuses `unverified`/`unknown`, "
                                        "like the preview #1142 — `detail` carries the verdict), the job's TLP is "
-                                       "above the destination's max (fail-closed), the bundle is too large, or "
+                                       "above the destination's max (fail-closed), the bundle is too large, "
                                        "an export of this bundle is already in progress / already failed after "
-                                       "its attempts."},
+                                       "its attempts, the bundle was already delivered in the other mode "
+                                       "(#1146), or `mode: \"draft\"` on a destination without draft "
+                                       "workspaces (OpenCTI < 6.6.0 — `detail.error == \"draft_not_supported\"`; "
+                                       "never a silent push to the base)."},
                  502: {"description": "The destination could not be reached or refused the push after "
                                        "OPENCTI_MAX_ATTEMPTS attempts: `detail` is the ledger row, status `failed`."},
                  503: {"description": "OPENCTI_TOKEN_FILE is not set, unreadable, too open (chmod 600), or empty."},
@@ -530,7 +558,14 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
     the destination's max_tlp is refused with 409.  The answer carries the ledger
     row: status, the idempotency key (sha256 of the bundle bytes), the attempts and
     the bounded result.  A second call with the same bundle and destination answers
-    the delivered record without pushing again."""
+    the delivered record without pushing again.
+
+    `mode: "draft"` (#1146, ADR-0143) sends the bundle to a draft workspace of the
+    destination instead of its knowledge base: the draft is resolved BEFORE any
+    ledger row and any object mutation (a destination without draft workspaces,
+    OpenCTI < 6.6.0, is an explicit 409 — never a silent push to the base), every
+    mutation carries the `opencti-draft-id` header, and the delivered row's
+    `result.draft` keeps the draft id, name and UI link."""
     dest, bundle = _export_input(job_id, body.destination)
 
     # Refuse a push whose bundle changed since the preview: 409 before any
@@ -542,7 +577,58 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
             raise HTTPException(409, "the bundle changed since the preview; preview again")
 
     idempotency_key = hashlib.sha256(bundle).hexdigest()
+
+    # The ledger answers per (job, destination, bundle): a second export of an
+    # already delivered bundle returns its row here, BEFORE any network call — so a
+    # repeat never even resolves the draft.  A row delivered in the OTHER mode is
+    # an explicit 409 refusal (#1146): the ledger never silently answers one mode's
+    # record to the other mode's request.
+    with get_conn() as conn:
+        done = conn.execute(
+            "SELECT id, job_id, destination, status, attempts, idempotency_key, result_json, error, "
+            "created_at, updated_at FROM export_jobs WHERE job_id=? AND destination=? AND idempotency_key=?",
+            (job_id, dest["name"], idempotency_key),
+        ).fetchone()
+
+    # The client (and its destination DNS re-check) is built only after the ledger
+    # answered: a duplicate push must never pay a network resolution (#1271).  In
+    # draft mode the client is needed earlier, to resolve the draft workspace.
     token = _read_export_token()
+    client: OpenCTIClient | None = None
+    if body.mode == "draft":
+        client = OpenCTIClient(dest["url"], token=token)
+    if done is not None and done["status"] == "delivered":
+        try:
+            prev = json.loads(done["result_json"] or "{}")
+        except ValueError:
+            prev = {}
+        prev_draft = isinstance(prev, dict) and isinstance(prev.get("draft"), dict)
+        if prev_draft != (body.mode == "draft"):
+            raise HTTPException(409, f"this bundle was already exported to {dest['name']!r} "
+                                     f"in {'draft' if prev_draft else 'direct'} mode")
+        return _result_response(done)
+
+    draft: dict | None = None
+    if body.mode == "draft":
+        # ADR-0143: the draft is resolved BEFORE any ledger row and any object
+        # mutation.  A destination without draft workspaces (OpenCTI < 6.6.0) is an
+        # explicit 409 refusal here — never a silent push to the base.
+        if client is None:  # direct mode builds it later, after the ledger row
+            client = OpenCTIClient(dest["url"], token=token)
+        draft_name = f"{DRAFT_NAME_PREFIX}{idempotency_key[:16]}"
+        try:
+            draft = client.ensure_draft(draft_name)
+        except DraftUnsupportedError as exc:
+            logger.warning("[export] job %s -> %s: draft export refused: %s",
+                           one_line(job_id), dest["name"], one_line(str(exc), limit=200))
+            raise HTTPException(409, detail={
+                "error": "draft_not_supported",
+                "destination": dest["name"],
+                "detail": one_line(str(exc), limit=300),
+            }) from None
+        logger.info("[export] job %s -> %s: draft workspace %s (%s, id %s)",
+                    one_line(job_id), dest["name"], draft["name"],
+                    "created" if draft["created"] else "reused", draft["id"][:12])
 
     max_attempts = env_int("OPENCTI_MAX_ATTEMPTS", default=DEFAULT_MAX_ATTEMPTS)
     backoff = env_float("OPENCTI_RETRY_BACKOFF_S", default=2.0)
@@ -558,6 +644,7 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
                 ).fetchone()
                 if row is not None:
                     if row["status"] == "delivered":
+                        # the other mode was already refused above (#1146)
                         return _result_response(row)
                     if row["status"] in ("pending", "sending"):
                         raise HTTPException(409, "an export of this bundle to this destination is already in progress")
@@ -586,7 +673,11 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
                         ) from exc
                     attempts = 0
 
-    client = OpenCTIClient(dest["url"], token=token)
+    if client is None:
+        # direct mode: the client is built only now, after the ledger row exists —
+        # a racing duplicate answers 409 without paying a DNS resolution (#1271).
+        client = OpenCTIClient(dest["url"], token=token)
+
     error: str | None = None
     pushed = False
     while attempts < max_attempts:
@@ -604,7 +695,7 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
                         raise HTTPException(404, _DELETED_DURING_EXPORT)
         pushed = True
         try:
-            payload = client.push_bundle(bundle)
+            payload = client.push_bundle(bundle, draft_id=draft["id"] if draft else None)
         except (DestinationError, TokenError, ResponseError, OSError, httpx.HTTPError) as exc:
             # The message is one log-safe line; it never holds the token (the token
             # is only ever in the Authorization header, which no exception prints).
@@ -619,6 +710,12 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
             if attempts < max_attempts and backoff > 0:
                 time.sleep(backoff * attempts)
             continue
+        if draft is not None:
+            # ADR-0143: the draft id, name and UI link stay in the ledger row's result.
+            payload = {**payload, "draft": {
+                "id": draft["id"], "name": draft["name"],
+                "url": client.draft_url(draft["id"]), "created": draft["created"],
+            }}
         result_json = _bounded_result_json(payload, env_int("OPENCTI_MAX_RESULT_CHARS", default=65536))
         with _lock:
             with get_conn() as conn:

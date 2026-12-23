@@ -27,6 +27,13 @@ Proxy-Authorization are dropped when the hop crosses origins.
 The API token comes from OPENCTI_TOKEN_FILE — a regular file with no group/other
 permission bits (chmod 600), read at each export, never logged, never in an env
 var or git.
+
+A push can also target a draft workspace instead of the knowledge base (#1146,
+ADR-0143): with `draft_id`, every mutation carries the `opencti-draft-id` header
+and OpenCTI (>= 6.6.0) applies it inside that draft — nothing reaches the base
+until the draft is validated there.  A destination without draft workspaces
+raises DraftUnsupportedError: the export is refused explicitly, never silently
+sent to the base.
 """
 from __future__ import annotations
 
@@ -37,6 +44,7 @@ import http.client
 import ipaddress
 import json
 import os
+import re
 import socket
 import ssl
 import stat
@@ -131,6 +139,31 @@ _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 # Dropped from the request when a redirect crosses origins (a browser sends
 # credentials only to the origin they belong to).
 _SENSITIVE_HEADERS = frozenset({"authorization", "cookie", "proxy-authorization"})
+
+# ── Draft workspaces (#1146, ADR-0143) ───────────────────────────────────────
+# OpenCTI >= 6.6.0 scopes a GraphQL request to a draft workspace with the
+# `opencti-draft-id` header: the mutations then land in the draft and stay
+# invisible in the knowledge base until the draft is validated there.  Verified
+# on the docker/opencti-test stack (platform 7.261215.0): an identityAdd sent with
+# the header answered an id, a base search (no header) did not see the object, a
+# search with the header did; re-sending the same stix_id kept a single object.
+# Draft workspaces appeared in OpenCTI 6.6.0 (release notes), so that is the
+# minimum version; introspection is disabled on production instances, so the
+# support check is the `about.version` plus the answer of the draft lookup.
+DRAFT_HEADER = "opencti-draft-id"
+DRAFT_MIN_VERSION = (6, 6, 0)
+DRAFT_NAME_PREFIX = "ctiparsor-export-"
+_DRAFT_ABOUT = "query { about { version } }"
+_DRAFT_LIST = (
+    "query($filters: FilterGroup!) { draftWorkspaces(first: 100, filters: $filters) { "
+    "edges { node { id name } } pageInfo { globalCount } } }"
+)
+_DRAFT_ADD = "mutation($input: DraftWorkspaceAddInput!){ draftWorkspaceAdd(input:$input){ id name } }"
+_DRAFT_ID_RE = re.compile(r"[A-Za-z0-9-]{1,64}")
+
+# The draft id belongs to the destination origin's platform: like a credential, it
+# is dropped when a redirect crosses origins.
+_CROSS_ORIGIN_DROPPED = _SENSITIVE_HEADERS | {DRAFT_HEADER}
 
 # Same policy as pipeline/web_capture.py: carrier-grade NAT (RFC 6598) is counted
 # by `ipaddress` as neither private nor global, and cloud metadata endpoints sit
@@ -231,6 +264,12 @@ class TokenError(Exception):
 class ResponseError(Exception):
     """The far end could not be reached, or its answer is unusable (HTTP error,
     oversized, not JSON, nested too deeply, too many redirects)."""
+
+
+class DraftUnsupportedError(ResponseError):
+    """The destination's OpenCTI has no draft workspaces (version < 6.6.0, or the
+    draftWorkspace* fields missing): a draft export is refused explicitly — never
+    silently sent to the knowledge base (ADR-0143)."""
 
 
 class _PreviewBudgetExceeded(ResponseError):
@@ -685,6 +724,14 @@ def _octi_type(stix_type: str) -> str:
     return "-".join(w[:1].upper() + w[1:] for w in stix_type.split("-"))
 
 
+def _version_tuple(version: str) -> tuple[int, int, int] | None:
+    """`7.261215.0` -> (7, 261215, 0); a missing patch component counts as 0."""
+    match = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", version.strip())
+    if not match:
+        return None
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3) or 0))
+
+
 def _common_input(obj: dict) -> dict:
     """The fields every import input shares, taken from a STIX object as it stands."""
     inp: dict[str, Any] = {"stix_id": obj.get("id"), "update": True}
@@ -939,11 +986,13 @@ class OpenCTIClient:
         with httpx.Client(transport=transport, follow_redirects=False, timeout=timeout) as client:
             return client.post(url, content=body, headers=headers)
 
-    def graphql(self, query: str, variables: dict, *, deadline: float | None = None) -> Any:
+    def graphql(self, query: str, variables: dict, *, deadline: float | None = None,
+                extra_headers: dict[str, str] | None = None) -> Any:
         """One GraphQL call to <base>/graphql with the token as a bearer, following
         redirects by hand: each hop's URL is re-checked by check_url (DNS
         re-resolved, every address re-verified), and the sensitive headers are
-        dropped on a cross-origin hop.  Returns the bounded, parsed answer; raises
+        dropped on a cross-origin hop.  `extra_headers` (e.g. the draft id) rides
+        on the same-origin hops only.  Returns the bounded, parsed answer; raises
         ResponseError when the call could not be made or the answer is unusable.
         For a preview (deadline set), do one direct attempt and refuse all redirects."""
         body = json.dumps({"query": query, "variables": variables}).encode("utf-8")
@@ -954,6 +1003,8 @@ class OpenCTIClient:
         }
         if deadline is not None:
             headers["Accept-Encoding"] = "identity"
+        if extra_headers:
+            headers.update(extra_headers)
         url = urlunsplit((self._dest.scheme, _netloc(self._dest), "/graphql", "", ""))
         hops = self._max_redirects + 1 if deadline is None else 1
         for _hop in range(hops):
@@ -988,7 +1039,7 @@ class OpenCTIClient:
                 if urlsplit(new_url).fragment:
                     new_url = urlunsplit(urlsplit(new_url)[:4] + ("",))
                 if _cross_origin(url, new_url):
-                    headers = {k: v for k, v in headers.items() if k.lower() not in _SENSITIVE_HEADERS}
+                    headers = {k: v for k, v in headers.items() if k.lower() not in _CROSS_ORIGIN_DROPPED}
                 url = new_url
                 continue
             if resp.status_code != 200:
@@ -996,7 +1047,71 @@ class OpenCTIClient:
             return parse_json_bounded(resp.content, reject_duplicates=deadline is not None)
         raise ResponseError(f"more than {self._max_redirects} redirects")
 
-    def push_bundle(self, bundle: bytes) -> dict:
+    def platform_version(self) -> str:
+        """The destination's OpenCTI version (`about.version`), e.g. `7.261215.0`."""
+        answer = self.graphql(_DRAFT_ABOUT, {})
+        try:
+            version = answer["data"]["about"]["version"]
+        except (KeyError, TypeError) as exc:
+            raise ResponseError("the destination did not answer about.version") from exc
+        if not isinstance(version, str) or not version.strip():
+            raise ResponseError("the destination did not answer about.version")
+        return version
+
+    def ensure_draft(self, name: str) -> dict:
+        """The draft workspace `name` of this destination, created when absent.
+
+        Returns {"id", "name", "created"}.  Idempotent: an existing workspace with
+        exactly that name is reused, so a second export of the same bundle never
+        creates a second draft.  Raises DraftUnsupportedError when the platform
+        has no draft workspaces (OpenCTI < 6.6.0, or the draftWorkspace* fields
+        missing — introspection is off on production instances, so the support
+        check is the `about.version` and then the answer of the draft lookup): a
+        draft export is then refused explicitly, never sent to the base.
+        """
+        if not isinstance(name, str) or not name or len(name) > 128 \
+                or not name.isprintable() or "\x00" in name:
+            raise ResponseError("invalid draft name")
+        version = self.platform_version()
+        parsed = _version_tuple(version)
+        if parsed is None or parsed < DRAFT_MIN_VERSION:
+            raise DraftUnsupportedError(
+                f"the destination runs OpenCTI {version}: draft workspaces need OpenCTI >= "
+                f"{'.'.join(str(part) for part in DRAFT_MIN_VERSION)}; the draft export was "
+                "refused and nothing was sent to the knowledge base"
+            )
+        answer = self.graphql(_DRAFT_LIST, {"filters": {
+            "mode": "and", "filterGroups": [],
+            "filters": [{"key": ["name"], "operator": "eq", "mode": "or", "values": [name]}],
+        }})
+        if not isinstance(answer, dict):
+            raise ResponseError("the draft lookup answer is not a GraphQL object")
+        if answer.get("errors"):
+            first = answer["errors"][0]
+            msg = first.get("message") if isinstance(first, dict) else str(first)
+            # A build without the draft fields answers "Cannot query field ...": same refusal.
+            raise DraftUnsupportedError(f"the destination has no draft workspaces: {str(msg)[:200]}")
+        connection = (answer.get("data") or {}).get("draftWorkspaces") or {}
+        for edge in connection.get("edges") or []:
+            node = (edge or {}).get("node") or {}
+            if node.get("name") == name and isinstance(node.get("id"), str) and node["id"]:
+                return {"id": node["id"], "name": name, "created": False}
+        added = self.graphql(_DRAFT_ADD, {"input": {"name": name}})
+        if not isinstance(added, dict) or added.get("errors"):
+            first = (added.get("errors") or [{}])[0] if isinstance(added, dict) else {}
+            msg = first.get("message") if isinstance(first, dict) else str(first)
+            raise ResponseError(f"the destination refused the draft creation: {str(msg)[:200]}")
+        node = (added.get("data") or {}).get("draftWorkspaceAdd") or {}
+        draft_id = node.get("id")
+        if not isinstance(draft_id, str) or not draft_id:
+            raise ResponseError("the destination created no draft id")
+        return {"id": draft_id, "name": name, "created": True}
+
+    def draft_url(self, draft_id: str) -> str:
+        """The platform UI page of a draft workspace: <base>/dashboard/drafts/<id>."""
+        return urlunsplit((self._dest.scheme, _netloc(self._dest), f"/dashboard/drafts/{draft_id}", "", ""))
+
+    def push_bundle(self, bundle: bytes, *, draft_id: str | None = None) -> dict:
         """Import every object of the bundle, one typed mutation each, meta objects
         and containers before relationships.  Returns the partial result:
         {"objects": N, "imported": [ids], "skipped": [{id,type,reason}],
@@ -1004,7 +1119,17 @@ class OpenCTIClient:
         id) is a refusal, counted in `refused` with its reason, never an import
         (#1092).  Raises ResponseError only on a transport failure — the caller
         then retries the whole push, which is idempotent (every object upserts
-        by STIX id, so a re-push adds no duplicate)."""
+        by STIX id, so a re-push adds no duplicate).
+
+        With `draft_id`, every mutation carries the `opencti-draft-id` header, so
+        OpenCTI applies it inside that draft workspace instead of the knowledge
+        base (ADR-0143): nothing reaches the base until the draft is validated
+        there.  The id is shape-checked (a header value is never taken raw)."""
+        extra_headers: dict[str, str] | None = None
+        if draft_id is not None:
+            if not _DRAFT_ID_RE.fullmatch(draft_id):
+                raise ResponseError("invalid draft id")
+            extra_headers = {DRAFT_HEADER: draft_id}
         parsed = parse_json_bounded(bundle)
         if (not isinstance(parsed, dict) or parsed.get("type") != "bundle"
                 or not isinstance(parsed.get("objects"), list)):
@@ -1037,7 +1162,8 @@ class OpenCTIClient:
                                               "error": "unsupported type or missing required field"})
                 continue
             query, variables = built
-            answer = self.graphql(query, variables)     # transport failure raises and retries the push
+            # a transport failure raises and the caller retries the whole push
+            answer = self.graphql(query, variables, extra_headers=extra_headers)
             if not isinstance(answer, dict):
                 result["refused"].append({"id": obj.get("id"), "type": obj.get("type"),
                                           "error": "the answer is not a GraphQL object"})

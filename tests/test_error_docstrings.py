@@ -21,7 +21,7 @@ DOCUMENTED = {
     "pipeline.baseline_stix": ("BaselineError",),
     "api.worker": ("BundleInvalidError", "FinalizeOvertaken"),
     "pipeline.web_capture": ("CaptureError", "CaptureUnavailable"),
-    "api.opencti_client": ("DestinationError", "TokenError", "ResponseError"),
+    "api.opencti_client": ("DestinationError", "TokenError", "ResponseError", "DraftUnsupportedError"),
     "api.taxii_client": (
         "TaxiiError", "TaxiiConfigError", "TaxiiAuthError", "TaxiiDestinationError",
         "TaxiiTlpError", "TaxiiBundleError", "TaxiiResponseError",
