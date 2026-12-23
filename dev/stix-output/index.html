@@ -1923,6 +1923,8 @@
       
         
       
+        
+      
     
     
     
@@ -5981,6 +5983,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0151-ioc-associations-need-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0151: An IoC association needs a sentence, a row or a title of the report
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6105,6 +6135,8 @@
   
     
     
+      
+        
       
         
       
@@ -6776,6 +6808,34 @@
     
   
     Diagnostic des faux positifs IoC — issue #958 (run qualified-vllm-inhouse-1)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ioc-layout-1144/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    IoC associations read from the page layout (#1144)
   
 
     
@@ -8056,7 +8116,7 @@ kept, and the merge still meets because both types are the <code>actor</code> fa
 </tr>
 <tr>
 <td>Relationship evidence grade</td>
-<td><code>x_evidence_label</code> custom property on each <code>relationship</code> (<code>observed</code> / <code>reported</code> / <code>assessed</code> / <code>inferred</code> / <code>gap</code>), also written in the <code>description</code> (ADR-0093). The quoted sentence of an extracted relationship is in <code>x_evidence_text</code> (ADR-0093)</td>
+<td><code>x_evidence_label</code> custom property on each <code>relationship</code> (<code>observed</code> / <code>reported</code> / <code>assessed</code> / <code>inferred</code> / <code>gap</code>), also written in the <code>description</code> (ADR-0093). The quoted sentence of an extracted relationship is in <code>x_evidence_text</code> (ADR-0093); on an <code>indicates</code> built from an IoC association, it is the sentence, the table row or the title that links the two (ADR-0151)</td>
 </tr>
 <tr>
 <td>Relationship assertion status (ADR-0119, #954)</td>

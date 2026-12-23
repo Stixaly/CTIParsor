@@ -685,6 +685,10 @@
          <lastmod>2026-12-23</lastmod>
     </url>
     <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/adr/0151-ioc-associations-need-evidence/</loc>
+         <lastmod>2026-12-23</lastmod>
+    </url>
+    <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/</loc>
          <lastmod>2026-12-23</lastmod>
     </url>
@@ -766,6 +770,10 @@
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/ioc-fp-causes-958/</loc>
+         <lastmod>2026-12-23</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/ioc-layout-1144/</loc>
          <lastmod>2026-12-23</lastmod>
     </url>
     <url>

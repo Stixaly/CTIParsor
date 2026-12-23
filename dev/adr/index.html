@@ -1845,6 +1845,8 @@
       
         
       
+        
+      
     
     
     
@@ -5906,6 +5908,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="0151-ioc-associations-need-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0151: An IoC association needs a sentence, a row or a title of the report
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6030,6 +6060,8 @@
   
     
     
+      
+        
       
         
       
@@ -6701,6 +6733,34 @@
     
   
     Diagnostic des faux positifs IoC — issue #958 (run qualified-vllm-inhouse-1)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ioc-layout-1144/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    IoC associations read from the page layout (#1144)
   
 
     
@@ -8516,6 +8576,11 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 <tr>
 <td><a href="0150-settings-history-and-restore/">0150</a></td>
 <td>History of the administrable settings (#1449): <code>GET /api/settings/llm/revisions</code> pages the revisions with their author, reason and changes; <code>GET /api/settings/llm/compare</code> compares two of them (0 is none); a restore of an earlier revision, with its preview, reads the values from the database and checks them again, per field (<code>leave_out</code> sets a field aside), and appends one revision or nothing; the audit row of a write holds its numbers, reason and changes (amends ADR-0149 section 5)</td>
+<td>Proposed</td>
+</tr>
+<tr>
+<td><a href="0151-ioc-associations-need-evidence/">0151</a></td>
+<td>An IoC association needs a sentence, a table row or a title of the report (#1144): Stage 3i, without a model call, records the words that link the observable to the threat, adds the link a row or a title gives when it names one threat, and holds the others for review with their reason; the role of the observable and the legitimate values keep the last word</td>
 <td>Proposed</td>
 </tr>
 </tbody>
