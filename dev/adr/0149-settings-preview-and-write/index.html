@@ -14,7 +14,7 @@
         <link rel="prev" href="../0148-administrable-settings-registry/">
       
       
-        <link rel="next" href="../../eval/">
+        <link rel="next" href="../0150-settings-history-and-restore/">
       
       
         
@@ -1557,6 +1557,8 @@
       
         
           
+        
+      
         
       
         
@@ -5998,6 +6000,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0150-settings-history-and-restore/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0150: history of the administrable settings — the revisions, their comparison, a restore
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8024,7 +8054,8 @@ are unchanged.</p>
 <h3 id="5-roles-audit-and-limits">5. Roles, audit and limits<a class="headerlink" href="#5-roles-audit-and-limits" title="Permanent link">&para;</a></h3>
 <p>Both routes are administrator-only (<code>api/auth/permissions.py</code>). The preview is limited to 60 requests a minute, the
 save to 30. The body forbids unknown fields and takes at most 100 keys. The audit trail records each POST and PUT
-(ADR-0097 item 17) with its status and no body, so the audit row of a PUT holds no value; the preview is a POST and
+(ADR-0097 item 17) with its status and no body, so the audit row of a PUT holds no value
+(amended by ADR-0150: the row of a saved set holds its reason and its changes); the preview is a POST and
 is audited the same way.</p>
 <p>A body of the wrong shape (an unknown field, more than 100 settings, <code>values</code> that is not an object, no
 <code>expected_revision</code>) gets the framework's 422, whose <code>detail</code> is a list; for these routes it leaves out <code>input</code>, so

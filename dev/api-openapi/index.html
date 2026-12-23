@@ -2646,10 +2646,54 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#get-apisettingsllmcompare" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GET /api/settings/llm/compare
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#post-apisettingsllmpreview" class="md-nav__link">
     <span class="md-ellipsis">
       
         POST /api/settings/llm/preview
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#get-apisettingsllmrevisions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GET /api/settings/llm/revisions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#post-apisettingsllmrevisionsrestore" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        POST /api/settings/llm/revisions/{}/restore
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#post-apisettingsllmrevisionsrestorepreview" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        POST /api/settings/llm/revisions/{}/restore/preview
       
     </span>
   </a>
@@ -3033,6 +3077,8 @@
       
         
           
+        
+      
         
       
         
@@ -7319,6 +7365,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0150-settings-history-and-restore/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0150: history of the administrable settings — the revisions, their comparison, a restore
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -10514,10 +10588,54 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#get-apisettingsllmcompare" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GET /api/settings/llm/compare
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#post-apisettingsllmpreview" class="md-nav__link">
     <span class="md-ellipsis">
       
         POST /api/settings/llm/preview
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#get-apisettingsllmrevisions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GET /api/settings/llm/revisions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#post-apisettingsllmrevisionsrestore" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        POST /api/settings/llm/revisions/{}/restore
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#post-apisettingsllmrevisionsrestorepreview" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        POST /api/settings/llm/revisions/{}/restore/preview
       
     </span>
   </a>
@@ -10604,7 +10722,7 @@
 <h1 id="openapi-contract-reference">OpenAPI Contract Reference<a class="headerlink" href="#openapi-contract-reference" title="Permanent link">&para;</a></h1>
 <p>This reference is generated directly from <code>contract/openapi.json</code> (surface: <code>openapi</code>, generator: <code>scripts/contract.py</code>): the recorded API contract snapshot verified on every pull request by <code>scripts/contract.py check</code>.</p>
 <ul>
-<li><strong>Operations recorded:</strong> 107 (2048 contract entries)</li>
+<li><strong>Operations recorded:</strong> 111 (2138 contract entries)</li>
 <li><strong>Human guide:</strong> <a href="../api/">REST API Guide</a> · <strong>Contract rules:</strong> <a href="../contracts/">Recorded Contracts</a></li>
 <li><strong>Download snapshot:</strong> <a href="../openapi.json">openapi.json</a></li>
 </ul>
@@ -11448,10 +11566,34 @@
 <td><code>200</code>, <code>409</code>, <code>422</code></td>
 </tr>
 <tr>
+<td><code>GET</code></td>
+<td><code>/api/settings/llm/compare</code></td>
+<td>active</td>
+<td><code>200</code>, <code>404</code>, <code>409</code></td>
+</tr>
+<tr>
 <td><code>POST</code></td>
 <td><code>/api/settings/llm/preview</code></td>
 <td>active</td>
 <td><code>200</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/settings/llm/revisions</code></td>
+<td>active</td>
+<td><code>200</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/settings/llm/revisions/{}/restore</code></td>
+<td>active</td>
+<td><code>200</code>, <code>404</code>, <code>409</code>, <code>422</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/settings/llm/revisions/{}/restore/preview</code></td>
+<td>active</td>
+<td><code>200</code>, <code>404</code>, <code>409</code></td>
 </tr>
 </tbody>
 </table>
@@ -24548,6 +24690,117 @@
 </tr>
 </tbody>
 </table>
+<h3 id="get-apisettingsllmcompare">GET <code>/api/settings/llm/compare</code><a class="headerlink" href="#get-apisettingsllmcompare" title="Permanent link">&para;</a></h3>
+<p><strong>Parameters</strong></p>
+<table>
+<thead>
+<tr>
+<th>In</th>
+<th>Name</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>query</code></td>
+<td><code>from</code></td>
+<td>yes</td>
+<td>integer</td>
+<td>minimum: 0</td>
+</tr>
+<tr>
+<td><code>query</code></td>
+<td><code>to</code></td>
+<td>yes</td>
+<td>integer</td>
+<td>minimum: 0</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Responses</strong></p>
+<ul>
+<li><strong>HTTP <code>200</code></strong> — Media: <code>application/json</code> · Types: object</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>changes</code></td>
+<td>yes</td>
+<td>array</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>changes&#91;&#93;</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>changes&#91;&#93;.administrable</code></td>
+<td>yes</td>
+<td>boolean</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>changes&#91;&#93;.key</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>changes&#91;&#93;.new_value</code></td>
+<td>yes</td>
+<td>boolean, integer, null, number, string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>changes&#91;&#93;.old_value</code></td>
+<td>yes</td>
+<td>boolean, integer, null, number, string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>changes&#91;&#93;.unit</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>from_revision</code></td>
+<td>yes</td>
+<td>integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>to_revision</code></td>
+<td>yes</td>
+<td>integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td>- <strong>HTTP <code>404</code></strong> — Media: — · Types: —</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>- <strong>HTTP <code>409</code></strong> — Media: — · Types: —</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
 <h3 id="post-apisettingsllmpreview">POST <code>/api/settings/llm/preview</code><a class="headerlink" href="#post-apisettingsllmpreview" title="Permanent link">&para;</a></h3>
 <p><strong>Request body</strong></p>
 <ul>
@@ -24710,6 +24963,537 @@
 <td>yes</td>
 <td>string</td>
 <td>—</td>
+</tr>
+</tbody>
+</table>
+<h3 id="get-apisettingsllmrevisions">GET <code>/api/settings/llm/revisions</code><a class="headerlink" href="#get-apisettingsllmrevisions" title="Permanent link">&para;</a></h3>
+<p><strong>Parameters</strong></p>
+<table>
+<thead>
+<tr>
+<th>In</th>
+<th>Name</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>query</code></td>
+<td><code>before</code></td>
+<td>no</td>
+<td>integer, null</td>
+<td>minimum: 1; maximum: 9223372036854775807</td>
+</tr>
+<tr>
+<td><code>query</code></td>
+<td><code>limit</code></td>
+<td>no</td>
+<td>integer</td>
+<td>default: 20; minimum: 1; maximum: 100</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Responses</strong></p>
+<ul>
+<li><strong>HTTP <code>200</code></strong> — Media: <code>application/json</code> · Types: object</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>active</code></td>
+<td>yes</td>
+<td>integer, null</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>next_before</code></td>
+<td>yes</td>
+<td>integer, null</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>revisions</code></td>
+<td>yes</td>
+<td>array</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>revisions&#91;&#93;</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>revisions&#91;&#93;.author</code></td>
+<td>yes</td>
+<td>null, string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>revisions&#91;&#93;.changes</code></td>
+<td>yes</td>
+<td>array</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>revisions&#91;&#93;.changes&#91;&#93;</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>revisions&#91;&#93;.changes&#91;&#93;.administrable</code></td>
+<td>yes</td>
+<td>boolean</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>revisions&#91;&#93;.changes&#91;&#93;.key</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>revisions&#91;&#93;.changes&#91;&#93;.new_value</code></td>
+<td>yes</td>
+<td>boolean, integer, null, number, string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>revisions&#91;&#93;.changes&#91;&#93;.old_value</code></td>
+<td>yes</td>
+<td>boolean, integer, null, number, string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>revisions&#91;&#93;.changes&#91;&#93;.unit</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>revisions&#91;&#93;.created_at</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>revisions&#91;&#93;.reason</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>revisions&#91;&#93;.revision</code></td>
+<td>yes</td>
+<td>integer</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h3 id="post-apisettingsllmrevisionsrestore">POST <code>/api/settings/llm/revisions/{}/restore</code><a class="headerlink" href="#post-apisettingsllmrevisionsrestore" title="Permanent link">&para;</a></h3>
+<p><strong>Parameters</strong></p>
+<table>
+<thead>
+<tr>
+<th>In</th>
+<th>Name</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>path</code></td>
+<td><code>0</code></td>
+<td>yes</td>
+<td>integer</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Request body</strong></p>
+<ul>
+<li><strong>Schema:</strong> required · <strong>Media:</strong> <code>application/json</code> · <strong>Types:</strong> object · <strong>Constraints:</strong> closed: True</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>expected_revision</code></td>
+<td>yes</td>
+<td>any</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>leave_out</code></td>
+<td>no</td>
+<td>array</td>
+<td>maxItems: 100</td>
+</tr>
+<tr>
+<td><code>leave_out&#91;&#93;</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>reason</code></td>
+<td>no</td>
+<td>string</td>
+<td>default:</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Responses</strong></p>
+<ul>
+<li><strong>HTTP <code>200</code></strong> — Media: <code>application/json</code> · Types: object</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>revision</code></td>
+<td>yes</td>
+<td>integer, null</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings</code></td>
+<td>yes</td>
+<td>array</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.applies</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: next_analysis</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.bounds</code></td>
+<td>yes</td>
+<td>null, object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.bounds.hi</code></td>
+<td>yes</td>
+<td>number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.bounds.integer</code></td>
+<td>yes</td>
+<td>boolean</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.bounds.lo</code></td>
+<td>yes</td>
+<td>number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.default</code></td>
+<td>yes</td>
+<td>boolean, integer, null, number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.deployment_value</code></td>
+<td>yes</td>
+<td>boolean, integer, null, number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.group</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.key</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.kind</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: bool, float, int</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.source</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: default, deployment, revision</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.unit</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.value</code></td>
+<td>yes</td>
+<td>boolean, integer, null, number</td>
+<td>—</td>
+</tr>
+<tr>
+<td>- <strong>HTTP <code>404</code></strong> — Media: — · Types: —</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>- <strong>HTTP <code>409</code></strong> — Media: — · Types: —</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>- <strong>HTTP <code>422</code></strong> — Media: — · Types: —</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h3 id="post-apisettingsllmrevisionsrestorepreview">POST <code>/api/settings/llm/revisions/{}/restore/preview</code><a class="headerlink" href="#post-apisettingsllmrevisionsrestorepreview" title="Permanent link">&para;</a></h3>
+<p><strong>Parameters</strong></p>
+<table>
+<thead>
+<tr>
+<th>In</th>
+<th>Name</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>path</code></td>
+<td><code>0</code></td>
+<td>yes</td>
+<td>integer</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Request body</strong></p>
+<ul>
+<li><strong>Schema:</strong> required · <strong>Media:</strong> <code>application/json</code> · <strong>Types:</strong> object · <strong>Constraints:</strong> closed: True</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>leave_out</code></td>
+<td>no</td>
+<td>array</td>
+<td>maxItems: 100</td>
+</tr>
+<tr>
+<td><code>leave_out&#91;&#93;</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Responses</strong></p>
+<ul>
+<li><strong>HTTP <code>200</code></strong> — Media: <code>application/json</code> · Types: object</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>changes</code></td>
+<td>yes</td>
+<td>array</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>changes&#91;&#93;</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>changes&#91;&#93;.applies</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: next_analysis</td>
+</tr>
+<tr>
+<td><code>changes&#91;&#93;.key</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>changes&#91;&#93;.new_source</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: default, deployment, revision</td>
+</tr>
+<tr>
+<td><code>changes&#91;&#93;.new_value</code></td>
+<td>yes</td>
+<td>boolean, integer, null, number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>changes&#91;&#93;.old_source</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: default, deployment, revision</td>
+</tr>
+<tr>
+<td><code>changes&#91;&#93;.old_value</code></td>
+<td>yes</td>
+<td>boolean, integer, null, number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>changes&#91;&#93;.unit</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>errors</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>errors{*}</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>provider</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>provider.detail</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>provider.name</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>provider.state</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: failed, ok, unknown</td>
+</tr>
+<tr>
+<td><code>revision</code></td>
+<td>yes</td>
+<td>integer, null</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>valid</code></td>
+<td>yes</td>
+<td>boolean</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>warnings</code></td>
+<td>yes</td>
+<td>array</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>warnings&#91;&#93;</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>warnings&#91;&#93;.key</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>warnings&#91;&#93;.message</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td>- <strong>HTTP <code>404</code></strong> — Media: — · Types: —</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>- <strong>HTTP <code>409</code></strong> — Media: — · Types: —</td>
+<td></td>
+<td></td>
+<td></td>
 </tr>
 </tbody>
 </table>

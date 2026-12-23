@@ -2240,6 +2240,8 @@
       
         
       
+        
+      
     
     
     
@@ -6242,6 +6244,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0150-settings-history-and-restore/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0150: history of the administrable settings — the revisions, their comparison, a restore
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -9737,6 +9767,26 @@ full-text part independent of the stored volume. Latency target: a page under
 <td><code>PUT</code></td>
 <td><code>/api/settings/llm</code></td>
 <td>Saves <code>{ values, expected_revision, reason }</code> as one revision (ADR-0149, #1448). <code>expected_revision</code> is the active revision read before (an integer, or <code>null</code> without a revision). Answers the same body as <code>GET /api/settings/llm</code>. A set equal to the active one appends nothing. Refused as a whole with 422 <code>{ detail, errors }</code> when a field or a combination is invalid, or the reason is too long or holds a character the database cannot store; a body of the wrong shape gets the usual 422, whose <code>detail</code> is a list, without the values sent; 409 <code>{ detail, active_revision }</code> when another write came first. Rate-limited to 30 a minute, the preview to 60. Admin</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/settings/llm/revisions</code></td>
+<td>The history of the settings, newest first (ADR-0150, #1449): <code>{ active, revisions, next_before }</code>. Query <code>limit</code> (1 to 100, 20 by default) and <code>before</code> (the cursor of the next page). Each revision gives <code>revision</code>, <code>created_at</code>, <code>author</code> (the username, <code>null</code> when unknown), <code>reason</code> and <code>changes</code> against the revision before it. Admin</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/settings/llm/compare</code></td>
+<td><code>?from=&lt;n&gt;&amp;to=&lt;n&gt;</code>, where <code>0</code> is the state before any revision: <code>{ from_revision, to_revision, changes }</code>, each change <code>{ key, old_value, new_value, unit, administrable }</code>. <code>null</code> is the deployment's value, which is not recorded for an old revision. 404 when a revision does not exist. Admin</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/settings/llm/revisions/{revision}/restore/preview</code></td>
+<td>Says what restoring the revision would do, with <code>{ leave_out }</code> (at most 100 names). The same answer as <code>POST /api/settings/llm/preview</code>: <code>valid</code>, <code>errors</code> (a refused field, or a name of <code>leave_out</code> the revision does not hold), <code>changes</code>, <code>warnings</code>, <code>provider</code>. Writes nothing. 404 when no revision has the number. 60 requests a minute. Admin</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/settings/llm/revisions/{revision}/restore</code></td>
+<td>Appends the values of the revision as a new revision, with <code>{ expected_revision, reason, leave_out }</code>. The reason is stored after <code>Restored from revision &lt;n&gt;</code>. Answers the body of <code>GET /api/settings/llm</code>. 422 names each refused field (<code>leave_out</code> sets it aside), 409 answers a stale <code>expected_revision</code>, 404 a missing revision. A set identical to the active one appends nothing. 30 requests a minute. Admin</td>
 </tr>
 </tbody>
 </table>

@@ -2317,6 +2317,8 @@
       
         
       
+        
+      
     
     
     
@@ -6319,6 +6321,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0150-settings-history-and-restore/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0150: history of the administrable settings — the revisions, their comparison, a restore
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8729,6 +8759,11 @@ the values a new analysis would use, deployment values included. <code>WORKER_JO
 read from the API's environment (1800 s by default; 0 means no limit). The preview also
 gives the provider's state from the diagnostic a worker published; it never probes the
 provider, and an unavailable probe does not make a set invalid.</p>
+<p>The earlier revisions stay in the history: <code>GET /api/settings/llm/revisions</code> lists them, newest first, and
+<code>GET /api/settings/llm/compare</code> compares two of them (<a href="../adr/0150-settings-history-and-restore/">ADR-0150</a>). A restore
+of an earlier revision appends it as a new one. Its values are checked again against today's registry, bounds and
+combinations: a field that is no longer valid is refused until it is set aside, and then takes the deployment's
+value. A revision does not record the deployment's values of its time, so a comparison shows them as <code>null</code>.</p>
 <h3 id="qualified-for-10">Qualified for 1.0<a class="headerlink" href="#qualified-for-10" title="Permanent link">&para;</a></h3>
 <p>The LLM configuration qualified for 1.0 is a local vLLM serving
 <code>Inferact/Qwen3.8-27B-NVFP4</code>, for the text and for the figures

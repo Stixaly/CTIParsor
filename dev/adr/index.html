@@ -1841,6 +1841,8 @@
       
         
       
+        
+      
     
     
     
@@ -5846,6 +5848,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="0150-settings-history-and-restore/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0150: history of the administrable settings — the revisions, their comparison, a restore
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8416,6 +8446,11 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 <tr>
 <td><a href="0149-settings-preview-and-write/">0149</a></td>
 <td>Preview and save of the administrable settings (#1448): <code>POST /api/settings/llm/preview</code> writes nothing and says per field what is refused and what would change; two combination rules on the effective values; the provider's state from the last published diagnostic, never a probe; <code>PUT /api/settings/llm</code> appends one revision or nothing (422 per field, 409 on a stale revision, no row for an unchanged set)</td>
+<td>Proposed</td>
+</tr>
+<tr>
+<td><a href="0150-settings-history-and-restore/">0150</a></td>
+<td>History of the administrable settings (#1449): <code>GET /api/settings/llm/revisions</code> pages the revisions with their author, reason and changes; <code>GET /api/settings/llm/compare</code> compares two of them (0 is none); a restore of an earlier revision, with its preview, reads the values from the database and checks them again, per field (<code>leave_out</code> sets a field aside), and appends one revision or nothing; the audit row of a write holds its numbers, reason and changes (amends ADR-0149 section 5)</td>
 <td>Proposed</td>
 </tr>
 </tbody>
