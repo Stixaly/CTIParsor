@@ -10782,7 +10782,7 @@
 <h1 id="openapi-contract-reference">OpenAPI Contract Reference<a class="headerlink" href="#openapi-contract-reference" title="Permanent link">&para;</a></h1>
 <p>This reference is generated directly from <code>contract/openapi.json</code> (surface: <code>openapi</code>, generator: <code>scripts/contract.py</code>): the recorded API contract snapshot verified on every pull request by <code>scripts/contract.py check</code>.</p>
 <ul>
-<li><strong>Operations recorded:</strong> 111 (2138 contract entries)</li>
+<li><strong>Operations recorded:</strong> 111 (2156 contract entries)</li>
 <li><strong>Human guide:</strong> <a href="../api/">REST API Guide</a> · <strong>Contract rules:</strong> <a href="../contracts/">Recorded Contracts</a></li>
 <li><strong>Download snapshot:</strong> <a href="../openapi.json">openapi.json</a></li>
 </ul>
@@ -24494,6 +24494,18 @@
 </thead>
 <tbody>
 <tr>
+<td><code>max_attempts</code></td>
+<td>yes</td>
+<td>integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
 <td><code>revision</code></td>
 <td>yes</td>
 <td>integer, null</td>
@@ -24554,9 +24566,21 @@
 <td>—</td>
 </tr>
 <tr>
+<td><code>settings&#91;&#93;.description</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
 <td><code>settings&#91;&#93;.group</code></td>
 <td>yes</td>
 <td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.has_effect</code></td>
+<td>yes</td>
+<td>boolean</td>
 <td>—</td>
 </tr>
 <tr>
@@ -24570,6 +24594,18 @@
 <td>yes</td>
 <td>string</td>
 <td>enum: bool, float, int</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.providers</code></td>
+<td>yes</td>
+<td>array, null</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.providers&#91;&#93;</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
 </tr>
 <tr>
 <td><code>settings&#91;&#93;.source</code></td>
@@ -24641,6 +24677,18 @@
 </thead>
 <tbody>
 <tr>
+<td><code>max_attempts</code></td>
+<td>yes</td>
+<td>integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
 <td><code>revision</code></td>
 <td>yes</td>
 <td>integer, null</td>
@@ -24701,9 +24749,21 @@
 <td>—</td>
 </tr>
 <tr>
+<td><code>settings&#91;&#93;.description</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
 <td><code>settings&#91;&#93;.group</code></td>
 <td>yes</td>
 <td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.has_effect</code></td>
+<td>yes</td>
+<td>boolean</td>
 <td>—</td>
 </tr>
 <tr>
@@ -24717,6 +24777,18 @@
 <td>yes</td>
 <td>string</td>
 <td>enum: bool, float, int</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.providers</code></td>
+<td>yes</td>
+<td>array, null</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.providers&#91;&#93;</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
 </tr>
 <tr>
 <td><code>settings&#91;&#93;.source</code></td>
@@ -25238,6 +25310,18 @@
 </thead>
 <tbody>
 <tr>
+<td><code>max_attempts</code></td>
+<td>yes</td>
+<td>integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
 <td><code>revision</code></td>
 <td>yes</td>
 <td>integer, null</td>
@@ -25298,9 +25382,21 @@
 <td>—</td>
 </tr>
 <tr>
+<td><code>settings&#91;&#93;.description</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
 <td><code>settings&#91;&#93;.group</code></td>
 <td>yes</td>
 <td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.has_effect</code></td>
+<td>yes</td>
+<td>boolean</td>
 <td>—</td>
 </tr>
 <tr>
@@ -25314,6 +25410,18 @@
 <td>yes</td>
 <td>string</td>
 <td>enum: bool, float, int</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.providers</code></td>
+<td>yes</td>
+<td>array, null</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.providers&#91;&#93;</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
 </tr>
 <tr>
 <td><code>settings&#91;&#93;.source</code></td>

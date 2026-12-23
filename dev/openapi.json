@@ -6470,6 +6470,18 @@
         "object"
       ]
     },
+    "GET /api/settings/llm response:200.max_attempts": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/settings/llm response:200.provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "GET /api/settings/llm response:200.revision": {
       "required": true,
       "types": [
@@ -6541,10 +6553,22 @@
         "number"
       ]
     },
+    "GET /api/settings/llm response:200.settings[].description": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "GET /api/settings/llm response:200.settings[].group": {
       "required": true,
       "types": [
         "string"
+      ]
+    },
+    "GET /api/settings/llm response:200.settings[].has_effect": {
+      "required": true,
+      "types": [
+        "boolean"
       ]
     },
     "GET /api/settings/llm response:200.settings[].key": {
@@ -6559,6 +6583,19 @@
         "float",
         "int"
       ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/settings/llm response:200.settings[].providers": {
+      "required": true,
+      "types": [
+        "array",
+        "null"
+      ]
+    },
+    "GET /api/settings/llm response:200.settings[].providers[]": {
       "required": true,
       "types": [
         "string"
@@ -12142,6 +12179,18 @@
         "object"
       ]
     },
+    "POST /api/settings/llm/revisions/{}/restore response:200.max_attempts": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "POST /api/settings/llm/revisions/{}/restore response:200.revision": {
       "required": true,
       "types": [
@@ -12213,10 +12262,22 @@
         "number"
       ]
     },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].description": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "POST /api/settings/llm/revisions/{}/restore response:200.settings[].group": {
       "required": true,
       "types": [
         "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].has_effect": {
+      "required": true,
+      "types": [
+        "boolean"
       ]
     },
     "POST /api/settings/llm/revisions/{}/restore response:200.settings[].key": {
@@ -12231,6 +12292,19 @@
         "float",
         "int"
       ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].providers": {
+      "required": true,
+      "types": [
+        "array",
+        "null"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.settings[].providers[]": {
       "required": true,
       "types": [
         "string"
@@ -13207,6 +13281,18 @@
         "object"
       ]
     },
+    "PUT /api/settings/llm response:200.max_attempts": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "PUT /api/settings/llm response:200.provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "PUT /api/settings/llm response:200.revision": {
       "required": true,
       "types": [
@@ -13278,10 +13364,22 @@
         "number"
       ]
     },
+    "PUT /api/settings/llm response:200.settings[].description": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "PUT /api/settings/llm response:200.settings[].group": {
       "required": true,
       "types": [
         "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].has_effect": {
+      "required": true,
+      "types": [
+        "boolean"
       ]
     },
     "PUT /api/settings/llm response:200.settings[].key": {
@@ -13296,6 +13394,19 @@
         "float",
         "int"
       ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].providers": {
+      "required": true,
+      "types": [
+        "array",
+        "null"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].providers[]": {
       "required": true,
       "types": [
         "string"

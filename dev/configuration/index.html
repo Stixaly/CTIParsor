@@ -8803,22 +8803,26 @@ reported as <code>timeout</code>. A hosted provider is called by this test only 
 the default marking, and only because an administrator asked for it. An out-of-range value is one
 warning and the default.</p>
 <h3 id="administrable-llm-settings">Administrable LLM settings<a class="headerlink" href="#administrable-llm-settings" title="Permanent link">&para;</a></h3>
-<p>Ten LLM settings (sampling, timeout, parallelism, length and token budgets, JSON
-schema, vLLM thinking) can be replaced by a stored revision
+<p>Eleven LLM settings (sampling, timeout, total retry time, parallelism, length and token budgets, JSON
+schema, vLLM thinking) can be replaced by a stored revision, from the <strong>LLM settings</strong> section of the Settings page
 (<a href="../adr/0148-administrable-settings-registry/">ADR-0148</a>). Without a revision, the
 value of <code>.env</code> or the default applies, as before. An analysis keeps the revision
 that was active when it was submitted, and a rerun's own overrides win over it.
-<code>GET /api/settings/llm</code> shows each value and where it comes from. Secrets, server
+<code>GET /api/settings/llm</code> shows each value, where it comes from, and whether a provider in use reads it. Secrets, server
 addresses and the TLP policy stay in <code>.env</code>.</p>
 <p>A set is checked before it is saved, and <code>POST /api/settings/llm/preview</code> says what
 would change without writing it (<a href="../adr/0149-settings-preview-and-write/">ADR-0149</a>).
-Two combinations are refused: <code>LLM_MAX_RESPONSE_LENGTH</code> below four times
-<code>LLM_MAX_OUTPUT_TOKENS</code> (a valid answer would be cut) and <code>LLM_TIMEOUT</code> above
+Three combinations are refused: <code>LLM_MAX_RESPONSE_LENGTH</code> below four times
+<code>LLM_MAX_OUTPUT_TOKENS</code> (a valid answer would be cut), and <code>LLM_TIMEOUT</code> or <code>LLM_RETRY_MAX_DELAY</code> above
 <code>WORKER_JOB_TIMEOUT</code>. They are checked on
 the values a new analysis would use, deployment values included. <code>WORKER_JOB_TIMEOUT</code> is
 read from the API's environment (1800 s by default; 0 means no limit). The preview also
 gives the provider's state from the diagnostic a worker published; it never probes the
 provider, and an unavailable probe does not make a set invalid.</p>
+<p>A failed call is tried 3 times in all, and that number is fixed. <code>LLM_RETRY_MAX_DELAY</code> (1 to 3600 s) is the total
+time after which it is not tried again: unset, 3 times <code>LLM_TIMEOUT</code>. A value that is not above <code>LLM_TIMEOUT</code>
+means that a call that times out is not tried again. The preview warns about it, and about a computed total time
+above <code>WORKER_JOB_TIMEOUT</code>.</p>
 <p>The earlier revisions stay in the history: <code>GET /api/settings/llm/revisions</code> lists them, newest first, and
 <code>GET /api/settings/llm/compare</code> compares two of them (<a href="../adr/0150-settings-history-and-restore/">ADR-0150</a>). A restore
 of an earlier revision appends it as a new one. Its values are checked again against today's registry, bounds and

@@ -8129,9 +8129,9 @@ bounds, its unit, and <code>applies: "next_analysis"</code>. The write (preview 
   a rerun override wins over it, a corrupt row leaves the defaults and does not log its value, and without a
   revision the defaults apply. The settings read at call time (<code>LLM_TEMPERATURE</code>, <code>LLM_SEED</code>, <code>LLM_JSON_SCHEMA</code>,
   <code>VLLM_ENABLE_THINKING</code>) take the revision value in the same way.</li>
-<li><strong><code>LLM_RETRY_MAX_DELAY</code> is not in the registry.</strong> The code reads it, but <code>contract/config.json</code> has
-  no <code>env</code> entry for it, and its default is computed from <code>LLM_TIMEOUT</code>. Adding it needs a contract change
-  (#1451 has the retries in its scope). A revision that changes <code>LLM_TIMEOUT</code> therefore changes this default too.</li>
+<li><strong><code>LLM_RETRY_MAX_DELAY</code> follows <code>LLM_TIMEOUT</code>.</strong> Amended by #1451 (2026-12-23): this record first left it out of the
+  registry, because the contract had no <code>env</code> entry for it. <code>.env.example</code> now names it, and it is the eleventh
+  setting. Its default is computed (<code>SettingSpec.scales_with</code>), so a revision that changes <code>LLM_TIMEOUT</code> changes it too.</li>
 <li><strong>A revision cannot unset a variable.</strong> Leaving a setting out of a revision gives the deployment's value, so a
   temperature fixed in <code>.env</code> can be replaced, not removed.</li>
 <li><strong>Bundles.</strong> A run's bundle is unchanged when no revision exists. A revision changes what a run sends to the

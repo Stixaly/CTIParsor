@@ -5951,10 +5951,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#2-two-combinations-are-refused-on-the-effective-values" class="md-nav__link">
+  <a href="#2-three-combinations-are-refused-on-the-effective-values" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2. Two combinations are refused, on the effective values
+        2. Three combinations are refused, on the effective values
       
     </span>
   </a>
@@ -7957,10 +7957,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#2-two-combinations-are-refused-on-the-effective-values" class="md-nav__link">
+  <a href="#2-three-combinations-are-refused-on-the-effective-values" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2. Two combinations are refused, on the effective values
+        2. Three combinations are refused, on the effective values
       
     </span>
   </a>
@@ -8076,7 +8076,7 @@ request, as every POST (section 5).</p>
 <li><strong>warnings:</strong> a setting the active provider ignores (<code>SettingSpec.providers</code>), and <code>VLLM_ENABLE_THINKING</code> on a
   <code>LLM_MAX_OUTPUT_TOKENS</code> budget below 8192. A warning does not make a set invalid.</li>
 </ul>
-<h3 id="2-two-combinations-are-refused-on-the-effective-values">2. Two combinations are refused, on the effective values<a class="headerlink" href="#2-two-combinations-are-refused-on-the-effective-values" title="Permanent link">&para;</a></h3>
+<h3 id="2-three-combinations-are-refused-on-the-effective-values">2. Three combinations are refused, on the effective values<a class="headerlink" href="#2-three-combinations-are-refused-on-the-effective-values" title="Permanent link">&para;</a></h3>
 <p><code>check_combination</code> reads the values a new analysis would use (the set, else the deployment, else the default). A
 rule applies only when one of its keys is in the set, and names only the keys of the set it breaks; the empty set
 always passes.</p>
@@ -8085,6 +8085,9 @@ always passes.</p>
   response length is cut and its block lost, <code>pipeline.stage3_llm</code>).</li>
 <li><strong>R2:</strong> <code>LLM_TIMEOUT</code> is not above <code>WORKER_JOB_TIMEOUT</code> (1800 by default, as <code>api/worker.py</code> reads it; 0 is no limit).
   The rule reads the variable of the API's environment; <code>api/worker.py</code> is not imported.</li>
+<li><strong>R3</strong> (added by #1451): <code>LLM_RETRY_MAX_DELAY</code> is not above <code>WORKER_JOB_TIMEOUT</code>, for the same reason. Only a value of the
+  set is refused. When the total time is computed from a new <code>LLM_TIMEOUT</code>, the preview warns instead: the
+  deployment accepts that timeout too, and a revision saved before this rule must stay restorable.</li>
 </ul>
 <p>A save runs the same checks and writes nothing when one fails (section 4).</p>
 <h3 id="3-the-providers-state-comes-from-the-diagnostic-already-published">3. The provider's state comes from the diagnostic already published<a class="headerlink" href="#3-the-providers-state-comes-from-the-diagnostic-already-published" title="Permanent link">&para;</a></h3>
@@ -8125,7 +8128,7 @@ what was sent is never answered back.</p>
 <li><strong>The screens are #1449 and #1451.</strong> They call these routes; this ADR changes no screen.</li>
 <li><strong>Limits are evaluated with the environment of the API.</strong> The containers share <code>.env</code> with Compose, so
   <code>WORKER_JOB_TIMEOUT</code> is the worker's too. A host install where the worker runs with another <code>WORKER_JOB_TIMEOUT</code>
-  can pass R2 here and still have its job cut.</li>
+  can pass R2 or R3 here and still have its job cut.</li>
 <li><strong>A preview is an audited POST.</strong> Each preview adds one row to <code>audit_events</code>; it changes no setting.</li>
 <li><strong>A stale published answer is reported as its probe said.</strong> A diagnostic older than 900 seconds keeps its <code>failed</code>
   or <code>ok</code> state, and <code>detail</code> says that it is old.</li>
