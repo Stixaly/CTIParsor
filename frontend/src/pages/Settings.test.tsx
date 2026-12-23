@@ -17,9 +17,10 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('../api/client', async (orig) => ({ ...(await orig<object>()), ...api }))
 
-// The settings history (#1449) loads with the page: an empty history keeps its alerts out of these tests.
+// The LLM settings and their history (#1449) load with the page: empty answers keep their alerts out of these tests.
 vi.mock('../api/llmSettings', async (orig) => ({
   ...(await orig<object>()),
+  fetchSettings: vi.fn(async () => ({ revision: null, provider: 'vllm', max_attempts: 3, settings: [] })),
   fetchRevisions: vi.fn(async () => ({ active: null, revisions: [], next_before: null })),
 }))
 

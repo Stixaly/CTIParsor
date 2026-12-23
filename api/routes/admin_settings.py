@@ -20,11 +20,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.admin_settings import (
+    MAX_ATTEMPTS,
     MAX_REVISION,
     RevisionNotFound,
     RevisionUnreadable,
     SettingsConflict,
     SettingsRejected,
+    active_provider,
     active_revision,
     audit_detail,
     compare_revisions,
@@ -148,7 +150,8 @@ def get_llm_settings(request: Request):
     (null when no revision exists).  A running analysis is never changed by this answer."""
     with get_conn() as conn:
         revision, values = active_revision(conn)
-    return {"revision": revision, "settings": effective_settings(values)}
+    return {"revision": revision, "provider": active_provider(), "max_attempts": MAX_ATTEMPTS,
+            "settings": effective_settings(values)}
 
 
 @router.get("/llm/revisions", response_model=LlmRevisionList)

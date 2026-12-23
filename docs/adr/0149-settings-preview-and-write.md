@@ -34,7 +34,7 @@ request, as every POST (section 5).
 - **warnings:** a setting the active provider ignores (`SettingSpec.providers`), and `VLLM_ENABLE_THINKING` on a
   `LLM_MAX_OUTPUT_TOKENS` budget below 8192. A warning does not make a set invalid.
 
-### 2. Two combinations are refused, on the effective values
+### 2. Three combinations are refused, on the effective values
 
 `check_combination` reads the values a new analysis would use (the set, else the deployment, else the default). A
 rule applies only when one of its keys is in the set, and names only the keys of the set it breaks; the empty set
@@ -44,6 +44,9 @@ always passes.
   response length is cut and its block lost, `pipeline.stage3_llm`).
 - **R2:** `LLM_TIMEOUT` is not above `WORKER_JOB_TIMEOUT` (1800 by default, as `api/worker.py` reads it; 0 is no limit).
   The rule reads the variable of the API's environment; `api/worker.py` is not imported.
+- **R3** (added by #1451): `LLM_RETRY_MAX_DELAY` is not above `WORKER_JOB_TIMEOUT`, for the same reason. Only a value of the
+  set is refused. When the total time is computed from a new `LLM_TIMEOUT`, the preview warns instead: the
+  deployment accepts that timeout too, and a revision saved before this rule must stay restorable.
 
 A save runs the same checks and writes nothing when one fails (section 4).
 
@@ -93,7 +96,7 @@ what was sent is never answered back.
 - **The screens are #1449 and #1451.** They call these routes; this ADR changes no screen.
 - **Limits are evaluated with the environment of the API.** The containers share `.env` with Compose, so
   `WORKER_JOB_TIMEOUT` is the worker's too. A host install where the worker runs with another `WORKER_JOB_TIMEOUT`
-  can pass R2 here and still have its job cut.
+  can pass R2 or R3 here and still have its job cut.
 - **A preview is an audited POST.** Each preview adds one row to `audit_events`; it changes no setting.
 - **A stale published answer is reported as its probe said.** A diagnostic older than 900 seconds keeps its `failed`
   or `ok` state, and `detail` says that it is old.

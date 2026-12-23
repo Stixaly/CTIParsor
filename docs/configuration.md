@@ -127,23 +127,28 @@ warning and the default.
 
 ### Administrable LLM settings
 
-Ten LLM settings (sampling, timeout, parallelism, length and token budgets, JSON
-schema, vLLM thinking) can be replaced by a stored revision
+Eleven LLM settings (sampling, timeout, total retry time, parallelism, length and token budgets, JSON
+schema, vLLM thinking) can be replaced by a stored revision, from the **LLM settings** section of the Settings page
 ([ADR-0148](adr/0148-administrable-settings-registry.md)). Without a revision, the
 value of `.env` or the default applies, as before. An analysis keeps the revision
 that was active when it was submitted, and a rerun's own overrides win over it.
-`GET /api/settings/llm` shows each value and where it comes from. Secrets, server
+`GET /api/settings/llm` shows each value, where it comes from, and whether a provider in use reads it. Secrets, server
 addresses and the TLP policy stay in `.env`.
 
 A set is checked before it is saved, and `POST /api/settings/llm/preview` says what
 would change without writing it ([ADR-0149](adr/0149-settings-preview-and-write.md)).
-Two combinations are refused: `LLM_MAX_RESPONSE_LENGTH` below four times
-`LLM_MAX_OUTPUT_TOKENS` (a valid answer would be cut) and `LLM_TIMEOUT` above
+Three combinations are refused: `LLM_MAX_RESPONSE_LENGTH` below four times
+`LLM_MAX_OUTPUT_TOKENS` (a valid answer would be cut), and `LLM_TIMEOUT` or `LLM_RETRY_MAX_DELAY` above
 `WORKER_JOB_TIMEOUT`. They are checked on
 the values a new analysis would use, deployment values included. `WORKER_JOB_TIMEOUT` is
 read from the API's environment (1800 s by default; 0 means no limit). The preview also
 gives the provider's state from the diagnostic a worker published; it never probes the
 provider, and an unavailable probe does not make a set invalid.
+
+A failed call is tried 3 times in all, and that number is fixed. `LLM_RETRY_MAX_DELAY` (1 to 3600 s) is the total
+time after which it is not tried again: unset, 3 times `LLM_TIMEOUT`. A value that is not above `LLM_TIMEOUT`
+means that a call that times out is not tried again. The preview warns about it, and about a computed total time
+above `WORKER_JOB_TIMEOUT`.
 
 The earlier revisions stay in the history: `GET /api/settings/llm/revisions` lists them, newest first, and
 `GET /api/settings/llm/compare` compares two of them ([ADR-0150](adr/0150-settings-history-and-restore.md)). A restore

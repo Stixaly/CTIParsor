@@ -49,9 +49,9 @@ from pipeline.env_flags import ENV_NUMBER_BOUNDS
 
 REPO = Path(__file__).resolve().parents[1]
 
-#: The closed list of ADR-0148 (LLM_RETRY_MAX_DELAY is left out: see test_a_key_outside_the_contract_is_refused).
+#: The closed list of ADR-0148 with LLM_RETRY_MAX_DELAY, which #1451 added.
 EXPECTED_KEYS = (
-    "LLM_TEMPERATURE", "LLM_SEED", "LLM_TIMEOUT", "LLM_PARALLELISM", "LLM_MAX_OUTPUT_TOKENS",
+    "LLM_TEMPERATURE", "LLM_SEED", "LLM_TIMEOUT", "LLM_RETRY_MAX_DELAY", "LLM_PARALLELISM", "LLM_MAX_OUTPUT_TOKENS",
     "LLM_MAX_PROMPT_LENGTH", "LLM_DOC_MAX_PROMPT_LENGTH", "LLM_MAX_RESPONSE_LENGTH", "LLM_JSON_SCHEMA",
     "VLLM_ENABLE_THINKING",
 )
@@ -136,9 +136,7 @@ def test_the_import_guard_refuses_a_name_that_looks_like_a_secret_an_address_or_
 
 
 def test_a_key_outside_the_contract_is_refused(monkeypatch):
-    """LLM_RETRY_MAX_DELAY is read by the code, but contract/config.json has no `env` entry for it: the
-    registry cannot hold it without that entry (contract/* is outside this change)."""
-    spec = SettingSpec("LLM_RETRY_MAX_DELAY", "int", 360, "s", "llm.limits", None, "x")
+    spec = SettingSpec("LLM_NOT_IN_THE_CONTRACT", "int", 360, "s", "llm.limits", None, "x")
     monkeypatch.setattr(admin, "REGISTRY", (spec,))
     monkeypatch.setattr(admin, "_BY_KEY", {spec.key: spec})
     with pytest.raises(RuntimeError, match="contract/config.json"):
@@ -207,6 +205,8 @@ def _as_default(value, kind: str):
 def test_each_default_is_the_one_the_code_reads():
     found = _code_defaults()
     for spec in REGISTRY:
+        if spec.scales_with is not None:            # computed from another setting: tests/test_issue_1451.py
+            continue
         if spec.default is None:                    # unset means "not sent": checked by the sampling test below
             continue
         readings = found.get(spec.key, [])

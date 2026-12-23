@@ -741,6 +741,12 @@
         "anthropic"
       ]
     },
+    "env LLM_RETRY_MAX_DELAY": {
+      "set": false,
+      "values": [
+        "360"
+      ]
+    },
     "env LLM_SEED": {
       "set": false,
       "values": [

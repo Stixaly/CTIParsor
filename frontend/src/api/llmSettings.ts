@@ -92,6 +92,75 @@ export class RestoreRefusedError extends Error {
   }
 }
 
+/** One administrable setting as GET /settings/llm answers it: its value now and the registry's description of it. */
+export interface LlmSetting {
+  key: string
+  value: number | boolean | null
+  source: SettingSource
+  deployment_value: number | boolean | null
+  default: number | boolean | null
+  bounds: { lo: number; hi: number; integer: boolean } | null
+  unit: string
+  kind: 'int' | 'float' | 'bool'
+  group: string
+  description: string
+  /** The providers that read the setting; null when every provider does. */
+  providers: string[] | null
+  /** False when the active provider never reads the setting: changing it has no effect. */
+  has_effect: boolean
+  applies: 'next_analysis'
+}
+
+/** The settings now: the active revision's overrides over the deployment's values. */
+export interface LlmSettingsAnswer {
+  revision: number | null
+  provider: string
+  max_attempts: number
+  settings: LlmSetting[]
+}
+
+/** The overrides to save: the complete set; a name left out takes the deployment's value. */
+export type LlmValues = Record<string, number | boolean>
+
+export interface SettingsSaveBody {
+  values: LlmValues
+  expected_revision: number | null
+  reason: string
+}
+
+/** A save the server refused: 422 names the refused fields (`errors`), 409 gives the active revision it found. */
+export class SettingsRefusedError extends Error {
+  constructor(
+    readonly status: number,
+    readonly errors: Record<string, string>,
+    readonly activeRevision: number | null,
+  ) {
+    super(`${status}: the settings were refused`)
+    this.name = 'SettingsRefusedError'
+  }
+}
+
+/** The settings now, with the registry's description of each. */
+export const fetchSettings = () => req<LlmSettingsAnswer>('/settings/llm')
+
+/** What saving these values would do, without writing anything. The answer has the shape of a restore preview. */
+export const previewSettings = (values: LlmValues) =>
+  req<RestorePreview>('/settings/llm/preview', {
+    method: 'POST',
+    body: JSON.stringify({ values }),
+  })
+
+/** Saves the values as a new revision. A refusal is a SettingsRefusedError; other failures are errors as `req` throws them. */
+export async function saveSettings(body: SettingsSaveBody): Promise<LlmSettingsAnswer> {
+  const res = await apiFetch('/api/settings/llm', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (res.ok) return res.json()
+  throw await refusal(res, SettingsRefusedError)
+}
+
 /** One page of the history: `before` is the cursor (the `next_before` of the page before). */
 export const fetchRevisions = (before?: number) =>
   req<RevisionPage>(`/settings/llm/revisions?limit=20${before === undefined ? '' : `&before=${before}`}`)
@@ -125,6 +194,20 @@ function refusedFields(value: unknown): Record<string, string> {
   return fields
 }
 
+/** The error of a write that failed: 422 and 409 become `Refused`, any other status an error the way `req` throws it. */
+async function refusal(
+  res: Response,
+  Refused: new (status: number, errors: Record<string, string>, activeRevision: number | null) => Error,
+): Promise<Error> {
+  const text = await res.text().catch(() => res.statusText)
+  const detail = jsonObject(text) as { errors?: unknown; active_revision?: unknown } | null
+  if (res.status === 422) return new Refused(422, refusedFields(detail?.errors), null)
+  if (res.status === 409) {
+    return new Refused(409, {}, typeof detail?.active_revision === 'number' ? detail.active_revision : null)
+  }
+  return new Error(`${res.status}: ${text}`)
+}
+
 /** Appends the values of a revision as the next one.  A refusal is a RestoreRefusedError; other failures are
  *  errors the way `req` throws them. */
 export async function restoreRevision(revision: number, body: RestoreBody): Promise<RestoreAnswer> {
@@ -134,12 +217,5 @@ export async function restoreRevision(revision: number, body: RestoreBody): Prom
     body: JSON.stringify(body),
   })
   if (res.ok) return res.json()
-  const text = await res.text().catch(() => res.statusText)
-  const detail = jsonObject(text) as { errors?: unknown; active_revision?: unknown } | null
-  if (res.status === 422) throw new RestoreRefusedError(422, refusedFields(detail?.errors), null)
-  if (res.status === 409) {
-    const active = typeof detail?.active_revision === 'number' ? detail.active_revision : null
-    throw new RestoreRefusedError(409, {}, active)
-  }
-  throw new Error(`${res.status}: ${text}`)
+  throw await refusal(res, RestoreRefusedError)
 }
