@@ -604,7 +604,9 @@ record. It does not change them: they are the maintainer's settings
 **What it does not check:** the effective versions installed in the jobs (the
 locks are installed by hash in CI); the models and the LLM journey (see the
 [readiness record](releases/1.0-readiness.md#delivery)); the OpenCTI import and
-the clean install (step 4 above); CodeQL alerts; and the registry itself: the
+the clean install (step 4 above); CodeQL alerts; the open Dependabot alerts, which are
+triaged by hand before the qualification
+([step 8 of the maintenance](dependencies.md#quarterly-maintenance-workflow)); and the registry itself: the
 digest of `sha-<commit>` is taken from the push log, not read back from GHCR.
 
 A missing item is never a pass. When `gh` cannot read the log of a long job,

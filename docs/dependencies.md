@@ -180,6 +180,11 @@ grep -n 'ignoreUntil\|expires' requirements/*.toml frontend/osv-scanner.toml
 
 # 7. No range's floor may be a vulnerable version (below)
 python3 scripts/check_requirement_floors.py
+
+# 8. Triage the open Dependabot alerts (below); needs access to the repository's alerts
+gh api --paginate 'repos/{owner}/{repo}/dependabot/alerts?state=open&per_page=100' --jq '.[] |
+  [.security_advisory.ghsa_id, .security_vulnerability.severity, .dependency.package.name,
+   .dependency.scope, .dependency.manifest_path] | @tsv' | sort
 ```
 
 **Step 1: the audit.** `make audit` and the CI job `dependency-audit` run the same
@@ -226,6 +231,31 @@ The rules come in three kinds:
   `requirements/` and in `frontend/`, next to the manifests they cover: tied to a date, `ignoreUntil`. After that date
   Scorecard reports the vulnerability again, and the score drops until the
   review sets a new date.
+
+**Step 8: the open alerts.** Do this every quarter and before a release is
+qualified. GitHub opens one alert per advisory and per file, so one flaw can show
+several times. The repository's Security tab stays the place for the details.
+
+1. Group the lines by advisory. For each one, note the versions, the locks it touches
+   and where they run: the image (`requirements.lock.txt`, `requirements-torch.lock.txt`),
+   the light API image, CI, or a tool.
+2. Look for a fix already on its way: a Dependabot pull request, or a lock another
+   pull request rewrites.
+3. Take the image's locks first, then the highest severity. A flaw in code that reads a
+   report comes before one in code nothing calls.
+4. End each advisory in one of these ways:
+
+   | Outcome | What it takes |
+   |---|---|
+   | Fixed | The lock is written again with `make lock` (never by hand, ADR-0080), the tests pass, and the alert reads "fixed" after the merge |
+   | Accepted | No fix, or it cannot be taken yet: a row in SECURITY.md and its rules (step 6), with why the flaw is not reachable and a review date. The maintainer who merges the row answers for it |
+
+5. Read the alerts again after the merge. GitHub closes a fixed one by itself. An
+   accepted one stays open until its fix: do not dismiss alerts in bulk to empty the list.
+
+For a release, write in its pull request the counts only: alerts open, advisories
+behind them, fixed, accepted. A flaw that is not public yet, or that a user is still
+exposed to, is never described in an issue or a pull request.
 
 ### Bumping a capped major version
 
