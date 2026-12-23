@@ -132,7 +132,8 @@ def test_child_environment_sets_the_qualified_values(eval_dir):
 def test_defaults_match_stage3_source():
     source = (measure.REPO / "pipeline" / "stage3_llm.py").read_text(encoding="utf-8")
     assert f'os.environ.get("LLM_PROVIDER", "{measure.DEFAULT_PROVIDER}")' in source
-    model = re.search(r'_DEFAULT_ANTHROPIC_MODEL = "([^"]+)"', source).group(1)
+    providers = (measure.REPO / "pipeline" / "llm_providers.py").read_text(encoding="utf-8")
+    model = re.search(r'^DEFAULT_ANTHROPIC_MODEL = "([^"]+)"', providers, re.MULTILINE).group(1)
     assert model == measure.DEFAULT_MODEL
 
 

@@ -135,6 +135,19 @@ that was active when it was submitted, and a rerun's own overrides win over it.
 `GET /api/settings/llm` shows each value, where it comes from, and whether a provider in use reads it. Secrets, server
 addresses and the TLP policy stay in `.env`.
 
+The text provider and its model can be chosen there too ([ADR-0152](adr/0152-provider-and-model-choice.md)), among
+the providers the deployment allows:
+
+```env
+LLM_ADMIN_PROVIDERS=vllm,ollama
+```
+
+The deployment's own `LLM_PROVIDER` is always allowed. Unset, it is the only one, and only its model can be changed.
+Set the same value for the API and for the workers, and restart them. The keys and the server addresses of each
+provider stay in `.env`. A new provider or model is saved only after a worker's inference test of that pair, less
+than 15 minutes before; going back to the deployment's own needs no test. When a provider is removed from the list,
+the analyses submitted with it fail and say so: no other provider takes its place.
+
 A set is checked before it is saved, and `POST /api/settings/llm/preview` says what
 would change without writing it ([ADR-0149](adr/0149-settings-preview-and-write.md)).
 Three combinations are refused: `LLM_MAX_RESPONSE_LENGTH` below four times

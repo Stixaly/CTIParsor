@@ -655,8 +655,8 @@ def text_egress(tlp_level: str | None, provider: str | None = None) -> EgressDec
     """May a report marked `tlp_level` (None = the default marking) go to the Stage 3
     provider, or to `provider` (ADR-0097)?  Stage 3 and everything that sends the
     report's text follow it; `stage3_can_run` only says the provider is configured."""
-    from pipeline.stage3_llm import _PROVIDER
-    return egress.decide(egress.effective_tlp(tlp_level), provider or _PROVIDER)
+    from pipeline.stage3_llm import text_provider
+    return egress.decide(egress.effective_tlp(tlp_level), provider or text_provider())
 
 
 class _Run:

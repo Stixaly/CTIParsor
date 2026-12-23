@@ -7,10 +7,11 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorDetail } from '../../api/client'
 import {
-  fetchSettings, previewSettings, saveSettings, SettingsRefusedError,
-  type LlmSetting, type LlmSettingsAnswer, type LlmValues, type RestorePreview, type SettingsSaveBody, type SettingValue,
+  choiceError, choiceOf, choiceValues, fetchSettings, previewSettings, saveSettings, SettingsRefusedError,
+  type ChoiceDraft, type LlmSetting, type LlmSettingsAnswer, type LlmValues, type RestorePreview, type SettingsSaveBody, type SettingValue,
 } from '../../api/llmSettings'
 import { buttonStyle, cell, inputStyle } from '../TokenPanel'
+import ProviderChoice from './ProviderChoice'
 
 const CURRENT = ['settings', 'llm', 'current'] as const
 const REASON_MAX = 500
@@ -155,9 +156,14 @@ export default function SettingsEditor() {
   const query = useQuery({ queryKey: CURRENT, queryFn: fetchSettings })
   const data: LlmSettingsAnswer | undefined = query.data
   const settings = data?.settings ?? []
+  // The provider and the model (#1450): absent on an older server, and then the section is not shown.
+  const choice = data?.choice
 
   // The draft is null until the administrator changes a field, so a background reload never overwrites it.
   const [draft, setDraft] = useState<Draft | null>(null)
+  // The choice is null until the administrator changes it, for the same reason.
+  const [choiceDraft, setChoiceDraft] = useState<ChoiceDraft | null>(null)
+  const formChoice = choice ? choiceOf(choice, choiceDraft) : null
   const [reason, setReason] = useState('')
   // The preview on screen. A change to the draft closes it; `version` drops an answer that comes back after one.
   const [review, setReview] = useState<Review | null>(null)
@@ -177,7 +183,14 @@ export default function SettingsEditor() {
   const edit = (key: string, field: Field) => {
     replaceDraft({ ...draft, [key]: field })
   }
+  // A change of the provider or the model closes the preview too, as a change of a field does.
+  const changeChoice = (next: ChoiceDraft) => {
+    version.current += 1
+    setReview(null)
+    setChoiceDraft(next)
+  }
   const resetAll = () => {
+    setChoiceDraft({ on: false, provider: '', model: '' })
     replaceDraft(Object.fromEntries(settings.map(s => [s.key, { on: false, text: '' }])))
   }
 
@@ -187,6 +200,7 @@ export default function SettingsEditor() {
     const message = fieldError(s, fieldOf(s, draft))
     if (message) problems[s.key] = message
   }
+  const choiceBlocked = formChoice !== null && choiceError(formChoice) !== null
 
   const preview = useMutation({
     mutationFn: (v: PreviewVars) => previewSettings(v.values),
@@ -216,10 +230,13 @@ export default function SettingsEditor() {
     onSuccess: answer => {
       setReview(null)
       setDraft(null)
+      setChoiceDraft(null)
       setReason('')
       qc.setQueryData(CURRENT, answer)
       setStatus(`Revision ${answer.revision} saved. It applies to the next analysis.`)
       void qc.invalidateQueries({ queryKey: ['settings', 'llm'] })
+      // The provider and the model are what the installation page diagnoses (#1450).
+      void qc.invalidateQueries({ queryKey: ['llmDiagnostic'] })
     },
     onError: err => {
       if (err instanceof SettingsRefusedError && err.status === 409) {
@@ -240,10 +257,17 @@ export default function SettingsEditor() {
   })
 
   const busy = preview.isPending || save.isPending
-  const canSave = review !== null && review.preview.valid && review.preview.changes.length > 0 && !busy
+  // The choice counts as a change: the server keeps it out of `changes`.
+  const choiceChange = review?.preview.choice_change ?? null
+  const canSave = review !== null && review.preview.valid && (review.preview.changes.length > 0 || choiceChange !== null) && !busy
 
+  // The values of the form: the overrides, and the choice as its pair (the server refuses one without the other).
+  const formValues = (): LlmValues => ({
+    ...valuesOf(settings, draft),
+    ...(choice && formChoice ? choiceValues(formChoice, choice.model_keys) : {}),
+  })
   const requestPreview = () => preview.mutate({
-    values: valuesOf(settings, draft), version: version.current, revision: data?.revision ?? null,
+    values: formValues(), version: version.current, revision: data?.revision ?? null,
   })
   // Save sends the values the preview showed, and the revision it was made against.
   const requestSave = () => {
@@ -282,6 +306,10 @@ export default function SettingsEditor() {
 
           {/* Off during a save: what is typed then would be lost with the draft. */}
           <fieldset disabled={save.isPending} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+            {choice && formChoice && (
+              <ProviderChoice choice={choice} value={formChoice} errors={review?.preview.errors ?? {}}
+                onChange={changeChoice} />
+            )}
             {groupsOf(settings).map(([group, items]) => (
               <div key={group} style={{ marginTop: 16 }}>
                 <h3 style={{ fontSize: 13, margin: '0 0 4px' }}>{GROUP_TITLES[group] ?? group}</h3>
@@ -296,7 +324,7 @@ export default function SettingsEditor() {
           </fieldset>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 16 }}>
-            <button type="button" className="btn-primary" disabled={Object.keys(problems).length > 0 || busy}
+            <button type="button" className="btn-primary" disabled={Object.keys(problems).length > 0 || choiceBlocked || busy}
               onClick={requestPreview}>
               Preview changes
             </button>
@@ -312,7 +340,7 @@ export default function SettingsEditor() {
           style={{ marginTop: 20, padding: 16, border: '1px solid var(--rule)', borderRadius: 6, background: 'var(--bg-elev)' }}>
           <h3 style={{ fontSize: 13, margin: '0 0 8px' }}>Preview of the changes</h3>
           {/* A refused value is left out of the changes the server computes: they would mislead. */}
-          {review.preview.valid && review.preview.changes.length > 0 && (
+          {review.preview.valid && (review.preview.changes.length > 0 || choiceChange !== null) && (
             <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 8 }}>
               <caption style={{ position: 'absolute', left: -9999 }}>Changes to save</caption>
               <thead>
@@ -321,6 +349,20 @@ export default function SettingsEditor() {
                 </tr>
               </thead>
               <tbody>
+                {choiceChange && (
+                  <>
+                    <tr>
+                      <td style={cell}>Provider</td>
+                      <td style={cell}>{choiceChange.old.provider} <span style={{ color: 'var(--ink-3)' }}>({choiceChange.old.source})</span></td>
+                      <td style={cell}>{choiceChange.new.provider} <span style={{ color: 'var(--ink-3)' }}>({choiceChange.new.source})</span></td>
+                    </tr>
+                    <tr>
+                      <td style={cell}>Model</td>
+                      <td style={cell}>{choiceChange.old.model} <span style={{ color: 'var(--ink-3)' }}>({choiceChange.old.source})</span></td>
+                      <td style={cell}>{choiceChange.new.model} <span style={{ color: 'var(--ink-3)' }}>({choiceChange.new.source})</span></td>
+                    </tr>
+                  </>
+                )}
                 {review.preview.changes.map(c => (
                   <tr key={c.key}>
                     <td style={cell}><code style={{ fontSize: 12 }}>{c.key}</code></td>
@@ -331,11 +373,12 @@ export default function SettingsEditor() {
               </tbody>
             </table>
           )}
-          {review.preview.valid && review.preview.changes.length === 0 && (
+          {review.preview.valid && review.preview.changes.length === 0 && choiceChange === null && (
             <p style={{ fontSize: 13, color: 'var(--ink-3)' }}>Nothing would change: the active revision already holds these values.</p>
           )}
-          {review.preview.warnings.map(w => (
-            <p key={w.key} style={{ fontSize: 12, color: 'var(--warn)', margin: '4px 0' }}>
+          {/* A warning key may come twice (#1450): the position keeps the React keys unique. */}
+          {review.preview.warnings.map((w, i) => (
+            <p key={`${w.key}-${i}`} style={{ fontSize: 12, color: 'var(--warn)', margin: '4px 0' }}>
               <code style={{ fontSize: 12 }}>{w.key}</code>: {w.message}
             </p>
           ))}

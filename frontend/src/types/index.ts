@@ -203,12 +203,26 @@ export interface LlmDiagnostic {
   configuration_doc: string
   /** Absent on an older server (#1442). */
   evaluated_by?: EvaluatedBy
+  /** The providers an administrator may choose (#1450); absent or empty on an older worker. */
+  choices?: ChoiceProvider[]
+}
+
+/** One provider an administrator may choose on the LLM settings page (#1450), as the worker sees it.
+ *  The address stays in the deployment; `missing` gives names only. */
+export interface ChoiceProvider {
+  provider: string
+  model: string
+  host: string | null
+  local: boolean
+  configured: boolean
+  missing: string[]
+  model_probe: ModelProbe
 }
 
 /** One step of the inference test (#1445): a status and a fixed sentence, never the prompt, the image or the answer. */
 export interface InferenceStep {
-  /** ok, not_configured, egress_refused, disabled, timeout, unreachable, access_denied, model_absent, http_error,
-   *  incompatible, empty_answer, truncated, invalid_answer, wrong_answer or failed. */
+  /** ok, not_configured, egress_refused, disabled, not_allowed, timeout, unreachable, access_denied, model_absent,
+   *  http_error, incompatible, empty_answer, truncated, invalid_answer, wrong_answer or failed. */
   status: string
   provider: string | null
   model: string | null
@@ -227,7 +241,13 @@ export interface InferenceTestRequested {
   requested_at: string
 }
 
-/** GET /api/llm/inference-test: the last test and its two answers (#1445). */
+/** The provider and the model a test was asked for (#1450). */
+export interface InferenceCandidate {
+  provider: string
+  model: string
+}
+
+/** GET /api/llm/inference-test: the last test and its two answers (#1445). `candidate` is absent on an older server (#1450). */
 export interface InferenceTestStatus {
   state: 'none' | 'queued' | 'running' | 'done' | 'expired'
   request_id: string | null
@@ -235,6 +255,7 @@ export interface InferenceTestStatus {
   started_at: string | null
   finished_at: string | null
   worker_id: string | null
+  candidate?: InferenceCandidate | null
   text: InferenceStep | null
   vision: InferenceStep | null
 }

@@ -72,6 +72,7 @@ is not falsely marked `recognised` instead of running.
 | 34 | `worker_diagnostics` (each queue loop's published LLM diagnostic, with the database clock) and `diagnostic_requests` (the API's single refresh request, `id` = 1); no existing table changes | 0034 (#1442) |
 | 35 | `admin_setting_revisions` (append-only revisions of the administrable LLM settings) and `jobs.settings_revision` / `settings_json` (the revision a job was submitted under and its values); existing rows stay NULL | 0148 (#1447) |
 | 36 | `inference_tests` (the on-demand inference test: one row, `id` = 1, the API's request, the worker that took it, when it started and ended, and its two answers in `result_json`); no existing table changes | 0035 (#1445) |
+| 37 | `inference_tests.candidate_provider` / `candidate_model` (the provider and model a test was asked for); existing rows stay NULL | 0152 (#1450) |
 
 Index builds in a migration run inside its transaction — `CREATE INDEX`, not
 `CONCURRENTLY`, which PostgreSQL refuses inside a transaction block and which
@@ -376,6 +377,8 @@ CREATE TABLE inference_tests (
     id           INTEGER PRIMARY KEY CHECK (id = 1),
     request_id   TEXT NOT NULL,     -- uuid4, hex
     requested_at TEXT NOT NULL,     -- database clock
+    candidate_provider TEXT,        -- the pair to test before it is saved (v37, ADR-0152);
+    candidate_model    TEXT,        --   both NULL for a test of the active settings
     worker_id    TEXT,              -- the queue loop that took it; NULL while queued
     started_at   TEXT,
     finished_at  TEXT,              -- NULL until the vision step has answered
