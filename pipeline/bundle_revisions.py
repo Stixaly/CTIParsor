@@ -420,6 +420,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "decision: `/a` beside `/A` is `new` instead of auto-accepted `baseline_stix`, and `/A` is no longer counted "
      "present in the report when only `/a` is cited (#1422)",
      "extraction"),
+    ("4ed9ec31", "2026-12-23",
+     "A `related-to` that nobody decided is held for review instead of shipping: the model asked for it, or wrote a "
+     "verb STIX does not have or does not list for the two types (#1153, ADR-0146)",
+     "mapping"),
 )
 
 
