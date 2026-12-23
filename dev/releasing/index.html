@@ -8633,7 +8633,9 @@ record. It does not change them: they are the maintainer's settings
 <p><strong>What it does not check:</strong> the effective versions installed in the jobs (the
 locks are installed by hash in CI); the models and the LLM journey (see the
 <a href="../releases/1.0-readiness/#delivery">readiness record</a>); the OpenCTI import and
-the clean install (step 4 above); CodeQL alerts; and the registry itself: the
+the clean install (step 4 above); CodeQL alerts; the open Dependabot alerts, which are
+triaged by hand before the qualification
+(<a href="../dependencies/#quarterly-maintenance-workflow">step 8 of the maintenance</a>); and the registry itself: the
 digest of <code>sha-&lt;commit&gt;</code> is taken from the push log, not read back from GHCR.</p>
 <p>A missing item is never a pass. When <code>gh</code> cannot read the log of a long job,
 the summary line may be absent from what it returns; the dossier then reports

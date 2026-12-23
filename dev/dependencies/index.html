@@ -8337,6 +8337,11 @@ optional packages, which choose between the glibc and musl builds: Tailwind
 <a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>
 <a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a><span class="c1"># 7. No range's floor may be a vulnerable version (below)</span>
 <a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>python3<span class="w"> </span>scripts/check_requirement_floors.py
+<a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>
+<a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a><span class="c1"># 8. Triage the open Dependabot alerts (below); needs access to the repository's alerts</span>
+<a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a>gh<span class="w"> </span>api<span class="w"> </span>--paginate<span class="w"> </span><span class="s1">'repos/{owner}/{repo}/dependabot/alerts?state=open&amp;per_page=100'</span><span class="w"> </span>--jq<span class="w"> </span><span class="s1">'.[] |</span>
+<a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a><span class="s1">  [.security_advisory.ghsa_id, .security_vulnerability.severity, .dependency.package.name,</span>
+<a id="__codelineno-0-28" name="__codelineno-0-28" href="#__codelineno-0-28"></a><span class="s1">   .dependency.scope, .dependency.manifest_path] | @tsv'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sort
 </code></pre></div>
 <p><strong>Step 1: the audit.</strong> <code>make audit</code> and the CI job <code>dependency-audit</code> run the same
 script, <code>scripts/audit_locks.py</code>, on the eight locks, one by one, and print one
@@ -8461,6 +8466,44 @@ shipped"), each with its reason. Every quarter, for each one:</p>
   Scorecard reports the vulnerability again, and the score drops until the
   review sets a new date.</li>
 </ul>
+<p><strong>Step 8: the open alerts.</strong> Do this every quarter and before a release is
+qualified. GitHub opens one alert per advisory and per file, so one flaw can show
+several times. The repository's Security tab stays the place for the details.</p>
+<ol>
+<li>Group the lines by advisory. For each one, note the versions, the locks it touches
+   and where they run: the image (<code>requirements.lock.txt</code>, <code>requirements-torch.lock.txt</code>),
+   the light API image, CI, or a tool.</li>
+<li>Look for a fix already on its way: a Dependabot pull request, or a lock another
+   pull request rewrites.</li>
+<li>Take the image's locks first, then the highest severity. A flaw in code that reads a
+   report comes before one in code nothing calls.</li>
+<li>End each advisory in one of these ways:</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Outcome</th>
+<th>What it takes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fixed</td>
+<td>The lock is written again with <code>make lock</code> (never by hand, ADR-0080), the tests pass, and the alert reads "fixed" after the merge</td>
+</tr>
+<tr>
+<td>Accepted</td>
+<td>No fix, or it cannot be taken yet: a row in SECURITY.md and its rules (step 6), with why the flaw is not reachable and a review date. The maintainer who merges the row answers for it</td>
+</tr>
+</tbody>
+</table>
+<ol>
+<li>Read the alerts again after the merge. GitHub closes a fixed one by itself. An
+   accepted one stays open until its fix: do not dismiss alerts in bulk to empty the list.</li>
+</ol>
+<p>For a release, write in its pull request the counts only: alerts open, advisories
+behind them, fixed, accepted. A flaw that is not public yet, or that a user is still
+exposed to, is never described in an issue or a pull request.</p>
 <h3 id="bumping-a-capped-major-version">Bumping a capped major version<a class="headerlink" href="#bumping-a-capped-major-version" title="Permanent link">&para;</a></h3>
 <p>When a new major ships (e.g., <code>numpy 3.0</code>), bump the cap in <code>requirements/requirements.txt</code> (or <code>requirements-full.txt</code>) <strong>intentionally</strong> after verifying the breaking-changes list:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="c1"># Edit requirements/requirements.txt: change numpy&gt;=1.24.0,&lt;3  →  numpy&gt;=1.24.0,&lt;4</span>
