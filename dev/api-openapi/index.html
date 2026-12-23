@@ -3367,6 +3367,8 @@
       
         
       
+        
+      
     
     
     
@@ -7453,6 +7455,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0152-provider-and-model-choice/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0152: the text provider and its model, chosen from the settings within a list the deployment sets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -10842,7 +10872,7 @@
 <h1 id="openapi-contract-reference">OpenAPI Contract Reference<a class="headerlink" href="#openapi-contract-reference" title="Permanent link">&para;</a></h1>
 <p>This reference is generated directly from <code>contract/openapi.json</code> (surface: <code>openapi</code>, generator: <code>scripts/contract.py</code>): the recorded API contract snapshot verified on every pull request by <code>scripts/contract.py check</code>.</p>
 <ul>
-<li><strong>Operations recorded:</strong> 111 (2156 contract entries)</li>
+<li><strong>Operations recorded:</strong> 111 (2234 contract entries)</li>
 <li><strong>Human guide:</strong> <a href="../api/">REST API Guide</a> · <strong>Contract rules:</strong> <a href="../contracts/">Recorded Contracts</a></li>
 <li><strong>Download snapshot:</strong> <a href="../openapi.json">openapi.json</a></li>
 </ul>
@@ -11485,7 +11515,7 @@
 <td><code>POST</code></td>
 <td><code>/api/llm/inference-test</code></td>
 <td>active</td>
-<td><code>202</code>, <code>409</code>, <code>429</code></td>
+<td><code>202</code>, <code>409</code>, <code>422</code>, <code>429</code></td>
 </tr>
 </tbody>
 </table>
@@ -21352,6 +21382,126 @@
 </thead>
 <tbody>
 <tr>
+<td><code>choices</code></td>
+<td>no</td>
+<td>array</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.configured</code></td>
+<td>yes</td>
+<td>boolean</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.host</code></td>
+<td>yes</td>
+<td>null, string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.local</code></td>
+<td>yes</td>
+<td>boolean</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.missing</code></td>
+<td>yes</td>
+<td>array</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.missing&#91;&#93;</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.model</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.model_probe</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.model_probe.available_models</code></td>
+<td>no</td>
+<td>array</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.model_probe.available_models&#91;&#93;</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.model_probe.detail</code></td>
+<td>no</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.model_probe.probed</code></td>
+<td>yes</td>
+<td>boolean</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.model_probe.reachable</code></td>
+<td>yes</td>
+<td>boolean, null</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.model_probe.status</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.model_probe.suggestion</code></td>
+<td>no</td>
+<td>null, object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.model_probe.suggestion.value</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.model_probe.suggestion.variable</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.model_probe.timeout_s</code></td>
+<td>yes</td>
+<td>null, number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choices&#91;&#93;.provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
 <td><code>configuration_doc</code></td>
 <td>yes</td>
 <td>string</td>
@@ -21922,6 +22072,24 @@
 </thead>
 <tbody>
 <tr>
+<td><code>candidate</code></td>
+<td>yes</td>
+<td>null, object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>candidate.model</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>candidate.provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
 <td><code>finished_at</code></td>
 <td>yes</td>
 <td>null, string</td>
@@ -22056,6 +22224,34 @@
 </tbody>
 </table>
 <h3 id="post-apillminference-test">POST <code>/api/llm/inference-test</code><a class="headerlink" href="#post-apillminference-test" title="Permanent link">&para;</a></h3>
+<p><strong>Request body</strong></p>
+<ul>
+<li><strong>Schema:</strong> optional · <strong>Media:</strong> <code>application/json</code> · <strong>Types:</strong> null, object · <strong>Constraints:</strong> closed: True</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>model</code></td>
+<td>yes</td>
+<td>string</td>
+<td>maxLength: 200</td>
+</tr>
+<tr>
+<td><code>provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>maxLength: 40</td>
+</tr>
+</tbody>
+</table>
 <p><strong>Responses</strong></p>
 <ul>
 <li><strong>HTTP <code>202</code></strong> — Media: <code>application/json</code> · Types: object</li>
@@ -22084,6 +22280,12 @@
 </tr>
 <tr>
 <td>- <strong>HTTP <code>409</code></strong> — Media: — · Types: —</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>- <strong>HTTP <code>422</code></strong> — Media: — · Types: —</td>
 <td></td>
 <td></td>
 <td></td>
@@ -24554,6 +24756,72 @@
 </thead>
 <tbody>
 <tr>
+<td><code>choice</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.allowed</code></td>
+<td>yes</td>
+<td>array</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.allowed&#91;&#93;</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.deployment_model</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.deployment_provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.model</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.model_keys</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.model_keys{*}</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.refused</code></td>
+<td>yes</td>
+<td>boolean</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.source</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: deployment, revision</td>
+</tr>
+<tr>
 <td><code>max_attempts</code></td>
 <td>yes</td>
 <td>integer</td>
@@ -24736,6 +25004,72 @@
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>choice</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.allowed</code></td>
+<td>yes</td>
+<td>array</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.allowed&#91;&#93;</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.deployment_model</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.deployment_provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.model</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.model_keys</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.model_keys{*}</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.refused</code></td>
+<td>yes</td>
+<td>boolean</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.source</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: deployment, revision</td>
+</tr>
 <tr>
 <td><code>max_attempts</code></td>
 <td>yes</td>
@@ -25085,6 +25419,60 @@
 <td>—</td>
 </tr>
 <tr>
+<td><code>choice_change</code></td>
+<td>yes</td>
+<td>null, object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice_change.new</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice_change.new.model</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice_change.new.provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice_change.new.source</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: deployment, revision</td>
+</tr>
+<tr>
+<td><code>choice_change.old</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice_change.old.model</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice_change.old.provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice_change.old.source</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: deployment, revision</td>
+</tr>
+<tr>
 <td><code>errors</code></td>
 <td>yes</td>
 <td>object</td>
@@ -25370,6 +25758,72 @@
 </thead>
 <tbody>
 <tr>
+<td><code>choice</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.allowed</code></td>
+<td>yes</td>
+<td>array</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.allowed&#91;&#93;</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.deployment_model</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.deployment_provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.model</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.model_keys</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.model_keys{*}</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.refused</code></td>
+<td>yes</td>
+<td>boolean</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice.source</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: deployment, revision</td>
+</tr>
+<tr>
 <td><code>max_attempts</code></td>
 <td>yes</td>
 <td>integer</td>
@@ -25638,6 +26092,60 @@
 <td>yes</td>
 <td>string</td>
 <td>—</td>
+</tr>
+<tr>
+<td><code>choice_change</code></td>
+<td>yes</td>
+<td>null, object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice_change.new</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice_change.new.model</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice_change.new.provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice_change.new.source</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: deployment, revision</td>
+</tr>
+<tr>
+<td><code>choice_change.old</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice_change.old.model</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice_change.old.provider</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>choice_change.old.source</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: deployment, revision</td>
 </tr>
 <tr>
 <td><code>errors</code></td>

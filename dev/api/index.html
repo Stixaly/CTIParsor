@@ -2246,6 +2246,8 @@
       
         
       
+        
+      
     
     
     
@@ -6332,6 +6334,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0152-provider-and-model-choice/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0152: the text provider and its model, chosen from the settings within a list the deployment sets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -9729,7 +9759,7 @@ amendment of 2026-10-19).</p>
 <tr>
 <td><code>GET</code></td>
 <td><code>/api/llm/diagnostic</code></td>
-<td>The install-level LLM state (ADR-0112, issue #939), read by the Installation page (<code>/install</code>). Returns <code>{ provider, model, provider_configured, missing, model_probe, vision, egress, stage3, configuration_doc, evaluated_by }</code>: <code>missing</code> lists the NAMES of the settings the provider still lacks (env var names, never values); <code>model_probe</code> is <code>{ probed, reachable, detail, status, timeout_s, available_models, suggestion }</code> — probed only when the provider is configured and its host is local (a hosted provider is never called from the route), under a total budget (<code>LLM_PROBE_TIMEOUT_S</code>, 3 s by default); <code>status</code> tells a server that cannot be reached, a refused access, a timeout and an absent model apart; <code>available_models</code> lists at most 50 served ids; <code>suggestion</code> is a <code>{ variable, value }</code> correction to copy, given only when one served id plausibly matches, never applied; <code>vision</code> is <code>{ provider, model, model_source, image_probe, probed, waived, status, reason, timeout_s, available_models, suggestion }</code> — the image-capability probe runs only on a local vision server, under a total budget shared by its requests (<code>VISION_PROBE_TIMEOUT_S</code>, 10 s by default); probe HTTP errors carry the status code only (never the response body, which a server may echo with the Authorization header) and credential-looking fragments are redacted from every string served; <code>egress</code> is the <code>/api/llm/egress</code> answer for the default marking; <code>stage3</code> is <code>{ would_run, provider_ready, egress_allowed, reasons }</code>. <strong>No secret in the response</strong>: no API key, no base URL — provider and model names, the host the egress record already exposes, booleans, and setting names. <code>evaluated_by</code> is <code>{ role, state, built_at, workers, divergent }</code> (#1442): with <code>CTIPARSOR_ROLE=api</code> the route probes nothing and serves the newest answer a running worker published, <code>state</code> being <code>current</code>, <code>stale</code> (more than 900 s old), <code>pending</code> (nothing published yet) or <code>no_worker</code>; <code>divergent</code> names the fields on which the running workers disagree. In role <code>all</code> the answer is computed here and cached 60 s per setting set. Reader</td>
+<td>The install-level LLM state (ADR-0112, issue #939), read by the Installation page (<code>/install</code>). Returns <code>{ provider, model, provider_configured, missing, model_probe, choices, vision, egress, stage3, configuration_doc, evaluated_by }</code>: <code>missing</code> lists the NAMES of the settings the provider still lacks (env var names, never values); <code>choices</code> gives the same state for each provider an administrator may choose, with its host and whether it is local (ADR-0152); <code>model_probe</code> is <code>{ probed, reachable, detail, status, timeout_s, available_models, suggestion }</code> — probed only when the provider is configured and its host is local (a hosted provider is never called from the route), under a total budget (<code>LLM_PROBE_TIMEOUT_S</code>, 3 s by default); <code>status</code> tells a server that cannot be reached, a refused access, a timeout and an absent model apart; <code>available_models</code> lists at most 50 served ids; <code>suggestion</code> is a <code>{ variable, value }</code> correction to copy, given only when one served id plausibly matches, never applied; <code>vision</code> is <code>{ provider, model, model_source, image_probe, probed, waived, status, reason, timeout_s, available_models, suggestion }</code> — the image-capability probe runs only on a local vision server, under a total budget shared by its requests (<code>VISION_PROBE_TIMEOUT_S</code>, 10 s by default); probe HTTP errors carry the status code only (never the response body, which a server may echo with the Authorization header) and credential-looking fragments are redacted from every string served; <code>egress</code> is the <code>/api/llm/egress</code> answer for the default marking; <code>stage3</code> is <code>{ would_run, provider_ready, egress_allowed, reasons }</code>. <strong>No secret in the response</strong>: no API key, no base URL — provider and model names, the host the egress record already exposes, booleans, and setting names. <code>evaluated_by</code> is <code>{ role, state, built_at, workers, divergent }</code> (#1442): with <code>CTIPARSOR_ROLE=api</code> the route probes nothing and serves the newest answer a running worker published, <code>state</code> being <code>current</code>, <code>stale</code> (more than 900 s old), <code>pending</code> (nothing published yet) or <code>no_worker</code>; <code>divergent</code> names the fields on which the running workers disagree. In role <code>all</code> the answer is computed here and cached 60 s per setting set. Reader</td>
 </tr>
 <tr>
 <td><code>POST</code></td>
@@ -9739,12 +9769,12 @@ amendment of 2026-10-19).</p>
 <tr>
 <td><code>POST</code></td>
 <td><code>/api/llm/inference-test</code></td>
-<td>Ask a worker to test the text model and the vision model now (#1445). No parameter: the test sends its own short prompt and its own generated image, to the providers the settings already name. A queue loop takes the request and runs each step in a child process, under <code>INFERENCE_TEST_TIMEOUT_S</code>. Answers 202 with <code>{ request_id, requested_at }</code>; 409 <code>no worker is running</code> (nothing is written) when no worker has a recent heartbeat, and 409 when a test is already queued or running; 429 with <code>Retry-After</code> when the last one ended less than 30 s ago; rate-limited to 5 a minute. A hosted provider is called by this test only when the TLP policy allows the default marking, and only because an administrator asked for it. Admin</td>
+<td>Ask a worker to test the text model and the vision model now (#1445). The test sends its own short prompt and its own generated image. Without a body it uses the active settings; <code>{ provider, model }</code> tests that pair before it is saved (ADR-0152, #1450), and answers 422 when the deployment does not allow the provider or the model name is refused. A queue loop takes the request and runs each step in a child process, under <code>INFERENCE_TEST_TIMEOUT_S</code>. Answers 202 with <code>{ request_id, requested_at }</code>; 409 <code>no worker is running</code> (nothing is written) when no worker has a recent heartbeat, and 409 when a test is already queued or running; 429 with <code>Retry-After</code> when the last one ended less than 30 s ago; rate-limited to 5 a minute. A hosted provider is called by this test only when the TLP policy allows the default marking, and only because an administrator asked for it. Admin</td>
 </tr>
 <tr>
 <td><code>GET</code></td>
 <td><code>/api/llm/inference-test</code></td>
-<td>The state of the last test (#1445): <code>{ state, request_id, requested_at, started_at, finished_at, worker_id, text, vision }</code>. <code>state</code> is <code>none</code>, <code>queued</code>, <code>running</code>, <code>done</code> or <code>expired</code> (never taken within a minute, or taken and not finished within 2 x budget + 30 s). Each step is <code>{ status, provider, model, duration_ms, detail, structured, probe_waived }</code>: <code>status</code> is <code>ok</code>, <code>not_configured</code>, <code>egress_refused</code>, <code>disabled</code>, <code>timeout</code>, <code>unreachable</code>, <code>access_denied</code>, <code>model_absent</code>, <code>http_error</code>, <code>incompatible</code>, <code>empty_answer</code>, <code>truncated</code>, <code>invalid_answer</code>, <code>wrong_answer</code> or <code>failed</code>; <code>structured</code> is <code>json_schema</code> when a schema was sent; <code>probe_waived</code> is true for the vision step when <code>VISION_ASSUME_CAPABLE</code> waives the probe. <code>text</code> and <code>vision</code> are null until known. <code>detail</code> is a fixed sentence for the status, plus an HTTP code or a budget: never an exception message, a URL, a key, the prompt or a model answer. Starts nothing and writes nothing. Reader</td>
+<td>The state of the last test (#1445): <code>{ state, request_id, requested_at, started_at, finished_at, worker_id, candidate, text, vision }</code>. <code>candidate</code> is the <code>{ provider, model }</code> the test was asked for, null for the active settings. <code>state</code> is <code>none</code>, <code>queued</code>, <code>running</code>, <code>done</code> or <code>expired</code> (never taken within a minute, or taken and not finished within 2 x budget + 30 s). Each step is <code>{ status, provider, model, duration_ms, detail, structured, probe_waived }</code>: <code>status</code> is <code>ok</code>, <code>not_configured</code>, <code>not_allowed</code>, <code>egress_refused</code>, <code>disabled</code>, <code>timeout</code>, <code>unreachable</code>, <code>access_denied</code>, <code>model_absent</code>, <code>http_error</code>, <code>incompatible</code>, <code>empty_answer</code>, <code>truncated</code>, <code>invalid_answer</code>, <code>wrong_answer</code> or <code>failed</code>; <code>structured</code> is <code>json_schema</code> when a schema was sent; <code>probe_waived</code> is true for the vision step when <code>VISION_ASSUME_CAPABLE</code> waives the probe. <code>text</code> and <code>vision</code> are null until known. <code>detail</code> is a fixed sentence for the status, plus an HTTP code or a budget: never an exception message, a URL, a key, the prompt or a model answer. Starts nothing and writes nothing. Reader</td>
 </tr>
 </tbody>
 </table>
@@ -9878,12 +9908,12 @@ full-text part independent of the stored volume. Latency target: a page under
 <tr>
 <td><code>GET</code></td>
 <td><code>/api/settings/llm</code></td>
-<td>The administrable LLM settings (ADR-0148, #1447): <code>{ revision, provider, max_attempts, settings }</code>. <code>revision</code> is the active revision, <code>null</code> without one; <code>provider</code> is the text provider in use; <code>max_attempts</code> is how many times a failed call is tried in all, which is fixed. Each setting has <code>key</code>, <code>value</code> (what a new analysis would use), <code>source</code> (<code>revision</code>, <code>deployment</code> or <code>default</code>), <code>deployment_value</code>, <code>default</code>, <code>bounds</code>, <code>unit</code>, <code>kind</code>, <code>group</code>, <code>description</code>, <code>providers</code> (the ones that read it, <code>null</code> for all), <code>has_effect</code> (false when no provider in use reads it, #1451) and <code>applies</code> (<code>next_analysis</code>: a running analysis is never changed). No secret and no server address is in the registry. Admin</td>
+<td>The administrable LLM settings (ADR-0148, #1447): <code>{ revision, provider, choice, max_attempts, settings }</code>. <code>revision</code> is the active revision, <code>null</code> without one; <code>provider</code> is the text provider in use; <code>choice</code> is <code>{ provider, model, source, deployment_provider, deployment_model, allowed, model_keys, refused }</code> (ADR-0152, #1450): <code>allowed</code> are the providers that may be chosen, <code>model_keys</code> the setting that names each one's model, and <code>refused</code> is true when the active revision names a provider the deployment no longer allows; <code>max_attempts</code> is how many times a failed call is tried in all, which is fixed. Each setting has <code>key</code>, <code>value</code> (what a new analysis would use), <code>source</code> (<code>revision</code>, <code>deployment</code> or <code>default</code>), <code>deployment_value</code>, <code>default</code>, <code>bounds</code>, <code>unit</code>, <code>kind</code>, <code>group</code>, <code>description</code>, <code>providers</code> (the ones that read it, <code>null</code> for all), <code>has_effect</code> (false when no provider in use reads it, #1451) and <code>applies</code> (<code>next_analysis</code>: a running analysis is never changed). No secret and no server address is in the registry. Admin</td>
 </tr>
 <tr>
 <td><code>POST</code></td>
 <td><code>/api/settings/llm/preview</code></td>
-<td>Says what saving <code>{ values }</code> would do, and writes nothing (ADR-0149, #1448): <code>{ revision, valid, errors, changes, warnings, provider }</code>. <code>valid</code> is false only for a refused field or an incompatible combination; <code>errors</code> maps each refused field to its reason and never shows its value (an unknown name is cut to 80 characters, 50 at most); <code>changes</code> lists each setting whose value or source would change, with its old and new value and source, its unit and <code>applies</code>; <code>warnings</code> name a setting that no provider in use reads, vLLM thinking on an output budget below 8192 tokens, and a total retry time that is not above <code>LLM_TIMEOUT</code> or, when computed from it, that is above <code>WORKER_JOB_TIMEOUT</code>. <code>provider</code> is <code>{ name, state, detail }</code>, <code>state</code> being <code>ok</code>, <code>failed</code> or <code>unknown</code>, read from the diagnostic a worker already published (or the local cache), never probed; an unavailable probe does not make a set invalid. Admin</td>
+<td>Says what saving <code>{ values }</code> would do, and writes nothing (ADR-0149, #1448): <code>{ revision, valid, errors, changes, choice_change, warnings, provider }</code>. <code>choice_change</code> is <code>{ old, new }</code>, each <code>{ provider, model, source }</code>, or null when neither changes. <code>values</code> holds <code>LLM_PROVIDER</code> and that provider's model setting together, or neither; a new pair is an error on <code>LLM_PROVIDER</code> until a worker's inference test of it passed, less than 15 minutes before. <code>valid</code> is false only for a refused field or an incompatible combination; <code>errors</code> maps each refused field to its reason and never shows its value (an unknown name is cut to 80 characters, 50 at most); <code>changes</code> lists each setting whose value or source would change, with its old and new value and source, its unit and <code>applies</code>; <code>warnings</code> name a setting that no provider in use reads, vLLM thinking on an output budget below 8192 tokens, and a total retry time that is not above <code>LLM_TIMEOUT</code> or, when computed from it, that is above <code>WORKER_JOB_TIMEOUT</code>. <code>provider</code> is <code>{ name, state, detail }</code>, <code>state</code> being <code>ok</code>, <code>failed</code> or <code>unknown</code>, read from the diagnostic a worker already published (or the local cache), never probed; an unavailable probe does not make a set invalid. Admin</td>
 </tr>
 <tr>
 <td><code>PUT</code></td>

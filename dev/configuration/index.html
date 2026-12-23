@@ -2323,6 +2323,8 @@
       
         
       
+        
+      
     
     
     
@@ -6409,6 +6411,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0152-provider-and-model-choice/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0152: the text provider and its model, chosen from the settings within a list the deployment sets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8870,6 +8900,15 @@ value of <code>.env</code> or the default applies, as before. An analysis keeps 
 that was active when it was submitted, and a rerun's own overrides win over it.
 <code>GET /api/settings/llm</code> shows each value, where it comes from, and whether a provider in use reads it. Secrets, server
 addresses and the TLP policy stay in <code>.env</code>.</p>
+<p>The text provider and its model can be chosen there too (<a href="../adr/0152-provider-and-model-choice/">ADR-0152</a>), among
+the providers the deployment allows:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>LLM_ADMIN_PROVIDERS=vllm,ollama
+</code></pre></div>
+<p>The deployment's own <code>LLM_PROVIDER</code> is always allowed. Unset, it is the only one, and only its model can be changed.
+Set the same value for the API and for the workers, and restart them. The keys and the server addresses of each
+provider stay in <code>.env</code>. A new provider or model is saved only after a worker's inference test of that pair, less
+than 15 minutes before; going back to the deployment's own needs no test. When a provider is removed from the list,
+the analyses submitted with it fail and say so: no other provider takes its place.</p>
 <p>A set is checked before it is saved, and <code>POST /api/settings/llm/preview</code> says what
 would change without writing it (<a href="../adr/0149-settings-preview-and-write/">ADR-0149</a>).
 Three combinations are refused: <code>LLM_MAX_RESPONSE_LENGTH</code> below four times
@@ -8892,15 +8931,15 @@ value. A revision does not record the deployment's values of its time, so a comp
 <p>The LLM configuration qualified for 1.0 is a local vLLM serving
 <code>Inferact/Qwen3.8-27B-NVFP4</code>, for the text and for the figures
 (<a href="../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/">ADR-0100</a>):
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>LLM_PROVIDER=vllm
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>VLLM_BASE_URL=http://&lt;server&gt;:8000
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>VLLM_MODEL=Inferact/Qwen3.8-27B-NVFP4
-<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>VLLM_ENABLE_THINKING=false
-<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>LLM_TIMEOUT=600
-<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>LLM_TEMPERATURE=0
-<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>LLM_SEED=13
-<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>VISION_PROVIDER=vllm
-<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>WORKER_JOB_TIMEOUT=3600
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>LLM_PROVIDER=vllm
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>VLLM_BASE_URL=http://&lt;server&gt;:8000
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>VLLM_MODEL=Inferact/Qwen3.8-27B-NVFP4
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>VLLM_ENABLE_THINKING=false
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>LLM_TIMEOUT=600
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>LLM_TEMPERATURE=0
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>LLM_SEED=13
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>VISION_PROVIDER=vllm
+<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>WORKER_JOB_TIMEOUT=3600
 </code></pre></div>
 <code>LLM_TEMPERATURE</code> and <code>LLM_SEED</code> are the sampling of the recorded runs; the seed
 reaches vLLM only. <code>LLM_TIMEOUT=600</code> allows a local model's long answers
@@ -8917,9 +8956,9 @@ gate <code>default_provider_measured</code>). That run also had <code>CVE_ENRICH
 image probe was skipped), which the block above does not set. Anthropic remains
 supported as an option; it is not qualified for 1.0.</p>
 <h3 id="anthropic-default">Anthropic (default)<a class="headerlink" href="#anthropic-default" title="Permanent link">&para;</a></h3>
-<p><div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>LLM_PROVIDER=anthropic
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>ANTHROPIC_API_KEY=sk-ant-xxxxxxx
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>ANTHROPIC_MODEL=claude-sonnet-5-5
+<p><div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>LLM_PROVIDER=anthropic
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>ANTHROPIC_API_KEY=sk-ant-xxxxxxx
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>ANTHROPIC_MODEL=claude-sonnet-5-5
 </code></pre></div>
 The system prompt is sent with <code>cache_control</code> so Anthropic caches it across
 chunks — it is identical on every call, which is what makes it cacheable at all.
@@ -8928,28 +8967,28 @@ minimum cacheable prefix is model-dependent (512–4096 tokens) and this prompt
 sits at roughly 1 170, so <code>usage.cache_read_input_tokens</code> is the only proof. The
 chunk text itself is never cached — it differs every call by construction.</p>
 <h3 id="google-gemini">Google Gemini<a class="headerlink" href="#google-gemini" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>LLM_PROVIDER=gemini
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>GEMINI_API_KEY=xxxxxxxxxxxxxxxx
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>GEMINI_MODEL=gemini-2.5-pro
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>LLM_PROVIDER=gemini
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>GEMINI_API_KEY=xxxxxxxxxxxxxxxx
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>GEMINI_MODEL=gemini-2.5-pro
 </code></pre></div>
 <h3 id="mistral-ai">Mistral AI<a class="headerlink" href="#mistral-ai" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>LLM_PROVIDER=mistral
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>MISTRAL_API_KEY=xxxxxxxxxxxxxxxx
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>MISTRAL_MODEL=mistral-small-latest
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>LLM_PROVIDER=mistral
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>MISTRAL_API_KEY=xxxxxxxxxxxxxxxx
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>MISTRAL_MODEL=mistral-small-latest
 </code></pre></div>
 <h3 id="lm-studio-local">LM Studio (local)<a class="headerlink" href="#lm-studio-local" title="Permanent link">&para;</a></h3>
-<p><div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>LLM_PROVIDER=lmstudio
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>LMSTUDIO_BASE_URL=http://localhost:1234
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>LMSTUDIO_MODEL=lmstudio-model
+<p><div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>LLM_PROVIDER=lmstudio
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>LMSTUDIO_BASE_URL=http://localhost:1234
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>LMSTUDIO_MODEL=lmstudio-model
 </code></pre></div>
 <code>LMSTUDIO_API_KEY</code> is sent as a Bearer token, and only when LM Studio's server
 requires a key. Unset, Stage 3 sends the placeholder <code>lmstudio</code>. LM Studio has no
 vision backend, so the key does not apply to figures.</p>
 <h3 id="vllm-local">vLLM (local)<a class="headerlink" href="#vllm-local" title="Permanent link">&para;</a></h3>
-<p><div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>LLM_PROVIDER=vllm
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>VLLM_BASE_URL=http://localhost:8000
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>VLLM_MODEL=vllm-model
-<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>VLLM_ENABLE_THINKING=false
+<p><div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>LLM_PROVIDER=vllm
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>VLLM_BASE_URL=http://localhost:8000
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>VLLM_MODEL=vllm-model
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>VLLM_ENABLE_THINKING=false
 </code></pre></div>
 <code>VLLM_MODEL</code> must match the id the server lists at <code>/v1/models</code>, organisation
 prefix included (e.g. <code>Inferact/Qwen3.8-27B-NVFP4</code>); a wrong name 404s and
@@ -8960,9 +8999,9 @@ without returning JSON. The same server reads figures by default (<code>VISION_P
 (<code>vllm serve --api-key</code>). It applies to Stage 3 and to figures. Unset, Stage 3
 sends the placeholder <code>vllm</code>, and figure requests carry no <code>Authorization</code> header.</p>
 <h3 id="ollama-local-free">Ollama (local, free)<a class="headerlink" href="#ollama-local-free" title="Permanent link">&para;</a></h3>
-<p><div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>LLM_PROVIDER=ollama
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>OLLAMA_BASE_URL=http://localhost:11434
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>OLLAMA_MODEL=mistral
+<p><div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>LLM_PROVIDER=ollama
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>OLLAMA_BASE_URL=http://localhost:11434
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>OLLAMA_MODEL=mistral
 </code></pre></div>
 Pull a model first: <code>ollama pull mistral</code>. Models smaller than ~13B may produce malformed JSON.
 If <code>OLLAMA_MODEL</code> is left unset the code falls back to <code>llama3.2</code>, not <code>mistral</code> — set it explicitly.
@@ -8976,70 +9015,70 @@ If <code>OLLAMA_MODEL</code> is left unset the code falls back to <code>llama3.2
 <h3 id="running-without-an-llm">Running without an LLM<a class="headerlink" href="#running-without-an-llm" title="Permanent link">&para;</a></h3>
 <p>Leave <code>ANTHROPIC_API_KEY</code> unset. Stage 3 is skipped. The pipeline still produces a valid STIX bundle from the Stage 1, 2, 2b, 2c, 2d and 2e results (every offline stage). This is the state of a fresh install as shipped, and the interface says so rather than leaving the bundle silently poorer (ADR-0112, issue #939): the dashboard and each report's page carry a banner naming what the result is missing (technique selection, LLM relationships, figure reading) and linking to the <a href="../web-ui/#installation-page-adr-0112">Installation page</a>, whose diagnostic route (<code>GET /api/llm/diagnostic</code>, <a href="../api/#install-diagnostic-adr-0112">api.md</a>) reports the provider, whether its model answers, whether the image probe passes and whether the default marking may leave — and the qualified configuration of <a href="#qualified-for-10">ADR-0100</a> to copy.</p>
 <h2 id="nlp-stages">NLP stages<a class="headerlink" href="#nlp-stages" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a># Stage 2c — Semantic TTP embedding model
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a># Default: all-MiniLM-L6-v2 (80 MB, fast)
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a># Alternative: ehsanaghaei/SecureBERT-Plus (500 MB; its paper's +8-12% F1 on CTI text
-<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a># did not carry over: ADR-0023 measured no gain here, so it is not recommended)
-<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a># After changing: docker compose run --rm dev python scripts/build_indexes.py --only embeddings,
-<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a># then make docker-build: the cache lives in pipeline/data/, baked into the image
-<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>TTP_EMBEDDING_MODEL=all-MiniLM-L6-v2
-<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>
-<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a># Stage 2c — semantic precision tuning (ADR-0011 Phase A). Thresholds are
-<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a># model-specific and resolved automatically (per-model defaults → embedding
-<a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a># manifest → these overrides). Set only to hand-tune; leave unset for defaults.
-<a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a># TTP_HIGH_THRESHOLD=0.62     # ≥ this → high confidence (wins over the LLM)
-<a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a># TTP_MEDIUM_THRESHOLD=0.48   # ≥ this → medium candidate; &lt; this → discarded
-<a id="__codelineno-10-14" name="__codelineno-10-14" href="#__codelineno-10-14"></a># TTP_TOP2_MARGIN=0.05        # drop a 2nd match for the same sentence beyond this
-<a id="__codelineno-10-15" name="__codelineno-10-15" href="#__codelineno-10-15"></a>#                             # cosine gap from the top match
-<a id="__codelineno-10-16" name="__codelineno-10-16" href="#__codelineno-10-16"></a>
-<a id="__codelineno-10-17" name="__codelineno-10-17" href="#__codelineno-10-17"></a># Stage 2d — CyNER 2.0 cybersecurity NER (DeBERTa-v3; model card F1 91.88%, not measured here)
-<a id="__codelineno-10-18" name="__codelineno-10-18" href="#__codelineno-10-18"></a># CYNER_ENABLED=false   # off by default (ADR-0099); true runs the stage
-<a id="__codelineno-10-19" name="__codelineno-10-19" href="#__codelineno-10-19"></a># CYNER_MODEL=PranavaKailash/CyNER-2.0-DeBERTa-v3-base   # default; override to swap models
-<a id="__codelineno-10-20" name="__codelineno-10-20" href="#__codelineno-10-20"></a>
-<a id="__codelineno-10-21" name="__codelineno-10-21" href="#__codelineno-10-21"></a># Stage 2 and 2d, precision filters (ADR-0088, docs/eval/ner-precision-2026-10.md):
-<a id="__codelineno-10-22" name="__codelineno-10-22" href="#__codelineno-10-22"></a># a CyNER threat actor written as ordinary language ("cybercriminals",
-<a id="__codelineno-10-23" name="__codelineno-10-23" href="#__codelineno-10-23"></a># "Chinese threat actors", "Iran") is dropped, and a spaCy location is kept
-<a id="__codelineno-10-24" name="__codelineno-10-24" href="#__codelineno-10-24"></a># only when it can be a place name ("C&amp;C", "XSS" go; "the United States"
-<a id="__codelineno-10-25" name="__codelineno-10-25" href="#__codelineno-10-25"></a># becomes "United States").  false = the behaviour before the filters.
-<a id="__codelineno-10-26" name="__codelineno-10-26" href="#__codelineno-10-26"></a># NER_PRECISION_FILTERS=true
-<a id="__codelineno-10-27" name="__codelineno-10-27" href="#__codelineno-10-27"></a>
-<a id="__codelineno-10-28" name="__codelineno-10-28" href="#__codelineno-10-28"></a># Stage 2, spaCy NER: at most this many characters of the text one
-<a id="__codelineno-10-29" name="__codelineno-10-29" href="#__codelineno-10-29"></a># extract_entities() call parses.  When the cap cuts, the stage report says
-<a id="__codelineno-10-30" name="__codelineno-10-30" href="#__codelineno-10-30"></a># how much of the document spaCy read (#940, ADR-0110).
-<a id="__codelineno-10-31" name="__codelineno-10-31" href="#__codelineno-10-31"></a># A positive integer is expected; 0 or a negative value is clamped to 0
-<a id="__codelineno-10-32" name="__codelineno-10-32" href="#__codelineno-10-32"></a># ("read nothing"), and reported as such.
-<a id="__codelineno-10-33" name="__codelineno-10-33" href="#__codelineno-10-33"></a># SPACY_MAX_TEXT_CHARS=100000
-<a id="__codelineno-10-34" name="__codelineno-10-34" href="#__codelineno-10-34"></a>
-<a id="__codelineno-10-35" name="__codelineno-10-35" href="#__codelineno-10-35"></a># Stage 2e — GLiNER zero-shot NER
-<a id="__codelineno-10-36" name="__codelineno-10-36" href="#__codelineno-10-36"></a># urchade/gliner_large-v2.1  (recommended, best accuracy, ~1.8 GB)
-<a id="__codelineno-10-37" name="__codelineno-10-37" href="#__codelineno-10-37"></a># urchade/gliner_medium-v2.1 (good accuracy/speed balance, ~0.8 GB)
-<a id="__codelineno-10-38" name="__codelineno-10-38" href="#__codelineno-10-38"></a># urchade/gliner_small-v2.1  (fastest, lower recall, ~0.6 GB)
-<a id="__codelineno-10-39" name="__codelineno-10-39" href="#__codelineno-10-39"></a>GLINER_MODEL=urchade/gliner_large-v2.1
-<a id="__codelineno-10-40" name="__codelineno-10-40" href="#__codelineno-10-40"></a>GLINER_THRESHOLD=0.40
-<a id="__codelineno-10-41" name="__codelineno-10-41" href="#__codelineno-10-41"></a>GLINER_ENABLED=true
-<a id="__codelineno-10-42" name="__codelineno-10-42" href="#__codelineno-10-42"></a># ADR-0098 — the entity types Stage 2e asks its model for, separated by commas,
-<a id="__codelineno-10-43" name="__codelineno-10-43" href="#__codelineno-10-43"></a># among: identity (targeted sectors), location (targeted countries), campaign,
-<a id="__codelineno-10-44" name="__codelineno-10-44" href="#__codelineno-10-44"></a># infrastructure, malware, threat_actor.  Default: identity,location,infrastructure
-<a id="__codelineno-10-45" name="__codelineno-10-45" href="#__codelineno-10-45"></a># (ADR-0098, #977).  Empty: the stage is skipped ("disabled: GLINER_ENTITY_TYPES
-<a id="__codelineno-10-46" name="__codelineno-10-46" href="#__codelineno-10-46"></a># names no entity type") and its model is not loaded.  Each type named adds
-<a id="__codelineno-10-47" name="__codelineno-10-47" href="#__codelineno-10-47"></a># entities to the bundles: the measures per type are in the ADR.
-<a id="__codelineno-10-48" name="__codelineno-10-48" href="#__codelineno-10-48"></a>GLINER_ENTITY_TYPES=identity,location,infrastructure
-<a id="__codelineno-10-49" name="__codelineno-10-49" href="#__codelineno-10-49"></a>
-<a id="__codelineno-10-50" name="__codelineno-10-50" href="#__codelineno-10-50"></a># ADR-0051 — per-(source, entity_type) cutoffs calibrated from the analysts'
-<a id="__codelineno-10-51" name="__codelineno-10-51" href="#__codelineno-10-51"></a># accept/reject decisions override GLINER_THRESHOLD / CyNER's 0.70 once stored
-<a id="__codelineno-10-52" name="__codelineno-10-52" href="#__codelineno-10-52"></a># (`docker compose run --rm dev python -m scripts.calibrate_thresholds --apply`,
-<a id="__codelineno-10-53" name="__codelineno-10-53" href="#__codelineno-10-53"></a># or POST /api/thresholds/recalibrate).  false ignores every stored row.
-<a id="__codelineno-10-54" name="__codelineno-10-54" href="#__codelineno-10-54"></a>THRESHOLD_CALIBRATION_ENABLED=true
-<a id="__codelineno-10-55" name="__codelineno-10-55" href="#__codelineno-10-55"></a># ADR-0052 — deny / promote rows grown from the same decisions (a value the
-<a id="__codelineno-10-56" name="__codelineno-10-56" href="#__codelineno-10-56"></a># analysts keep rejecting is dropped at every NER stage; a name they keep
-<a id="__codelineno-10-57" name="__codelineno-10-57" href="#__codelineno-10-57"></a># accepting joins the gazetteer), proposed by `docker compose run --rm dev
-<a id="__codelineno-10-58" name="__codelineno-10-58" href="#__codelineno-10-58"></a># python -m scripts.promote_overrides` and activated by a person.  false ignores them.
-<a id="__codelineno-10-59" name="__codelineno-10-59" href="#__codelineno-10-59"></a>ENTITY_OVERRIDES_ENABLED=true
-<a id="__codelineno-10-60" name="__codelineno-10-60" href="#__codelineno-10-60"></a># Stage 2b — the ordinary-word policy (docs/gazetteer-ordinary-words.md).
-<a id="__codelineno-10-61" name="__codelineno-10-61" href="#__codelineno-10-61"></a># shadow: match as before, count what the policy would withhold (the stage
-<a id="__codelineno-10-62" name="__codelineno-10-62" href="#__codelineno-10-62"></a># report's policy_* counts); apply: withhold it, for measurement until the
-<a id="__codelineno-10-63" name="__codelineno-10-63" href="#__codelineno-10-63"></a># acceptance gates pass (scripts/measure_gazetteer_policy.py); off: no policy.
-<a id="__codelineno-10-64" name="__codelineno-10-64" href="#__codelineno-10-64"></a># GAZETTEER_POLICY=shadow
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a># Stage 2c — Semantic TTP embedding model
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a># Default: all-MiniLM-L6-v2 (80 MB, fast)
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a># Alternative: ehsanaghaei/SecureBERT-Plus (500 MB; its paper's +8-12% F1 on CTI text
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a># did not carry over: ADR-0023 measured no gain here, so it is not recommended)
+<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a># After changing: docker compose run --rm dev python scripts/build_indexes.py --only embeddings,
+<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a># then make docker-build: the cache lives in pipeline/data/, baked into the image
+<a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a>TTP_EMBEDDING_MODEL=all-MiniLM-L6-v2
+<a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a>
+<a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a># Stage 2c — semantic precision tuning (ADR-0011 Phase A). Thresholds are
+<a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a># model-specific and resolved automatically (per-model defaults → embedding
+<a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a># manifest → these overrides). Set only to hand-tune; leave unset for defaults.
+<a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a># TTP_HIGH_THRESHOLD=0.62     # ≥ this → high confidence (wins over the LLM)
+<a id="__codelineno-11-13" name="__codelineno-11-13" href="#__codelineno-11-13"></a># TTP_MEDIUM_THRESHOLD=0.48   # ≥ this → medium candidate; &lt; this → discarded
+<a id="__codelineno-11-14" name="__codelineno-11-14" href="#__codelineno-11-14"></a># TTP_TOP2_MARGIN=0.05        # drop a 2nd match for the same sentence beyond this
+<a id="__codelineno-11-15" name="__codelineno-11-15" href="#__codelineno-11-15"></a>#                             # cosine gap from the top match
+<a id="__codelineno-11-16" name="__codelineno-11-16" href="#__codelineno-11-16"></a>
+<a id="__codelineno-11-17" name="__codelineno-11-17" href="#__codelineno-11-17"></a># Stage 2d — CyNER 2.0 cybersecurity NER (DeBERTa-v3; model card F1 91.88%, not measured here)
+<a id="__codelineno-11-18" name="__codelineno-11-18" href="#__codelineno-11-18"></a># CYNER_ENABLED=false   # off by default (ADR-0099); true runs the stage
+<a id="__codelineno-11-19" name="__codelineno-11-19" href="#__codelineno-11-19"></a># CYNER_MODEL=PranavaKailash/CyNER-2.0-DeBERTa-v3-base   # default; override to swap models
+<a id="__codelineno-11-20" name="__codelineno-11-20" href="#__codelineno-11-20"></a>
+<a id="__codelineno-11-21" name="__codelineno-11-21" href="#__codelineno-11-21"></a># Stage 2 and 2d, precision filters (ADR-0088, docs/eval/ner-precision-2026-10.md):
+<a id="__codelineno-11-22" name="__codelineno-11-22" href="#__codelineno-11-22"></a># a CyNER threat actor written as ordinary language ("cybercriminals",
+<a id="__codelineno-11-23" name="__codelineno-11-23" href="#__codelineno-11-23"></a># "Chinese threat actors", "Iran") is dropped, and a spaCy location is kept
+<a id="__codelineno-11-24" name="__codelineno-11-24" href="#__codelineno-11-24"></a># only when it can be a place name ("C&amp;C", "XSS" go; "the United States"
+<a id="__codelineno-11-25" name="__codelineno-11-25" href="#__codelineno-11-25"></a># becomes "United States").  false = the behaviour before the filters.
+<a id="__codelineno-11-26" name="__codelineno-11-26" href="#__codelineno-11-26"></a># NER_PRECISION_FILTERS=true
+<a id="__codelineno-11-27" name="__codelineno-11-27" href="#__codelineno-11-27"></a>
+<a id="__codelineno-11-28" name="__codelineno-11-28" href="#__codelineno-11-28"></a># Stage 2, spaCy NER: at most this many characters of the text one
+<a id="__codelineno-11-29" name="__codelineno-11-29" href="#__codelineno-11-29"></a># extract_entities() call parses.  When the cap cuts, the stage report says
+<a id="__codelineno-11-30" name="__codelineno-11-30" href="#__codelineno-11-30"></a># how much of the document spaCy read (#940, ADR-0110).
+<a id="__codelineno-11-31" name="__codelineno-11-31" href="#__codelineno-11-31"></a># A positive integer is expected; 0 or a negative value is clamped to 0
+<a id="__codelineno-11-32" name="__codelineno-11-32" href="#__codelineno-11-32"></a># ("read nothing"), and reported as such.
+<a id="__codelineno-11-33" name="__codelineno-11-33" href="#__codelineno-11-33"></a># SPACY_MAX_TEXT_CHARS=100000
+<a id="__codelineno-11-34" name="__codelineno-11-34" href="#__codelineno-11-34"></a>
+<a id="__codelineno-11-35" name="__codelineno-11-35" href="#__codelineno-11-35"></a># Stage 2e — GLiNER zero-shot NER
+<a id="__codelineno-11-36" name="__codelineno-11-36" href="#__codelineno-11-36"></a># urchade/gliner_large-v2.1  (recommended, best accuracy, ~1.8 GB)
+<a id="__codelineno-11-37" name="__codelineno-11-37" href="#__codelineno-11-37"></a># urchade/gliner_medium-v2.1 (good accuracy/speed balance, ~0.8 GB)
+<a id="__codelineno-11-38" name="__codelineno-11-38" href="#__codelineno-11-38"></a># urchade/gliner_small-v2.1  (fastest, lower recall, ~0.6 GB)
+<a id="__codelineno-11-39" name="__codelineno-11-39" href="#__codelineno-11-39"></a>GLINER_MODEL=urchade/gliner_large-v2.1
+<a id="__codelineno-11-40" name="__codelineno-11-40" href="#__codelineno-11-40"></a>GLINER_THRESHOLD=0.40
+<a id="__codelineno-11-41" name="__codelineno-11-41" href="#__codelineno-11-41"></a>GLINER_ENABLED=true
+<a id="__codelineno-11-42" name="__codelineno-11-42" href="#__codelineno-11-42"></a># ADR-0098 — the entity types Stage 2e asks its model for, separated by commas,
+<a id="__codelineno-11-43" name="__codelineno-11-43" href="#__codelineno-11-43"></a># among: identity (targeted sectors), location (targeted countries), campaign,
+<a id="__codelineno-11-44" name="__codelineno-11-44" href="#__codelineno-11-44"></a># infrastructure, malware, threat_actor.  Default: identity,location,infrastructure
+<a id="__codelineno-11-45" name="__codelineno-11-45" href="#__codelineno-11-45"></a># (ADR-0098, #977).  Empty: the stage is skipped ("disabled: GLINER_ENTITY_TYPES
+<a id="__codelineno-11-46" name="__codelineno-11-46" href="#__codelineno-11-46"></a># names no entity type") and its model is not loaded.  Each type named adds
+<a id="__codelineno-11-47" name="__codelineno-11-47" href="#__codelineno-11-47"></a># entities to the bundles: the measures per type are in the ADR.
+<a id="__codelineno-11-48" name="__codelineno-11-48" href="#__codelineno-11-48"></a>GLINER_ENTITY_TYPES=identity,location,infrastructure
+<a id="__codelineno-11-49" name="__codelineno-11-49" href="#__codelineno-11-49"></a>
+<a id="__codelineno-11-50" name="__codelineno-11-50" href="#__codelineno-11-50"></a># ADR-0051 — per-(source, entity_type) cutoffs calibrated from the analysts'
+<a id="__codelineno-11-51" name="__codelineno-11-51" href="#__codelineno-11-51"></a># accept/reject decisions override GLINER_THRESHOLD / CyNER's 0.70 once stored
+<a id="__codelineno-11-52" name="__codelineno-11-52" href="#__codelineno-11-52"></a># (`docker compose run --rm dev python -m scripts.calibrate_thresholds --apply`,
+<a id="__codelineno-11-53" name="__codelineno-11-53" href="#__codelineno-11-53"></a># or POST /api/thresholds/recalibrate).  false ignores every stored row.
+<a id="__codelineno-11-54" name="__codelineno-11-54" href="#__codelineno-11-54"></a>THRESHOLD_CALIBRATION_ENABLED=true
+<a id="__codelineno-11-55" name="__codelineno-11-55" href="#__codelineno-11-55"></a># ADR-0052 — deny / promote rows grown from the same decisions (a value the
+<a id="__codelineno-11-56" name="__codelineno-11-56" href="#__codelineno-11-56"></a># analysts keep rejecting is dropped at every NER stage; a name they keep
+<a id="__codelineno-11-57" name="__codelineno-11-57" href="#__codelineno-11-57"></a># accepting joins the gazetteer), proposed by `docker compose run --rm dev
+<a id="__codelineno-11-58" name="__codelineno-11-58" href="#__codelineno-11-58"></a># python -m scripts.promote_overrides` and activated by a person.  false ignores them.
+<a id="__codelineno-11-59" name="__codelineno-11-59" href="#__codelineno-11-59"></a>ENTITY_OVERRIDES_ENABLED=true
+<a id="__codelineno-11-60" name="__codelineno-11-60" href="#__codelineno-11-60"></a># Stage 2b — the ordinary-word policy (docs/gazetteer-ordinary-words.md).
+<a id="__codelineno-11-61" name="__codelineno-11-61" href="#__codelineno-11-61"></a># shadow: match as before, count what the policy would withhold (the stage
+<a id="__codelineno-11-62" name="__codelineno-11-62" href="#__codelineno-11-62"></a># report's policy_* counts); apply: withhold it, for measurement until the
+<a id="__codelineno-11-63" name="__codelineno-11-63" href="#__codelineno-11-63"></a># acceptance gates pass (scripts/measure_gazetteer_policy.py); off: no policy.
+<a id="__codelineno-11-64" name="__codelineno-11-64" href="#__codelineno-11-64"></a># GAZETTEER_POLICY=shadow
 </code></pre></div>
 <h2 id="egress-policy-tlp">Egress policy (TLP)<a class="headerlink" href="#egress-policy-tlp" title="Permanent link">&para;</a></h2>
 <p>A report's TLP decides which providers may receive its text and its figures
@@ -9075,9 +9114,9 @@ hostname: one with a colon is ignored, with a warning. When <code>HTTPS_PROXY</c
 (exact name, domain suffix, address or network), the provider is not local, and the
 refusal says so. <code>anthropic</code>, <code>gemini</code> and <code>mistral</code> are always external; the
 recorded host of <code>anthropic</code> is the one of <code>ANTHROPIC_BASE_URL</code> when set.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a># Hostnames that count as local, comma-separated, case-insensitive. Replaces the
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a># default: localhost, the Compose service name and the Docker host alias.
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a># LLM_LOCAL_HOSTS=localhost,ollama,host.docker.internal
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a># Hostnames that count as local, comma-separated, case-insensitive. Replaces the
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a># default: localhost, the Compose service name and the Docker host alias.
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a># LLM_LOCAL_HOSTS=localhost,ollama,host.docker.internal
 </code></pre></div>
 <p>A forbidden combination is refused before any call. Stage 3, and with it 3d, 3e,
 3f, 3doc and the Stage 4c long-distance inference, are skipped with the reason
@@ -9102,102 +9141,102 @@ says so; a named <code>VISION_PROVIDER</code> is the operator's explicit choice 
 affected. A PDF costs up to 40 reads (<code>claude-haiku-5-5</code> by default on
 <code>anthropic</code>). An existing <code>.env</code> that says <code>VISION_PROVIDER=none</code> keeps figures off
 until it says <code>auto</code>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a># Vision backend for Stage 1f:
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a># auto       (default) the provider of LLM_PROVIDER, when it is one of the four
-<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>#            below, on the model it would use if named here; gemini and
-<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>#            lmstudio have no figure reader, so Stage 1f is skipped
-<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a># none       Stage 1f is off; figures are not read
-<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a># anthropic  default model claude-haiku-5-5
-<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a># ollama     default model qwen3.8 — needs a model with the `vision`
-<a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a>#            capability; check with: curl -s $OLLAMA_BASE_URL/api/tags
-<a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a># mistral    VISION_MODEL is REQUIRED — no default is assumed, because no
-<a id="__codelineno-12-10" name="__codelineno-12-10" href="#__codelineno-12-10"></a>#            vision-capable Mistral model name was verified against a live
-<a id="__codelineno-12-11" name="__codelineno-12-11" href="#__codelineno-12-11"></a>#            account and a guessed one fails confusingly
-<a id="__codelineno-12-12" name="__codelineno-12-12" href="#__codelineno-12-12"></a># vllm       default model VLLM_MODEL, on VLLM_BASE_URL — must be a multimodal
-<a id="__codelineno-12-13" name="__codelineno-12-13" href="#__codelineno-12-13"></a>#            model; the probe checks the name is served, then sends one image
-<a id="__codelineno-12-14" name="__codelineno-12-14" href="#__codelineno-12-14"></a>#
-<a id="__codelineno-12-15" name="__codelineno-12-15" href="#__codelineno-12-15"></a># The model is probed for image support before any figure is sent, unless
-<a id="__codelineno-12-16" name="__codelineno-12-16" href="#__codelineno-12-16"></a># VISION_ASSUME_CAPABLE is set (below). A model that
-<a id="__codelineno-12-17" name="__codelineno-12-17" href="#__codelineno-12-17"></a># cannot see disables Stage 1f (a warning for a named provider, INFO and not
-<a id="__codelineno-12-18" name="__codelineno-12-18" href="#__codelineno-12-18"></a># WARNING under auto); it is never called anyway. A named provider overrides
-<a id="__codelineno-12-19" name="__codelineno-12-19" href="#__codelineno-12-19"></a># LLM_PROVIDER.
-<a id="__codelineno-12-20" name="__codelineno-12-20" href="#__codelineno-12-20"></a>VISION_PROVIDER=auto
-<a id="__codelineno-12-21" name="__codelineno-12-21" href="#__codelineno-12-21"></a>VISION_MODEL=
-<a id="__codelineno-12-22" name="__codelineno-12-22" href="#__codelineno-12-22"></a>VISION_TIMEOUT_S=120
-<a id="__codelineno-12-23" name="__codelineno-12-23" href="#__codelineno-12-23"></a>
-<a id="__codelineno-12-24" name="__codelineno-12-24" href="#__codelineno-12-24"></a># Figure reads kept in flight. Ollama sits at 1 — one GPU, shared with other
-<a id="__codelineno-12-25" name="__codelineno-12-25" href="#__codelineno-12-25"></a># local workloads (ADR-0033 §5), and measured: raising it to 4 overlapped the
-<a id="__codelineno-12-26" name="__codelineno-12-26" href="#__codelineno-12-26"></a># work (1.89x) but inflated each call ~43s -&gt; ~127s, so per-figure throughput got
-<a id="__codelineno-12-27" name="__codelineno-12-27" href="#__codelineno-12-27"></a># worse. Raise it for a hosted endpoint. anthropic and mistral use 4 regardless.
-<a id="__codelineno-12-28" name="__codelineno-12-28" href="#__codelineno-12-28"></a># VISION_CONCURRENCY=1
-<a id="__codelineno-12-29" name="__codelineno-12-29" href="#__codelineno-12-29"></a>
-<a id="__codelineno-12-30" name="__codelineno-12-30" href="#__codelineno-12-30"></a># Waives the capability probe above. Only set this when you KNOW your model
-<a id="__codelineno-12-31" name="__codelineno-12-31" href="#__codelineno-12-31"></a># reads images and its provider does not publish a capability endpoint we can
-<a id="__codelineno-12-32" name="__codelineno-12-32" href="#__codelineno-12-32"></a># read (Mistral). It logs a warning every time it fires.
-<a id="__codelineno-12-33" name="__codelineno-12-33" href="#__codelineno-12-33"></a># VISION_ASSUME_CAPABLE=1
-<a id="__codelineno-12-34" name="__codelineno-12-34" href="#__codelineno-12-34"></a>
-<a id="__codelineno-12-35" name="__codelineno-12-35" href="#__codelineno-12-35"></a># At most this many figures read per PDF.  When the cap cuts, the stage report
-<a id="__codelineno-12-36" name="__codelineno-12-36" href="#__codelineno-12-36"></a># says how many figures were left unread (#940, ADR-0110).
-<a id="__codelineno-12-37" name="__codelineno-12-37" href="#__codelineno-12-37"></a># A positive integer is expected; 0 or a negative value is clamped to 0
-<a id="__codelineno-12-38" name="__codelineno-12-38" href="#__codelineno-12-38"></a># ("read no figure"), and reported as such.
-<a id="__codelineno-12-39" name="__codelineno-12-39" href="#__codelineno-12-39"></a># FIGURES_MAX_READ=40
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a># Vision backend for Stage 1f:
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a># auto       (default) the provider of LLM_PROVIDER, when it is one of the four
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>#            below, on the model it would use if named here; gemini and
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>#            lmstudio have no figure reader, so Stage 1f is skipped
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a># none       Stage 1f is off; figures are not read
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a># anthropic  default model claude-haiku-5-5
+<a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a># ollama     default model qwen3.8 — needs a model with the `vision`
+<a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a>#            capability; check with: curl -s $OLLAMA_BASE_URL/api/tags
+<a id="__codelineno-13-9" name="__codelineno-13-9" href="#__codelineno-13-9"></a># mistral    VISION_MODEL is REQUIRED — no default is assumed, because no
+<a id="__codelineno-13-10" name="__codelineno-13-10" href="#__codelineno-13-10"></a>#            vision-capable Mistral model name was verified against a live
+<a id="__codelineno-13-11" name="__codelineno-13-11" href="#__codelineno-13-11"></a>#            account and a guessed one fails confusingly
+<a id="__codelineno-13-12" name="__codelineno-13-12" href="#__codelineno-13-12"></a># vllm       default model VLLM_MODEL, on VLLM_BASE_URL — must be a multimodal
+<a id="__codelineno-13-13" name="__codelineno-13-13" href="#__codelineno-13-13"></a>#            model; the probe checks the name is served, then sends one image
+<a id="__codelineno-13-14" name="__codelineno-13-14" href="#__codelineno-13-14"></a>#
+<a id="__codelineno-13-15" name="__codelineno-13-15" href="#__codelineno-13-15"></a># The model is probed for image support before any figure is sent, unless
+<a id="__codelineno-13-16" name="__codelineno-13-16" href="#__codelineno-13-16"></a># VISION_ASSUME_CAPABLE is set (below). A model that
+<a id="__codelineno-13-17" name="__codelineno-13-17" href="#__codelineno-13-17"></a># cannot see disables Stage 1f (a warning for a named provider, INFO and not
+<a id="__codelineno-13-18" name="__codelineno-13-18" href="#__codelineno-13-18"></a># WARNING under auto); it is never called anyway. A named provider overrides
+<a id="__codelineno-13-19" name="__codelineno-13-19" href="#__codelineno-13-19"></a># LLM_PROVIDER.
+<a id="__codelineno-13-20" name="__codelineno-13-20" href="#__codelineno-13-20"></a>VISION_PROVIDER=auto
+<a id="__codelineno-13-21" name="__codelineno-13-21" href="#__codelineno-13-21"></a>VISION_MODEL=
+<a id="__codelineno-13-22" name="__codelineno-13-22" href="#__codelineno-13-22"></a>VISION_TIMEOUT_S=120
+<a id="__codelineno-13-23" name="__codelineno-13-23" href="#__codelineno-13-23"></a>
+<a id="__codelineno-13-24" name="__codelineno-13-24" href="#__codelineno-13-24"></a># Figure reads kept in flight. Ollama sits at 1 — one GPU, shared with other
+<a id="__codelineno-13-25" name="__codelineno-13-25" href="#__codelineno-13-25"></a># local workloads (ADR-0033 §5), and measured: raising it to 4 overlapped the
+<a id="__codelineno-13-26" name="__codelineno-13-26" href="#__codelineno-13-26"></a># work (1.89x) but inflated each call ~43s -&gt; ~127s, so per-figure throughput got
+<a id="__codelineno-13-27" name="__codelineno-13-27" href="#__codelineno-13-27"></a># worse. Raise it for a hosted endpoint. anthropic and mistral use 4 regardless.
+<a id="__codelineno-13-28" name="__codelineno-13-28" href="#__codelineno-13-28"></a># VISION_CONCURRENCY=1
+<a id="__codelineno-13-29" name="__codelineno-13-29" href="#__codelineno-13-29"></a>
+<a id="__codelineno-13-30" name="__codelineno-13-30" href="#__codelineno-13-30"></a># Waives the capability probe above. Only set this when you KNOW your model
+<a id="__codelineno-13-31" name="__codelineno-13-31" href="#__codelineno-13-31"></a># reads images and its provider does not publish a capability endpoint we can
+<a id="__codelineno-13-32" name="__codelineno-13-32" href="#__codelineno-13-32"></a># read (Mistral). It logs a warning every time it fires.
+<a id="__codelineno-13-33" name="__codelineno-13-33" href="#__codelineno-13-33"></a># VISION_ASSUME_CAPABLE=1
+<a id="__codelineno-13-34" name="__codelineno-13-34" href="#__codelineno-13-34"></a>
+<a id="__codelineno-13-35" name="__codelineno-13-35" href="#__codelineno-13-35"></a># At most this many figures read per PDF.  When the cap cuts, the stage report
+<a id="__codelineno-13-36" name="__codelineno-13-36" href="#__codelineno-13-36"></a># says how many figures were left unread (#940, ADR-0110).
+<a id="__codelineno-13-37" name="__codelineno-13-37" href="#__codelineno-13-37"></a># A positive integer is expected; 0 or a negative value is clamped to 0
+<a id="__codelineno-13-38" name="__codelineno-13-38" href="#__codelineno-13-38"></a># ("read no figure"), and reported as such.
+<a id="__codelineno-13-39" name="__codelineno-13-39" href="#__codelineno-13-39"></a># FIGURES_MAX_READ=40
 </code></pre></div>
 <p><code>docker compose run --rm dev python -m pipeline.vlm</code> reports what the current
 environment resolves to and why, without starting the pipeline.</p>
 <h2 id="advanced">Advanced<a class="headerlink" href="#advanced" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a># Stage 3 — Parallelism (LLM chunks processed concurrently)
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>LLM_PARALLELISM=3
-<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a># Stage 3 — Checkpoint frequency (save every N chunk completions)
-<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>CHECKPOINT_EVERY=5
-<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a># Stage 3 — Per-request timeout (seconds)
-<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>LLM_TIMEOUT=120
-<a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a>
-<a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a># Stage 3d — Self-verification of relationships
-<a id="__codelineno-13-9" name="__codelineno-13-9" href="#__codelineno-13-9"></a># Adds ~1.4× LLM calls.  The aCTIon paper reports 27% → 8% hallucination on its
-<a id="__codelineno-13-10" name="__codelineno-13-10" href="#__codelineno-13-10"></a># own benchmark; CTIParsor's measured figure is the grounding harness's (docs/eval/)
-<a id="__codelineno-13-11" name="__codelineno-13-11" href="#__codelineno-13-11"></a>ENABLE_STIX_VERIFICATION=true
-<a id="__codelineno-13-12" name="__codelineno-13-12" href="#__codelineno-13-12"></a>STIX_VERIFY_MIN_RELS=1
-<a id="__codelineno-13-13" name="__codelineno-13-13" href="#__codelineno-13-13"></a>
-<a id="__codelineno-13-14" name="__codelineno-13-14" href="#__codelineno-13-14"></a># Stage 3f — Self-verification of TTPs (ADR-0011 Phase B).  On by default (`ENABLE_TTP_VERIFICATION=false` turns it off):
-<a id="__codelineno-13-15" name="__codelineno-13-15" href="#__codelineno-13-15"></a># TTP analogue of 3d: each LLM-extracted technique must be supported by a quoted
-<a id="__codelineno-13-16" name="__codelineno-13-16" href="#__codelineno-13-16"></a># sentence describing its use.  Only a HIGH-confidence semantic match waives the
-<a id="__codelineno-13-17" name="__codelineno-13-17" href="#__codelineno-13-17"></a># check — a medium one (≥ 0.48) is the nearest-but-wrong tier and must not grant
-<a id="__codelineno-13-18" name="__codelineno-13-18" href="#__codelineno-13-18"></a># a bypass.  Without this stage TTPs have no evidence gate at all.
-<a id="__codelineno-13-19" name="__codelineno-13-19" href="#__codelineno-13-19"></a>ENABLE_TTP_VERIFICATION=true
-<a id="__codelineno-13-20" name="__codelineno-13-20" href="#__codelineno-13-20"></a>TTP_VERIFY_MIN=1
-<a id="__codelineno-13-21" name="__codelineno-13-21" href="#__codelineno-13-21"></a>
-<a id="__codelineno-13-22" name="__codelineno-13-22" href="#__codelineno-13-22"></a># TTP mode (ADR-0072) — see "TTP mode: select or verify" below.
-<a id="__codelineno-13-23" name="__codelineno-13-23" href="#__codelineno-13-23"></a># TTP_MODE=select
-<a id="__codelineno-13-24" name="__codelineno-13-24" href="#__codelineno-13-24"></a>
-<a id="__codelineno-13-25" name="__codelineno-13-25" href="#__codelineno-13-25"></a># Stage 2c — taxonomies the semantic matcher may return (ATT&amp;CK-only default;
-<a id="__codelineno-13-26" name="__codelineno-13-26" href="#__codelineno-13-26"></a># "all" restores CAPEC, which otherwise shadows the real ATT&amp;CK technique)
-<a id="__codelineno-13-27" name="__codelineno-13-27" href="#__codelineno-13-27"></a># TTP_SEMANTIC_DOMAINS=enterprise-attack,mobile-attack,ics-attack
-<a id="__codelineno-13-28" name="__codelineno-13-28" href="#__codelineno-13-28"></a>
-<a id="__codelineno-13-29" name="__codelineno-13-29" href="#__codelineno-13-29"></a># Stage 3e — Cross-model consensus (anti-hallucination)
-<a id="__codelineno-13-30" name="__codelineno-13-30" href="#__codelineno-13-30"></a># Re-runs relationship-bearing chunks through a SECOND provider; agreement
-<a id="__codelineno-13-31" name="__codelineno-13-31" href="#__codelineno-13-31"></a># boosts confidence, single-model claims are penalised and can't auto-promote.
-<a id="__codelineno-13-32" name="__codelineno-13-32" href="#__codelineno-13-32"></a># CONSENSUS_PROVIDER must differ from LLM_PROVIDER and have its key set.
-<a id="__codelineno-13-33" name="__codelineno-13-33" href="#__codelineno-13-33"></a># CONSENSUS_PROVIDER=none, or an empty value, turns consensus off whatever
-<a id="__codelineno-13-34" name="__codelineno-13-34" href="#__codelineno-13-34"></a># ENABLE_CONSENSUS says.
-<a id="__codelineno-13-35" name="__codelineno-13-35" href="#__codelineno-13-35"></a>ENABLE_CONSENSUS=false
-<a id="__codelineno-13-36" name="__codelineno-13-36" href="#__codelineno-13-36"></a>CONSENSUS_PROVIDER=mistral
-<a id="__codelineno-13-37" name="__codelineno-13-37" href="#__codelineno-13-37"></a>
-<a id="__codelineno-13-38" name="__codelineno-13-38" href="#__codelineno-13-38"></a># Stage 4 — STIX provenance &amp; sharing metadata
-<a id="__codelineno-13-39" name="__codelineno-13-39" href="#__codelineno-13-39"></a># Every object is stamped with a TLP marking (object_marking_refs) and a
-<a id="__codelineno-13-40" name="__codelineno-13-40" href="#__codelineno-13-40"></a># created_by_ref pointing at an authoring Identity (the pipeline, not the actor).
-<a id="__codelineno-13-41" name="__codelineno-13-41" href="#__codelineno-13-41"></a>STIX_TLP=amber               # clear | green | amber | amber+strict | red (ADR-0073)
-<a id="__codelineno-13-42" name="__codelineno-13-42" href="#__codelineno-13-42"></a>STIX_AUTHOR_NAME=CTIParsor
-<a id="__codelineno-13-43" name="__codelineno-13-43" href="#__codelineno-13-43"></a>
-<a id="__codelineno-13-44" name="__codelineno-13-44" href="#__codelineno-13-44"></a># Stage 4/5 export — the mode of the bundle a finalize stores (ADR-0111, #929):
-<a id="__codelineno-13-45" name="__codelineno-13-45" href="#__codelineno-13-45"></a># all (default, the historical behaviour) ships pending rows too; reviewed_only
-<a id="__codelineno-13-46" name="__codelineno-13-46" href="#__codelineno-13-46"></a># ships only elements with a recorded positive decision (accepted = 1),
-<a id="__codelineno-13-47" name="__codelineno-13-47" href="#__codelineno-13-47"></a># an analyst's or the auto-accept policy's; human_only ships only what an analyst
-<a id="__codelineno-13-48" name="__codelineno-13-48" href="#__codelineno-13-48"></a># accepted, plus the objects of a supplied STIX bundle.  Every
-<a id="__codelineno-13-49" name="__codelineno-13-49" href="#__codelineno-13-49"></a># export stays downloadable per report (?mode=… on GET /api/jobs/{id}/bundle).
-<a id="__codelineno-13-50" name="__codelineno-13-50" href="#__codelineno-13-50"></a># EXPORT_MODE=all
-<a id="__codelineno-13-51" name="__codelineno-13-51" href="#__codelineno-13-51"></a>
-<a id="__codelineno-13-52" name="__codelineno-13-52" href="#__codelineno-13-52"></a># HuggingFace token (removes rate limits on model downloads)
-<a id="__codelineno-13-53" name="__codelineno-13-53" href="#__codelineno-13-53"></a>HF_TOKEN=
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a># Stage 3 — Parallelism (LLM chunks processed concurrently)
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>LLM_PARALLELISM=3
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a># Stage 3 — Checkpoint frequency (save every N chunk completions)
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>CHECKPOINT_EVERY=5
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a># Stage 3 — Per-request timeout (seconds)
+<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>LLM_TIMEOUT=120
+<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a>
+<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a># Stage 3d — Self-verification of relationships
+<a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a># Adds ~1.4× LLM calls.  The aCTIon paper reports 27% → 8% hallucination on its
+<a id="__codelineno-14-10" name="__codelineno-14-10" href="#__codelineno-14-10"></a># own benchmark; CTIParsor's measured figure is the grounding harness's (docs/eval/)
+<a id="__codelineno-14-11" name="__codelineno-14-11" href="#__codelineno-14-11"></a>ENABLE_STIX_VERIFICATION=true
+<a id="__codelineno-14-12" name="__codelineno-14-12" href="#__codelineno-14-12"></a>STIX_VERIFY_MIN_RELS=1
+<a id="__codelineno-14-13" name="__codelineno-14-13" href="#__codelineno-14-13"></a>
+<a id="__codelineno-14-14" name="__codelineno-14-14" href="#__codelineno-14-14"></a># Stage 3f — Self-verification of TTPs (ADR-0011 Phase B).  On by default (`ENABLE_TTP_VERIFICATION=false` turns it off):
+<a id="__codelineno-14-15" name="__codelineno-14-15" href="#__codelineno-14-15"></a># TTP analogue of 3d: each LLM-extracted technique must be supported by a quoted
+<a id="__codelineno-14-16" name="__codelineno-14-16" href="#__codelineno-14-16"></a># sentence describing its use.  Only a HIGH-confidence semantic match waives the
+<a id="__codelineno-14-17" name="__codelineno-14-17" href="#__codelineno-14-17"></a># check — a medium one (≥ 0.48) is the nearest-but-wrong tier and must not grant
+<a id="__codelineno-14-18" name="__codelineno-14-18" href="#__codelineno-14-18"></a># a bypass.  Without this stage TTPs have no evidence gate at all.
+<a id="__codelineno-14-19" name="__codelineno-14-19" href="#__codelineno-14-19"></a>ENABLE_TTP_VERIFICATION=true
+<a id="__codelineno-14-20" name="__codelineno-14-20" href="#__codelineno-14-20"></a>TTP_VERIFY_MIN=1
+<a id="__codelineno-14-21" name="__codelineno-14-21" href="#__codelineno-14-21"></a>
+<a id="__codelineno-14-22" name="__codelineno-14-22" href="#__codelineno-14-22"></a># TTP mode (ADR-0072) — see "TTP mode: select or verify" below.
+<a id="__codelineno-14-23" name="__codelineno-14-23" href="#__codelineno-14-23"></a># TTP_MODE=select
+<a id="__codelineno-14-24" name="__codelineno-14-24" href="#__codelineno-14-24"></a>
+<a id="__codelineno-14-25" name="__codelineno-14-25" href="#__codelineno-14-25"></a># Stage 2c — taxonomies the semantic matcher may return (ATT&amp;CK-only default;
+<a id="__codelineno-14-26" name="__codelineno-14-26" href="#__codelineno-14-26"></a># "all" restores CAPEC, which otherwise shadows the real ATT&amp;CK technique)
+<a id="__codelineno-14-27" name="__codelineno-14-27" href="#__codelineno-14-27"></a># TTP_SEMANTIC_DOMAINS=enterprise-attack,mobile-attack,ics-attack
+<a id="__codelineno-14-28" name="__codelineno-14-28" href="#__codelineno-14-28"></a>
+<a id="__codelineno-14-29" name="__codelineno-14-29" href="#__codelineno-14-29"></a># Stage 3e — Cross-model consensus (anti-hallucination)
+<a id="__codelineno-14-30" name="__codelineno-14-30" href="#__codelineno-14-30"></a># Re-runs relationship-bearing chunks through a SECOND provider; agreement
+<a id="__codelineno-14-31" name="__codelineno-14-31" href="#__codelineno-14-31"></a># boosts confidence, single-model claims are penalised and can't auto-promote.
+<a id="__codelineno-14-32" name="__codelineno-14-32" href="#__codelineno-14-32"></a># CONSENSUS_PROVIDER must differ from LLM_PROVIDER and have its key set.
+<a id="__codelineno-14-33" name="__codelineno-14-33" href="#__codelineno-14-33"></a># CONSENSUS_PROVIDER=none, or an empty value, turns consensus off whatever
+<a id="__codelineno-14-34" name="__codelineno-14-34" href="#__codelineno-14-34"></a># ENABLE_CONSENSUS says.
+<a id="__codelineno-14-35" name="__codelineno-14-35" href="#__codelineno-14-35"></a>ENABLE_CONSENSUS=false
+<a id="__codelineno-14-36" name="__codelineno-14-36" href="#__codelineno-14-36"></a>CONSENSUS_PROVIDER=mistral
+<a id="__codelineno-14-37" name="__codelineno-14-37" href="#__codelineno-14-37"></a>
+<a id="__codelineno-14-38" name="__codelineno-14-38" href="#__codelineno-14-38"></a># Stage 4 — STIX provenance &amp; sharing metadata
+<a id="__codelineno-14-39" name="__codelineno-14-39" href="#__codelineno-14-39"></a># Every object is stamped with a TLP marking (object_marking_refs) and a
+<a id="__codelineno-14-40" name="__codelineno-14-40" href="#__codelineno-14-40"></a># created_by_ref pointing at an authoring Identity (the pipeline, not the actor).
+<a id="__codelineno-14-41" name="__codelineno-14-41" href="#__codelineno-14-41"></a>STIX_TLP=amber               # clear | green | amber | amber+strict | red (ADR-0073)
+<a id="__codelineno-14-42" name="__codelineno-14-42" href="#__codelineno-14-42"></a>STIX_AUTHOR_NAME=CTIParsor
+<a id="__codelineno-14-43" name="__codelineno-14-43" href="#__codelineno-14-43"></a>
+<a id="__codelineno-14-44" name="__codelineno-14-44" href="#__codelineno-14-44"></a># Stage 4/5 export — the mode of the bundle a finalize stores (ADR-0111, #929):
+<a id="__codelineno-14-45" name="__codelineno-14-45" href="#__codelineno-14-45"></a># all (default, the historical behaviour) ships pending rows too; reviewed_only
+<a id="__codelineno-14-46" name="__codelineno-14-46" href="#__codelineno-14-46"></a># ships only elements with a recorded positive decision (accepted = 1),
+<a id="__codelineno-14-47" name="__codelineno-14-47" href="#__codelineno-14-47"></a># an analyst's or the auto-accept policy's; human_only ships only what an analyst
+<a id="__codelineno-14-48" name="__codelineno-14-48" href="#__codelineno-14-48"></a># accepted, plus the objects of a supplied STIX bundle.  Every
+<a id="__codelineno-14-49" name="__codelineno-14-49" href="#__codelineno-14-49"></a># export stays downloadable per report (?mode=… on GET /api/jobs/{id}/bundle).
+<a id="__codelineno-14-50" name="__codelineno-14-50" href="#__codelineno-14-50"></a># EXPORT_MODE=all
+<a id="__codelineno-14-51" name="__codelineno-14-51" href="#__codelineno-14-51"></a>
+<a id="__codelineno-14-52" name="__codelineno-14-52" href="#__codelineno-14-52"></a># HuggingFace token (removes rate limits on model downloads)
+<a id="__codelineno-14-53" name="__codelineno-14-53" href="#__codelineno-14-53"></a>HF_TOKEN=
 </code></pre></div>
 <h2 id="ttp-mode-select-or-verify">TTP mode: select or verify<a class="headerlink" href="#ttp-mode-select-or-verify" title="Permanent link">&para;</a></h2>
 <p><code>TTP_MODE</code> (ADR-0072) decides how techniques are found.</p>
@@ -9232,44 +9271,44 @@ retrieved candidates and lets the LLM's techniques through unchecked.</p>
 <p>Retrieval reads its corpus from <code>pipeline/data/attack_retrieval_*</code> (~35 MB),
 committed and baked into the image. Rebuild it after a MITRE ATT&amp;CK release,
 then rebuild the image:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>dev<span class="w"> </span>python<span class="w"> </span>scripts/build_indexes.py<span class="w"> </span>--only<span class="w"> </span>retrieval<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="w">  </span>--mobile<span class="w"> </span>&lt;mobile-attack.json&gt;<span class="w"> </span>--ics<span class="w"> </span>&lt;ics-attack.json&gt;
-<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>make<span class="w"> </span>docker-build<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>dev<span class="w"> </span>python<span class="w"> </span>scripts/build_indexes.py<span class="w"> </span>--only<span class="w"> </span>retrieval<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="w">  </span>--mobile<span class="w"> </span>&lt;mobile-attack.json&gt;<span class="w"> </span>--ics<span class="w"> </span>&lt;ics-attack.json&gt;
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>make<span class="w"> </span>docker-build<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
 </code></pre></div>
 <p>Without the corpus, Stage 2c reports itself unavailable and 3f selects among
 the LLM's own proposals only: technique F1 0.443 on dev, recall 0.364, below
 <code>verify</code> without 2c (<a href="../eval/baseline-2026-10/">baseline-2026-10</a>).</p>
 <p>Without an LLM provider, select mode cannot select: Stage 2c falls back to the
 <code>verify</code> detector and the run records it as an offline fallback.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a># Corpus retrieved from: short (the legacy cache), description, procedure or both
-<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a># TTP_RETRIEVAL_CORPUS=both
-<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a># Retriever: dense, bm25, minrank or rrf
-<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a># TTP_RETRIEVAL_METHOD=rrf
-<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a># Candidates kept per passage, then per chunk (the LLM's own proposals are added
-<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a># on top, never cut).  10 / 40 put 86% of the gold techniques in their own
-<a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a># chunk's list on AnnoCTR dev, 21 per chunk on average.
-<a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a># TTP_CANDIDATES_PER_PASSAGE=10
-<a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a># TTP_CANDIDATES_PER_CHUNK=40
-<a id="__codelineno-15-10" name="__codelineno-15-10" href="#__codelineno-15-10"></a># The technical-keyword allow-list, applied to retrieval
-<a id="__codelineno-15-11" name="__codelineno-15-11" href="#__codelineno-15-11"></a># TTP_RETRIEVAL_KEYWORD_GATE=true
-<a id="__codelineno-15-12" name="__codelineno-15-12" href="#__codelineno-15-12"></a># Chunks Stage 3 skips (no IoC, no known name) but with candidates get a
-<a id="__codelineno-15-13" name="__codelineno-15-13" href="#__codelineno-15-13"></a># selection call each: 36 more calls for at most 4% more recall on dev
-<a id="__codelineno-15-14" name="__codelineno-15-14" href="#__codelineno-15-14"></a># TTP_SELECT_SKIPPED_CHUNKS=false
-<a id="__codelineno-15-15" name="__codelineno-15-15" href="#__codelineno-15-15"></a># A selection quote shorter than this many words goes to review
-<a id="__codelineno-15-16" name="__codelineno-15-16" href="#__codelineno-15-16"></a># TTP_SELECT_MIN_QUOTE_WORDS=3
-<a id="__codelineno-15-17" name="__codelineno-15-17" href="#__codelineno-15-17"></a># Output-token ceiling of the selection call, never above LLM_MAX_OUTPUT_TOKENS:
-<a id="__codelineno-15-18" name="__codelineno-15-18" href="#__codelineno-15-18"></a># a looping answer stops there and keeps its complete choices (ADR-0072).
-<a id="__codelineno-15-19" name="__codelineno-15-19" href="#__codelineno-15-19"></a># Unset: 4096 on vLLM with thinking off, where it was measured; any other
-<a id="__codelineno-15-20" name="__codelineno-15-20" href="#__codelineno-15-20"></a># provider keeps LLM_MAX_OUTPUT_TOKENS (a model that reasons first can spend
-<a id="__codelineno-15-21" name="__codelineno-15-21" href="#__codelineno-15-21"></a># part of the budget before it answers)
-<a id="__codelineno-15-22" name="__codelineno-15-22" href="#__codelineno-15-22"></a># TTP_SELECT_MAX_OUTPUT_TOKENS=
-<a id="__codelineno-15-23" name="__codelineno-15-23" href="#__codelineno-15-23"></a># File of URL fragments: procedure examples citing one are not retrieved (the
-<a id="__codelineno-15-24" name="__codelineno-15-24" href="#__codelineno-15-24"></a># evaluation sets it so examples written from a scored report stay out)
-<a id="__codelineno-15-25" name="__codelineno-15-25" href="#__codelineno-15-25"></a># TTP_RETRIEVAL_EXCLUDE_CITED=
-<a id="__codelineno-15-26" name="__codelineno-15-26" href="#__codelineno-15-26"></a># ATT&amp;CK domains the selection's retrieval queries (#979): auto (default) is
-<a id="__codelineno-15-27" name="__codelineno-15-27" href="#__codelineno-15-27"></a># Enterprise, plus Mobile or ICS when the report names them twice or more;
-<a id="__codelineno-15-28" name="__codelineno-15-28" href="#__codelineno-15-28"></a># all is every domain TTP_SEMANTIC_DOMAINS enables; or a comma list.
-<a id="__codelineno-15-29" name="__codelineno-15-29" href="#__codelineno-15-29"></a># TTP_RETRIEVAL_DOMAINS=auto
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a># Corpus retrieved from: short (the legacy cache), description, procedure or both
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a># TTP_RETRIEVAL_CORPUS=both
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a># Retriever: dense, bm25, minrank or rrf
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a># TTP_RETRIEVAL_METHOD=rrf
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a># Candidates kept per passage, then per chunk (the LLM's own proposals are added
+<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a># on top, never cut).  10 / 40 put 86% of the gold techniques in their own
+<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a># chunk's list on AnnoCTR dev, 21 per chunk on average.
+<a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a># TTP_CANDIDATES_PER_PASSAGE=10
+<a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a># TTP_CANDIDATES_PER_CHUNK=40
+<a id="__codelineno-16-10" name="__codelineno-16-10" href="#__codelineno-16-10"></a># The technical-keyword allow-list, applied to retrieval
+<a id="__codelineno-16-11" name="__codelineno-16-11" href="#__codelineno-16-11"></a># TTP_RETRIEVAL_KEYWORD_GATE=true
+<a id="__codelineno-16-12" name="__codelineno-16-12" href="#__codelineno-16-12"></a># Chunks Stage 3 skips (no IoC, no known name) but with candidates get a
+<a id="__codelineno-16-13" name="__codelineno-16-13" href="#__codelineno-16-13"></a># selection call each: 36 more calls for at most 4% more recall on dev
+<a id="__codelineno-16-14" name="__codelineno-16-14" href="#__codelineno-16-14"></a># TTP_SELECT_SKIPPED_CHUNKS=false
+<a id="__codelineno-16-15" name="__codelineno-16-15" href="#__codelineno-16-15"></a># A selection quote shorter than this many words goes to review
+<a id="__codelineno-16-16" name="__codelineno-16-16" href="#__codelineno-16-16"></a># TTP_SELECT_MIN_QUOTE_WORDS=3
+<a id="__codelineno-16-17" name="__codelineno-16-17" href="#__codelineno-16-17"></a># Output-token ceiling of the selection call, never above LLM_MAX_OUTPUT_TOKENS:
+<a id="__codelineno-16-18" name="__codelineno-16-18" href="#__codelineno-16-18"></a># a looping answer stops there and keeps its complete choices (ADR-0072).
+<a id="__codelineno-16-19" name="__codelineno-16-19" href="#__codelineno-16-19"></a># Unset: 4096 on vLLM with thinking off, where it was measured; any other
+<a id="__codelineno-16-20" name="__codelineno-16-20" href="#__codelineno-16-20"></a># provider keeps LLM_MAX_OUTPUT_TOKENS (a model that reasons first can spend
+<a id="__codelineno-16-21" name="__codelineno-16-21" href="#__codelineno-16-21"></a># part of the budget before it answers)
+<a id="__codelineno-16-22" name="__codelineno-16-22" href="#__codelineno-16-22"></a># TTP_SELECT_MAX_OUTPUT_TOKENS=
+<a id="__codelineno-16-23" name="__codelineno-16-23" href="#__codelineno-16-23"></a># File of URL fragments: procedure examples citing one are not retrieved (the
+<a id="__codelineno-16-24" name="__codelineno-16-24" href="#__codelineno-16-24"></a># evaluation sets it so examples written from a scored report stay out)
+<a id="__codelineno-16-25" name="__codelineno-16-25" href="#__codelineno-16-25"></a># TTP_RETRIEVAL_EXCLUDE_CITED=
+<a id="__codelineno-16-26" name="__codelineno-16-26" href="#__codelineno-16-26"></a># ATT&amp;CK domains the selection's retrieval queries (#979): auto (default) is
+<a id="__codelineno-16-27" name="__codelineno-16-27" href="#__codelineno-16-27"></a># Enterprise, plus Mobile or ICS when the report names them twice or more;
+<a id="__codelineno-16-28" name="__codelineno-16-28" href="#__codelineno-16-28"></a># all is every domain TTP_SEMANTIC_DOMAINS enables; or a comma list.
+<a id="__codelineno-16-29" name="__codelineno-16-29" href="#__codelineno-16-29"></a># TTP_RETRIEVAL_DOMAINS=auto
 </code></pre></div>
 <h2 id="attck-release">ATT&amp;CK release<a class="headerlink" href="#attck-release" title="Permanent link">&para;</a></h2>
 <p><code>ATTACK_RELEASE</code> (ADR-0087) selects the ATT&amp;CK release the pipeline reads. A
@@ -9296,7 +9335,7 @@ read, and which the interface reads through <code>GET /api/attack/index</code>.<
 </tr>
 </tbody>
 </table>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a># ATTACK_RELEASE=20.0
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a># ATTACK_RELEASE=20.0
 </code></pre></div>
 <ul>
 <li><strong>The default track is 19.2.</strong> <code>pipeline/data/attack_manifest.json</code> names the
@@ -9335,13 +9374,13 @@ read, and which the interface reads through <code>GET /api/attack/index</code>.<
   rule.</li>
 </ul>
 <h3 id="build-a-track-for-a-new-release">Build a track for a new release<a class="headerlink" href="#build-a-track-for-a-new-release" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="c1"># from the host: the three bundles of the release, into data/attack-stix/v20.1/</span>
-<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="c1"># (git-ignored; 67 MB for v20.0). Each is checked against the sha256 GitHub</span>
-<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="c1"># publishes for it</span>
-<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a>python<span class="w"> </span>scripts/download_attack.py<span class="w"> </span>--release<span class="w"> </span><span class="m">20</span>.1
-<a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a><span class="c1"># pipeline/data/attack/20.1/; needs sentence-transformers for the embeddings</span>
-<a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>dev<span class="w"> </span>python<span class="w"> </span>scripts/build_attack_release.py<span class="w"> </span>--release<span class="w"> </span><span class="m">20</span>.1
-<a id="__codelineno-17-7" name="__codelineno-17-7" href="#__codelineno-17-7"></a>make<span class="w"> </span>docker-build<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="c1"># from the host: the three bundles of the release, into data/attack-stix/v20.1/</span>
+<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="c1"># (git-ignored; 67 MB for v20.0). Each is checked against the sha256 GitHub</span>
+<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="c1"># publishes for it</span>
+<a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a>python<span class="w"> </span>scripts/download_attack.py<span class="w"> </span>--release<span class="w"> </span><span class="m">20</span>.1
+<a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a><span class="c1"># pipeline/data/attack/20.1/; needs sentence-transformers for the embeddings</span>
+<a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>dev<span class="w"> </span>python<span class="w"> </span>scripts/build_attack_release.py<span class="w"> </span>--release<span class="w"> </span><span class="m">20</span>.1
+<a id="__codelineno-18-7" name="__codelineno-18-7" href="#__codelineno-18-7"></a>make<span class="w"> </span>docker-build<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
 </code></pre></div>
 <p>The build refuses a bundle that is not the file GitHub published or whose
 <code>x-mitre-collection</code> says another release, and refuses to overwrite a track
@@ -9386,25 +9425,25 @@ endpoints). When Stage 3d is on, its result goes through 3d like the chunks'. On
 answer: on a 37 000-character report it wrote 50 000 characters, 11 minutes at
 ~15 tokens/s. Raise <code>LLM_TIMEOUT</code> and <code>LLM_MAX_OUTPUT_TOKENS</code> with it, or the
 call times out and adds nothing.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>ENABLE_DOCUMENT_LEVEL_RELATIONS=true
-<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a># Prompt ceiling for this pass only (largest report of this project's corpus: ~110k chars)
-<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a># LLM_DOC_MAX_PROMPT_LENGTH=300000
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>ENABLE_DOCUMENT_LEVEL_RELATIONS=true
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a># Prompt ceiling for this pass only (largest report of this project's corpus: ~110k chars)
+<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a># LLM_DOC_MAX_PROMPT_LENGTH=300000
 </code></pre></div>
 <h2 id="llm-request-limits-and-sampling">LLM request limits and sampling<a class="headerlink" href="#llm-request-limits-and-sampling" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a># Keep LLM_MAX_RESPONSE_LENGTH above ~4 x LLM_MAX_OUTPUT_TOKENS: a response cut
-<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a># shorter than the model may write loses its JSON, and the chunk with it.
-<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a># LLM_MAX_OUTPUT_TOKENS=8192
-<a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a># LLM_MAX_PROMPT_LENGTH=32000
-<a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a># LLM_MAX_RESPONSE_LENGTH=48000
-<a id="__codelineno-19-6" name="__codelineno-19-6" href="#__codelineno-19-6"></a># Claims per Stage 3d call: a document-level pass's ~100 claims in one call
-<a id="__codelineno-19-7" name="__codelineno-19-7" href="#__codelineno-19-7"></a># would outgrow the output budget (ADR-0064)
-<a id="__codelineno-19-8" name="__codelineno-19-8" href="#__codelineno-19-8"></a># STIX_VERIFY_BATCH_SIZE=40
-<a id="__codelineno-19-9" name="__codelineno-19-9" href="#__codelineno-19-9"></a>
-<a id="__codelineno-19-10" name="__codelineno-19-10" href="#__codelineno-19-10"></a># Unset: each provider's default (temperature 0.7 for Qwen on vLLM, 1.0 on
-<a id="__codelineno-19-11" name="__codelineno-19-11" href="#__codelineno-19-11"></a># Anthropic), so two runs of one report can differ.  Set them to make runs
-<a id="__codelineno-19-12" name="__codelineno-19-12" href="#__codelineno-19-12"></a># repeatable, e.g. for an evaluation.  The seed reaches vLLM, Ollama and LM Studio only.
-<a id="__codelineno-19-13" name="__codelineno-19-13" href="#__codelineno-19-13"></a># LLM_TEMPERATURE=0
-<a id="__codelineno-19-14" name="__codelineno-19-14" href="#__codelineno-19-14"></a># LLM_SEED=13
+<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a># Keep LLM_MAX_RESPONSE_LENGTH above ~4 x LLM_MAX_OUTPUT_TOKENS: a response cut
+<a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a># shorter than the model may write loses its JSON, and the chunk with it.
+<a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a># LLM_MAX_OUTPUT_TOKENS=8192
+<a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a># LLM_MAX_PROMPT_LENGTH=32000
+<a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a># LLM_MAX_RESPONSE_LENGTH=48000
+<a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a># Claims per Stage 3d call: a document-level pass's ~100 claims in one call
+<a id="__codelineno-20-7" name="__codelineno-20-7" href="#__codelineno-20-7"></a># would outgrow the output budget (ADR-0064)
+<a id="__codelineno-20-8" name="__codelineno-20-8" href="#__codelineno-20-8"></a># STIX_VERIFY_BATCH_SIZE=40
+<a id="__codelineno-20-9" name="__codelineno-20-9" href="#__codelineno-20-9"></a>
+<a id="__codelineno-20-10" name="__codelineno-20-10" href="#__codelineno-20-10"></a># Unset: each provider's default (temperature 0.7 for Qwen on vLLM, 1.0 on
+<a id="__codelineno-20-11" name="__codelineno-20-11" href="#__codelineno-20-11"></a># Anthropic), so two runs of one report can differ.  Set them to make runs
+<a id="__codelineno-20-12" name="__codelineno-20-12" href="#__codelineno-20-12"></a># repeatable, e.g. for an evaluation.  The seed reaches vLLM, Ollama and LM Studio only.
+<a id="__codelineno-20-13" name="__codelineno-20-13" href="#__codelineno-20-13"></a># LLM_TEMPERATURE=0
+<a id="__codelineno-20-14" name="__codelineno-20-14" href="#__codelineno-20-14"></a># LLM_SEED=13
 </code></pre></div>
 <p><code>CHUNK_MAX_CHARS</code>, <code>CHUNK_OVERLAP</code> and <code>LLM_MAX_RETRIES</code> appear in
 <code>.env.example</code> but <strong>have no effect</strong>: the worker picks the chunk size itself
@@ -9423,7 +9462,7 @@ caches the answer, including a CVE CIRCL has no record of, or whose record has n
 answer (CIRCL unreachable, a 5xx, an unreadable reply) is not cached and ends
 that report's lookups: the next run asks again. Off by default, because Stages 1, 2, 4
 and 5 otherwise run fully offline.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a># CVE_ENRICHMENT=false
+<div class="highlight"><pre><span></span><code><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a># CVE_ENRICHMENT=false
 </code></pre></div>
 <h2 id="benign-values-without-an-indicator-stage-4">Benign values without an Indicator (Stage 4)<a class="headerlink" href="#benign-values-without-an-indicator-stage-4" title="Permanent link">&para;</a></h2>
 <p>A value the report names without accusing it ships as an observable without
@@ -9433,7 +9472,7 @@ link), one of the 10,000 most popular domains (that exact domain only). The
 lists are MISP warninglists (CC0 1.0), vendored by
 <code>scripts/build_warninglists.py</code> into <code>pipeline/data/warninglists.json</code>; the
 ledger records why each value has no Indicator. On by default.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a># BENIGN_IOC_FILTER=true
+<div class="highlight"><pre><span></span><code><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a># BENIGN_IOC_FILTER=true
 </code></pre></div>
 <h2 id="observable-roles-from-the-citing-sentence-stage-4-958">Observable roles from the citing sentence (Stage 4, #958)<a class="headerlink" href="#observable-roles-from-the-citing-sentence-stage-4-958" title="Permanent link">&para;</a></h2>
 <p>A value the report cites as the victim's, sinkholed, a reference link or a
@@ -9442,7 +9481,7 @@ observable's role in the window around its mention, under the nearest section
 title (rules only, <code>pipeline/ioc_role.py</code>, ADR-0116), after the list filter
 above. The SCO still ships and the ledger records the role and why. On by
 default.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a># IOC_ROLE_FILTER=true
+<div class="highlight"><pre><span></span><code><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a># IOC_ROLE_FILTER=true
 </code></pre></div>
 <h3 id="host-artifact-extraction-974">Host artifact extraction (#974)<a class="headerlink" href="#host-artifact-extraction-974" title="Permanent link">&para;</a></h3>
 <p>Set <code>EXTRACT_HOST_ARTIFACTS=true</code> to extract cited mutex names and literal
@@ -9461,18 +9500,18 @@ including refusal counts. The pass limits values to 2,048 characters and
 keeps at most 256 mentions per report. Exceeding either cap degrades Stage 2.</p>
 <h2 id="analyst-feedback">Analyst feedback<a class="headerlink" href="#analyst-feedback" title="Permanent link">&para;</a></h2>
 <p>Besides <code>THRESHOLD_CALIBRATION_ENABLED</code> and <code>ENTITY_OVERRIDES_ENABLED</code> above:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a># ADR-0058: the worker auto-accepts entities at &gt;= 90% confidence when a job
-<a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a># finishes, but leaves this share of them pending ("confirm" chip).  Analysts'
-<a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a># verdicts on those measure how often auto-accept is right
-<a id="__codelineno-23-4" name="__codelineno-23-4" href="#__codelineno-23-4"></a># (GET /api/thresholds -&gt; auto_accept_audit).  0 disables.
-<a id="__codelineno-23-5" name="__codelineno-23-5" href="#__codelineno-23-5"></a># REVIEW_CONTROL_SAMPLE_RATE=0.10
+<div class="highlight"><pre><span></span><code><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a># ADR-0058: the worker auto-accepts entities at &gt;= 90% confidence when a job
+<a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a># finishes, but leaves this share of them pending ("confirm" chip).  Analysts'
+<a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a># verdicts on those measure how often auto-accept is right
+<a id="__codelineno-24-4" name="__codelineno-24-4" href="#__codelineno-24-4"></a># (GET /api/thresholds -&gt; auto_accept_audit).  0 disables.
+<a id="__codelineno-24-5" name="__codelineno-24-5" href="#__codelineno-24-5"></a># REVIEW_CONTROL_SAMPLE_RATE=0.10
 </code></pre></div>
 <h2 id="enriching-a-stix-bundle">Enriching a STIX bundle<a class="headerlink" href="#enriching-a-stix-bundle" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a># ADR-0090: let a report come with a STIX 2.1 bundle the analyst already holds
-<a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a># (/api/upload baseline_stix, /api/ingest/* baseline_bundle), and answer
-<a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a># POST /api/baselines/inspect.  On by default (lot 7); false turns it off, and
-<a id="__codelineno-24-4" name="__codelineno-24-4" href="#__codelineno-24-4"></a># a request that carries a bundle then gets 400.  Read on every request.
-<a id="__codelineno-24-5" name="__codelineno-24-5" href="#__codelineno-24-5"></a># STIX_ENRICHMENT_ENABLED=true
+<div class="highlight"><pre><span></span><code><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a># ADR-0090: let a report come with a STIX 2.1 bundle the analyst already holds
+<a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a># (/api/upload baseline_stix, /api/ingest/* baseline_bundle), and answer
+<a id="__codelineno-25-3" name="__codelineno-25-3" href="#__codelineno-25-3"></a># POST /api/baselines/inspect.  On by default (lot 7); false turns it off, and
+<a id="__codelineno-25-4" name="__codelineno-25-4" href="#__codelineno-25-4"></a># a request that carries a bundle then gets 400.  Read on every request.
+<a id="__codelineno-25-5" name="__codelineno-25-5" href="#__codelineno-25-5"></a># STIX_ENRICHMENT_ENABLED=true
 </code></pre></div>
 <p>The limits are not settings: a bundle is at most 20 MB and 10 000 objects
 (<code>pipeline/baseline_stix.py</code>; <code>GET /api/baselines/status</code> reports them). The
@@ -9486,57 +9525,57 @@ reverse proxy (<code>client_max_body_size</code> in <code>docker/nginx/default.c
 feature</strong> (it was 50 MB). Behind another proxy, allow as much: 72 MiB, that is
 75,497,472 bytes.</p>
 <h2 id="worker-queue-and-retention">Worker, queue and retention<a class="headerlink" href="#worker-queue-and-retention" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a># Reports processed at the same time, per worker container.  Each holds ~4.4 GB
-<a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a># (mostly GLiNER): size it from RAM, floor((RAM_GB - 4) / 4.4), and raise
-<a id="__codelineno-25-3" name="__codelineno-25-3" href="#__codelineno-25-3"></a># CTI_WORKER_MEMORY with it.  Default 1, host install and compose alike.
-<a id="__codelineno-25-4" name="__codelineno-25-4" href="#__codelineno-25-4"></a># At start the worker reads the memory limit of its container (cgroup v2
-<a id="__codelineno-25-5" name="__codelineno-25-5" href="#__codelineno-25-5"></a># memory.max, or v1 memory.limit_in_bytes) and logs a warning when
-<a id="__codelineno-25-6" name="__codelineno-25-6" href="#__codelineno-25-6"></a># WORKER_MAX_CONCURRENT x 4.4 GB is above it (ADR-0037).  The value is never
-<a id="__codelineno-25-7" name="__codelineno-25-7" href="#__codelineno-25-7"></a># changed, and an unreadable limit is silence; nothing is set automatically.
-<a id="__codelineno-25-8" name="__codelineno-25-8" href="#__codelineno-25-8"></a># WORKER_MAX_CONCURRENT=1
-<a id="__codelineno-25-9" name="__codelineno-25-9" href="#__codelineno-25-9"></a># Seconds one report may run (figures and LLM included) before it is cancelled.
-<a id="__codelineno-25-10" name="__codelineno-25-10" href="#__codelineno-25-10"></a># A local LLM needs more: ~100 s for one short chunk with 3d and 3f on was
-<a id="__codelineno-25-11" name="__codelineno-25-11" href="#__codelineno-25-11"></a># measured with Qwen3.8-27B on vLLM.
-<a id="__codelineno-25-12" name="__codelineno-25-12" href="#__codelineno-25-12"></a># WORKER_JOB_TIMEOUT=1800
-<a id="__codelineno-25-13" name="__codelineno-25-13" href="#__codelineno-25-13"></a># Reports allowed to wait once every slot is busy; beyond it an upload gets
-<a id="__codelineno-25-14" name="__codelineno-25-14" href="#__codelineno-25-14"></a># HTTP 503 instead of being silently dropped.  0 = unbounded.
-<a id="__codelineno-25-15" name="__codelineno-25-15" href="#__codelineno-25-15"></a># API_QUEUE_MAX_DEPTH=50
-<a id="__codelineno-25-16" name="__codelineno-25-16" href="#__codelineno-25-16"></a>
-<a id="__codelineno-25-17" name="__codelineno-25-17" href="#__codelineno-25-17"></a># Delete finished jobs (rows and files) idle for more than N days.  0 = never.
-<a id="__codelineno-25-18" name="__codelineno-25-18" href="#__codelineno-25-18"></a># Queued and running jobs are never swept.  A report is idle when nothing has
-<a id="__codelineno-25-19" name="__codelineno-25-19" href="#__codelineno-25-19"></a># changed it for N days: no update, and no decision or edit by an analyst on its
-<a id="__codelineno-25-20" name="__codelineno-25-20" href="#__codelineno-25-20"></a># entities or relationships (see "What counts as activity" in operations.md).
-<a id="__codelineno-25-21" name="__codelineno-25-21" href="#__codelineno-25-21"></a># Reading a report does not count.  The sweep runs at most every
-<a id="__codelineno-25-22" name="__codelineno-25-22" href="#__codelineno-25-22"></a># JOB_RETENTION_SWEEP_S seconds.
-<a id="__codelineno-25-23" name="__codelineno-25-23" href="#__codelineno-25-23"></a># JOB_RETENTION_DAYS=0
-<a id="__codelineno-25-24" name="__codelineno-25-24" href="#__codelineno-25-24"></a># JOB_RETENTION_SWEEP_S=3600
-<a id="__codelineno-25-25" name="__codelineno-25-25" href="#__codelineno-25-25"></a>
-<a id="__codelineno-25-26" name="__codelineno-25-26" href="#__codelineno-25-26"></a># A running job whose heartbeat is older than the lease goes back to the queue
-<a id="__codelineno-25-27" name="__codelineno-25-27" href="#__codelineno-25-27"></a># (keep the lease at least 3x the heartbeat); poll interval; how long a
-<a id="__codelineno-25-28" name="__codelineno-25-28" href="#__codelineno-25-28"></a># stopping worker lets running reports finish before requeueing them.
-<a id="__codelineno-25-29" name="__codelineno-25-29" href="#__codelineno-25-29"></a># WORKER_HEARTBEAT_S=30
-<a id="__codelineno-25-30" name="__codelineno-25-30" href="#__codelineno-25-30"></a># WORKER_LEASE_TIMEOUT_S=180
-<a id="__codelineno-25-31" name="__codelineno-25-31" href="#__codelineno-25-31"></a># WORKER_POLL_S=2
-<a id="__codelineno-25-32" name="__codelineno-25-32" href="#__codelineno-25-32"></a># WORKER_DRAIN_S=60
-<a id="__codelineno-25-33" name="__codelineno-25-33" href="#__codelineno-25-33"></a>
-<a id="__codelineno-25-34" name="__codelineno-25-34" href="#__codelineno-25-34"></a># A job whose lease expired is requeued while it has been claimed fewer times
-<a id="__codelineno-25-35" name="__codelineno-25-35" href="#__codelineno-25-35"></a># than this (each claim counts one attempt); then it is marked failed with the
-<a id="__codelineno-25-36" name="__codelineno-25-36" href="#__codelineno-25-36"></a># reason "quarantined after N attempts", not requeued (ADR-0097 item 20).
-<a id="__codelineno-25-37" name="__codelineno-25-37" href="#__codelineno-25-37"></a># JOB_MAX_ATTEMPTS=3
-<a id="__codelineno-25-38" name="__codelineno-25-38" href="#__codelineno-25-38"></a>
-<a id="__codelineno-25-39" name="__codelineno-25-39" href="#__codelineno-25-39"></a># Uploads and pasted text are refused with HTTP 507 while the disk that holds
-<a id="__codelineno-25-40" name="__codelineno-25-40" href="#__codelineno-25-40"></a># uploads/ has less free space than this, in MB.  0 turns the check off.
-<a id="__codelineno-25-41" name="__codelineno-25-41" href="#__codelineno-25-41"></a># UPLOAD_MIN_FREE_MB=1024
-<a id="__codelineno-25-42" name="__codelineno-25-42" href="#__codelineno-25-42"></a>
-<a id="__codelineno-25-43" name="__codelineno-25-43" href="#__codelineno-25-43"></a># The file the worker touches on every poll: its liveness.  The compose
-<a id="__codelineno-25-44" name="__codelineno-25-44" href="#__codelineno-25-44"></a># healthcheck reads the same variable and fails once the file is two minutes
-<a id="__codelineno-25-45" name="__codelineno-25-45" href="#__codelineno-25-45"></a># old.  It must be writable (the container's /tmp is a tmpfs).
-<a id="__codelineno-25-46" name="__codelineno-25-46" href="#__codelineno-25-46"></a># WORKER_ALIVE_FILE=/tmp/ctiparsor-worker.alive
-<a id="__codelineno-25-47" name="__codelineno-25-47" href="#__codelineno-25-47"></a>
-<a id="__codelineno-25-48" name="__codelineno-25-48" href="#__codelineno-25-48"></a># Stages to skip for every report this process runs (worker and CLI alike), to
-<a id="__codelineno-25-49" name="__codelineno-25-49" href="#__codelineno-25-49"></a># measure what a stage contributes.  Ids: 1f 2 2b 2c 2d 2e 2g 3 3d 3f 3e 3doc 2f 4 4b 4c 5
-<a id="__codelineno-25-50" name="__codelineno-25-50" href="#__codelineno-25-50"></a># (1 and 3r cannot be disabled: naming one fails the run)
-<a id="__codelineno-25-51" name="__codelineno-25-51" href="#__codelineno-25-51"></a># PIPELINE_DISABLED_STAGES=
+<div class="highlight"><pre><span></span><code><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a># Reports processed at the same time, per worker container.  Each holds ~4.4 GB
+<a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a># (mostly GLiNER): size it from RAM, floor((RAM_GB - 4) / 4.4), and raise
+<a id="__codelineno-26-3" name="__codelineno-26-3" href="#__codelineno-26-3"></a># CTI_WORKER_MEMORY with it.  Default 1, host install and compose alike.
+<a id="__codelineno-26-4" name="__codelineno-26-4" href="#__codelineno-26-4"></a># At start the worker reads the memory limit of its container (cgroup v2
+<a id="__codelineno-26-5" name="__codelineno-26-5" href="#__codelineno-26-5"></a># memory.max, or v1 memory.limit_in_bytes) and logs a warning when
+<a id="__codelineno-26-6" name="__codelineno-26-6" href="#__codelineno-26-6"></a># WORKER_MAX_CONCURRENT x 4.4 GB is above it (ADR-0037).  The value is never
+<a id="__codelineno-26-7" name="__codelineno-26-7" href="#__codelineno-26-7"></a># changed, and an unreadable limit is silence; nothing is set automatically.
+<a id="__codelineno-26-8" name="__codelineno-26-8" href="#__codelineno-26-8"></a># WORKER_MAX_CONCURRENT=1
+<a id="__codelineno-26-9" name="__codelineno-26-9" href="#__codelineno-26-9"></a># Seconds one report may run (figures and LLM included) before it is cancelled.
+<a id="__codelineno-26-10" name="__codelineno-26-10" href="#__codelineno-26-10"></a># A local LLM needs more: ~100 s for one short chunk with 3d and 3f on was
+<a id="__codelineno-26-11" name="__codelineno-26-11" href="#__codelineno-26-11"></a># measured with Qwen3.8-27B on vLLM.
+<a id="__codelineno-26-12" name="__codelineno-26-12" href="#__codelineno-26-12"></a># WORKER_JOB_TIMEOUT=1800
+<a id="__codelineno-26-13" name="__codelineno-26-13" href="#__codelineno-26-13"></a># Reports allowed to wait once every slot is busy; beyond it an upload gets
+<a id="__codelineno-26-14" name="__codelineno-26-14" href="#__codelineno-26-14"></a># HTTP 503 instead of being silently dropped.  0 = unbounded.
+<a id="__codelineno-26-15" name="__codelineno-26-15" href="#__codelineno-26-15"></a># API_QUEUE_MAX_DEPTH=50
+<a id="__codelineno-26-16" name="__codelineno-26-16" href="#__codelineno-26-16"></a>
+<a id="__codelineno-26-17" name="__codelineno-26-17" href="#__codelineno-26-17"></a># Delete finished jobs (rows and files) idle for more than N days.  0 = never.
+<a id="__codelineno-26-18" name="__codelineno-26-18" href="#__codelineno-26-18"></a># Queued and running jobs are never swept.  A report is idle when nothing has
+<a id="__codelineno-26-19" name="__codelineno-26-19" href="#__codelineno-26-19"></a># changed it for N days: no update, and no decision or edit by an analyst on its
+<a id="__codelineno-26-20" name="__codelineno-26-20" href="#__codelineno-26-20"></a># entities or relationships (see "What counts as activity" in operations.md).
+<a id="__codelineno-26-21" name="__codelineno-26-21" href="#__codelineno-26-21"></a># Reading a report does not count.  The sweep runs at most every
+<a id="__codelineno-26-22" name="__codelineno-26-22" href="#__codelineno-26-22"></a># JOB_RETENTION_SWEEP_S seconds.
+<a id="__codelineno-26-23" name="__codelineno-26-23" href="#__codelineno-26-23"></a># JOB_RETENTION_DAYS=0
+<a id="__codelineno-26-24" name="__codelineno-26-24" href="#__codelineno-26-24"></a># JOB_RETENTION_SWEEP_S=3600
+<a id="__codelineno-26-25" name="__codelineno-26-25" href="#__codelineno-26-25"></a>
+<a id="__codelineno-26-26" name="__codelineno-26-26" href="#__codelineno-26-26"></a># A running job whose heartbeat is older than the lease goes back to the queue
+<a id="__codelineno-26-27" name="__codelineno-26-27" href="#__codelineno-26-27"></a># (keep the lease at least 3x the heartbeat); poll interval; how long a
+<a id="__codelineno-26-28" name="__codelineno-26-28" href="#__codelineno-26-28"></a># stopping worker lets running reports finish before requeueing them.
+<a id="__codelineno-26-29" name="__codelineno-26-29" href="#__codelineno-26-29"></a># WORKER_HEARTBEAT_S=30
+<a id="__codelineno-26-30" name="__codelineno-26-30" href="#__codelineno-26-30"></a># WORKER_LEASE_TIMEOUT_S=180
+<a id="__codelineno-26-31" name="__codelineno-26-31" href="#__codelineno-26-31"></a># WORKER_POLL_S=2
+<a id="__codelineno-26-32" name="__codelineno-26-32" href="#__codelineno-26-32"></a># WORKER_DRAIN_S=60
+<a id="__codelineno-26-33" name="__codelineno-26-33" href="#__codelineno-26-33"></a>
+<a id="__codelineno-26-34" name="__codelineno-26-34" href="#__codelineno-26-34"></a># A job whose lease expired is requeued while it has been claimed fewer times
+<a id="__codelineno-26-35" name="__codelineno-26-35" href="#__codelineno-26-35"></a># than this (each claim counts one attempt); then it is marked failed with the
+<a id="__codelineno-26-36" name="__codelineno-26-36" href="#__codelineno-26-36"></a># reason "quarantined after N attempts", not requeued (ADR-0097 item 20).
+<a id="__codelineno-26-37" name="__codelineno-26-37" href="#__codelineno-26-37"></a># JOB_MAX_ATTEMPTS=3
+<a id="__codelineno-26-38" name="__codelineno-26-38" href="#__codelineno-26-38"></a>
+<a id="__codelineno-26-39" name="__codelineno-26-39" href="#__codelineno-26-39"></a># Uploads and pasted text are refused with HTTP 507 while the disk that holds
+<a id="__codelineno-26-40" name="__codelineno-26-40" href="#__codelineno-26-40"></a># uploads/ has less free space than this, in MB.  0 turns the check off.
+<a id="__codelineno-26-41" name="__codelineno-26-41" href="#__codelineno-26-41"></a># UPLOAD_MIN_FREE_MB=1024
+<a id="__codelineno-26-42" name="__codelineno-26-42" href="#__codelineno-26-42"></a>
+<a id="__codelineno-26-43" name="__codelineno-26-43" href="#__codelineno-26-43"></a># The file the worker touches on every poll: its liveness.  The compose
+<a id="__codelineno-26-44" name="__codelineno-26-44" href="#__codelineno-26-44"></a># healthcheck reads the same variable and fails once the file is two minutes
+<a id="__codelineno-26-45" name="__codelineno-26-45" href="#__codelineno-26-45"></a># old.  It must be writable (the container's /tmp is a tmpfs).
+<a id="__codelineno-26-46" name="__codelineno-26-46" href="#__codelineno-26-46"></a># WORKER_ALIVE_FILE=/tmp/ctiparsor-worker.alive
+<a id="__codelineno-26-47" name="__codelineno-26-47" href="#__codelineno-26-47"></a>
+<a id="__codelineno-26-48" name="__codelineno-26-48" href="#__codelineno-26-48"></a># Stages to skip for every report this process runs (worker and CLI alike), to
+<a id="__codelineno-26-49" name="__codelineno-26-49" href="#__codelineno-26-49"></a># measure what a stage contributes.  Ids: 1f 2 2b 2c 2d 2e 2g 3 3d 3f 3e 3doc 2f 4 4b 4c 5
+<a id="__codelineno-26-50" name="__codelineno-26-50" href="#__codelineno-26-50"></a># (1 and 3r cannot be disabled: naming one fails the run)
+<a id="__codelineno-26-51" name="__codelineno-26-51" href="#__codelineno-26-51"></a># PIPELINE_DISABLED_STAGES=
 </code></pre></div>
 <p><code>CTIPARSOR_ROLE</code> (<code>api</code>, <code>worker</code>, or <code>all</code> on a legacy host install) is set
 per service by <code>compose.yaml</code>; leave it alone.</p>
@@ -9545,23 +9584,23 @@ above <code>CORPUS_TARBALL_MAX_BYTES</code> (default 2 GiB, 2147483648 bytes), a
 archive whose members add up to more than <code>CORPUS_EXTRACT_MAX_BYTES</code> once
 extracted (default 8 GiB, 8589934592 bytes). A refused download's partial file is
 removed.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a># CORPUS_TARBALL_MAX_BYTES=2147483648
-<a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a># CORPUS_EXTRACT_MAX_BYTES=8589934592
+<div class="highlight"><pre><span></span><code><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a># CORPUS_TARBALL_MAX_BYTES=2147483648
+<a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a># CORPUS_EXTRACT_MAX_BYTES=8589934592
 </code></pre></div>
 <p>Three more folders are set here (<code>api/paths.py</code>). Unset, each is a folder of
 that name at the project root:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a># uploads/: uploaded sources and URL-capture metadata.  output/: exported STIX
-<a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a># bundles and Stage 3 checkpoints.  state/: what the app keeps between starts
-<a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a># (db-identity.json, ADR-0077).  An empty value means the default.  In the
-<a id="__codelineno-27-4" name="__codelineno-27-4" href="#__codelineno-27-4"></a># image, uploads/ and output/ are links into the cti-state volume, which is
-<a id="__codelineno-27-5" name="__codelineno-27-5" href="#__codelineno-27-5"></a># mounted at /app/state.
-<a id="__codelineno-27-6" name="__codelineno-27-6" href="#__codelineno-27-6"></a># CTIPARSOR_UPLOADS_DIR=
-<a id="__codelineno-27-7" name="__codelineno-27-7" href="#__codelineno-27-7"></a># CTIPARSOR_OUTPUT_DIR=
-<a id="__codelineno-27-8" name="__codelineno-27-8" href="#__codelineno-27-8"></a># CTIPARSOR_STATE_DIR=
+<div class="highlight"><pre><span></span><code><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a># uploads/: uploaded sources and URL-capture metadata.  output/: exported STIX
+<a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a># bundles and Stage 3 checkpoints.  state/: what the app keeps between starts
+<a id="__codelineno-28-3" name="__codelineno-28-3" href="#__codelineno-28-3"></a># (db-identity.json, ADR-0077).  An empty value means the default.  In the
+<a id="__codelineno-28-4" name="__codelineno-28-4" href="#__codelineno-28-4"></a># image, uploads/ and output/ are links into the cti-state volume, which is
+<a id="__codelineno-28-5" name="__codelineno-28-5" href="#__codelineno-28-5"></a># mounted at /app/state.
+<a id="__codelineno-28-6" name="__codelineno-28-6" href="#__codelineno-28-6"></a># CTIPARSOR_UPLOADS_DIR=
+<a id="__codelineno-28-7" name="__codelineno-28-7" href="#__codelineno-28-7"></a># CTIPARSOR_OUTPUT_DIR=
+<a id="__codelineno-28-8" name="__codelineno-28-8" href="#__codelineno-28-8"></a># CTIPARSOR_STATE_DIR=
 </code></pre></div>
 <h2 id="ocr">OCR<a class="headerlink" href="#ocr" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a># Tesseract language(s) for scanned PDF pages: auto, or a list such as eng+fra.  OCR is decided page by page.
-<a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a># OCR_LANG=auto
+<div class="highlight"><pre><span></span><code><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a># Tesseract language(s) for scanned PDF pages: auto, or a list such as eng+fra.  OCR is decided page by page.
+<a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a># OCR_LANG=auto
 </code></pre></div>
 <p><code>OCR_LANG</code> defaults to <code>auto</code>. Each scanned page is then read in the languages
 of its script: Tesseract's orientation and script detection (OSD) names the
@@ -9640,31 +9679,31 @@ OCR'd whole; otherwise only those pages are, in place.</p>
 <p>Another language needs its <code>tesseract-ocr-&lt;lang&gt;</code> package added to the
 <code>Dockerfile</code> and an image rebuild.</p>
 <h2 id="logging">Logging<a class="headerlink" href="#logging" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a># DEBUG | INFO | WARNING | ERROR
-<a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a># LOG_LEVEL=INFO
-<a id="__codelineno-29-3" name="__codelineno-29-3" href="#__codelineno-29-3"></a># text | json
-<a id="__codelineno-29-4" name="__codelineno-29-4" href="#__codelineno-29-4"></a># LOG_FORMAT=text
-<a id="__codelineno-29-5" name="__codelineno-29-5" href="#__codelineno-29-5"></a># Also write to this file (empty = stdout only), rotated at MAX_LOG_SIZE bytes,
-<a id="__codelineno-29-6" name="__codelineno-29-6" href="#__codelineno-29-6"></a># LOG_BACKUP_COUNT old files kept
-<a id="__codelineno-29-7" name="__codelineno-29-7" href="#__codelineno-29-7"></a># LOG_FILE=
-<a id="__codelineno-29-8" name="__codelineno-29-8" href="#__codelineno-29-8"></a># MAX_LOG_SIZE=10485760
-<a id="__codelineno-29-9" name="__codelineno-29-9" href="#__codelineno-29-9"></a># LOG_BACKUP_COUNT=5
-<a id="__codelineno-29-10" name="__codelineno-29-10" href="#__codelineno-29-10"></a># Startup diagnostics: only the exact value `development` logs the LLM provider
-<a id="__codelineno-29-11" name="__codelineno-29-11" href="#__codelineno-29-11"></a># check (a missing key, the endpoint and the model in use).  Any other value
-<a id="__codelineno-29-12" name="__codelineno-29-12" href="#__codelineno-29-12"></a># skips it.
-<a id="__codelineno-29-13" name="__codelineno-29-13" href="#__codelineno-29-13"></a># ENV=development
+<div class="highlight"><pre><span></span><code><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a># DEBUG | INFO | WARNING | ERROR
+<a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a># LOG_LEVEL=INFO
+<a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a># text | json
+<a id="__codelineno-30-4" name="__codelineno-30-4" href="#__codelineno-30-4"></a># LOG_FORMAT=text
+<a id="__codelineno-30-5" name="__codelineno-30-5" href="#__codelineno-30-5"></a># Also write to this file (empty = stdout only), rotated at MAX_LOG_SIZE bytes,
+<a id="__codelineno-30-6" name="__codelineno-30-6" href="#__codelineno-30-6"></a># LOG_BACKUP_COUNT old files kept
+<a id="__codelineno-30-7" name="__codelineno-30-7" href="#__codelineno-30-7"></a># LOG_FILE=
+<a id="__codelineno-30-8" name="__codelineno-30-8" href="#__codelineno-30-8"></a># MAX_LOG_SIZE=10485760
+<a id="__codelineno-30-9" name="__codelineno-30-9" href="#__codelineno-30-9"></a># LOG_BACKUP_COUNT=5
+<a id="__codelineno-30-10" name="__codelineno-30-10" href="#__codelineno-30-10"></a># Startup diagnostics: only the exact value `development` logs the LLM provider
+<a id="__codelineno-30-11" name="__codelineno-30-11" href="#__codelineno-30-11"></a># check (a missing key, the endpoint and the model in use).  Any other value
+<a id="__codelineno-30-12" name="__codelineno-30-12" href="#__codelineno-30-12"></a># skips it.
+<a id="__codelineno-30-13" name="__codelineno-30-13" href="#__codelineno-30-13"></a># ENV=development
 </code></pre></div>
 <p>Unset, <code>ENV</code> is <code>development</code>, so the check runs (<code>pipeline/stage3_llm.py</code>).</p>
 <p>Under Docker, <code>docker compose logs -f app worker</code> reads stdout. The root
 filesystem is read-only, so a <code>LOG_FILE</code> has to point into a volume, e.g.
 <code>/app/state/ctiparsor.log</code>.</p>
 <h2 id="monitoring">Monitoring<a class="headerlink" href="#monitoring" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a># The status file the `backup` service writes; GET /metrics reads it for the
-<a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a># backup metrics.  A missing file leaves those metrics out.
-<a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a># BACKUP_STATUS_FILE=/app/backup-status/status.json
-<a id="__codelineno-30-4" name="__codelineno-30-4" href="#__codelineno-30-4"></a># A secret: the bearer token for a scraper outside loopback.  Generate it with
-<a id="__codelineno-30-5" name="__codelineno-30-5" href="#__codelineno-30-5"></a># openssl rand -hex 32.  Empty: only loopback clients can read GET /metrics.
-<a id="__codelineno-30-6" name="__codelineno-30-6" href="#__codelineno-30-6"></a># METRICS_TOKEN=
+<div class="highlight"><pre><span></span><code><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a># The status file the `backup` service writes; GET /metrics reads it for the
+<a id="__codelineno-31-2" name="__codelineno-31-2" href="#__codelineno-31-2"></a># backup metrics.  A missing file leaves those metrics out.
+<a id="__codelineno-31-3" name="__codelineno-31-3" href="#__codelineno-31-3"></a># BACKUP_STATUS_FILE=/app/backup-status/status.json
+<a id="__codelineno-31-4" name="__codelineno-31-4" href="#__codelineno-31-4"></a># A secret: the bearer token for a scraper outside loopback.  Generate it with
+<a id="__codelineno-31-5" name="__codelineno-31-5" href="#__codelineno-31-5"></a># openssl rand -hex 32.  Empty: only loopback clients can read GET /metrics.
+<a id="__codelineno-31-6" name="__codelineno-31-6" href="#__codelineno-31-6"></a># METRICS_TOKEN=
 </code></pre></div>
 <p><code>GET /metrics</code> needs no other setting. It is on by default and answers loopback
 clients only. With <code>METRICS_TOKEN</code> set, a client that sends it as
@@ -9674,21 +9713,21 @@ refused. Serve it only behind TLS, through the <code>proxy</code> profile
 <h2 id="expert-tuning">Expert tuning<a class="headerlink" href="#expert-tuning" title="Permanent link">&para;</a></h2>
 <p>Calibrated values: change them only alongside a measurement
 (<code>tests/eval_pipeline.py</code> is the harness for the TTP ones).</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a># Stage 2c gates
-<a id="__codelineno-31-2" name="__codelineno-31-2" href="#__codelineno-31-2"></a># TTP_KEYWORD_GATE=true        # require technical keywords before proposing a technique
-<a id="__codelineno-31-3" name="__codelineno-31-3" href="#__codelineno-31-3"></a># TTP_ADVISORY_GATE=true       # ignore mitigation text and table captions
-<a id="__codelineno-31-4" name="__codelineno-31-4" href="#__codelineno-31-4"></a># TTP_UNWRAP_LINES=true        # rejoin lines broken by newlines before matching
-<a id="__codelineno-31-5" name="__codelineno-31-5" href="#__codelineno-31-5"></a># TTP_MAX_CANDIDATES=200       # candidates kept per document
-<a id="__codelineno-31-6" name="__codelineno-31-6" href="#__codelineno-31-6"></a>
-<a id="__codelineno-31-7" name="__codelineno-31-7" href="#__codelineno-31-7"></a># Stage 2d / 2e batching: phrases per batch, window size in characters
-<a id="__codelineno-31-8" name="__codelineno-31-8" href="#__codelineno-31-8"></a># CYNER_BATCH_SIZE=4
-<a id="__codelineno-31-9" name="__codelineno-31-9" href="#__codelineno-31-9"></a># CYNER_CHUNK_CHARS=1600
-<a id="__codelineno-31-10" name="__codelineno-31-10" href="#__codelineno-31-10"></a># GLINER_BATCH_SIZE=4
-<a id="__codelineno-31-11" name="__codelineno-31-11" href="#__codelineno-31-11"></a># GLINER_CHUNK_CHARS=1600
-<a id="__codelineno-31-12" name="__codelineno-31-12" href="#__codelineno-31-12"></a>
-<a id="__codelineno-31-13" name="__codelineno-31-13" href="#__codelineno-31-13"></a># Tests and audit scripts only: skip spaCy, CyNER, GLiNER and the
-<a id="__codelineno-31-14" name="__codelineno-31-14" href="#__codelineno-31-14"></a># sentence-transformers models, so nothing is downloaded.  Never in production.
-<a id="__codelineno-31-15" name="__codelineno-31-15" href="#__codelineno-31-15"></a># SKIP_HEAVY_MODELS=
+<div class="highlight"><pre><span></span><code><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a># Stage 2c gates
+<a id="__codelineno-32-2" name="__codelineno-32-2" href="#__codelineno-32-2"></a># TTP_KEYWORD_GATE=true        # require technical keywords before proposing a technique
+<a id="__codelineno-32-3" name="__codelineno-32-3" href="#__codelineno-32-3"></a># TTP_ADVISORY_GATE=true       # ignore mitigation text and table captions
+<a id="__codelineno-32-4" name="__codelineno-32-4" href="#__codelineno-32-4"></a># TTP_UNWRAP_LINES=true        # rejoin lines broken by newlines before matching
+<a id="__codelineno-32-5" name="__codelineno-32-5" href="#__codelineno-32-5"></a># TTP_MAX_CANDIDATES=200       # candidates kept per document
+<a id="__codelineno-32-6" name="__codelineno-32-6" href="#__codelineno-32-6"></a>
+<a id="__codelineno-32-7" name="__codelineno-32-7" href="#__codelineno-32-7"></a># Stage 2d / 2e batching: phrases per batch, window size in characters
+<a id="__codelineno-32-8" name="__codelineno-32-8" href="#__codelineno-32-8"></a># CYNER_BATCH_SIZE=4
+<a id="__codelineno-32-9" name="__codelineno-32-9" href="#__codelineno-32-9"></a># CYNER_CHUNK_CHARS=1600
+<a id="__codelineno-32-10" name="__codelineno-32-10" href="#__codelineno-32-10"></a># GLINER_BATCH_SIZE=4
+<a id="__codelineno-32-11" name="__codelineno-32-11" href="#__codelineno-32-11"></a># GLINER_CHUNK_CHARS=1600
+<a id="__codelineno-32-12" name="__codelineno-32-12" href="#__codelineno-32-12"></a>
+<a id="__codelineno-32-13" name="__codelineno-32-13" href="#__codelineno-32-13"></a># Tests and audit scripts only: skip spaCy, CyNER, GLiNER and the
+<a id="__codelineno-32-14" name="__codelineno-32-14" href="#__codelineno-32-14"></a># sentence-transformers models, so nothing is downloaded.  Never in production.
+<a id="__codelineno-32-15" name="__codelineno-32-15" href="#__codelineno-32-15"></a># SKIP_HEAVY_MODELS=
 </code></pre></div>
 <p>The Stage 2c thresholds and <code>TTP_SEMANTIC_DOMAINS</code> are in <a href="#nlp-stages">NLP stages</a>
 and <a href="#advanced">Advanced</a>.</p>
@@ -9699,23 +9738,23 @@ and publishes with <code>CTI_BIND</code> / <code>CTI_PORT</code>.</p>
 <h3 id="authentication">Authentication<a class="headerlink" href="#authentication" title="Permanent link">&para;</a></h3>
 <p><code>AUTH_MODE</code> (default <code>off</code>) turns authentication on (ADR-0097; how to set it up:
 <a href="../deployment/#authentication">deployment.md</a>):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a># off   = no authentication; the API refuses to start unless API_HOST is loopback
-<a id="__codelineno-32-2" name="__codelineno-32-2" href="#__codelineno-32-2"></a>#         (127.0.0.0/8, ::1, localhost).
-<a id="__codelineno-32-3" name="__codelineno-32-3" href="#__codelineno-32-3"></a># local = local accounts, roles, sessions and API tokens, created with `python -m api.admin`.
-<a id="__codelineno-32-4" name="__codelineno-32-4" href="#__codelineno-32-4"></a># oidc  = sign-in with an OpenID Connect identity provider only (settings below).
-<a id="__codelineno-32-5" name="__codelineno-32-5" href="#__codelineno-32-5"></a># both  = local accounts and OIDC.
-<a id="__codelineno-32-6" name="__codelineno-32-6" href="#__codelineno-32-6"></a># Any other value is refused: a typo does not leave the API open.
-<a id="__codelineno-32-7" name="__codelineno-32-7" href="#__codelineno-32-7"></a># AUTH_MODE=off
-<a id="__codelineno-32-8" name="__codelineno-32-8" href="#__codelineno-32-8"></a># Lifetime of a web session, in hours; each request slides it.
-<a id="__codelineno-32-9" name="__codelineno-32-9" href="#__codelineno-32-9"></a># SESSION_TTL_HOURS=12
-<a id="__codelineno-32-10" name="__codelineno-32-10" href="#__codelineno-32-10"></a># Sign-in attempts allowed per client address (slowapi syntax).
-<a id="__codelineno-32-11" name="__codelineno-32-11" href="#__codelineno-32-11"></a># LOGIN_RATE_LIMIT=10/minute
+<div class="highlight"><pre><span></span><code><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a># off   = no authentication; the API refuses to start unless API_HOST is loopback
+<a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a>#         (127.0.0.0/8, ::1, localhost).
+<a id="__codelineno-33-3" name="__codelineno-33-3" href="#__codelineno-33-3"></a># local = local accounts, roles, sessions and API tokens, created with `python -m api.admin`.
+<a id="__codelineno-33-4" name="__codelineno-33-4" href="#__codelineno-33-4"></a># oidc  = sign-in with an OpenID Connect identity provider only (settings below).
+<a id="__codelineno-33-5" name="__codelineno-33-5" href="#__codelineno-33-5"></a># both  = local accounts and OIDC.
+<a id="__codelineno-33-6" name="__codelineno-33-6" href="#__codelineno-33-6"></a># Any other value is refused: a typo does not leave the API open.
+<a id="__codelineno-33-7" name="__codelineno-33-7" href="#__codelineno-33-7"></a># AUTH_MODE=off
+<a id="__codelineno-33-8" name="__codelineno-33-8" href="#__codelineno-33-8"></a># Lifetime of a web session, in hours; each request slides it.
+<a id="__codelineno-33-9" name="__codelineno-33-9" href="#__codelineno-33-9"></a># SESSION_TTL_HOURS=12
+<a id="__codelineno-33-10" name="__codelineno-33-10" href="#__codelineno-33-10"></a># Sign-in attempts allowed per client address (slowapi syntax).
+<a id="__codelineno-33-11" name="__codelineno-33-11" href="#__codelineno-33-11"></a># LOGIN_RATE_LIMIT=10/minute
 </code></pre></div>
 <p>Audit trail (ADR-0097 item 17): every state-changing request and command-line change is recorded
 (the fields are in <a href="../operations/#audit-trail">operations.md</a>). Rows older than the retention are deleted:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a># Days a row of the audit table is kept.  Older rows are deleted, at most once an hour, by the API process.
-<a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a># 0 keeps every row.  The JSON lines on standard output are not deleted by CTIParsor.
-<a id="__codelineno-33-3" name="__codelineno-33-3" href="#__codelineno-33-3"></a># AUDIT_RETENTION_DAYS=365
+<div class="highlight"><pre><span></span><code><a id="__codelineno-34-1" name="__codelineno-34-1" href="#__codelineno-34-1"></a># Days a row of the audit table is kept.  Older rows are deleted, at most once an hour, by the API process.
+<a id="__codelineno-34-2" name="__codelineno-34-2" href="#__codelineno-34-2"></a># 0 keeps every row.  The JSON lines on standard output are not deleted by CTIParsor.
+<a id="__codelineno-34-3" name="__codelineno-34-3" href="#__codelineno-34-3"></a># AUDIT_RETENTION_DAYS=365
 </code></pre></div>
 <p><code>AUTH_MODE=oidc</code> and <code>both</code> need the settings below (set up in
 <a href="../deployment/#sign-in-with-an-identity-provider-oidc">deployment.md</a>). The API refuses
@@ -9723,18 +9762,18 @@ to start without the first five, with a non-https issuer or redirect URI (<code>
 for <code>localhost</code> and <code>127.0.0.1</code>), with an unreadable or empty secret file, with a role
 map that is empty or names a role other than <code>reader</code>, <code>analyst</code>, <code>admin</code>, or with
 <code>OIDC_SCOPES</code> lacking <code>openid</code>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-34-1" name="__codelineno-34-1" href="#__codelineno-34-1"></a># OIDC_ISSUER_URL=https://idp.example.org/realms/cti
-<a id="__codelineno-34-2" name="__codelineno-34-2" href="#__codelineno-34-2"></a># OIDC_CLIENT_ID=ctiparsor
-<a id="__codelineno-34-3" name="__codelineno-34-3" href="#__codelineno-34-3"></a># A file holding the client secret; read at each use.  No secret goes in an env var.
-<a id="__codelineno-34-4" name="__codelineno-34-4" href="#__codelineno-34-4"></a># OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc_client_secret
-<a id="__codelineno-34-5" name="__codelineno-34-5" href="#__codelineno-34-5"></a># The full callback URL, as registered at the provider.  Never guessed from the Host header.
-<a id="__codelineno-34-6" name="__codelineno-34-6" href="#__codelineno-34-6"></a># OIDC_REDIRECT_URI=https://cti.example.org/api/auth/oidc/callback
-<a id="__codelineno-34-7" name="__codelineno-34-7" href="#__codelineno-34-7"></a># group=role pairs; the highest role among the user's groups wins; no mapped group, no sign-in.
-<a id="__codelineno-34-8" name="__codelineno-34-8" href="#__codelineno-34-8"></a># OIDC_ROLE_MAP=cti-admins=admin,cti-analysts=analyst,cti-readers=reader
-<a id="__codelineno-34-9" name="__codelineno-34-9" href="#__codelineno-34-9"></a># OIDC_SCOPES=openid profile email
-<a id="__codelineno-34-10" name="__codelineno-34-10" href="#__codelineno-34-10"></a># OIDC_GROUPS_CLAIM=groups
-<a id="__codelineno-34-11" name="__codelineno-34-11" href="#__codelineno-34-11"></a># The username of a new account: this claim, else email, else sub.
-<a id="__codelineno-34-12" name="__codelineno-34-12" href="#__codelineno-34-12"></a># OIDC_USERNAME_CLAIM=preferred_username
+<div class="highlight"><pre><span></span><code><a id="__codelineno-35-1" name="__codelineno-35-1" href="#__codelineno-35-1"></a># OIDC_ISSUER_URL=https://idp.example.org/realms/cti
+<a id="__codelineno-35-2" name="__codelineno-35-2" href="#__codelineno-35-2"></a># OIDC_CLIENT_ID=ctiparsor
+<a id="__codelineno-35-3" name="__codelineno-35-3" href="#__codelineno-35-3"></a># A file holding the client secret; read at each use.  No secret goes in an env var.
+<a id="__codelineno-35-4" name="__codelineno-35-4" href="#__codelineno-35-4"></a># OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc_client_secret
+<a id="__codelineno-35-5" name="__codelineno-35-5" href="#__codelineno-35-5"></a># The full callback URL, as registered at the provider.  Never guessed from the Host header.
+<a id="__codelineno-35-6" name="__codelineno-35-6" href="#__codelineno-35-6"></a># OIDC_REDIRECT_URI=https://cti.example.org/api/auth/oidc/callback
+<a id="__codelineno-35-7" name="__codelineno-35-7" href="#__codelineno-35-7"></a># group=role pairs; the highest role among the user's groups wins; no mapped group, no sign-in.
+<a id="__codelineno-35-8" name="__codelineno-35-8" href="#__codelineno-35-8"></a># OIDC_ROLE_MAP=cti-admins=admin,cti-analysts=analyst,cti-readers=reader
+<a id="__codelineno-35-9" name="__codelineno-35-9" href="#__codelineno-35-9"></a># OIDC_SCOPES=openid profile email
+<a id="__codelineno-35-10" name="__codelineno-35-10" href="#__codelineno-35-10"></a># OIDC_GROUPS_CLAIM=groups
+<a id="__codelineno-35-11" name="__codelineno-35-11" href="#__codelineno-35-11"></a># The username of a new account: this claim, else email, else sub.
+<a id="__codelineno-35-12" name="__codelineno-35-12" href="#__codelineno-35-12"></a># OIDC_USERNAME_CLAIM=preferred_username
 </code></pre></div>
 <p>Five sign-in attempts for a username within 15 minutes lock it for 15 minutes; the
 attempt is counted before the password is checked, so the account's real owner is
@@ -9763,31 +9802,31 @@ list decides which <code>Origin</code> a browser may write from. Cross-site writ
 (<code>Sec-Fetch-Site: cross-site</code>, or a foreign <code>Origin</code>) are refused with 403;
 curl and scripts send neither header and are not affected.</p>
 <p>Four settings govern the URL-capture tab (ADR-0029):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-35-1" name="__codelineno-35-1" href="#__codelineno-35-1"></a># URL capture renders the page in Chromium, whose sandbox needs unprivileged
-<a id="__codelineno-35-2" name="__codelineno-35-2" href="#__codelineno-35-2"></a># user namespaces.  1, true or yes render without the sandbox, for a host or
-<a id="__codelineno-35-3" name="__codelineno-35-3" href="#__codelineno-35-3"></a># container runtime that cannot grant them: a warning is logged on every
-<a id="__codelineno-35-4" name="__codelineno-35-4" href="#__codelineno-35-4"></a># capture, and a renderer exploit on a captured page then runs code on this
-<a id="__codelineno-35-5" name="__codelineno-35-5" href="#__codelineno-35-5"></a># host.  `on` does not count here.  Unset = the sandbox stays on.
-<a id="__codelineno-35-6" name="__codelineno-35-6" href="#__codelineno-35-6"></a># CTIPARSOR_CAPTURE_UNSANDBOXED=false
-<a id="__codelineno-35-7" name="__codelineno-35-7" href="#__codelineno-35-7"></a># The capture's traffic goes through this proxy, and a URL capture is refused
-<a id="__codelineno-35-8" name="__codelineno-35-8" href="#__codelineno-35-8"></a># without it (HTTP 503).  compose sets http://capture-proxy:3128, a Squid egress
-<a id="__codelineno-35-9" name="__codelineno-35-9" href="#__codelineno-35-9"></a># filter that lets the capture reach public addresses only and resolves and
-<a id="__codelineno-35-10" name="__codelineno-35-10" href="#__codelineno-35-10"></a># connects in one step, closing the DNS-rebinding gap for every request the
-<a id="__codelineno-35-11" name="__codelineno-35-11" href="#__codelineno-35-11"></a># capture makes, redirect hops included.  Without the proxy, the Playwright
-<a id="__codelineno-35-12" name="__codelineno-35-12" href="#__codelineno-35-12"></a># driver resolves the requests itself and ignores the Chromium DNS pin.
-<a id="__codelineno-35-13" name="__codelineno-35-13" href="#__codelineno-35-13"></a># CTIPARSOR_CAPTURE_PROXY=
-<a id="__codelineno-35-14" name="__codelineno-35-14" href="#__codelineno-35-14"></a># Development and tests only: capture without the proxy.  The DNS-rebinding gap
-<a id="__codelineno-35-15" name="__codelineno-35-15" href="#__codelineno-35-15"></a># is then open, and each capture logs a warning saying so.
-<a id="__codelineno-35-16" name="__codelineno-35-16" href="#__codelineno-35-16"></a># CTIPARSOR_CAPTURE_ALLOW_DIRECT=false
-<a id="__codelineno-35-17" name="__codelineno-35-17" href="#__codelineno-35-17"></a># Largest response the capture keeps, in bytes (default 52428800, 50 MB).  A
-<a id="__codelineno-35-18" name="__codelineno-35-18" href="#__codelineno-35-18"></a># response whose Content-Length is above it is refused without its body being
-<a id="__codelineno-35-19" name="__codelineno-35-19" href="#__codelineno-35-19"></a># read; one that is larger once read is refused too.  Either way the request is
-<a id="__codelineno-35-20" name="__codelineno-35-20" href="#__codelineno-35-20"></a># blocked and counted, like a filtered resource.  Playwright holds the body in
-<a id="__codelineno-35-21" name="__codelineno-35-21" href="#__codelineno-35-21"></a># memory before the capture can measure it (route.fetch cannot stream), so an
-<a id="__codelineno-35-22" name="__codelineno-35-22" href="#__codelineno-35-22"></a># oversized response is read whole and then refused: the limit keeps it from the
-<a id="__codelineno-35-23" name="__codelineno-35-23" href="#__codelineno-35-23"></a># browser, it does not stop it being received; the 30 s timeout bounds the time.
-<a id="__codelineno-35-24" name="__codelineno-35-24" href="#__codelineno-35-24"></a># A value of 0 or below is taken as unset.
-<a id="__codelineno-35-25" name="__codelineno-35-25" href="#__codelineno-35-25"></a># CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES=52428800
+<div class="highlight"><pre><span></span><code><a id="__codelineno-36-1" name="__codelineno-36-1" href="#__codelineno-36-1"></a># URL capture renders the page in Chromium, whose sandbox needs unprivileged
+<a id="__codelineno-36-2" name="__codelineno-36-2" href="#__codelineno-36-2"></a># user namespaces.  1, true or yes render without the sandbox, for a host or
+<a id="__codelineno-36-3" name="__codelineno-36-3" href="#__codelineno-36-3"></a># container runtime that cannot grant them: a warning is logged on every
+<a id="__codelineno-36-4" name="__codelineno-36-4" href="#__codelineno-36-4"></a># capture, and a renderer exploit on a captured page then runs code on this
+<a id="__codelineno-36-5" name="__codelineno-36-5" href="#__codelineno-36-5"></a># host.  `on` does not count here.  Unset = the sandbox stays on.
+<a id="__codelineno-36-6" name="__codelineno-36-6" href="#__codelineno-36-6"></a># CTIPARSOR_CAPTURE_UNSANDBOXED=false
+<a id="__codelineno-36-7" name="__codelineno-36-7" href="#__codelineno-36-7"></a># The capture's traffic goes through this proxy, and a URL capture is refused
+<a id="__codelineno-36-8" name="__codelineno-36-8" href="#__codelineno-36-8"></a># without it (HTTP 503).  compose sets http://capture-proxy:3128, a Squid egress
+<a id="__codelineno-36-9" name="__codelineno-36-9" href="#__codelineno-36-9"></a># filter that lets the capture reach public addresses only and resolves and
+<a id="__codelineno-36-10" name="__codelineno-36-10" href="#__codelineno-36-10"></a># connects in one step, closing the DNS-rebinding gap for every request the
+<a id="__codelineno-36-11" name="__codelineno-36-11" href="#__codelineno-36-11"></a># capture makes, redirect hops included.  Without the proxy, the Playwright
+<a id="__codelineno-36-12" name="__codelineno-36-12" href="#__codelineno-36-12"></a># driver resolves the requests itself and ignores the Chromium DNS pin.
+<a id="__codelineno-36-13" name="__codelineno-36-13" href="#__codelineno-36-13"></a># CTIPARSOR_CAPTURE_PROXY=
+<a id="__codelineno-36-14" name="__codelineno-36-14" href="#__codelineno-36-14"></a># Development and tests only: capture without the proxy.  The DNS-rebinding gap
+<a id="__codelineno-36-15" name="__codelineno-36-15" href="#__codelineno-36-15"></a># is then open, and each capture logs a warning saying so.
+<a id="__codelineno-36-16" name="__codelineno-36-16" href="#__codelineno-36-16"></a># CTIPARSOR_CAPTURE_ALLOW_DIRECT=false
+<a id="__codelineno-36-17" name="__codelineno-36-17" href="#__codelineno-36-17"></a># Largest response the capture keeps, in bytes (default 52428800, 50 MB).  A
+<a id="__codelineno-36-18" name="__codelineno-36-18" href="#__codelineno-36-18"></a># response whose Content-Length is above it is refused without its body being
+<a id="__codelineno-36-19" name="__codelineno-36-19" href="#__codelineno-36-19"></a># read; one that is larger once read is refused too.  Either way the request is
+<a id="__codelineno-36-20" name="__codelineno-36-20" href="#__codelineno-36-20"></a># blocked and counted, like a filtered resource.  Playwright holds the body in
+<a id="__codelineno-36-21" name="__codelineno-36-21" href="#__codelineno-36-21"></a># memory before the capture can measure it (route.fetch cannot stream), so an
+<a id="__codelineno-36-22" name="__codelineno-36-22" href="#__codelineno-36-22"></a># oversized response is read whole and then refused: the limit keeps it from the
+<a id="__codelineno-36-23" name="__codelineno-36-23" href="#__codelineno-36-23"></a># browser, it does not stop it being received; the 30 s timeout bounds the time.
+<a id="__codelineno-36-24" name="__codelineno-36-24" href="#__codelineno-36-24"></a># A value of 0 or below is taken as unset.
+<a id="__codelineno-36-25" name="__codelineno-36-25" href="#__codelineno-36-25"></a># CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES=52428800
 </code></pre></div>
 <h3 id="why-the-proxy-is-required">Why the proxy is required<a class="headerlink" href="#why-the-proxy-is-required" title="Permanent link">&para;</a></h3>
 <p>The capture checks each address a host resolves to, then the browser or the
@@ -9821,41 +9860,41 @@ TAXII 2.1 push is configured strictly via environment variables (no
 <code>export_destinations</code> or <code>export_jobs</code> database rows, and no per-request URL or
 credentials). TAXII 2.1 server, pull/polling, and channels (#701) are out of
 scope.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-36-1" name="__codelineno-36-1" href="#__codelineno-36-1"></a># Base URL of the TAXII 2.1 server (https required unless listed in
-<a id="__codelineno-36-2" name="__codelineno-36-2" href="#__codelineno-36-2"></a># TAXII_DEV_ALLOWLIST; never supplied per request).
-<a id="__codelineno-36-3" name="__codelineno-36-3" href="#__codelineno-36-3"></a># TAXII_SERVER_URL=
-<a id="__codelineno-36-4" name="__codelineno-36-4" href="#__codelineno-36-4"></a># Target TAXII 2.1 collection ID (safe path segment: ^[A-Za-z0-9._-]{1,128}$ without '..').
-<a id="__codelineno-36-5" name="__codelineno-36-5" href="#__codelineno-36-5"></a># TAXII_COLLECTION_ID=
-<a id="__codelineno-36-6" name="__codelineno-36-6" href="#__codelineno-36-6"></a># Optional API root path or URL override; when unset, discovered from /taxii2/.
-<a id="__codelineno-36-7" name="__codelineno-36-7" href="#__codelineno-36-7"></a># TAXII_API_ROOT=
-<a id="__codelineno-36-8" name="__codelineno-36-8" href="#__codelineno-36-8"></a># Authentication mode: none | bearer | basic (any other value fails closed).
-<a id="__codelineno-36-9" name="__codelineno-36-9" href="#__codelineno-36-9"></a># TAXII_AUTH_TYPE=none
-<a id="__codelineno-36-10" name="__codelineno-36-10" href="#__codelineno-36-10"></a># Path to a chmod 600 regular file holding &lt;token&gt; (bearer) or &lt;user&gt;:&lt;password&gt; (basic).
-<a id="__codelineno-36-11" name="__codelineno-36-11" href="#__codelineno-36-11"></a># TAXII_AUTH_FILE=
-<a id="__codelineno-36-12" name="__codelineno-36-12" href="#__codelineno-36-12"></a># Fail-closed TLP ceiling: CLEAR | GREEN | AMBER | AMBER+STRICT | RED.
-<a id="__codelineno-36-13" name="__codelineno-36-13" href="#__codelineno-36-13"></a># TAXII_MAX_TLP=GREEN
-<a id="__codelineno-36-14" name="__codelineno-36-14" href="#__codelineno-36-14"></a># Comma-separated host[:port] entries for private RFC1918/ULA TAXII hosts (https required).
-<a id="__codelineno-36-15" name="__codelineno-36-15" href="#__codelineno-36-15"></a># TAXII_ALLOWED_HOSTS=
-<a id="__codelineno-36-16" name="__codelineno-36-16" href="#__codelineno-36-16"></a># Dev/test only: comma-separated host[:port] entries allowed over plain http (loopback only).
-<a id="__codelineno-36-17" name="__codelineno-36-17" href="#__codelineno-36-17"></a># TAXII_DEV_ALLOWLIST=
-<a id="__codelineno-36-18" name="__codelineno-36-18" href="#__codelineno-36-18"></a># Verify TLS certificate chain and hostname (set false only with TAXII_CERT_SHA256).
-<a id="__codelineno-36-19" name="__codelineno-36-19" href="#__codelineno-36-19"></a># TAXII_TLS_VERIFY=true
-<a id="__codelineno-36-20" name="__codelineno-36-20" href="#__codelineno-36-20"></a># Optional 64-hex-char SHA-256 leaf certificate fingerprint (colons allowed).
-<a id="__codelineno-36-21" name="__codelineno-36-21" href="#__codelineno-36-21"></a># TAXII_CERT_SHA256=
-<a id="__codelineno-36-22" name="__codelineno-36-22" href="#__codelineno-36-22"></a># Seconds per HTTP attempt (connect phase capped at 10 s).
-<a id="__codelineno-36-23" name="__codelineno-36-23" href="#__codelineno-36-23"></a># TAXII_TIMEOUT_S=30
-<a id="__codelineno-36-24" name="__codelineno-36-24" href="#__codelineno-36-24"></a># Bounded retry count on transient network/429/5xx failures.
-<a id="__codelineno-36-25" name="__codelineno-36-25" href="#__codelineno-36-25"></a># TAXII_MAX_ATTEMPTS=3
-<a id="__codelineno-36-26" name="__codelineno-36-26" href="#__codelineno-36-26"></a># Backoff multiplier in seconds between transient retries (backoff * attempt).
-<a id="__codelineno-36-27" name="__codelineno-36-27" href="#__codelineno-36-27"></a># TAXII_RETRY_BACKOFF_S=2
-<a id="__codelineno-36-28" name="__codelineno-36-28" href="#__codelineno-36-28"></a># Maximum manual redirect hops (each hop re-validated against SSRF rules).
-<a id="__codelineno-36-29" name="__codelineno-36-29" href="#__codelineno-36-29"></a># TAXII_MAX_REDIRECTS=5
-<a id="__codelineno-36-30" name="__codelineno-36-30" href="#__codelineno-36-30"></a># STIX objects sent per POST /collections/&lt;id&gt;/objects/ batch.
-<a id="__codelineno-36-31" name="__codelineno-36-31" href="#__codelineno-36-31"></a># TAXII_BATCH_SIZE=100
-<a id="__codelineno-36-32" name="__codelineno-36-32" href="#__codelineno-36-32"></a># Hard cap on TAXII server response bodies, in bytes (10 MiB).
-<a id="__codelineno-36-33" name="__codelineno-36-33" href="#__codelineno-36-33"></a># TAXII_MAX_RESPONSE_BYTES=10485760
-<a id="__codelineno-36-34" name="__codelineno-36-34" href="#__codelineno-36-34"></a># Maximum STIX bundle size accepted for push, in bytes (32 MiB).
-<a id="__codelineno-36-35" name="__codelineno-36-35" href="#__codelineno-36-35"></a># TAXII_MAX_BUNDLE_BYTES=33554432
+<div class="highlight"><pre><span></span><code><a id="__codelineno-37-1" name="__codelineno-37-1" href="#__codelineno-37-1"></a># Base URL of the TAXII 2.1 server (https required unless listed in
+<a id="__codelineno-37-2" name="__codelineno-37-2" href="#__codelineno-37-2"></a># TAXII_DEV_ALLOWLIST; never supplied per request).
+<a id="__codelineno-37-3" name="__codelineno-37-3" href="#__codelineno-37-3"></a># TAXII_SERVER_URL=
+<a id="__codelineno-37-4" name="__codelineno-37-4" href="#__codelineno-37-4"></a># Target TAXII 2.1 collection ID (safe path segment: ^[A-Za-z0-9._-]{1,128}$ without '..').
+<a id="__codelineno-37-5" name="__codelineno-37-5" href="#__codelineno-37-5"></a># TAXII_COLLECTION_ID=
+<a id="__codelineno-37-6" name="__codelineno-37-6" href="#__codelineno-37-6"></a># Optional API root path or URL override; when unset, discovered from /taxii2/.
+<a id="__codelineno-37-7" name="__codelineno-37-7" href="#__codelineno-37-7"></a># TAXII_API_ROOT=
+<a id="__codelineno-37-8" name="__codelineno-37-8" href="#__codelineno-37-8"></a># Authentication mode: none | bearer | basic (any other value fails closed).
+<a id="__codelineno-37-9" name="__codelineno-37-9" href="#__codelineno-37-9"></a># TAXII_AUTH_TYPE=none
+<a id="__codelineno-37-10" name="__codelineno-37-10" href="#__codelineno-37-10"></a># Path to a chmod 600 regular file holding &lt;token&gt; (bearer) or &lt;user&gt;:&lt;password&gt; (basic).
+<a id="__codelineno-37-11" name="__codelineno-37-11" href="#__codelineno-37-11"></a># TAXII_AUTH_FILE=
+<a id="__codelineno-37-12" name="__codelineno-37-12" href="#__codelineno-37-12"></a># Fail-closed TLP ceiling: CLEAR | GREEN | AMBER | AMBER+STRICT | RED.
+<a id="__codelineno-37-13" name="__codelineno-37-13" href="#__codelineno-37-13"></a># TAXII_MAX_TLP=GREEN
+<a id="__codelineno-37-14" name="__codelineno-37-14" href="#__codelineno-37-14"></a># Comma-separated host[:port] entries for private RFC1918/ULA TAXII hosts (https required).
+<a id="__codelineno-37-15" name="__codelineno-37-15" href="#__codelineno-37-15"></a># TAXII_ALLOWED_HOSTS=
+<a id="__codelineno-37-16" name="__codelineno-37-16" href="#__codelineno-37-16"></a># Dev/test only: comma-separated host[:port] entries allowed over plain http (loopback only).
+<a id="__codelineno-37-17" name="__codelineno-37-17" href="#__codelineno-37-17"></a># TAXII_DEV_ALLOWLIST=
+<a id="__codelineno-37-18" name="__codelineno-37-18" href="#__codelineno-37-18"></a># Verify TLS certificate chain and hostname (set false only with TAXII_CERT_SHA256).
+<a id="__codelineno-37-19" name="__codelineno-37-19" href="#__codelineno-37-19"></a># TAXII_TLS_VERIFY=true
+<a id="__codelineno-37-20" name="__codelineno-37-20" href="#__codelineno-37-20"></a># Optional 64-hex-char SHA-256 leaf certificate fingerprint (colons allowed).
+<a id="__codelineno-37-21" name="__codelineno-37-21" href="#__codelineno-37-21"></a># TAXII_CERT_SHA256=
+<a id="__codelineno-37-22" name="__codelineno-37-22" href="#__codelineno-37-22"></a># Seconds per HTTP attempt (connect phase capped at 10 s).
+<a id="__codelineno-37-23" name="__codelineno-37-23" href="#__codelineno-37-23"></a># TAXII_TIMEOUT_S=30
+<a id="__codelineno-37-24" name="__codelineno-37-24" href="#__codelineno-37-24"></a># Bounded retry count on transient network/429/5xx failures.
+<a id="__codelineno-37-25" name="__codelineno-37-25" href="#__codelineno-37-25"></a># TAXII_MAX_ATTEMPTS=3
+<a id="__codelineno-37-26" name="__codelineno-37-26" href="#__codelineno-37-26"></a># Backoff multiplier in seconds between transient retries (backoff * attempt).
+<a id="__codelineno-37-27" name="__codelineno-37-27" href="#__codelineno-37-27"></a># TAXII_RETRY_BACKOFF_S=2
+<a id="__codelineno-37-28" name="__codelineno-37-28" href="#__codelineno-37-28"></a># Maximum manual redirect hops (each hop re-validated against SSRF rules).
+<a id="__codelineno-37-29" name="__codelineno-37-29" href="#__codelineno-37-29"></a># TAXII_MAX_REDIRECTS=5
+<a id="__codelineno-37-30" name="__codelineno-37-30" href="#__codelineno-37-30"></a># STIX objects sent per POST /collections/&lt;id&gt;/objects/ batch.
+<a id="__codelineno-37-31" name="__codelineno-37-31" href="#__codelineno-37-31"></a># TAXII_BATCH_SIZE=100
+<a id="__codelineno-37-32" name="__codelineno-37-32" href="#__codelineno-37-32"></a># Hard cap on TAXII server response bodies, in bytes (10 MiB).
+<a id="__codelineno-37-33" name="__codelineno-37-33" href="#__codelineno-37-33"></a># TAXII_MAX_RESPONSE_BYTES=10485760
+<a id="__codelineno-37-34" name="__codelineno-37-34" href="#__codelineno-37-34"></a># Maximum STIX bundle size accepted for push, in bytes (32 MiB).
+<a id="__codelineno-37-35" name="__codelineno-37-35" href="#__codelineno-37-35"></a># TAXII_MAX_BUNDLE_BYTES=33554432
 </code></pre></div>
 <ul>
 <li><strong>Fail-closed TLP (<code>TAXII_MAX_TLP=GREEN</code>):</strong> checked before any DNS lookup or
