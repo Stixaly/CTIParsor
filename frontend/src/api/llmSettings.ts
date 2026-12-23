@@ -3,6 +3,7 @@
 // The routes are under /api/settings/llm and need the administrator role.
 
 import { apiFetch, req } from './client'
+import type { InferenceCandidate } from '../types'
 
 /** A setting's value as the history holds it: null is the deployment's value (no override). */
 export type SettingValue = number | boolean | string | null
@@ -79,6 +80,10 @@ export interface RestorePreview {
   changes: RestoreChange[]
   /** The change of provider or model (#1450); null or absent: none. Never in `changes`. */
   choice_change?: ChoiceChange | null
+  /** The change of the figures' choice (#1452); null or absent: none. Never in `changes`. */
+  vision_choice_change?: VisionChoiceChange | null
+  /** The change of OCR_LANG (#1452); null or absent: none. Never in `changes`. */
+  ocr_lang_change?: OcrLangChange | null
   warnings: RestoreWarning[]
   provider: { name: string; state: 'ok' | 'failed' | 'unknown'; detail: string }
 }
@@ -147,11 +152,53 @@ export interface ChoiceDraft {
   model: string
 }
 
-/** The settings now: the active revision's overrides over the deployment's values. `choice` is absent on an older server. */
+/** The figures' provider and model (#1452): `auto` takes the text's provider, `none` sends no figure. */
+export interface VisionChoice {
+  provider: string
+  model: string | null
+  source: 'revision' | 'deployment'
+  deployment_provider: string
+  deployment_model: string | null
+  /** The vision providers that may be chosen. */
+  allowed: string[]
+  /** True when the active revision names a vision provider this deployment no longer allows. */
+  refused: boolean
+}
+
+/** The figure choice before or after a saved set: where the figures go, in the pair the server computed (#1452). */
+export interface VisionSide {
+  provider: string
+  model: string | null
+  source: 'revision' | 'deployment'
+  figures_provider: string | null
+  figures_model: string | null
+}
+
+export interface VisionChoiceChange {
+  old: VisionSide
+  new: VisionSide
+}
+
+/** The OCR language (#1452): `auto`, or Tesseract's language codes joined by `+`. */
+export interface OcrLangSetting {
+  value: string
+  source: SettingSource
+  deployment_value: string
+}
+
+export interface OcrLangChange {
+  old: string
+  new: string
+}
+
+/** The settings now: the active revision's overrides over the deployment's values. `choice`, `vision_choice` and
+ *  `ocr_lang` are absent on an older server. */
 export interface LlmSettingsAnswer {
   revision: number | null
   provider: string
   choice?: LlmChoice
+  vision_choice?: VisionChoice
+  ocr_lang?: OcrLangSetting
   max_attempts: number
   settings: LlmSetting[]
 }
@@ -178,6 +225,95 @@ export function choiceValues(draft: ChoiceDraft, modelKeys: Record<string, strin
 /** The problem with a chosen provider: its model must be named. The server checks the rest. */
 export function choiceError(draft: ChoiceDraft): string | null {
   return draft.on && draft.model.trim() === '' ? 'Enter a model.' : null
+}
+
+/** The names of the settings the registry does not hold (#1452), as the history and the preview show them. */
+export const KEY_LABELS: Record<string, string> = {
+  VISION_PROVIDER: 'Figures provider',
+  VISION_MODEL: 'Figures model',
+  OCR_LANG: 'OCR language',
+}
+
+/** The figures on the form (#1452): the same draft rule as the text's choice (`choiceOf`). `auto`, `none` or a vision
+ *  provider, with its model. */
+export type VisionDraft = ChoiceDraft
+
+export function visionOf(vision: VisionChoice, draft: VisionDraft | null): VisionDraft {
+  if (draft) return draft
+  return vision.source === 'revision' && !vision.refused
+    ? { on: true, provider: vision.provider, model: vision.model ?? '' }
+    : { on: false, provider: '', model: '' }
+}
+
+/** The provider and the model the figures are read with now: the form's when it is on, else the active ones. */
+export function shownVision(vision: VisionChoice, form: VisionDraft): { provider: string; model: string } {
+  return form.on ? { provider: form.provider, model: form.model } : { provider: vision.provider, model: vision.model ?? '' }
+}
+
+/** The values of the figures: VISION_PROVIDER, and VISION_MODEL when a model is named (the server refuses a model
+ *  with `none`).  Nothing when the form is off: the deployment's values apply. */
+export function visionValues(draft: VisionDraft): LlmValues {
+  if (!draft.on) return {}
+  const values: LlmValues = { VISION_PROVIDER: draft.provider }
+  if (draft.provider !== 'none' && draft.model.trim() !== '') values.VISION_MODEL = draft.model
+  return values
+}
+
+/** The problem with the figures on the form: a named provider needs its model; `auto` and `none` take none. */
+export function visionError(draft: VisionDraft): string | null {
+  if (!draft.on) return null
+  if (draft.provider === '') return 'Choose a provider.'
+  return draft.provider !== 'auto' && draft.provider !== 'none' && draft.model.trim() === '' ? 'Enter a model.' : null
+}
+
+/** The provider and the model the figures are read with, as a pair to test: `auto` takes the text's provider.
+ *  Null when no figure is sent (`none`) or no model is named: there is then nothing to prove. */
+export function figuresPair(shown: { provider: string; model: string }, textProvider: string): InferenceCandidate | null {
+  if (shown.provider === 'none' || shown.provider === '' || shown.model.trim() === '') return null
+  return { provider: shown.provider === 'auto' ? textProvider : shown.provider, model: shown.model }
+}
+
+/** The OCR language on the form (#1452): the draft's when touched, else the active revision's. */
+export interface OcrDraft {
+  on: boolean
+  value: string
+}
+
+export function ocrOf(ocr: OcrLangSetting, draft: OcrDraft | null): OcrDraft {
+  if (draft) return draft
+  return ocr.source === 'revision' ? { on: true, value: ocr.value } : { on: false, value: '' }
+}
+
+/** OCR_LANG when the form is on; nothing otherwise, and the deployment's language applies. */
+export function ocrValues(draft: OcrDraft): LlmValues {
+  return draft.on ? { OCR_LANG: draft.value } : {}
+}
+
+export function ocrError(draft: OcrDraft): string | null {
+  return draft.on && draft.value.trim() === '' ? 'Enter auto, or language codes such as eng or eng+fra.' : null
+}
+
+/** One line of a preview or a history table: the name, and the value before and after (#1452). */
+export interface ChangeRow {
+  name: string
+  old: string
+  new: string
+}
+
+/** The rows of a figure choice change: the choice with its source, then where the figures go. */
+export function visionChangeRows(change: VisionChoiceChange): ChangeRow[] {
+  const choice = (side: VisionSide) => `${side.provider}${side.model ? ` / ${side.model}` : ''} (${side.source})`
+  const sentTo = (side: VisionSide) => (side.figures_provider === null
+    ? 'no figure is sent'
+    : `${side.figures_provider}${side.figures_model ? ` / ${side.figures_model}` : ''}`)
+  return [
+    { name: KEY_LABELS.VISION_PROVIDER, old: choice(change.old), new: choice(change.new) },
+    { name: 'Figures are sent to', old: sentTo(change.old), new: sentTo(change.new) },
+  ]
+}
+
+export function ocrChangeRows(change: OcrLangChange): ChangeRow[] {
+  return [{ name: KEY_LABELS.OCR_LANG, old: change.old, new: change.new }]
 }
 
 export interface SettingsSaveBody {

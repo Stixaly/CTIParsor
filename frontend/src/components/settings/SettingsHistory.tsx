@@ -7,8 +7,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorDetail } from '../../api/client'
 import {
-  fetchComparison, fetchRevisions, previewRestore, restoreRevision, RestoreRefusedError,
-  type RestorePreview, type RevisionChange, type SettingValue,
+  fetchComparison, fetchRevisions, KEY_LABELS, ocrChangeRows, previewRestore, restoreRevision, RestoreRefusedError,
+  type RestorePreview, type RevisionChange, type SettingValue, visionChangeRows,
 } from '../../api/llmSettings'
 import { buttonStyle, cell, inputStyle, when } from '../TokenPanel'
 
@@ -31,9 +31,11 @@ function effectiveText(value: SettingValue, unit: string): string {
   return value === null ? 'not set' : valueText(value, unit)
 }
 
-/** The name of a setting, with a note when the registry no longer holds it. */
+/** The name of a setting, with a note when the registry no longer holds it. The figures and the OCR language are
+ *  named in words, as the registry does not hold them (#1452). */
 function keyText(change: RevisionChange): string {
-  return change.administrable ? change.key : `${change.key} (no longer in the registry)`
+  const name = KEY_LABELS[change.key] ?? change.key
+  return change.administrable ? name : `${name} (no longer in the registry)`
 }
 
 function refusalText(errors: Record<string, string>): string {
@@ -145,11 +147,13 @@ export default function SettingsHistory() {
   }
 
   const data: RestorePreview | undefined = preview.data
-  // The choice counts as a change: the server keeps it out of `changes`.
+  // The choice, the figures and the OCR language count as a change: the server keeps them out of `changes` (#1452).
   const choiceChange = data?.choice_change ?? null
+  const visionChange = data?.vision_choice_change ?? null
+  const ocrChange = data?.ocr_lang_change ?? null
+  const anyChange = data !== undefined && (data.changes.length > 0 || choiceChange !== null || visionChange !== null || ocrChange !== null)
   // The restore sends the revision the preview showed, never a fresh read.
-  const canRestore = data !== undefined && data.valid && (data.changes.length > 0 || choiceChange !== null) &&
-    !preview.isFetching && !restore.isPending
+  const canRestore = data !== undefined && data.valid && anyChange && !preview.isFetching && !restore.isPending
 
   const notice = (
     <>
@@ -281,7 +285,7 @@ export default function SettingsHistory() {
 
           {data && (
             <>
-              {(data.changes.length > 0 || choiceChange !== null) && (
+              {anyChange && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 8 }}>
                   <caption style={{ position: 'absolute', left: -9999 }}>Changes of the restore</caption>
                   <thead>
@@ -306,9 +310,25 @@ export default function SettingsHistory() {
                         </tr>
                       </>
                     )}
+                    {visionChange && visionChangeRows(visionChange).map(row => (
+                      <tr key={row.name}>
+                        <td style={cell}>{row.name}</td>
+                        <td style={cell}>{row.old}</td>
+                        <td style={cell}>{row.new}</td>
+                        <td style={cell}>next analysis</td>
+                      </tr>
+                    ))}
+                    {ocrChange && ocrChangeRows(ocrChange).map(row => (
+                      <tr key={row.name}>
+                        <td style={cell}>{row.name}</td>
+                        <td style={cell}>{row.old}</td>
+                        <td style={cell}>{row.new}</td>
+                        <td style={cell}>next analysis</td>
+                      </tr>
+                    ))}
                     {data.changes.map(c => (
                       <tr key={c.key}>
-                        <td style={cell}><code style={{ fontSize: 12 }}>{c.key}</code></td>
+                        <td style={cell}><code style={{ fontSize: 12 }}>{KEY_LABELS[c.key] ?? c.key}</code></td>
                         <td style={cell}>{effectiveText(c.old_value, c.unit)} <span style={{ color: 'var(--ink-3)' }}>({SOURCE_LABELS[c.old_source]})</span></td>
                         <td style={cell}>{effectiveText(c.new_value, c.unit)} <span style={{ color: 'var(--ink-3)' }}>({SOURCE_LABELS[c.new_source]})</span></td>
                         <td style={cell}>next analysis</td>
@@ -317,7 +337,7 @@ export default function SettingsHistory() {
                   </tbody>
                 </table>
               )}
-              {data.valid && data.changes.length === 0 && choiceChange === null && (
+              {data.valid && !anyChange && (
                 <p style={{ fontSize: 13, color: 'var(--ink-3)' }}>Nothing would change: the active revision already holds these values.</p>
               )}
               {/* A warning key may come twice (#1450): the position keeps the React keys unique. */}

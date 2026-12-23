@@ -7,10 +7,15 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorDetail } from '../../api/client'
 import {
-  choiceError, choiceOf, choiceValues, fetchSettings, previewSettings, saveSettings, SettingsRefusedError,
-  type ChoiceDraft, type LlmSetting, type LlmSettingsAnswer, type LlmValues, type RestorePreview, type SettingsSaveBody, type SettingValue,
+  choiceError, choiceOf, choiceValues, fetchSettings, figuresPair, ocrChangeRows, ocrOf, ocrError,
+  ocrValues, previewSettings, saveSettings, SettingsRefusedError, shownVision, visionChangeRows, visionError, visionOf,
+  visionValues, type ChoiceDraft, type LlmSetting, type LlmSettingsAnswer, type LlmValues, type OcrDraft, type RestorePreview,
+  type SettingsSaveBody, type SettingValue, type VisionDraft,
 } from '../../api/llmSettings'
+import type { InferenceCandidate } from '../../types'
 import { buttonStyle, cell, inputStyle } from '../TokenPanel'
+import FiguresChoice from './FiguresChoice'
+import OcrChoice from './OcrChoice'
 import ProviderChoice from './ProviderChoice'
 
 const CURRENT = ['settings', 'llm', 'current'] as const
@@ -24,6 +29,9 @@ const GROUP_TITLES: Record<string, string> = {
   'llm.output': 'Output',
 }
 const GROUP_ORDER = Object.keys(GROUP_TITLES)
+// The limits of the figures and of the OCR are on their own blocks, not in the list (#1452).
+const FIGURE_GROUP = 'vision.limits'
+const OCR_GROUP = 'ocr.limits'
 
 /** What a setting's field holds: whether it is overridden, and the text typed in it (true or false for a bool). */
 interface Field {
@@ -164,6 +172,13 @@ export default function SettingsEditor() {
   // The choice is null until the administrator changes it, for the same reason.
   const [choiceDraft, setChoiceDraft] = useState<ChoiceDraft | null>(null)
   const formChoice = choice ? choiceOf(choice, choiceDraft) : null
+  // The figures and the OCR language (#1452): absent on an older server, and then their blocks are not shown.
+  const vision = data?.vision_choice
+  const ocr = data?.ocr_lang
+  const [visionDraft, setVisionDraft] = useState<VisionDraft | null>(null)
+  const [ocrDraft, setOcrDraft] = useState<OcrDraft | null>(null)
+  const formVision = vision ? visionOf(vision, visionDraft) : null
+  const formOcr = ocr ? ocrOf(ocr, ocrDraft) : null
   const [reason, setReason] = useState('')
   // The preview on screen. A change to the draft closes it; `version` drops an answer that comes back after one.
   const [review, setReview] = useState<Review | null>(null)
@@ -189,8 +204,20 @@ export default function SettingsEditor() {
     setReview(null)
     setChoiceDraft(next)
   }
+  const changeVision = (next: VisionDraft) => {
+    version.current += 1
+    setReview(null)
+    setVisionDraft(next)
+  }
+  const changeOcr = (next: OcrDraft) => {
+    version.current += 1
+    setReview(null)
+    setOcrDraft(next)
+  }
   const resetAll = () => {
     setChoiceDraft({ on: false, provider: '', model: '' })
+    setVisionDraft({ on: false, provider: '', model: '' })
+    setOcrDraft({ on: false, value: '' })
     replaceDraft(Object.fromEntries(settings.map(s => [s.key, { on: false, text: '' }])))
   }
 
@@ -201,6 +228,21 @@ export default function SettingsEditor() {
     if (message) problems[s.key] = message
   }
   const choiceBlocked = formChoice !== null && choiceError(formChoice) !== null
+  const figuresBlocked = formVision !== null && visionError(formVision) !== null
+  const ocrBlocked = formOcr !== null && ocrError(formOcr) !== null
+  // The text's provider in use, and the deployment's: `auto` names the figures' provider after them (#1452).
+  const textProvider = choice?.provider ?? data?.provider ?? ''
+  const deploymentTextProvider = choice?.deployment_provider ?? data?.provider ?? ''
+  // The pair the text test shows: the form's when on, else the pair a new analysis uses now (#1452).
+  const textPair: InferenceCandidate = formChoice?.on
+    ? { provider: formChoice.provider, model: formChoice.model }
+    : { provider: textProvider, model: choice?.model ?? '' }
+  // The pair the figures' test asks for: the figures as shown, with `auto` on the text's provider; null when none.
+  const figures = vision && formVision ? figuresPair(shownVision(vision, formVision), textPair.provider) : null
+  // The provider the figure limits are read with, for their "no effect" note: under auto, the text's.
+  const figuresName = vision && formVision
+    ? (shownVision(vision, formVision).provider === 'auto' ? textPair.provider : shownVision(vision, formVision).provider)
+    : ''
 
   const preview = useMutation({
     mutationFn: (v: PreviewVars) => previewSettings(v.values),
@@ -231,6 +273,8 @@ export default function SettingsEditor() {
       setReview(null)
       setDraft(null)
       setChoiceDraft(null)
+      setVisionDraft(null)
+      setOcrDraft(null)
       setReason('')
       qc.setQueryData(CURRENT, answer)
       setStatus(`Revision ${answer.revision} saved. It applies to the next analysis.`)
@@ -257,14 +301,20 @@ export default function SettingsEditor() {
   })
 
   const busy = preview.isPending || save.isPending
-  // The choice counts as a change: the server keeps it out of `changes`.
+  // The choice, the figures and the OCR language count as a change: the server keeps them out of `changes`.
   const choiceChange = review?.preview.choice_change ?? null
-  const canSave = review !== null && review.preview.valid && (review.preview.changes.length > 0 || choiceChange !== null) && !busy
+  const visionChange = review?.preview.vision_choice_change ?? null
+  const ocrChange = review?.preview.ocr_lang_change ?? null
+  const anyChange = review !== null && (review.preview.changes.length > 0 || choiceChange !== null || visionChange !== null || ocrChange !== null)
+  const canSave = review !== null && review.preview.valid && anyChange && !busy
 
-  // The values of the form: the overrides, and the choice as its pair (the server refuses one without the other).
+  // The values of the form: the overrides, and the choice, the figures and the OCR language as their pairs (the server
+  // refuses one without the other).
   const formValues = (): LlmValues => ({
     ...valuesOf(settings, draft),
     ...(choice && formChoice ? choiceValues(formChoice, choice.model_keys) : {}),
+    ...(formVision ? visionValues(formVision) : {}),
+    ...(formOcr ? ocrValues(formOcr) : {}),
   })
   const requestPreview = () => preview.mutate({
     values: formValues(), version: version.current, revision: data?.revision ?? null,
@@ -274,6 +324,14 @@ export default function SettingsEditor() {
     if (review === null) return
     save.mutate({ values: review.values, expected_revision: review.preview.revision, reason: reason.trim() })
   }
+
+  // One setting's row; `provider` is the one its "no effect" note names.
+  const rowOf = (s: LlmSetting, provider: string) => (
+    <SettingRow key={s.key} s={s} field={fieldOf(s, draft)}
+      problem={problems[s.key] ?? review?.preview.errors[s.key] ?? null}
+      provider={provider}
+      onChange={field => edit(s.key, field)} />
+  )
 
   const notice = (
     <>
@@ -308,23 +366,30 @@ export default function SettingsEditor() {
           <fieldset disabled={save.isPending} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
             {choice && formChoice && (
               <ProviderChoice choice={choice} value={formChoice} errors={review?.preview.errors ?? {}}
-                onChange={changeChoice} />
+                figures={figures} onChange={changeChoice} />
             )}
-            {groupsOf(settings).map(([group, items]) => (
+            {vision && formVision && (
+              <FiguresChoice vision={vision} value={formVision} textProvider={textProvider} deploymentTextProvider={deploymentTextProvider}
+                textPair={textPair} figures={figures} errors={review?.preview.errors ?? {}} onChange={changeVision}>
+                {settings.filter(s => s.group === FIGURE_GROUP).map(s => rowOf(s, figuresName))}
+              </FiguresChoice>
+            )}
+            {ocr && formOcr && (
+              <OcrChoice ocr={ocr} value={formOcr} errors={review?.preview.errors ?? {}} onChange={changeOcr}>
+                {settings.filter(s => s.group === OCR_GROUP).map(s => rowOf(s, data.provider))}
+              </OcrChoice>
+            )}
+            {groupsOf(settings.filter(s => s.group !== FIGURE_GROUP && s.group !== OCR_GROUP)).map(([group, items]) => (
               <div key={group} style={{ marginTop: 16 }}>
                 <h3 style={{ fontSize: 13, margin: '0 0 4px' }}>{GROUP_TITLES[group] ?? group}</h3>
-                {items.map(s => (
-                  <SettingRow key={s.key} s={s} field={fieldOf(s, draft)}
-                    problem={problems[s.key] ?? review?.preview.errors[s.key] ?? null}
-                    provider={data.provider}
-                    onChange={field => edit(s.key, field)} />
-                ))}
+                {items.map(s => rowOf(s, data.provider))}
               </div>
             ))}
           </fieldset>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 16 }}>
-            <button type="button" className="btn-primary" disabled={Object.keys(problems).length > 0 || choiceBlocked || busy}
+            <button type="button" className="btn-primary"
+              disabled={Object.keys(problems).length > 0 || choiceBlocked || figuresBlocked || ocrBlocked || busy}
               onClick={requestPreview}>
               Preview changes
             </button>
@@ -340,7 +405,7 @@ export default function SettingsEditor() {
           style={{ marginTop: 20, padding: 16, border: '1px solid var(--rule)', borderRadius: 6, background: 'var(--bg-elev)' }}>
           <h3 style={{ fontSize: 13, margin: '0 0 8px' }}>Preview of the changes</h3>
           {/* A refused value is left out of the changes the server computes: they would mislead. */}
-          {review.preview.valid && (review.preview.changes.length > 0 || choiceChange !== null) && (
+          {review.preview.valid && anyChange && (
             <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 8 }}>
               <caption style={{ position: 'absolute', left: -9999 }}>Changes to save</caption>
               <thead>
@@ -363,6 +428,20 @@ export default function SettingsEditor() {
                     </tr>
                   </>
                 )}
+                {visionChange && visionChangeRows(visionChange).map(row => (
+                  <tr key={row.name}>
+                    <td style={cell}>{row.name}</td>
+                    <td style={cell}>{row.old}</td>
+                    <td style={cell}>{row.new}</td>
+                  </tr>
+                ))}
+                {ocrChange && ocrChangeRows(ocrChange).map(row => (
+                  <tr key={row.name}>
+                    <td style={cell}>{row.name}</td>
+                    <td style={cell}>{row.old}</td>
+                    <td style={cell}>{row.new}</td>
+                  </tr>
+                ))}
                 {review.preview.changes.map(c => (
                   <tr key={c.key}>
                     <td style={cell}><code style={{ fontSize: 12 }}>{c.key}</code></td>
@@ -373,7 +452,7 @@ export default function SettingsEditor() {
               </tbody>
             </table>
           )}
-          {review.preview.valid && review.preview.changes.length === 0 && choiceChange === null && (
+          {review.preview.valid && !anyChange && (
             <p style={{ fontSize: 13, color: 'var(--ink-3)' }}>Nothing would change: the active revision already holds these values.</p>
           )}
           {/* A warning key may come twice (#1450): the position keeps the React keys unique. */}

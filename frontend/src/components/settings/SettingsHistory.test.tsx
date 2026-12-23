@@ -345,3 +345,47 @@ describe('SettingsHistory — focus (#1449)', () => {
     expect(await regionOf(2)).toHaveFocus()
   })
 })
+
+describe('SettingsHistory — figures and OCR language (#1452)', () => {
+  const FIGURES: RevisionItem = {
+    revision: 3, created_at: '2026-12-20T10:00:00+00:00', author: 'alice', reason: 'read the figures with vLLM',
+    changes: [
+      { key: 'VISION_PROVIDER', old_value: 'auto', new_value: 'vllm', unit: '', administrable: true },
+      { key: 'OCR_LANG', old_value: null, new_value: 'eng', unit: '', administrable: true },
+    ],
+  }
+
+  it('names the figures\' provider and the OCR language in words in the history and the comparison', async () => {
+    api.fetchRevisions.mockResolvedValue({ active: 3, revisions: [FIGURES], next_before: null })
+    api.fetchComparison.mockResolvedValue({
+      from_revision: 2, to_revision: 3,
+      changes: [{ key: 'OCR_LANG', old_value: null, new_value: 'eng', unit: '', administrable: true }],
+    })
+    renderHistory()
+    expect((await screen.findAllByText('Figures provider')).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('OCR language')).length).toBeGreaterThan(0)
+    expect(screen.queryByText('VISION_PROVIDER')).toBeNull()
+    expect(screen.queryByText('OCR_LANG')).toBeNull()
+  })
+
+  it('shows the figures\' and the OCR changes in the restore preview, and enables Restore', async () => {
+    api.previewRestore.mockResolvedValue(preview({
+      changes: [],
+      vision_choice_change: {
+        old: { provider: 'auto', model: null, source: 'deployment', figures_provider: 'ollama', figures_model: 'llama3' },
+        new: { provider: 'vllm', model: 'vision-served', source: 'revision', figures_provider: 'vllm', figures_model: 'vision-served' },
+      },
+      ocr_lang_change: { old: 'auto', new: 'eng' },
+    }))
+    renderHistory()
+    fireEvent.click(await restoreButton(2))
+    const region = await regionOf(2)
+    expect(await within(region).findByText('Figures provider')).toBeTruthy()
+    expect(within(region).getByText('Figures are sent to')).toBeTruthy()
+    expect(within(region).getByText('OCR language')).toBeTruthy()
+    expect(region).toHaveTextContent('vllm / vision-served (revision)')
+    expect(region).toHaveTextContent('ollama / llama3')
+    expect(within(region).queryByText(/Nothing would change/)).toBeNull()
+    await waitFor(() => expect(within(region).getByRole('button', { name: 'Restore' })).toBeEnabled())
+  })
+})

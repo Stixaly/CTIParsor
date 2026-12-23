@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SettingsEditor from './SettingsEditor'
 import {
-  SettingsRefusedError, type LlmChoice, type LlmSetting, type LlmSettingsAnswer, type RestorePreview,
+  SettingsRefusedError, type LlmChoice, type LlmSetting, type LlmSettingsAnswer, type OcrLangSetting, type RestorePreview,
+  type VisionChoice,
 } from '../../api/llmSettings'
 
 const api = vi.hoisted(() => ({
@@ -502,5 +503,129 @@ describe('SettingsEditor — provider and model (#1450)', () => {
     expect(region).toHaveTextContent('LLM_TIMEOUT: the timeout is short')
     expect(consoleError.mock.calls.some(call => String(call[0]).includes('same key'))).toBe(false)
     consoleError.mockRestore()
+  })
+})
+
+// The figures and the OCR language (#1452): their blocks, the values the preview gets, and what the preview shows.
+const VISION_CHOICE: VisionChoice = {
+  provider: 'vllm', model: 'vision-served', source: 'revision', deployment_provider: 'auto', deployment_model: null,
+  allowed: ['ollama', 'vllm'], refused: false,
+}
+const OCR_LANG: OcrLangSetting = { value: 'eng', source: 'revision', deployment_value: 'auto' }
+const VISION_TIMEOUT: LlmSetting = {
+  key: 'VISION_TIMEOUT_S', value: 120, source: 'default', deployment_value: null, default: 120,
+  bounds: { lo: 1, hi: 3600, integer: false }, unit: 's', kind: 'float', group: 'vision.limits',
+  description: 'Seconds to wait for one figure.', providers: null, has_effect: true, applies: 'next_analysis',
+}
+const OCR_PAGES: LlmSetting = {
+  key: 'OCR_MAX_PAGES', value: 500, source: 'default', deployment_value: null, default: 500,
+  bounds: { lo: 0, hi: 100000, integer: true }, unit: 'pages', kind: 'int', group: 'ocr.limits',
+  description: 'Pages read by OCR in one report; 0 is no limit.', providers: null, has_effect: true, applies: 'next_analysis',
+}
+const withFigures = (): LlmSettingsAnswer => ({
+  ...answer([TIMEOUT, TEMPERATURE, THINKING, NUM_CTX, VISION_TIMEOUT, OCR_PAGES]),
+  vision_choice: VISION_CHOICE, ocr_lang: OCR_LANG,
+})
+const FIGURES_BOX = 'Override the deployment\'s figures provider and model'
+const figuresProvider = () => screen.findByRole('combobox', { name: 'Figures provider' })
+
+describe('SettingsEditor — the figures and the OCR language (#1452)', () => {
+  it('shows the figures and the OCR blocks apart from the list, with their limits in them', async () => {
+    api.fetchSettings.mockResolvedValue(withFigures())
+    renderEditor()
+    expect(await screen.findByRole('heading', { name: 'Figures' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'OCR' })).toBeTruthy()
+    expect(screen.getByText('Now: vllm, vision-served (revision)')).toBeTruthy()
+    expect(screen.getByText('Now: eng (revision)')).toBeTruthy()
+    expect(await field('VISION_TIMEOUT_S')).toHaveValue(120)
+    expect(await field('OCR_MAX_PAGES')).toHaveValue(500)
+    expect(screen.queryByRole('heading', { name: 'vision.limits' })).toBeNull()
+  })
+
+  it('sends the figures and the OCR language with the preview, as the form holds them', async () => {
+    api.fetchSettings.mockResolvedValue(withFigures())
+    renderEditor()
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview changes' }))
+    await waitFor(() => expect(api.previewSettings).toHaveBeenCalledWith({
+      VLLM_ENABLE_THINKING: true, VISION_PROVIDER: 'vllm', VISION_MODEL: 'vision-served', OCR_LANG: 'eng',
+    }))
+  })
+
+  it('sends auto with its model, and none alone, and no figure name once the override is unchecked', async () => {
+    api.fetchSettings.mockResolvedValue(withFigures())
+    renderEditor()
+    fireEvent.change(await figuresProvider(), { target: { value: 'auto' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }))
+    await waitFor(() => expect(api.previewSettings).toHaveBeenLastCalledWith({
+      VLLM_ENABLE_THINKING: true, VISION_PROVIDER: 'auto', VISION_MODEL: 'vision-served', OCR_LANG: 'eng',
+    }))
+    fireEvent.change(await figuresProvider(), { target: { value: 'none' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }))
+    await waitFor(() => expect(api.previewSettings).toHaveBeenLastCalledWith({
+      VLLM_ENABLE_THINKING: true, VISION_PROVIDER: 'none', OCR_LANG: 'eng',
+    }))
+    fireEvent.click(screen.getByRole('checkbox', { name: FIGURES_BOX }))
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }))
+    await waitFor(() => expect(api.previewSettings).toHaveBeenLastCalledWith({ VLLM_ENABLE_THINKING: true, OCR_LANG: 'eng' }))
+  })
+
+  it('shows where the figures go and the OCR language change in the preview, and allows the save', async () => {
+    api.fetchSettings.mockResolvedValue(withFigures())
+    api.previewSettings.mockResolvedValue(preview({
+      changes: [],
+      vision_choice_change: {
+        old: { provider: 'auto', model: null, source: 'deployment', figures_provider: 'ollama', figures_model: 'llama3' },
+        new: { provider: 'vllm', model: 'vision-served', source: 'revision', figures_provider: 'vllm', figures_model: 'vision-served' },
+      },
+      ocr_lang_change: { old: 'auto', new: 'eng' },
+    }))
+    renderEditor()
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview changes' }))
+    const region = await regionOf()
+    expect(within(region).getByText('Figures provider')).toBeTruthy()
+    expect(region).toHaveTextContent('auto (deployment)')
+    expect(region).toHaveTextContent('vllm / vision-served (revision)')
+    expect(within(region).getByText('Figures are sent to')).toBeTruthy()
+    expect(region).toHaveTextContent('ollama / llama3')
+    expect(within(region).getByText('OCR language')).toBeTruthy()
+    expect(region).toHaveTextContent('auto')
+    expect(region).toHaveTextContent('eng')
+    await waitFor(() => expect(within(region).getByRole('button', { name: 'Save' })).toBeEnabled())
+  })
+
+  it('shows a refusal of a figures name beside its field, and keeps Save off', async () => {
+    api.fetchSettings.mockResolvedValue(withFigures())
+    api.previewSettings.mockResolvedValue(preview({ valid: false, changes: [], errors: { VISION_MODEL: 'is not served here' } }))
+    renderEditor()
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview changes' }))
+    const region = await regionOf()
+    expect(await screen.findByRole('combobox', { name: 'Figures model' })).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getAllByText(/is not served here/).length).toBeGreaterThan(1)
+    expect(within(region).getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
+
+  it('makes the figures\' test ask for the text pair and the figures\' pair together', async () => {
+    client.requestInferenceTest.mockResolvedValue({ request_id: 'r1', requested_at: '2026-12-23T10:00:00+00:00' })
+    api.fetchSettings.mockResolvedValue({ ...withFigures(), choice: CHOICE })
+    renderEditor()
+    fireEvent.click(await screen.findByRole('button', { name: 'Test this provider and model' }))
+    await waitFor(() => expect(client.requestInferenceTest).toHaveBeenCalledWith(
+      { provider: 'vllm', model: 'served-model' }, { provider: 'vllm', model: 'vision-served' }))
+  })
+
+  it('shows neither block for an older server, which sends no figures and no OCR language', async () => {
+    renderEditor()
+    expect(await checkbox('LLM_TIMEOUT')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Figures' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'OCR' })).toBeNull()
+  })
+
+  it('keeps the figures block usable when the diagnostic cannot be read', async () => {
+    client.fetchLlmDiagnostic.mockRejectedValue(new Error('500: boom'))
+    api.fetchSettings.mockResolvedValue(withFigures())
+    renderEditor()
+    expect(await screen.findByRole('heading', { name: 'Figures' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }))
+    await waitFor(() => expect(api.previewSettings).toHaveBeenCalled())
   })
 })

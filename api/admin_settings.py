@@ -25,16 +25,18 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from api import llm_choice
+from api import llm_choice, ocr_choice
 from api.db import get_conn, now_iso, transaction
 from api.logging_config import get_logger
 from api.run_config_overrides import _FORBIDDEN_NAME as _RERUN_FORBIDDEN_NAME
 from api.run_config_overrides import contract_env_names
-from pipeline.env_flags import ENV_NUMBER_BOUNDS, bounded_number
+from pipeline.env_flags import ENV_NUMBER_BOUNDS, bounded_number, from_low_end
 
 logger = get_logger(__name__)
 
 Kind = Literal["int", "float", "bool"]
+#: What a setting is read for: the text provider's calls, or the figure reads of Stage 1f (#1452).
+Reads = Literal["text", "vision"]
 Value = int | float | bool | None
 
 #: Words no administrable setting may hold: authentication, the marking, the
@@ -64,6 +66,8 @@ class SettingSpec:
     refuses, for the settings where that is not `default` (pipeline.stage3_llm.sampling_options).
     `scales_with` is (name, factor) when the code's default is that setting times the factor (#1451):
     `default` is then its value with every setting at its default.
+    `reads` is "vision" for a setting of the figure reads (Stage 1f): it has an effect when the vision provider
+    (VISION_PROVIDER, under `auto` the text one) is one of `providers`, or any vision provider when those are None.
     """
 
     key: str
@@ -75,6 +79,7 @@ class SettingSpec:
     description: str
     when_refused: Value = None
     scales_with: tuple[str, int] | None = None
+    reads: Reads = "text"
 
 
 #: How many times one call is tried in all (pipeline.stage3_llm._MAX_RETRIES).  Fixed in the code: the screen
@@ -108,6 +113,17 @@ REGISTRY: tuple[SettingSpec, ...] = (
                 "Constrain answers to a JSON schema where the provider supports it."),
     SettingSpec("VLLM_ENABLE_THINKING", "bool", False, "", "llm.output", frozenset({"vllm"}),
                 "Let a Qwen3-family model served by vLLM reason before it answers."),
+    SettingSpec("VISION_TIMEOUT_S", "float", 120, "s", "vision.limits", None,
+                "Timeout of one call to the vision model, in seconds. Stage 1f's figure reads only.",
+                reads="vision"),
+    SettingSpec("VISION_CONCURRENCY", "int", 1, "", "vision.limits", frozenset({"ollama", "vllm"}),
+                "Figure reads kept in flight. Read by Ollama and vLLM only; Stage 1f's figure reads only.",
+                reads="vision"),
+    SettingSpec("FIGURES_MAX_READ", "int", 40, "figures", "vision.limits", None,
+                "Figures of one report that are read, the first ones in the document. 0 reads none.",
+                reads="vision"),
+    SettingSpec("OCR_MAX_PAGES", "int", 500, "pages", "ocr.limits", None,
+                "Pages of one scanned PDF that are OCR'd, the first ones. 0 is no limit."),
 )
 
 _BY_KEY: dict[str, SettingSpec] = {spec.key: spec for spec in REGISTRY}
@@ -231,12 +247,20 @@ def _canonical(spec: SettingSpec, value: Any) -> str:
 def _check_fields(values: Mapping[Any, Any],
                   environ: Mapping[str, str] | None = None) -> tuple[dict[str, str], dict[str, str]]:
     """(clean, errors): each field checked on its own, nothing raised.  validate_settings and plan use it.
-    The provider and its model are checked together (api/llm_choice.py, #1450)."""
+    The provider and its model are checked together (api/llm_choice.py, #1450), and so are the figures' provider and
+    model (#1452); OCR_LANG's format is checked here, its languages against the workers only where a set is previewed
+    or saved (api/ocr_choice.py, #1452)."""
     if not isinstance(values, Mapping):
         return {}, {"values": "is not a set of settings"}
     clean, errors = llm_choice.check(values, environ)
+    vision_clean, vision_errors = llm_choice.vision_check(values, environ)
+    clean.update(vision_clean)
+    errors.update(vision_errors)
+    ocr_clean, ocr_errors = ocr_choice.check(values)
+    clean.update(ocr_clean)
+    errors.update(ocr_errors)
     for key in sorted(values, key=str):
-        if key in llm_choice.CHOICE_KEYS:
+        if key in llm_choice.REVISION_KEYS or key == ocr_choice.KEY:
             continue
         spec = _BY_KEY.get(key) if isinstance(key, str) else None
         if spec is None:
@@ -404,10 +428,36 @@ def apply_job_settings(job_id: str) -> dict[str, str]:
     clean = validate_settings(stored)
     for name, text in clean.items():
         os.environ[name] = text
+    # The figures' model is the set's own or none: the deployment's VISION_MODEL never serves another provider (#1452).
+    os.environ.update(llm_choice.vision_env(clean))
     _APPLIED_REVISION = int(row[0])
     logger.info(f"[settings] job {job_id}: revision {row[0]} applied to this worker: "
                 f"{', '.join(sorted(clean)) or 'none'}")
     return clean
+
+
+def published_answer() -> dict[str, Any] | None:
+    """The diagnostic the provider state and the OCR state are read from (#1448, #1452): the newest one a worker
+    published (role api), or the local cache while it is fresh (other roles).  Nothing is probed here."""
+    import time
+
+    from api.queue_loop import role
+    from pipeline import llm_diagnostic
+    from pipeline.stage3_llm import text_choice
+    from pipeline.vlm import vision_choice
+
+    if role() == "api":
+        from api.routes.llm import _from_workers
+
+        return _from_workers()
+    with get_conn() as conn:
+        choice = llm_choice.active_choice(conn)
+        vision = llm_choice.active_vision(conn)
+    with text_choice(choice), vision_choice(vision):
+        hit = llm_diagnostic._CACHE.get(llm_diagnostic._env_key())
+    if hit is None or time.monotonic() - hit[0] >= llm_diagnostic._CACHE_TTL_S:
+        return None
+    return hit[1]
 
 
 def active_provider(environ: Mapping[str, str] | None = None) -> str:
@@ -421,9 +471,23 @@ def current_choice(values: Mapping[str, str], environ: Mapping[str, str] | None 
     return llm_choice.choice_in(values) or llm_choice.deployment_choice(environ)
 
 
+def _vision_provider(env: Mapping[str, str]) -> str | None:
+    """The provider the figures go to, as pipeline.vlm.vision_provider_name reads it: VISION_PROVIDER, or under
+    `auto` the text provider; None when it names no vision backend (#1452)."""
+    from pipeline.vlm import _VISION_PROVIDERS
+
+    setting = env.get("VISION_PROVIDER", "").strip().lower() or "auto"
+    provider = active_provider(env) if setting == "auto" else setting
+    return provider if provider in _VISION_PROVIDERS else None
+
+
 def _has_effect(spec: SettingSpec, env: Mapping[str, str]) -> bool:
     """Whether a provider this deployment calls reads the setting: the text provider, the second one of the
-    consensus pass when it is on, and, for the vLLM option every vLLM call carries, a named vision provider."""
+    consensus pass when it is on, and, for the vLLM option every vLLM call carries, a named vision provider.  A
+    vision setting counts only the vision provider (`_vision_provider`), and none when nothing is sent."""
+    if spec.reads == "vision":
+        named = _vision_provider(env)
+        return named is not None and (spec.providers is None or named in spec.providers)
     if spec.providers is None:
         return True
     called = {active_provider(env)}
@@ -454,6 +518,7 @@ def effective_settings(values: Mapping[str, str], environ: Mapping[str, str] | N
             with_revision, without = given[base]
             default, deployment_default = int(with_revision or 0) * factor, int(without or 0) * factor
         raw = env.get(spec.key)
+        raw = None if raw is None else from_low_end(spec.key, raw)
         from_env = raw is not None and raw.strip() != "" and not _env_ignored(spec, raw)
         deployment = _from_env(spec, raw) if raw is not None and from_env else deployment_default
         if spec.key in values:
@@ -526,6 +591,8 @@ def check_combination(values: Mapping[str, str], environ: Mapping[str, str] | No
            "must not exceed WORKER_JOB_TIMEOUT: the job would be cancelled first")
     refuse(("LLM_RETRY_MAX_DELAY",), job_timeout > 0 and eff["LLM_RETRY_MAX_DELAY"] > job_timeout,
            "must not exceed WORKER_JOB_TIMEOUT: the job would be cancelled first")
+    refuse(("VISION_TIMEOUT_S",), job_timeout > 0 and eff["VISION_TIMEOUT_S"] > job_timeout,
+           "must not exceed WORKER_JOB_TIMEOUT: the job would be cancelled first")
     return errors
 
 
@@ -535,9 +602,16 @@ def _warnings(clean: Mapping[str, str], now: Mapping[str, dict[str, Any]],
     env = llm_choice.overlay(env, clean)
     provider = active_provider(env)
     out: list[dict[str, str]] = []
-    for key in sorted(set(clean) - llm_choice.CHOICE_KEYS):
-        if not _has_effect(_BY_KEY[key], env):
-            out.append({"key": key, "message": f"has no effect with the {provider} provider"})
+    for key in sorted(set(clean) - llm_choice.REVISION_KEYS - {ocr_choice.KEY}):
+        spec = _BY_KEY[key]
+        if not _has_effect(spec, env):
+            if spec.reads == "vision":
+                named = _vision_provider(env)
+                message = ("has no effect: no figure is sent" if named is None
+                           else f"has no effect with the {named} vision provider")
+            else:
+                message = f"has no effect with the {provider} provider"
+            out.append({"key": key, "message": message})
     touched = "VLLM_ENABLE_THINKING" in clean or "LLM_MAX_OUTPUT_TOKENS" in clean
     if touched and now["VLLM_ENABLE_THINKING"]["value"] is True \
             and now["LLM_MAX_OUTPUT_TOKENS"]["value"] < _THINKING_MIN_TOKENS:
@@ -570,12 +644,16 @@ def plan(conn: Any, values: Mapping[Any, Any], environ: Mapping[str, str] | None
     once); with none, the combination errors of check_combination.  `changes` lists each registry setting whose
     value or source differs between the active revision and `values`, old and new, with `applies`.  A refused
     value is never in `errors` or `changes`; an unknown name is cut to 80 characters.  `warnings` are the
-    settings with no effect for the active provider, and the reasoning budget warning.
+    settings with no effect for the active provider, the reasoning budget warning and the OCR notes (#1452).
+    `ocr_lang_change` is the OCR_LANG a new analysis reads before and after, or None.  `vision_choice_change` is the
+    figure choice before and after, or None (#1452).
     """
     env = os.environ if environ is None else environ
     revision, active = active_revision(conn)
     clean, refused = _check_fields(values, env)
-    found = refused if refused else {**check_combination(clean, env), **_activation_errors(conn, clean, active, env)}
+    ocr_errors, ocr_notes = _ocr_review(clean)
+    found = refused if refused else {**check_combination(clean, env), **_activation_errors(conn, clean, active, env),
+                                     **ocr_errors}
     errors = shown_errors(found)
     now = {item["key"]: item for item in effective_settings(clean, env)}
     before = {item["key"]: item for item in effective_settings(active, env)}
@@ -584,22 +662,96 @@ def plan(conn: Any, values: Mapping[Any, Any], environ: Mapping[str, str] | None
                 "applies": "next_analysis"}
                for key, new in now.items()
                if key not in refused and (before[key]["value"], before[key]["source"]) != (new["value"], new["source"])]
-    warnings = _warnings(clean, now, env)
+    warnings = _warnings(clean, now, env) + [{"key": ocr_choice.KEY, "message": note} for note in ocr_notes]
     choice_change = None
     if not llm_choice.CHOICE_KEYS & set(refused):
         choice_change = _choice_change(active, clean, env)
-        warnings = llm_choice.warnings(current_choice(clean, env), current_choice(active, env), env) + warnings
+        warnings = llm_choice.warnings(current_choice(clean, env), current_choice(active, env),
+                                       llm_choice.overlay(env, clean)) + warnings
+    # The figures follow the text under `auto`: a new text provider changes where the figures go too (#1452).
+    vision_choice_change = None
+    if not llm_choice.VISION_KEYS & set(refused):
+        vision_choice_change = _vision_choice_change(active, clean, env)
+        warnings = llm_choice.vision_warnings(_figures_pair(clean, env), _figures_pair(active, env)) + warnings
+    ocr_lang_change = None if ocr_choice.KEY in refused else ocr_choice.change(active, clean, env)
     return {"revision": revision, "valid": not errors, "errors": errors, "changes": changes,
-            "choice_change": choice_change, "warnings": warnings}
+            "choice_change": choice_change, "vision_choice_change": vision_choice_change, "warnings": warnings,
+            "ocr_lang_change": ocr_lang_change}
+
+
+def _figures_pair(values: Mapping[str, str], environ: Mapping[str, str] | None = None) -> llm_choice.Choice | None:
+    """The provider and the model the figures go to with `values` (#1452); None when no figure is sent."""
+    return llm_choice.effective_vision(values, current_choice(values, environ).provider, environ)
+
+
+def vision_view(values: Mapping[str, str], environ: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """The figure choice a new analysis would use, its source, the deployment's own, the vision providers the
+    deployment allows, and whether the set is refused (#1452).  Never a key, never an address."""
+    setting, model = llm_choice.vision_setting(values, environ)
+    own, own_model = llm_choice.vision_setting({}, environ)
+    return {"provider": setting, "model": model or None,
+            "source": "revision" if llm_choice.vision_choice_in(values) else "deployment",
+            "deployment_provider": own, "deployment_model": own_model or None,
+            "allowed": llm_choice.vision_allowed(environ), "refused": bool(llm_choice.vision_check(values, environ)[1])}
+
+
+def _vision_side(values: Mapping[str, str], environ: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """What a set gives the figures: its setting and model, where they come from, and the provider and the model
+    the figures go to (`figures_*`, null when no figure is sent)."""
+    setting, model = llm_choice.vision_setting(values, environ)
+    figures = _figures_pair(values, environ)
+    return {"provider": setting, "model": model or None,
+            "source": "revision" if llm_choice.vision_choice_in(values) else "deployment",
+            "figures_provider": None if figures is None else figures.provider,
+            "figures_model": None if figures is None or not figures.model else figures.model}
+
+
+def _vision_choice_change(active: Mapping[str, str], clean: Mapping[str, str],
+                          environ: Mapping[str, str]) -> dict[str, dict[str, Any]] | None:
+    """The figure choice before and after a set, each with its source; None when neither the choice nor the
+    provider and the model the figures go to changes (#1452)."""
+    old, new = _vision_side(active, environ), _vision_side(clean, environ)
+    return None if old == new else {"old": old, "new": new}
 
 
 def _activation_errors(conn: Any, clean: Mapping[str, str], active: Mapping[str, str],
                        environ: Mapping[str, str] | None = None) -> dict[str, str]:
-    """The refusal of a provider and model no worker has answered for (llm_choice.activation_problem), {} when
-    the set may be saved."""
+    """The refusal of a provider and model no worker has answered for (llm_choice.activation_problem), and of the
+    figures' pair no vision step has answered for (llm_choice.vision_activation_problem, #1452); {} when the set
+    may be saved.  A set that leaves the figures' own setting as it is needs no vision test, even when they follow
+    the text to another provider: that is a change of text provider, which only warns (#1450)."""
     problem = llm_choice.activation_problem(conn, current_choice(clean, environ), current_choice(active, environ),
                                             environ)
-    return {llm_choice.PROVIDER_KEY: problem} if problem else {}
+    found = {llm_choice.PROVIDER_KEY: problem} if problem else {}
+    if llm_choice.vision_setting(clean, environ) == llm_choice.vision_setting(active, environ):
+        return found
+    vision_problem = llm_choice.vision_activation_problem(
+        conn, _figures_pair(clean, environ), _figures_pair(active, environ),
+        llm_choice.effective_vision({}, llm_choice.deployment_choice(environ).provider, environ))
+    return {**found, llm_choice.VISION_PROVIDER_KEY: vision_problem} if vision_problem else found
+
+
+def _ocr_states() -> list[Any]:
+    """The OCR state of every running worker (role api), or of this process while its diagnostic is fresh.  A worker
+    that published none, or of an earlier version, gives None."""
+    from api.queue_loop import role
+
+    if role() == "api":
+        from api.routes.llm import worker_ocr_states
+
+        return worker_ocr_states()
+    published = published_answer()
+    if published is None or (published.get("evaluated_by") or {}).get("state") in ("no_worker", "pending"):
+        return []
+    return [published.get("ocr")]
+
+
+def _ocr_review(clean: Mapping[str, str]) -> tuple[dict[str, str], list[str]]:
+    """(errors, notes) of the OCR_LANG of a checked set against the OCR state the workers published (#1452):
+    nothing when the set does not hold it.  Read only when it does: a set without it asks no worker."""
+    if ocr_choice.KEY not in clean:
+        return {}, []
+    return ocr_choice.check_workers(clean[ocr_choice.KEY], _ocr_states())
 
 
 def _choice_change(active: Mapping[str, str], clean: Mapping[str, str],
@@ -619,7 +771,8 @@ def save_checked(conn: Any, values: Mapping[Any, Any], *, expected_revision: int
                  reason: str) -> Written:
     """save, which answers what the write did (#1449, see Written).  Nothing is logged for an unchanged set."""
     clean = validate_settings(values)
-    combined = {**check_combination(clean), **_activation_errors(conn, clean, active_revision(conn)[1])}
+    ocr_errors, _ = _ocr_review(clean)
+    combined = {**check_combination(clean), **_activation_errors(conn, clean, active_revision(conn)[1]), **ocr_errors}
     if combined:
         raise SettingsRejected(combined)
     written = _write_revision(conn, values, expected_revision=expected_revision, author_id=author_id,
@@ -694,7 +847,7 @@ def diff_values(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str
             "old_value": None if before is None else _read_value(key, before),
             "new_value": None if after is None else _read_value(key, after),
             "unit": "" if spec is None else spec.unit,
-            "administrable": spec is not None or key in llm_choice.CHOICE_KEYS,
+            "administrable": spec is not None or key in llm_choice.REVISION_KEYS or key == ocr_choice.KEY,
         })
     return out
 
@@ -749,6 +902,8 @@ def _candidate(revision: int, values: Mapping[str, str],
     candidate = {key: _from_stored(key, text) for key, text in values.items() if key not in leave_out}
     if llm_choice.CHOICE_KEYS & set(leave_out) & set(values):
         candidate = {key: value for key, value in candidate.items() if key not in llm_choice.CHOICE_KEYS}
+    if llm_choice.VISION_KEYS & set(leave_out) & set(values):      # the figures' pair goes together too (#1452)
+        candidate = {key: value for key, value in candidate.items() if key not in llm_choice.VISION_KEYS}
     return candidate, unknown
 
 
