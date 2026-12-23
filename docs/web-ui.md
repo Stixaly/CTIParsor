@@ -404,6 +404,18 @@ step succeeded less than 15 minutes before; the image step is shown and does not
 block. If the deployment withdraws the provider in use, the form says that new
 analyses fail until another choice is saved.
 
+**Figures** and **OCR** (#1452) follow, each on its own block, because each
+fails for its own reasons. *Figures* sets the provider and the model that read
+the images of a report: `auto` follows the text provider, `none` reads no
+figure. **Test the figures' provider and model** asks a worker to read a test
+image. A new pair can be saved only when that read succeeded less than 15
+minutes before. Both test buttons send the two pairs on screen, because the
+server keeps only the last test. *OCR* sets the language of the scanned pages
+and shows whether the worker's Tesseract is ready. It suggests the languages
+already installed; none is downloaded. A language that a running worker lacks is
+refused. The Installation page shows the same OCR state, with the language and
+the page limit of the deployment.
+
 The dashboard banner names its cause in the headline (#1442): “No worker is
 running”, “The worker has not reported its LLM state yet”, “No LLM is
 configured” when the provider lacks its key, or “The LLM stage would not run”
