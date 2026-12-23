@@ -8546,6 +8546,28 @@
 <td>admin</td>
 <td>Added with ADR-0149 (#1448). Writes one revision or nothing; 409 on a stale <code>expected_revision</code>, 422 per refused field; rate-limited to 30 a minute.</td>
 </tr>
+<tr>
+<td>69</td>
+<td>POST</td>
+<td>/api/llm/inference-test</td>
+<td>api/routes/llm.py:request_inference_test (records the request in <code>inference_tests</code>; the worker runs it)</td>
+<td>none</td>
+<td>the <code>inference_tests</code> row</td>
+<td>when the worker runs it: the configured text and vision providers, through the TLP policy, with a fixed prompt and a generated image</td>
+<td>none</td>
+<td>admin</td>
+</tr>
+<tr>
+<td>70</td>
+<td>GET</td>
+<td>/api/llm/inference-test</td>
+<td>api/routes/llm.py:get_inference_test</td>
+<td>the <code>inference_tests</code> row</td>
+<td>none</td>
+<td>none</td>
+<td>none</td>
+<td>reader</td>
+</tr>
 </tbody>
 </table>
 <h2 id="questions-to-settle">Questions to settle<a class="headerlink" href="#questions-to-settle" title="Permanent link">&para;</a></h2>

@@ -9584,6 +9584,16 @@ amendment of 2026-10-19).</p>
 <td><code>/api/llm/diagnostic/refresh</code></td>
 <td>Ask for a new diagnostic (#1442): with <code>CTIPARSOR_ROLE=api</code> the request is recorded and a worker publishes again within a few seconds; in role <code>all</code> the cache is dropped. Answers 202 with <code>{ requested_at }</code>; 429 beyond 10 requests a minute. Reader</td>
 </tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/llm/inference-test</code></td>
+<td>Ask a worker to test the text model and the vision model now (#1445). No parameter: the test sends its own short prompt and its own generated image, to the providers the settings already name. A queue loop takes the request and runs each step in a child process, under <code>INFERENCE_TEST_TIMEOUT_S</code>. Answers 202 with <code>{ request_id, requested_at }</code>; 409 <code>no worker is running</code> (nothing is written) when no worker has a recent heartbeat, and 409 when a test is already queued or running; 429 with <code>Retry-After</code> when the last one ended less than 30 s ago; rate-limited to 5 a minute. A hosted provider is called by this test only when the TLP policy allows the default marking, and only because an administrator asked for it. Admin</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/llm/inference-test</code></td>
+<td>The state of the last test (#1445): <code>{ state, request_id, requested_at, started_at, finished_at, worker_id, text, vision }</code>. <code>state</code> is <code>none</code>, <code>queued</code>, <code>running</code>, <code>done</code> or <code>expired</code> (never taken within a minute, or taken and not finished within 2 x budget + 30 s). Each step is <code>{ status, provider, model, duration_ms, detail, structured, probe_waived }</code>: <code>status</code> is <code>ok</code>, <code>not_configured</code>, <code>egress_refused</code>, <code>disabled</code>, <code>timeout</code>, <code>unreachable</code>, <code>access_denied</code>, <code>model_absent</code>, <code>http_error</code>, <code>incompatible</code>, <code>empty_answer</code>, <code>truncated</code>, <code>invalid_answer</code>, <code>wrong_answer</code> or <code>failed</code>; <code>structured</code> is <code>json_schema</code> when a schema was sent; <code>probe_waived</code> is true for the vision step when <code>VISION_ASSUME_CAPABLE</code> waives the probe. <code>text</code> and <code>vision</code> are null until known. <code>detail</code> is a fixed sentence for the status, plus an HTTP code or a budget: never an exception message, a URL, a key, the prompt or a model answer. Starts nothing and writes nothing. Reader</td>
+</tr>
 </tbody>
 </table>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="c1">// GET /api/llm/diagnostic on a fresh install (LLM_PROVIDER=anthropic, no key, STIX_TLP unset)</span>
