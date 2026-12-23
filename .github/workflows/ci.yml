@@ -163,11 +163,10 @@ jobs:
           fail_ci_if_error: false
 
   # ── Dependency audit — the exact versions the image ships (ADR-0075) ────────
-  # Blocking: a known vulnerability in requirements/requirements.lock.txt, or a high one in
-  # the UI's production dependencies, fails the build unless SECURITY.md
-  # accepts it with a reason. `--no-deps --disable-pip` audits the pins as
-  # written, installing nothing; torch's +cpu build is not on PyPI, so
-  # pip-audit says it cannot look it up and skips it.
+  # Blocking: a known vulnerability in one of the eight Python locks, or a high one
+  # in the UI's production dependencies, fails the build unless SECURITY.md accepts it
+  # with a reason. scripts/audit_locks.py audits the pins as written, installing
+  # nothing, and fails on a pin the scanner did not look up (#1460).
   dependency-audit:
     name: Dependency audit (pip-audit on the lock, npm audit)
     runs-on: ubuntu-latest
@@ -184,22 +183,13 @@ jobs:
       - name: Install pip-audit (by hash, ADR-0080)
         run: pip install --require-hashes -r requirements/requirements-audit.lock.txt
 
-      # The image's lock, CI's tools, the scanner's own dependencies and the uv
-      # `make lock` runs, one run each: pip-audit refuses a package that two -r
-      # files both list.  Every lock is audited before the step fails.
-      - name: pip-audit (the four locks)
-        run: |
-          # One exception: CVE-2026-137940, a crash in Pillow's ImageMath, which
-          # nothing here calls; no fixed release yet.  Remove it with Pillow
-          # 13.1.0.  An exception added here goes in SECURITY.md with its
-          # reason.  diskcache (PYSEC-2026-2447, no fix) needs none: it is no
-          # longer in any lock (scripts/lock.sh).
-          status=0
-          for lock in requirements/requirements.lock.txt requirements/requirements-ci.lock.txt requirements/requirements-audit.lock.txt requirements/requirements-uv.lock.txt; do
-            echo "== $lock"
-            pip-audit -r "$lock" --no-deps --disable-pip --progress-spinner off --ignore-vuln CVE-2026-137940 || status=1
-          done
-          exit "$status"
+      # Every lock of scripts/lock.sh, one run each, all audited before the step
+      # fails.  `make audit` runs the same script.  The accepted vulnerabilities,
+      # each with its locks and its date, are in requirements/audit-exceptions.toml
+      # and SECURITY.md.  diskcache (PYSEC-2026-2447, no fix) needs none: it is in
+      # no lock (scripts/lock.sh).
+      - name: pip-audit (every Python lock)
+        run: python scripts/audit_locks.py
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

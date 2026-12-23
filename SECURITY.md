@@ -262,7 +262,8 @@ With no API key the pipeline still produces valid STIX.
   pinned by digest. Dependabot proposes new digests, GitHub Actions and UI
   packages as pull requests.
 - **Audited on every push.** The `dependency-audit` CI job runs `pip-audit` on
-  the lock and `npm audit` on the UI's production dependencies, and blocks
+  each of the eight Python locks (`scripts/audit_locks.py`, as `make audit` does)
+  and `npm audit` on the UI's production dependencies, and blocks
   the image: a known vulnerability ships only if it is listed below.
 - **Static analysis.** CodeQL (`security-extended`) scans the Python, the
   TypeScript and the GitHub Actions workflows on every push and weekly;
@@ -359,6 +360,14 @@ With no API key the pipeline still produces valid STIX.
   and the commit's `sha-` name.
 
 ### Not shipped
+**opentelemetry-api 1.35 and setuptools 82** (CVE-2026-126360, CVE-2026-114603,
+CVE-2026-59890, GHSA-xmj3-9gf7-h52w), which pycti 7.261215.0 pins, were accepted here
+until 2026-12-23 for the venv of the OpenCTI check (TESTING.md). `make lock` now puts
+the fixed releases in its lock instead
+(`requirements/requirements-opencti-overrides.txt`). Expect `pip check` in that venv to
+report pycti's three unmet ranges. The image's lock has setuptools 84.1.0 and no
+opentelemetry.
+
 **diskcache** (PYSEC-2026-2447 / CVE-2025-69872 / GHSA-w8v5-vhqr-4h9v,
 unsafe pickle deserialisation, no fixed release) was accepted here until
 2026-10-04. It is now left out of every lock (`scripts/lock.sh`), and every
@@ -381,7 +390,9 @@ a new review. The ones in a manifest, which Scorecard's Vulnerabilities check
 scans with OSV-Scanner, are listed in the `osv-scanner.toml` next to that
 manifest (`frontend/osv-scanner.toml` for the UI's), each until a review date;
 Scorecard reports them again after it. A row here and its rule there are
-added together.
+added together. The CI audit of the Python locks reads its own list,
+`requirements/audit-exceptions.toml`: one package version, the locks it covers and
+a date, after which the job fails until a new review.
 
 | Id | Package | Why it is accepted | Reviewed |
 |---|---|---|---|
@@ -390,8 +401,7 @@ added together.
 | CVE-2026-116566 (Grype) | CPython 3.14.11, fixed in 3.16 only | `socket.getaddrinfo()` accepts a NUL byte in its host and port and silently truncates them, so a host checked as `public.example\0.internal` could name another. Two hosts given to CTIParsor reach it. One is the host the web capture's SSRF check resolves (`pipeline/web_capture.py`, which also checks corpus tarball URLs); `validate_url` and `_resolve_all` refuse a NUL byte before any resolution, and Chromium refuses such a host too. The other is the OpenCTI export's destination (`api/opencti_client.py`), where `check_url` and `_resolve_all` refuse a NUL byte the same way. The other connections go to hosts the operator configures (NVD, the LLM and vision providers, the database). Revisit with the next Python 3.14 release that carries the fix, or the move to 3.15 (ADR-0079). | 2026-12-17 |
 | CVE-2026-115559, CVE-2026-115791, CVE-2026-16052, CVE-2026-19552 (Grype, Code scanning) | CPython 3.14.11, fixed in 3.16 only (NVD) | `imaplib`'s STARTTLS keeps plaintext read-ahead: `imaplib` is never imported. The `tarfile` and `zipfile` command lines can run a script planted by the archive: CTIParsor calls the modules (`pipeline/detection/sync.py`, `pipeline/stage1_ingestion.py`, `api/routes/coverage.py`), never `python -m tarfile` or `python -m zipfile`. `http.cookies.Morsel` keeps a semicolon in an attribute value: the API's two cookies (`api/auth/deps.py`, `api/routes/auth.py`) set their path, SameSite and Secure attributes from constants, never from input. `ssl.get_server_certificate()` skips the identity check when given `ca_certs`: never called. Revisit with the next Python 3.14 release that carries the fixes, or the move to 3.15 (ADR-0079). | 2026-12-17 |
 | CVE-2026-107784 (Grype, Code scanning) | CPython 3.14.11, fixed in 3.16 only (NVD) | `tarfile`'s "tar" and "data" extraction filters do not reject a member name or link target with a drive but no root (`C:foo`) on Windows: extracting into a relative destination can write outside it. The image and every supported deployment run on Linux, where `C:foo` is an ordinary relative name inside the destination; drive-relative paths exist only on Windows. CTIParsor's only tar extraction is `tar.extractall` in `pipeline/detection/sync.py` (the detection corpus tarballs), which takes the `data` filter and checks every member itself (`_safe_members`) before extracting; no other `tarfile` or `extractall` use in `pipeline/` or `api/`. Revisit with the move to 3.16 or a 3.14 release that carries the fix. | 2026-12-17 |
-| CVE-2026-114603 (GHSA-xcq7-p3pf-p88h), PYSEC-2026-3447 (CVE-2026-59890), GHSA-xmj3-9gf7-h52w (OSV-Scanner, `requirements/requirements-opencti.lock.txt`) | opentelemetry-api 1.35.0 and setuptools 82.0.1, which pycti 7.261215.0 pins (`opentelemetry-api~=1.35.0`, `setuptools~=82.0.0`) | That lock installs only the venv of the OpenCTI check (TESTING.md) on the maintainer's machine, never the image or CI, and the venv runs pycti as a client of a throwaway OpenCTI on loopback. opentelemetry-api's flaw is in parsing an inbound `tracestate` header, which only a server does; setuptools' are in building a source distribution on macOS and in installing a legacy egg on Windows, which the venv never does (pip installs wheels, on Linux). The image's lock has setuptools 84.1.0 and no opentelemetry (`pip-audit` against OSV reports no known advisory for setuptools 84.1.0, verified locally on 2026-12-19). Revisit when the check moves to a pycti that lifts the pins. | 2026-11-01 |
-| CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) (`pip-audit`, OSV-Scanner, `requirements/requirements.lock.txt` and `requirements/requirements-ci.lock.txt`) | Pillow 13.0.0, no fixed release | An integer divide or modulo by -1 in `ImageMath` crashes the process on a crafted mode-`I` image. CTIParsor never calls `ImageMath`, and no Python package of the image's lock does outside Pillow itself (installed files searched on 2026-12-22). `pip-audit` ignores this one id (`ci.yml`). The fix is merged upstream (python-pillow/Pillow#10641). Remove the exception with Pillow 13.1.0, due on 2027-01-02. | 2026-12-22 |
+| CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) (`pip-audit`, OSV-Scanner, `requirements/requirements.lock.txt`, `requirements/requirements-api.lock.txt` and `requirements/requirements-ci.lock.txt`) | Pillow 13.0.0, no fixed release | An integer divide or modulo by -1 in `ImageMath` crashes the process on a crafted mode-`I` image. CTIParsor never calls `ImageMath`, and no Python package of the image's lock does outside Pillow itself (installed files searched on 2026-12-22). The audit accepts this one id (`requirements/audit-exceptions.toml`). The fix is merged upstream (python-pillow/Pillow#10641). Remove the exception with Pillow 13.1.0, due on 2027-01-02. | 2026-12-22 |
 
 ## Supported versions
 Fixes land on `main` and ship in the next release. Only the latest release is

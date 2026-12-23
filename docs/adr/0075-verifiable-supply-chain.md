@@ -118,3 +118,26 @@ finds none in the UI's production packages.
   built it, and its components listed, without trusting the registry.
 - Weekly Dependabot PRs for actions, images and npm; Python stays on
   `make update-deps`.
+
+## Amendment (2026-12-23, #1460): every lock is audited, and "not found" fails
+
+`make lock` had come to write eight locks (ADR-0080, ADR-0133, ADR-0141), and the
+audit read four. Measured on 2026-12-23, `pip-audit` on `requirements-torch.lock.txt`
+exits 0 with the message "No known vulnerabilities found" although it skipped its
+only package: PyPI has no `torch 2.14.0+cpu`. The image's lock had the same blind
+spot for torch.
+
+1. CI's `dependency-audit` job and `make audit` run `scripts/audit_locks.py`, which
+   holds the one list of locks and compares pip-audit's answer with the pins of each
+   file. A pin nobody looked up fails the audit.
+2. A local version is looked up under its public version. This does not see a flaw
+   of the CPU build alone; docs/dependencies.md says what to read for that.
+3. The accepted vulnerabilities leave the command line for
+   `requirements/audit-exceptions.toml`: one package version, the locks it covers, a
+   reason and a last day. `osv-scanner.toml` stays, for Scorecard, at the same dates.
+4. The first full run found CVE-2026-126360 in the OpenCTI check's lock, in a
+   version pycti pins. Rather than a fourth exception for that lock, `make lock`
+   overrides what pycti asks for with the fixed releases
+   (`requirements-opencti-overrides.txt`), and its three exceptions are removed.
+   pycti is then run on versions its authors did not declare; the OpenCTI check
+   (TESTING.md) is what tests that.
