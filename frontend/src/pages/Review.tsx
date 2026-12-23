@@ -851,7 +851,13 @@ export default function Review() {
     }
     setLocalRels(rs => rs.map(r => r.id === id ? { ...r, relationship_type, ...editDecision(r) } : r))
     if (!rel?._localOnly) {
-      void relWrite([id], () => updateRelationship(jobId!, id, { relationship_type }))
+      void relWrite([id], () => updateRelationship(jobId!, id, { relationship_type }).then(saved => {
+        // ADR-0146: a held generic link named here is accepted by this same write.
+        // Show the server's answer now, not when the list reloads.
+        if (rel && heldPending(rel) && saved.accepted === true) {
+          setLocalRels(rs => rs.map(r => r.id === id ? { ...r, accepted: true, decision_origin: saved.decision_origin } : r))
+        }
+      }))
         .then(res => reportRelWrite(res, 'Could not update relationship', () => setRelType(id, relationship_type)))
     }
   }

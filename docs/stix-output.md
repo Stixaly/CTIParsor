@@ -573,6 +573,11 @@ listed under [What ships](#what-ships).
 
   An IoC with an observable and a pattern keeps its Indicator, unless it is
   benign. Only the `indicates` edge is missing.
+- **`held_for_review`** on a relationship (`outcome` `dropped`). It would ship as a `related-to` that nobody decided
+  ([ADR-0146](adr/0146-retain-llm-related-to.md)): `detail` says whether the model asked for it, wrote a verb STIX does
+  not have, or a verb STIX does not list for these two types. It waits in Review. An analyst's acceptance, a pinned rule
+  or the analyst's own bundle ships it. A `related-to` the long-distance step proposes is listed under `refused` with
+  the reason `generic_link`.
 - **`refused`** (top-level key). A relationship that an analyst rejected
   (`rejected_by_analyst`), or that is held for review (`held_for_review`,
   [ADR-0082](adr/0082-what-the-model-could-not-decide-waits-for-an-analyst.md)),

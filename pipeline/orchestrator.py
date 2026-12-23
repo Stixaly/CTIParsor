@@ -42,7 +42,8 @@ from pipeline.partial_reads import PartialRead, merge_into
 from pipeline.temporal import DocumentTime
 
 if TYPE_CHECKING:
-    from pipeline.stage3_llm import LLMEnrichmentResult
+    from pipeline.generic_relations import GenericReview
+    from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipReview
 
 logger = get_logger(__name__)
 
@@ -266,6 +267,11 @@ class Hooks:
         """The relationship policy Stage 4 applies (read when Stage 4 starts)."""
         return None
 
+    def decided_relationships(self) -> set[tuple[str, str, str]]:
+        """The (source, verb, target) somebody already accepted when Stage 4 starts, by hand or on
+        the report this run repeats: they ship even as a `related-to` (ADR-0146)."""
+        return set()
+
     def baseline_reconciled(self, reconciliation: Any) -> None:
         """Stage 3r matched the run's extractions to the analyst's STIX bundle
         (ADR-0090); called just before extraction_ready, only in enrich mode."""
@@ -325,6 +331,10 @@ class RunResult:
     # Stage 3t (#949): candidates whose verified type differs from the claimed
     # one — (value, claimed_type, verified_type, source), for the ledger.
     type_retyped: list[tuple[str, str, str, str]] = field(default_factory=list)
+    # The rows Stage 4 held as a generic `related-to` (ADR-0146): moved from
+    # `llm_result.relationships` to its `rel_review`, and listed here because the
+    # job store received the rows before Stage 4 ran.
+    generic_held: list[RelationshipReview] = field(default_factory=list)
 
     def outcome(self, stage: str) -> StageOutcome | None:
         """The outcome of one stage id, or None when the run has no outcome for it."""
@@ -565,6 +575,7 @@ def build_bundle(
     refused_relationships=None,
     indicators: bool = True,
     withheld_entity_names: Mapping[str, str] | None = None,
+    generic_review: GenericReview | None = None,
 ):
     """Stage 4 (with the Stage 4c long-distance inferer it needs) — shared by
     a pipeline run and by finalize.  `cve_metadata` comes from lookup_cves().
@@ -578,7 +589,9 @@ def build_bundle(
     `withheld_entity_names` maps the names that do not ship to their reason
     (`rejected_by_analyst`, `denied`, `held_for_review`, `not_reviewed`): such a
     name is not published as an alias (#975).  Both production paths pass it; None
-    means the names are unknown to the caller (Stage 4 documents what that allows)."""
+    means the names are unknown to the caller (Stage 4 documents what that allows).
+    `generic_review` holds back the `related-to` rows nobody decided and says which
+    (ADR-0146).  Both production paths pass it too."""
     from pipeline.stage4_stix_mapping import build_stix_bundle
     from pipeline.stage4c_long_distance import default_long_distance_inferer
 
@@ -603,6 +616,7 @@ def build_bundle(
         refused_relationships=refused_relationships,
         withheld_entity_names=withheld_entity_names,
         indicators=indicators,
+        generic_review=generic_review,
     )
 
 
@@ -2076,6 +2090,15 @@ class _Run:
         from pipeline import llm_stats
         ld_before = llm_stats.snapshot()   # for the 4c record (#998)
         indicators = self.scope is None or "indicator" in self.scope
+        from pipeline.generic_relations import GenericReview
+        decided = self.hooks.decided_relationships()
+
+        def is_decided(rel: Any) -> bool:
+            triple = (rel.source_value, rel.relationship_type, rel.target_value)
+            return triple in decided or (rec is not None and rec.relation(*triple)[0] == MATCHED)
+
+        generic = GenericReview(decided=frozenset(
+            i for i, rel in enumerate(named.llm_result.relationships) if is_decided(rel)))
         r.bundle = build_bundle(
             [e for e in entities if named.keeps(e)], named.llm_result,
             report_name=self.doc.report_name,
@@ -2095,7 +2118,10 @@ class _Run:
             refused_relationships=held,
             indicators=indicators,
             withheld_entity_names=withheld_names,
+            generic_review=generic,
         )
+        if generic.held:
+            self._hold_generic(generic.held)
         r.ledger = ledger.to_dict()
         n_objects = len(list(r.bundle.objects))
         logger.info(f"[Stage 4] STIX mapping complete — {n_objects} objects")
@@ -2185,6 +2211,20 @@ class _Run:
                              "ok": cov["ok"]},
             "synthesis": r.synthesis,
         })
+
+    def _hold_generic(self, held: dict[int, str]) -> None:
+        """Move the relationships Stage 4 held (position -> reason) to `rel_review`: what the
+        run reports, stores and evaluates is what the bundle holds."""
+        from pipeline.stage3_llm import RelationshipReview
+        r = self.r
+        if r.llm_result is None:
+            return
+        rels = r.llm_result.relationships
+        r.generic_held = [RelationshipReview(**rels[i].model_dump(), reason=reason) for i, reason in held.items()]
+        r.llm_result = r.llm_result.model_copy(update={
+            "relationships": [rel for i, rel in enumerate(rels) if i not in held],
+            "rel_review": [*r.llm_result.rel_review, *r.generic_held]})
+        logger.info(f"[Stage 4] {len(held)} generic related-to relationships held for review")
 
     def validate(self) -> None:
         if self.r.bundle is None:

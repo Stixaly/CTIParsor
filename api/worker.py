@@ -178,11 +178,38 @@ class JobCancelled(RuntimeError):
     run_stop = True
 
 
+def _lock_undecided_relationships(conn, job_id: str) -> None:
+    """Take the job's relationship rows before its `jobs` row, as a review decision does
+    (its trigger updates `jobs` last): the two then wait for each other, never deadlock."""
+    conn.execute("SELECT id FROM relationships WHERE job_id=? ORDER BY id FOR UPDATE", (job_id,)).fetchall()
+
+
+def _store_generic_review(conn, job_id: str, held: list[tuple[str, str, str, str]],
+                          released: list[str]) -> None:
+    """Store what Stage 4 decided on the generic `related-to` rows (ADR-0146), in the
+    transaction that publishes the bundle, so Review shows what the bundle holds.
+
+    `held` lists (source, verb, target, reason): these rows go back to pending with the
+    reason, unless someone decided them.  `released` lists the ids of rows this rule held
+    and no longer does (a rule now sets the verb): kept by default again.  The bundle was
+    built with both, so the job's revision follows."""
+    for source, verb, target, reason in held:
+        conn.execute(
+            "UPDATE relationships SET accepted=NULL, decision_origin=NULL, held_reason=? "
+            "WHERE job_id=? AND source_value=? AND relationship_type=? AND target_value=? "
+            "AND accepted=1 AND (decision_origin IS NULL OR decision_origin IN (?,?))",
+            (reason, job_id, source, verb, target, decisions.DEFAULT, decisions.AUTO_POLICY))
+    for rel_id in released:
+        conn.execute("UPDATE relationships SET accepted=1, decision_origin=?, held_reason=NULL "
+                     "WHERE id=? AND job_id=? AND accepted IS NULL", (decisions.DEFAULT, rel_id, job_id))
+    conn.execute("UPDATE jobs SET bundle_review_revision=review_revision WHERE id=?", (job_id,))
+
+
 def _finalize_job(
     job_id: str, status: str, owner_worker_id: str | None, *, bundle_json: str | None = None,
     ledger_json: str | None = None, validation: str | None = None,
     validation_errors: list[str] | None = None, build_json: str | None = None,
-    done: dict | None = None,
+    done: dict | None = None, generic_held: list[tuple[str, str, str, str]] | None = None,
 ) -> bool:
     """Set a job's terminal status, but only if `owner_worker_id` still owns it.
 
@@ -211,6 +238,9 @@ def _finalize_job(
     `review_revision` as the revision it was built from: a finalize that read
     the rows before this write is then refused.
 
+    `generic_held` lists the relationships Stage 4 held (ADR-0146), stored with the bundle
+    that leaves them out.
+
     `done` is the payload of the job's `done` event.  It is stored in the same transaction as the
     status, and only when the update applied: the SSE stream then never sees a terminal status
     without the reason, and a result that was discarded emits no event.
@@ -236,6 +266,8 @@ def _finalize_job(
     with _lock:
         with get_conn() as conn:
             with transaction(conn):
+                if generic_held:
+                    _lock_undecided_relationships(conn, job_id)
                 if owner_worker_id is None:
                     if bundle_json is not None:
                         conn.execute(
@@ -270,6 +302,8 @@ def _finalize_job(
                             (status, now_iso(), job_id, owner_worker_id),
                         )
                     updated = (cur.rowcount or 0) > 0
+                if updated and generic_held:
+                    _store_generic_review(conn, job_id, generic_held, [])
                 if updated and done is not None:
                     _insert_progress_event(conn, job_id, EVENT_DONE, done)
     if updated:
@@ -1057,6 +1091,15 @@ class _WorkerHooks(Hooks):
         """Keep the entities that Stage 2 resolved away, for the finalize step."""
         self.resolved_away = resolved_away
 
+    def decided_relationships(self) -> set[tuple[str, str, str]]:
+        """The stored rows somebody accepted: a decision inherited from the parent report, a match in the
+        analyst's bundle, a review made while the run was going on."""
+        from pipeline.generic_relations import is_decided
+        with get_conn() as conn:
+            rows = conn.execute("SELECT source_value, relationship_type, target_value, accepted, decision_origin "
+                                "FROM relationships WHERE job_id=? AND accepted=1", (self.job_id,)).fetchall()
+        return {(r["source_value"], r["relationship_type"], r["target_value"]) for r in rows if is_decided(r)}
+
     def baseline_reconciled(self, reconciliation: Reconciliation) -> None:
         """Keep the baseline reconciliation of the job, for the finalize step."""
         self.reconciliation = reconciliation
@@ -1263,6 +1306,8 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
                                  baseline_sha256=baseline_sha256(job_id) if loaded is not None else None,
                                  # A run builds from every extracted row: mode "all" (ADR-0111).
                                  export_mode=decisions.EXPORT_MODE_ALL)),
+                             generic_held=[(h.source_value, h.relationship_type, h.target_value, h.reason)
+                                           for h in result.generic_held],
                              done={"status": "for_review"}):
             return
 
@@ -1633,6 +1678,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     if str(_ROOT) not in sys.path:
         sys.path.insert(0, str(_ROOT))
 
+    from pipeline.generic_relations import GenericReview, is_decided, is_generic_hold
     from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipExtracted
     from pipeline.stage4b_graph_completion import (
         HELD_FOR_REVIEW,
@@ -1641,6 +1687,9 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         RefusedRelationship,
     )
     from pipeline.stage5_validation import INVALID, stage_export, validate_without_trusted
+
+    def _held_as_generic(row) -> bool:
+        return row["accepted"] is None and is_generic_hold(row["held_reason"])
 
     with _lock:
         with get_conn() as conn:
@@ -1686,10 +1735,16 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
                 # baseline import's too: whoever stated it, the analyst ruled it
                 # out — or nobody has read it yet.
                 withheld_rel_rows = conn.execute(
-                    "SELECT source_value, relationship_type, target_value, accepted, held_reason "
-                    "FROM relationships WHERE job_id=? AND " + withheld,
+                    "SELECT * FROM relationships WHERE job_id=? AND " + withheld,
                     (job_id,),
                 ).fetchall()
+
+                # The generic `related-to` rows this rule held (ADR-0146) are judged again: a
+                # rule of the policy, or a corrected type, may have named the link since.
+                if mode == decisions.EXPORT_MODE_ALL:
+                    generic_rows = [row for row in withheld_rel_rows if _held_as_generic(row)]
+                    rel_rows = [*rel_rows, *generic_rows]
+                    withheld_rel_rows = [row for row in withheld_rel_rows if not _held_as_generic(row)]
 
                 # The rows the mode leaves out: their names keep no alias (#975), in every
                 # mode, and in `reviewed_only` they are the rows the ledger records (ADR-0111 §5).
@@ -2026,6 +2081,10 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         [(row["value"], _refusal_reason(row)) for row in withheld_entity_rows]
         + [(name, DENIED) for name, _etype in denied_keys()])
 
+    # Stage 4 holds the generic `related-to` rows nobody decided (ADR-0146), those an
+    # earlier version shipped included.
+    generic = GenericReview(decided=frozenset(i for i, row in enumerate(rel_rows) if is_decided(row)))
+
     # Stage 4 through the same function a pipeline run uses (ADR-0059).
     from pipeline.bundle_ledger import MappingLedger
     ledger = MappingLedger()
@@ -2053,7 +2112,15 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         refused_relationships=refused_relationships,
         indicators=scope is None or "indicator" in scope["types"],
         withheld_entity_names=withheld_names,
+        generic_review=generic,
     )
+    newly_held = [(row["source_value"], row["relationship_type"], row["target_value"], reason)
+                  for i, reason in generic.held.items() if (row := rel_rows[i])["accepted"] == 1]
+    released = [row["id"] for i, row in enumerate(rel_rows) if i in generic.shipped and _held_as_generic(row)]
+    # The counts stamped on the Report describe the rows as this build leaves them.
+    counts = summary["relationships"]
+    counts["accepted"] += len(released) - len(newly_held)
+    counts["held"] += len(newly_held) - len(released)
     bundle_json = baseline_stix.serialize_bundle(
         bundle, baseline_build.verbatim if baseline_build is not None else None)
 
@@ -2130,6 +2197,8 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         with _lock:
             with get_conn() as conn:
                 with transaction(conn):
+                    if newly_held or released:
+                        _lock_undecided_relationships(conn, job_id)
                     published = conn.execute(
                         "UPDATE jobs SET bundle_json=?, bundle_ledger_json=?, bundle_validation=?, "
                         "bundle_validation_errors=?, bundle_build_json=?, bundle_review_revision=?, "
@@ -2141,6 +2210,8 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
                         (bundle_json, ledger_json, *verdict, build, revision, not quick and not invalid, invalid,
                          now_iso(), job_id, revision, revision),
                     ).rowcount == 1
+                    if published and (newly_held or released):
+                        _store_generic_review(conn, job_id, newly_held, released)
                     if published and not invalid:
                         # The bundle now is what the rows build, so an earlier rebuild that failed no
                         # longer makes it stale (a running or pending one settles its own row).

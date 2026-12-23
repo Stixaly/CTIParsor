@@ -7,6 +7,8 @@ import {
   confPct,
   relNeedsReview,
   heldPending,
+  heldTitle,
+  isGenericHeld,
   typeDot,
   typeSoft,
   typeInk,
@@ -232,6 +234,21 @@ describe('heldPending (ADR-0082)', () => {
     expect(heldPending({ accepted: false, held_reason: 'verification call failed' })).toBe(false)
     expect(heldPending({ accepted: null, held_reason: null })).toBe(false)
     expect(heldPending({ accepted: null })).toBe(false)
+  })
+})
+
+describe('isGenericHeld (ADR-0146)', () => {
+  const generic = 'generic link: the model named no precise relationship'
+  it('is a held row whose reason is a generic link, nobody having decided it', () => {
+    expect(isGenericHeld({ accepted: null, held_reason: generic })).toBe(true)
+    expect(isGenericHeld({ accepted: null, held_reason: 'quote not found in the text' })).toBe(false)
+    expect(isGenericHeld({ accepted: true, held_reason: generic })).toBe(false)
+    expect(isGenericHeld({ accepted: null, held_reason: null })).toBe(false)
+  })
+
+  it('says the reason and how to accept it, and keeps the other held titles', () => {
+    expect(heldTitle(generic)).toContain('Choose a precise verb to accept it, or accept it as related-to.')
+    expect(heldTitle('quote not found in the text')).not.toContain('Choose a precise verb')
   })
 })
 

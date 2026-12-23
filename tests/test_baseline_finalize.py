@@ -289,6 +289,7 @@ class _RunResult:
     def __init__(self, bundle, baseline_build=None):
         self.bundle, self.baseline_build = bundle, baseline_build
         self.ledger, self.validation, self.validation_errors = None, None, []
+        self.generic_held: list = []
 
     def stage_report(self):
         return []
