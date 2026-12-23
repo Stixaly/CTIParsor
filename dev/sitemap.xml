@@ -693,6 +693,10 @@
          <lastmod>2026-12-23</lastmod>
     </url>
     <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/adr/0153-json-schema-default/</loc>
+         <lastmod>2026-12-23</lastmod>
+    </url>
+    <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0155-figures-and-ocr-settings/</loc>
          <lastmod>2026-12-23</lastmod>
     </url>
@@ -786,6 +790,10 @@
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/ioc-role-2026-12/</loc>
+         <lastmod>2026-12-23</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/llm-json-schema-2026-12/</loc>
          <lastmod>2026-12-23</lastmod>
     </url>
     <url>

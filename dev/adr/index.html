@@ -1851,6 +1851,8 @@
       
         
       
+        
+      
     
     
     
@@ -5975,6 +5977,34 @@
   
   
     <li class="md-nav__item">
+      <a href="0153-json-schema-default/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0153: The answers of the model stay constrained by a JSON schema
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="0155-figures-and-ocr-settings/" class="md-nav__link">
         
   
@@ -6120,6 +6150,8 @@
   
     
     
+      
+        
       
         
       
@@ -6849,6 +6881,34 @@
     
   
     Diagnostic des faux positifs IoC du jeu interne, et mesure du rôle par contexte (issue #958, 2026-12-06)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/llm-json-schema-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The JSON schema of the model's answers, on and off (#955)
   
 
     
@@ -8646,6 +8706,11 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 <tr>
 <td><a href="0152-provider-and-model-choice/">0152</a></td>
 <td>The text provider and its model chosen from the settings (#1450): the deployment sets the list (<code>LLM_ADMIN_PROVIDERS</code>), the addresses and the keys; a revision holds the pair or nothing; a new pair is saved only after a worker's inference test of that pair; an analysis and its rebuilds keep the pair it was submitted with; no provider takes the place of another</td>
+<td>Proposed</td>
+</tr>
+<tr>
+<td><a href="0153-json-schema-default/">0153</a></td>
+<td>The answers of the model stay constrained by a JSON schema wherever the provider has the parameter (#955): measured on a local server, every extraction answer is valid against four in five, the relationships do not move more than with a blank line in the prompts, tools score about 0.02 lower; hosted providers not measured; the repairs a constrained answer no longer needs are listed and kept</td>
 <td>Proposed</td>
 </tr>
 <tr>
