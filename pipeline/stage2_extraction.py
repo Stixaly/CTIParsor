@@ -14,7 +14,9 @@ import re
 import sys
 from bisect import bisect_right
 from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse, urlsplit
 
@@ -810,14 +812,267 @@ _HASH_LABEL_PATTERNS = (
 )
 # How far back to look for that label — one or two table rows.
 _HASH_LABEL_WINDOW = 200
+# Words that may accompany a single hash algorithm in a section heading without
+# Markdown "#" ("Sha256 Hashes", "SHA-256 Indicators", "File Hashes (MD5)").
+_SECTION_HEADING_FILLERS = frozenset({
+    "hash", "hashes", "ioc", "iocs", "indicator", "indicators", "file", "files",
+    "list", "table", "appendix", "section", "value", "values", "digest", "digests",
+    "checksum", "checksums", "fingerprint", "fingerprints", "observed", "malicious",
+    "sample", "samples", "artifact", "artifacts", "of", "the", "and", "for", "by",
+})
+_TABLE_SEP_CELL = _compile_pattern(r":?-{3,}:?")
+_MAX_SPLIT_HASH_LINE_GAP = 3
+_WORD_RE = _compile_pattern(r"[A-Za-z0-9]+")
 
 
-def _labelled_hash_len(text: str, block_start: int) -> int | None:
+@dataclass(frozen=True)
+class _HashLayout:
+    """Line-level table and section context for disambiguating wrapped hashes (#1375)."""
+
+    line_starts: list[int]
+    line_table_id: list[int]
+    line_table_col_labels: list[dict[int, int]]
+    line_table_single_label: list[int | None]
+    line_section_label: list[int | None]
+    line_boundary_start: list[int]
+    line_is_blank: list[bool]
+    line_is_heading: list[bool]
+    line_is_header_row: list[bool]
+    line_is_sep: list[bool]
+
+    def line_of(self, offset: int) -> int:
+        idx = bisect_right(self.line_starts, offset) - 1
+        return max(0, idx)
+
+
+@dataclass(frozen=True)
+class HashContext:
+    """Document-wide hash context carried across chunks in Stage 2 (#1375)."""
+
+    intact_hashes: frozenset[str]
+    consumed_half_to_joined: dict[str, tuple[RawEntity, ...]]
+
+
+_doc_hash_context: ContextVar[HashContext | None] = ContextVar("stage2_doc_hash_context", default=None)
+
+
+def _line_hash_labels(segment: str) -> set[int]:
+    """All hash algorithm lengths (32/40/64/128) named inside `segment`."""
+    found: set[int] = set()
+    for hash_len, pattern, no_digit_after in _HASH_LABEL_PATTERNS:
+        for match in pattern.finditer(segment):
+            if no_digit_after and segment[match.end():match.end() + 1].isdecimal():
+                continue
+            found.add(hash_len)
+            break
+    return found
+
+
+def _has_long_hex_run(line: str, min_len: int = 16) -> bool:
+    for m in _ALNUM_RUN_PATTERN.finditer(line):
+        tok = m.group()
+        if len(tok) >= min_len and _HEX_CHARS.issuperset(tok):
+            return True
+    return False
+
+
+def _parse_pipe_cells(line: str) -> list[str] | None:
+    """Cells of a pipe-delimited table row, or None for ordinary lines."""
+    pipes = line.count("|")
+    if pipes == 0:
+        return None
+    stripped = line.strip()
+    if pipes == 1:
+        left, right = stripped.split("|", 1)
+        if not left.strip() or not right.strip():
+            return None
+        return [left.strip(), right.strip()]
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|"):
+        stripped = stripped[:-1]
+    return [cell.strip() for cell in stripped.split("|")]
+
+
+def _table_sep_row(line: str) -> bool:
+    """True for a Markdown table separator line (`| --- | --- |`)."""
+    cells = _parse_pipe_cells(line)
+    if not cells or len(cells) < 2:
+        return False
+    return all(bool(_TABLE_SEP_CELL.fullmatch(c)) for c in cells if c) and any(cells)
+
+
+def _section_heading_hash_len(line: str) -> tuple[bool, int | None]:
+    """Return `(is_heading, single_algo_len_or_None)` for a line (#1375)."""
+    stripped = line.strip()
+    if not stripped or "|" in stripped or _has_long_hex_run(stripped):
+        return False, None
+    title = ioc_role.heading_title(stripped)
+    if title is not None:
+        labels = _line_hash_labels(title)
+        return True, next(iter(labels)) if len(labels) == 1 else None
+    if len(stripped) > 80 or stripped.endswith((".", "?", "!", ",", ";")):
+        return False, None
+    words = stripped.split()
+    if len(words) > 8:
+        return False, None
+    labels = _line_hash_labels(stripped)
+    if len(labels) != 1:
+        return False, None
+    # Strip the algorithm label span(s) and verify every leftover word is a heading filler.
+    cleaned = stripped
+    for _, pattern, no_digit_after in _HASH_LABEL_PATTERNS:
+        spans = [
+            m.span()
+            for m in pattern.finditer(cleaned)
+            if not (no_digit_after and cleaned[m.end():m.end() + 1].isdecimal())
+        ]
+        for start, end in reversed(spans):
+            cleaned = f"{cleaned[:start]} {cleaned[end:]}"
+    leftovers = [w.lower() for w in _WORD_RE.findall(cleaned)]
+    if all(w in _SECTION_HEADING_FILLERS for w in leftovers):
+        return True, next(iter(labels))
+    return False, None
+
+
+def _scan_hash_layout(text: str) -> _HashLayout:
+    """Single linear pass collecting table column headers and section hash labels."""
+    lines = text.splitlines(keepends=True)
+    n = len(lines)
+    line_starts: list[int] = []
+    line_table_id: list[int] = [0] * n
+    line_table_col_labels: list[dict[int, int]] = [{}] * n
+    line_table_single_label: list[int | None] = [None] * n
+    line_section_label: list[int | None] = [None] * n
+    line_boundary_start: list[int] = [0] * n
+    line_is_blank: list[bool] = [False] * n
+    line_is_heading: list[bool] = [False] * n
+    line_is_header_row: list[bool] = [False] * n
+    line_is_sep: list[bool] = [False] * n
+
+    section_label: int | None = None
+    table_id = 0
+    active_col_labels: dict[int, int] = {}
+    active_single_label: int | None = None
+    active_ncols = 0
+    last_boundary = 0
+    non_table_prose_run = 0
+    offset = 0
+
+    for i, raw in enumerate(lines):
+        line_starts.append(offset)
+        line = raw.rstrip("\r\n")
+        if not line.strip():
+            line_is_blank[i] = True
+            non_table_prose_run += 1
+            if non_table_prose_run >= 2:
+                table_id = 0
+                active_col_labels = {}
+                active_single_label = None
+                active_ncols = 0
+        else:
+            is_heading, heading_len = _section_heading_hash_len(line)
+            if is_heading:
+                line_is_heading[i] = True
+                section_label = heading_len
+                table_id = 0
+                active_col_labels = {}
+                active_single_label = None
+                active_ncols = 0
+                last_boundary = offset
+                non_table_prose_run = 0
+            elif _table_sep_row(line):
+                line_is_sep[i] = True
+                non_table_prose_run = 0
+            else:
+                cells = _parse_pipe_cells(line)
+                if cells is not None:
+                    has_hex = _has_long_hex_run(line)
+                    next_is_sep = i + 1 < n and _table_sep_row(lines[i + 1].rstrip("\r\n"))
+                    col_labels: dict[int, int] = {}
+                    if not has_hex:
+                        for col_idx, cell in enumerate(cells):
+                            lbls = _line_hash_labels(cell)
+                            if len(lbls) == 1:
+                                col_labels[col_idx] = next(iter(lbls))
+                    if col_labels:
+                        unique = set(col_labels.values())
+                        table_id += 1
+                        active_col_labels = col_labels
+                        active_single_label = next(iter(unique)) if len(unique) == 1 else None
+                        active_ncols = len(cells)
+                        last_boundary = offset
+                        line_is_header_row[i] = True
+                    elif (
+                        next_is_sep
+                        and not has_hex
+                        and (table_id == 0 or len(cells) != active_ncols or non_table_prose_run >= 2)
+                    ):
+                        # A new table header with no hash algorithm clears any prior table's labels.
+                        table_id += 1
+                        active_col_labels = {}
+                        active_single_label = None
+                        active_ncols = len(cells)
+                        last_boundary = offset
+                        line_is_header_row[i] = True
+                    non_table_prose_run = 0
+                elif _has_long_hex_run(line):
+                    non_table_prose_run = 0
+                else:
+                    non_table_prose_run += 1
+                    ends_sentence = line.strip().endswith((".", "?", "!"))
+                    if non_table_prose_run >= 2 or (ends_sentence and len(line.split()) >= 8):
+                        table_id = 0
+                        active_col_labels = {}
+                        active_single_label = None
+                        active_ncols = 0
+
+        line_table_id[i] = table_id
+        line_table_col_labels[i] = active_col_labels
+        line_table_single_label[i] = active_single_label
+        line_section_label[i] = section_label
+        line_boundary_start[i] = last_boundary
+        offset += len(raw)
+
+    return _HashLayout(
+        line_starts=line_starts,
+        line_table_id=line_table_id,
+        line_table_col_labels=line_table_col_labels,
+        line_table_single_label=line_table_single_label,
+        line_section_label=line_section_label,
+        line_boundary_start=line_boundary_start,
+        line_is_blank=line_is_blank,
+        line_is_heading=line_is_heading,
+        line_is_header_row=line_is_header_row,
+        line_is_sep=line_is_sep,
+    )
+
+
+def _cell_index_at(line: str, rel_offset: int) -> int | None:
+    """Column index of `rel_offset` inside a pipe-delimited line, or None."""
+    pipes = line.count("|")
+    if pipes == 0:
+        return None
+    if pipes == 1:
+        pos = line.find("|")
+        left, right = line[:pos], line[pos + 1:]
+        if not left.strip() or not right.strip():
+            return None
+        return 0 if rel_offset <= pos else 1
+    leading_pipe = line.lstrip().startswith("|")
+    count = line[:rel_offset].count("|")
+    return max(0, count - 1) if leading_pipe else count
+
+
+def _labelled_hash_len(text: str, block_start: int, *, floor: int = 0) -> int | None:
     """
-    Length (32/40/64) of the hash algorithm named closest before `block_start`,
-    or None when the preceding text names no algorithm.
+    Length (32/40/64/128) of the hash algorithm named closest before `block_start`,
+    bounded by `floor` and `_HASH_LABEL_WINDOW`, or None when none is named.
     """
-    window = text[max(0, block_start - _HASH_LABEL_WINDOW):block_start]
+    window_start = max(floor, block_start - _HASH_LABEL_WINDOW)
+    if window_start >= block_start:
+        return None
+    window = text[window_start:block_start]
     best_pos, best_len = -1, None
     for hash_len, pattern, no_digit_after in _HASH_LABEL_PATTERNS:
         last = None
@@ -828,6 +1083,51 @@ def _labelled_hash_len(text: str, block_start: int) -> int | None:
         if last is not None and last.start() > best_pos:
             best_pos, best_len = last.start(), hash_len
     return best_len
+
+
+def _effective_hash_label(
+    text: str,
+    layout: _HashLayout,
+    block_start: int,
+    line_idx: int,
+    cell_idx: int | None,
+) -> int | None:
+    """Algorithm length from inline cell/line label, active table column, bounded window, or section (#1375)."""
+    line_start = layout.line_starts[line_idx]
+    inline_floor = line_start
+    if cell_idx is not None:
+        pipe_pos = text.rfind("|", line_start, block_start)
+        if pipe_pos >= 0:
+            inline_floor = pipe_pos + 1
+    inline = _labelled_hash_len(text, block_start, floor=inline_floor)
+    if inline is not None:
+        return inline
+
+    if layout.line_table_id[line_idx]:
+        col_labels = layout.line_table_col_labels[line_idx]
+        if cell_idx is not None and col_labels:
+            return col_labels.get(cell_idx)
+        if cell_idx is None and layout.line_table_single_label[line_idx] is not None:
+            return layout.line_table_single_label[line_idx]
+
+    window_label = _labelled_hash_len(text, block_start, floor=layout.line_boundary_start[line_idx])
+    if window_label is not None:
+        return window_label
+
+    return layout.line_section_label[line_idx]
+
+
+def _intact_hashes(text: str) -> frozenset[str]:
+    """Lower-cased intact 40/64/128-hex file hashes appearing unsplit in `text`."""
+    found: set[str] = set()
+    for block_start, block in _hash_blocks(text):
+        if " " in block or "\n" in block or "\t" in block or "\r" in block:
+            continue
+        if len(block) not in (40, 64, 128):
+            continue
+        if _non_file_label(text, block_start) is None:
+            found.add(block.lower())
+    return frozenset(found)
 
 
 # Labels that name a fingerprint which is not a file's hash (#973), and the reason
@@ -871,6 +1171,178 @@ _LABEL_FILLERS = frozenset({"hash", "hashes", "fingerprint", "fingerprints", "di
                             "string", "id", "is", "of"})
 
 
+def _extract_hashes_detailed(
+    text: str,
+    *,
+    extra_intact: frozenset[str] = frozenset(),
+    record_discards: bool = True,
+) -> tuple[list[RawEntity], dict[str, set[str]], set[str], frozenset[str]]:
+    """Extract hashes plus metadata used to build a document-level `HashContext`."""
+    layout = _scan_hash_layout(text)
+    local_intact = _intact_hashes(text)
+    intact = local_intact | extra_intact
+
+    # Collect valid hex blocks and their structural coordinates in one pass.
+    records: list[tuple[int, str, list[str], int, int | None, int | None]] = []
+    for block_start, block in _hash_blocks(text):
+        fragments = block.split()
+        reason = _non_file_label(text, block_start)
+        if reason is not None:
+            if record_discards:
+                # An imphash, a TLS fingerprint or a commit id is not a file's hash (#973).
+                refused = [f for f in fragments if len(f) in _HASH_TYPE_BY_LEN]
+                if not refused and len("".join(fragments)) in _HASH_TYPE_BY_LEN:
+                    refused = ["".join(fragments)]
+                for f in refused:
+                    _discard(reason, f)
+            continue
+        line_idx = layout.line_of(block_start) if layout.line_starts else 0
+        line_start = layout.line_starts[line_idx] if layout.line_starts else 0
+        line_end = text.find("\n", line_start)
+        line_text = text[line_start:line_end if line_end >= 0 else len(text)].rstrip("\r")
+        cell_idx = _cell_index_at(line_text, block_start - line_start)
+        label_len = _effective_hash_label(text, layout, block_start, line_idx, cell_idx)
+        records.append((block_start, block, fragments, line_idx, cell_idx, label_len))
+
+    def _cand32(fragments: list[str]) -> str | None:
+        if len(fragments) == 1 and len(fragments[0]) == 32:
+            return fragments[0]
+        if len(fragments) > 1 and len("".join(fragments)) not in _HASH_TYPE_BY_LEN:
+            complete = [f for f in fragments if len(f) in _HASH_TYPE_BY_LEN]
+            if len(complete) == 1 and len(complete[0]) == 32:
+                return complete[0]
+        return None
+
+    def _clean_gap(line_a: int, line_b: int) -> bool:
+        if line_b < line_a or line_b - line_a > _MAX_SPLIT_HASH_LINE_GAP:
+            return False
+        for mid in range(line_a + 1, line_b):
+            if layout.line_is_blank[mid] or layout.line_is_heading[mid] or layout.line_is_header_row[mid]:
+                return False
+        return True
+
+    results: list[RawEntity] = []
+    seen_values: set[str] = set()
+    consumed_to_joined: dict[str, set[str]] = {}
+    standalone_md5s: set[str] = set()
+
+    def emit(v: str, *, standalone: bool = False) -> None:
+        v = v.lower()
+        et = _HASH_TYPE_BY_LEN.get(len(v))
+        if et is None:
+            return
+        if standalone and et == EntityType.MD5:
+            standalone_md5s.add(v)
+        if v in seen_values:
+            return
+        seen_values.add(v)
+        results.append(RawEntity(value=v, entity_type=et))
+
+    i = 0
+    while i < len(records):
+        _bs, block, fragments, line_idx, cell_idx, label_len = records[i]
+        # Pair two 32-hex halves split across table borders/cells (#1375),
+        # skipping tiny non-hash hex tokens (e.g. "10", "ad", "cc") in other columns.
+        if i + 1 < len(records):
+            first_32 = _cand32(fragments)
+            if first_32 is not None:
+                j = i + 1
+                while j < len(records):
+                    _nbs, _nblk, nfrags, nline, ncell, nlabel = records[j]
+                    if not _clean_gap(line_idx, nline):
+                        j = -1
+                        break
+                    has_hash = (
+                        len("".join(nfrags)) in _HASH_TYPE_BY_LEN
+                        or any(len(f) in _HASH_TYPE_BY_LEN for f in nfrags)
+                    )
+                    if not has_hash:
+                        j += 1
+                        continue
+                    second_32 = _cand32(nfrags)
+                    if second_32 is not None:
+                        joined_pair = (first_32 + second_32).lower()
+                        same_table = (
+                            layout.line_table_id[line_idx] > 0
+                            and layout.line_table_id[line_idx] == layout.line_table_id[nline]
+                        )
+                        compatible_cell = cell_idx is None or ncell is None or cell_idx == ncell
+                        corroborated = joined_pair in intact
+                        table_sha256 = same_table and compatible_cell and label_len == 64 and nlabel == 64
+                        if corroborated or table_sha256:
+                            emit(joined_pair)
+                            consumed_to_joined.setdefault(first_32.lower(), set()).add(joined_pair)
+                            consumed_to_joined.setdefault(second_32.lower(), set()).add(joined_pair)
+                            i = j + 1
+                            break
+                    j = -1
+                    break
+                if j >= 0 and j < len(records):
+                    continue
+
+        if len(fragments) == 1:
+            emit(block, standalone=True)
+            i += 1
+            continue
+
+        joined = "".join(fragments)
+        complete = [f for f in fragments if len(f) in _HASH_TYPE_BY_LEN]
+        join_is_hash = len(joined) in _HASH_TYPE_BY_LEN
+
+        if len(complete) == len(fragments):
+            # Stack — unless the column/section names the joined algorithm, or
+            # the full document holds the joined hash unsplit (#1375).
+            if join_is_hash and (
+                label_len == len(joined)
+                or (label_len is None and joined.lower() in intact)
+            ):
+                joined_low = joined.lower()
+                emit(joined_low)
+                for f in fragments:
+                    consumed_to_joined.setdefault(f.lower(), set()).add(joined_low)
+            else:
+                for f in fragments:
+                    emit(f, standalone=True)
+        elif join_is_hash and not (
+            # A label naming a different algorithm that one fragment already
+            # satisfies means the fragments are real and the join is noise.
+            label_len is not None
+            and label_len != len(joined)
+            and any(len(f) == label_len for f in complete)
+        ):
+            emit(joined)
+        else:
+            for f in complete:
+                emit(f, standalone=True)
+        i += 1
+
+    return results, consumed_to_joined, standalone_md5s, local_intact
+
+
+@contextmanager
+def document_hash_context(doc_text: str) -> Iterator[HashContext]:
+    """Provide document-wide table headers and intact hashes across chunked Stage 2 calls (#1375)."""
+    refanged = refang(doc_text)
+    _ents, consumed_map, standalone_md5s, intact = _extract_hashes_detailed(refanged, record_discards=False)
+    resolved: dict[str, tuple[RawEntity, ...]] = {}
+    for half, joined_set in consumed_map.items():
+        if half in standalone_md5s:
+            continue
+        items: list[RawEntity] = []
+        for jh in sorted(joined_set):
+            et = _HASH_TYPE_BY_LEN.get(len(jh))
+            if et is not None:
+                items.append(RawEntity(value=jh, entity_type=et))
+        if items:
+            resolved[half] = tuple(items)
+    ctx = HashContext(intact_hashes=intact, consumed_half_to_joined=resolved)
+    token = _doc_hash_context.set(ctx)
+    try:
+        yield ctx
+    finally:
+        _doc_hash_context.reset(token)
+
+
 def _extract_hashes_regex(text: str) -> list[RawEntity]:
     """
     Extract MD5, SHA1, SHA256 and SHA512 hashes — including hashes that a PDF has wrapped
@@ -893,65 +1365,27 @@ def _extract_hashes_regex(text: str) -> list[RawEntity]:
          reading that yields a hash at all.
       3. otherwise → emit whichever fragments are complete hashes, nothing else.
 
-    A hash-algorithm label in the preceding ~200 characters ("SHA-256", "MD5")
-    overrides rules 1 and 2 when it contradicts them — that is the only signal
-    that separates a SHA-256 wrapped at exactly 32 characters from two stacked
-    MD5s.
+    A column header, section heading, inline label, or an unsplit occurrence
+    elsewhere in the document overrides rules 1 and 2 when it contradicts them
+    (#1375) — without widening the local 200-character fallback window.
     """
-    results: list[RawEntity] = []
-    seen_values: set[str] = set()
-
-    def emit(v: str) -> None:
-        v = v.lower()
-        if v in seen_values:
-            return
-        et = _HASH_TYPE_BY_LEN.get(len(v))
-        if et is None:
-            return
-        seen_values.add(v)
-        results.append(RawEntity(value=v, entity_type=et))
-
-    for block_start, block in _hash_blocks(text):
-        fragments = block.split()
-        reason = _non_file_label(text, block_start)
-        if reason is not None:
-            # An imphash, a TLS fingerprint or a commit id is not a file's hash (#973).
-            refused = [f for f in fragments if len(f) in _HASH_TYPE_BY_LEN]
-            if not refused and len("".join(fragments)) in _HASH_TYPE_BY_LEN:
-                refused = ["".join(fragments)]
-            for f in refused:
-                _discard(reason, f)
-            continue
-        if len(fragments) == 1:
-            emit(block)
-            continue
-
-        joined = "".join(fragments)
-        complete = [f for f in fragments if len(f) in _HASH_TYPE_BY_LEN]
-        join_is_hash = len(joined) in _HASH_TYPE_BY_LEN
-        label_len = _labelled_hash_len(text, block_start)
-
-        if len(complete) == len(fragments):
-            # Stack — unless the column is explicitly labelled with the joined
-            # algorithm (a SHA-256 that wrapped at exactly 32 characters).
-            if join_is_hash and label_len == len(joined):
-                emit(joined)
-            else:
-                for f in fragments:
-                    emit(f)
-        elif join_is_hash and not (
-            # A label naming a different algorithm that one fragment already
-            # satisfies means the fragments are real and the join is noise.
-            label_len is not None
-            and label_len != len(joined)
-            and any(len(f) == label_len for f in complete)
-        ):
-            emit(joined)
-        else:
-            for f in complete:
-                emit(f)
-
-    return results
+    ctx = _doc_hash_context.get()
+    extra_intact = ctx.intact_hashes if ctx is not None else frozenset()
+    results, _consumed, _standalone, _intact = _extract_hashes_detailed(text, extra_intact=extra_intact)
+    if ctx is None or not ctx.consumed_half_to_joined:
+        return results
+    out: list[RawEntity] = []
+    seen: set[str] = set()
+    for ent in results:
+        if ent.entity_type == EntityType.MD5 and ent.value in ctx.consumed_half_to_joined:
+            for repl in ctx.consumed_half_to_joined[ent.value]:
+                if repl.value not in seen:
+                    seen.add(repl.value)
+                    out.append(RawEntity(value=repl.value, entity_type=repl.entity_type))
+        elif ent.value not in seen:
+            seen.add(ent.value)
+            out.append(ent)
+    return out
 
 
 def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None) -> list[RawEntity]:

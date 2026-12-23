@@ -436,6 +436,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "A name typed as malware, threat actor, tool or campaign no longer also ships as an infrastructure, and the "
      "relationships that cite it are no longer dropped as ambiguous_name (#977, ADR-0092)",
      "extraction"),
+    ("1509c762", "2026-12-23",
+     "Wrapped 32+32 SHA-256 hashes in tables and labelled sections are rejoined using column/section headers "
+     "and document-wide corroboration instead of emitting two false MD5s (#1375)",
+     "extraction"),
 )
 
 
