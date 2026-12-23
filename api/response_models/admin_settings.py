@@ -50,6 +50,40 @@ class LlmChoice(BaseModel):
                                       "allows: a new analysis fails until another one is saved.")
 
 
+class VisionChoice(BaseModel):
+    """The figures' provider and model (#1452, Stage 1f).  Their keys and their addresses stay in the deployment."""
+
+    provider: str = Field(description="`auto` (the figures follow the text), `none` (no figure is sent), or the vision "
+                                      "provider a new analysis reads them with.")
+    model: str | None = Field(description="The vision model a new analysis reads the figures with; null when none is "
+                                          "set (`auto` and `none` take none of their own).")
+    source: Literal["revision", "deployment"]
+    deployment_provider: str = Field(description="VISION_PROVIDER as the environment gives it; `auto` when unset.")
+    deployment_model: str | None = Field(description="VISION_MODEL as the environment gives it; null when unset.")
+    allowed: list[str] = Field(description="The vision providers that may be chosen: the providers the deployment "
+                                           "allows that have a vision backend.")
+    refused: bool = Field(description="True when the active revision names a vision provider this deployment no "
+                                      "longer allows: a new analysis fails until another one is saved.")
+
+
+class VisionSide(BaseModel):
+    """The figure choice before or after a saved set (#1452): its setting, its model, where it comes from, and the
+    provider and the model the figures go to (null when no figure is sent)."""
+
+    provider: str
+    model: str | None
+    source: Literal["revision", "deployment"]
+    figures_provider: str | None
+    figures_model: str | None
+
+
+class VisionChoiceChange(BaseModel):
+    """The figure choice a new analysis would use before and after a saved set (#1452)."""
+
+    old: VisionSide
+    new: VisionSide
+
+
 class OcrLangSetting(BaseModel):
     """The language the scanned pages are OCR'd in (OCR_LANG, #1452): the value a new analysis reads, where it comes
     from, and what the environment gives on its own."""
@@ -73,6 +107,7 @@ class LlmSettingsResponse(BaseModel):
     provider: str = Field(description="The text provider a new analysis would use.")
     choice: LlmChoice
     ocr_lang: OcrLangSetting = Field(description="The OCR language a new analysis reads (#1452).")
+    vision_choice: VisionChoice = Field(description="The figures' provider and model a new analysis reads (#1452).")
     max_attempts: int = Field(description="How many times one call is tried in all; fixed in the code.")
     settings: list[SettingItem]
 
@@ -128,6 +163,8 @@ class LlmSettingsPreview(BaseModel):
     changes: list[SettingChange]
     choice_change: ChoiceChange | None = Field(description="The change of provider or model (#1450); null: none.")
     ocr_lang_change: OcrLangChange | None = Field(description="The change of OCR_LANG (#1452); null: none.")
+    vision_choice_change: VisionChoiceChange | None = Field(
+        description="The change of the figures' provider or model, or of where the figures go (#1452); null: none.")
     warnings: list[SettingWarning]
     provider: ProviderState
 

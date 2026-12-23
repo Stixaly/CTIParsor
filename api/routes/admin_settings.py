@@ -39,6 +39,7 @@ from api.admin_settings import (
     restore_plan,
     save_checked,
     shown_errors,
+    vision_view,
 )
 from api.auth import store
 from api.auth.deps import current_user
@@ -113,8 +114,9 @@ def _conflict(active: int | None) -> JSONResponse:
 
 def _refresh_after(written: Written) -> None:
     """Ask for a new diagnostic when the write changed the provider or the model: the published one is about the
-    previous pair (#1450)."""
-    if current_choice(written.before) != current_choice(written.after):
+    previous pair (#1450), or the figures' one (#1452)."""
+    if current_choice(written.before) != current_choice(written.after) \
+            or llm_choice.vision_setting(written.before) != llm_choice.vision_setting(written.after):
         ask_for_diagnostic()
 
 
@@ -157,6 +159,7 @@ def get_llm_settings(request: Request):
                        "allowed": allowed, "model_keys": {name: llm_choice.MODEL_KEYS[name] for name in allowed},
                        "refused": bool(llm_choice.check(values)[1])},
             "ocr_lang": ocr_choice.effective(values),
+            "vision_choice": vision_view(values),
             "settings": effective_settings(values)}
 
 

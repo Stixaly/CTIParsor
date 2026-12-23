@@ -5849,6 +5849,25 @@
         "string"
       ]
     },
+    "GET /api/llm/inference-test response:200.vision_candidate": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision_candidate.model": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision_candidate.provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "GET /api/llm/inference-test response:200.worker_id": {
       "required": true,
       "types": [
@@ -6941,6 +6960,66 @@
         "integer",
         "null",
         "number"
+      ]
+    },
+    "GET /api/settings/llm response:200.vision_choice": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/settings/llm response:200.vision_choice.allowed": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/settings/llm response:200.vision_choice.allowed[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/settings/llm response:200.vision_choice.deployment_model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/settings/llm response:200.vision_choice.deployment_provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/settings/llm response:200.vision_choice.model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/settings/llm response:200.vision_choice.provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/settings/llm response:200.vision_choice.refused": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "GET /api/settings/llm response:200.vision_choice.source": {
+      "enum": [
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
       ]
     },
     "GET /api/settings/llm/compare": {
@@ -11323,6 +11402,22 @@
         "string"
       ]
     },
+    "POST /api/llm/inference-test body.vision_model": {
+      "maxLength": 200,
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/llm/inference-test body.vision_provider": {
+      "maxLength": 40,
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
     "POST /api/llm/inference-test response:202": {
       "media": [
         "application/json"
@@ -12528,6 +12623,99 @@
         "boolean"
       ]
     },
+    "POST /api/settings/llm/preview response:200.vision_choice_change": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.vision_choice_change.new": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.vision_choice_change.new.figures_model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.vision_choice_change.new.figures_provider": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.vision_choice_change.new.model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.vision_choice_change.new.provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.vision_choice_change.new.source": {
+      "enum": [
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.vision_choice_change.old": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.vision_choice_change.old.figures_model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.vision_choice_change.old.figures_provider": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.vision_choice_change.old.model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.vision_choice_change.old.provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.vision_choice_change.old.source": {
+      "enum": [
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "POST /api/settings/llm/preview response:200.warnings": {
       "required": true,
       "types": [
@@ -12861,6 +13049,66 @@
         "number"
       ]
     },
+    "POST /api/settings/llm/revisions/{}/restore response:200.vision_choice": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.vision_choice.allowed": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.vision_choice.allowed[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.vision_choice.deployment_model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.vision_choice.deployment_provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.vision_choice.model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.vision_choice.provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.vision_choice.refused": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.vision_choice.source": {
+      "enum": [
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "POST /api/settings/llm/revisions/{}/restore response:404": {
       "media": []
     },
@@ -13117,6 +13365,99 @@
       "required": true,
       "types": [
         "boolean"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.vision_choice_change": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.vision_choice_change.new": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.vision_choice_change.new.figures_model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.vision_choice_change.new.figures_provider": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.vision_choice_change.new.model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.vision_choice_change.new.provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.vision_choice_change.new.source": {
+      "enum": [
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.vision_choice_change.old": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.vision_choice_change.old.figures_model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.vision_choice_change.old.figures_provider": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.vision_choice_change.old.model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.vision_choice_change.old.provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.vision_choice_change.old.source": {
+      "enum": [
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
       ]
     },
     "POST /api/settings/llm/revisions/{}/restore/preview response:200.warnings": {
@@ -14142,6 +14483,66 @@
         "integer",
         "null",
         "number"
+      ]
+    },
+    "PUT /api/settings/llm response:200.vision_choice": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "PUT /api/settings/llm response:200.vision_choice.allowed": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "PUT /api/settings/llm response:200.vision_choice.allowed[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.vision_choice.deployment_model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.vision_choice.deployment_provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.vision_choice.model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.vision_choice.provider": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.vision_choice.refused": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "PUT /api/settings/llm response:200.vision_choice.source": {
+      "enum": [
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
       ]
     },
     "PUT /api/settings/llm response:409": {

@@ -136,11 +136,13 @@ def vision_probe_timeout_s() -> float:
 
 
 def _env_key() -> str:
-    from pipeline import stage3_llm
+    """The cache key of an answer: the settings it reads, as this context's text and figures' choice give them."""
+    from pipeline import stage3_llm, vlm
 
     snapshot: dict[str, Any] = {name: os.environ.get(name) for name in _ENV_KEY_NAMES}
     snapshot.update({name: bool((os.environ.get(name) or "").strip()) for name in _ENV_KEY_PRESENCE})
     snapshot["_TEXT"] = [stage3_llm.text_provider(), stage3_llm.provider_model()]
+    snapshot["_VISION"] = [vlm._setting(), vlm._vision_model_name()]
     return json.dumps(snapshot, sort_keys=True)
 
 
@@ -334,7 +336,7 @@ def _vision_model(named: str) -> tuple[str, str | None]:
     VLLM_MODEL, or the provider's default (#1443)."""
     from pipeline import vlm
 
-    own = os.environ.get("VISION_MODEL", "").strip()
+    own = vlm._vision_model_name()
     if own:
         return own, "VISION_MODEL"
     inherited = vlm._default_model(named)
@@ -383,8 +385,14 @@ def _vision_status(probe: bool = True) -> dict[str, Any]:
     """Would the image probe pass?  Only a local vision server is probed, and only
     when `probe` is set (the API process probes nothing, #1442); a hosted one is
     answered from its settings alone."""
+    from api.llm_choice import vision_withdrawn
     from pipeline import egress, vlm
 
+    # The active revision names a vision provider the deployment no longer allows: a new analysis fails on it (#1452).
+    chosen = vlm.chosen_vision()
+    if chosen is not None and vision_withdrawn(chosen):
+        return _vision(provider=chosen[0], status="withdrawn", reason="the figures' provider is not one this "
+                                                                      "deployment allows (LLM_ADMIN_PROVIDERS)")
     named = vlm.vision_provider_name()
     if named is None:
         return _vision(status="no_backend", reason="VISION_PROVIDER names no vision backend: no figure is ever sent")

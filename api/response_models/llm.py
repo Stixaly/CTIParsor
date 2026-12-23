@@ -77,8 +77,9 @@ class VisionStatus(ApiResponse):
     probed: bool = Field(description="False when the probe did not run (no backend, waived, hosted, or no key).")
     waived: bool = Field(description="True when VISION_ASSUME_CAPABLE waives the probe.")
     status: str = Field(description="ok, not_probed, model_absent, empty_list, access_denied, timeout, unreachable, "
-                                    "http_error, redirect_refused, invalid_response, no_backend, waived, no_model or "
-                                    "incompatible (the server lists the model but refuses an image or does not "
+                                    "http_error, redirect_refused, invalid_response, no_backend, waived, no_model, "
+                                    "withdrawn (the revision names a vision provider this deployment no longer allows) "
+                                    "or incompatible (the server lists the model but refuses an image or does not "
                                     "announce the capability).")
     reason: str = Field(default="", description="Why the probe did not pass or did not run.")
     timeout_s: float | None = Field(description="The TOTAL budget the image probe ran under (VISION_PROBE_TIMEOUT_S, "
@@ -188,12 +189,17 @@ class InferenceStep(ApiResponse):
 
 
 class InferenceTestBody(BaseModel):
-    """The provider and the model to test before they are saved (#1450)."""
+    """The provider and the model to test before they are saved (#1450), and optionally the figures' provider and
+    model (#1452): a body without them is the one of #1450."""
 
     model_config = ConfigDict(extra="forbid")
 
     provider: str = Field(max_length=40)
     model: str = Field(max_length=200)
+    vision_provider: str | None = Field(default=None, max_length=40,
+                                        description="The vision provider to test (#1452); with vision_model.")
+    vision_model: str | None = Field(default=None, max_length=200,
+                                     description="The vision model to test (#1452); needs vision_provider.")
 
 
 class InferenceCandidate(ApiResponse):
@@ -222,6 +228,8 @@ class InferenceTestStatus(ApiResponse):
     worker_id: str | None = Field(description="The queue loop that took it (`host:pid:hex`); null while queued.")
     candidate: InferenceCandidate | None = Field(description="The provider and model the test was asked for (#1450); "
                                                              "null when it tests the active settings.")
+    vision_candidate: InferenceCandidate | None = Field(description="The figures' provider and model the test was "
+                                                                   "asked for (#1452); null when it asked for none.")
     text: InferenceStep | None = Field(description="The text step; null while unknown or when the stored answer "
                                                    "does not read.")
     vision: InferenceStep | None = Field(description="The vision step; null while unknown or when the stored answer "

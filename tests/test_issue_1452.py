@@ -12,6 +12,11 @@ What is pinned here:
   unreadable language list say so, and never refuse a set; a listing that failed is not kept;
 - a job keeps the limits and the language of its revision; a restore goes through the same checks as a save;
 - only an administrator reads or changes these settings.
+
+Lot B (ADR-0155): the figures' provider and model are a pair of their own, checked with the text's rules: `none`,
+`auto` with or without a model, or a vision provider the deployment allows with its model.  A pair the deployment
+does not already use needs a passed vision step of an inference test of that very pair (`ok`, under PROOF_S);
+an analysis keeps the pair it was submitted with, and a provider withdrawn since fails it by name.
 """
 from __future__ import annotations
 
@@ -22,6 +27,8 @@ import pytest
 import api.admin_settings as admin
 import api.main  # noqa: F401 — the whole chain first, so the monkeypatched modules are the ones the app uses
 import api.ocr_choice as ocr_choice
+from api import inference_test as it
+from api import llm_choice
 from api.admin_settings import (
     SettingsRejected,
     effective_settings,
@@ -53,6 +60,11 @@ def _deployment(monkeypatch):
     monkeypatch.setattr(admin, "_APPLIED_REVISION", None)
     vlm.reset_backend_cache()
     llm_diagnostic.reset_cache()
+
+
+@pytest.fixture(autouse=True)
+def _egress_open():
+    """The real rule, not conftest's allow-all (same name: it overrides that fixture)."""
 
 
 @pytest.fixture()
@@ -507,3 +519,451 @@ def test_the_figure_cap_is_read_when_a_report_is_and_within_its_bounds(monkeypat
 
     monkeypatch.setenv("FIGURES_MAX_READ", raw)
     assert stage1f_figures._max_figures() == read
+
+
+# ── Lot B: the figures' provider and model (ADR-0155) ────────────────────────────
+
+VLLM = {"LLM_PROVIDER": "vllm", "VLLM_MODEL": "org/chosen-model"}
+FIGURES = {"VISION_PROVIDER": "ollama", "VISION_MODEL": "figure-1452"}
+#: The figures' pair a test of which is proved below.
+VCHOSEN = llm_choice.Choice("ollama", "figure-1452")
+
+
+@pytest.fixture()
+def listed(monkeypatch):
+    """The providers an administrator may choose: ollama and vllm, beside the deployment's own text provider."""
+    monkeypatch.setenv("LLM_ADMIN_PROVIDERS", "ollama,vllm")
+
+
+def _put(db, values: dict, expected: int | None = None) -> int | None:
+    """Save `values` as the next revision, as the route does, and answer its number."""
+    return admin.save(_conn(db), values, expected_revision=expected, author_id=None, reason="")
+
+
+def _proof(db, text_pair: llm_choice.Choice | None = None, figures: llm_choice.Choice | None = VCHOSEN, *,
+           vision: str = "ok", text: str = "ok", waived: bool | None = None, age_s: int = 0) -> None:
+    """A finished inference test that asked for `text_pair` and `figures`: its text step answered `text`, its vision
+    step `vision`, and `waived` is the probe flag of both steps; `age_s` puts its end that far back."""
+    with _conn(db) as conn:
+        conn.execute("DELETE FROM inference_tests")
+    asked = it.request_test(text_pair, figures)
+    it.take("w-1452")
+
+    def step(status: str) -> dict:
+        """A step's answer, with the fields a stored one carries."""
+        return {"status": status, "provider": None, "model": None, "duration_ms": 1, "detail": "",
+                "structured": "json_schema", "probe_waived": waived}
+    it._write(asked["request_id"], step(text), step(vision), finished=True)
+    if age_s:
+        with _conn(db) as conn:
+            conn.execute("UPDATE inference_tests SET finished_at = "
+                         "(finished_at::timestamptz - make_interval(secs => ?))::text", (age_s,))
+
+
+# ── The combinations of the pair ─────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("values", "refused"), [
+    ({}, set()),
+    ({"VISION_PROVIDER": "none"}, set()),
+    ({"VISION_PROVIDER": "none", "VISION_MODEL": "figure-1452"}, {"VISION_MODEL"}),
+    ({"VISION_PROVIDER": "auto"}, set()),
+    ({"VISION_PROVIDER": "auto", "VISION_MODEL": "figure-1452"}, set()),
+    ({"VISION_PROVIDER": "auto", "VISION_MODEL": ""}, {"VISION_MODEL"}),
+    ({"VISION_PROVIDER": "ollama", "VISION_MODEL": "figure-1452"}, set()),
+    ({"VISION_PROVIDER": "ollama"}, {"VISION_MODEL"}),
+    ({"VISION_MODEL": "figure-1452"}, {"VISION_MODEL"}),
+    ({"VISION_PROVIDER": "vllm", "VISION_MODEL": "https://host/figure-1452"}, {"VISION_MODEL"}),
+    ({"VISION_PROVIDER": "ollama", "VISION_MODEL": "token=abc123"}, {"VISION_MODEL"}),
+    ({"VISION_PROVIDER": "anthropic", "VISION_MODEL": "claude-x"}, set()),
+    ({"VISION_PROVIDER": "gemini", "VISION_MODEL": "figure-1452"}, {"VISION_PROVIDER"}),
+    ({"VISION_PROVIDER": "mistral", "VISION_MODEL": "figure-1452"}, {"VISION_PROVIDER"}),
+    ({"VISION_PROVIDER": 3}, {"VISION_PROVIDER"}),
+])
+def test_the_figure_pair_is_one_of_the_combinations_the_rules_allow(monkeypatch, values, refused):
+    monkeypatch.setenv("LLM_ADMIN_PROVIDERS", "ollama,vllm")
+    clean, errors = llm_choice.vision_check(values)
+    assert set(errors) == refused
+    if not refused:
+        assert clean == values
+
+
+def test_the_figure_keys_are_not_administrable_settings_of_the_registry():
+    with pytest.raises(SettingsRejected) as info:
+        validate_settings({"VISION_ASSUME_CAPABLE": "1", "VISION_PROVIDER": "auto"})
+    assert set(info.value.errors) == {"VISION_ASSUME_CAPABLE"}
+
+
+def test_an_installation_without_a_figure_setting_asks_for_nothing(db, monkeypatch):
+    monkeypatch.setenv("VISION_PROVIDER", "none")
+    assert plan(_conn(db), {})["vision_choice_change"] is None
+    assert _put(db, {"LLM_TIMEOUT": 200}) == 1
+    assert vlm.vision_provider_name() is None
+
+
+# ── The proof of a pair before it is saved ───────────────────────────────────────
+
+def test_a_figure_pair_no_test_answered_for_is_refused_by_the_preview_and_the_save(db, listed):
+    answer = plan(_conn(db), FIGURES)
+    assert answer["valid"] is False and "run the inference test" in answer["errors"]["VISION_PROVIDER"]
+    assert answer["vision_choice_change"]["new"] == {
+        "provider": "ollama", "model": "figure-1452", "source": "revision",
+        "figures_provider": "ollama", "figures_model": "figure-1452"}
+    with pytest.raises(SettingsRejected):
+        _put(db, FIGURES)
+    assert _revisions(db) == 0
+
+
+def test_a_figure_pair_the_vision_step_answered_ok_for_is_saved(db, listed):
+    _proof(db, None, VCHOSEN)
+    assert _put(db, FIGURES) == 1
+
+
+@pytest.mark.parametrize("proof", [
+    {"figures": None},
+    {"text_pair": VCHOSEN, "figures": None},
+    {"figures": llm_choice.Choice("ollama", "another-model")},
+    {"figures": llm_choice.Choice("vllm", "figure-1452")},
+    {"age_s": 901},
+    {"vision": "incompatible"},
+    {"vision": "not_configured"},
+    {"vision": "disabled"},
+    {"vision": "egress_refused"},
+    {"vision": "timeout"},
+    {"vision": "failed"},
+    {"waived": True, "vision": "incompatible"},
+])
+def test_a_test_of_something_else_or_not_ok_or_old_proves_no_figure_pair(db, listed, proof):
+    _proof(db, **proof)
+    with pytest.raises(SettingsRejected) as info:
+        _put(db, FIGURES)
+    assert "VISION_PROVIDER" in info.value.errors
+    assert _revisions(db) == 0
+
+
+def test_the_refusal_names_the_status_of_the_vision_step(db, listed):
+    _proof(db, None, VCHOSEN, vision="incompatible")
+    with pytest.raises(SettingsRejected) as info:
+        _put(db, FIGURES)
+    assert info.value.errors["VISION_PROVIDER"].endswith("(incompatible)")
+
+
+def test_a_probe_waived_with_an_ok_vision_step_is_a_proof(db, listed):
+    _proof(db, None, VCHOSEN, waived=True)
+    assert _put(db, FIGURES) == 1
+
+
+def test_one_test_proves_the_text_and_the_figures_when_it_asks_for_both(db, listed):
+    _proof(db, llm_choice.Choice("vllm", "org/chosen-model"), VCHOSEN)
+    assert _put(db, {**VLLM, **FIGURES}) == 1
+
+
+def test_a_text_test_proves_no_figure_pair_and_a_figure_test_no_text_pair(db, listed):
+    _proof(db, llm_choice.Choice("vllm", "org/chosen-model"), None)
+    with pytest.raises(SettingsRejected) as info:
+        _put(db, {**VLLM, **FIGURES})
+    assert set(info.value.errors) == {"VISION_PROVIDER"}
+    _proof(db, None, VCHOSEN)
+    with pytest.raises(SettingsRejected) as info:
+        _put(db, {**VLLM, **FIGURES})
+    assert set(info.value.errors) == {"LLM_PROVIDER"}
+
+
+def test_a_change_of_the_text_alone_needs_no_figure_test(db, listed):
+    _proof(db, llm_choice.Choice("vllm", "org/chosen-model"), None)
+    assert _put(db, VLLM) == 1
+
+
+@pytest.mark.parametrize("values", [{"VISION_PROVIDER": "none"}, {"VISION_PROVIDER": "auto"}])
+def test_none_and_auto_without_a_model_need_no_test(db, listed, values):
+    assert _put(db, values) == 1
+
+
+def test_going_back_to_the_deployment_s_figures_needs_no_test(db, monkeypatch):
+    monkeypatch.setenv("VISION_PROVIDER", "ollama")
+    monkeypatch.setenv("VISION_MODEL", "figure-1452")
+    assert _put(db, {"VISION_PROVIDER": "none"}) == 1
+    assert _put(db, {}, 1) == 2
+
+
+def test_a_text_change_under_auto_warns_that_the_figures_move_and_needs_no_test_of_them(db, listed, monkeypatch):
+    """#1450 stays as it was: the figures' own setting did not change, so only the text is proved."""
+    monkeypatch.setenv("VISION_MODEL", "figure-1452")
+    _proof(db, llm_choice.Choice("vllm", "org/chosen-model"), None, vision="incompatible")
+    answer = plan(_conn(db), VLLM)
+    assert answer["vision_choice_change"]["new"]["figures_provider"] == "vllm"
+    assert answer["valid"], answer["errors"]
+    assert any("figures follow the text provider" in w["message"] for w in answer["warnings"])
+    assert _put(db, VLLM) == 1
+
+
+def test_a_withdrawn_vision_provider_stops_neither_the_text_test_nor_the_test_of_the_next_one(db, listed, monkeypatch):
+    _proof(db)
+    assert _put(db, {**FIGURES, "LLM_TIMEOUT": 240}) == 1
+    monkeypatch.setenv("LLM_ADMIN_PROVIDERS", "vllm")                            # ollama is withdrawn
+    seen: list[dict] = []
+    monkeypatch.setattr(it, "_run_step", lambda step, budget, settings: seen.append(settings) or {"status": "ok"})
+    text, figures = llm_choice.Choice("vllm", "org/chosen-model"), llm_choice.Choice("vllm", "org/figures")
+    assert it._step_safely("text", 5, text)["status"] == "ok"
+    assert it._step_safely("vision", 5, text, figures)["status"] == "ok"
+    assert [s.get("VISION_PROVIDER") for s in seen] == [None, "vllm"]
+    assert all(s["LLM_TIMEOUT"] == "240" for s in seen)
+    # Without a candidate the test is of the active settings, and a new analysis fails on them.
+    assert it._step_safely("vision", 5, text)["status"] == "failed"
+    assert it._step_safely("text", 5)["status"] == "failed"
+    assert len(seen) == 2
+
+
+# ── A job, the rules of the deployment, and the figures it keeps ────────────────────
+
+def test_the_figure_model_of_the_deployment_never_serves_another_provider(db, fake_queue, monkeypatch):
+    monkeypatch.setenv("VISION_MODEL", "deployment-model")
+    store_revision(_conn(db), {"VISION_PROVIDER": "auto"}, expected_revision=None, author_id=None)
+    _start_job("job-1452-auto")
+    admin.apply_job_settings("job-1452-auto")
+    assert os.environ["VISION_PROVIDER"] == "auto" and os.environ["VISION_MODEL"] == ""
+    with vlm.vision_choice(("auto", "")):
+        assert vlm._vision_model_name() == ""
+
+
+def test_a_job_keeps_the_figures_it_was_submitted_with(db, fake_queue, listed):
+    _proof(db, None, VCHOSEN)
+    _put(db, FIGURES)
+    _start_job("job-1452-figures")
+    _put(db, {"VISION_PROVIDER": "none"}, 1)
+    admin.apply_job_settings("job-1452-figures")
+    assert (os.environ["VISION_PROVIDER"], os.environ["VISION_MODEL"]) == ("ollama", "figure-1452")
+
+
+def test_a_figure_provider_no_longer_allowed_fails_the_job_and_reads_no_figure(db, fake_queue, listed, monkeypatch):
+    _proof(db, None, VCHOSEN)
+    _put(db, FIGURES)
+    _start_job("job-1452-withdrawn")
+    monkeypatch.setenv("LLM_ADMIN_PROVIDERS", "vllm")
+    monkeypatch.setattr(vlm, "_resolve_backend", lambda *args, **kwargs: pytest.fail("no figure may be read"))
+    with pytest.raises(SettingsRejected) as info:
+        admin.apply_job_settings("job-1452-withdrawn")
+    assert set(info.value.errors) == {"VISION_PROVIDER"}
+    assert "LLM_ADMIN_PROVIDERS" in info.value.errors["VISION_PROVIDER"]
+
+
+def test_the_withdrawn_figure_provider_is_the_diagnostic_s_vision_status(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "vllm")
+    monkeypatch.setenv("LLM_ADMIN_PROVIDERS", "vllm")
+    with vlm.vision_choice(("anthropic", "claude-x")):
+        assert llm_diagnostic._vision_status(probe=False)["status"] == "withdrawn"
+
+
+def test_the_figure_settings_read_the_figure_provider_of_the_revision(monkeypatch):
+    ollama = {item["key"]: item for item in effective_settings(
+        {"VISION_PROVIDER": "ollama", "VISION_MODEL": "figure-1452"}, environ={})}
+    assert ollama["VISION_CONCURRENCY"]["has_effect"] is True
+    anthropic = {item["key"]: item for item in effective_settings(
+        {"VISION_PROVIDER": "anthropic", "VISION_MODEL": "claude-x"}, environ={"VISION_CONCURRENCY": "4"})}
+    assert anthropic["VISION_CONCURRENCY"]["has_effect"] is False
+
+
+def test_a_figure_setting_with_no_effect_for_the_revision_s_provider_is_warned(db, listed):
+    warnings = plan(_conn(db), {"VISION_CONCURRENCY": 4, "VISION_PROVIDER": "anthropic",
+                                "VISION_MODEL": "claude-x"})["warnings"]
+    assert {"key": "VISION_CONCURRENCY", "message": "has no effect with the anthropic vision provider"} in warnings
+
+
+def test_a_remote_figure_provider_is_announced_before_the_save(db, listed):
+    warnings = plan(_conn(db), {"VISION_PROVIDER": "anthropic", "VISION_MODEL": "claude-x"})["warnings"]
+    remote = [w["message"] for w in warnings if w["key"] == "VISION_PROVIDER"]
+    assert len(remote) == 1 and "remote provider" in remote[0] and "TLP:CLEAR or TLP:GREEN" in remote[0]
+
+
+# ── The backend and the context of the figures (never os.environ of a long-lived process) ──────────
+
+def test_the_figure_choice_of_a_context_replaces_the_process_environment(monkeypatch):
+    monkeypatch.setenv("VISION_PROVIDER", "anthropic")
+    monkeypatch.setenv("VISION_MODEL", "deployment-model")
+    with vlm.vision_choice(("ollama", "figure-1452")):
+        assert (vlm._setting(), vlm._vision_model_name()) == ("ollama", "figure-1452")
+    assert (vlm._setting(), vlm._vision_model_name()) == ("anthropic", "deployment-model")
+    assert os.environ["VISION_MODEL"] == "deployment-model"
+
+
+def test_the_cached_backend_and_diagnostic_of_another_figure_choice_are_not_served(monkeypatch):
+    built: list[str] = []
+
+    class FakeBackend:
+        """A vision backend that is available and keeps the model it was built with."""
+
+        def __init__(self, provider, base, model, **kwargs):
+            self.name, self.model, self.max_concurrency = provider, model, 1
+            built.append(model)
+
+        def available(self):
+            """Always available: the cache is what this test is about."""
+            return True
+
+    monkeypatch.setattr(vlm, "OpenAICompatVisionBackend", FakeBackend)
+    monkeypatch.setenv("VISION_PROVIDER", "vllm")
+    monkeypatch.setenv("VISION_MODEL", "deployment-model")
+    with vlm.vision_choice(("ollama", "figure-1452")):
+        assert vlm.get_backend().model == "figure-1452"
+        assert vlm.get_backend().model == "figure-1452"        # kept for the choice it was resolved from
+        key_a = llm_diagnostic._env_key()
+    assert vlm.get_backend().model == "deployment-model"
+    with vlm.vision_choice(("ollama", "other-figure")):
+        assert llm_diagnostic._env_key() != key_a
+    assert built == ["figure-1452", "deployment-model"]
+
+
+def test_the_vision_step_of_the_worker_reads_the_figure_with_the_pair_it_was_given(monkeypatch):
+    code = "WWWWWW"
+    monkeypatch.setattr(it, "_new_code", lambda: code)
+    monkeypatch.setenv("VISION_PROVIDER", "ollama")
+    monkeypatch.setenv("VISION_MODEL", "figure-1452")
+    seen: list[str] = []
+
+    class FakeBackend:
+        """A backend that reads the code it was sent in the figure."""
+
+        model = "figure-1452"
+        last_error = None
+        last_at_ceiling = False
+
+        def read_figure(self, png, prompt=None, max_tokens=None):
+            """The code, as the figure shows it."""
+            return vlm.FigureRead(kind="table", verbatim_text=[code], edges=[], iocs=[], provider="ollama",
+                                  model=self.model, elapsed_s=0.1)
+
+    def resolve(timeout_s=None):
+        """The backend of the pair the child's environment names."""
+        seen.append(vlm._vision_model_name())
+        return FakeBackend(), "", True
+
+    class Pipe:
+        """The child's pipe: it keeps nothing, the test reads the step it returns."""
+
+        def send(self, message):
+            """Nothing to keep."""
+
+    monkeypatch.setattr(vlm, "_resolve_backend", resolve)
+    step = it._vision_step(Pipe(), 5)
+    assert (step["status"], step["provider"], step["model"]) == ("ok", "ollama", "figure-1452")
+    assert seen == ["figure-1452"]
+
+
+def test_the_worker_refuses_a_figure_provider_it_does_not_allow_and_sends_nothing(db, monkeypatch):
+    monkeypatch.setenv("LLM_ADMIN_PROVIDERS", "vllm")
+    monkeypatch.setattr(it, "_run_step", lambda *args: pytest.fail("nothing may be sent"))
+    step = it._step_safely("vision", 5, None, VCHOSEN)
+    assert (step["status"], step["provider"], step["model"]) == ("not_allowed", "ollama", "figure-1452")
+
+
+def test_the_vision_candidate_is_the_pair_the_vision_step_runs_with(db, monkeypatch, listed):
+    seen: list[dict] = []
+    monkeypatch.setattr(it, "_run_step", lambda step, budget, settings: seen.append(settings) or {"status": "ok"})
+    it._step_safely("vision", 5, None, VCHOSEN)
+    it._step_safely("text", 5, None, VCHOSEN)
+    assert seen == [{"VISION_PROVIDER": "ollama", "VISION_MODEL": "figure-1452"}, {}]
+
+
+# ── The routes: the answers, the test request, the TLP rule, who may ask ───────────────
+
+def test_the_settings_route_answers_the_figure_choice_and_its_source(temp_db_client, listed, monkeypatch):
+    body = temp_db_client.get("/api/settings/llm").json()
+    assert body["vision_choice"] == {
+        "provider": "auto", "model": None, "source": "deployment", "deployment_provider": "auto",
+        "deployment_model": None, "allowed": ["anthropic", "ollama", "vllm"], "refused": False}
+    monkeypatch.setenv("VISION_PROVIDER", "ollama")
+    monkeypatch.setenv("VISION_MODEL", "figure-1452")
+    assert temp_db_client.get("/api/settings/llm").json()["vision_choice"] == {
+        "provider": "ollama", "model": "figure-1452", "source": "deployment", "deployment_provider": "ollama",
+        "deployment_model": "figure-1452", "allowed": ["anthropic", "ollama", "vllm"], "refused": False}
+
+
+def test_the_preview_route_refuses_a_figure_pair_without_a_test_and_shows_the_change(temp_db_client, listed):
+    answer = temp_db_client.post("/api/settings/llm/preview", json={"values": FIGURES}).json()
+    assert answer["valid"] is False and "VISION_PROVIDER" in answer["errors"]
+    assert answer["vision_choice_change"]["new"]["provider"] == "ollama"
+
+
+@pytest.mark.parametrize("role", ["reader", "analyst"])
+def test_only_an_administrator_previews_or_saves_the_figures(auth_client, db, make_user, sign_in, role):
+    headers = sign_in(make_user(role))
+    assert auth_client.post("/api/settings/llm/preview", headers=headers,
+                            json={"values": FIGURES}).status_code == 403
+    assert auth_client.put("/api/settings/llm", headers=headers, json={
+        "values": FIGURES, "expected_revision": None, "reason": ""}).status_code == 403
+    assert _revisions(db) == 0
+
+
+def test_the_test_route_takes_a_figure_pair_and_an_old_body_still_works(auth_client, db, make_user, sign_in,
+                                                                      monkeypatch, listed):
+    monkeypatch.setattr(it, "worker_running", lambda: True)
+    headers = sign_in(make_user("admin"))
+    old = {"provider": "vllm", "model": "org/chosen-model"}
+    assert auth_client.post("/api/llm/inference-test", headers=headers, json=old).status_code == 202
+    assert auth_client.get("/api/llm/inference-test", headers=headers).json()["vision_candidate"] is None
+    with _conn(db) as conn:
+        conn.execute("DELETE FROM inference_tests")
+    refused = auth_client.post("/api/llm/inference-test", headers=headers,
+                               json={"provider": "vllm", "model": "org/chosen-model", "vision_model": "figure-1452"})
+    assert refused.status_code == 422
+    assert it.status()["state"] == "none"
+    body = {**old, "vision_provider": "ollama", "vision_model": "figure-1452"}
+    assert auth_client.post("/api/llm/inference-test", headers=headers, json=body).status_code == 202
+    status = auth_client.get("/api/llm/inference-test", headers=headers).json()
+    assert status["vision_candidate"] == {"provider": "ollama", "model": "figure-1452"}
+    assert status["candidate"] == {"provider": "vllm", "model": "org/chosen-model"}
+
+
+def test_the_test_route_refuses_a_figure_provider_the_deployment_does_not_allow(auth_client, db, make_user, sign_in,
+                                                                             monkeypatch):
+    monkeypatch.setattr(it, "worker_running", lambda: True)
+    headers = sign_in(make_user("admin"))
+    for vision in ({"vision_provider": "ollama", "vision_model": "figure-1452"},
+                   {"vision_provider": "none"}, {"vision_provider": "auto", "vision_model": "figure-1452"}):
+        body = {"provider": "anthropic", "model": "claude-x", **vision}
+        assert auth_client.post("/api/llm/inference-test", headers=headers, json=body).status_code == 422
+    assert it.status()["state"] == "none"
+
+
+def test_the_tlp_rule_follows_the_figure_provider(temp_db_client, db, listed):
+    store_revision(_conn(db), {"VISION_PROVIDER": "anthropic", "VISION_MODEL": "claude-x"},
+                   expected_revision=None, author_id=None)
+    assert temp_db_client.get("/api/llm/egress", params={"tlp": "AMBER"}).json()["figures"]["allowed"] is False
+    store_revision(_conn(db), {"VISION_PROVIDER": "ollama", "VISION_MODEL": "figure-1452"},
+                   expected_revision=1, author_id=None)
+    assert temp_db_client.get("/api/llm/egress", params={"tlp": "AMBER"}).json()["figures"]["allowed"] is True
+
+
+@pytest.mark.parametrize("name", ["VISION_PROVIDER", "VISION_MODEL"])
+def test_a_restore_leaves_out_the_figure_pair_together(db, listed, name):
+    _proof(db, None, VCHOSEN)
+    _put(db, {**FIGURES, "LLM_TIMEOUT": 200})
+    _put(db, {}, 1)
+    with _conn(db) as conn:
+        conn.execute("DELETE FROM inference_tests")
+    with pytest.raises(SettingsRejected):
+        admin.restore(_conn(db), 1, leave_out=[], expected_revision=2, author_id=None, reason="")
+    written = admin.restore(_conn(db), 1, leave_out=[name], expected_revision=2, author_id=None, reason="")
+    assert written.after == {"LLM_TIMEOUT": "200"}
+
+
+def test_the_history_names_the_figure_keys_as_administrable():
+    changes = admin.diff_values({}, {"VISION_PROVIDER": "ollama", "VISION_MODEL": "figure-1452"})
+    assert {change["key"]: change["administrable"] for change in changes} == {
+        "VISION_PROVIDER": True, "VISION_MODEL": True}
+
+
+# ── The record of a rebuild, and the schema ────────────────────────────────────────────
+
+def test_the_record_of_a_rebuild_names_the_figures_it_used():
+    from api.run_config import build_record
+
+    with vlm.vision_choice(("ollama", "figure-1452")):
+        record = build_record(None, kind="finalize")
+    assert (record["env"]["VISION_PROVIDER"], record["env"]["VISION_MODEL"]) == ("ollama", "figure-1452")
+
+
+def test_the_migration_adds_the_figure_columns_and_a_test_reads_them_back(db):
+    assert it.request_test(None, VCHOSEN) is not None
+    assert it.status()["vision_candidate"] == {"provider": "ollama", "model": "figure-1452"}
+    assert it.status()["candidate"] is None
+    assert _conn(db).execute("SELECT candidate_vision_provider FROM inference_tests").fetchone()[0] == "ollama"

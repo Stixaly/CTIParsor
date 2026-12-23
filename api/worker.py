@@ -37,7 +37,7 @@ from api.db import (
     transaction,
 )
 from api.job_process import raise_settings_error, run_job
-from api.llm_choice import frozen_choice
+from api.llm_choice import frozen_choice, frozen_vision_choice
 from api.paths import output_dir, uploads_dir
 from api.run_config import BuildKind, build_record, run_build_record, utc_stamp
 from api.run_config_overrides import apply_run_overrides as _apply_run_overrides
@@ -58,6 +58,7 @@ from pipeline.orchestrator import (
     run_document,
 )
 from pipeline.stage3_llm import text_choice
+from pipeline.vlm import vision_choice
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -2101,7 +2102,9 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     choice, refused = frozen_choice(job["settings_json"])
     if refused:
         logger.warning("[finalize] this deployment no longer allows the analysis's provider: no long-distance question")
-    with text_choice(choice):
+    # The figures' choice of the analysis (#1452), for the record of the rebuild; no figure is read here.
+    figures, _figures_refused = frozen_vision_choice(job["settings_json"])
+    with text_choice(choice), vision_choice(figures):
         bundle = build_bundle(
             raw_entities, llm_result,
             report_name=report_name,
@@ -2171,7 +2174,8 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     # longer served.
     kind: BuildKind = "quick" if quick else "finalize"
     try:
-        with text_choice(choice):                 # the record names the model this rebuild could ask (#1450)
+        # The record names the models this rebuild could use, the text's (#1450) and the figures' (#1452).
+        with text_choice(choice), vision_choice(figures):
             record = build_record(policy, kind=kind, export_mode=mode,
                                   baseline_sha256=baseline_row["sha256"] if baseline_row is not None else None)
     except Exception as exc:

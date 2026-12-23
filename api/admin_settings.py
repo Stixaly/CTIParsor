@@ -247,16 +247,20 @@ def _canonical(spec: SettingSpec, value: Any) -> str:
 def _check_fields(values: Mapping[Any, Any],
                   environ: Mapping[str, str] | None = None) -> tuple[dict[str, str], dict[str, str]]:
     """(clean, errors): each field checked on its own, nothing raised.  validate_settings and plan use it.
-    The provider and its model are checked together (api/llm_choice.py, #1450); OCR_LANG's format is checked
-    here, its languages against the workers only where a set is previewed or saved (api/ocr_choice.py, #1452)."""
+    The provider and its model are checked together (api/llm_choice.py, #1450), and so are the figures' provider and
+    model (#1452); OCR_LANG's format is checked here, its languages against the workers only where a set is previewed
+    or saved (api/ocr_choice.py, #1452)."""
     if not isinstance(values, Mapping):
         return {}, {"values": "is not a set of settings"}
     clean, errors = llm_choice.check(values, environ)
+    vision_clean, vision_errors = llm_choice.vision_check(values, environ)
+    clean.update(vision_clean)
+    errors.update(vision_errors)
     ocr_clean, ocr_errors = ocr_choice.check(values)
     clean.update(ocr_clean)
     errors.update(ocr_errors)
     for key in sorted(values, key=str):
-        if key in llm_choice.CHOICE_KEYS or key == ocr_choice.KEY:
+        if key in llm_choice.REVISION_KEYS or key == ocr_choice.KEY:
             continue
         spec = _BY_KEY.get(key) if isinstance(key, str) else None
         if spec is None:
@@ -424,6 +428,8 @@ def apply_job_settings(job_id: str) -> dict[str, str]:
     clean = validate_settings(stored)
     for name, text in clean.items():
         os.environ[name] = text
+    # The figures' model is the set's own or none: the deployment's VISION_MODEL never serves another provider (#1452).
+    os.environ.update(llm_choice.vision_env(clean))
     _APPLIED_REVISION = int(row[0])
     logger.info(f"[settings] job {job_id}: revision {row[0]} applied to this worker: "
                 f"{', '.join(sorted(clean)) or 'none'}")
@@ -438,6 +444,7 @@ def published_answer() -> dict[str, Any] | None:
     from api.queue_loop import role
     from pipeline import llm_diagnostic
     from pipeline.stage3_llm import text_choice
+    from pipeline.vlm import vision_choice
 
     if role() == "api":
         from api.routes.llm import _from_workers
@@ -445,7 +452,8 @@ def published_answer() -> dict[str, Any] | None:
         return _from_workers()
     with get_conn() as conn:
         choice = llm_choice.active_choice(conn)
-    with text_choice(choice):
+        vision = llm_choice.active_vision(conn)
+    with text_choice(choice), vision_choice(vision):
         hit = llm_diagnostic._CACHE.get(llm_diagnostic._env_key())
     if hit is None or time.monotonic() - hit[0] >= llm_diagnostic._CACHE_TTL_S:
         return None
@@ -593,7 +601,7 @@ def _warnings(clean: Mapping[str, str], now: Mapping[str, dict[str, Any]],
     env = llm_choice.overlay(env, clean)
     provider = active_provider(env)
     out: list[dict[str, str]] = []
-    for key in sorted(set(clean) - llm_choice.CHOICE_KEYS - {ocr_choice.KEY}):
+    for key in sorted(set(clean) - llm_choice.REVISION_KEYS - {ocr_choice.KEY}):
         spec = _BY_KEY[key]
         if not _has_effect(spec, env):
             if spec.reads == "vision":
@@ -636,7 +644,8 @@ def plan(conn: Any, values: Mapping[Any, Any], environ: Mapping[str, str] | None
     value or source differs between the active revision and `values`, old and new, with `applies`.  A refused
     value is never in `errors` or `changes`; an unknown name is cut to 80 characters.  `warnings` are the
     settings with no effect for the active provider, the reasoning budget warning and the OCR notes (#1452).
-    `ocr_lang_change` is the OCR_LANG a new analysis reads before and after, or None.
+    `ocr_lang_change` is the OCR_LANG a new analysis reads before and after, or None.  `vision_choice_change` is the
+    figure choice before and after, or None (#1452).
     """
     env = os.environ if environ is None else environ
     revision, active = active_revision(conn)
@@ -656,19 +665,69 @@ def plan(conn: Any, values: Mapping[Any, Any], environ: Mapping[str, str] | None
     choice_change = None
     if not llm_choice.CHOICE_KEYS & set(refused):
         choice_change = _choice_change(active, clean, env)
-        warnings = llm_choice.warnings(current_choice(clean, env), current_choice(active, env), env) + warnings
+        warnings = llm_choice.warnings(current_choice(clean, env), current_choice(active, env),
+                                       llm_choice.overlay(env, clean)) + warnings
+    # The figures follow the text under `auto`: a new text provider changes where the figures go too (#1452).
+    vision_choice_change = None
+    if not llm_choice.VISION_KEYS & set(refused):
+        vision_choice_change = _vision_choice_change(active, clean, env)
+        warnings = llm_choice.vision_warnings(_figures_pair(clean, env), _figures_pair(active, env)) + warnings
     ocr_lang_change = None if ocr_choice.KEY in refused else ocr_choice.change(active, clean, env)
     return {"revision": revision, "valid": not errors, "errors": errors, "changes": changes,
-            "choice_change": choice_change, "warnings": warnings, "ocr_lang_change": ocr_lang_change}
+            "choice_change": choice_change, "vision_choice_change": vision_choice_change, "warnings": warnings,
+            "ocr_lang_change": ocr_lang_change}
+
+
+def _figures_pair(values: Mapping[str, str], environ: Mapping[str, str] | None = None) -> llm_choice.Choice | None:
+    """The provider and the model the figures go to with `values` (#1452); None when no figure is sent."""
+    return llm_choice.effective_vision(values, current_choice(values, environ).provider, environ)
+
+
+def vision_view(values: Mapping[str, str], environ: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """The figure choice a new analysis would use, its source, the deployment's own, the vision providers the
+    deployment allows, and whether the set is refused (#1452).  Never a key, never an address."""
+    setting, model = llm_choice.vision_setting(values, environ)
+    own, own_model = llm_choice.vision_setting({}, environ)
+    return {"provider": setting, "model": model or None,
+            "source": "revision" if llm_choice.vision_choice_in(values) else "deployment",
+            "deployment_provider": own, "deployment_model": own_model or None,
+            "allowed": llm_choice.vision_allowed(environ), "refused": bool(llm_choice.vision_check(values, environ)[1])}
+
+
+def _vision_side(values: Mapping[str, str], environ: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """What a set gives the figures: its setting and model, where they come from, and the provider and the model
+    the figures go to (`figures_*`, null when no figure is sent)."""
+    setting, model = llm_choice.vision_setting(values, environ)
+    figures = _figures_pair(values, environ)
+    return {"provider": setting, "model": model or None,
+            "source": "revision" if llm_choice.vision_choice_in(values) else "deployment",
+            "figures_provider": None if figures is None else figures.provider,
+            "figures_model": None if figures is None or not figures.model else figures.model}
+
+
+def _vision_choice_change(active: Mapping[str, str], clean: Mapping[str, str],
+                          environ: Mapping[str, str]) -> dict[str, dict[str, Any]] | None:
+    """The figure choice before and after a set, each with its source; None when neither the choice nor the
+    provider and the model the figures go to changes (#1452)."""
+    old, new = _vision_side(active, environ), _vision_side(clean, environ)
+    return None if old == new else {"old": old, "new": new}
 
 
 def _activation_errors(conn: Any, clean: Mapping[str, str], active: Mapping[str, str],
                        environ: Mapping[str, str] | None = None) -> dict[str, str]:
-    """The refusal of a provider and model no worker has answered for (llm_choice.activation_problem), {} when
-    the set may be saved."""
+    """The refusal of a provider and model no worker has answered for (llm_choice.activation_problem), and of the
+    figures' pair no vision step has answered for (llm_choice.vision_activation_problem, #1452); {} when the set
+    may be saved.  A set that leaves the figures' own setting as it is needs no vision test, even when they follow
+    the text to another provider: that is a change of text provider, which only warns (#1450)."""
     problem = llm_choice.activation_problem(conn, current_choice(clean, environ), current_choice(active, environ),
                                             environ)
-    return {llm_choice.PROVIDER_KEY: problem} if problem else {}
+    found = {llm_choice.PROVIDER_KEY: problem} if problem else {}
+    if llm_choice.vision_setting(clean, environ) == llm_choice.vision_setting(active, environ):
+        return found
+    vision_problem = llm_choice.vision_activation_problem(
+        conn, _figures_pair(clean, environ), _figures_pair(active, environ),
+        llm_choice.effective_vision({}, llm_choice.deployment_choice(environ).provider, environ))
+    return {**found, llm_choice.VISION_PROVIDER_KEY: vision_problem} if vision_problem else found
 
 
 def _ocr_states() -> list[Any]:
@@ -787,7 +846,7 @@ def diff_values(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str
             "old_value": None if before is None else _read_value(key, before),
             "new_value": None if after is None else _read_value(key, after),
             "unit": "" if spec is None else spec.unit,
-            "administrable": spec is not None or key in llm_choice.CHOICE_KEYS or key == ocr_choice.KEY,
+            "administrable": spec is not None or key in llm_choice.REVISION_KEYS or key == ocr_choice.KEY,
         })
     return out
 
@@ -842,6 +901,8 @@ def _candidate(revision: int, values: Mapping[str, str],
     candidate = {key: _from_stored(key, text) for key, text in values.items() if key not in leave_out}
     if llm_choice.CHOICE_KEYS & set(leave_out) & set(values):
         candidate = {key: value for key, value in candidate.items() if key not in llm_choice.CHOICE_KEYS}
+    if llm_choice.VISION_KEYS & set(leave_out) & set(values):      # the figures' pair goes together too (#1452)
+        candidate = {key: value for key, value in candidate.items() if key not in llm_choice.VISION_KEYS}
     return candidate, unknown
 
 

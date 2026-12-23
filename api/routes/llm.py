@@ -52,7 +52,7 @@ def get_egress(tlp: str | None = Query(None, description="CLEAR, GREEN, AMBER, A
     """May a report marked `tlp` go to the text and figure providers a new analysis would use?"""
     from pipeline.orchestrator import text_egress
     from pipeline.stage3_llm import text_choice
-    from pipeline.vlm import vision_provider_name
+    from pipeline.vlm import vision_choice, vision_provider_name
 
     try:
         level = egress.effective_tlp(tlp)
@@ -60,7 +60,8 @@ def get_egress(tlp: str | None = Query(None, description="CLEAR, GREEN, AMBER, A
         raise HTTPException(400, str(exc)) from exc
     with get_conn() as conn:
         choice = llm_choice.active_choice(conn)
-    with text_choice(choice):
+        vision = llm_choice.active_vision(conn)
+    with text_choice(choice), vision_choice(vision):
         named = vision_provider_name()
         return {
             "tlp": level,
@@ -104,10 +105,12 @@ def _unworked(state: str, reason: str, workers: list[dict[str, Any]]) -> dict[st
     """The API's own environment, nothing probed: no worker has an answer to serve (#1442)."""
     from pipeline.llm_diagnostic import from_environment
     from pipeline.stage3_llm import text_choice
+    from pipeline.vlm import vision_choice
 
     with get_conn() as conn:
         choice = llm_choice.active_choice(conn)
-    with text_choice(choice):
+        vision = llm_choice.active_vision(conn)
+    with text_choice(choice), vision_choice(vision):
         answer = from_environment(reason)
     return {**answer, "evaluated_by": {"role": "api", **_LOCAL, "state": state, "workers": workers}}
 
@@ -178,10 +181,12 @@ def get_diagnostic():
         return _from_workers()
     from pipeline.llm_diagnostic import diagnostic
     from pipeline.stage3_llm import text_choice
+    from pipeline.vlm import vision_choice
 
     with get_conn() as conn:
         choice = llm_choice.active_choice(conn)
-    with text_choice(choice):
+        vision = llm_choice.active_vision(conn)
+    with text_choice(choice), vision_choice(vision):
         answer = diagnostic()
     return {**answer, "evaluated_by": {"role": role(), **_LOCAL}}
 
@@ -221,8 +226,9 @@ def request_inference_test(request: Request, body: InferenceTestBody | None = No
     """Ask a worker to test the text model and the vision model now (#1445). The test sends its own short prompt
     and its own generated image. Without a body it uses the active settings; with one, the provider and the model
     it names (#1450), which must be a provider the deployment allows: it is the test a change of provider or model
-    needs before it is saved. Answers 202; the answer comes from GET /api/llm/inference-test."""
-    candidate = None
+    needs before it is saved.  `vision_provider` and `vision_model` (#1452) name the figures' pair the same way: the
+    vision step tests it.  Answers 202; the answer comes from GET /api/llm/inference-test."""
+    candidate = vision_candidate = None
     if body is not None:
         model_key = llm_choice.MODEL_KEYS.get(body.provider, "model")
         clean, errors = llm_choice.check({llm_choice.PROVIDER_KEY: body.provider, model_key: body.model}
@@ -231,15 +237,31 @@ def request_inference_test(request: Request, body: InferenceTestBody | None = No
         if errors:
             raise HTTPException(422, "; ".join(f"{key} {why}" for key, why in errors.items()))
         candidate = llm_choice.choice_in(clean)
+        vision_candidate = _vision_candidate(body)
     if not inference_test.worker_running():
         raise HTTPException(409, "no worker is running: nothing was started")
-    asked = inference_test.request_test(candidate)
+    asked = inference_test.request_test(candidate, vision_candidate)
     if asked is not None:
         return asked
     if inference_test.status()["state"] == "done":
         raise HTTPException(429, "the last inference test ended less than 30 s ago",
                             headers={"Retry-After": str(inference_test.cooldown_s())})
     raise HTTPException(409, "an inference test is already in progress")
+
+
+def _vision_candidate(body: InferenceTestBody) -> llm_choice.Choice | None:
+    """The figures' provider and model a test asks for (#1452), None when the body names none.  Only a named vision
+    provider is tested: `none` sends nothing and `auto` takes the text's provider, which the text test covers."""
+    values = {key: value for key, value in ((llm_choice.VISION_PROVIDER_KEY, body.vision_provider),
+                                            (llm_choice.VISION_MODEL_KEY, body.vision_model)) if value is not None}
+    if not values:
+        return None
+    clean, errors = llm_choice.vision_check(values)
+    if not errors and clean[llm_choice.VISION_PROVIDER_KEY] in (llm_choice.VISION_NONE, llm_choice.VISION_AUTO):
+        errors = {llm_choice.VISION_PROVIDER_KEY: "must name a vision provider to test"}
+    if errors:
+        raise HTTPException(422, "; ".join(f"{key} {why}" for key, why in errors.items()))
+    return llm_choice.Choice(clean[llm_choice.VISION_PROVIDER_KEY], clean[llm_choice.VISION_MODEL_KEY])
 
 
 @router.get("/inference-test", response_model=InferenceTestStatus)
