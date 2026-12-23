@@ -33,11 +33,16 @@ _FALSY: frozenset[str] = frozenset({"0", "false", "no", "off"})
 
 @dataclass(frozen=True)
 class NumberBound:
-    """The range a numeric environment setting must stay within (#1246)."""
+    """The range a numeric environment setting must stay within (#1246).
+
+    `below_is_lo`: a value of the environment below the range is read as its low end, not as the default.  It is
+    for a cap whose negative values already meant what 0 means (#1452): read as the default, a deployment that had
+    turned the figures off would send them again.  An administrator's or a rerun's value is refused all the same."""
 
     lo: float
     hi: float
     integer: bool = False
+    below_is_lo: bool = False
 
     def describe(self) -> str:
         """The range as plain text (`[1, 1000000]`, never scientific notation)."""
@@ -74,7 +79,13 @@ ENV_NUMBER_BOUNDS: dict[str, NumberBound] = {
     "GLINER_BATCH_SIZE": NumberBound(1, 128, integer=True),
     "GLINER_THRESHOLD": NumberBound(0.0, 1.0),
     "SPACY_MAX_TEXT_CHARS": NumberBound(1, 100_000_000, integer=True),
-    "FIGURES_MAX_READ": NumberBound(1, 100_000, integer=True),
+    # 0 reads no figure (#940).
+    "FIGURES_MAX_READ": NumberBound(0, 100_000, integer=True, below_is_lo=True),
+    # The vision budgets of Stage 1f (#1452): one call's timeout, the reads kept in flight.
+    "VISION_TIMEOUT_S": NumberBound(1, 3_600),
+    "VISION_CONCURRENCY": NumberBound(1, 32, integer=True),
+    # Pages OCR'd per scanned PDF; 0 is no limit (#1225).
+    "OCR_MAX_PAGES": NumberBound(0, 100_000, integer=True, below_is_lo=True),
     "TTP_HIGH_THRESHOLD": NumberBound(0.0, 1.0),
     "TTP_MEDIUM_THRESHOLD": NumberBound(0.0, 1.0),
     "TTP_TOP2_MARGIN": NumberBound(0.0, 1.0),
@@ -198,10 +209,25 @@ def env_bounded(name: str, default: _N, lo: float, hi: float) -> _N:
     return value
 
 
+def from_low_end(name: str, raw: str) -> str:
+    """*raw*, or the low end of the range as text when it is an integer below it and the
+    setting reads it so (NumberBound.below_is_lo, #1452)."""
+    bound = ENV_NUMBER_BOUNDS.get(name)
+    if bound is None or not bound.below_is_lo:
+        return raw
+    try:
+        return str(int(bound.lo)) if int(raw.strip()) < bound.lo else raw
+    except ValueError:
+        return raw
+
+
 def env_bounded_int(name: str, *, default: int) -> int:
     """env_int bounded by ENV_NUMBER_BOUNDS[name] (#1246): the range table is the
     single source, the call site only names the variable and its default."""
     bound = ENV_NUMBER_BOUNDS[name]
+    raw = os.environ.get(name, "")
+    if from_low_end(name, raw) != raw:
+        return int(bound.lo)
     return env_bounded(name, default, bound.lo, bound.hi)
 
 

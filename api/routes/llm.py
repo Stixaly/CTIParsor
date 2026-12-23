@@ -35,7 +35,8 @@ router = APIRouter(prefix="/api/llm", tags=["llm"])
 DIAGNOSTIC_STALE_S = 900
 #: The fields a worker's answers are compared on: a divergence among running workers is reported by name.
 _COMPARED = ("provider", "model", "provider_configured", "missing", "model_probe.status", "vision.provider",
-             "vision.model", "vision.status", "egress.tlp", "stage3.would_run")
+             "vision.model", "vision.status", "ocr.status", "ocr.installed_languages",
+             "egress.tlp", "stage3.would_run")
 #: The `evaluated_by` of an answer this process computed itself (role all).
 _LOCAL: dict[str, Any] = {"state": "current", "built_at": None, "workers": [], "divergent": []}
 
@@ -51,7 +52,7 @@ def get_egress(tlp: str | None = Query(None, description="CLEAR, GREEN, AMBER, A
     """May a report marked `tlp` go to the text and figure providers a new analysis would use?"""
     from pipeline.orchestrator import text_egress
     from pipeline.stage3_llm import text_choice
-    from pipeline.vlm import vision_provider_name
+    from pipeline.vlm import vision_choice, vision_provider_name
 
     try:
         level = egress.effective_tlp(tlp)
@@ -59,7 +60,8 @@ def get_egress(tlp: str | None = Query(None, description="CLEAR, GREEN, AMBER, A
         raise HTTPException(400, str(exc)) from exc
     with get_conn() as conn:
         choice = llm_choice.active_choice(conn)
-    with text_choice(choice):
+        vision = llm_choice.active_vision(conn)
+    with text_choice(choice), vision_choice(vision):
         named = vision_provider_name()
         return {
             "tlp": level,
@@ -103,18 +105,20 @@ def _unworked(state: str, reason: str, workers: list[dict[str, Any]]) -> dict[st
     """The API's own environment, nothing probed: no worker has an answer to serve (#1442)."""
     from pipeline.llm_diagnostic import from_environment
     from pipeline.stage3_llm import text_choice
+    from pipeline.vlm import vision_choice
 
     with get_conn() as conn:
         choice = llm_choice.active_choice(conn)
-    with text_choice(choice):
+        vision = llm_choice.active_vision(conn)
+    with text_choice(choice), vision_choice(vision):
         answer = from_environment(reason)
     return {**answer, "evaluated_by": {"role": "api", **_LOCAL, "state": state, "workers": workers}}
 
 
-def _from_workers() -> dict[str, Any]:
-    """Role `api`: the newest answer a running worker published.  A worker runs when its
-    heartbeat is younger than LEASE_TIMEOUT_S (database clock).  Its answer is `stale` past
-    DIAGNOSTIC_STALE_S; `pending` when a worker runs and has published nothing."""
+def _running_workers() -> tuple[list[dict[str, Any]], list[tuple[datetime, str, str, dict[str, Any]]]]:
+    """(workers, answers) of the workers that run: a heartbeat younger than LEASE_TIMEOUT_S (database clock).
+    `workers` names each one and its state; an answer is (built, state, built_at text, answer), and a worker that
+    published none that reads has none."""
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT h.worker_id, d.result_json, d.built_at, "
@@ -124,9 +128,6 @@ def _from_workers() -> dict[str, Any]:
             (LEASE_TIMEOUT_S,),
         ).fetchall()
     live = [row for row in rows if row["alive"]]
-    if not live:
-        return _unworked("no_worker", "no worker is running: queued reports wait", [])
-
     workers: list[dict[str, Any]] = []
     answers: list[tuple[datetime, str, str, dict[str, Any]]] = []  # (built, state, built_at text, answer)
     for row in live:
@@ -139,6 +140,22 @@ def _from_workers() -> dict[str, Any]:
         state = "stale" if (now - built).total_seconds() > DIAGNOSTIC_STALE_S else "current"
         workers.append({"worker_id": row["worker_id"], "built_at": row["built_at"], "state": state})
         answers.append((built, state, row["built_at"], answer))
+    return workers, answers
+
+
+def worker_ocr_states() -> list[dict[str, Any] | None]:
+    """The OCR state of each running worker (#1452): None for one that published none, or is of an earlier version.
+    OCR_LANG is checked against all of them, since any of them may take the next analysis."""
+    workers, answers = _running_workers()
+    return [answer.get("ocr") for _, _, _, answer in answers] + [None] * (len(workers) - len(answers))
+
+
+def _from_workers() -> dict[str, Any]:
+    """Role `api`: the newest answer a running worker published.  It is `stale` past DIAGNOSTIC_STALE_S;
+    `pending` when a worker runs and has published nothing."""
+    workers, answers = _running_workers()
+    if not workers:
+        return _unworked("no_worker", "no worker is running: queued reports wait", [])
     if not answers:
         return _unworked("pending", "the worker has not published its diagnostic yet "
                                     "(a worker of an earlier version never does)", workers)
@@ -164,10 +181,12 @@ def get_diagnostic():
         return _from_workers()
     from pipeline.llm_diagnostic import diagnostic
     from pipeline.stage3_llm import text_choice
+    from pipeline.vlm import vision_choice
 
     with get_conn() as conn:
         choice = llm_choice.active_choice(conn)
-    with text_choice(choice):
+        vision = llm_choice.active_vision(conn)
+    with text_choice(choice), vision_choice(vision):
         answer = diagnostic()
     return {**answer, "evaluated_by": {"role": role(), **_LOCAL}}
 
@@ -207,8 +226,9 @@ def request_inference_test(request: Request, body: InferenceTestBody | None = No
     """Ask a worker to test the text model and the vision model now (#1445). The test sends its own short prompt
     and its own generated image. Without a body it uses the active settings; with one, the provider and the model
     it names (#1450), which must be a provider the deployment allows: it is the test a change of provider or model
-    needs before it is saved. Answers 202; the answer comes from GET /api/llm/inference-test."""
-    candidate = None
+    needs before it is saved.  `vision_provider` and `vision_model` (#1452) name the figures' pair the same way: the
+    vision step tests it.  Answers 202; the answer comes from GET /api/llm/inference-test."""
+    candidate = vision_candidate = None
     if body is not None:
         model_key = llm_choice.MODEL_KEYS.get(body.provider, "model")
         clean, errors = llm_choice.check({llm_choice.PROVIDER_KEY: body.provider, model_key: body.model}
@@ -217,15 +237,31 @@ def request_inference_test(request: Request, body: InferenceTestBody | None = No
         if errors:
             raise HTTPException(422, "; ".join(f"{key} {why}" for key, why in errors.items()))
         candidate = llm_choice.choice_in(clean)
+        vision_candidate = _vision_candidate(body)
     if not inference_test.worker_running():
         raise HTTPException(409, "no worker is running: nothing was started")
-    asked = inference_test.request_test(candidate)
+    asked = inference_test.request_test(candidate, vision_candidate)
     if asked is not None:
         return asked
     if inference_test.status()["state"] == "done":
         raise HTTPException(429, "the last inference test ended less than 30 s ago",
                             headers={"Retry-After": str(inference_test.cooldown_s())})
     raise HTTPException(409, "an inference test is already in progress")
+
+
+def _vision_candidate(body: InferenceTestBody) -> llm_choice.Choice | None:
+    """The figures' provider and model a test asks for (#1452), None when the body names none.  Only a named vision
+    provider is tested: `none` sends nothing and `auto` takes the text's provider, which the text test covers."""
+    values = {key: value for key, value in ((llm_choice.VISION_PROVIDER_KEY, body.vision_provider),
+                                            (llm_choice.VISION_MODEL_KEY, body.vision_model)) if value is not None}
+    if not values:
+        return None
+    clean, errors = llm_choice.vision_check(values)
+    if not errors and clean[llm_choice.VISION_PROVIDER_KEY] in (llm_choice.VISION_NONE, llm_choice.VISION_AUTO):
+        errors = {llm_choice.VISION_PROVIDER_KEY: "must name a vision provider to test"}
+    if errors:
+        raise HTTPException(422, "; ".join(f"{key} {why}" for key, why in errors.items()))
+    return llm_choice.Choice(clean[llm_choice.VISION_PROVIDER_KEY], clean[llm_choice.VISION_MODEL_KEY])
 
 
 @router.get("/inference-test", response_model=InferenceTestStatus)

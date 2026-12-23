@@ -301,6 +301,7 @@ def _child_entry(step: str, budget: int, send: Any, settings: dict[str, str] | N
     (stage3_llm reads them then).  It sends its names, then its one answer, and never touches the
     database."""
     os.environ.update(settings or {})
+    os.environ.update(llm_choice.vision_env(settings or {}))      # the figures' pair, with its model or none (#1452)
     os.environ["LLM_TIMEOUT"] = str(budget)
     os.environ["LLM_RETRY_MAX_DELAY"] = str(budget)
     started = time.monotonic()
@@ -362,7 +363,7 @@ def _seconds_since(stamp: str | None, now: str) -> float:
 def _row() -> Any:
     return get_conn().execute(
         "SELECT request_id, requested_at, worker_id, started_at, finished_at, result_json, "
-        "candidate_provider, candidate_model, "
+        "candidate_provider, candidate_model, candidate_vision_provider, candidate_vision_model, "
         f"{_PG_NOW_ISO} AS db_now FROM inference_tests WHERE id = 1").fetchone()
 
 
@@ -404,16 +405,21 @@ def worker_running() -> bool:
     return bool(row["alive"])
 
 
-def request_test(candidate: llm_choice.Choice | None = None) -> dict[str, str] | None:
+def request_test(candidate: llm_choice.Choice | None = None,
+                 vision_candidate: llm_choice.Choice | None = None) -> dict[str, str] | None:
     """Record one request, atomically: only when no test is queued or running, and the last one
     finished COOLDOWN_S ago or more.  Return {request_id, requested_at}, or None when refused.
-    `candidate` is a provider and model to test before they are saved (#1450); None tests the active ones."""
+    `candidate` is a provider and model to test before they are saved (#1450); None tests the active ones.
+    `vision_candidate` is the figures' provider and model (#1452), tested by the vision step only."""
     request_id = uuid.uuid4().hex
     row = get_conn().execute(
-        "INSERT INTO inference_tests (id, request_id, requested_at, candidate_provider, candidate_model) "
-        f"VALUES (1, ?, {_PG_NOW_ISO}, ?, ?) "
+        "INSERT INTO inference_tests (id, request_id, requested_at, candidate_provider, candidate_model, "
+        "candidate_vision_provider, candidate_vision_model) "
+        f"VALUES (1, ?, {_PG_NOW_ISO}, ?, ?, ?, ?) "
         "ON CONFLICT (id) DO UPDATE SET request_id = excluded.request_id, requested_at = excluded.requested_at, "
         "candidate_provider = excluded.candidate_provider, candidate_model = excluded.candidate_model, "
+        "candidate_vision_provider = excluded.candidate_vision_provider, "
+        "candidate_vision_model = excluded.candidate_vision_model, "
         "worker_id = NULL, started_at = NULL, finished_at = NULL, result_json = NULL "
         "WHERE (inference_tests.finished_at IS NOT NULL "
         "       AND inference_tests.finished_at::timestamptz < NOW() - make_interval(secs => ?)) "
@@ -422,7 +428,8 @@ def request_test(candidate: llm_choice.Choice | None = None) -> dict[str, str] |
         "   OR (inference_tests.finished_at IS NULL AND inference_tests.worker_id IS NOT NULL "
         "       AND inference_tests.started_at::timestamptz < NOW() - make_interval(secs => ?)) "
         "RETURNING request_id, requested_at",
-        (request_id, *(candidate or (None, None)), COOLDOWN_S, PICKUP_S, 2 * budget_s() + EXPIRY_SLACK_S)).fetchone()
+        (request_id, *(candidate or (None, None)), *(vision_candidate or (None, None)), COOLDOWN_S, PICKUP_S,
+         2 * budget_s() + EXPIRY_SLACK_S)).fetchone()
     if row is None:
         return None
     return {"request_id": row["request_id"], "requested_at": row["requested_at"]}
@@ -441,12 +448,13 @@ def status() -> dict[str, Any]:
     row = _row()
     if row is None:
         return {"state": "none", "request_id": None, "requested_at": None, "started_at": None,
-                "finished_at": None, "worker_id": None, "candidate": None, "text": None, "vision": None}
+                "finished_at": None, "worker_id": None, "candidate": None, "vision_candidate": None,
+                "text": None, "vision": None}
     text, vision = _decode(row["result_json"])
     return {"state": _state(row, budget_s()), "request_id": row["request_id"],
             "requested_at": row["requested_at"], "started_at": row["started_at"],
             "finished_at": row["finished_at"], "worker_id": row["worker_id"], "candidate": _candidate(row),
-            "text": text, "vision": vision}
+            "vision_candidate": _vision_candidate(row), "text": text, "vision": vision}
 
 
 def _candidate(row: Any) -> dict[str, str] | None:
@@ -454,6 +462,13 @@ def _candidate(row: Any) -> dict[str, str] | None:
     if row is None or row["candidate_provider"] is None or row["candidate_model"] is None:
         return None
     return {"provider": row["candidate_provider"], "model": row["candidate_model"]}
+
+
+def _vision_candidate(row: Any) -> dict[str, str] | None:
+    """The figures' provider and model the test was asked for (#1452), None when it asked for none."""
+    if row is None or row["candidate_vision_provider"] is None or row["candidate_vision_model"] is None:
+        return None
+    return {"provider": row["candidate_vision_provider"], "model": row["candidate_vision_model"]}
 
 
 def take(worker_id: str) -> str | None:
@@ -489,34 +504,55 @@ def run(request_id: str) -> None:
             return                                      # another request replaced this one
         asked = _candidate(row)
         candidate = llm_choice.Choice(**asked) if asked else None
+        asked_vision = _vision_candidate(row)
+        vision_candidate = llm_choice.Choice(**asked_vision) if asked_vision else None
         text = _step_safely("text", budget, candidate)
         _write(request_id, text, None, finished=False)
-        _write(request_id, text, _step_safely("vision", budget, candidate), finished=True)
+        _write(request_id, text, _step_safely("vision", budget, candidate, vision_candidate), finished=True)
     except Exception as exc:
         logger.error("Exception in inference test: %s", type(exc).__name__)
 
 
-def _step_safely(step: str, budget: int, candidate: llm_choice.Choice | None = None) -> dict[str, Any]:
+def _step_safely(step: str, budget: int, candidate: llm_choice.Choice | None = None,
+                 vision_candidate: llm_choice.Choice | None = None) -> dict[str, Any]:
     """`_run_step` under the active settings revision, or a `failed` step when that revision is refused
-    or the child cannot even be started.  A `candidate` replaces the revision's provider and model; this
-    worker checks it against its own LLM_ADMIN_PROVIDERS (#1450)."""
+    or the child cannot even be started.  A `candidate` replaces the revision's provider and model; a
+    `vision_candidate` replaces the figures' provider and model in the vision step (#1452).  This worker
+    checks each against its own LLM_ADMIN_PROVIDERS (#1450): a provider it does not allow is `not_allowed`,
+    and nothing is sent."""
     started = time.monotonic()
     try:
-        if candidate is None:
-            return _run_step(step, budget, active_environment(get_conn()))
-        clean, errors = llm_choice.check({llm_choice.PROVIDER_KEY: candidate.provider,
-                                          llm_choice.MODEL_KEYS.get(candidate.provider, ""): candidate.model})
-        if errors:
-            return _step("not_allowed", started, provider=candidate.provider, model=candidate.model)
-        return _run_step(step, budget, {**_revision_without_choice(), **clean})
+        clean: dict[str, str] = {}
+        if candidate is not None:
+            clean, errors = llm_choice.check({llm_choice.PROVIDER_KEY: candidate.provider,
+                                              llm_choice.MODEL_KEYS.get(candidate.provider, ""): candidate.model})
+            if errors:
+                return _step("not_allowed", started, provider=candidate.provider, model=candidate.model)
+        if candidate is None and vision_candidate is None:
+            settings = active_environment(get_conn())       # the active settings, refused as a job would be
+        else:
+            # The figures' choice is left out where it is not read (the text step) or is being replaced (#1452).
+            left_out = llm_choice.CHOICE_KEYS if candidate is not None else frozenset()
+            if step == "text" or vision_candidate is not None:
+                left_out |= llm_choice.VISION_KEYS
+            settings = {**_revision_without(left_out), **clean}
+        if step == "vision" and vision_candidate is not None:
+            vision_clean, vision_errors = llm_choice.vision_check(
+                {llm_choice.VISION_PROVIDER_KEY: vision_candidate.provider,
+                 llm_choice.VISION_MODEL_KEY: vision_candidate.model})
+            if vision_errors:
+                return _step("not_allowed", started, provider=vision_candidate.provider,
+                             model=vision_candidate.model)
+            settings = {**settings, **vision_clean}
+        return _run_step(step, budget, settings)
     except Exception as exc:
         logger.error("Exception in inference test %s step: %s", step, type(exc).__name__)
         return _step("failed", started)
 
 
-def _revision_without_choice() -> dict[str, str]:
-    """The active revision's other settings.  Its own provider and model are being replaced, so a choice this
-    deployment no longer allows does not stop the test of the next one."""
+def _revision_without(left_out: frozenset[str]) -> dict[str, str]:
+    """The active revision's settings but `left_out`: a provider being replaced, which this deployment may no
+    longer allow, does not stop the test of the next one."""
     _, stored = active_revision(get_conn())
     return validate_settings({key: from_stored(key, value) for key, value in stored.items()
-                              if key not in llm_choice.CHOICE_KEYS})
+                              if key not in left_out})

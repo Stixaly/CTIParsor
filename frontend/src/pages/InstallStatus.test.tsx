@@ -633,3 +633,51 @@ describe('InstallStatus — the inference test asked on demand (#1445)', () => {
     expect(api.requestInferenceTest).not.toHaveBeenCalled()
   })
 })
+
+describe('InstallStatus — the OCR of the worker (#1452)', () => {
+  const OCR_READY = {
+    status: 'ok', missing: [], language: 'auto', used: 'auto', missing_languages: [],
+    installed_languages: ['eng'], max_pages: 500, reason: '',
+  }
+  const block = async () => (await screen.findByRole('heading', { name: 'Scanned-page OCR (Stage 1)' })).closest('section') as HTMLElement
+
+  it('shows the OCR engine next to the figures, with its language and its page limit', async () => {
+    api.fetchLlmDiagnostic.mockResolvedValue({ ...VLLM_OK, ocr: OCR_READY })
+    renderPage()
+    expect(await block()).toHaveTextContent('ready')
+    expect((await block()).textContent).toContain('500 pages')
+    expect(screen.getByRole('heading', { name: 'Figure reading (Stage 1f)' })).toBeInTheDocument()
+  })
+
+  it.each([
+    [{ status: 'engine_missing', missing: ['tesseract', 'pdftoppm'] }, 'missing: tesseract, pdftoppm'],
+    [{ status: 'language_missing', missing_languages: ['deu'] }, "Tesseract has no data for the deployment's deu"],
+    [{ status: 'languages_unknown', reason: 'no tessdata' }, 'the languages cannot be listed — no tessdata'],
+    [{ status: 'not_probed' }, 'not checked: the API process has no OCR engine'],
+  ])('says the OCR state %o in words', async (over, text) => {
+    api.fetchLlmDiagnostic.mockResolvedValue({ ...VLLM_OK, ocr: { ...OCR_READY, ...over } })
+    renderPage()
+    expect(await block()).toHaveTextContent(text)
+  })
+
+  it('says a worker of an earlier version reports no OCR state', async () => {
+    api.fetchLlmDiagnostic.mockResolvedValue(VLLM_OK)
+    renderPage()
+    expect(await block()).toHaveTextContent('the worker is of an earlier version: its OCR state is not known')
+  })
+
+  it('says the same when the server sends null for that worker', async () => {
+    api.fetchLlmDiagnostic.mockResolvedValue({ ...VLLM_OK, ocr: null })
+    renderPage()
+    expect(await block()).toHaveTextContent('the worker is of an earlier version: its OCR state is not known')
+  })
+
+  it('keeps an OCR failure out of the figures block, and the figures out of the OCR block', async () => {
+    api.fetchLlmDiagnostic.mockResolvedValue({ ...VLLM_OK, ocr: { ...OCR_READY, status: 'engine_missing', missing: ['tesseract'] } })
+    renderPage()
+    const figures = (await screen.findByRole('heading', { name: 'Figure reading (Stage 1f)' })).closest('section') as HTMLElement
+    expect(figures).not.toHaveTextContent('tesseract')
+    expect(figures).toHaveTextContent('passed')
+    expect(await block()).not.toHaveTextContent('passed')
+  })
+})

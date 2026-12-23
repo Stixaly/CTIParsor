@@ -961,6 +961,7 @@ class _Run:
             attach_report_mention_context,
             discarded_counts,
             discarded_iocs,
+            document_hash_context,
             extract_entities,
             ner_partial_read,
             nlp_status,
@@ -995,17 +996,18 @@ class _Run:
             discarded_examples: dict[str, list[str]] = {}
             entities_per_chunk = []
             host_enabled = host_artifacts_enabled()
-            for c in self.r.chunks:
-                entities_per_chunk.append(extract_entities(c, host_artifacts=False) if host_enabled
-                                          else extract_entities(c))
-                merge_into(partials, ner_partial_read())
-                for reason, count in discarded_counts().items():
-                    discarded[reason] = discarded.get(reason, 0) + count
-                for reason, values in discarded_iocs().items():
-                    kept = discarded_examples.setdefault(reason, [])
-                    for v in values:
-                        if v not in kept and len(kept) < _DISCARD_EXAMPLES_TOTAL:
-                            kept.append(v)
+            with document_hash_context(text):
+                for c in self.r.chunks:
+                    entities_per_chunk.append(extract_entities(c, host_artifacts=False) if host_enabled
+                                              else extract_entities(c))
+                    merge_into(partials, ner_partial_read())
+                    for reason, count in discarded_counts().items():
+                        discarded[reason] = discarded.get(reason, 0) + count
+                    for reason, values in discarded_iocs().items():
+                        kept = discarded_examples.setdefault(reason, [])
+                        for v in values:
+                            if v not in kept and len(kept) < _DISCARD_EXAMPLES_TOTAL:
+                                kept.append(v)
             self.r.entities_per_chunk = entities_per_chunk
             for chunk_ents in self.r.entities_per_chunk:
                 for e in chunk_ents:

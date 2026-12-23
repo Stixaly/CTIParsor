@@ -28,6 +28,7 @@ import difflib
 import json
 import logging
 import os
+import shutil
 import threading
 import time
 import urllib.error
@@ -54,6 +55,9 @@ _VISION_PROBE_TIMEOUT_S = 10.0
 #: The most model ids a probe reports, and the longest one (#1443).
 _MAX_SERVED_MODELS = 50
 _MAX_MODEL_ID_CHARS = 200
+#: The most Tesseract languages the OCR state lists (#1452).  A list at the cap is cut: a name missing from it
+#: proves nothing (api/ocr_choice.py).
+MAX_OCR_LANGUAGES = 200
 #: The schema of the answer a worker publishes (#1442): another one is ignored.
 RESULT_SCHEMA = 1
 
@@ -103,6 +107,7 @@ _ENV_KEY_NAMES = (
     "VLLM_MODEL", "OLLAMA_MODEL", "LMSTUDIO_MODEL", "ANTHROPIC_MODEL", "GEMINI_MODEL", "MISTRAL_MODEL",
     "VISION_PROVIDER", "VISION_MODEL", "VISION_ASSUME_CAPABLE", "VISION_TIMEOUT_S",
     "LLM_PROBE_TIMEOUT_S", "VISION_PROBE_TIMEOUT_S",
+    "OCR_LANG", "OCR_MAX_PAGES",
     "STIX_TLP", "PIPELINE_DISABLED_STAGES", "LLM_LOCAL_HOSTS",
     "NO_PROXY", "no_proxy", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY",
 )
@@ -131,11 +136,13 @@ def vision_probe_timeout_s() -> float:
 
 
 def _env_key() -> str:
-    from pipeline import stage3_llm
+    """The cache key of an answer: the settings it reads, as this context's text and figures' choice give them."""
+    from pipeline import stage3_llm, vlm
 
     snapshot: dict[str, Any] = {name: os.environ.get(name) for name in _ENV_KEY_NAMES}
     snapshot.update({name: bool((os.environ.get(name) or "").strip()) for name in _ENV_KEY_PRESENCE})
     snapshot["_TEXT"] = [stage3_llm.text_provider(), stage3_llm.provider_model()]
+    snapshot["_VISION"] = [vlm._setting(), vlm._vision_model_name()]
     return json.dumps(snapshot, sort_keys=True)
 
 
@@ -329,7 +336,7 @@ def _vision_model(named: str) -> tuple[str, str | None]:
     VLLM_MODEL, or the provider's default (#1443)."""
     from pipeline import vlm
 
-    own = os.environ.get("VISION_MODEL", "").strip()
+    own = vlm._vision_model_name()
     if own:
         return own, "VISION_MODEL"
     inherited = vlm._default_model(named)
@@ -378,8 +385,14 @@ def _vision_status(probe: bool = True) -> dict[str, Any]:
     """Would the image probe pass?  Only a local vision server is probed, and only
     when `probe` is set (the API process probes nothing, #1442); a hosted one is
     answered from its settings alone."""
+    from api.llm_choice import vision_withdrawn
     from pipeline import egress, vlm
 
+    # The active revision names a vision provider the deployment no longer allows: a new analysis fails on it (#1452).
+    chosen = vlm.chosen_vision()
+    if chosen is not None and vision_withdrawn(chosen):
+        return _vision(provider=chosen[0], status="withdrawn", reason="the figures' provider is not one this "
+                                                                      "deployment allows (LLM_ADMIN_PROVIDERS)")
     named = vlm.vision_provider_name()
     if named is None:
         return _vision(status="no_backend", reason="VISION_PROVIDER names no vision backend: no figure is ever sent")
@@ -400,6 +413,45 @@ def _vision_status(probe: bool = True) -> dict[str, Any]:
     if key_name and not os.environ.get(key_name, "").strip():
         return _vision(**base, image_probe=False, reason=f"no {key_name}")
     return _vision(**base, reason="hosted provider: not probed by the diagnostic; Stage 1f's first figure answers")
+
+
+def _ocr_state(probe: bool) -> dict[str, Any]:
+    """The OCR side of the answer (#1452): the engine, the languages OCR_LANG asks for against the ones Tesseract has
+    data for, and the page cap.  Languages are listed, never read: no page is OCR'd and nothing is downloaded.  The
+    API process has no Tesseract of its own, so `probe` False judges nothing.  The languages are listed afresh on
+    each probe: a package installed since the last one is seen without a restart."""
+    from pipeline import stage1_ingestion as ocr
+
+    setting = (os.environ.get("OCR_LANG") or "").strip() or ocr.OCR_LANG_DEFAULT
+    state: dict[str, Any] = {"language": setting, "used": None, "missing": [], "missing_languages": [],
+                             "installed_languages": [], "max_pages": ocr._ocr_max_pages(), "status": "not_probed",
+                             "reason": ""}
+    if not probe:
+        return {**state, "reason": "not probed here: the API process has no OCR engine of its own; "
+                                   "the worker's diagnostic judges it"}
+    absent = [name for name, present in (("tesseract", shutil.which("tesseract")),
+                                         ("pdftoppm", shutil.which("pdftoppm")),
+                                         ("pytesseract/pdf2image", ocr._OCR_AVAILABLE)) if not present]
+    if absent:
+        return {**state, "status": "engine_missing", "missing": absent,
+                "reason": f"OCR cannot run: {', '.join(absent)} not found"}
+    ocr._installed_cache.pop("installed", None)
+    installed = ocr._installed_languages()
+    if installed is None:
+        return {**state, "status": "languages_unknown",
+                "reason": _serve(f"the Tesseract languages cannot be listed: {ocr._installed_cache.get('error', '')}")}
+    listed = sorted(installed)[:MAX_OCR_LANGUAGES]
+    if setting == ocr.OCR_LANG_AUTO:
+        return {**state, "status": "ok", "used": ocr.OCR_LANG_AUTO, "installed_languages": listed}
+    wanted = [lang for lang in setting.split("+") if lang]
+    usable = [lang for lang in wanted if lang in installed]
+    absent_langs = [lang for lang in wanted if lang not in installed]
+    if absent_langs:
+        # What the code reads: the usable languages, or the setting itself when none is usable (_resolve_ocr_lang).
+        return {**state, "status": "language_missing", "used": "+".join(usable) or setting,
+                "missing_languages": absent_langs, "installed_languages": listed,
+                "reason": f"Tesseract has no data for {', '.join(absent_langs)}"}
+    return {**state, "status": "ok", "used": setting, "installed_languages": listed}
 
 
 def _not_probed_here() -> dict[str, Any]:
@@ -491,6 +543,7 @@ def _build(probe: bool = True, reason: str = "") -> dict[str, Any]:
         "model_probe": model_probe,
         "choices": _choices(prov, model, model_probe, probe),
         "vision": _vision_status(probe),
+        "ocr": _ocr_state(probe),
         "egress": {"tlp": level, "text": text, "figures": figures},
         "stage3": {
             "would_run": would_run,

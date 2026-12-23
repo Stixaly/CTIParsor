@@ -22,13 +22,16 @@ import time
 import urllib.error
 import urllib.request
 import zlib
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Protocol
 from urllib.parse import urlsplit, urlunsplit
 
 from dotenv import load_dotenv
 
-from pipeline.env_flags import env_float
+from pipeline.env_flags import env_bounded_float, env_bounded_int
 from pipeline.llm_parse import strip_reasoning
 from pipeline.regex_safety import PY_WHITESPACE as _WS
 from pipeline.regex_safety import compile_pattern
@@ -933,23 +936,45 @@ def _ollama_concurrency() -> int:
     Beyond its own `OLLAMA_NUM_PARALLEL`, Ollama queues, and a queued request
     still burns `VISION_TIMEOUT_S`.
     """
-    raw = os.environ.get("VISION_CONCURRENCY", "").strip()
-    if not raw:
-        return 1
+    # The range is ENV_NUMBER_BOUNDS' (#1452): the administration screen shows the value read here.
+    return env_bounded_int("VISION_CONCURRENCY", default=1)
+
+
+#: (VISION_PROVIDER, VISION_MODEL) for the figures in this context, over the process's own (#1452), as
+#: stage3_llm's text choice does for the text: the model is "" when the choice names none.
+_VISION_CHOICE: ContextVar[tuple[str, str] | None] = ContextVar("vision_choice", default=None)
+
+
+@contextmanager
+def vision_choice(choice: tuple[str, str] | None) -> Iterator[None]:
+    """Use `choice` (VISION_PROVIDER, VISION_MODEL) for the figures inside this block; None keeps the process's own."""
+    token = _VISION_CHOICE.set(tuple(choice) if choice else None)  # type: ignore[arg-type]
     try:
-        n = int(raw)
-    except ValueError:
-        logger.warning("VISION_CONCURRENCY=%r is not an integer — using 1", raw)
-        return 1
-    if n < 1:
-        logger.warning("VISION_CONCURRENCY=%d is below 1 — using 1", n)
-        return 1
-    return n
+        yield
+    finally:
+        _VISION_CHOICE.reset(token)
+
+
+def chosen_vision() -> tuple[str, str] | None:
+    """The (VISION_PROVIDER, VISION_MODEL) of the context, None when the process's own applies."""
+    return _VISION_CHOICE.get()
 
 
 def _setting() -> str:
-    """VISION_PROVIDER as set: `auto` when it is unset or empty."""
+    """VISION_PROVIDER as set: `auto` when it is unset or empty.  The context's when it has one."""
+    chosen = _VISION_CHOICE.get()
+    if chosen is not None:
+        return chosen[0].strip().lower() or "auto"
     return os.environ.get("VISION_PROVIDER", "").strip().lower() or "auto"
+
+
+def _vision_model_name() -> str:
+    """VISION_MODEL as set, stripped; "" when unset.  A context that holds no model means none, whatever the
+    environment says: a model of the deployment never serves another provider's choice (#1452)."""
+    chosen = _VISION_CHOICE.get()
+    if chosen is not None:
+        return chosen[1].strip()
+    return os.environ.get("VISION_MODEL", "").strip()
 
 
 def follows_text() -> bool:
@@ -1028,7 +1053,7 @@ def _resolve_backend(timeout_s: float | None = None) -> tuple[VisionBackend | No
             return None, f"unknown VISION_PROVIDER={provider}", True
         label, who = f"VISION_PROVIDER={provider}", f"VISION_PROVIDER={provider}"
 
-    model = os.environ.get("VISION_MODEL", "").strip()
+    model = _vision_model_name()
     if not model:
         model = _default_model(provider)
         if not model:
@@ -1040,7 +1065,7 @@ def _resolve_backend(timeout_s: float | None = None) -> tuple[VisionBackend | No
             names = "VLLM_MODEL or VISION_MODEL" if provider == "vllm" else "VISION_MODEL"
             return None, f"{who} has no vision model: set {names}", True
 
-    timeout = timeout_s if timeout_s is not None else env_float("VISION_TIMEOUT_S", default=120.0)
+    timeout = timeout_s if timeout_s is not None else env_bounded_float("VISION_TIMEOUT_S", default=120.0)
     # With an explicit `timeout_s` it is a TOTAL budget for the whole capability
     # probe, not a per-request timeout: the backend gets a monotonic deadline and
     # each probe request takes what remains of it (ADR-0112).
@@ -1090,23 +1115,34 @@ def _resolve_backend(timeout_s: float | None = None) -> tuple[VisionBackend | No
     return backend, "", True
 
 
+#: What the cached backend was resolved from (`_choice_key`): another choice in the context resolves again.
+_backend_key: tuple[str, str, str] | None = None
+
+
+def _choice_key() -> tuple[str, str, str]:
+    """The setting, the model and, under `auto`, the text provider a backend is resolved from (#1452)."""
+    return (_setting(), _vision_model_name(), _text_provider() if follows_text() else "")
+
+
 def get_backend() -> VisionBackend | None:
     """Get or create the configured vision backend.
 
     None means Stage 1f is skipped; `skip_reason()` says why.  A definite
-    answer is kept for the process; one that came from a probe that raised is
+    answer is kept for the process, for the choice it was resolved from; one that came from a probe that raised is
     not, so a network error on the first PDF of a batch does not skip the rest."""
-    global _backend_cache, _skip_reason
+    global _backend_cache, _skip_reason, _backend_key
+    key = _choice_key()
     # isinstance, not `is not`: only a type test lets mypy narrow the union
     # away from the sentinel. There is exactly one _Unset instance, so the
     # two are equivalent at runtime.
-    if not isinstance(_backend_cache, _Unset):
+    if not isinstance(_backend_cache, _Unset) and _backend_key == key:
         return _backend_cache
 
     backend, reason, final = _resolve_backend()
     _skip_reason = reason
     if final:
         _backend_cache = backend
+        _backend_key = key
     return backend
 
 
@@ -1117,8 +1153,9 @@ def skip_reason() -> str:
 
 def reset_backend_cache() -> None:
     """Reset the backend cache."""
-    global _backend_cache, _skip_reason
+    global _backend_cache, _skip_reason, _backend_key
     _backend_cache = _UNSET
+    _backend_key = None
     _skip_reason = ""
 
 
@@ -1142,7 +1179,7 @@ def _main(argv: list[str] | None = None) -> int:
     if setting == "auto":
         text_provider = _text_provider()
         provider = text_provider if text_provider in _VISION_PROVIDERS else "none"
-    model = os.environ.get("VISION_MODEL", "").strip() or _default_model(provider)
+    model = _vision_model_name() or _default_model(provider)
     print(f"VISION_PROVIDER = {setting}" + (f" -> {provider}" if setting == "auto" else ""))
     print(f"VISION_MODEL    = {model or '(unset, no default for this provider)'}")
     print(f"probe waived    = {_assume_capable()}")

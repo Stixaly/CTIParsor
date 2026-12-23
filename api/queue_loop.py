@@ -745,6 +745,17 @@ def _chosen() -> tuple[str, str] | None:
         return None
 
 
+def _vision_chosen() -> tuple[str, str] | None:
+    """The figures' provider and model of the active settings (#1452), read as _chosen reads the text's."""
+    from api.llm_choice import active_vision
+
+    try:
+        return active_vision(get_conn())
+    except Exception as exc:
+        logger.warning(f"[settings] the active revision cannot be read for the diagnostic ({type(exc).__name__})")
+        return None
+
+
 class WorkerLoop:
     """Claims, spawns, heartbeats; keeps its worker_heartbeats row, busy or idle.
 
@@ -1038,8 +1049,10 @@ class WorkerLoop:
         try:
             from pipeline.llm_diagnostic import diagnostic, encode_published
             from pipeline.stage3_llm import text_choice
+            from pipeline.vlm import vision_choice
 
-            with text_choice(_chosen()):                         # what a new analysis would use (#1450)
+            # What a new analysis would use, for the text (#1450) and the figures (#1452).
+            with text_choice(_chosen()), vision_choice(_vision_chosen()):
                 result = encode_published(diagnostic(fresh=True))
             if self._stop.is_set():
                 return                      # forget() ran meanwhile: no row for a stopped loop

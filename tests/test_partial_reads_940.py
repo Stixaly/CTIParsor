@@ -166,7 +166,7 @@ def _fake_backend():
 
 
 def test_the_figure_cap_is_reported_when_it_cuts(monkeypatch, tmp_path):
-    monkeypatch.setattr(stage1f_figures, "_MAX_FIGURES", 2)
+    monkeypatch.setattr(stage1f_figures, "_max_figures", lambda: 2)
     monkeypatch.setattr(stage1f_figures, "find_figures",
                         lambda pdf: [stage1f_figures.FigureCandidate(page=1, bbox=(0, 0, 10, 10), area_ratio=0.5)
                                      for _ in range(5)])
@@ -181,7 +181,7 @@ def test_the_figure_cap_is_reported_when_it_cuts(monkeypatch, tmp_path):
 
 
 def test_under_the_figure_cap_no_warning(monkeypatch, tmp_path):
-    monkeypatch.setattr(stage1f_figures, "_MAX_FIGURES", 40)
+    monkeypatch.setattr(stage1f_figures, "_max_figures", lambda: 40)
     monkeypatch.setattr(stage1f_figures, "find_figures",
                         lambda pdf: [stage1f_figures.FigureCandidate(page=1, bbox=(0, 0, 10, 10), area_ratio=0.5)])
     monkeypatch.setattr(stage1f_figures, "render_crop", lambda pdf, cand, dpi: b"png")
@@ -395,7 +395,7 @@ def test_a_negative_spacy_cap_is_clamped_to_zero(monkeypatch):
 
 
 def test_a_negative_figures_cap_is_clamped_to_zero(monkeypatch, tmp_path):
-    monkeypatch.setattr(stage1f_figures, "_MAX_FIGURES", -1)
+    monkeypatch.setattr(stage1f_figures, "_max_figures", lambda: -1)
     monkeypatch.setattr(stage1f_figures, "find_figures",
                         lambda pdf: [stage1f_figures.FigureCandidate(page=1, bbox=(0, 0, 10, 10), area_ratio=0.5)
                                      for _ in range(3)])

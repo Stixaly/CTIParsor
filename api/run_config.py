@@ -292,16 +292,20 @@ def build_record(policy: dict | None, *, kind: BuildKind, baseline_sha256: str |
     `export_mode` is the export mode the bundle was built in (ADR-0111); the
     key is absent for a bundle built before ADR-0111.
     """
-    # #1450: a rebuild asks the provider and model its analysis was submitted with, over this process's own.
-    from api.llm_choice import Choice, as_values
+    # #1450: a rebuild asks the provider and model its analysis was submitted with, over this process's own; the
+    # figures' provider and model likewise (#1452).
+    from api.llm_choice import Choice, as_values, as_vision_values
     from pipeline.stage3_llm import chosen_text
+    from pipeline.vlm import chosen_vision
     chosen = chosen_text()
+    figures = chosen_vision()
     record: dict = {
         "kind": kind,
         "built_at": utc_stamp(),
         "git_rev": _resolve_git_rev(),
         "policy": policy,
-        "env": {**captured_env(), **(as_values(Choice(*chosen)) if chosen else {})},
+        "env": {**captured_env(), **(as_values(Choice(*chosen)) if chosen else {}),
+                **(as_vision_values(figures) if figures else {})},
         "manifest": build_manifest(),
     }
     if baseline_sha256 is not None:

@@ -148,6 +148,16 @@ provider stay in `.env`. A new provider or model is saved only after a worker's 
 than 15 minutes before; going back to the deployment's own needs no test. When a provider is removed from the list,
 the analyses submitted with it fail and say so: no other provider takes its place.
 
+The figures and the OCR are set there too, apart from each other ([ADR-0155](adr/0155-figures-and-ocr-settings.md)):
+
+- **Figures:** `VISION_PROVIDER` with `VISION_MODEL`, among the same allowed providers, `VISION_TIMEOUT_S`,
+  `VISION_CONCURRENCY` and `FIGURES_MAX_READ`. A new vision pair is saved only after a worker's inference test read
+  an image with it. A saved `VISION_PROVIDER` also replaces the deployment's `VISION_MODEL`.
+- **OCR:** `OCR_LANG` and `OCR_MAX_PAGES`. A language that a running worker does not have is refused. Install its
+  `tesseract-ocr-<lang>` package on the workers first.
+
+`VISION_ASSUME_CAPABLE` stays in `.env`: it waives a check, and is not a proof that the model reads images.
+
 A set is checked before it is saved, and `POST /api/settings/llm/preview` says what
 would change without writing it ([ADR-0149](adr/0149-settings-preview-and-write.md)).
 Three combinations are refused: `LLM_MAX_RESPONSE_LENGTH` below four times
@@ -432,6 +442,7 @@ VISION_TIMEOUT_S=120
 # local workloads (ADR-0033 §5), and measured: raising it to 4 overlapped the
 # work (1.89x) but inflated each call ~43s -> ~127s, so per-figure throughput got
 # worse. Raise it for a hosted endpoint. anthropic and mistral use 4 regardless.
+# 1 to 32; another value is read as 1.
 # VISION_CONCURRENCY=1
 
 # Waives the capability probe above. Only set this when you KNOW your model
