@@ -87,7 +87,7 @@ def test_an_in_range_threshold_still_applies(monkeypatch):
     ({"LLM_TEMPERATURE": "nan"}, "[0, 2]"),
     ({"CHUNK_MAX_CHARS": "10"}, "[500, 20000]"),
     ({"GLINER_THRESHOLD": "1.2"}, "[0, 1]"),
-    ({"FIGURES_MAX_READ": "-1"}, "[1, 100000]"),
+    ({"FIGURES_MAX_READ": "-1"}, "[0, 100000]"),
 ])
 def test_an_out_of_range_rerun_override_is_rejected_and_names_the_range(override, range_text):
     with pytest.raises(OverridesRejected) as caught:

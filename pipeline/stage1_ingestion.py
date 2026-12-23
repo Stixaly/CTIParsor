@@ -533,8 +533,8 @@ _OCR_BATCH_PAGES = 10
 # The most pages one scanned PDF is OCR'd for.  OCR_MAX_PAGES caps a scan of
 # thousands of pages, which at seconds per page would hold a worker far past
 # WORKER_JOB_TIMEOUT (#1225); beyond the cap the read stops cleanly, as an
-# incomplete read (#994), with the unread pages counted as failed.  0 means no
-# cap; a negative value is out of range and read as the default (#1452).
+# incomplete read (#994), with the unread pages counted as failed.  0 or less
+# means no cap.
 
 
 def _ocr_max_pages() -> int:

@@ -30,7 +30,7 @@ from api.db import get_conn, now_iso, transaction
 from api.logging_config import get_logger
 from api.run_config_overrides import _FORBIDDEN_NAME as _RERUN_FORBIDDEN_NAME
 from api.run_config_overrides import contract_env_names
-from pipeline.env_flags import ENV_NUMBER_BOUNDS, bounded_number
+from pipeline.env_flags import ENV_NUMBER_BOUNDS, bounded_number, from_low_end
 
 logger = get_logger(__name__)
 
@@ -120,7 +120,7 @@ REGISTRY: tuple[SettingSpec, ...] = (
                 "Figure reads kept in flight. Read by Ollama and vLLM only; Stage 1f's figure reads only.",
                 reads="vision"),
     SettingSpec("FIGURES_MAX_READ", "int", 40, "figures", "vision.limits", None,
-                "Figures of one report that are read, the first ones in the document. The rest are not read.",
+                "Figures of one report that are read, the first ones in the document. 0 reads none.",
                 reads="vision"),
     SettingSpec("OCR_MAX_PAGES", "int", 500, "pages", "ocr.limits", None,
                 "Pages of one scanned PDF that are OCR'd, the first ones. 0 is no limit."),
@@ -518,6 +518,7 @@ def effective_settings(values: Mapping[str, str], environ: Mapping[str, str] | N
             with_revision, without = given[base]
             default, deployment_default = int(with_revision or 0) * factor, int(without or 0) * factor
         raw = env.get(spec.key)
+        raw = None if raw is None else from_low_end(spec.key, raw)
         from_env = raw is not None and raw.strip() != "" and not _env_ignored(spec, raw)
         deployment = _from_env(spec, raw) if raw is not None and from_env else deployment_default
         if spec.key in values:

@@ -142,7 +142,8 @@ def test_the_registry_defaults_are_the_ones_the_code_reads(monkeypatch):
     ("VISION_CONCURRENCY", "0", 1), ("VISION_CONCURRENCY", "33", 1), ("VISION_CONCURRENCY", "2.5", 1),
     ("VISION_CONCURRENCY", "4", 4),
     ("OCR_MAX_PAGES", "100001", 500), ("OCR_MAX_PAGES", "0", 0), ("OCR_MAX_PAGES", "12", 12),
-    ("FIGURES_MAX_READ", "0", 40), ("FIGURES_MAX_READ", "100001", 40), ("FIGURES_MAX_READ", "7", 7),
+    ("FIGURES_MAX_READ", "0", 0), ("FIGURES_MAX_READ", "-1", 0),
+    ("FIGURES_MAX_READ", "100001", 40), ("FIGURES_MAX_READ", "7", 7),
 ])
 def test_the_registry_shows_the_value_the_environment_gives_or_the_default(key, raw, shown):
     items = {item["key"]: item for item in effective_settings({}, environ={key: raw, "VISION_PROVIDER": "ollama"})}
@@ -175,7 +176,7 @@ def test_the_vision_concurrency_the_code_reads_is_the_registry_value(monkeypatch
     assert vlm._ollama_concurrency() == shown
 
 
-@pytest.mark.parametrize(("raw", "shown"), [("100001", 500), ("0", 0), ("12", 12), ("-1", 500)])
+@pytest.mark.parametrize(("raw", "shown"), [("100001", 500), ("0", 0), ("12", 12), ("-1", 0)])
 def test_the_page_cap_the_code_reads_is_the_registry_value(monkeypatch, raw, shown):
     monkeypatch.setenv("OCR_MAX_PAGES", raw)
     assert ocr._ocr_max_pages() == shown
@@ -513,7 +514,7 @@ def test_every_running_worker_is_asked_not_only_the_newest_answer(db, monkeypatc
     assert "ocr.installed_languages" in routes_llm._from_workers()["evaluated_by"]["divergent"]
 
 
-@pytest.mark.parametrize("raw, read", [("", 40), ("7", 7), ("0", 40), ("-3", 40), ("x", 40)])
+@pytest.mark.parametrize("raw, read", [("", 40), ("7", 7), ("0", 0), ("-3", 0), ("x", 40)])
 def test_the_figure_cap_is_read_when_a_report_is_and_within_its_bounds(monkeypatch, raw, read):
     from pipeline import stage1f_figures
 
