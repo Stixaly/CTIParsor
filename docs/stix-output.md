@@ -41,7 +41,7 @@ kept, and the merge still meets because both types are the `actor` family.
 | Intrusion set | `intrusion-set` SDO — **produit automatiquement** quand le gazetteer ATT&CK reconnaît le groupe (id `G…`, ADR-0142) ; **saisi par l'analyste** sinon (le type `intrusion_set` existe dans les saisies et les overrides) |
 | Targeted country | `location` SDO (ISO 3166-1, 80+ countries) — produit automatiquement |
 | Targeted sector | `identity` SDO (`identity_class: class`) — produit automatiquement |
-| Infrastructure | `infrastructure` SDO — **sous condition** : GLiNER est demandé pour le label « attack infrastructure » (défaut de `GLINER_ENTITY_TYPES`, #977) et le trouve dans le texte (un « C2 server », un « staging server », un « botnet ») ; **saisie par l'analyste** sinon. `infrastructure_types` reste `["unknown"]` (le sous-type n'est pas inféré) |
+| Infrastructure | `infrastructure` SDO — **sous condition** : GLiNER est demandé pour le label « attack infrastructure » (défaut de `GLINER_ENTITY_TYPES`, #977) et le trouve dans le texte (un « C2 server », un « staging server », un « botnet ») sous un nom qu’aucun malware, groupe, outil ou campagne ne porte déjà (ADR-0092) ; **saisie par l'analyste** sinon. `infrastructure_types` reste `["unknown"]` (le sous-type n'est pas inféré) |
 | Remediation step | `course-of-action` SDO |
 | Any accepted IoC | `indicator` SDO (STIX pattern) + `based-on` SRO; `valid_from` is the report's publication date when the document gives one (else the build time), no `valid_until`: OpenCTI derives it from its decay rule, so an IoC of an old report arrives revoked |
 | IoC linked to malware | extra `indicates` SRO Indicator → Malware; an association that cannot be built is recorded in the ledger, not skipped (see below) |

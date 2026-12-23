@@ -11,7 +11,7 @@ from __future__ import annotations
 from abc import abstractmethod
 from typing import Protocol, runtime_checkable
 
-from models.schemas import RawEntity
+from models.schemas import EntityType, RawEntity
 
 
 @runtime_checkable
@@ -106,13 +106,19 @@ TYPE_PRECEDENCE: dict[str, int] = {
 }
 DEFAULT_PRECEDENCE = 99
 
+# GLiNER is the one source of `infrastructure`, and it gives that label to malware,
+# tools and groups the report says run on a server.  Such a name is the malware, the
+# tool, the group or the campaign, whatever the source of that type (#977, ADR-0092).
+_NAMED_TYPES = frozenset({EntityType.MALWARE, EntityType.THREAT_ACTOR, EntityType.TOOL, EntityType.CAMPAIGN})
+
 
 def resolve_type_conflicts(entities: list[RawEntity]) -> list[RawEntity]:
     """
     When the same value (case-insensitive) was typed differently by different
     sources, keep only the type(s) from the highest-precision source and drop
     the rest. A value every source agreed on (or that only one source found)
-    passes through untouched.
+    passes through untouched. `infrastructure` loses to a malware, a threat actor,
+    a tool or a campaign of any source.
     """
     by_value: dict[str, list[RawEntity]] = {}
     order: list[str] = []
@@ -126,6 +132,9 @@ def resolve_type_conflicts(entities: list[RawEntity]) -> list[RawEntity]:
     result: list[RawEntity] = []
     for key in order:
         group = by_value[key]
+        if any(e.entity_type in _NAMED_TYPES for e in group):
+            group = [e for e in group if e.entity_type != EntityType.INFRASTRUCTURE
+                     or TYPE_PRECEDENCE.get(e.source, DEFAULT_PRECEDENCE) < 0]
         if len({e.entity_type for e in group}) <= 1:
             result.extend(group)
             continue

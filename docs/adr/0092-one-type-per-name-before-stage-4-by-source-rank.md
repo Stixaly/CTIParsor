@@ -135,8 +135,9 @@ ADR-0091's row resolution, which the graph-completion work moves into
 `_resolve_row`, is left alone.
 
 **6. Out of scope.** Names match exactly (case and outer spaces aside). An alias
-of another object is left to ADR-0091's two tiers. Techniques, intrusion sets,
-infrastructure and the other raw SDO types are not ranked here. A tool that is
+of another object is left to ADR-0091's two tiers. Techniques, intrusion sets
+and the other raw SDO types are not ranked here (`infrastructure` was not either:
+see the amendment of 2026-12-23). A tool that is
 also a technique (PowerShell) is not touched.
 
 ## How it was measured
@@ -272,3 +273,26 @@ Tests:
 - `tests/test_baseline_round_trip.py`: the script mirrors the worker.
 - `frontend/src/components/graph/provenance.test.ts`: the text of
   `outranked_type`.
+
+## Amendment 2026-12-23: an infrastructure ranks last
+
+#977 made GLiNER's `attack infrastructure` label part of the default. GLiNER gives that label to names the other
+stages already type as malware, a group, a tool or a campaign. Decision 6 left `infrastructure` out of the
+comparison, so both objects shipped, and Stage 4 dropped the relationships that cite the name as `ambiguous_name`.
+
+Counted on the eight in-house reports, on two recorded runs:
+
+| | 1.1 (`b60d6d07`) | `664ad22a`, after #977 |
+|---|--:|--:|
+| `infrastructure` objects | 0 | 249 |
+| of which another object of the bundle has the name | 0 | 88 |
+| Rows dropped as `ambiguous_name` | 61 | 138 |
+
+**Decision.** `infrastructure` joins the types compared by name. From any source but the analyst it ranks after a
+campaign, so it loses to a malware, a threat actor, a tool or a campaign whatever found them. Stage 2's
+`resolve_type_conflicts` applies the same rule: GLiNER outranks spaCy there, and its label removed the malware type
+spaCy had given. A name that is an infrastructure and a place or an organisation keeps both types.
+
+**Not covered.** An infrastructure named by an alias of a group (one name in the eight reports). The other
+`infrastructure` objects, whose names are often generic (`infrastructure`, `government networks`), still ship: the
+in-house set does not annotate the type, so their precision is not measured.
