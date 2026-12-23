@@ -1,0 +1,160 @@
+# Scan third-party container images declared in Compose files and test benches
+# (#1465, ADR-0078) without starting any service.
+#
+# CTIParsor's own built API (`container-image`) and worker
+# (`container-image-worker`) images remain scanned in `.github/workflows/ci.yml`
+# with `.grype.yaml`. This workflow scans every digest-pinned third-party image
+# directly from its OCI registry with an isolated empty Grype config so
+# `.grype.yaml` exceptions never suppress findings in third-party images.
+
+name: Compose Image Scans
+
+on:
+  schedule:
+    # Weekly on Mondays (UTC) on the default branch (`main`).
+    - cron: "37 5 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - compose.yaml
+      - docker/oidc-test/compose.yaml
+      - docker/opencti-test/compose.yaml
+      - .grype.yaml
+      - .github/workflows/third-party-image-scans.yml
+      - scripts/scan_compose_images.py
+  pull_request:
+    paths:
+      - compose.yaml
+      - docker/oidc-test/compose.yaml
+      - docker/opencti-test/compose.yaml
+      - .grype.yaml
+      - .github/workflows/third-party-image-scans.yml
+      - scripts/scan_compose_images.py
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: Which image scope to scan
+        type: choice
+        default: all
+        options:
+          - all
+          - production
+          - test
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compose-image-scans-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  inventory:
+    name: Build Compose image inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.discover.outputs.matrix }}
+      count: ${{ steps.discover.outputs.count }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install PyYAML from hashed lock
+        run: pip install --require-hashes --no-deps -r requirements/requirements-docs.lock.txt
+
+      - name: Discover deduplicated images and verify .grype.yaml scope
+        id: discover
+        env:
+          SCAN_SCOPE: ${{ inputs.scope || 'all' }}
+        run: |
+          python scripts/scan_compose_images.py inventory \
+            --scope "$SCAN_SCOPE" \
+            --check-grype-config .grype.yaml \
+            --matrix-out "$GITHUB_OUTPUT" \
+            --summary-out "$GITHUB_STEP_SUMMARY"
+
+  scan:
+    name: Scan ${{ matrix.scope }} / ${{ matrix.category }}
+    needs: inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include: ${{ fromJson(needs.inventory.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install PyYAML from hashed lock
+        run: pip install --require-hashes --no-deps -r requirements/requirements-docs.lock.txt
+
+      # Explicitly pass an empty Grype config so anchore/scan-action does not
+      # auto-detect the repository's .grype.yaml (scoped to API/worker only).
+      - name: Write isolated empty Grype config
+        run: |
+          printf 'ignore: []\n' > "$RUNNER_TEMP/grype-third-party.yaml"
+
+      - name: Scan image from registry (Grype, vulnerabilities with a fix)
+        id: grype
+        continue-on-error: true
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        env:
+          GRYPE_PLATFORM: linux/amd64
+          SYFT_PLATFORM: linux/amd64
+        with:
+          image: registry:${{ matrix.image }}
+          only-fixed: true
+          fail-build: false
+          output-format: sarif
+          config: ${{ runner.temp }}/grype-third-party.yaml
+          cache-db: true
+
+      # Fail the job on unavailable images, registry errors, or invalid/empty
+      # SARIF; never report a failed scan as zero findings.
+      - name: Verify scan outcome and SARIF output
+        id: verify
+        env:
+          SCAN_IMAGE: ${{ matrix.image }}
+          SCAN_CATEGORY: ${{ matrix.category }}
+          SCAN_SCOPE: ${{ matrix.scope }}
+          GRYPE_OUTCOME: ${{ steps.grype.outcome }}
+          GRYPE_SARIF: ${{ steps.grype.outputs.sarif }}
+        run: |
+          python scripts/scan_compose_images.py verify-sarif \
+            --image "$SCAN_IMAGE" \
+            --category "$SCAN_CATEGORY" \
+            --scope "$SCAN_SCOPE" \
+            --outcome "$GRYPE_OUTCOME" \
+            --sarif "$GRYPE_SARIF" \
+            --out "$GITHUB_OUTPUT" \
+            --summary-out "$GITHUB_STEP_SUMMARY"
+
+      # A pull request from a fork gets no write token: its scan stays in the log.
+      - name: Upload scan results to Code scanning
+        if: steps.verify.outputs.upload == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ steps.grype.outputs.sarif }}
+          category: ${{ matrix.category }}
