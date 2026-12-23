@@ -6,15 +6,24 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { EvaluatedBy, LlmDiagnostic, ModelProbe, VisionStatus } from '../types'
+import type { EvaluatedBy, InferenceStep, InferenceTestStatus, LlmDiagnostic, ModelProbe, VisionStatus } from '../types'
+import { InferenceTestError } from '../api/client'
+import { AuthContext, type AuthState } from '../context/AuthContext'
 import InstallStatus from './InstallStatus'
 
-const api = vi.hoisted(() => ({ fetchLlmDiagnostic: vi.fn(), refreshLlmDiagnostic: vi.fn() }))
+const api = vi.hoisted(() => ({
+  fetchLlmDiagnostic: vi.fn(),
+  refreshLlmDiagnostic: vi.fn(),
+  fetchInferenceTest: vi.fn(),
+  requestInferenceTest: vi.fn(),
+}))
 
 vi.mock('../api/client', async importOriginal => ({
   ...(await importOriginal<typeof import('../api/client')>()),
   fetchLlmDiagnostic: api.fetchLlmDiagnostic,
   refreshLlmDiagnostic: api.refreshLlmDiagnostic,
+  fetchInferenceTest: api.fetchInferenceTest,
+  requestInferenceTest: api.requestInferenceTest,
 }))
 
 const NO_LLM: LlmDiagnostic = {
@@ -50,7 +59,7 @@ const VLLM_OK: LlmDiagnostic = {
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={['/install']}>
         <InstallStatus />
@@ -62,6 +71,10 @@ function renderPage() {
 beforeEach(() => {
   api.fetchLlmDiagnostic.mockReset()
   api.refreshLlmDiagnostic.mockReset()
+  api.fetchInferenceTest.mockReset()
+  api.requestInferenceTest.mockReset()
+  // No test has run: the page reads it on load and asks for nothing.
+  api.fetchInferenceTest.mockResolvedValue(NONE_TEST)
 })
 
 afterEach(() => {
@@ -355,5 +368,268 @@ describe('InstallStatus — Refresh (#1442)', () => {
     expect(screen.getByRole('heading', { name: 'LLM enrichment (Stage 3)' })).toBeInTheDocument()
     expect(screen.getByText(`the worker, ${local(AT)}`)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled())
+  })
+})
+
+// ── The inference test (#1445) ──
+
+const NONE_TEST: InferenceTestStatus = {
+  state: 'none', request_id: null, requested_at: null, started_at: null, finished_at: null,
+  worker_id: null, text: null, vision: null,
+}
+const testOf = (over: Partial<InferenceTestStatus>): InferenceTestStatus => ({ ...NONE_TEST, ...over })
+const MODEL = 'Inferact/Qwen3.8-27B-NVFP4'
+const TEXT_OK: InferenceStep = { status: 'ok', provider: 'vllm', model: MODEL, duration_ms: 812, detail: 'the model answered', structured: 'json_schema', probe_waived: null }
+const VISION_OK: InferenceStep = { status: 'ok', provider: 'vllm', model: MODEL, duration_ms: 1530, detail: 'the model read the image', structured: 'none', probe_waived: false }
+const DONE = (id: string, over: Partial<InferenceTestStatus> = {}): InferenceTestStatus =>
+  testOf({ state: 'done', request_id: id, requested_at: AT, started_at: AT, finished_at: AT_LATER, worker_id: 'host:1:aa', text: TEXT_OK, vision: VISION_OK, ...over })
+const QUEUED = (id: string): InferenceTestStatus => testOf({ state: 'queued', request_id: id, requested_at: AT })
+const RUNNING = (id: string): InferenceTestStatus => testOf({ state: 'running', request_id: id, requested_at: AT, started_at: AT, worker_id: 'host:1:aa' })
+const EXPIRED = (id: string): InferenceTestStatus => testOf({ state: 'expired', request_id: id, requested_at: AT, finished_at: AT_LATER })
+const ASKED = { request_id: 'r1', requested_at: AT_LATER }
+
+const READY_TEXT = 'Succeeded — the step answered as expected'
+const QUEUED_TEXT = 'Queued: the test waits for a worker to take it.'
+const RUNNING_TEXT = 'Running: a worker is making the two calls.'
+const FINISHED_TEXT = 'The test is finished.'
+const EXPIRED_TEXT = 'The test expired: no worker took it, or the worker stopped before it finished. You can run it again.'
+const RUN = 'Run the test'
+
+const READER: AuthState = {
+  status: 'signed-in',
+  me: { auth_mode: 'local', username: 'reader', display_name: 'Reader', role: 'reader', auth_source: 'local', csrf_token: 'c' },
+  can: minimum => minimum === 'reader',
+  setMe: () => undefined, signOut: () => Promise.resolve(), refresh: () => Promise.resolve(),
+}
+
+function renderAsReader() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <AuthContext.Provider value={READER}>
+        <MemoryRouter initialEntries={['/install']}>
+          <InstallStatus />
+        </MemoryRouter>
+      </AuthContext.Provider>
+    </QueryClientProvider>,
+  )
+}
+
+describe('InstallStatus — the inference test asked on demand (#1445)', () => {
+  beforeEach(() => {
+    api.fetchLlmDiagnostic.mockResolvedValue(VLLM_OK)
+  })
+
+  it('reads the test on load and sends no request by itself', async () => {
+    renderPage()
+    expect(await screen.findByText('No test has run on this installation yet.')).toBeInTheDocument()
+    expect(api.fetchInferenceTest).toHaveBeenCalled()
+    expect(api.requestInferenceTest).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: RUN })).toBeEnabled()
+  })
+
+  it('runs the test and shows the text and the image answers apart', async () => {
+    api.fetchInferenceTest.mockResolvedValueOnce(NONE_TEST).mockResolvedValue(DONE('r1'))
+    api.requestInferenceTest.mockResolvedValue(ASKED)
+    renderPage()
+    await screen.findByText('No test has run on this installation yet.')
+
+    fireEvent.click(screen.getByRole('button', { name: RUN }))
+    expect(await screen.findByText(FINISHED_TEXT)).toBeInTheDocument()
+    expect(api.requestInferenceTest).toHaveBeenCalledTimes(1)
+
+    const text = screen.getByRole('heading', { name: 'Text' }).parentElement as HTMLElement
+    const image = screen.getByRole('heading', { name: 'Image' }).parentElement as HTMLElement
+    expect(text).toHaveTextContent(READY_TEXT)
+    expect(text).toHaveTextContent(MODEL)
+    expect(text).toHaveTextContent('812 ms')
+    expect(text).toHaveTextContent('structured (JSON schema)')
+    expect(image).toHaveTextContent(READY_TEXT)
+    expect(image).toHaveTextContent('1.5 s')
+    expect(image).toHaveTextContent('free text')
+    expect(screen.queryByText(/VISION_ASSUME_CAPABLE/)).toBeNull()
+  })
+
+  it('says an incompatible image is a failure, in words', async () => {
+    api.fetchInferenceTest.mockResolvedValue(DONE('r1', {
+      vision: { ...VISION_OK, status: 'incompatible', detail: 'the model does not read images (HTTP 400)', duration_ms: 90, structured: 'none', probe_waived: false },
+    }))
+    renderPage()
+    const image = (await screen.findByRole('heading', { name: 'Image' })).parentElement as HTMLElement
+    expect(image).toHaveTextContent('Failed — the model does not read images')
+    expect(image).toHaveTextContent('the model does not read images (HTTP 400)')
+    expect(screen.getByRole('heading', { name: 'Text' }).parentElement).toHaveTextContent(READY_TEXT)
+  })
+
+  it('says a waived probe is a real read of the image', async () => {
+    api.fetchInferenceTest.mockResolvedValue(DONE('r1', { vision: { ...VISION_OK, probe_waived: true } }))
+    renderPage()
+    expect(await screen.findByText(/The probe is waived by VISION_ASSUME_CAPABLE: this result comes from a real read of the image./))
+      .toBeInTheDocument()
+  })
+
+  it('says a step that is disabled or refused by the TLP policy is not run, not a failure', async () => {
+    api.fetchInferenceTest.mockResolvedValue(DONE('r1', {
+      text: { ...TEXT_OK, status: 'egress_refused', detail: 'the TLP policy refuses this provider', duration_ms: null, probe_waived: null },
+      vision: { ...VISION_OK, status: 'disabled', detail: 'the vision step is disabled', duration_ms: null },
+    }))
+    renderPage()
+    expect(await screen.findByText('Not run — the TLP policy forbids sending the test to this provider')).toBeInTheDocument()
+    expect(screen.getByText('Not run — this step is disabled in the settings')).toBeInTheDocument()
+    expect(screen.queryByText(/^Failed/)).toBeNull()
+    expect(screen.queryByText(/^Succeeded/)).toBeNull()
+  })
+
+  it('shows the text step as soon as it is known', async () => {
+    api.fetchInferenceTest.mockResolvedValue(testOf({ state: 'running', request_id: 'r0', worker_id: 'host:1:aa', text: TEXT_OK, vision: null }))
+    renderPage()
+    const text = (await screen.findByRole('heading', { name: 'Text' })).parentElement as HTMLElement
+    expect(text).toHaveTextContent(READY_TEXT)
+    expect(screen.getByText('not known yet')).toBeInTheDocument()
+  })
+
+  it('polls while the test is queued, then stops when it is done', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    api.fetchInferenceTest
+      .mockResolvedValueOnce(NONE_TEST)      // on load
+      .mockResolvedValueOnce(QUEUED('r1'))   // read once the request is sent
+      .mockResolvedValueOnce(RUNNING('r1'))  // first poll
+      .mockResolvedValue(DONE('r1'))         // then done
+    api.requestInferenceTest.mockResolvedValue(ASKED)
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: RUN }))
+    expect(await screen.findByText(QUEUED_TEXT)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: RUN })).toBeDisabled()
+    expect(await screen.findByText(RUNNING_TEXT, undefined, { timeout: 6000 })).toBeInTheDocument()
+    expect(await screen.findByText(FINISHED_TEXT, undefined, { timeout: 6000 })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: RUN })).toBeEnabled())
+
+    const calls = api.fetchInferenceTest.mock.calls.length
+    await act(async () => { vi.advanceTimersByTime(10_000) })
+    expect(api.fetchInferenceTest.mock.calls.length).toBe(calls)
+  })
+
+  it('reads a test already running when the page opens, then stops when it is done', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    api.fetchInferenceTest.mockResolvedValueOnce(RUNNING('r0')).mockResolvedValue(DONE('r0'))
+    renderPage()
+    expect(await screen.findByText(RUNNING_TEXT)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: RUN })).toBeDisabled()
+    expect(await screen.findByText(FINISHED_TEXT, undefined, { timeout: 6000 })).toBeInTheDocument()
+    expect(api.requestInferenceTest).not.toHaveBeenCalled()
+  })
+
+  it('stops reading when the page is unmounted', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    api.fetchInferenceTest.mockResolvedValueOnce(NONE_TEST).mockResolvedValue(QUEUED('r1'))
+    api.requestInferenceTest.mockResolvedValue(ASKED)
+    const view = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: RUN }))
+    expect(await screen.findByText(QUEUED_TEXT)).toBeInTheDocument()
+    await waitFor(() => expect(api.fetchInferenceTest.mock.calls.length).toBeGreaterThan(2), { timeout: 6000 })
+
+    view.unmount()
+    const calls = api.fetchInferenceTest.mock.calls.length
+    await act(async () => { vi.advanceTimersByTime(10_000) })
+    expect(api.fetchInferenceTest.mock.calls.length).toBe(calls)
+  })
+
+  it('stops reading after three failed reads in a row, and keeps the button usable', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    api.fetchInferenceTest
+      .mockResolvedValueOnce(NONE_TEST)
+      .mockResolvedValueOnce(QUEUED('r1'))
+      .mockRejectedValue(new Error('503: busy'))
+    api.requestInferenceTest.mockResolvedValue(ASKED)
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: RUN }))
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The page has stopped asking'), { timeout: 15_000 })
+    const calls = api.fetchInferenceTest.mock.calls.length
+    await act(async () => { vi.advanceTimersByTime(10_000) })
+    expect(api.fetchInferenceTest.mock.calls.length).toBe(calls)
+    expect(screen.getByRole('button', { name: RUN })).toBeEnabled()
+  }, 30_000)
+
+  it('does not show the answer of an older request as the new one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    api.fetchInferenceTest
+      .mockResolvedValueOnce(DONE('r0'))     // on load: the last test, an older one
+      .mockResolvedValueOnce(DONE('r0'))     // read once the request is sent: still the older one
+      .mockResolvedValueOnce(QUEUED('r1'))   // then the new one waits
+      .mockResolvedValue(DONE('r1'))
+    api.requestInferenceTest.mockResolvedValue(ASKED)
+    renderPage()
+    await screen.findByRole('heading', { name: 'Text' })
+
+    fireEvent.click(screen.getByRole('button', { name: RUN }))
+    expect(await screen.findByText(QUEUED_TEXT)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Text' })).toBeNull()
+    expect(screen.queryByText(FINISHED_TEXT)).toBeNull()
+    expect(await screen.findByText(FINISHED_TEXT, undefined, { timeout: 6000 })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Text' })).toBeInTheDocument()
+  })
+
+  it('follows a later test of another administrator instead of waiting for its own forever', async () => {
+    api.fetchInferenceTest
+      .mockResolvedValueOnce(NONE_TEST)
+      .mockResolvedValue(DONE('r2', { requested_at: '2099-01-01T00:00:00+00:00' }))
+    api.requestInferenceTest.mockResolvedValue(ASKED)
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: RUN }))
+    expect(await screen.findByText(FINISHED_TEXT)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: RUN })).toBeEnabled()
+  })
+
+  it('shows the test another administrator started when its own is refused', async () => {
+    api.fetchInferenceTest.mockResolvedValueOnce(NONE_TEST).mockResolvedValue(RUNNING('r2'))
+    api.requestInferenceTest.mockRejectedValue(new InferenceTestError(409, 'an inference test is already in progress', null))
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: RUN }))
+    expect(await screen.findByText('Running: a worker is making the two calls.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('an inference test is already in progress')
+    expect(screen.getByRole('button', { name: RUN })).toBeDisabled()
+  })
+
+  it('says an expired test found no worker, and offers to run it again', async () => {
+    api.fetchInferenceTest.mockResolvedValueOnce(NONE_TEST).mockResolvedValue(EXPIRED('r1'))
+    api.requestInferenceTest.mockResolvedValue(ASKED)
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: RUN }))
+    expect(await screen.findByText(EXPIRED_TEXT)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: RUN })).toBeEnabled()
+  })
+
+  it('says why a start was refused (403, 409, 429) and keeps the last result', async () => {
+    api.fetchInferenceTest.mockResolvedValue(DONE('r0'))
+    api.requestInferenceTest
+      .mockRejectedValueOnce(new InferenceTestError(403, 'Forbidden', null))
+      .mockRejectedValueOnce(new InferenceTestError(409, 'no worker is running: nothing was started', null))
+      .mockRejectedValueOnce(new InferenceTestError(429, 'the last inference test ended less than 30 s ago', 25))
+    renderPage()
+    await screen.findByRole('heading', { name: 'Text' })
+
+    fireEvent.click(screen.getByRole('button', { name: RUN }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The test was not started: only an administrator can run it.')
+    fireEvent.click(screen.getByRole('button', { name: RUN }))
+    await waitFor(() => expect(screen.getByRole('alert'))
+      .toHaveTextContent('The test was not started (no worker is running: nothing was started).'))
+    fireEvent.click(screen.getByRole('button', { name: RUN }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('try again in 25 s'))
+
+    expect(screen.getByRole('heading', { name: 'Text' })).toBeInTheDocument()
+    expect(screen.getByText(FINISHED_TEXT)).toBeInTheDocument()
+    expect(api.requestInferenceTest).toHaveBeenCalledTimes(3)
+  })
+
+  it('shows a reader the last result and no button, and sends nothing', async () => {
+    api.fetchInferenceTest.mockResolvedValue(DONE('r0'))
+    renderAsReader()
+    expect(await screen.findByRole('heading', { name: 'Text' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: RUN })).toBeNull()
+    expect(screen.getByText('Only an administrator can run this test. The last result is shown below.')).toBeInTheDocument()
+    expect(screen.getByText(FINISHED_TEXT)).toBeInTheDocument()
+    expect(api.requestInferenceTest).not.toHaveBeenCalled()
   })
 })

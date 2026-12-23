@@ -100,8 +100,6 @@ def test_the_citation_of_the_first_path_is_its_own_sentence():
     assert "The loader fetches" in _citations(result)[f"[url:value = '{PATH_A}']"]
 
 
-@pytest.mark.xfail(strict=True, reason="Stage 4 _citation_in_report matches case-folded: the Indicator "
-                   "of the lower-case path cites the sentence of the upper-case one (outside #1390)")
 def test_the_citation_of_the_second_path_is_its_own_sentence():
     result = _run(TEXT_CITED)
     assert "The stager fetches" in _citations(result)[f"[url:value = '{PATH_LOWER}']"]

@@ -116,6 +116,15 @@ answer again. The model and image probes each have a TOTAL time budget:
 probe that runs out of time is reported as `timeout`, and the budget it ran under
 is shown. They are not the analysis's own `LLM_TIMEOUT` and `VISION_TIMEOUT_S`.
 
+`INFERENCE_TEST_TIMEOUT_S` (60 s by default, within [10, 300]) is the budget of each step of
+the on-demand inference test (`POST /api/llm/inference-test`, #1445). The text step and the
+vision step each run in their own child process, one after the other, and the child sets its
+own `LLM_TIMEOUT` to the same budget; the other administrable settings are those of the active
+revision, as for a new analysis. A step that outlives the budget plus 10 s is killed and
+reported as `timeout`. A hosted provider is called by this test only when the TLP policy allows
+the default marking, and only because an administrator asked for it. An out-of-range value is one
+warning and the default.
+
 ### Administrable LLM settings
 
 Ten LLM settings (sampling, timeout, parallelism, length and token budgets, JSON

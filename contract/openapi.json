@@ -5481,6 +5481,164 @@
     "GET /api/llm/egress response:400": {
       "media": []
     },
+    "GET /api/llm/inference-test": {
+      "deprecated": false
+    },
+    "GET /api/llm/inference-test response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.finished_at": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.request_id": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.requested_at": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.started_at": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.state": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text.detail": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text.duration_ms": {
+      "required": true,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text.model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text.probe_waived": {
+      "required": true,
+      "types": [
+        "boolean",
+        "null"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text.provider": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text.status": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.text.structured": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision.detail": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision.duration_ms": {
+      "required": true,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision.model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision.probe_waived": {
+      "required": true,
+      "types": [
+        "boolean",
+        "null"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision.provider": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision.status": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.vision.structured": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/inference-test response:200.worker_id": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
     "GET /api/overrides": {
       "deprecated": false
     },
@@ -10782,6 +10940,35 @@
       ]
     },
     "POST /api/llm/diagnostic/refresh response:429": {
+      "media": []
+    },
+    "POST /api/llm/inference-test": {
+      "deprecated": false
+    },
+    "POST /api/llm/inference-test response:202": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/llm/inference-test response:202.request_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/llm/inference-test response:202.requested_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/llm/inference-test response:409": {
+      "media": []
+    },
+    "POST /api/llm/inference-test response:429": {
       "media": []
     },
     "POST /api/overrides": {

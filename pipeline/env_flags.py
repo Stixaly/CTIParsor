@@ -56,6 +56,8 @@ ENV_NUMBER_BOUNDS: dict[str, NumberBound] = {
     # The whole budget of the install diagnostic's model probe and image probe (#1444).
     "LLM_PROBE_TIMEOUT_S": NumberBound(1, 60),
     "VISION_PROBE_TIMEOUT_S": NumberBound(1, 60),
+    # The budget of each step of the on-demand inference test (#1445), one step at a time.
+    "INFERENCE_TEST_TIMEOUT_S": NumberBound(10, 300, integer=True),
     "LLM_RETRY_MAX_DELAY": NumberBound(1, 3_600, integer=True),
     "LLM_MAX_PROMPT_LENGTH": NumberBound(1_000, 2_000_000, integer=True),
     "LLM_DOC_MAX_PROMPT_LENGTH": NumberBound(1_000, 20_000_000, integer=True),
