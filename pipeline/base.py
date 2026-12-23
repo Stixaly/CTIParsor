@@ -133,8 +133,7 @@ def resolve_type_conflicts(entities: list[RawEntity]) -> list[RawEntity]:
     for key in order:
         group = by_value[key]
         if any(e.entity_type in _NAMED_TYPES for e in group):
-            group = [e for e in group if e.entity_type != EntityType.INFRASTRUCTURE
-                     or TYPE_PRECEDENCE.get(e.source, DEFAULT_PRECEDENCE) < 0]
+            group = [e for e in group if e.entity_type != EntityType.INFRASTRUCTURE]
         if len({e.entity_type for e in group}) <= 1:
             result.extend(group)
             continue

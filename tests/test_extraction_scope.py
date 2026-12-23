@@ -368,6 +368,16 @@ def test_a_name_whose_winner_is_out_of_scope_does_not_come_back_under_its_loser(
     assert both.llm_result.malware_families == ["Zorbak"] and both.removed == {}
 
 
+def test_an_infrastructure_named_like_a_malware_follows_it_out_of_the_scope():
+    # GLiNER calls the malware an infrastructure too: the name is the malware's (#977, ADR-0092).
+    entities = [_e("Zorbak", EntityType.INFRASTRUCTURE, "gliner"), _e("C2 server", EntityType.INFRASTRUCTURE, "gliner")]
+    llm = _llm(malware_families=["Zorbak"])
+    gone = apply_scope(frozenset({"infrastructure"}), entities, [], llm)
+    assert [e.value for e in gone.entities] == ["C2 server"] and gone.llm_result.malware_families == []
+    kept = apply_scope(frozenset({"malware"}), entities, [], llm)
+    assert kept.entities == [] and kept.llm_result.malware_families == ["Zorbak"]
+
+
 def test_leaving_out_the_losing_type_of_a_name_does_not_take_the_winners_relationships():
     # PsExec is the gazetteer's tool; the LLM also lists it as a malware, which never ships.
     entities = [_e("PsExec", EntityType.TOOL), _e("Zorbak", EntityType.THREAT_ACTOR)]

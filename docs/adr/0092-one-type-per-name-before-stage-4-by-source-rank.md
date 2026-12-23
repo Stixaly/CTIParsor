@@ -289,9 +289,11 @@ Counted on the eight in-house reports, on two recorded runs:
 | Rows dropped as `ambiguous_name` | 61 | 138 |
 
 **Decision.** `infrastructure` joins the types compared by name. From any source but the analyst it ranks after a
-campaign, so it loses to a malware, a threat actor, a tool or a campaign whatever found them. Stage 2's
-`resolve_type_conflicts` applies the same rule: GLiNER outranks spaCy there, and its label removed the malware type
-spaCy had given. A name that is an infrastructure and a place or an organisation keeps both types.
+campaign, so it loses to a malware, a threat actor, a tool or a campaign whatever found them. The analyst's own
+infrastructure outranks them, as the analyst's campaign does. Stage 2's `resolve_type_conflicts` now drops an
+infrastructure whose name has one of these four types, before it compares the sources: GLiNER ranks above spaCy, so
+its label used to remove the malware type spaCy had given. A name that is an infrastructure and a place or an
+organisation keeps both types.
 
 **Not covered.** An infrastructure named by an alias of a group (one name in the eight reports). The other
 `infrastructure` objects, whose names are often generic (`infrastructure`, `government networks`), still ship: the
