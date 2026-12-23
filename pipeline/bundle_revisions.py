@@ -428,6 +428,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Of two URLs whose paths differ only by case, each Indicator cites its own sentence and lists its own mentions, "
      "and takes the role the report gives it, not the other one's (#1421)",
      "extraction"),
+    ("f94462c6", "2026-12-23",
+     "An IoC association ships with the sentence, the table row or the title that links it, a row or a title that names "
+     "one threat adds its own, and an association nothing in the report links is held for review (#1144, ADR-0151)",
+     "extraction"),
 )
 
 
