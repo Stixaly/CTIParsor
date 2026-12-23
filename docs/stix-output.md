@@ -52,6 +52,7 @@ kept, and the merge still meets because both types are the `actor` family.
 | Semantic relationship | `relationship` SRO (confidence score). Its `description` is Markdown that says why the link exists, with the sentence the report quotes above it when there is one (ADR-0093). The confidence is the producer's score, not a calibrated probability, and an inferred edge the report does not state in a quoted sentence never reaches the review UI's auto-accept tier of 0.90 (ADR-0134; the `based-on` plumbing edge is not a claim and keeps its fixed score) |
 | Relationship evidence grade | `x_evidence_label` custom property on each `relationship` (`observed` / `reported` / `assessed` / `inferred` / `gap`), also written in the `description` (ADR-0093). The quoted sentence of an extracted relationship is in `x_evidence_text` (ADR-0093) |
 | Relationship assertion status (ADR-0119, #954) | four custom properties on each extracted `relationship`: `x_assertion_polarity` (`affirmed` / `denied` — a relation the text denies stays in the bundle, marked, never silently dropped), `x_assertion_modality` (`certain` / `probable` / `hypothetical`), `x_assertion_epoch` (`current` / `past`), `x_assertion_source` (`report` / `named_third_party`). The founding word and the named party stay in `x_evidence_text` and in the row's `assertion_json`, capped at 200 characters |
+| Any SDO built from a review row | `confidence` (0-100) stamped on the SDO itself at export time — from the row's review decision, source and mention count (ADR-0144, #1149); baseline objects in enrich mode keep the received one |
 | Entity mentions (#966) | `x_ctiparsor_mentions` custom property (array) on every object whose entity recorded spans: each entry is `{start, end, sentence, mapped}` — the character offsets of one occurrence of the entity in the report's **original** text, the sentence it sits in, and whether the span could be mapped into the document (`mapped: false` with null offsets when the chunk→document mapping failed; a position is never invented). The same spans are on the entity's `entities` row (`mentions_json`), served by the entities API as `mentions` |
 | TTP evidence (ADR-0028) | each extracted technique keeps a **verbatim quote** from the report (`evidence_text`), its `evidence_label`, and the resolved character offsets (`evidence_start`, `evidence_end`) on its `entities` row in the database, which the entities API reads (`api/routes/entities.py`). The quote Stage 3f verified also goes into the `attack-pattern`'s `description` in the bundle: a blockquote, then the extractor's summary marked `**Model summary:**` (ADR-0107) — see "Named objects" below. Measured across four reports, quotes locate to a sentence **85.6%** of the time and descriptions **38.9%**. A quote that cannot be located stores a NULL offset and demotes the grade one step; the technique is never dropped. The quote of a relationship is on the relationship (`x_evidence_text`, above), not the technique's; what the actor did concretely (the procedure) stays on the `uses` relationship's `description`, which already carries its own evidence (ADR-0107) |
 | Completed edge (Stage 4b/4c) | `relationship` SRO + `x_inference_rule` (`transitive:uses+uses`, `attack-reference:G0016>S0002`, `long-distance`) and `x_inferred_from` (premise edge ids); long-distance edges also carry `x_evidence_text` (the quoted sentence), and are built only when the model answers `related: true` and that sentence is found in the report text. MITRE's edges are graded `x_evidence_label: "external-reference"`; they and the transitive ones are in the bundle but not in the Report's `object_refs`, since the report does not state them (ADR-0013 amendment) |
@@ -497,6 +498,33 @@ What the score does decide:
   ships no confidence at all and an indicator association ships 0.8, so none of them reaches the
   tier either. Neither the auto-accept nor an OpenCTI rewrite decision therefore treats an inferred
   edge as near-certain (`MODE_CONFIDENCE_CAP` in `pipeline/calibration.py`, ADR-0134).
+
+### What an SDO's `confidence` means (ADR-0144, #1149)
+
+Every SDO the export builds from a review row — actor, malware, tool, location,
+identity, campaign, infrastructure, incident, attack-pattern, vulnerability —
+carries a `confidence` (0-100), stamped at export time
+(`pipeline/bundle_export.py`), computed from the row alone:
+
+- a row an analyst accepted on its own ships at **95**;
+- else the row's `source`: a deterministic ATT&CK dictionary (`gazetteer`,
+  `cyner`) starts at **80**, the LLM at **50** (**30** when the name has no
+  mention in the report text, #966), any other or unknown source fails closed at
+  **40**;
+- **+5 per mention** of the value in the report's original text, capped per
+  source at **89 / 69 / 59** — every non-human cap below the auto-accept tier
+  of 0.90, the same policy as ADR-0134's edge caps.
+
+Like a relation's score, it is a **policy value, not a measured probability**
+(#934). What it decides in OpenCTI: an import rewrites a stored object only when
+the applied confidence — min(the import's confidence, the importing user's
+maximum) — is at least the stored object's (ADR-0090 §6). Measured on OpenCTI
+7.261215.0: an SDO imported **without** `confidence` by an admin (maximum 100)
+renames, re-describes and re-aliases an object curated at 90; the same import
+with `confidence: 10` changes nothing. With the stamp, a less sure bundle can
+no longer rewrite a better curated object. Objects kept from a baseline in
+enrich mode ship **as received** — their `confidence` is never touched
+(ADR-0090 I2); SROs keep Stage 4's own score and SCOs carry none.
 
 ### A rejection in OpenCTI
 

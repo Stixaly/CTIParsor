@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, GitGraph, ShieldCheck, Download, FileCode, FileText, Loader2, Printer, BadgeCheck, BadgeAlert, RotateCcw, GitCompareArrows, Upload } from 'lucide-react'
-import { NAVIGATOR_DOMAINS, type NavigatorDomain, listOpenCtiDestinations, previewOpenCtiExport, exportToOpenCti, errorDetail } from '../../api/client'
+import { NAVIGATOR_DOMAINS, type NavigatorDomain, listOpenCtiDestinations, previewOpenCtiExport, exportToOpenCti, req, errorDetail } from '../../api/client'
 import { useAppTheme, themeLabel, THEME_LABELS } from '../../context/ThemeContext'
 import { JOB_STATUS_LABEL } from '../jobStatus'
 import { useReadOnly } from './readOnly'
@@ -26,6 +26,37 @@ const BUNDLE_CHANGED_MARK = 'the bundle changed since the preview'
 const ERROR_PUSH_502 = 'OpenCTI could not be reached or refused the export; the attempt is recorded in the export history.'
 const ERROR_PUSH_503 = 'The OpenCTI token is not available; ask an administrator.'
 const ERROR_PUSH_409 = 'The export was refused (HTTP 409).'
+
+/** #1146 (ADR-0143): where the export goes — the destination's knowledge base
+ *  (`direct`) or one of its draft workspaces (`draft`).  Chosen per export,
+ *  shown next to the Export button. */
+type OpenCtiExportMode = 'direct' | 'draft'
+
+/** The draft workspace the last export was sent to, read from the ledger row's
+ *  `result.draft` (ADR-0143).  The id is shape-checked and the URL is only
+ *  linked when it is an https destination (or the dev-allowlisted loopback)
+ *  page of that draft: `<base>/dashboard/drafts/<id>`. */
+interface DraftLink {
+  id: string
+  name: string
+  url: string | null
+}
+
+function draftOfResult(result: ExportResult | null): DraftLink | null {
+  const r = result?.result
+  if (!r || typeof r !== 'object') return null
+  const d = (r as { draft?: unknown }).draft
+  if (!d || typeof d !== 'object') return null
+  const { id, name, url } = d as { id?: unknown; name?: unknown; url?: unknown }
+  if (typeof id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(id)) return null
+  if (typeof name !== 'string' || !name || name.length > 128) return null
+  let href: string | null = null
+  if (typeof url === 'string') {
+    if (/^https:\/\/[^/\s]+(:[0-9]+)?\/dashboard\/drafts\/[A-Za-z0-9-]{1,64}$/.test(url)) href = url
+    else if (/^http:\/\/127\.0\.0\.1:[0-9]+\/dashboard\/drafts\/[A-Za-z0-9-]{1,64}$/.test(url)) href = url
+  }
+  return { id, name, url: href }
+}
 
 interface ExportErrorInfo {
   /** The status `req` prefixed ("<status>: <body>"), or null when unparseable. */
@@ -175,6 +206,13 @@ export default function TopChrome({
    *  status line instead of claiming "none configured" (#1142 bug hunt 2, B1). */
   const [openCtiListLoading, setOpenCtiListLoading] = useState(false)
   const [openCtiResult, setOpenCtiResult] = useState<ExportResult | null>(null)
+  /** #1146: the mode of the next export — `direct` (knowledge base) or `draft`
+   *  (a draft workspace of the destination, ADR-0143).  Shown as a two-option
+   *  control next to the Export button. */
+  const [openCtiMode, setOpenCtiMode] = useState<OpenCtiExportMode>('direct')
+  /** #1146: the draft workspace the LAST export was sent to (null after a direct
+   *  export) — kept after the dialog closes, so the link stays visible. */
+  const [openCtiDraft, setOpenCtiDraft] = useState<DraftLink | null>(null)
 
   /** The element to return focus to, memorized at dialog open time. */
   const openCtiRestoreFocus = useRef<HTMLElement | null>(null)
@@ -265,10 +303,27 @@ export default function TopChrome({
     setOpenCtiExporting(true)
     setOpenCtiError(null)
     try {
-      const r = await exportToOpenCti(jobId ?? '', openCtiSelected.name, openCtiPreview.bundle_sha256)
+      let r: ExportResult
+      if (openCtiMode === 'draft') {
+        // #1146 (ADR-0143): the mode travels in the body (ExportRequest.mode in
+        // api/routes/export.py); req is called directly so the draft mode reaches
+        // the route without changing api/client.ts.
+        const body: { destination: string; bundle_sha256?: string; mode: OpenCtiExportMode } = {
+          destination: openCtiSelected.name,
+          mode: openCtiMode,
+        }
+        if (openCtiPreview.bundle_sha256) body.bundle_sha256 = openCtiPreview.bundle_sha256
+        r = await req<ExportResult>(`/jobs/${encodeURIComponent(jobId ?? '')}/export/opencti`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        })
+      } else {
+        r = await exportToOpenCti(jobId ?? '', openCtiSelected.name, openCtiPreview.bundle_sha256)
+      }
       if (gen !== openCtiGeneration.current) return
       setOpenCtiExporting(false)
       setOpenCtiResult(r)
+      setOpenCtiDraft(draftOfResult(r))
       // Keep the dialog open so the analyst can see the result and close it.
     } catch (e) {
       if (gen !== openCtiGeneration.current) return
@@ -297,6 +352,11 @@ export default function TopChrome({
         : bundleValidation === 'unknown' || bundleValidation == null
           ? 'No validation verdict was recorded for this bundle. Revalidate before exporting.'
           : 'The bundle was refused by the STIX 2.1 schemas. Rebuild it before exporting.'
+
+  // #1146 (ADR-0143): the Export button says clearly where the bundle goes.
+  const exportTargetNote = openCtiMode === 'draft'
+    ? 'Export to OpenCTI — sent to a DRAFT workspace of the destination: nothing enters its knowledge base until the draft is validated there (needs OpenCTI >= 6.6.0; older destinations refuse the export).'
+    : 'Export the validated STIX bundle to an administered OpenCTI destination, directly into its knowledge base.'
 
   return (
     <>
@@ -524,16 +584,50 @@ export default function TopChrome({
               Download STIX
             </button>
             {!readOnly && (
-              <button
-                className="btn-ghost"
-                onClick={handleOpenCtiOpen}
-                disabled={exportNote != null}
-                aria-label={exportNote != null ? `Export to OpenCTI — ${exportNote}` : undefined}
-                title={exportNote ?? 'Export the validated STIX bundle to an administered OpenCTI destination.'}
-              >
-                <Upload size={14} />
-                Export to OpenCTI
-              </button>
+              <>
+                {/* #1146 (ADR-0143): the mode is chosen here, per export, and shown —
+                    Base (knowledge base) or Brouillon (draft workspace). */}
+                <span role="group" aria-label="OpenCTI export mode" title="Where the export goes: Base writes directly into the destination's knowledge base; Brouillon sends it to a draft workspace first (validated in OpenCTI before it enters the base).">
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    aria-pressed={openCtiMode === 'direct'}
+                    style={openCtiMode === 'direct' ? { fontWeight: 700, boxShadow: 'inset 0 0 0 1px currentColor' } : undefined}
+                    onClick={() => setOpenCtiMode('direct')}
+                  >
+                    Base
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    aria-pressed={openCtiMode === 'draft'}
+                    style={openCtiMode === 'draft' ? { fontWeight: 700, boxShadow: 'inset 0 0 0 1px currentColor' } : undefined}
+                    onClick={() => setOpenCtiMode('draft')}
+                  >
+                    Brouillon
+                  </button>
+                </span>
+                <button
+                  className="btn-ghost"
+                  onClick={handleOpenCtiOpen}
+                  disabled={exportNote != null}
+                  aria-label={exportNote != null ? `Export to OpenCTI — ${exportNote}` : `Export to OpenCTI — ${openCtiMode === 'draft' ? 'draft workspace' : 'knowledge base'}`}
+                  title={exportNote ?? exportTargetNote}
+                >
+                  <Upload size={14} />
+                  Export to OpenCTI{openCtiMode === 'draft' ? ' · brouillon' : ''}
+                </button>
+                {openCtiDraft && (
+                  <span
+                    className="bundle-status bundle-status-ok"
+                    title={`The last export went to the OpenCTI draft workspace “${openCtiDraft.name}” (id ${openCtiDraft.id}): nothing is in the knowledge base until that draft is validated in OpenCTI.`}
+                  >
+                    {openCtiDraft.url
+                      ? <a href={openCtiDraft.url} target="_blank" rel="noreferrer">Brouillon · {openCtiDraft.name}</a>
+                      : <>Brouillon · {openCtiDraft.name}</>}
+                  </span>
+                )}
+              </>
             )}
             <button
               className="btn-ghost"

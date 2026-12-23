@@ -1,4 +1,4 @@
-"""Fuzz the TAXII 2.1 response parsers (discovery, collections, status, ADR-0137).
+"""Fuzz the TAXII 2.1 response parsers (discovery, collections, objects, status; ADR-0137, ADR-0145).
 
 Every response from a remote TAXII server is untrusted bytes: the parsers must
 return structured objects or raise TaxiiResponseError, never crash or hang.
@@ -15,6 +15,7 @@ with atheris.instrument_imports():
         TaxiiResponseError,
         parse_taxii_collections,
         parse_taxii_discovery,
+        parse_taxii_objects,
         parse_taxii_status,
     )
 
@@ -25,6 +26,10 @@ def TestOneInput(data: bytes) -> None:
             parser(data)
         except TaxiiResponseError:
             pass
+    try:
+        parse_taxii_objects(data)
+    except TaxiiResponseError:
+        pass
 
 
 if __name__ == "__main__":

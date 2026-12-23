@@ -8959,6 +8959,17 @@
         "string"
       ]
     },
+    "POST /api/jobs/{}/export/opencti body.mode": {
+      "default": "direct",
+      "enum": [
+        "direct",
+        "draft"
+      ],
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
     "POST /api/jobs/{}/export/opencti param:path:0": {
       "required": true,
       "types": [
@@ -9060,6 +9071,17 @@
       "maxLength": 255,
       "minLength": 1,
       "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/export/opencti/preview body.mode": {
+      "default": "direct",
+      "enum": [
+        "direct",
+        "draft"
+      ],
+      "required": false,
       "types": [
         "string"
       ]

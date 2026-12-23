@@ -13,7 +13,14 @@ downloaded file says on its own:
   relationships);
 * `x_ctiparsor_validation` on the Report — Stage 5's verdict for this bundle
   (validated / unverified / unknown / invalid), written after the verdict is
-  known (issue #930, ADR-0111 option A: the HTTP behaviour is unchanged).
+  known (issue #930, ADR-0111 option A: the HTTP behaviour is unchanged);
+* `confidence` on every SDO built from a review row — the ADR-0144 value computed
+  from the row (review decision, source, mentions). OpenCTI applies an import's
+  change only when the applied confidence, min(the import's confidence, the
+  importing user's maximum), is at least the stored object's (ADR-0090 §6), so a
+  bundle exported without a confidence would get the user's maximum and could
+  rewrite an analyst-curated object; with one, a less sure bundle cannot. Objects
+  kept from a baseline ship as received, confidence included (ADR-0090 I2).
 
 Stamping happens on the serialized JSON, after Stage 4, so Stage 4's reference
 surface (contract/stix.json) does not move.  A stored bundle from before this
@@ -37,11 +44,114 @@ import json
 from typing import Any
 
 from pipeline import decisions
+from pipeline.object_mentions import mentions_from_json
 
 # The verdicts a bundle can carry (x_ctiparsor_validation and the
 # X-Bundle-Validation header): Stage 5's three, plus `unknown` for a stored
 # bundle built before the verdict was recorded.
 BUNDLE_VALIDATIONS: tuple[str, ...] = ("validated", "unverified", "unknown", "invalid")
+
+# ── ADR-0144 (#1149): the confidence stamped on exported SDOs ─────────────
+#
+# OpenCTI's upsert applies an import's change to a stored object only when the
+# applied confidence — min(the import's confidence, the importing user's
+# maximum) — is at least the stored object's confidence (ADR-0090 §6). An SDO
+# exported without a confidence gets the importing user's maximum applied, so a
+# high-ceiling import (admin: 100) renames, re-describes and re-aliases an
+# object an analyst curated at 90 — measured live on OpenCTI 7.261215.0
+# (ADR-0144 §Measurement). Every SDO the export builds from a review row now
+# carries a confidence of its own, so the less sure bundle loses.
+
+#: STIX 2.1 SDO types: the only objects a confidence is stamped on. SROs already
+#: carry Stage 4's score; SCOs, sightings and marking-definitions never get one.
+SDO_TYPES: frozenset[str] = frozenset({
+    "attack-pattern", "campaign", "course-of-action", "identity", "incident",
+    "indicator", "infrastructure", "intrusion-set", "location", "malware", "note",
+    "opinion", "report", "threat-actor", "tool", "vulnerability",
+})
+
+#: A row an analyst accepted on its own (decision_origin human/human_bulk): the
+#: one source allowed above the auto-accept tier — a person vouched for the name.
+HUMAN_SDO_CONFIDENCE = 95
+#: Defensive floor for a rejected row (such a row does not ship, ADR-0082).
+REJECTED_SDO_CONFIDENCE = 10
+#: Deterministic ATT&CK dictionaries: the name is a known object, spelled as
+#: the dictionary spells it.
+DICTIONARY_SOURCES: frozenset[str] = frozenset({"gazetteer", "cyner"})
+DICTIONARY_BASE = 80
+#: Every non-human cap sits below AUTO_ACCEPT_LEVEL (0.90), the same policy
+#: ADR-0134 applies to inferred edges.
+DICTIONARY_CAP = 89
+LLM_BASE = 50
+LLM_CAP = 69
+#: An LLM name with no mention in the report text: "no proof" (#966).
+LLM_UNCITED = 30
+OTHER_BASE = 40
+OTHER_CAP = 59
+#: +5 per mention of the value in the report's original text.
+MENTION_STEP = 5
+
+
+def _row_get(row: Any, key: str) -> Any:
+    """`row[key]` for a dict or a sqlite3.Row, None when the column is absent
+    (a row stored before the column existed)."""
+    try:
+        return row[key]
+    except (KeyError, IndexError):
+        return None
+
+
+def sdo_confidence(row: Any) -> int:
+    """The ADR-0144 confidence (0-100) of the SDO an `entities` row ships as.
+
+    The review decision first (a human acceptance: 95, a rejection: 10), else
+    the row's `source` raised by MENTION_STEP per mention of the value in the
+    report (`mentions_json`), capped per source below the auto-accept tier. A
+    bounded policy value on OpenCTI's 0-100 axis — not a measured probability
+    (#934, ADR-0134)."""
+    accepted = _row_get(row, "accepted")
+    origin = _row_get(row, "decision_origin")
+    if accepted == 1 and origin in decisions.HUMAN_ORIGINS:
+        return HUMAN_SDO_CONFIDENCE
+    if accepted == 0:
+        return REJECTED_SDO_CONFIDENCE
+    source = str(_row_get(row, "source") or "").strip().lower()
+    mentions = len(mentions_from_json(_row_get(row, "mentions_json")))
+    if source in DICTIONARY_SOURCES:
+        value = min(DICTIONARY_CAP, DICTIONARY_BASE + MENTION_STEP * mentions)
+    elif source == "llm":
+        value = LLM_UNCITED if mentions == 0 else min(LLM_CAP, LLM_BASE + MENTION_STEP * mentions)
+    else:
+        value = min(OTHER_CAP, OTHER_BASE + MENTION_STEP * mentions)
+    return max(0, min(100, value))
+
+
+def sdo_confidence_map(ledger: dict, entity_rows: list) -> dict[str, int]:
+    """STIX id → ADR-0144 confidence, for every ledger entity that became an
+    object (`emitted`/`merged`) and matches a shipping row — the same
+    (value, entity_type) matching as the review-class map, with a fallback on
+    the value alone. Several rows merged onto one id (an alias merge) keep the
+    highest confidence: the best-sourced row vouches for the object."""
+    by_key: dict[tuple[str, str], int] = {}
+    by_value: dict[str, int] = {}
+    for r in entity_rows:
+        conf = sdo_confidence(r)
+        value = str(_row_get(r, "value") or "").lower()
+        key = (value, str(_row_get(r, "entity_type") or ""))
+        by_key[key] = max(by_key.get(key, 0), conf)
+        by_value[value] = max(by_value.get(value, 0), conf)
+    out: dict[str, int] = {}
+    for e in ledger.get("entities", []):
+        if not isinstance(e, dict) or e.get("outcome") not in ("emitted", "merged"):
+            continue
+        sid = e.get("stix_id")
+        if not isinstance(sid, str) or not sid:
+            continue
+        value = str(e.get("value") or "").lower()
+        row_conf = by_key.get((value, str(e.get("entity_type") or "")), by_value.get(value))
+        if row_conf is not None:
+            out[sid] = max(out.get(sid, 0), row_conf)
+    return out
 
 # Custom properties this module writes (docs/stix-output.md).
 PROP_REVIEW_STATUS = "x_ctiparsor_review_status"
@@ -111,12 +221,21 @@ def status_map_from_ledger(ledger: dict, entity_rows: list, rel_rows: list) -> d
     Entity entries are keyed by (value, entity_type) and relationship entries
     by (source, verb, target); both are matched against the rows that were read
     for the build.  An id several rows merged onto keeps the most reviewed
-    class (human over automatic over unreviewed)."""
+    class (human over automatic over unreviewed).
+
+    The same rows give each emitted SDO its ADR-0144 export confidence: it is
+    computed here and recorded on the ledger entry as `sdo_confidence`, where
+    `stamp_export_props` reads it (the ledger is the channel the build's rows
+    reach the stamping through — it is stored with the build)."""
     ent_class = {(r["value"].lower(), r["entity_type"]): decisions.review_class(r)
                  for r in entity_rows}
     rel_class = {(r["source_value"].lower(), r["relationship_type"], r["target_value"].lower()):
                  decisions.review_class(r)
                  for r in rel_rows}
+    conf_map = sdo_confidence_map(ledger, entity_rows)
+    for e in ledger.get("entities", []):
+        if isinstance(e, dict) and isinstance(e.get("stix_id"), str) and e["stix_id"] in conf_map:
+            e["sdo_confidence"] = conf_map[e["stix_id"]]
     out: dict[str, str] = {}
 
     def _keep(stix_id: str | None, cls: str | None) -> None:
@@ -142,7 +261,11 @@ def stamp_export_props(doc: dict, *, mode: str, verdict: str | None = None,
 
     Per object: `x_ctiparsor_review_status` when its id is in `status_map` —
     except objects kept from a baseline, which ship as received (ADR-0090
-    invariant I2).  On every Report: `x_ctiparsor_export_mode`, always;
+    invariant I2).  `confidence` (ADR-0144, #1149) when the ledger tied the
+    object to a review row (`sdo_confidence`, attached by
+    `status_map_from_ledger`) and the object is an SDO — again except baseline
+    objects: a received confidence is never touched in enrich mode (ADR-0090
+    I2).  On every Report: `x_ctiparsor_export_mode`, always;
     `x_ctiparsor_review_summary` when given; `x_ctiparsor_validation` when the
     verdict is known (it is stamped in a second pass, once Stage 5 has judged
     the bundle).  A Report kept from a baseline is skipped too (same invariant
@@ -150,6 +273,10 @@ def stamp_export_props(doc: dict, *, mode: str, verdict: str | None = None,
     precedent) is not in `baseline_ids` and is stamped."""
     baseline_ids = {oid for oid, rec in (ledger or {}).get("objects", {}).items()
                     if isinstance(rec, dict) and rec.get("origin") == "baseline"}
+    conf_map = {e["stix_id"]: e["sdo_confidence"]
+                for e in (ledger or {}).get("entities", [])
+                if isinstance(e, dict) and isinstance(e.get("stix_id"), str)
+                and isinstance(e.get("sdo_confidence"), int) and not isinstance(e["sdo_confidence"], bool)}
     for obj in doc.get("objects", []):
         if not isinstance(obj, dict):
             continue
@@ -162,6 +289,9 @@ def stamp_export_props(doc: dict, *, mode: str, verdict: str | None = None,
             continue
         if status_map and oid in status_map and oid not in baseline_ids:
             obj[PROP_REVIEW_STATUS] = status_map[oid]
+        if (oid in conf_map and oid not in baseline_ids
+                and obj.get("type") in SDO_TYPES):
+            obj["confidence"] = conf_map[oid]
         if obj.get("type") == "report" and oid not in baseline_ids:
             obj[PROP_EXPORT_MODE] = mode
             if summary is not None:

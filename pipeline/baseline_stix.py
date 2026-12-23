@@ -1561,11 +1561,11 @@ def _intake(raw: bytes, report_id: str | None, preview: bool,
 
 # The key of a row in Reconciliation's maps: what `_save_entities` writes, folded.
 def _row_key(entity_type: str, value: str) -> tuple[str, str]:
-    return entity_type, " ".join(value.casefold().split())
+    return entity_type, _fold(value)
 
 
 def _rel_key(source_value: str, relationship_type: str, target_value: str) -> tuple[str, str, str]:
-    return " ".join(source_value.casefold().split()), relationship_type, " ".join(target_value.casefold().split())
+    return _fold(source_value), relationship_type, _fold(target_value)
 
 
 @dataclass
@@ -1632,7 +1632,17 @@ class Reconciliation:
 
 
 def _fold(value: str) -> str:
-    """The folding `_row_key` and `_rel_key` apply to one value."""
+    """The folding `_row_key` and `_rel_key` apply to one value.  A URL keeps
+    the case of its path, query and fragment (#1422): only its scheme and host
+    fold, as `_url_form` does (#289, #483) — /A and /a are two resources, with
+    two review decisions.  Anything else folds as before."""
+    for candidate in (refang(value), value):
+        try:
+            parts = urlsplit(candidate)
+        except ValueError:
+            continue
+        if parts.scheme and parts.netloc:
+            return " ".join(_url_form(candidate).split())
     return " ".join(value.casefold().split())
 
 
@@ -1640,13 +1650,51 @@ def _is_word_char(char: str) -> bool:
     return char.isalnum() or char == "_"
 
 
-def _first_occurrence(low: str, forms: Iterable[str]) -> tuple[int, int] | None:
-    """(start, end) of the earliest place in `low` (the lowercased report) where one of
-    `forms` stands as a whole word: no letter, digit or "_" on either side.  Found with
+def _is_url_form(form: str) -> bool:
+    """Whether `form` is a URL: scheme and host present, as `_url_form` keys it."""
+    try:
+        parts = urlsplit(form)
+    except ValueError:
+        return False
+    return bool(parts.scheme and parts.netloc)
+
+
+def _first_occurrence(text: str, low: str, forms: Iterable[str], *,
+                      offsets_ok: bool = True) -> tuple[int, int] | None:
+    """(start, end) of the earliest place in `text` (whose folded form is `low`)
+    where one of `forms` stands as a whole word: no letter, digit or "_" on either
+    side.  A URL form keeps the case of its path (#1422): a candidate found in
+    `low` counts only when `_url_form` of the original slice is the form, so `/a`
+    in the report does not make the baseline's `/A` present.  Found with
     str.find, never with a pattern built from the baseline's text (untrusted)."""
     best: tuple[int, int] | None = None
     for form in forms:
-        form = form.lower()                # `low` is folded; a URL keeps the case of its path (_url_form, #786)
+        if _is_url_form(form):
+            needle = form.lower()
+            if offsets_ok:
+                start = low.find(needle)
+                while start != -1:
+                    end = start + len(needle)
+                    before = low[start - 1] if start else ""
+                    if (not _is_word_char(before) and not _is_word_char(low[end:end + 1])
+                            and _url_form(text[start:end]) == form):
+                        if best is None or start < best[0]:
+                            best = (start, end)
+                        break
+                    start = low.find(needle, start + 1)
+            else:
+                # `low` does not map onto `text`: search the form as written
+                start = text.find(form)
+                while start != -1:
+                    end = start + len(form)
+                    before = text[start - 1] if start else ""
+                    if not _is_word_char(before) and not _is_word_char(text[end:end + 1]):
+                        if best is None or start < best[0]:
+                            best = (start, end)
+                        break
+                    start = text.find(form, start + 1)
+            continue
+        form = form.lower()                # `low` is folded
         start = low.find(form)
         while start != -1:
             end = start + len(form)
@@ -1698,7 +1746,7 @@ def reconcile(raw_entities: Sequence[Any], llm_result: Any, report_text: str,
     for entry in index.entries:
         if entry.entry_id in found:
             continue
-        place = _first_occurrence(low, entry.surface_forms)
+        place = _first_occurrence(report_text, low, entry.surface_forms, offsets_ok=offsets_ok)
         if place is None:
             rec.imported_entities.append(ImportedEntity(
                 value=entry.value, entity_type=entry.entity_type, mitre_id=entry.mitre_id,
