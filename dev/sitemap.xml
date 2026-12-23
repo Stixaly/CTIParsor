@@ -657,6 +657,14 @@
          <lastmod>2026-12-23</lastmod>
     </url>
     <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/adr/0143-opencti-draft-export/</loc>
+         <lastmod>2026-12-23</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/adr/0144-exported-object-confidence/</loc>
+         <lastmod>2026-12-23</lastmod>
+    </url>
+    <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/0145-taxii-interop-qualification/</loc>
          <lastmod>2026-12-23</lastmod>
     </url>

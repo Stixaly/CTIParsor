@@ -1911,6 +1911,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -5780,6 +5784,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../adr/0143-opencti-draft-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0143: export OpenCTI to a draft workspace instead of the knowledge base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0144-exported-object-confidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0144 — The confidence stamped on exported SDOs: where the value comes from, and its bound
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../adr/0145-taxii-interop-qualification/" class="md-nav__link">
         
   
@@ -7853,6 +7913,10 @@ kept, and the merge still meets because both types are the <code>actor</code> fa
 <td>four custom properties on each extracted <code>relationship</code>: <code>x_assertion_polarity</code> (<code>affirmed</code> / <code>denied</code> — a relation the text denies stays in the bundle, marked, never silently dropped), <code>x_assertion_modality</code> (<code>certain</code> / <code>probable</code> / <code>hypothetical</code>), <code>x_assertion_epoch</code> (<code>current</code> / <code>past</code>), <code>x_assertion_source</code> (<code>report</code> / <code>named_third_party</code>). The founding word and the named party stay in <code>x_evidence_text</code> and in the row's <code>assertion_json</code>, capped at 200 characters</td>
 </tr>
 <tr>
+<td>Any SDO built from a review row</td>
+<td><code>confidence</code> (0-100) stamped on the SDO itself at export time — from the row's review decision, source and mention count (ADR-0144, #1149); baseline objects in enrich mode keep the received one</td>
+</tr>
+<tr>
 <td>Entity mentions (#966)</td>
 <td><code>x_ctiparsor_mentions</code> custom property (array) on every object whose entity recorded spans: each entry is <code>{start, end, sentence, mapped}</code> — the character offsets of one occurrence of the entity in the report's <strong>original</strong> text, the sentence it sits in, and whether the span could be mapped into the document (<code>mapped: false</code> with null offsets when the chunk→document mapping failed; a position is never invented). The same spans are on the entity's <code>entities</code> row (<code>mentions_json</code>), served by the entities API as <code>mentions</code></td>
 </tr>
@@ -8293,6 +8357,31 @@ relations measures a precision of 0.347 (268 found, 93 correct); the auto-accept
   tier either. Neither the auto-accept nor an OpenCTI rewrite decision therefore treats an inferred
   edge as near-certain (<code>MODE_CONFIDENCE_CAP</code> in <code>pipeline/calibration.py</code>, ADR-0134).</li>
 </ul>
+<h3 id="what-an-sdos-confidence-means-adr-0144-1149">What an SDO's <code>confidence</code> means (ADR-0144, #1149)<a class="headerlink" href="#what-an-sdos-confidence-means-adr-0144-1149" title="Permanent link">&para;</a></h3>
+<p>Every SDO the export builds from a review row — actor, malware, tool, location,
+identity, campaign, infrastructure, incident, attack-pattern, vulnerability —
+carries a <code>confidence</code> (0-100), stamped at export time
+(<code>pipeline/bundle_export.py</code>), computed from the row alone:</p>
+<ul>
+<li>a row an analyst accepted on its own ships at <strong>95</strong>;</li>
+<li>else the row's <code>source</code>: a deterministic ATT&amp;CK dictionary (<code>gazetteer</code>,
+  <code>cyner</code>) starts at <strong>80</strong>, the LLM at <strong>50</strong> (<strong>30</strong> when the name has no
+  mention in the report text, #966), any other or unknown source fails closed at
+  <strong>40</strong>;</li>
+<li><strong>+5 per mention</strong> of the value in the report's original text, capped per
+  source at <strong>89 / 69 / 59</strong> — every non-human cap below the auto-accept tier
+  of 0.90, the same policy as ADR-0134's edge caps.</li>
+</ul>
+<p>Like a relation's score, it is a <strong>policy value, not a measured probability</strong>
+(#934). What it decides in OpenCTI: an import rewrites a stored object only when
+the applied confidence — min(the import's confidence, the importing user's
+maximum) — is at least the stored object's (ADR-0090 §6). Measured on OpenCTI
+7.261215.0: an SDO imported <strong>without</strong> <code>confidence</code> by an admin (maximum 100)
+renames, re-describes and re-aliases an object curated at 90; the same import
+with <code>confidence: 10</code> changes nothing. With the stamp, a less sure bundle can
+no longer rewrite a better curated object. Objects kept from a baseline in
+enrich mode ship <strong>as received</strong> — their <code>confidence</code> is never touched
+(ADR-0090 I2); SROs keep Stage 4's own score and SCOs carry none.</p>
 <h3 id="a-rejection-in-opencti">A rejection in OpenCTI<a class="headerlink" href="#a-rejection-in-opencti" title="Permanent link">&para;</a></h3>
 <p>Rejecting a baseline object removes it from CTIParsor's bundle and from the
 Report's <code>object_refs</code> in that bundle. OpenCTI never removes a reference on an

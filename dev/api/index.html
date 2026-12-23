@@ -2221,6 +2221,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -6090,6 +6094,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../adr/0143-opencti-draft-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0143: export OpenCTI to a draft workspace instead of the knowledge base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0144-exported-object-confidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0144 — The confidence stamped on exported SDOs: where the value comes from, and its bound
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../adr/0145-taxii-interop-qualification/" class="md-nav__link">
         
   
@@ -9712,6 +9772,11 @@ the docstring of each class says the same. The table is checked against the clas
 <td><code>DestinationError</code> (<code>api/opencti_client.py</code>)</td>
 <td>An export destination URL is refused (scheme, host, resolved address, shape)</td>
 <td>400 with the message when registering the destination; affected preview objects are <code>unverified</code> if the destination address fails re-checking. In the push, a refused destination is retried like a transport failure and the final failure is a 502 with the export row.</td>
+</tr>
+<tr>
+<td><code>DraftUnsupportedError</code> (<code>api/opencti_client.py</code>)</td>
+<td>The destination runs OpenCTI &lt; 6.6.0: no draft workspaces, so <code>mode: "draft"</code> is refused</td>
+<td>409 <code>{"error": "draft_not_supported", …}</code> before any ledger row and any mutation — never a silent push to the base (#1146, ADR-0143)</td>
 </tr>
 <tr>
 <td><code>TokenError</code> (<code>api/opencti_client.py</code>)</td>

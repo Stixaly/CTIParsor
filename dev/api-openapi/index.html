@@ -3243,6 +3243,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -7112,6 +7116,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../adr/0143-opencti-draft-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0143: export OpenCTI to a draft workspace instead of the knowledge base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0144-exported-object-confidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0144 — The confidence stamped on exported SDOs: where the value comes from, and its bound
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../adr/0145-taxii-interop-qualification/" class="md-nav__link">
         
   
@@ -10352,7 +10412,7 @@
 <h1 id="openapi-contract-reference">OpenAPI Contract Reference<a class="headerlink" href="#openapi-contract-reference" title="Permanent link">&para;</a></h1>
 <p>This reference is generated directly from <code>contract/openapi.json</code> (surface: <code>openapi</code>, generator: <code>scripts/contract.py</code>): the recorded API contract snapshot verified on every pull request by <code>scripts/contract.py check</code>.</p>
 <ul>
-<li><strong>Operations recorded:</strong> 101 (1919 contract entries)</li>
+<li><strong>Operations recorded:</strong> 101 (1921 contract entries)</li>
 <li><strong>Human guide:</strong> <a href="../api/">REST API Guide</a> · <strong>Contract rules:</strong> <a href="../contracts/">Recorded Contracts</a></li>
 <li><strong>Download snapshot:</strong> <a href="../openapi.json">openapi.json</a></li>
 </ul>
@@ -17969,6 +18029,12 @@
 <td>string</td>
 <td>minLength: 1; maxLength: 255</td>
 </tr>
+<tr>
+<td><code>mode</code></td>
+<td>no</td>
+<td>string</td>
+<td>enum: direct, draft; default: direct</td>
+</tr>
 </tbody>
 </table>
 <p><strong>Responses</strong></p>
@@ -18106,6 +18172,12 @@
 <td>yes</td>
 <td>string</td>
 <td>minLength: 1; maxLength: 255</td>
+</tr>
+<tr>
+<td><code>mode</code></td>
+<td>no</td>
+<td>string</td>
+<td>enum: direct, draft; default: direct</td>
 </tr>
 </tbody>
 </table>

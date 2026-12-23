@@ -1833,6 +1833,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -5705,6 +5709,62 @@
   
   
     <li class="md-nav__item">
+      <a href="0143-opencti-draft-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0143: export OpenCTI to a draft workspace instead of the knowledge base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="0144-exported-object-confidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0144 — The confidence stamped on exported SDOs: where the value comes from, and its bound
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="0145-taxii-interop-qualification/" class="md-nav__link">
         
   
@@ -8281,6 +8341,11 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 <tr>
 <td><a href="0142-intrusion-set-vs-threat-actor/">0142</a></td>
 <td>intrusion-set or threat-actor for a group (#977): the ATT&amp;CK gazetteer decides — a group it recognises with a <code>G…</code> id ships as <code>intrusion-set</code>, an unknown group stays <code>threat-actor</code>; applied at Stage 4's SDO registration; re-typing changes the deterministic id (ADR-0066) so the change is BUNDLE_AFFECTING / breaking, and enrich mode keeps the received type (ADR-0090) while still matching by the actor family</td>
+<td>Proposed</td>
+</tr>
+<tr>
+<td><a href="0143-opencti-draft-export/">0143</a></td>
+<td>Draft-workspace export to OpenCTI (#1146): <code>mode: "draft"</code> on the push sends every mutation with the <code>opencti-draft-id</code> header into a draft CTIParsor creates or reuses (<code>ctiparsor-export-&lt;sha256[:16]&gt;</code>); OpenCTI &lt; 6.6.0 gets an explicit 409, never a silent push to the base; the export ledger keeps the draft id/name/url; second push of the same bundle is idempotent (ledger + upsert by stix_id)</td>
 <td>Proposed</td>
 </tr>
 </tbody>
