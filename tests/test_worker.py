@@ -490,6 +490,23 @@ def test_finalize_applies_every_reviewer_rejection_to_the_llm_blob(db):
     assert (output_dir() / "APT_report_j1_bundle.json").exists()
 
 
+def test_finalize_ships_an_infrastructure_named_like_a_malware_only_when_the_analyst_accepted_it(db):
+    """#977, ADR-0092: GLiNER's infrastructure loses its name to the malware, unless its row was accepted on its own."""
+    _job(db, status="reviewing", report_text="APT44 uses QUICKTOW.",
+         llm_result_json=LLMEnrichmentResult().model_dump_json())
+    _entity(db, "j1", "QUICKTOW", "malware", accepted=None, source="cyner")
+    _entity(db, "j1", "QUICKTOW", "infrastructure", accepted=None, source="gliner")
+    bundle = worker.re_run_final_stages("j1", quick=False)
+    assert (_objects(bundle, "malware"), _objects(bundle, "infrastructure")) == (["QUICKTOW"], [])
+
+    with db.get_conn() as conn:
+        conn.execute("UPDATE entities SET accepted=1, decision_origin='human' "
+                     "WHERE job_id='j1' AND entity_type='infrastructure'")
+        conn.commit()
+    bundle = worker.re_run_final_stages("j1", quick=False)
+    assert (_objects(bundle, "malware"), _objects(bundle, "infrastructure")) == ([], ["QUICKTOW"])
+
+
 def test_finalize_keeps_the_type_of_the_best_ranked_source_and_the_analysts_accept_counts(db):
     """ADR-0092: the gazetteer's malware outranks the LLM's campaign of the same
     name; only an accept the analyst made on its own gives the campaign the name."""

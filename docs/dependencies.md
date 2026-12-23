@@ -280,6 +280,63 @@ For a release, write in its pull request the counts only: alerts open, advisorie
 behind them, fixed, accepted. A flaw that is not public yet, or that a user is still
 exposed to, is never described in an issue or a pull request.
 
+#### Automated quarterly lock PR
+
+`.github/workflows/python-locks-maintenance.yml` runs the Python lock refresh
+automatically on the first day of each quarter (`cron: "17 6 1 1,4,7,10 *"`) and
+supports manual `workflow_dispatch` runs from `main` (with an optional `dry_run`
+input that skips pushing and calling the GitHub API).
+
+- **Two phases, least privilege.** The workflow starts with `permissions: contents: read`
+  and only grants `contents: write` and `pull-requests: write` to its single job.
+  The `prepare` step runs `scripts/lock.sh` with `LOCK_FLAGS=--upgrade` without
+  `GH_TOKEN`, checks that none of the human-managed `requirements/*.txt` files or
+  compatibility caps changed, verifies shared versions across the worker, API, CI,
+  and PyTorch (`+cpu`) locks with `diskcache` excluded and SHA-256 hashes on every
+  pin, checks that the `ruff` and `reuse` hooks in `.pre-commit-config.yaml` match
+  `requirements-ci.lock.txt` (#1176), and runs `scripts/audit_locks.py` (#1460).
+  Only the `publish` step receives `GH_TOKEN: ${{ github.token }}`.
+- **One summary PR, never auto-merged.** When locks change, `publish` opens or
+  updates a single pull request from `chore/quarterly-python-locks` to `main`.
+  It never enables auto-merge, refuses to compete with another open PR that touches
+  Python locks or requirement manifests, skips pushing when the existing maintenance
+  PR already holds the same lock bytes, and refuses to overwrite manual edits on
+  that branch.
+- **Major bumps stay separate.** Because the workflow never edits
+  `requirements/*.txt`, upper bounds remain intact; bumping a capped major version
+  follows [Bumping a capped major version](#bumping-a-capped-major-version).
+- **One-time repository setting.** For `github.token` to open pull requests, enable:
+  **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to
+  create and approve pull requests → Save**.
+- **Triggering required checks.** Pull requests created or updated with
+  `GITHUB_TOKEN` do not always trigger `pull_request` workflows automatically. If
+  required checks (including `dependency-audit` / #1460) do not start, close and
+  reopen the pull request or push a follow-up commit before merging.
+
+#### Manual recovery
+
+When the automated run fails or skips opening a pull request, take over locally:
+
+1. **Resolution conflict (`scripts/lock.sh` failed).** Run `make lock LOCK_FLAGS=--upgrade`
+   locally to inspect the resolver error. Fix any incompatible range or upstream pin
+   in `requirements/` intentionally (do not weaken security floors), or wait for an
+   upstream release that relaxes the conflicting constraint.
+2. **Pre-commit hook drift (`ruff` or `reuse`, #1176).** Move the matching `rev` in
+   `.pre-commit-config.yaml` to the full 40-character commit SHA of the tag that
+   `requirements/requirements-ci.lock.txt` now pins, and update its `# vX.Y.Z` comment
+   on the same branch.
+3. **Audit failure or expired exception (#1460).** Run `make audit` (or
+   `python scripts/audit_locks.py`). Upgrade the affected package if a fix exists;
+   otherwise review the finding and update `SECURITY.md`,
+   `requirements/audit-exceptions.toml`, and `requirements/osv-scanner.toml` together.
+4. **Open PR conflict or manual edits.** Merge or close the competing pull request
+   (or finish the manual edits on `chore/quarterly-python-locks`), then re-run
+   `python scripts/maintain_python_locks.py prepare --report-out /tmp/lock.json`
+   locally or trigger `.github/workflows/python-locks-maintenance.yml` manually from `main`.
+5. **Finish the PR.** Commit all eight lock files together (never a subset), verify
+   `ruff check .`, `pytest tests/test_issue_1460.py tests/test_issue_1463.py tests/test_community_files_issue_941.py`,
+   and wait for all required CI checks before merging.
+
 ### Bumping a capped major version
 
 When a new major ships (e.g., `numpy 3.0`), bump the cap in `requirements/requirements.txt` (or `requirements-full.txt`) **intentionally** after verifying the breaking-changes list:

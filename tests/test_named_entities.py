@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from models.schemas import EntityType, RawEntity
+from pipeline.base import resolve_type_conflicts
 from pipeline.bundle_ledger import MappingLedger
 from pipeline.named_entities import OutrankedType, stored_row_source, with_named_entities
 from pipeline.orchestrator import Document, RunOptions, run_document
@@ -389,3 +390,63 @@ def test_a_run_ships_the_gazetteers_malware_not_the_llms_campaign_of_the_same_na
         ("malware", "emitted", None), ("malware", "merged", "same_value"),
         ("campaign", "dropped", "outranked_type")}
     assert r.llm_result.campaign_name == "Industroyer2"               # Stage 3's result untouched
+
+
+# ── An infrastructure named like a malware, a group, a tool or a campaign (#977) ──
+
+_NAMED = [EntityType.MALWARE, EntityType.THREAT_ACTOR, EntityType.TOOL, EntityType.CAMPAIGN]
+
+
+@pytest.mark.parametrize("etype", _NAMED)
+@pytest.mark.parametrize("source", ["gazetteer", "llm", "cyner", "spacy", "alias_list", ""])
+def test_an_infrastructure_loses_to_every_other_named_type(etype, source):
+    ents = [_e("QUICKTOW", EntityType.INFRASTRUCTURE, "gliner"), _e("quicktow", etype, source)]
+    for order in (ents, ents[::-1]):
+        out = with_named_entities(LLMEnrichmentResult(), order)
+        assert [o.entity_type for o in out.outranked] == ["infrastructure"]
+        assert [e.entity_type for e in order if out.keeps(e)] == [etype]
+
+
+@pytest.mark.parametrize("source", ["manual", "analyst", "baseline_stix"])
+def test_the_analysts_infrastructure_stays(source):
+    ents = [_e("C2", EntityType.INFRASTRUCTURE, source), _e("C2", EntityType.MALWARE, "gazetteer")]
+    out = with_named_entities(LLMEnrichmentResult(), ents)
+    assert [o.entity_type for o in out.outranked] == ["malware"]
+
+
+def test_an_infrastructure_of_its_own_name_or_beside_a_place_stays():
+    ents = [_e("staging server", EntityType.INFRASTRUCTURE, "gliner"),
+            _e("Exchange", EntityType.INFRASTRUCTURE, "gliner"), _e("Exchange", EntityType.IDENTITY, "gliner")]
+    out = with_named_entities(LLMEnrichmentResult(), ents)
+    assert out.outranked == () and all(out.keeps(e) for e in ents)
+
+
+@pytest.mark.parametrize("etype", _NAMED)
+@pytest.mark.parametrize("source", ["gazetteer", "cyner", "spacy", "alias_list"])
+def test_stage_2_keeps_the_named_type_over_the_infrastructure(etype, source):
+    ents = [_e("INDUSTROYER2", EntityType.INFRASTRUCTURE, "gliner"), _e("Industroyer2", etype, source)]
+    assert [e.entity_type for e in resolve_type_conflicts(ents)] == [etype]
+
+
+def test_stage_2_keeps_an_infrastructure_no_named_type_contests():
+    ents = [_e("C2 server", EntityType.INFRASTRUCTURE, "gliner"), _e("Exchange", EntityType.INFRASTRUCTURE, "gliner"),
+            _e("Exchange", EntityType.IDENTITY, "gliner")]
+    assert resolve_type_conflicts(ents) == ents
+
+
+def test_a_relationship_of_a_malware_gliner_also_calls_infrastructure_ships():
+    """The defect: two objects of one name, and the row dropped as `ambiguous_name`."""
+    from pipeline.stage3_llm import RelationshipExtracted
+    from pipeline.stage4_stix_mapping import build_stix_bundle
+    ents = [_e("APT44", EntityType.INFRASTRUCTURE, "gliner"), _e("QUICKTOW", EntityType.INFRASTRUCTURE, "gliner"),
+            _e("QUICKTOW", EntityType.MALWARE, "cyner")]
+    llm = LLMEnrichmentResult(threat_actors=["APT44"], relationships=[
+        RelationshipExtracted(source_value="APT44", relationship_type="uses", target_value="QUICKTOW",
+                              confidence=0.9, evidence_text="APT44 uses QUICKTOW.")])
+    named = with_named_entities(llm, ents)
+    ledger = MappingLedger()
+    bundle = json.loads(build_stix_bundle([e for e in ents if named.keeps(e)], named.llm_result,
+                                          "report", ledger=ledger).serialize())
+    assert not [o for o in bundle["objects"] if o["type"] == "infrastructure"]
+    assert [o["relationship_type"] for o in bundle["objects"] if o["type"] == "relationship"
+            and o["relationship_type"] == "uses"] == ["uses"]
