@@ -11501,6 +11501,184 @@
         "integer"
       ]
     },
+    "POST /api/settings/llm/preview": {
+      "deprecated": false
+    },
+    "POST /api/settings/llm/preview body": {
+      "closed": true,
+      "media": [
+        "application/json"
+      ],
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/preview body.values": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.changes": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.changes[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.changes[].applies": {
+      "enum": [
+        "next_analysis"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.changes[].key": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.changes[].new_source": {
+      "enum": [
+        "default",
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.changes[].new_value": {
+      "required": true,
+      "types": [
+        "boolean",
+        "integer",
+        "null",
+        "number"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.changes[].old_source": {
+      "enum": [
+        "default",
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.changes[].old_value": {
+      "required": true,
+      "types": [
+        "boolean",
+        "integer",
+        "null",
+        "number"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.changes[].unit": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.errors": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.errors{*}": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.provider": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.provider.detail": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.provider.name": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.provider.state": {
+      "enum": [
+        "failed",
+        "ok",
+        "unknown"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.revision": {
+      "required": true,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.valid": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.warnings": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.warnings[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.warnings[].key": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.warnings[].message": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "POST /api/thresholds/recalibrate": {
       "deprecated": false
     },
@@ -12199,6 +12377,172 @@
       "types": [
         "any"
       ]
+    },
+    "PUT /api/settings/llm": {
+      "deprecated": false
+    },
+    "PUT /api/settings/llm body": {
+      "closed": true,
+      "media": [
+        "application/json"
+      ],
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "PUT /api/settings/llm body.expected_revision": {
+      "required": true,
+      "types": [
+        "any"
+      ]
+    },
+    "PUT /api/settings/llm body.reason": {
+      "default": "",
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm body.values": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "PUT /api/settings/llm response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "PUT /api/settings/llm response:200.revision": {
+      "required": true,
+      "types": [
+        "integer",
+        "null"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].applies": {
+      "enum": [
+        "next_analysis"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].bounds": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].bounds.hi": {
+      "required": true,
+      "types": [
+        "number"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].bounds.integer": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].bounds.lo": {
+      "required": true,
+      "types": [
+        "number"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].default": {
+      "required": true,
+      "types": [
+        "boolean",
+        "integer",
+        "null",
+        "number"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].deployment_value": {
+      "required": true,
+      "types": [
+        "boolean",
+        "integer",
+        "null",
+        "number"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].group": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].key": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].kind": {
+      "enum": [
+        "bool",
+        "float",
+        "int"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].source": {
+      "enum": [
+        "default",
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].unit": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.settings[].value": {
+      "required": true,
+      "types": [
+        "boolean",
+        "integer",
+        "null",
+        "number"
+      ]
+    },
+    "PUT /api/settings/llm response:409": {
+      "media": []
+    },
+    "PUT /api/settings/llm response:422": {
+      "media": []
     },
     "PUT /api/thresholds/{}/{}": {
       "deprecated": false
