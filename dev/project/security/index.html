@@ -8596,7 +8596,33 @@ operator or an analyst; nothing else leaves the host:
   findings are in the Security tab.</li>
 <li><strong>Image scan (ADR-0078).</strong> Grype scans the built image's operating-system
   packages on every push, every PR and weekly; vulnerabilities with a fix are
-  reported to Code scanning (category <code>container-image</code>).</li>
+  reported to Code scanning (category <code>container-image</code>, and
+  <code>container-image-worker</code> for the worker image).</li>
+<li><strong>Compose and test-bench image scans (ADR-0078).</strong>
+  <code>.github/workflows/third-party-image-scans.yml</code> scans every digest-pinned
+  third-party image declared in <code>compose.yaml</code> (all profiles: default,
+  <code>backup</code>, <code>proxy</code>, <code>ollama</code>, <code>monitoring</code>, <code>dev</code>),
+  <code>docker/oidc-test/compose.yaml</code> (<code>oidc-test</code>) and
+  <code>docker/opencti-test/compose.yaml</code> (<code>opencti-test</code>) for <code>linux/amd64</code>
+  directly from its registry (<code>registry:</code> source, without starting any
+  service). It runs weekly on <code>main</code>, on changes to those Compose files or
+  scanner files, and on demand (<code>workflow_dispatch</code> with a <code>scope</code> input of
+  <code>all</code>, <code>production</code>, or <code>test</code>). <code>scripts/scan_compose_images.py</code> validates
+  digest pinning and allowed registries (<code>docker.io</code>, <code>ghcr.io</code>), deduplicates
+  shared digests across services and profiles, checks that <code>.grype.yaml</code> rules
+  remain exact-version, and uploads results under stable per-image Code
+  scanning categories (<code>compose-production-*</code> and <code>compose-test-*</code>) so alerts
+  are tracked across digest updates. Third-party scans pass an isolated empty
+  Grype config (<code>ignore: []</code>) so <code>.grype.yaml</code> exceptions apply only to
+  CTIParsor's own API and worker images. A failed scan (unavailable image,
+  registry error, non-success outcome, or missing/invalid/empty SARIF) fails
+  its job and is never uploaded or reported as zero findings. <strong>Triage
+  responsibilities:</strong> the maintainer triages fixable alerts in GitHub Code
+  scanning by stable category, prioritizing <code>compose-production-*</code> images
+  ahead of <code>compose-test-*</code> test benches — remediating by bumping the pinned
+  digest (via Dependabot or manual update) or, when an advisory is not
+  applicable to CTIParsor's usage, recording the rationale and review trigger
+  here rather than widening <code>.grype.yaml</code>.</li>
 <li><strong>Pull requests (ADR-0078).</strong> Dependency review fails a PR that adds or
   changes a dependency with a known vulnerability of high severity or worse.</li>
 <li><strong>Pinned workflows (ADR-0078).</strong> Every GitHub Action is pinned to a full
@@ -8701,7 +8727,10 @@ declared dependencies. <code>requirements/osv-scanner.toml</code> leaves it out,
 date it gives.</p>
 <h3 id="accepted-vulnerabilities">Accepted vulnerabilities<a class="headerlink" href="#accepted-vulnerabilities" title="Permanent link">&para;</a></h3>
 <p>The image scan's accepted ones (Grype, Code scanning) are also listed in
-<code>.grype.yaml</code>, each rule tied to the exact package version reviewed. The scan
+<code>.grype.yaml</code>, each rule tied to the exact package version reviewed.
+<code>.grype.yaml</code> applies only to CTIParsor's built API and worker images
+(<code>container-image</code> and <code>container-image-worker</code>), not to third-party Compose
+or test-bench images. The scan
 leaves them out, and reports them again as soon as that version changes, for
 a new review. The ones in a manifest, which Scorecard's Vulnerabilities check
 scans with OSV-Scanner, are listed in the <code>osv-scanner.toml</code> next to that
