@@ -16,6 +16,7 @@
 #
 # Usage:
 #   bash setup.sh                    # prepare .env + secrets, check Docker
+#   bash setup.sh --https            # configure built-in Nginx TLS proxy (Option C)
 #   bash setup.sh --offline=DIR      # air-gapped install from a bundle built
 #                                     # by scripts/package_offline_docker.sh
 #                                     # (ADR-0054, supersedes ADR-0040)
@@ -72,9 +73,12 @@ env_value() {
 }
 
 # ── Flags ───────────────────────────────────────────────────────────────────
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OFFLINE_DIR=""
+HTTPS_MODE=false
 for arg in "$@"; do
   case $arg in
+    --https)      HTTPS_MODE=true ;;
     --offline=*)  OFFLINE_DIR="${arg#--offline=}" ;;
     *)
         err "Unknown option: $arg"
@@ -83,6 +87,12 @@ for arg in "$@"; do
         ;;
   esac
 done
+
+if [ "$HTTPS_MODE" = true ] && [ -n "$OFFLINE_DIR" ]; then
+    err "Cannot combine --https and --offline."
+    echo "  Run 'bash setup.sh --offline=DIR' first, then 'bash setup.sh --https'."
+    exit 2
+fi
 
 echo ""
 sep
@@ -135,49 +145,53 @@ echo ""
 hdr "[1/3]  DOCKER"
 
 DOCKER_OK=true
-if ! command -v docker >/dev/null 2>&1; then
-    err "docker is not on PATH."
-    echo "     Install Docker Desktop (Windows/Mac) or docker-ce (Linux):"
-    echo -e "     ${CYAN}https://docs.docker.com/engine/install/${NC}"
-    DOCKER_OK=false
-elif ! docker info >/dev/null 2>&1; then
-    err "docker is installed but the daemon is not reachable."
-    echo "     Start Docker Desktop, or on Linux: sudo systemctl start docker"
-    echo "     (and make sure your user is in the 'docker' group, or run with sudo)"
-    DOCKER_OK=false
-else
-    ok "docker: $(docker --version)"
-fi
-
 COMPOSE_CMD=""
-if [ "$DOCKER_OK" = true ]; then
-    if docker compose version >/dev/null 2>&1; then
-        COMPOSE_CMD="docker compose"
-        ok "docker compose: $(docker compose version --short 2>/dev/null || echo 'plugin present')"
-    elif command -v docker-compose >/dev/null 2>&1; then
-        if [ -n "$OFFLINE_DIR" ]; then
-            # The restore (scripts/offline_lib_docker.sh) runs `docker compose`
-            # itself, as every bundle script requires: with only this binary,
-            # postgres started, then the restore waited 90 s for a health status
-            # it could not read and blamed postgres.
-            err "--offline needs the 'docker compose' plugin (Compose v2.24+): the restore runs it,"
-            echo "     and only the standalone docker-compose binary is installed."
-            exit 1
-        fi
-        COMPOSE_CMD="docker-compose"
-        warn "Using the standalone docker-compose binary — the 'docker compose'"
-        echo "     plugin (v2.24+) is what this repo's docs assume; consider upgrading."
-    else
-        err "Neither 'docker compose' (plugin) nor 'docker-compose' (standalone) found."
+if [ "$HTTPS_MODE" = true ] && [ "${SETUP_HTTPS_SKIP_DOCKER_CHECK:-0}" = "1" ]; then
+    info "Skipping Docker check (SETUP_HTTPS_SKIP_DOCKER_CHECK=1)"
+else
+    if ! command -v docker >/dev/null 2>&1; then
+        err "docker is not on PATH."
+        echo "     Install Docker Desktop (Windows/Mac) or docker-ce (Linux):"
+        echo -e "     ${CYAN}https://docs.docker.com/engine/install/${NC}"
         DOCKER_OK=false
+    elif ! docker info >/dev/null 2>&1; then
+        err "docker is installed but the daemon is not reachable."
+        echo "     Start Docker Desktop, or on Linux: sudo systemctl start docker"
+        echo "     (and make sure your user is in the 'docker' group, or run with sudo)"
+        DOCKER_OK=false
+    else
+        ok "docker: $(docker --version)"
     fi
-fi
 
-if [ "$DOCKER_OK" != true ]; then
-    echo ""
-    err "Docker is required — CTIParsor no longer supports a host (venv) install."
-    echo "     See docs/docker.md, then re-run this script."
-    exit 1
+    if [ "$DOCKER_OK" = true ]; then
+        if docker compose version >/dev/null 2>&1; then
+            COMPOSE_CMD="docker compose"
+            ok "docker compose: $(docker compose version --short 2>/dev/null || echo 'plugin present')"
+        elif command -v docker-compose >/dev/null 2>&1; then
+            if [ -n "$OFFLINE_DIR" ]; then
+                # The restore (scripts/offline_lib_docker.sh) runs `docker compose`
+                # itself, as every bundle script requires: with only this binary,
+                # postgres started, then the restore waited 90 s for a health status
+                # it could not read and blamed postgres.
+                err "--offline needs the 'docker compose' plugin (Compose v2.24+): the restore runs it,"
+                echo "     and only the standalone docker-compose binary is installed."
+                exit 1
+            fi
+            COMPOSE_CMD="docker-compose"
+            warn "Using the standalone docker-compose binary — the 'docker compose'"
+            echo "     plugin (v2.24+) is what this repo's docs assume; consider upgrading."
+        else
+            err "Neither 'docker compose' (plugin) nor 'docker-compose' (standalone) found."
+            DOCKER_OK=false
+        fi
+    fi
+
+    if [ "$DOCKER_OK" != true ]; then
+        echo ""
+        err "Docker is required — CTIParsor no longer supports a host (venv) install."
+        echo "     See docs/docker.md, then re-run this script."
+        exit 1
+    fi
 fi
 
 # =============================================================================
@@ -290,6 +304,19 @@ chmod 700 .secrets
 printf '%s' "$CTI_DB_PASSWORD_VALUE" > .secrets/db_password
 chmod 644 .secrets/db_password
 ok ".secrets/db_password written"
+
+# =============================================================================
+# HTTPS PROXY SETUP (--https only, docs/deployment.md Option C)
+# =============================================================================
+if [ "$HTTPS_MODE" = true ]; then
+    echo ""
+    hdr "HTTPS PROXY SETUP (Option C)"
+
+    # shellcheck source=scripts/setup_https.sh
+    source "${SCRIPT_DIR}/scripts/setup_https.sh"
+    setup_https_run "$COMPOSE_CMD"
+    exit 0
+fi
 
 # =============================================================================
 # AIR-GAP RESTORE (--offline=DIR only, ADR-0054)

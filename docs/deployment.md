@@ -303,7 +303,66 @@ subnet; anyone there who has no account cannot get past the sign-in
 
 The practical answer for a small team, and already built into the compose
 stack — the `proxy` profile (`nginx-unprivileged`) in front of `app`, both on
-loopback until the proxy takes over the exposed port:
+loopback until the proxy takes over the exposed port.
+
+#### Automated setup (`bash setup.sh --https`)
+
+To configure the built-in proxy in one step (certificate, `htpasswd`, `.env`,
+and Compose/Nginx validation):
+
+```bash
+bash setup.sh --https
+docker compose up -d
+```
+
+The script:
+
+- keeps `CTI_BIND=127.0.0.1` so the API stays on loopback only and sets
+  `CTI_TLS_BIND` (default `0.0.0.0`), `CTI_TLS_PORT` (default `8443`),
+  `API_ALLOWED_HOSTS`, `FORWARDED_ALLOW_IPS=*`, and `COMPOSE_PROFILES`
+  (appending `proxy` without removing existing profiles such as `monitoring`);
+- sets `AUTH_MODE=local` only when unset, empty, or `off` (preserving `local`,
+  `oidc`, and `both`), and resets a truthy `ALLOW_PLAINTEXT_HTTP` back to `0`;
+- preserves existing `docker/nginx/certs/cti.{crt,key}` and
+  `docker/nginx/htpasswd` on re-runs unless replacement files or credentials are
+  explicitly supplied, or generates a self-signed RSA-4096 certificate with a
+  matching DNS or IP SAN (valid 365 days);
+- validates PEM format, RSA/ECDSA key algorithm, public-key match, expiration,
+  and SAN/hostname match via OpenSSL, writes `htpasswd` using bcrypt cost 12
+  (or `openssl passwd -6` SHA-512-crypt fallback), and sets file permissions
+  for unprivileged Nginx (`uid`/`gid` `101`);
+- prints the final HTTPS URL, SHA-256 certificate fingerprint, and the
+  `docker compose exec app python -m api.admin create-admin --username <user>`
+  command.
+
+For non-interactive runs, pass `SETUP_HTTPS_HOST`, `SETUP_HTTPS_BIND`,
+`SETUP_HTTPS_PORT`, `SETUP_HTTPS_CERT` + `SETUP_HTTPS_KEY` (or
+`SETUP_HTTPS_SELF_SIGNED=1`), `SETUP_HTTPS_USER`, and `SETUP_HTTPS_PASSWORD`.
+Do not combine `--https` with `--offline=DIR`: run `--offline=DIR` first, then
+`--https`.
+
+**Two-step sign-in.** When `AUTH_MODE` is on, analysts authenticate twice with
+independent credentials: first at the Nginx Basic auth gate
+(`docker/nginx/htpasswd`), then at the CTIParsor application login screen.
+
+**Trust & renewal.** For a self-signed certificate, distribute
+`docker/nginx/certs/cti.crt` out-of-band and have analysts compare its SHA-256
+fingerprint before trusting it. To renew or install a CA-issued pair, pass both
+files and re-run:
+
+```bash
+SETUP_HTTPS_CERT=/path/to/fullchain.pem SETUP_HTTPS_KEY=/path/to/privkey.pem \
+  bash setup.sh --https
+docker compose up -d
+```
+
+**Backup & rollback.** Before modifying `.env`, `setup.sh --https` saves a
+mode-`600` copy to `.env.bak.<UTC-timestamp>`. If certificate validation,
+`htpasswd` creation, Compose validation, or `nginx -t` fails, it restores
+`.env` from that backup, restores any replaced pre-existing cert/key/`htpasswd`,
+and removes only newly created files.
+
+#### Manual setup
 
 ```dotenv
 # .env
