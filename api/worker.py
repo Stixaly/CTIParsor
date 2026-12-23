@@ -639,6 +639,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
     # (migration v0033, reserved by the orchestrator; until it lands the
     # INSERT below stays 16 columns wide and the chain is not stored).
     from pipeline.coref import coref_chain_to_json
+    from pipeline.temporal import times_to_json  # before both loops: a report may only have held relationships
     rel_chains: list[str | None] = []
     for rel in llm_result.relationships:
         # evidence_label is an EvidenceLabel enum on the model — store its value
@@ -648,7 +649,6 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
         )
         # Dates as the source states them (ADR-0063); start_time/stop_time
         # stay NULL — the export decides the native bounds at build time.
-        from pipeline.temporal import times_to_json
         # Stored accepted, as they always were — but as the pipeline's
         # default, not anyone's decision (ADR-0058).
         rows_rel.append((

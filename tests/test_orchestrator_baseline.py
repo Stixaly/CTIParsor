@@ -68,7 +68,8 @@ def _fake_reconcile(monkeypatch, result=None):
 
 def test_stage_3t_sits_between_3doc_and_3r_and_has_a_label():
     assert orch.STAGES[orch.STAGES.index("3doc") + 1] == "3t"
-    assert orch.STAGES[orch.STAGES.index("3t") + 1] == "3r"
+    assert orch.STAGES[orch.STAGES.index("3t") + 1] == "3i"
+    assert orch.STAGES[orch.STAGES.index("3i") + 1] == "3r"
     assert orch.STAGE_LABELS["3t"] == "entity type verification"
     assert orch.STAGE_LABELS["3r"] == "baseline reconciliation"
 

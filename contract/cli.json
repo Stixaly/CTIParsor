@@ -153,6 +153,9 @@
     "stage 3f": {
       "can_disable": true
     },
+    "stage 3i": {
+      "can_disable": true
+    },
     "stage 3r": {
       "can_disable": false
     },
