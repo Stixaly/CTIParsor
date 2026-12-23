@@ -1512,7 +1512,7 @@ class _Run:
         found = attribute(r.text, r.entities, r.llm_result)
         r.llm_result = r.llm_result.model_copy(update={
             "ioc_associations": found.associations, "rel_review": [*r.llm_result.rel_review, *found.held]})
-        self.record("3i", RAN, seconds=time.monotonic() - t0,
+        self.record("3i", RAN, "", time.monotonic() - t0,
                     details={"abstentions": found.abstentions} if found.abstentions else None, **found.counts)
 
     def reconcile(self) -> None:

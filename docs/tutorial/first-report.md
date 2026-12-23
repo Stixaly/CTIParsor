@@ -119,12 +119,12 @@ curl -s http://127.0.0.1:8000/api/jobs/$JOB/bundle/status
 ```
 
 Expected for this sample report, in the shipped no-LLM configuration: the bundle
-of [expected-bundle.no-llm.json](expected-bundle.no-llm.json) — 150 objects:
+of [expected-bundle.no-llm.json](expected-bundle.no-llm.json) — 151 objects:
 
 | STIX type | count | | STIX type | count |
 |---|---:|---|---|---:|
 | indicator | 37 | | file | 30 |
-| relationship | 37 | | attack-pattern | 22 |
+| relationship | 38 | | attack-pattern | 22 |
 | tool | 7 | | url | 5 |
 | ipv4-addr | 3 | | domain-name | 2 |
 | vulnerability | 2 | | artifact, identity, malware, marking-definition, report | 1 each |
@@ -204,7 +204,7 @@ of Threat Actor Activity”.
 ## Appendix B — the expected bundle
 
 [expected-bundle.no-llm.json](expected-bundle.no-llm.json) was generated on
-2026-12-22 from this checkout (base `origin/main` `b82baf4a`) by running the
+2026-12-23 from this checkout (base `origin/main` `aa7ab4cc`, with #1144) by running the
 sample report (SHA-256
 `49e2dc82b7afc9d7bb1a9343190b78e6376ca757a9e1f3fea930ebdfd9280d33`) through the
 pipeline in the shipped degraded mode: `SKIP_HEAVY_MODELS=1` (as `compose.yaml`
