@@ -19,27 +19,32 @@ of those are right. #1364 asks whether a relationship should wait for review bec
 or of the way it was produced, once #1153 and #1144 have done their part.
 
 [The measurement](../eval/relation-review-1364.md) replays nine candidate rules, fixed before any result was read, on
-the bundles of 1.1 and on a new run of `main`. No level of the score separates the right ones from the wrong ones. On the
-bundles of 1.1 a high score is right more often (88 of 180 at 90 or more, 28 of 126 below); on `main` the relationships
+the bundles of 1.1 and on a new run of `main`. A threshold on the score lowers the F1 in both, and the score does not even mean
+the same from one to the other. On the bundles of 1.1 a high score is right more often (88 of 180 at 90 or more, 28 of 126 below); on `main` the relationships
 that the report states are right more often from 80 to 89 (50 of 87) than at 90 or more (72 of 172).
 
 ## Decision
 
 1. **The score is a producer's score.** It says how sure the step that wrote the relationship was, not the chance that
-   the relationship is right (ADR-0134). It is exported as the STIX `confidence` and shown on the card.
+   the relationship is right (ADR-0134). The card shows it, and the STIX
+   `confidence` of the export comes from it: the same value when the relationship quotes its sentence, at most 89 when it
+   does not.
 2. **A relationship never waits for review because of its score.** No threshold is added, and none becomes a setting.
 3. **It waits for a reason that can be read**, and only these:
 
    | Reason | Decided by |
    |---|---|
-   | The verification of the quote gave no answer, or the quote is not in the text | ADR-0082 |
+   | The verification (Stage 3d) gave no usable answer, or its quote is not in the text | ADR-0082 |
+   | The quoted sentence is not a statement of the link: a recommendation, a generic example, what a third party says, a partial negation, a modality the sentence does not have, a context the verification does not give | #670, `REL_HELD_REASONS` |
    | A link the model only wrote as `related-to` | ADR-0146 |
    | An indicator that no row, title or sentence of the report links to the threat | ADR-0151 |
 
    The card shows the reason and the quoted sentence.
 4. **The review decision and the exported value are two things.** Accepting a relationship does not raise its
-   confidence, and a low confidence does not hold it. A decision by an analyst, a rule pinned by the operator and an
-   object received in the analyst's own bundle win over any reason to hold, at the run and at each rebuild.
+   confidence, and a low confidence does not hold it. Two decisions win over any reason to hold, at the run and at
+   each rebuild: the one of an analyst, and a relationship received in the analyst's own bundle. A rule pinned by the
+   operator releases a generic `related-to` only. It does not bring back a relationship that the verification or #1144
+   holds: that one waits for its card (ADR-0013, amendment of 2026-10-26).
 5. **The card says so.** The percentage carries a tooltip: it is a score, not the chance that the link is right.
 6. **No default changes.**
 
@@ -50,7 +55,8 @@ that the report states are right more often from 80 to 89 (50 of 87) than at 90 
 - **Hold what has no quoted sentence** (not adopted): on `main` it raises the F1 from 0.389 to 0.420 and holds no right
   relationship. But 34 of the 50 it holds link a YARA rule to the malware in its title, which the annotation does not
   cover: they count as wrong without having been judged. The other 16 are transitive links, 13 of them counted wrong, too
-  few to change a default. An operator who does not want them turns off the graph completion (ADR-0013).
+  few to change a default. An operator who does not want the transitive ones sets
+  `transitive` to false in the `completion` block of the relationship policy (ADR-0013).
 - **Hold the verb `targets`** (not adopted): none was right, but the annotation holds a single one in 320.
 - **Hold every relationship** (rejected): 40 cards more per report. The reviewed-only export (ADR-0111) already gives
   that to whoever wants it.

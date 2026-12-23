@@ -48,7 +48,7 @@ function shortDate(v: string | null | undefined): string {
 }
 
 /** What the percentage of a card is (ADR-0154): a score, never a reason to accept. */
-const SCORE_TITLE = 'The score this link was produced with, exported as its STIX confidence. ' +
+const SCORE_TITLE = 'The score this link was produced with. Its STIX confidence in the export comes from it. ' +
   'It is not the chance that the link is right: read the quoted sentence before you accept it.'
 
 const DATE_HINT = '2023, 2023-03, 2023-03-12 or March 2023'

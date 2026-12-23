@@ -75,45 +75,76 @@ def test_an_empty_run_gives_zeros():
 
 # ── The review decision and the exported score are two things (ADR-0154) ──────────
 
-_SCORES = {"r0": 0.31, "r1": 0.95, "r2": 0.31}
+_TEXT = "APT99 uses FooRat, BarLoader and BazTool. DustKit was seen too."
 
 
-def _built_job(db, decisions_of: dict[str, tuple]) -> dict[str, int]:
-    """Two rebuilds of a job whose three `uses` rows have `_SCORES` and the (accepted, origin) given: the exported
-    confidence of each row that ships, the same both times."""
-    import json
+def _job(db, *, held: str | None = None) -> str:
+    """A job saved as a run saves it: APT99 uses FooRat (0.31) and BarLoader (0.95), and BazTool (0.31), which Stage 3d
+    held when `held` gives its reason."""
+    from api.worker import _save_entities
+    from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipExtracted, RelationshipReview
 
-    from api.worker import _save_entities, re_run_final_stages
-    from pipeline.stage3_llm import LLMEnrichmentResult
+    def uses(target: str, confidence: float) -> dict:
+        return {"source_value": "APT99", "relationship_type": "uses", "target_value": target,
+                "confidence": confidence, "evidence_text": _TEXT}
 
-    text = "APT99 uses FooRat, BarLoader and BazTool."
     with db.get_conn() as conn:
         conn.execute("INSERT INTO jobs (id, original_filename, status, report_text, created_at, updated_at) "
-                     "VALUES ('j1364','r.txt','for_review',?,?,?)", (text, db.now_iso(), db.now_iso()))
+                     "VALUES ('j1364','r.txt','for_review',?,?,?)", (_TEXT, db.now_iso(), db.now_iso()))
         conn.commit()
+    rows = [RelationshipExtracted(**uses("FooRat", 0.31)), RelationshipExtracted(**uses("BarLoader", 0.95))]
+    review = [RelationshipReview(**uses("BazTool", 0.31), reason=held)] if held else []
+    if not held:
+        rows.append(RelationshipExtracted(**uses("BazTool", 0.31)))
     _save_entities("j1364", [], LLMEnrichmentResult(
-        threat_actors=["APT99"], malware_families=["FooRat", "BarLoader", "BazTool"]), report_text=text)
-    with db.get_conn() as conn:
-        for (rid, conf), target in zip(_SCORES.items(), ("FooRat", "BarLoader", "BazTool"), strict=True):
-            accepted, origin = decisions_of[rid]
-            conn.execute("INSERT INTO relationships (id,job_id,source_value,relationship_type,target_value,confidence,"
-                         "accepted,evidence_text,evidence_label,decision_origin) VALUES (?,?,?,?,?,?,?,?,'reported',?)",
-                         (rid, "j1364", "APT99", "uses", target, conf, accepted, text, origin))
-        conn.commit()
+        threat_actors=["APT99"], malware_families=["FooRat", "BarLoader", "BazTool", "DustKit"], relationships=rows,
+        rel_review=review), report_text=_TEXT)
+    return "j1364"
 
-    def shipped() -> dict[str, int]:
+
+def _row_id(db, target: str) -> str:
+    with db.get_conn() as conn:
+        return conn.execute("SELECT id FROM relationships WHERE job_id='j1364' AND target_value=?",
+                            (target,)).fetchone()["id"]
+
+
+def _shipped() -> dict[str, int | None]:
+    """The exported confidence of each relationship that ships, the same after a second rebuild."""
+    import json
+
+    from api.worker import re_run_final_stages
+
+    def build() -> dict[str, int | None]:
         objects = json.loads(re_run_final_stages("j1364", quick=True))["objects"]
         names = {o["id"]: o.get("name") for o in objects}
-        return {names[o["target_ref"]]: o["confidence"] for o in objects if o["type"] == "relationship"}
-    first = shipped()
-    assert shipped() == first
+        return {names[o["target_ref"]]: o.get("confidence") for o in objects if o["type"] == "relationship"}
+    first = build()
+    assert build() == first
     return first
 
 
 def test_a_low_score_is_not_a_reason_to_hold_a_relationship(temp_db):
-    assert _built_job(temp_db, dict.fromkeys(_SCORES, (1, "default"))) == {"FooRat": 31, "BarLoader": 95, "BazTool": 31}
+    _job(temp_db)
+    with temp_db.get_conn() as conn:
+        rows = conn.execute("SELECT held_reason FROM relationships WHERE job_id='j1364'").fetchall()
+    assert [r["held_reason"] for r in rows] == [None] * 3
+    assert _shipped() == {"FooRat": 31, "BarLoader": 95, "BazTool": 31}
 
 
-def test_an_analyst_s_decision_wins_over_the_score_and_does_not_change_it(temp_db):
-    shipped = _built_job(temp_db, {"r0": (1, "human"), "r1": (0, "human"), "r2": (1, "default")})
-    assert shipped == {"FooRat": 31, "BazTool": 31}             # 0.95 refused, 0.31 accepted, no score rewritten
+def test_a_held_relationship_ships_once_accepted_with_its_own_score(temp_db, temp_db_client):
+    from pipeline.decisions import REL_HELD_REASONS
+    job = _job(temp_db, held=REL_HELD_REASONS[0])
+    assert _shipped() == {"FooRat": 31, "BarLoader": 95}
+    url = f"/api/jobs/{job}/relationships/"
+    assert temp_db_client.patch(url + _row_id(temp_db, "BazTool"), json={"accepted": True}).status_code == 200
+    assert temp_db_client.patch(url + _row_id(temp_db, "BarLoader"), json={"accepted": False}).status_code == 200
+    assert _shipped() == {"FooRat": 31, "BazTool": 31}          # 0.95 refused, 0.31 accepted, no score rewritten
+
+
+def test_a_pinned_rule_does_not_release_what_the_verification_held(temp_db, monkeypatch):
+    from pipeline.decisions import REL_HELD_REASONS
+    from tests.test_issue_1153 import _pin
+    _job(temp_db, held=REL_HELD_REASONS[0])
+    monkeypatch.setattr("api.worker._load_policy", lambda: _pin("threat-actor", "uses", "malware"))
+    # The rule writes the link no row names (DustKit), and not the held one (BazTool).
+    assert set(_shipped()) == {"FooRat", "BarLoader", "DustKit"}
