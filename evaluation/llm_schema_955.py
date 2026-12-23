@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""What the per-call JSON schema (LLM_JSON_SCHEMA, #955) changes, step by step.
+
+    python -m evaluation.llm_schema_955 run --name <run>      # LLM_JSON_SCHEMA is read from the environment
+    python -m evaluation.llm_schema_955 report <run> [<run> ...] [--json <file>]
+
+`run` is `python -m evaluation inhouse-run` with a journal: every answer of the model is
+kept as it came back, before any repair, in inhouse-runs/<run>/calls.jsonl (git-ignored,
+like the rest of data/eval).  Resumable the same way: a document already recorded is
+skipped, and the calls of an interrupted document are dropped when it starts again.
+
+`report` reads journals only and classes each answer by step:
+
+    whole      the answer is one JSON value and nothing else
+    wrapped    a JSON value with text or a code fence around it
+    broken     no complete JSON value: repair or salvage is the only way to read it
+    empty      nothing came back
+    conform    whole or wrapped, and valid against the schema of the call: no key
+               synonym and no value outside a closed list for the normaliser to mend"""
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import sys
+import threading
+import time
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+from evaluation.__main__ import OUT, cmd_inhouse_run
+
+KINDS = ("whole", "wrapped", "broken", "empty")
+
+
+def read_answer(raw: str) -> tuple[str, Any]:
+    """(kind, value) of an answer: one of KINDS, and the JSON value when it holds one."""
+    text = raw.strip()
+    if not text:
+        return "empty", None
+    try:
+        return "whole", json.loads(text)
+    except (ValueError, RecursionError):
+        pass
+    starts = [i for i in (text.find("{"), text.find("[")) if i >= 0]
+    if starts:
+        try:
+            return "wrapped", json.JSONDecoder().raw_decode(text, min(starts))[0]
+        except (ValueError, RecursionError):
+            pass
+    return "broken", None
+
+
+def conforms(value: Any, schema: dict | None) -> bool:
+    """Whether `value` is valid against the schema of its call (False without a schema)."""
+    import jsonschema
+
+    if not schema:
+        return False
+    return bool(jsonschema.Draft202012Validator(schema).is_valid(value))
+
+
+def journalled(dispatch: Any, path: Path, current: dict) -> Any:
+    """`stage3_llm._dispatch_llm` with a line written to `path` after each call."""
+    from pipeline import llm_stats
+    from pipeline.llm_parse import effective_response_schema, provider_json_constraint, response_schema_ctx
+
+    lock = threading.Lock()
+
+    def call(prov: str, system: str, user: str, sampling: dict, max_output_tokens: int | None) -> str:
+        schema = response_schema_ctx.get()
+        sent = effective_response_schema()
+        before, t0 = llm_stats.snapshot(), time.monotonic()
+        raw = dispatch(prov, system, user, sampling, max_output_tokens)
+        seconds = time.monotonic() - t0
+        used = llm_stats.delta(before, llm_stats.snapshot())
+        kind, value = read_answer(raw)
+        record = {
+            "doc_id": current.get("doc_id"),
+            "step": str((schema or {}).get("title") or "no schema"),
+            "constrained": bool(sent) and provider_json_constraint(prov, "response", sent or {})[1] != "none",
+            "kind": kind, "conform": value is not None and conforms(value, schema),
+            "at_ceiling": llm_stats.last_call_at_ceiling(), "failed": llm_stats.last_call_failed(),
+            "seconds": round(seconds, 2), "tokens": used.get("provider_completion_tokens", 0),
+            "prompt_chars": len(system) + len(user), "raw": raw,
+        }
+        with lock, path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        return raw
+
+    return call
+
+
+def cmd_run(args: argparse.Namespace) -> None:
+    from evaluation import __main__ as main
+    from pipeline import stage3_llm
+
+    run_dir = OUT / "inhouse-runs" / args.name
+    path = run_dir / "calls.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    done = {p.stem for p in (run_dir / "docs").glob("*.json")}
+    if path.exists():
+        kept = [line for line in path.read_text(encoding="utf-8").splitlines()
+                if json.loads(line)["doc_id"] in done]
+        path.write_text("".join(line + "\n" for line in kept), encoding="utf-8")
+    current: dict = {}
+    run_file = main._run_file
+
+    def with_doc(source: Path, *rest: Any, **kw: Any) -> Any:
+        current["doc_id"] = source.parent.name
+        return run_file(source, *rest, **kw)
+
+    main._run_file = with_doc
+    stage3_llm._dispatch_llm = journalled(stage3_llm._dispatch_llm, path, current)
+    cmd_inhouse_run(argparse.Namespace(name=args.name, disable=args.disable))
+
+
+def summary(calls: list[dict]) -> dict:
+    """The counts of one step, or of a whole run."""
+    seconds, tokens = sum(c["seconds"] for c in calls), sum(c["tokens"] for c in calls)
+    return {"calls": len(calls), **{k: sum(c["kind"] == k for c in calls) for k in KINDS},
+            "conform": sum(c["conform"] for c in calls),
+            "at_ceiling": sum(c["at_ceiling"] for c in calls),
+            "failed": sum(c["failed"] for c in calls),
+            "constrained": sum(c["constrained"] for c in calls),
+            "seconds": round(seconds, 1), "tokens": tokens,
+            "tokens_per_second": round(tokens / seconds, 1) if seconds else 0.0,
+            "median_seconds": round(statistics.median(c["seconds"] for c in calls), 1) if calls else 0.0}
+
+
+def by_step(calls: list[dict]) -> dict[str, dict]:
+    steps: dict[str, list[dict]] = defaultdict(list)
+    for c in calls:
+        steps[c["step"]].append(c)
+    return {**{s: summary(v) for s, v in sorted(steps.items())}, "all": summary(calls)}
+
+
+def cmd_report(args: argparse.Namespace) -> None:
+    out = {}
+    for name in args.runs:
+        path = OUT / "inhouse-runs" / name / "calls.jsonl"
+        out[name] = by_step([json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()])
+    cols = ("calls", *KINDS, "conform", "at_ceiling", "failed", "tokens", "tokens_per_second", "seconds")
+    for name, steps in out.items():
+        print(f"\n{name}\n| step | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
+        for step, s in steps.items():
+            print(f"| {step} | " + " | ".join(str(s[c]) for c in cols) + " |")
+    if args.json:
+        Path(args.json).write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("run")
+    p.add_argument("--name", required=True)
+    p.add_argument("--disable")
+    p.set_defaults(func=cmd_run)
+    p = sub.add_parser("report")
+    p.add_argument("runs", nargs="+")
+    p.add_argument("--json")
+    p.set_defaults(func=cmd_report)
+    args = parser.parse_args(argv)
+    args.func(args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
