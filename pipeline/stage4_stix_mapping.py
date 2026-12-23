@@ -60,7 +60,7 @@ from pipeline.object_mentions import (
 )
 from pipeline.object_properties import apply_to_object as _apply_object_properties
 from pipeline.object_properties import collect_object_properties
-from pipeline.regex_safety import PY_WHITESPACE, compile_pattern
+from pipeline.regex_safety import PY_WHITESPACE, compile_pattern, glued_to_a_word
 from pipeline.report_markdown import opencti_file, report_description
 from pipeline.stage3_llm import LLMEnrichmentResult
 from pipeline.stage4b_graph_completion import (
@@ -1119,13 +1119,13 @@ def build_stix_bundle(
                                 and not (e.mentions and has_literal_value(e))])
     _role_by_sco: dict[str, ioc_role.RoleDecision | None] = {}
     _role_sco_ids: set[str] = set()          # SCOs held back from an Indicator by their role
-    _entity_by_value = {e.value.lower(): e for e in raw_entities
+    # #1263, #1421: a URL is reached under its `_url_key` form first.  Lower-cased, /A would
+    # take the key of /a, and give it its role; that key is only for a URL no other one is.
+    _entity_by_value = {_url_value_key(e.value): e for e in raw_entities
                         if e.entity_type in _OBSERVABLE_IOC_TYPES}
     for e in raw_entities:
-        # #1263: a URL is also reachable under its `_url_key` form, the key the
-        # ioc_associations loop resolves it by when the path's case is kept.
         if e.entity_type == EntityType.URL and e.entity_type in _OBSERVABLE_IOC_TYPES:
-            _entity_by_value.setdefault(_url_value_key(e.value), e)
+            _entity_by_value.setdefault(e.value.lower(), e)
 
     def _role_of(sco, value_key: str, entity: RawEntity | None = None) -> ioc_role.RoleDecision | None:
         """The role the report gives this observable, or None — the default
@@ -2807,7 +2807,7 @@ def build_stix_bundle(
         mentions_by_key: dict[str, list[dict]] = {}
         for e in raw_entities:
             if e.mentions and not has_literal_value(e):
-                mentions_by_key.setdefault(e.value.lower(), []).extend(_mention_dicts(e.mentions))
+                mentions_by_key.setdefault(_url_value_key(e.value), []).extend(_mention_dicts(e.mentions))
         _quotes = {q.name.lower(): (q.evidence_text or "").strip()
                    for q in getattr(llm_result, "entity_quotes", []) if q.name}
         _llm_names = {n for n in (*llm_result.threat_actors, *llm_result.malware_families,
@@ -2849,7 +2849,7 @@ def build_stix_bundle(
                     keys.append(str(ext).lower())
             # An Indicator reads "Indicator: <value>" / "Malicious IoC: <value>".
             if nm.startswith("Indicator: ") or nm.startswith("Malicious IoC: "):
-                keys.append(nm.split(":", 1)[1].strip().lower())
+                keys.append(_url_value_key(nm.split(":", 1)[1].strip()))
             for key in keys:
                 if key in mentions_by_key:
                     mention_spans_by_id[oid] = mentions_by_key[key]
@@ -3590,15 +3590,31 @@ def _written_form_in_report(report_text: str, value: str) -> str | None:
     return report_text[offsets[i]:offsets[j - 1] + 1]
 
 
+def _holds_whole(text: str, value: str) -> bool:
+    """Is `value` in `text`, not glued to a longer word or path segment?"""
+    pos = text.find(value)
+    while pos != -1:
+        if not glued_to_a_word(text, pos, pos + len(value)):
+            return True
+        pos = text.find(value, pos + 1)
+    return False
+
+
 def _citation_in_report(report_text: str, value: str) -> str | None:
-    """The sentence of `report_text` that writes `value`, as written, or None."""
+    """The sentence of `report_text` that writes `value`, as written, or None.  One that
+    writes it with the same case comes first: a path's case counts (#1421).  "h.com/a" is
+    not in a sentence that only writes "h.com/ab"."""
     if not report_text:
         return None
     from pipeline.stage2_extraction import refang
+    folded: str | None = None
     for sentence in _split_evidence_sentences(report_text):
-        if value.lower() in refang(sentence).lower():
+        plain = refang(sentence)
+        if _holds_whole(plain, value):
             return sentence
-    return None
+        if folded is None and _holds_whole(plain.lower(), value.lower()):
+            folded = sentence
+    return folded
 
 
 def _set_sco_indicator(sco_id_to_indicator: dict, sco_id: str, indicator, schemeless: bool) -> None:

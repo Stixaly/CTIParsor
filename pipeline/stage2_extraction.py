@@ -26,6 +26,7 @@ from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.regex_safety import PY_DIGIT, continues_a_word, glued_to_a_word
 from pipeline.regex_safety import PY_WHITESPACE as _WS
 from pipeline.regex_safety import compile_pattern as _compile_pattern
+from pipeline.url_case import cased_tail, writes_tail
 
 _SKIP_HEAVY = env_bool("SKIP_HEAVY_MODELS")
 
@@ -748,6 +749,8 @@ def _attach_mention_context(text: str, entities: list[RawEntity]) -> None:
                 tries += [first[:size] for size in (32, 16, 8) if len(first) > size]
             for part in tries:
                 pos = low.find(part)
+                if pos >= 0 and not writes_tail(text[pos:pos + len(part)], cased_tail(e.value)):
+                    pos = -1        # another URL, whose path differs by its case (#1421)
                 if pos >= 0:
                     break
         # #958 item 4: every mention inside a figure block means the value was

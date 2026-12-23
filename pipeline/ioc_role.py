@@ -53,6 +53,7 @@ from pipeline import evidence_span
 from pipeline.env_flags import env_bool
 from pipeline.regex_safety import PY_WHITESPACE as _WS
 from pipeline.regex_safety import compile_pattern as _compile_pattern
+from pipeline.url_case import cased_tail, fold, writes_tail
 
 # The roles, as they are recorded in the mapping ledger (`role` / `role_reason`).
 MALICIOUS = "malicious"
@@ -431,13 +432,14 @@ class ReportContext:
     # ── locating mentions ────────────────────────────────────────────────────
     def index_values(self, values) -> None:
         """Index every value of `values` in one pass over the normalised text:
-        lower-cased value → its mention offsets (word-bounded, first
+        folded value → its mention offsets (word-bounded, first
         `_MAX_MENTIONS`).  Defanged mentions are found too, because the scan
-        runs on the normalised text."""
-        normed: dict[str, str] = {}           # normalised value -> lower-cased value
+        runs on the normalised text.  Folded is lower-cased, but for the path
+        of a URL: /A and /a are two entries (#1421)."""
+        normed: dict[str, dict[str, str]] = {}   # normalised value -> {folded value: its cased tail}
         for v in values:
             if v:
-                normed.setdefault(_norm_with_map(v)[0], v.lower())
+                normed.setdefault(_norm_with_map(v)[0], {})[fold(v)] = cased_tail(v)
         uniq = sorted(normed, key=len, reverse=True)
         self._index = {}
         if not uniq:
@@ -445,32 +447,42 @@ class ReportContext:
         if len(uniq) > 32 and sum(len(v) for v in uniq) <= _MAX_INDEX_PATTERN:
             pattern = _compile_pattern("|".join(re.escape(v) for v in uniq))
             for m in pattern.finditer(self._norm):
-                v = normed.get(m.group(), m.group())
-                lst = self._index.get(v)
-                if lst is not None and len(lst) >= _MAX_MENTIONS:
-                    continue
                 if not _bounded(self._norm, m.start(), len(m.group())):
                     continue
                 pos = self._imap[m.start()] if m.start() < len(self._imap) else m.start()
-                if lst is None:
-                    self._index[v] = [pos]
-                else:
-                    lst.append(pos)
-            for v in normed.values():         # values the alternation missed
-                if v not in self._index:
-                    self._scan_value(v)
+                for v, tail in normed.get(m.group(), {m.group(): ""}).items():
+                    lst = self._index.get(v)
+                    if lst is not None and len(lst) >= _MAX_MENTIONS:
+                        continue
+                    if tail and not writes_tail(self._written(m.start(), len(m.group())), tail):
+                        continue
+                    if lst is None:
+                        self._index[v] = [pos]
+                    else:
+                        lst.append(pos)
+            for folded in normed.values():    # values the alternation missed
+                for v in folded:
+                    if v not in self._index:
+                        self._scan_value(v)
         else:
-            for v in normed.values():
-                self._scan_value(v)
+            for folded in normed.values():
+                for v in folded:
+                    self._scan_value(v)
+
+    def _written(self, start: int, length: int) -> str:
+        """The report's own text behind `length` normalised characters from `start`."""
+        return self.text[self._imap[start]:self._imap[start + length - 1] + 1]
 
     def _scan_value(self, v: str) -> list[int]:
         """All word-bounded occurrences of `v` in the normalised text (exact
         and defanged), capped; stored in the index when there is one."""
         nv = _norm_with_map(v)[0]
+        tail = cased_tail(v)
         out: list[int] = []
         pos = self._norm.find(nv)
         while pos >= 0 and len(out) < _MAX_MENTIONS:
-            if _bounded(self._norm, pos, len(nv)) and pos < len(self._imap):
+            if (_bounded(self._norm, pos, len(nv)) and pos < len(self._imap)
+                    and (not tail or writes_tail(self._written(pos, len(nv)), tail))):
                 out.append(self._imap[pos])
             pos = self._norm.find(nv, pos + 1)
         if out and self._index is not None:
@@ -479,10 +491,11 @@ class ReportContext:
 
     def mention_positions(self, value: str) -> list[int]:
         """Every offset in the report where `value` is mentioned as a whole
-        word — exact or defanged (case and defang insensitive) — or []."""
+        word — exact or defanged (case and defang insensitive, but for the
+        case of a URL's path, #1421) — or []."""
         if not value:
             return []
-        key = value.lower()
+        key = fold(value)
         if self._index is not None:
             if key not in self._index:
                 self._scan_value(key)
