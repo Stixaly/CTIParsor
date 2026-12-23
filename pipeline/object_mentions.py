@@ -17,6 +17,7 @@ from models.schemas import Mention
 from pipeline.evidence_span import Span, locate, sentence_bounds, sentence_index_of
 from pipeline.markdown_text import blockquote, collapse_whitespace, escape_inline, escape_line
 from pipeline.regex_safety import compile_pattern, continues_a_word, glued_to_a_word
+from pipeline.url_case import cased_tail, writes_tail
 
 if TYPE_CHECKING:
     from models.schemas import RawEntity
@@ -64,17 +65,18 @@ def find_mentions(text: str, names_by_id: Mapping[str, Sequence[str]], *,
     A name matches case-insensitively, at a word boundary; a name in `cased`
     (compared lower-cased) only where the text writes it with an initial
     capital, since it is also an ordinary word ("Silence", not "went into
-    silence").  At most `limit` sentences per id, each collapsed to one line and
+    silence"); a URL only where its path is written with the same case (#1421).
+    At most `limit` sentences per id, each collapsed to one line and
     cut to `max_chars`.  Only ids with at least one sentence are in the result.
     """
     # The needles are lowered with the same per-character expression as the
     # sentences below, so the two sides of `find` agree even where `str.lower()`
     # is not length-preserving ("İ") (#1250).
     cased_keys = {_lower_keep_offsets(collapse_whitespace(name)) for name in cased}
-    needles: dict[str, list[tuple[str, bool]]] = {}
+    needles: dict[str, list[tuple[str, bool, str]]] = {}
     for mention_id, names in names_by_id.items():
-        kept = [(key, key in cased_keys)
-                for key in (_lower_keep_offsets(collapse_whitespace(name)) for name in names)
+        kept = [(key, key in cased_keys, cased_tail(name))
+                for key, name in ((_lower_keep_offsets(collapse_whitespace(name)), name) for name in names)
                 if len(key) >= _MIN_NAME_LENGTH]
         if kept:
             needles[mention_id] = kept
@@ -94,7 +96,7 @@ def find_mentions(text: str, names_by_id: Mapping[str, Sequence[str]], *,
         for mention_id, kept in needles.items():
             shown = found[mention_id]
             if len(shown) < limit and key not in shown and any(
-                    _named(key, lowered, name, initial_capital) for name, initial_capital in kept):
+                    _named(key, lowered, name, initial_capital, tail) for name, initial_capital, tail in kept):
                 shown.append(key)
 
     return {
@@ -147,13 +149,15 @@ def technique_description(report_name: str, sentences: Sequence[str], summary: s
     return "\n\n".join(block for block in blocks if block) or None
 
 
-def _named(sentence: str, lowered: str, name: str, initial_capital: bool) -> bool:
+def _named(sentence: str, lowered: str, name: str, initial_capital: bool, tail: str = "") -> bool:
     """Does `name` occur in `lowered` as a whole word, written in `sentence`
-    with an initial capital when `initial_capital` is set?"""
+    with an initial capital when `initial_capital` is set, and with `tail`, the
+    path of a URL, in the same case?"""
     pos = lowered.find(name)
     while pos != -1:
         if (not glued_to_a_word(lowered, pos, pos + len(name))
-                and (not initial_capital or sentence[pos].isupper())):
+                and (not initial_capital or sentence[pos].isupper())
+                and writes_tail(sentence[pos:pos + len(name)], tail)):
             return True
         pos = lowered.find(name, pos + 1)
     return False
@@ -298,13 +302,15 @@ class MentionIndex:
     def spans(self, value: str, *, entity_type: str = "", written: str | None = None,
               limit: int = MENTION_CAP) -> list[tuple[int, int]]:
         """Every whole-token occurrence of `value` (and its defanged/written
-        spellings) in the ORIGINAL coordinates, sorted and deduplicated.
+        spellings) in the ORIGINAL coordinates, sorted and deduplicated.  A
+        URL's path must be written with the same case (#1421).
         The scan is one pass per spelling — `str.find`/a flat re2 pattern —
         so it stays linear in the text however many occurrences there are;
         the cap bounds what is STORED (spans_to_mentions), not the scan."""
         if not self.text or not value or len(value) < _MIN_VALUE_LENGTH:
             return []
         found: dict[tuple[int, int], None] = {}
+        tail = cased_tail(value)
         # Defangable values (domain/url/email/ip) match through a character-class
         # pattern, so any mixed defanged spelling is found; a wrapped hash adds
         # `\s*` between its characters.  Both are flat literal runs — linear.
@@ -321,7 +327,9 @@ class MentionIndex:
                     idx, end = m.span()
                     if not _whole_token(self.low, value, idx, end):
                         continue
-                    found[(self.imap[idx], self.imap[end - 1] + 1)] = None
+                    span = (self.imap[idx], self.imap[end - 1] + 1)
+                    if writes_tail(self.text[span[0]:span[1]], tail):
+                        found[span] = None
             return sorted(found)
         # Plain value (and written form): one C-speed find per spelling.
         for needle in _needles(value, written, entity_type):
@@ -331,8 +339,9 @@ class MentionIndex:
                 if idx == -1:
                     break
                 end = idx + len(needle)
-                if _whole_token(self.low, needle, idx, end):
-                    found[(self.imap[idx], self.imap[end - 1] + 1)] = None
+                span = (self.imap[idx], self.imap[end - 1] + 1)
+                if _whole_token(self.low, needle, idx, end) and writes_tail(self.text[span[0]:span[1]], tail):
+                    found[span] = None
                 pos = idx + 1
         return sorted(found)
 

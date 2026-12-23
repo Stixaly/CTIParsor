@@ -420,6 +420,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "decision: `/a` beside `/A` is `new` instead of auto-accepted `baseline_stix`, and `/A` is no longer counted "
      "present in the report when only `/a` is cited (#1422)",
      "extraction"),
+    ("bca7d6eb", "2026-12-23",
+     "Of two URLs whose paths differ only by case, each Indicator cites its own sentence and lists its own mentions, "
+     "and takes the role the report gives it, not the other one's (#1421)",
+     "extraction"),
 )
 
 
