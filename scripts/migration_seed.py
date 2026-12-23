@@ -47,6 +47,9 @@ FIXTURES = ROOT / "tests" / "fixtures"
 # ("table.column") that stay NULL in every seeded row, and why.  The version
 # table is the migration runner's own, and so are its `_pre_vNNNN_<table>` copies.
 NOT_SEEDED: dict[str, str] = {
+    # process state of the running workers (#1442, version 34), never report data
+    "worker_diagnostics": "written by a running worker, purged with its heartbeat",
+    "diagnostic_requests": "written by the API's refresh route, not by a release",
     # written only by the export API (POST /api/jobs/{id}/export/opencti, #677), never by a release
     "export_destinations": "registered by an admin through the API, not by a release",
     "export_jobs": "written by the export push, not by a release",

@@ -99,6 +99,8 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     # llm.py
     ("GET", "/api/llm/egress"): "reader",
     ("GET", "/api/llm/diagnostic"): "reader",
+    # Read-only for the worker's answer; the refresh only asks the worker to answer again (#1442).
+    ("POST", "/api/llm/diagnostic/refresh"): "reader",
     # coverage.py
     ("GET", "/api/detection-corpora"): "reader",
     ("GET", "/api/jobs/{job_id}/coverage"): "reader",

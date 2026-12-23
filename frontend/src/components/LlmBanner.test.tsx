@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { LlmInstallBanner, LlmReportBanner, llmSkipped } from './LlmBanner'
-import type { LlmDiagnostic, StageRecord } from '../types'
+import type { EvaluatedBy, LlmDiagnostic, StageRecord } from '../types'
 
 const DIAG_NO_LLM: LlmDiagnostic = {
   provider: 'anthropic', model: 'claude-sonnet-5-5', provider_configured: false,
@@ -76,5 +76,45 @@ describe('LlmReportBanner (a report processed without an LLM)', () => {
 
     const empty = renderWithRouter(<LlmReportBanner stages={undefined} />)
     expect(empty.container).toBeEmptyDOMElement()
+  })
+})
+
+describe('LlmInstallBanner — the headline names the cause (#1442)', () => {
+  const evaluatedBy = (over: Partial<EvaluatedBy>): LlmDiagnostic => ({
+    ...DIAG_NO_LLM,
+    evaluated_by: { role: 'api', state: 'current', built_at: '2026-12-23T10:00:00Z', ...over },
+  })
+
+  it('says no worker runs when no queue loop is there to evaluate', () => {
+    renderWithRouter(<LlmInstallBanner diagnostic={evaluatedBy({ state: 'no_worker', built_at: null })} />)
+    const banner = screen.getByRole('alert')
+    expect(banner).toHaveTextContent('No worker is running')
+    expect(banner).not.toHaveTextContent('No LLM is configured')
+    expect(banner).toHaveTextContent('Technique selection, LLM relationships and figure reading did not run')
+  })
+
+  it('says the worker has not reported its state yet when it is pending', () => {
+    renderWithRouter(<LlmInstallBanner diagnostic={evaluatedBy({ state: 'pending', built_at: null })} />)
+    const banner = screen.getByRole('alert')
+    expect(banner).toHaveTextContent('The worker has not reported its LLM state yet')
+    expect(banner).not.toHaveTextContent('No LLM is configured')
+  })
+
+  it('keeps "No LLM is configured" when the provider lacks what it needs', () => {
+    renderWithRouter(<LlmInstallBanner diagnostic={evaluatedBy({ state: 'current' })} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('No LLM is configured')
+  })
+
+  it('says the LLM stage would not run when the provider is configured but the marking refuses', () => {
+    const configured: LlmDiagnostic = {
+      ...evaluatedBy({ state: 'current' }),
+      provider_configured: true,
+      missing: [],
+      stage3: { would_run: false, provider_ready: true, egress_allowed: false, reasons: ['TLP:AMBER forbids sending the report to anthropic'] },
+    }
+    renderWithRouter(<LlmInstallBanner diagnostic={configured} />)
+    const banner = screen.getByRole('alert')
+    expect(banner).toHaveTextContent('The LLM stage would not run')
+    expect(banner).not.toHaveTextContent('No LLM is configured')
   })
 })

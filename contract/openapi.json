@@ -5068,6 +5068,74 @@
         "string"
       ]
     },
+    "GET /api/llm/diagnostic response:200.evaluated_by": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.evaluated_by.built_at": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.evaluated_by.divergent": {
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.evaluated_by.divergent[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.evaluated_by.role": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.evaluated_by.state": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.evaluated_by.workers": {
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.evaluated_by.workers[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.evaluated_by.workers[].built_at": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.evaluated_by.workers[].state": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.evaluated_by.workers[].worker_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "GET /api/llm/diagnostic response:200.missing": {
       "required": true,
       "types": [
@@ -5092,6 +5160,18 @@
         "object"
       ]
     },
+    "GET /api/llm/diagnostic response:200.model_probe.available_models": {
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.model_probe.available_models[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "GET /api/llm/diagnostic response:200.model_probe.detail": {
       "required": false,
       "types": [
@@ -5109,6 +5189,38 @@
       "types": [
         "boolean",
         "null"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.model_probe.status": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.model_probe.suggestion": {
+      "required": false,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.model_probe.suggestion.value": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.model_probe.suggestion.variable": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.model_probe.timeout_s": {
+      "required": true,
+      "types": [
+        "null",
+        "number"
       ]
     },
     "GET /api/llm/diagnostic response:200.provider": {
@@ -5165,6 +5277,18 @@
         "object"
       ]
     },
+    "GET /api/llm/diagnostic response:200.vision.available_models": {
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.vision.available_models[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "GET /api/llm/diagnostic response:200.vision.image_probe": {
       "required": true,
       "types": [
@@ -5173,6 +5297,13 @@
       ]
     },
     "GET /api/llm/diagnostic response:200.vision.model": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.vision.model_source": {
       "required": true,
       "types": [
         "null",
@@ -5196,6 +5327,38 @@
       "required": false,
       "types": [
         "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.vision.status": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.vision.suggestion": {
+      "required": false,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.vision.suggestion.value": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.vision.suggestion.variable": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.vision.timeout_s": {
+      "required": true,
+      "types": [
+        "null",
+        "number"
       ]
     },
     "GET /api/llm/diagnostic response:200.vision.waived": {
@@ -10245,6 +10408,26 @@
       "media": []
     },
     "POST /api/jobs/{}/rerun response:503": {
+      "media": []
+    },
+    "POST /api/llm/diagnostic/refresh": {
+      "deprecated": false
+    },
+    "POST /api/llm/diagnostic/refresh response:202": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/llm/diagnostic/refresh response:202.requested_at": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/llm/diagnostic/refresh response:429": {
       "media": []
     },
     "POST /api/overrides": {

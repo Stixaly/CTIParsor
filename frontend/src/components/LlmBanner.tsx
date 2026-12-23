@@ -24,6 +24,15 @@ const bannerStyle: React.CSSProperties = {
 
 const linkStyle: React.CSSProperties = { fontSize: 11.5, fontWeight: 600, flexShrink: 0 }
 
+/** The headline names the cause: a missing worker or an unreported state is not a missing key (#1442). */
+const installHeadline = (d: LlmDiagnostic): string => {
+  const state = d.evaluated_by?.state
+  if (state === 'no_worker') return 'No worker is running'
+  if (state === 'pending') return 'The worker has not reported its LLM state yet'
+  if (!d.provider_configured) return 'No LLM is configured'
+  return 'The LLM stage would not run'
+}
+
 /** Dashboard: shown while the installation's Stage 3 would not run. */
 export function LlmInstallBanner({ diagnostic }: { diagnostic: LlmDiagnostic }) {
   if (diagnostic.stage3.would_run) return null
@@ -31,7 +40,7 @@ export function LlmInstallBanner({ diagnostic }: { diagnostic: LlmDiagnostic }) 
     <div role="alert" style={bannerStyle}>
       <AlertTriangle size={14} style={{ color: 'var(--warn)', flexShrink: 0 }} />
       <span style={{ flex: 1, minWidth: 220 }}>
-        <strong>No LLM is configured</strong> — Stage 3 (LLM enrichment) would not run on this
+        <strong>{installHeadline(diagnostic)}</strong> — Stage 3 (LLM enrichment) would not run on this
         installation. {WHAT_IS_MISSING}
         {diagnostic.stage3.reasons.length > 0 && (
           <span style={{ display: 'block', marginTop: 2, color: 'var(--ink-3)' }}>

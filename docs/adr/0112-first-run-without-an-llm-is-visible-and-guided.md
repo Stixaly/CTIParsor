@@ -160,3 +160,44 @@ Location header`. `pipeline/llm_diagnostic._served_models` and
 `pipeline/vlm._http_json` / `_http_get_json` all go through it.
 `tests/test_issue_1195.py` covers the refusal for every 3xx status with local
 sockets and fake key values only, and that a plain 200 still answers.
+
+## Amendment (2026-12-23): the worker answers, the probes say why (#1442, #1443, #1444)
+
+- **Who evaluates (#1442).** Each queue loop of role `worker` computes the diagnostic
+  from its own environment and probes, and publishes it (`worker_diagnostics`,
+  migration v0034, database clock) on its own thread: on its first pass, every 300 s,
+  and when the API asks (`diagnostic_requests`, read at most every 2 s). In role `api`,
+  `GET /api/llm/diagnostic` serves the newest answer of a running worker, with
+  `evaluated_by`: the state (`current`, `stale` past 900 s, `pending`, `no_worker`),
+  each running worker, and the fields on which they diverge. The API probes nothing in
+  that role. Without a running worker it reports only what its own environment shows,
+  never judges the SDK (its image has none), and says `no_worker`. Role `all` computes
+  locally, as before. `POST /api/llm/diagnostic/refresh` (reader, 10 a minute) records
+  the request.
+- **Served ids and suggestions (#1443).** `model_probe` and `vision` gain `status`,
+  `available_models` (at most 50 ids, 200 characters each, redacted, never a URL) and
+  `suggestion` (`{variable, value}`): only when ONE served id plausibly matches the
+  configured name (same name ignoring case, same part after the last `/`, a name of 4
+  characters or more that is a prefix or suffix of an id, or difflib ratio 0.9 or
+  more). Several candidates: no suggestion. A correction is copied by the operator, never
+  applied. Ollama's `x` and `x:latest` are one name. `vision.model_source` names where
+  the vision model comes from (`VISION_MODEL`, `VLLM_MODEL`, `default`). A model the
+  server lists but that refuses the image (400 or 422) is `incompatible`; `ok` needs a
+  passed image request on vLLM, and the `vision` capability the server announces on
+  Ollama, never the listing alone. A name the server lists gets no suggestion.
+- **Budgets (#1444).** `LLM_PROBE_TIMEOUT_S` (3 s) and `VISION_PROBE_TIMEOUT_S` (10 s)
+  bound the WHOLE probe, within [1, 60] (`ENV_NUMBER_BOUNDS`). The probe runs on a daemon
+  thread that is waited for at most its budget, so a server that trickles its answer
+  ends as `timeout`; the thread stops reading at the same deadline, and at most four may
+  outlive it (headers sent a byte at a time). Each probe serves the budget it ran under (`timeout_s`).
+  `LLM_TIMEOUT` and `VISION_TIMEOUT_S` are unchanged. Statuses: `ok`, `not_probed`,
+  `model_absent`, `empty_list`, `access_denied` (401, 403), `timeout`, `unreachable`,
+  `http_error`, `redirect_refused`, `invalid_response`; for the vision probe also
+  `no_backend`, `waived`, `no_model`, `incompatible`.
+- **What still holds.** No key, no base URL and no report content in any answer. Every
+  served string goes through `_serve`: credentials redacted, then every URL replaced by
+  `<url>`. Redirects are still refused (#1195). Only local providers are probed; a
+  hosted one is never called from the diagnostic.
+- **The Installation page** shows who answered and when, each status in words, the served
+  ids and the correction to copy; its Refresh button asks the worker for a new answer.
+- **Not in this change.** The on-demand inference test (#1445).

@@ -3,15 +3,33 @@ install-level LLM diagnostic of ADR-0112 (`GET /api/llm/diagnostic`).
 
 `GET /api/llm/egress` reads the environment only: no network, no LLM client.  The
 diagnostic is the one that may probe — a local provider only, bounded, and it
-never returns a secret (no key, no base URL).
+never returns a secret (no key, no base URL).  In role `api` it probes nothing: it
+serves what a running worker published (#1442), the worker being the process that
+runs Stage 3 and Stage 1f, with its SDK and its environment.
 """
-from fastapi import APIRouter, HTTPException, Query
+import json
+from datetime import datetime, timezone
+from typing import Any
 
-from api.response_models.llm import EgressPreview, LlmDiagnostic
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import ValidationError
+
+from api.db import get_conn, now_iso
+from api.queue_loop import _PG_NOW_ISO, LEASE_TIMEOUT_S, role
+from api.rate_limit import limiter
+from api.response_models.llm import DiagnosticRefresh, EgressPreview, LlmDiagnostic
 from pipeline import egress
 from pipeline.egress import EgressDecision
 
 router = APIRouter(prefix="/api/llm", tags=["llm"])
+
+#: A worker's published answer older than this is served as `stale` (#1442).
+DIAGNOSTIC_STALE_S = 900
+#: The fields a worker's answers are compared on: a divergence among running workers is reported by name.
+_COMPARED = ("provider", "model", "provider_configured", "missing", "model_probe.status", "vision.provider",
+             "vision.model", "vision.status", "egress.tlp", "stage3.would_run")
+#: The `evaluated_by` of an answer this process computed itself (role all).
+_LOCAL: dict[str, Any] = {"state": "current", "built_at": None, "workers": [], "divergent": []}
 
 
 def _verdict(decision: EgressDecision) -> dict:
@@ -38,13 +56,115 @@ def get_egress(tlp: str | None = Query(None, description="CLEAR, GREEN, AMBER, A
     }
 
 
+def _field(answer: dict[str, Any], dotted: str) -> Any:
+    value: Any = answer
+    for part in dotted.split("."):
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
+
+
+def _parse_time(text: str) -> datetime | None:
+    """An ISO 8601 time of the database clock, timezone-aware; None when it does not parse."""
+    try:
+        when = datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def _published(result_json: str | None) -> dict[str, Any] | None:
+    """A worker's published answer when it reads and fits the response model; None otherwise,
+    which counts the worker as not having published (#1442): never a 500."""
+    from pipeline.llm_diagnostic import decode_published
+
+    answer = decode_published(result_json)
+    if answer is None:
+        return None
+    try:
+        LlmDiagnostic.model_validate({**answer, "evaluated_by": {"role": "api", **_LOCAL}})
+    except ValidationError:
+        return None
+    return answer
+
+
+def _unworked(state: str, reason: str, workers: list[dict[str, Any]]) -> dict[str, Any]:
+    """The API's own environment, nothing probed: no worker has an answer to serve (#1442)."""
+    from pipeline.llm_diagnostic import from_environment
+
+    return {**from_environment(reason), "evaluated_by": {"role": "api", **_LOCAL, "state": state, "workers": workers}}
+
+
+def _from_workers() -> dict[str, Any]:
+    """Role `api`: the newest answer a running worker published.  A worker runs when its
+    heartbeat is younger than LEASE_TIMEOUT_S (database clock).  Its answer is `stale` past
+    DIAGNOSTIC_STALE_S; `pending` when a worker runs and has published nothing."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT h.worker_id, d.result_json, d.built_at, "
+            f"{_PG_NOW_ISO} AS db_now, "
+            "h.heartbeat_at::timestamptz > NOW() - make_interval(secs => ?) AS alive "
+            "FROM worker_heartbeats h LEFT JOIN worker_diagnostics d ON d.worker_id = h.worker_id",
+            (LEASE_TIMEOUT_S,),
+        ).fetchall()
+    live = [row for row in rows if row["alive"]]
+    if not live:
+        return _unworked("no_worker", "no worker is running: queued reports wait", [])
+
+    workers: list[dict[str, Any]] = []
+    answers: list[tuple[datetime, str, str, dict[str, Any]]] = []  # (built, state, built_at text, answer)
+    for row in live:
+        built = _parse_time(row["built_at"]) if row["built_at"] else None
+        now = _parse_time(row["db_now"])           # the clock that wrote built_at, not this machine's
+        answer = _published(row["result_json"]) if built is not None else None
+        if built is None or now is None or answer is None:
+            workers.append({"worker_id": row["worker_id"], "built_at": None, "state": "pending"})
+            continue
+        state = "stale" if (now - built).total_seconds() > DIAGNOSTIC_STALE_S else "current"
+        workers.append({"worker_id": row["worker_id"], "built_at": row["built_at"], "state": state})
+        answers.append((built, state, row["built_at"], answer))
+    if not answers:
+        return _unworked("pending", "the worker has not published its diagnostic yet "
+                                    "(a worker of an earlier version never does)", workers)
+
+    _, state, built_at, answer = max(answers, key=lambda entry: entry[0])
+    divergent = sorted(
+        name for name in _COMPARED
+        if len({json.dumps(_field(entry[3], name), sort_keys=True) for entry in answers}) > 1)
+    return {**answer, "evaluated_by": {"role": "api", "state": state, "built_at": built_at,
+                                       "workers": workers, "divergent": divergent}}
+
+
 @router.get("/diagnostic", response_model=LlmDiagnostic)
 def get_diagnostic():
     """The install-level LLM state (ADR-0112): the configured provider and what it
     is missing, whether its model answers (probed on a local server only), whether
     the image probe passes, whether the default marking may leave for the
     providers, and whether Stage 3 would run.  No secret in the answer: no API
-    key, no base URL — names, booleans and the names of the missing settings."""
+    key, no base URL — names, booleans and the names of the missing settings.
+    In role `api` the answer is the one a running worker published (`evaluated_by`
+    says which, and how fresh); nothing is probed by the API process (#1442)."""
+    if role() == "api":
+        return _from_workers()
     from pipeline.llm_diagnostic import diagnostic
 
-    return diagnostic()
+    return {**diagnostic(), "evaluated_by": {"role": role(), **_LOCAL}}
+
+
+@router.post("/diagnostic/refresh", status_code=202, response_model=DiagnosticRefresh,
+             responses={429: {"description": "More than 10 requests a minute from one client."}})
+@limiter.limit("10/minute")
+def refresh_diagnostic(request: Request):
+    """Ask for a fresh diagnostic (#1442).  In role `api` the request is recorded and the
+    worker publishes again within a few seconds; in role `all` the local cache is dropped.
+    Answers 202 with the time the request was recorded."""
+    if role() == "api":
+        with get_conn() as conn:
+            conn.execute(
+                f"INSERT INTO diagnostic_requests (id, requested_at) VALUES (1, {_PG_NOW_ISO}) "
+                "ON CONFLICT (id) DO UPDATE SET requested_at = excluded.requested_at")
+            row = conn.execute("SELECT requested_at FROM diagnostic_requests WHERE id = 1").fetchone()
+        return {"requested_at": row["requested_at"]}
+    from pipeline.llm_diagnostic import reset_cache
+
+    reset_cache()
+    return {"requested_at": now_iso()}

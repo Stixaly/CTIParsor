@@ -79,6 +79,13 @@ _VALID_ROLES = ("all", "api", "worker")
 # requeued, and a worker that crashes over and over (a new id at each restart)
 # leaves at most an hour of rows.  What happened before is in the logs.
 WORKER_ROW_RETENTION_S = 3600
+# A worker publishes its LLM diagnostic (worker_diagnostics, #1442) this often when
+# nothing asked for one; the API's refresh request is read at most this often.
+DIAGNOSTIC_PUBLISH_S = 300
+DIAGNOSTIC_REQUEST_CHECK_S = 2.0
+# After a computation or a publication that failed, the wait before the next try: a
+# pending request would otherwise run the probes again at every check.
+DIAGNOSTIC_RETRY_S = 30.0
 
 JOB_NOTIFY_CHANNEL = "ctiparsor_job_queued"
 REBUILD_NOTIFY_CHANNEL = "ctiparsor_rebuild_queued"
@@ -652,18 +659,52 @@ def stamp_worker(worker_id: str, *, role: str, max_concurrent: int, started_at: 
             "DELETE FROM worker_heartbeats WHERE heartbeat_at::timestamptz < NOW() - make_interval(secs => ?)",
             (WORKER_ROW_RETENTION_S,),
         )
-        return True
     except Exception as exc:
         logger.error("Exception in stamp_worker: %s", _safe_error(exc))
         return False
+    try:
+        # A diagnostic whose loop has no heartbeat row any more belongs to nobody (#1442).
+        # On its own: this housekeeping says nothing of the worker's health.
+        conn.execute("DELETE FROM worker_diagnostics WHERE worker_id NOT IN (SELECT worker_id FROM worker_heartbeats)")
+    except Exception as exc:
+        logger.error("Exception in stamp_worker (diagnostics): %s", _safe_error(exc))
+    return True
 
 
 def forget_worker(worker_id: str) -> None:
-    """Delete a loop's worker_heartbeats row when it stops cleanly; never raises."""
+    """Delete a loop's worker_heartbeats row, and its published diagnostic, when it stops cleanly; never raises."""
     try:
-        get_conn().execute("DELETE FROM worker_heartbeats WHERE worker_id=?", (worker_id,))
+        conn = get_conn()
+        conn.execute("DELETE FROM worker_heartbeats WHERE worker_id=?", (worker_id,))
+        conn.execute("DELETE FROM worker_diagnostics WHERE worker_id=?", (worker_id,))
     except Exception as exc:
         logger.error("Exception in forget_worker: %s", _safe_error(exc))
+
+
+def publish_diagnostic(worker_id: str, result_json: str) -> bool:
+    """Write this loop's LLM diagnostic (worker_diagnostics, #1442) with the server's clock;
+    never raises: a failure is logged and returns False."""
+    try:
+        get_conn().execute(
+            "INSERT INTO worker_diagnostics (worker_id, result_json, built_at) "
+            f"VALUES (?,?,{_PG_NOW_ISO}) "
+            "ON CONFLICT (worker_id) DO UPDATE SET result_json = excluded.result_json, built_at = excluded.built_at",
+            (worker_id, result_json),
+        )
+        return True
+    except Exception as exc:
+        logger.error("Exception in publish_diagnostic: %s", _safe_error(exc))
+        return False
+
+
+def requested_diagnostic_at() -> str | None:
+    """When the API last asked for a fresh diagnostic (diagnostic_requests, #1442), or None; never raises."""
+    try:
+        row = get_conn().execute("SELECT requested_at FROM diagnostic_requests WHERE id = 1").fetchone()
+    except Exception as exc:
+        logger.error("Exception in requested_diagnostic_at: %s", _safe_error(exc))
+        return None
+    return row["requested_at"] if row else None
 
 
 def _default_spawn(job_id: str, file_path: str, original_filename: str, on_exit: Callable[[str], None]) -> Any:
@@ -741,6 +782,13 @@ class WorkerLoop:
         self._wake_lock = threading.Lock()
         self._wake_r: int | None = None
         self._wake_w: int | None = None
+        # The LLM diagnostic (#1442): one computation thread at a time; the API's request
+        # is read at most every DIAGNOSTIC_REQUEST_CHECK_S; the newest request answered.
+        self._diag_thread: threading.Thread | None = None
+        self._diag_last_mono = float("-inf")       # -inf: the first pass publishes
+        self._diag_checked_mono = float("-inf")
+        self._diag_seen_request: str | None = None
+        self._diag_failed = False
 
     @property
     def running_ids(self) -> list[str]:
@@ -941,6 +989,48 @@ class WorkerLoop:
             return True
         return False
 
+    def diagnose_if_due(self, now: float | None = None) -> bool:
+        """Start the LLM diagnostic on its own thread when it is due: on the first pass, every
+        DIAGNOSTIC_PUBLISH_S, or once the API has asked for a fresh one (#1442).  Only role
+        `worker` publishes, and never two computations at once; the claim and the heartbeat
+        never wait for it.  Return True when it started one."""
+        if self.role != "worker" or self._stop.is_set():
+            return False
+        now = now or time.monotonic()
+        if self._diag_thread is not None and self._diag_thread.is_alive():
+            return False
+        if self._diag_failed and now - self._diag_last_mono < DIAGNOSTIC_RETRY_S:
+            return False
+        request = None
+        if now - self._diag_checked_mono >= DIAGNOSTIC_REQUEST_CHECK_S:
+            self._diag_checked_mono = now
+            request = requested_diagnostic_at()
+        asked = request is not None and (self._diag_seen_request is None or request > self._diag_seen_request)
+        if not asked and now - self._diag_last_mono < DIAGNOSTIC_PUBLISH_S:
+            return False
+        self._diag_last_mono = now
+        self._diag_failed = True                   # until the thread has published
+        self._diag_thread = threading.Thread(target=self._publish_diagnostic, args=(request,),
+                                             name="worker-diagnostic", daemon=True)
+        self._diag_thread.start()
+        return True
+
+    def _publish_diagnostic(self, request: str | None) -> None:
+        """The thread of diagnose_if_due: the diagnostic from this worker's own environment and
+        probes, published under this loop's id.  Never raises: a failure is logged."""
+        try:
+            from pipeline.llm_diagnostic import diagnostic, encode_published
+
+            result = encode_published(diagnostic(fresh=True))
+            if self._stop.is_set():
+                return                      # forget() ran meanwhile: no row for a stopped loop
+            if publish_diagnostic(self.worker_id, result):
+                self._diag_failed = False
+                if request is not None:
+                    self._diag_seen_request = request
+        except Exception as exc:
+            logger.error("Exception in worker diagnostic: %s", _safe_error(exc))
+
     def stop_cancelled_if_due(self, now: float | None = None) -> int:
         """Stop the subprocesses of the jobs this loop runs that are no longer its to run; return how many.
 
@@ -1052,6 +1142,11 @@ class WorkerLoop:
         except Exception as exc:
             logger.error("Exception in run_once heartbeat_if_due: %s", _safe_error(exc))
             db_ok = False
+        try:
+            # #1442: the LLM diagnostic runs on its own thread; this only starts it when it is due.
+            self.diagnose_if_due()
+        except Exception as exc:
+            logger.error("Exception in run_once diagnose_if_due: %s", _safe_error(exc))
         try:
             # Housekeeping beside the heartbeat (#1150): throttled inside, so most passes
             # return at once; its own per-job errors are logged there.

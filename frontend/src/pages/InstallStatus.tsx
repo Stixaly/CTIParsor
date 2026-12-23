@@ -3,16 +3,22 @@
 // provider, whether its model answers, whether the image probe passes, whether
 // the default marking may leave the machine — then the qualified configuration
 // of ADR-0100 to copy, and the link to docs/configuration.md.  The route never
-// returns a secret, so the page shows it as it is.
+// returns a secret, so the page shows it as it is.  Refresh asks the worker that
+// runs the probes to evaluate them again, and waits for its answer (#1442).
 
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Activity, AlertTriangle, CheckCircle2, Loader2, XCircle } from 'lucide-react'
-import { fetchLlmDiagnostic, errorDetail } from '../api/client'
-import type { LlmDiagnostic } from '../types'
+import { fetchLlmDiagnostic, refreshLlmDiagnostic, errorDetail } from '../api/client'
+import type { EvaluatedBy, LlmDiagnostic, ModelProbe, ModelSuggestion, VisionStatus } from '../types'
 
 const SERIF = "'Source Serif 4', Georgia, serif"
 const MONO = "'JetBrains Mono', ui-monospace, monospace"
+
+// After Refresh on a role `api` page: poll the diagnostic every 2 s, 20 s at most (#1442).
+const WORKER_POLL_MS = 2_000
+const WORKER_WAIT_MS = 20_000
 
 // The qualified configuration of ADR-0100 — the one documented place is
 // docs/configuration.md#qualified-for-10; this block is the copy of it.
@@ -27,6 +33,8 @@ VISION_PROVIDER=vllm
 WORKER_JOB_TIMEOUT=3600`
 
 const CONFIG_DOC_URL = 'https://github.com/Stixaly/CTIParsor/blob/main/docs/configuration.md#qualified-for-10'
+
+const alertStyle: React.CSSProperties = { padding: '12px 14px', borderRadius: 10, fontSize: 13, color: 'var(--ink-2)', background: 'color-mix(in oklab, var(--no) 8%, var(--bg-elev))', border: '1px solid color-mix(in oklab, var(--no) 30%, var(--rule))' }
 
 function Row({ label, children, tone }: { label: string; children: React.ReactNode; tone?: string }) {
   return (
@@ -54,6 +62,131 @@ const unknown = (text: string) => (
     <AlertTriangle size={13} /> {text}
   </span>
 )
+const warn = (text: string) => (
+  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--warn)' }}>
+    <AlertTriangle size={13} /> {text}
+  </span>
+)
+
+// What a probe's status says, in words; the server's detail follows it (#1443).
+const PROBE_LABELS: Record<string, string> = {
+  model_absent: 'the server answers but does not serve this model',
+  empty_list: 'the server answers but lists no model',
+  access_denied: 'the server refused the access (HTTP 401 or 403)',
+  unreachable: 'the server cannot be reached',
+  http_error: 'the server answered with an HTTP error',
+  redirect_refused: 'the server redirected the request, and the redirect was refused',
+  invalid_response: 'the server answered with something that is not a model list',
+}
+// The image probe adds what a model may still not do, whatever it lists (#1443).
+const IMAGE_LABELS: Record<string, string> = {
+  ...PROBE_LABELS,
+  incompatible: 'the model does not read images',
+  no_model: 'no vision model is configured',
+  no_backend: 'no vision backend is configured',
+}
+// Where the vision model comes from (#1443).
+const MODEL_SOURCE_LABELS: Record<string, string> = {
+  VISION_MODEL: 'set by VISION_MODEL',
+  VLLM_MODEL: 'inherited from VLLM_MODEL',
+  default: "the provider's default",
+}
+
+/** The label of a probe status; null when there is none (an older server, or a status not listed). */
+function statusLabel(status: string | undefined, timeoutS: number | null | undefined, labels: Record<string, string>): string | null {
+  if (!status) return null
+  if (status === 'timeout') return timeoutS != null ? `no answer within ${timeoutS} s` : 'no answer in time'
+  return labels[status] ?? null
+}
+
+const withDetail = (label: string, detail: string) => (detail ? `${label} — ${detail}` : label)
+
+/** The text probe's reason when it is not reachable; an older server gets the old text. */
+const probeMsg = (p: ModelProbe): string => {
+  const label = statusLabel(p.status, p.timeout_s, PROBE_LABELS)
+  return label ? withDetail(label, p.detail) : `unreachable — ${p.detail}`
+}
+
+/** The image probe's reason; the server's own reason when no status names one. */
+const imageMsg = (v: VisionStatus): string => {
+  const label = statusLabel(v.status, v.timeout_s, IMAGE_LABELS)
+  return label ? withDetail(label, v.reason) : v.reason
+}
+
+const localTime = (iso: string | null | undefined): string | null => (iso ? new Date(iso).toLocaleString() : null)
+
+/** The models the server lists, folded; nothing when it lists none.  Listed is not capable (#1443). */
+function ServedModels({ models }: { models: string[] }) {
+  if (models.length === 0) return null
+  return (
+    <details style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--ink-3)' }}>
+      <summary style={{ cursor: 'pointer' }}>Models the server lists ({models.length})</summary>
+      <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontFamily: MONO, fontSize: 12 }}>
+        {models.map(m => <li key={m}>{m}</li>)}
+      </ul>
+    </details>
+  )
+}
+
+/** A copyable `.env` correction (#1443).  Nothing is applied: the user copies it. */
+function Suggestion({ s }: { s: ModelSuggestion }) {
+  const text = `${s.variable}=${s.value}`
+  const [note, setNote] = useState<string | null>(null)
+  const copy = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
+      await navigator.clipboard.writeText(text)
+      setNote('Copied.')
+    } catch {
+      // No silent failure: the line is shown so it can be copied by hand.
+      setNote(`Clipboard unavailable — copy by hand: ${text}`)
+    }
+  }
+  return (
+    <span style={{ display: 'block', marginTop: 4, color: 'var(--ink-2)' }}>
+      Suggestion: <code style={{ fontFamily: MONO, fontSize: 12 }}>{text}</code>{' '}
+      <button className="btn-ghost" style={{ fontSize: 11.5 }} onClick={copy}>Copy</button>
+      <span style={{ display: 'block', color: 'var(--ink-3)' }}>Change it in .env, then restart the worker.</span>
+      {note && <span role="status" style={{ display: 'block', color: 'var(--ink-3)' }}>{note}</span>}
+    </span>
+  )
+}
+
+/** Who evaluated the diagnostic, and whether its answer is current (#1442). */
+function EvaluatedByBlock({ e }: { e: EvaluatedBy }) {
+  const at = localTime(e.built_at)
+  const workers = e.workers ?? []
+  const divergent = e.divergent ?? []
+  let answer: React.ReactNode
+  if (e.role !== 'api') answer = ok('this process')
+  else if (e.state === 'current') answer = ok(at ? `the worker, ${at}` : 'the worker')
+  else if (e.state === 'stale') answer = warn(`${at ? `the worker, ${at}` : 'the worker'} — this answer is old: the worker has not published a newer one`)
+  else if (e.state === 'pending') answer = unknown('a worker is running, its diagnostic is not published yet')
+  else answer = bad('no worker is running: queued reports wait')
+  return (
+    <section style={{ background: 'var(--bg-elev)', border: '1px solid var(--rule)', borderRadius: 12, padding: '14px 18px' }}>
+      <h2 style={{ margin: '0 0 6px', fontFamily: SERIF, fontSize: 17, fontWeight: 700, color: 'var(--ink)' }}>
+        Evaluated by
+      </h2>
+      <Row label="Answer">{answer}</Row>
+      {workers.length > 1 && (
+        <Row label="Workers">
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            {workers.map(w => (
+              <li key={w.worker_id}>
+                <code style={{ fontFamily: MONO, fontSize: 12 }}>{w.worker_id}</code> — {w.state}
+                {localTime(w.built_at) ? `, ${localTime(w.built_at)}` : ''}
+              </li>
+            ))}
+          </ul>
+        </Row>
+      )}
+      {divergent.length > 0 && (
+        <Row label="Divergence">{warn(`The running workers disagree on: ${divergent.join(', ')}`)}</Row>
+      )}
+    </section>
+  )
+}
 
 function Stage3Block({ d }: { d: LlmDiagnostic }) {
   const s = d.stage3
@@ -77,8 +210,10 @@ function Stage3Block({ d }: { d: LlmDiagnostic }) {
           ? unknown(`not probed — ${d.model_probe.detail}`)
           : d.model_probe.reachable
             ? ok('the server lists this model')
-            : bad(`unreachable — ${d.model_probe.detail}`)}
+            : bad(probeMsg(d.model_probe))}
+        {d.model_probe.suggestion && <Suggestion s={d.model_probe.suggestion} />}
       </Row>
+      <ServedModels models={d.model_probe.available_models ?? []} />
       <Row label="Would run">
         {s.would_run ? ok('yes') : bad('no')}
         {s.reasons.length > 0 && (
@@ -101,17 +236,26 @@ function VisionBlock({ d }: { d: LlmDiagnostic }) {
       <Row label="Provider">
         {v.provider === null
           ? <span>none named — no figure is sent</span>
-          : <><code style={{ fontFamily: MONO, fontSize: 12 }}>{v.provider}</code>{v.model ? ` / ${v.model}` : ''}</>}
+          : <>
+            <code style={{ fontFamily: MONO, fontSize: 12 }}>{v.provider}</code>{v.model ? ` / ${v.model}` : ''}
+            {v.model && v.model_source && (
+              <span style={{ color: 'var(--ink-3)' }}> ({MODEL_SOURCE_LABELS[v.model_source] ?? v.model_source})</span>
+            )}
+          </>}
       </Row>
       <Row label="Image probe">
         {v.waived
           ? unknown('waived by VISION_ASSUME_CAPABLE')
           : v.image_probe === null
-            ? unknown(`not run — ${v.reason}`)
+            ? unknown(`not run — ${imageMsg(v)}`)
             : v.image_probe
               ? ok('passed')
-              : bad(`did not pass — ${v.reason}`)}
+              : <>
+                {bad(`did not pass — ${imageMsg(v)}`)}
+                {v.suggestion && <Suggestion s={v.suggestion} />}
+              </>}
       </Row>
+      <ServedModels models={v.available_models ?? []} />
     </section>
   )
 }
@@ -146,6 +290,48 @@ export default function InstallStatus() {
     refetchInterval: 30_000,
     retry: false,
   })
+  const [posting, setPosting] = useState(false)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
+  // The answer a role `api` page waits for: the built_at it showed before the click (#1442).
+  const [awaiting, setAwaiting] = useState<{ before: string | null } | null>(null)
+  const [workerSilent, setWorkerSilent] = useState(false)
+
+  // Poll until the worker publishes: the timers go on unmount, and when the wait ends.
+  useEffect(() => {
+    if (!awaiting) return
+    const poll = setInterval(() => { void refetch() }, WORKER_POLL_MS)
+    const giveUp = setTimeout(() => {
+      setAwaiting(null)
+      setWorkerSilent(true)
+    }, WORKER_WAIT_MS)
+    return () => {
+      clearInterval(poll)
+      clearTimeout(giveUp)
+    }
+  }, [awaiting, refetch])
+
+  // A new answer: its built_at differs from the one before the click.
+  useEffect(() => {
+    if (awaiting && data && data.evaluated_by?.built_at !== awaiting.before) setAwaiting(null)
+  }, [awaiting, data])
+
+  const onRefresh = async () => {
+    setRefreshError(null)
+    setWorkerSilent(false)
+    setPosting(true)
+    try {
+      await refreshLlmDiagnostic()
+    } catch (err) {
+      // The page keeps the data it shows: the error is said beside it.
+      setRefreshError(errorDetail(err))
+      return
+    } finally {
+      setPosting(false)
+    }
+    if (data?.evaluated_by?.role === 'api') setAwaiting({ before: data.evaluated_by.built_at })
+    else await refetch()
+  }
+  const busy = posting || awaiting !== null || isFetching
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -160,8 +346,8 @@ export default function InstallStatus() {
           <span style={{ fontSize: 13, color: 'var(--ink-4)' }}>/</span>
           <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--ink-2)' }}>Status</span>
         </div>
-        <button className="btn-ghost" style={{ fontSize: 11.5 }} onClick={() => refetch()} disabled={isFetching}>
-          {isFetching ? 'Refreshing…' : 'Refresh'}
+        <button className="btn-ghost" style={{ fontSize: 11.5 }} onClick={onRefresh} disabled={busy}>
+          {busy ? 'Refreshing…' : 'Refresh'}
         </button>
       </div>
 
@@ -182,12 +368,26 @@ export default function InstallStatus() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ink-4)', padding: '24px 0' }}>
             <Loader2 size={18} className="animate-spin" /> Loading…
           </div>
-        ) : isError ? (
-          <div role="alert" style={{ padding: '12px 14px', borderRadius: 10, fontSize: 13, color: 'var(--ink-2)', background: 'color-mix(in oklab, var(--no) 8%, var(--bg-elev))', border: '1px solid color-mix(in oklab, var(--no) 30%, var(--rule))' }}>
+        ) : isError && !data ? (
+          <div role="alert" style={alertStyle}>
             The diagnostic could not be read ({errorDetail(error)}).
           </div>
         ) : data ? (
           <>
+            {refreshError && (
+              <div role="alert" style={alertStyle}>
+                The refresh was not requested ({refreshError}).
+              </div>
+            )}
+            {isError && (
+              <div role="alert" style={alertStyle}>
+                The diagnostic could not be read again ({errorDetail(error)}). The figures below are the last ones read.
+              </div>
+            )}
+            {workerSilent && (
+              <p role="status" style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-3)' }}>The worker has not answered yet.</p>
+            )}
+            {data.evaluated_by && <EvaluatedByBlock e={data.evaluated_by} />}
             <Stage3Block d={data} />
             <VisionBlock d={data} />
             <EgressBlock d={data} />
