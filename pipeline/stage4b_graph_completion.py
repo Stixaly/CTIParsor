@@ -92,6 +92,7 @@ from pipeline import attack_data
 from pipeline.aliases import mitre_id_for
 from pipeline.calibration import cap_confidence
 from pipeline.comention_provenance import COMENTION_RULE_PREFIX, identify_comention_edges
+from pipeline.generic_relations import GENERIC_VERB
 from pipeline.regex_safety import compile_pattern
 from pipeline.stix_access import field as stix_field
 from pipeline.stix_rel_spec import SDO_TYPES, rel_is_suggested
@@ -340,6 +341,13 @@ def _pol_index(policy: Optional[dict]) -> dict[str, dict]:
             if s and t:
                 idx[f"{s}>{t}"] = rule
     return idx
+
+
+def _is_pinned(src_type: str, tgt_type: str, pol_index: dict) -> bool:
+    """Does an enabled pinned rule set the verb of this type pair?"""
+    rule = pol_index.get(f"{src_type}>{tgt_type}")
+    return bool(rule and rule.get("enabled", True) and rule.get("mode") == "pin"
+                and rule.get("verb") in VALID_REL_TYPES)
 
 
 def _apply_pin(verb: str, src_type: str, tgt_type: str, pol_index: dict) -> str:
@@ -901,6 +909,8 @@ def _infer_transitive(
 # completion, so it is not in the graph here.
 LONG_DISTANCE_TYPES: frozenset[str] = SDO_TYPES - {"indicator", "report"}
 _NOT_AN_SDO = "not_an_sdo"
+# The reason of a `related-to` it proposed that no rule asks for (ADR-0146).
+GENERIC_LINK = "generic_link"
 
 
 def _connected_components(node_ids: set[str], rels: list) -> list[set[str]]:
@@ -938,6 +948,7 @@ def _infer_long_distance(
     cfg: dict,
     stats: CompletionStats,
     forbidden: Optional[dict[tuple[str, str, str], str]] = None,
+    generic_links: bool = True,
 ) -> None:
     """CTINexus Phase 3: pick a central node per disconnected sub-graph and ask
     ``infer`` for the relation to the report's topic node.
@@ -1001,6 +1012,9 @@ def _infer_long_distance(
             continue
         if _refuse(key, "long-distance", [], forbidden or {}, stats):
             continue
+        if not generic_links and verb == GENERIC_VERB and not _is_pinned(_otype(s), _otype(t), pol_index):
+            _refuse(key, "long-distance", [], {key: GENERIC_LINK}, stats)
+            continue
         stix_objects.append(
             _make_inferred_rel(
                 s, verb, t, edge.confidence, "long-distance", [],
@@ -1021,6 +1035,7 @@ def complete_graph(
         Callable[[object, object, str], Optional[InferredEdge]]
     ] = None,
     forbidden: Optional[dict[tuple[str, str, str], str]] = None,
+    generic_links: bool = True,
 ) -> CompletionStats:
     """Enrich ``stix_objects`` in place with alias merges + inferred edges.
 
@@ -1031,6 +1046,9 @@ def complete_graph(
     does not ship (REJECTED_BY_ANALYST, HELD_FOR_REVIEW): no engine adds such a
     triple, nor the reverse of one whose verb names no direction, and each
     refusal lands in ``stats.refused``.
+
+    ``generic_links`` False refuses a `related-to` of the long-distance inferer that
+    no pinned rule asks for (ADR-0146): a model's guess that names no relationship.
     """
     stats = CompletionStats()
     cfg = _completion_cfg(policy)
@@ -1073,7 +1091,7 @@ def complete_graph(
         try:
             _infer_long_distance(
                 stix_objects, report_text, long_distance_infer,
-                pol_index, cfg, stats, forbidden,
+                pol_index, cfg, stats, forbidden, generic_links,
             )
         except Exception as exc:
             stats.notes.append(f"long-distance inference failed: {exc}")

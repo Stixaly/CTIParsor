@@ -44,6 +44,7 @@ from pipeline.detection.suricata_atoms import parse_options, rule_body, rule_hea
 from pipeline.detection.yara_atoms import split_rules
 from pipeline.detection.yara_check import DOES_NOT_COMPILE, prepare_embedded_rule
 from pipeline.edge_justification import justify
+from pipeline.generic_relations import GENERIC_VERB, HELD_REASONS, GenericReview, origin_of
 from pipeline.host_artifacts import has_literal_value
 from pipeline.ioc_role import MALICIOUS as ROLE_MALICIOUS
 from pipeline.ioc_role import OBSERVABLE_IOC_TYPES as _OBSERVABLE_IOC_TYPES
@@ -64,6 +65,7 @@ from pipeline.regex_safety import PY_WHITESPACE, compile_pattern
 from pipeline.report_markdown import opencti_file, report_description
 from pipeline.stage3_llm import LLMEnrichmentResult
 from pipeline.stage4b_graph_completion import (
+    HELD_FOR_REVIEW,
     REJECTED_BY_ANALYST,
     CompletionStats,
     RefusedRelationship,
@@ -929,6 +931,7 @@ def build_stix_bundle(
     indicators: bool = True,
     withheld_entity_names: Mapping[str, str] | None = None,
     object_property_infer: Callable[[str, str, list[str]], str] | None = None,
+    generic_review: GenericReview | None = None,
 ) -> stix2.Bundle:
     """
     Converts all extracted entities to STIX 2.1 objects and returns a Bundle.
@@ -1005,6 +1008,12 @@ def build_stix_bundle(
       baseline, when it has one, is re-issued as an upsert in place of a
       CTIParsor Report (its `verbatim` and `trusted` are filled).  Without it
       the bundle is the same as before.
+
+    generic_review — optional GenericReview (ADR-0146).  With it, a row that
+      ends as `related-to` and that nobody decided is left out, recorded in the
+      ledger as `dropped / held_for_review` and returned in its `held`; the
+      long-distance step proposes no `related-to` either.  Without it every row
+      ships, as a caller that stores nothing expects.
 
     refused_relationships — the relationship rows that do not ship: rejected
       by an analyst, or held for review and not yet decided (ADR-0082).  Each
@@ -1866,6 +1875,30 @@ def build_stix_bundle(
                     forbidden.pop((edge.source.id, edge.rel_type, edge.target.id), None)
         return forbidden
 
+    def _row_edge_of(rel) -> _RowEdge:
+        # A `targets` row may name a country or sector that only the targeted
+        # lists put in the bundle, as the targets product does (issue #383).
+        return _resolve_row(rel, targeted=rel.relationship_type.strip().lower() == "targets")
+
+    def _hold_generic_rows() -> dict[int, _RowEdge]:
+        """The rows of `generic_review` that end as a `related-to` nobody decided (ADR-0146).
+        A row whose triple a decided row also names is no news: it merges into that one."""
+        if generic_review is None:
+            return {}
+        generic: dict[int, _RowEdge] = {}
+        decided: set[tuple[str, str, str]] = set()
+        for i, rel in enumerate(llm_result.relationships):
+            edge = _row_edge_of(rel)
+            if edge.dropped is not None or edge.rel_type != GENERIC_VERB:
+                continue
+            if i in generic_review.decided or _policy_pins(edge.source, edge.target, _pol_index):
+                decided.add((edge.source.id, edge.rel_type, edge.target.id))
+            else:
+                generic[i] = edge
+        held = {i: e for i, e in generic.items() if (e.source.id, e.rel_type, e.target.id) not in decided}
+        generic_review.held = {i: HELD_REASONS[origin_of(e.changes)] for i, e in held.items()}
+        return held
+
     def _refused_by_review(src, verb: str, tgt, origin: str,
                            forbidden: dict[tuple[str, str, str], str], **info: Any) -> bool:
         """True when the edge `_add_relationship` would build from these (the
@@ -2265,7 +2298,12 @@ def build_stix_bundle(
     # their own — an IoC association (checked in its loop, above), the targets
     # product, a pinned rule, graph completion — builds its triple, nor the
     # reverse of one whose verb names no direction.
-    _forbidden = _forbidden_triples(refused_relationships or (), llm_result.relationships)
+    _held_rows = _hold_generic_rows()
+    _forbidden = _forbidden_triples(
+        [*(refused_relationships or ()),
+         *(RefusedRelationship(r.source_value, r.relationship_type, r.target_value, HELD_FOR_REVIEW)
+           for i, r in enumerate(llm_result.relationships) if i in _held_rows)],
+        [r for i, r in enumerate(llm_result.relationships) if i not in _held_rows])
 
     # --- Targets SROs: the report's only threat actor → targets → locations and sectors ---
     # The LLM's lists say what the report targets, not which actor targets it,
@@ -2310,10 +2348,13 @@ def build_stix_bundle(
     # --- SROs — semantic relationships (deduplicated, spec-validated) ---
     # Reuses the shared seen_rel_keys set so a semantic edge that duplicates a
     # targets/indicates edge created above is also collapsed.
-    for rel in llm_result.relationships:
-        # A `targets` row may name a country or sector that only the targeted
-        # lists put in the bundle, as the targets product above does (issue #383).
-        row_edge = _resolve_row(rel, targeted=rel.relationship_type.strip().lower() == "targets")
+    for _row, rel in enumerate(llm_result.relationships):
+        if _row in _held_rows and generic_review is not None:
+            _held = _held_rows[_row]
+            led.relationship(rel, "dropped", reason=HELD_FOR_REVIEW, detail=generic_review.held[_row],
+                             source_ref=_held.source.id, target_ref=_held.target.id, changes=_held.changes)
+            continue
+        row_edge = _row_edge_of(rel)
         if row_edge.dropped is not None:
             led.relationship(rel, "dropped", reason=row_edge.dropped, **row_edge.info)
             continue
@@ -2377,6 +2418,8 @@ def build_stix_bundle(
                              source_ref=source.id, target_ref=target.id)
             continue
 
+        if generic_review is not None:
+            generic_review.shipped.add(_row)
         _row_times = list(getattr(rel, "times", None) or [])
         _existing_id = _existing_rel_id(rel_key) if rel_key in seen_rel_keys else None
         if rel_key in seen_rel_keys and _existing_id is None:
@@ -2520,6 +2563,7 @@ def build_stix_bundle(
             report_text=report_text,
             long_distance_infer=long_distance_infer,
             forbidden=_forbidden,
+            generic_links=generic_review is None,
         )
     else:
         # Turned off for this run (an ablation, ADR-0059): nothing added.
@@ -4393,6 +4437,22 @@ def _materialise_pinned_edges(
     return PinStats(budget=_max_pinned, mode=mode, rules=stats_rules, refused=refused)
 
 
+def _policy_rule(source, target, pol_index: dict) -> dict | None:
+    """The rule of `pol_index` for this pair of types, pinned or not."""
+    for key in _policy_pair_keys(getattr(source, "type", ""), getattr(target, "type", "")):
+        rule = pol_index.get(key)
+        if rule is not None:
+            return rule
+    return None
+
+
+def _policy_pins(source, target, pol_index: dict) -> bool:
+    """Does an enabled pinned rule set the verb of this pair?"""
+    rule = _policy_rule(source, target, pol_index) if pol_index else None
+    return bool(rule and rule.get("enabled", True) and rule.get("mode") == "pin"
+                and rule.get("verb") in VALID_REL_TYPES)
+
+
 def _apply_policy(
     rel_type: str,
     source,
@@ -4407,18 +4467,9 @@ def _apply_policy(
     pipeline-inferred verb.  The final verb is always validated against
     VALID_REL_TYPES; invalid verbs fall back to "related-to".
     """
-    if pol_index:
-        src_type = getattr(source, "type", "")
-        tgt_type = getattr(target, "type", "")
-        rule = None
-        for _key in _policy_pair_keys(src_type, tgt_type):
-            rule = pol_index.get(_key)
-            if rule is not None:
-                break
-        if rule and rule.get("enabled", True) and rule.get("mode") == "pin":
-            pinned_verb = rule.get("verb", rel_type)
-            if pinned_verb in VALID_REL_TYPES:
-                rel_type = pinned_verb
+    if _policy_pins(source, target, pol_index):
+        rule = _policy_rule(source, target, pol_index)
+        rel_type = rule["verb"] if rule else rel_type
     return rel_type if rel_type in VALID_REL_TYPES else "related-to"
 
 

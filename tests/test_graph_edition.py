@@ -489,7 +489,7 @@ def test_the_bundle_rebuilt_after_a_split_is_coherent(temp_db, temp_db_client, m
     _entity(temp_db, job, "e-a", "APT29", "threat_actor")
     _entity(temp_db, job, "e-x", "WellMess", "malware")
     _rel(temp_db, job, "r1", "APT29", "uses", "WellMess")
-    _rel(temp_db, job, "r2", "WellMess", "communicates-with", "APT29")
+    _rel(temp_db, job, "r2", "WellMess", "authored-by", "APT29")
 
     resp = _split(temp_db_client, job, "e-a", "APT29 Cluster", "threat_actor", move=["r1", "r2"])
     assert resp.status_code == 200, resp.text
@@ -507,7 +507,7 @@ def test_the_bundle_rebuilt_after_a_split_is_coherent(temp_db, temp_db_client, m
     assert _names(bundle_json, "intrusion-set") == ["APT29"]
     assert _names(bundle_json, "threat-actor") == ["APT29 Cluster"]
     pairs = _sro_pairs(bundle_json)
-    # Both moved edges now land on the cluster entity (Stage 4 may rewrite the
-    # verb for an invalid pair — the endpoint is what the split moved).
+    # Both moved edges now land on the cluster entity.  Their verbs are valid for
+    # the pair: one Stage 4 turned into a `related-to` would wait for review (ADR-0146).
     assert ("APT29 Cluster", "uses", "WellMess") in pairs
-    assert any(p[0] == "WellMess" and p[2] == "APT29 Cluster" for p in pairs)
+    assert ("WellMess", "authored-by", "APT29 Cluster") in pairs

@@ -5,9 +5,10 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { enrichmentView, isImported, type AssertionStatus, type EnrichmentStatus, type Relationship, type TemporalAssertion } from '../../types'
-import { ENRICH_FILTERS, REL_TYPES, confPct, heldPending, heldTitle, relNeedsReview, typeDot, typeLabel, verbsForPair, type EnrichFilter } from './tokens'
+import { ENRICH_FILTERS, REL_TYPES, confPct, heldPending, heldTitle, isGenericHeld, relNeedsReview, typeDot, typeLabel, verbsForPair, type EnrichFilter } from './tokens'
 import { EnrichmentBadge, IMPORTED_TITLE } from './MarginaliaCard'
 import { useReadOnly } from './readOnly'
+import { UNIVERSAL_VERBS } from '../../stix/relConstraints'
 
 export type BulkAction = 'accept' | 'reject' | 'reset'
 
@@ -203,6 +204,11 @@ function RelCard({ r, onAccept, onReject, onReset, onJump, onChangeType, onChang
   const datesText = r.start_time || r.stop_time
     ? `${shortDate(r.start_time) || '?'} → ${shortDate(r.stop_time) || '?'}`
     : '+ dates'
+  // ADR-0146: a generic link held for want of a precise verb is named here, one button
+  // per verb STIX allows for the pair (source → target only, universal verbs left out).
+  const preciseVerbs = isGenericHeld(r) && !imported && !readOnly && srcType && tgtType
+    ? verbsForPair(srcType, tgtType).valid.filter(v => !UNIVERSAL_VERBS.includes(v)).slice(0, 6)
+    : []
 
   return (
     <div className={`rel-card ${acceptedByPerson ? 'rok' : ''} ${r.accepted === false ? 'rno' : ''}`}>
@@ -268,6 +274,21 @@ function RelCard({ r, onAccept, onReject, onReset, onJump, onChangeType, onChang
           >✗</button>
         </div>}
       </div>
+      {preciseVerbs.length > 0 && (
+        <div className="rel-verbs" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center', marginTop: 4 }}>
+          <span className="rel-count">Name the link:</span>
+          {preciseVerbs.map(v => (
+            <button
+              key={v}
+              className="rel-tab"
+              aria-label={`Accept as ${v}`}
+              onClick={() => onChangeType(r.id, v)}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+      )}
       {/* An imported row shows its dates read-only, and only when it has some. */}
       {imported ? (
         (r.start_time || r.stop_time) ? (
@@ -344,6 +365,11 @@ export default function RelationshipRail({
   const [filter, setFilter] = useState<Filter>('pending')
   // ── STIX bundle filter (ADR-0090): combined with `filter`, both apply ──
   const [enrichFilter, setEnrichFilter] = useState<EnrichFilter>('all')
+  // ── generic links held (ADR-0146): the filter drops itself once none is left ──
+  const [genericOnly, setGenericOnly] = useState(false)
+  const genericCount = rels.filter(isGenericHeld).length
+  const genericOn = genericOnly && genericCount > 0
+  useEffect(() => { if (genericCount === 0) setGenericOnly(false) }, [genericCount])
   const [grouped, setGrouped] = useState(true)
   // Folded while the report has no relationship: an empty rail covered a third of the
   // window.  The analyst's own click wins over that default, whatever the rows become.
@@ -430,7 +456,18 @@ export default function RelationshipRail({
   const inEnrichFilter = (r: Relationship) =>
     enrichFilter === 'all' || enrichmentView(r.enrichment_status) === enrichFilter
 
-  const filtered = rels.filter(r => inFilter(r, filter) && inEnrichFilter(r))
+  const inGenericFilter = (r: Relationship) => !genericOn || isGenericHeld(r)
+
+  const filtered = rels.filter(r => inFilter(r, filter) && inEnrichFilter(r) && inGenericFilter(r))
+  const visibleGeneric = filtered.filter(isGenericHeld)
+
+  // Rejects the generic links on screen, as one bulk decision (ADR-0065): a bulk
+  // reject is the only one that may take a held row.
+  const rejectVisibleGeneric = () => {
+    const ids = visibleGeneric.map(r => r.id)
+    if (!window.confirm(`Reject these ${ids.length} generic links? They are held because no precise verb was named.`)) return
+    onBulk?.(ids, 'reject')
+  }
 
   const card = (r: Relationship) => (
     <RelCard
@@ -520,6 +557,26 @@ export default function RelationshipRail({
           </div>
         )}
 
+        {genericCount > 0 && (
+          <button
+            className={`rel-tab ${genericOn ? 'on' : ''}`}
+            aria-pressed={genericOn}
+            onClick={() => setGenericOnly(g => !g)}
+            title="Relationships held as generic links: the model named no precise verb. Name one, or accept as related-to"
+          >
+            generic <span className="rel-count">{genericCount}</span>
+          </button>
+        )}
+        {genericOn && onBulk && !readOnly && visibleGeneric.length > 0 && (
+          <button
+            className="mbtn no rel-group-btn"
+            onClick={rejectVisibleGeneric}
+            title={`Reject these ${visibleGeneric.length} generic links`}
+          >
+            Reject all {visibleGeneric.length}
+          </button>
+        )}
+
         <button
           className={`rel-tab ${grouped ? 'on' : ''}`}
           aria-pressed={grouped}
@@ -578,8 +635,8 @@ export default function RelationshipRail({
               ))
             : filtered.map(card)}
           {filtered.length === 0 && (
-            // The bundle segment empties the list only when the tab alone would not.
-            enrichFilter !== 'all' && rels.some(r => inFilter(r, filter))
+            // The bundle and generic filters empty the list only when the tab alone would not.
+            (enrichFilter !== 'all' || genericOn) && rels.some(r => inFilter(r, filter))
               ? <div className="rel-empty">No relationship matches these filters.</div>
               : <div className="rel-empty">All caught up. Nothing in "{FILTER_LABEL[filter]}."</div>
           )}

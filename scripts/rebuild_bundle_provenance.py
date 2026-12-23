@@ -32,6 +32,7 @@ from api.db import get_conn, init_db  # noqa: E402
 from api.db_backend import DBConnection  # noqa: E402
 from models.schemas import EntityType, RawEntity  # noqa: E402
 from pipeline.decisions import SHIPS  # noqa: E402
+from pipeline.generic_relations import GenericReview  # noqa: E402
 from pipeline.named_entities import stored_row_source, with_named_entities  # noqa: E402
 from pipeline.overrides import without_denied  # noqa: E402
 from pipeline.stage3_llm import LLMEnrichmentResult  # noqa: E402
@@ -192,6 +193,7 @@ def _build_bundle(raw_entities: list, llm_result, filename: str, report_text: st
         report_text=report_text,
         original_filename=filename,
         relationship_policy=policy,
+        generic_review=GenericReview(),
     )
 
 

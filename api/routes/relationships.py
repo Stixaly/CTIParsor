@@ -17,6 +17,7 @@ from api.response_models.relationships import (
 from api.routes._common import renew_retention, require_job, retry_on_deadlock, storable_text
 from models.schemas import STIX_RELATIONSHIP_TYPES, EntityType, assertion_from_json, assertion_to_json, coerce_assertion
 from pipeline import baseline_stix, decisions
+from pipeline.generic_relations import GENERIC_VERB, is_generic_hold
 from pipeline.temporal import (
     TemporalAssertion,
     analyst_assertion,
@@ -337,6 +338,9 @@ def bulk_update_relationships(job_id: str, body: RelBulk):
     with _lock:
         with get_conn() as conn:
             with transaction(conn):
+                # In the order a rebuild takes them (api/worker.py, _lock_undecided_relationships).
+                conn.execute(f"SELECT id FROM relationships WHERE job_id=? AND id IN ({placeholders}) "
+                             "ORDER BY id FOR UPDATE", (job_id, *ids)).fetchall()
                 updated = decisions.record(
                     conn, "relationship", f"job_id=? AND id IN ({placeholders}){held}", (job_id, *ids),
                     accepted=accepted, origin=decisions.HUMAN_BULK, decided_at=now_iso(),
@@ -378,12 +382,12 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
     # edited: its endpoints, verb and dates are the baseline object's (ADR-0090).
     # A date counts as an edit whenever it is sent.
     edited = {"source_value", "relationship_type", "target_value", "start_time", "stop_time"}
-    corrected = False
+    corrected = names_the_link = False
     if edited & patch.model_fields_set:
         with get_conn() as conn:
             current = conn.execute(
-                "SELECT enrichment_status, source_value, relationship_type, target_value, accepted, decision_origin "
-                "FROM relationships WHERE id=? AND job_id=?", (rel_id, job_id)
+                "SELECT enrichment_status, source_value, relationship_type, target_value, accepted, decision_origin, "
+                "held_reason FROM relationships WHERE id=? AND job_id=?", (rel_id, job_id)
             ).fetchone()
         if current and current["enrichment_status"] in baseline_stix.IMPORTED and (
                 {"start_time", "stop_time"} & patch.model_fields_set
@@ -393,6 +397,10 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
             raise HTTPException(409, "row from the analyst's STIX bundle: accept or reject it")
         # Correcting a row accepted automatically is reading it: a real change that states no
         # decision makes the acceptance the analyst's, in the same write (decisions.edit_confirms).
+        # Naming the relationship of a row held as a generic link answers the question it was
+        # held for (ADR-0146): one gesture, on its own card.
+        names_the_link = (bool(current) and current["accepted"] is None and is_generic_hold(current["held_reason"])
+                          and patch.relationship_type not in (None, GENERIC_VERB, current["relationship_type"]))
         corrected = bool(current) and decisions.edit_confirms(current) and (
             bool({"start_time", "stop_time"} & patch.model_fields_set)
             or any(sent is not None and sent.strip() != current[field] for field, sent in (
@@ -417,6 +425,9 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
     accepted, origin = patch.accepted, patch.decision_origin
     confirms = corrected and not decide
     if confirms:
+        decide, accepted, origin = True, True, decisions.HUMAN_BULK
+    names_the_link = names_the_link and not decide
+    if names_the_link:
         decide, accepted, origin = True, True, decisions.HUMAN_BULK
     if "evidence_text" in patch.model_fields_set:
         updates.append("evidence_text=?")
@@ -496,14 +507,16 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
                     if result.rowcount == 0:
                         raise HTTPException(404, "Relationship not found")
                 if decide:
+                    # What was read above, repeated in the write: a decision landed in between stands.
+                    unread = decisions.STILL_UNREAD if confirms else "accepted IS NULL" if names_the_link else ""
                     decided = decisions.record(
                         conn, "relationship",
-                        f"id=? AND job_id=? AND {decisions.STILL_UNREAD}" if confirms else "id=? AND job_id=?",
+                        "id=? AND job_id=?" + (f" AND {unread}" if unread else ""),
                         (rel_id, job_id),
                         accepted=accepted, origin=origin,
                         decided_at=now_iso(),
                     )
-                    if decided == 0 and not confirms:
+                    if decided == 0 and not unread:
                         raise HTTPException(404, "Relationship not found")
                 renew_retention(conn, job_id)
             updated = conn.execute(

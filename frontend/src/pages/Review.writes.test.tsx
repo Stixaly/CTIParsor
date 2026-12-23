@@ -213,6 +213,26 @@ describe('Review — a refresh shows what the server holds (#706)', () => {
   }, 20_000)
 })
 
+describe('Review — a held generic link named on its card (ADR-0146)', () => {
+  it('shows it accepted as soon as the server answers the verb', async () => {
+    store.rels = [{ ...INITIAL_RELS()[0], relationship_type: 'related-to',
+      held_reason: 'generic link: the model named no precise relationship' }]
+    api.updateRelationship.mockImplementationOnce((_j: string, id: string, patch: Partial<Relationship>) => {
+      applyRel(id, { ...patch, accepted: true, decision_origin: 'human_bulk', held_reason: null })
+      return Promise.resolve({ ...store.rels[0] })
+    })
+    renderReview()
+    await opened()
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept as uses' }))
+    await waitFor(() => expect(api.updateRelationship).toHaveBeenCalledWith(
+      'job-1', 'r1', { relationship_type: 'uses' },
+    ))
+    // Accepted, it leaves "to review" and joins the accepted tab, as a ✓ does.
+    await waitFor(() => expect(screen.getByRole('button', { name: /accepted 1/ })).toBeTruthy())
+    expect(screen.getByRole('button', { name: /to review 0/ })).toBeTruthy()
+  }, 20_000)
+})
+
 describe('Review — a failed relationship decision (#706)', () => {
   it('puts the relationship back to the server state, and says so', async () => {
     vi.spyOn(window, 'alert').mockImplementation(() => {})

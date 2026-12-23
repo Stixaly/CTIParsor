@@ -481,6 +481,9 @@ and accept-pending routes skip it, and a `PATCH` labelled `human_bulk` that
 accepts it gets a 409. The columns are described in
 `docs/database-schema.md`.
 
+A relationship whose `held_reason` starts with `generic link:` would ship as a `related-to` nobody decided (ADR-0146). A
+`PATCH` that gives it a precise `relationship_type` also accepts it, unless the request states a decision of its own.
+
 ### Bulk entity update
 
 ```json
