@@ -20,6 +20,7 @@ difference in the stage report.  Thread-safe: Stage 3 runs chunks in parallel.
 """
 from __future__ import annotations
 
+import sys
 import threading
 from typing import Any
 
@@ -38,7 +39,9 @@ def record_call(error: str | None = None, *, at_ceiling: bool = False) -> None:
     """One provider request; `error` when it failed, `at_ceiling` when the
     provider stopped its answer at the output-token ceiling.  Both are also
     remembered per thread, so the caller can tell a failed request from an
-    empty answer, and an answer that was cut from one that ended."""
+    empty answer, and an answer that was cut from one that ended.  A failure is
+    called from the `except` of the provider wrapper, so the exception being
+    handled is remembered too (last_call_error), for its type alone."""
     with _lock:
         _stats["provider_calls"] = _stats.get("provider_calls", 0) + 1
         if error is not None:
@@ -48,12 +51,20 @@ def record_call(error: str | None = None, *, at_ceiling: bool = False) -> None:
             _stats["provider_at_ceiling"] = _stats.get("provider_at_ceiling", 0) + 1
     _local.last_failed = error is not None
     _local.last_at_ceiling = at_ceiling
+    _local.last_exc = sys.exc_info()[1] if error is not None else None
 
 
 def reset_last_call() -> None:
     """Forget this thread's last request, before making a new one."""
     _local.last_failed = False
     _local.last_at_ceiling = False
+    _local.last_exc = None
+
+
+def last_call_error() -> BaseException | None:
+    """The exception behind this thread's most recent failed request, or None
+    when that request succeeded (or none ran)."""
+    return getattr(_local, "last_exc", None)
 
 
 def last_call_failed() -> bool:

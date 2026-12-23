@@ -130,3 +130,44 @@ class DiagnosticRefresh(ApiResponse):
 
     requested_at: str = Field(description="When the refresh was requested (database clock in role api, this "
                                           "process's clock in role all).")
+
+
+class InferenceStep(ApiResponse):
+    """One step of the on-demand inference test (#1445): a status and a fixed sentence, never the prompt, the
+    image or the model's answer."""
+
+    status: str = Field(description="ok, not_configured, egress_refused, disabled, timeout, unreachable, "
+                                    "access_denied, model_absent, http_error, incompatible, empty_answer, truncated, "
+                                    "invalid_answer, wrong_answer or failed.")
+    provider: str | None = Field(description="The provider's name (LLM_PROVIDER or VISION_PROVIDER); null when "
+                                            "unknown.")
+    model: str | None = Field(description="The model's name; null when unknown. Never a URL or a key.")
+    duration_ms: int | None = Field(description="How long the step ran, in milliseconds.")
+    detail: str = Field(description="A fixed sentence for the status, plus an HTTP code or a budget. Never an "
+                                    "exception message, a URL, a key, a prompt or an answer.")
+    structured: str = Field(description="json_schema when a schema was sent with the request, none otherwise.")
+    probe_waived: bool | None = Field(description="Vision only: true when VISION_ASSUME_CAPABLE waives the probe; "
+                                                  "null for the text step.")
+
+
+class InferenceTestRequested(ApiResponse):
+    """POST /api/llm/inference-test: the request is recorded (202)."""
+
+    request_id: str = Field(description="The identifier of this test: a uuid4 in hex.")
+    requested_at: str = Field(description="When the request was recorded (database clock).")
+
+
+class InferenceTestStatus(ApiResponse):
+    """GET /api/llm/inference-test: the state of the last test and its two answers (#1445)."""
+
+    state: str = Field(description="none (no test yet), queued (waits for a worker), running, done, or expired "
+                                   "(never taken, or taken and not finished in time).")
+    request_id: str | None = Field(description="The identifier of the last test; null when none.")
+    requested_at: str | None = Field(description="When it was requested (database clock).")
+    started_at: str | None = Field(description="When a worker took it; null while queued.")
+    finished_at: str | None = Field(description="When it finished; null while queued or running.")
+    worker_id: str | None = Field(description="The queue loop that took it (`host:pid:hex`); null while queued.")
+    text: InferenceStep | None = Field(description="The text step; null while unknown or when the stored answer "
+                                                   "does not read.")
+    vision: InferenceStep | None = Field(description="The vision step; null while unknown or when the stored answer "
+                                                     "does not read.")

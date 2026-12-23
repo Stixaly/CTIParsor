@@ -4,14 +4,17 @@
 // the default marking may leave the machine — then the qualified configuration
 // of ADR-0100 to copy, and the link to docs/configuration.md.  The route never
 // returns a secret, so the page shows it as it is.  Refresh asks the worker that
-// runs the probes to evaluate them again, and waits for its answer (#1442).
+// runs the probes to evaluate them again, and waits for its answer (#1442).  An administrator can also
+// run the inference test on demand: a worker calls the text and vision models once, and both answers
+// are shown apart (#1445).
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Activity, AlertTriangle, CheckCircle2, Loader2, XCircle } from 'lucide-react'
-import { fetchLlmDiagnostic, refreshLlmDiagnostic, errorDetail } from '../api/client'
-import type { EvaluatedBy, LlmDiagnostic, ModelProbe, ModelSuggestion, VisionStatus } from '../types'
+import { fetchLlmDiagnostic, refreshLlmDiagnostic, errorDetail, fetchInferenceTest, requestInferenceTest, InferenceTestError } from '../api/client'
+import { useAuth } from '../context/AuthContext'
+import type { EvaluatedBy, InferenceStep, InferenceTestRequested, InferenceTestStatus, LlmDiagnostic, ModelProbe, ModelSuggestion, VisionStatus } from '../types'
 
 const SERIF = "'Source Serif 4', Georgia, serif"
 const MONO = "'JetBrains Mono', ui-monospace, monospace"
@@ -19,6 +22,10 @@ const MONO = "'JetBrains Mono', ui-monospace, monospace"
 // After Refresh on a role `api` page: poll the diagnostic every 2 s, 20 s at most (#1442).
 const WORKER_POLL_MS = 2_000
 const WORKER_WAIT_MS = 20_000
+
+// While the inference test is queued or running: read it every 2 s; the reads stop after 3 failures in a row (#1445).
+const INFERENCE_POLL_MS = 2_000
+const INFERENCE_MAX_READ_ERRORS = 3
 
 // The qualified configuration of ADR-0100 — the one documented place is
 // docs/configuration.md#qualified-for-10; this block is the copy of it.
@@ -283,6 +290,97 @@ function EgressBlock({ d }: { d: LlmDiagnostic }) {
   )
 }
 
+// The inference test (#1445): what each step status says, in words; the server's detail follows it.
+const STEP_STATUS_LABELS: Record<string, string> = {
+  ok: 'the step answered as expected',
+  not_configured: 'the provider is not configured',
+  egress_refused: 'the TLP policy forbids sending the test to this provider',
+  disabled: 'this step is disabled in the settings',
+  timeout: 'no answer in time',
+  unreachable: 'the server cannot be reached',
+  access_denied: 'the server refused the access (HTTP 401 or 403)',
+  model_absent: 'the server does not serve this model',
+  http_error: 'the server answered with an HTTP error',
+  incompatible: 'the model does not read images',
+  empty_answer: 'the model answered with nothing',
+  truncated: 'the answer was cut at the token limit',
+  invalid_answer: 'the answer is not the structured output that was asked for',
+  wrong_answer: 'the answer is not the one that was expected',
+  failed: 'the step failed',
+}
+// `disabled` and `egress_refused` are not run at all: neither a success nor a failure.
+const NOT_RUN_STATUSES = ['disabled', 'egress_refused']
+const stepOutcome = (status: string): 'ok' | 'failed' | 'not_run' =>
+  status === 'ok' ? 'ok' : NOT_RUN_STATUSES.includes(status) ? 'not_run' : 'failed'
+const OUTCOME_LABELS = { ok: 'Succeeded', failed: 'Failed', not_run: 'Not run' }
+const TEST_STATE_TEXT: Record<string, string> = {
+  none: 'No test has run on this installation yet.',
+  queued: 'Queued: the test waits for a worker to take it.',
+  running: 'Running: a worker is making the two calls.',
+  done: 'The test is finished.',
+  expired: 'The test expired: no worker took it, or the worker stopped before it finished. You can run it again.',
+}
+
+const formatDuration = (ms: number | null): string => (ms == null ? 'unknown' : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`)
+
+/** Is this the test asked for, or a later one (another administrator's)?  An older answer does not count (#1445).
+ *  Both times come from the database clock, in one format. */
+const answersRequest = (t: InferenceTestStatus, asked: InferenceTestRequested | null): boolean =>
+  asked === null || t.request_id === asked.request_id || (t.requested_at ?? '') > asked.requested_at
+
+/** Is a test queued or running, or asked for and not read yet? (#1445) */
+function testInFlight(t: InferenceTestStatus | undefined, asked: InferenceTestRequested | null): boolean {
+  if (asked !== null && !(t && answersRequest(t, asked))) return true
+  return t?.state === 'queued' || t?.state === 'running'
+}
+
+/** Does the page keep reading the test: one is in flight, and the reads have not failed in a row (#1445). */
+const keepsAsking = (t: InferenceTestStatus | undefined, asked: InferenceTestRequested | null, failures: number): boolean =>
+  testInFlight(t, asked) && failures < INFERENCE_MAX_READ_ERRORS
+
+/** Why the test was not started, in words; the last answer stays on screen (#1445). */
+function startErrorText(err: unknown): string {
+  // The message of an InferenceTestError is already the server's detail (requestInferenceTest unwraps it).
+  if (err instanceof InferenceTestError) {
+    if (err.status === 403) return 'The test was not started: only an administrator can run it.'
+    const retry = err.status === 429 && err.retryAfter ? ` — try again in ${err.retryAfter} s` : ''
+    return `The test was not started (${err.message})${retry}.`
+  }
+  return `The test was not started (${errorDetail(err)}).`
+}
+
+/** One of the two answers of the inference test: a result in words, then the facts of the step (#1445). */
+function InferenceStepBlock({ title, step, pending, vision = false }: { title: string; step: InferenceStep | null; pending: string; vision?: boolean }) {
+  if (step === null) {
+    return (
+      <div style={{ padding: '8px 0 0' }}>
+        <h3 style={{ margin: '0 0 4px', fontFamily: SERIF, fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>{title}</h3>
+        <div style={{ fontSize: 13 }}>{unknown(pending)}</div>
+      </div>
+    )
+  }
+  const outcome = stepOutcome(step.status)
+  const text = `${OUTCOME_LABELS[outcome]} — ${STEP_STATUS_LABELS[step.status] ?? step.status}`
+  return (
+    <div style={{ padding: '8px 0 0' }}>
+      <h3 style={{ margin: '0 0 4px', fontFamily: SERIF, fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>{title}</h3>
+      <Row label="Result">{outcome === 'ok' ? ok(text) : outcome === 'failed' ? bad(text) : unknown(text)}</Row>
+      <Row label="Provider">{step.provider ?? 'unknown'}</Row>
+      <Row label="Model">{step.model ? <code style={{ fontFamily: MONO, fontSize: 12 }}>{step.model}</code> : 'unknown'}</Row>
+      <Row label="Duration">{formatDuration(step.duration_ms)}</Row>
+      {outcome !== 'ok' && <Row label="Cause">{step.detail || '—'}</Row>}
+      {outcome !== 'not_run' && (
+        <Row label="Output">{step.structured === 'json_schema' ? 'structured (JSON schema)' : 'free text'}</Row>
+      )}
+      {vision && step.probe_waived === true && (
+        <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--ink-3)' }}>
+          The probe is waived by VISION_ASSUME_CAPABLE: this result comes from a real read of the image.
+        </p>
+      )}
+    </div>
+  )
+}
+
 export default function InstallStatus() {
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['llmDiagnostic'],
@@ -295,6 +393,35 @@ export default function InstallStatus() {
   // The answer a role `api` page waits for: the built_at it showed before the click (#1442).
   const [awaiting, setAwaiting] = useState<{ before: string | null } | null>(null)
   const [workerSilent, setWorkerSilent] = useState(false)
+  const auth = useAuth()
+  // The inference test (#1445): read on load (GET only); the POST is asked for by the button, never on load.
+  // `asked` is the request this page got from its POST: an older answer is not shown as its result.
+  const [asked, setAsked] = useState<InferenceTestRequested | null>(null)
+  const [startingTest, setStartingTest] = useState(false)
+  const [startError, setStartError] = useState<string | null>(null)
+  // Failed reads in a row: react-query's own failure count restarts with each read, so the page counts them itself.
+  const readErrors = useRef(0)
+  const inference = useQuery({
+    queryKey: ['inferenceTest'],
+    queryFn: async () => {
+      try {
+        const status = await fetchInferenceTest()
+        readErrors.current = 0
+        return status
+      } catch (err) {
+        readErrors.current += 1
+        throw err
+      }
+    },
+    refetchInterval: query => (keepsAsking(query.state.data, asked, readErrors.current) ? INFERENCE_POLL_MS : false),
+    // Every read re-renders the page, so the failure count shown is the current one, even when the error is the same.
+    notifyOnChangeProps: 'all',
+    retry: false,
+  })
+  const test = inference.data && answersRequest(inference.data, asked) ? inference.data : undefined
+  const testState = test ? test.state : asked !== null ? 'queued' : inference.data ? 'none' : null
+  const testBusy = startingTest || keepsAsking(inference.data, asked, readErrors.current)
+  const pendingStep = test && (test.state === 'done' || test.state === 'expired') ? 'no result was stored' : 'not known yet'
 
   // Poll until the worker publishes: the timers go on unmount, and when the wait ends.
   useEffect(() => {
@@ -332,6 +459,23 @@ export default function InstallStatus() {
     else await refetch()
   }
   const busy = posting || awaiting !== null || isFetching
+
+  // Asks a worker for the test; the answer is read by the polling above (#1445).
+  const onRunTest = async () => {
+    setStartError(null)
+    setStartingTest(true)
+    try {
+      setAsked(await requestInferenceTest())
+    } catch (err) {
+      // The last answer stays on screen: the reason is said beside it.
+      setStartError(startErrorText(err))
+    } finally {
+      setStartingTest(false)
+    }
+    // Read it now, after a refusal too: a 409 may mean that another administrator's test is running.
+    readErrors.current = 0
+    void inference.refetch()
+  }
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -416,6 +560,44 @@ export default function InstallStatus() {
             </section>
           </>
         ) : null}
+
+        {/* ── the inference test (#1445): asked on demand by an administrator ── */}
+        <section style={{ background: 'var(--bg-elev)', border: '1px solid var(--rule)', borderRadius: 12, padding: '14px 18px' }}>
+          <h2 style={{ margin: '0 0 6px', fontFamily: SERIF, fontSize: 17, fontWeight: 700, color: 'var(--ink)' }}>
+            Inference test
+          </h2>
+          <p style={{ margin: '0 0 8px', fontSize: 12.5, color: 'var(--ink-3)' }}>
+            The test sends one short fixed instruction and one image generated for the test to the text and vision
+            providers the settings name. No report is sent. A provider the TLP policy refuses is not called.
+          </p>
+          {startError && (
+            <div role="alert" style={{ ...alertStyle, marginBottom: 8 }}>{startError}</div>
+          )}
+          {inference.isError && (
+            <div role="alert" style={{ ...alertStyle, marginBottom: 8 }}>
+              The test state could not be read ({errorDetail(inference.error)}).
+              {readErrors.current >= INFERENCE_MAX_READ_ERRORS && ' The page has stopped asking; the last answer stays.'}
+            </div>
+          )}
+          {auth.can('admin') ? (
+            <button className="btn-ghost" style={{ fontSize: 11.5 }} onClick={onRunTest} disabled={testBusy}>
+              Run the test
+            </button>
+          ) : auth.status !== 'loading' && (
+            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-3)' }}>
+              Only an administrator can run this test. The last result is shown below.
+            </p>
+          )}
+          <div aria-live="polite" style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--ink-3)' }}>
+            {testState !== null && TEST_STATE_TEXT[testState]}
+          </div>
+          {test && (
+            <>
+              <InferenceStepBlock title="Text" step={test.text} pending={pendingStep} />
+              <InferenceStepBlock title="Image" step={test.vision} pending={pendingStep} vision />
+            </>
+          )}
+        </section>
 
         <p style={{ fontSize: 11.5, color: 'var(--ink-4)' }}>
           <Activity size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />

@@ -256,6 +256,13 @@ def active_revision(conn: Any) -> tuple[int | None, dict[str, str]]:
     return int(row[0]), json.loads(row[1])
 
 
+def active_environment(conn: Any) -> dict[str, str]:
+    """The active revision as the environment a new job's worker would get: {} without a revision,
+    SettingsRejected for stored values the registry refuses, as in apply_job_settings."""
+    _, stored = active_revision(conn)
+    return validate_settings({key: _from_stored(key, value) for key, value in stored.items()})
+
+
 def store_revision(conn: Any, values: Mapping[Any, Any], *, expected_revision: int | None,
                    author_id: str | None, reason: str = "", if_changed: bool = False) -> int | None:
     """Append a revision holding the COMPLETE set `values` and return its number.
