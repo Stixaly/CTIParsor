@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """What the per-call JSON schema (LLM_JSON_SCHEMA, #955) changes, step by step.
 
-    python -m evaluation.llm_schema_955 run --name <run>      # LLM_JSON_SCHEMA is read from the environment
+    python -m evaluation.llm_schema_955 run --name <run> [--control]     # reads LLM_JSON_SCHEMA in the environment
     python -m evaluation.llm_schema_955 report <run> [<run> ...] [--json <file>]
+    python -m evaluation.llm_schema_955 repairs <run> [<run> ...]
 
 `run` is `python -m evaluation inhouse-run` with a journal: every answer of the model is
 kept as it came back, before any repair, in inhouse-runs/<run>/calls.jsonl (git-ignored,
 like the rest of data/eval).  Resumable the same way: a document already recorded is
 skipped, and the calls of an interrupted document are dropped when it starts again.
+`--control` ends every prompt with one more blank line: it asks nothing new, so what it
+moves is what any change of the request moves, and the effect of the schema has to exceed it.
 
 `report` reads journals only and classes each answer by step:
 
@@ -16,7 +19,10 @@ skipped, and the calls of an interrupted document are dropped when it starts aga
     broken     no complete JSON value: repair or salvage is the only way to read it
     empty      nothing came back
     conform    whole or wrapped, and valid against the schema of the call: no key
-               synonym and no value outside a closed list for the normaliser to mend"""
+               synonym and no value outside a closed list for the normaliser to mend
+
+`repairs` reads the journal of a run through the parsers of the pipeline again and counts the
+answers each repair path had to mend: the list of the paths a constrained answer no longer needs."""
 from __future__ import annotations
 
 import argparse
@@ -92,6 +98,14 @@ def journalled(dispatch: Any, path: Path, current: dict) -> Any:
     return call
 
 
+def with_blank_line(dispatch: Any) -> Any:
+    """`dispatch` with a blank line after the prompt: the neutral control."""
+    def call(prov: str, system: str, user: str, sampling: dict, max_output_tokens: int | None) -> str:
+        return dispatch(prov, system, user + "\n\n", sampling, max_output_tokens)
+
+    return call
+
+
 def cmd_run(args: argparse.Namespace) -> None:
     from evaluation import __main__ as main
     from pipeline import stage3_llm
@@ -111,8 +125,9 @@ def cmd_run(args: argparse.Namespace) -> None:
         current["doc_id"] = source.parent.name
         return run_file(source, *rest, **kw)
 
-    main._run_file = with_doc
-    stage3_llm._dispatch_llm = journalled(stage3_llm._dispatch_llm, path, current)
+    main._run_file = with_doc  # type: ignore[assignment]
+    dispatch = with_blank_line(stage3_llm._dispatch_llm) if args.control else stage3_llm._dispatch_llm
+    stage3_llm._dispatch_llm = journalled(dispatch, path, current)
     cmd_inhouse_run(argparse.Namespace(name=args.name, disable=args.disable))
 
 
@@ -150,17 +165,84 @@ def cmd_report(args: argparse.Namespace) -> None:
         Path(args.json).write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
 
 
+REPAIRS = ("answers", "closed", "items_kept", "keys_mended", "entries_dropped", "selection_salvaged", "unreadable")
+
+
+def repairs(calls: list[dict]) -> dict[str, int]:
+    """How many answers each repair path of the pipeline mended.
+
+    closed              _try_complete_truncated_json closed a cut answer
+    items_kept          _try_extract_complete_items kept its complete items
+    keys_mended         _normalize_llm_json read a key or a shape the schema does not have
+    entries_dropped     an entry the model of the answer refuses was left out
+    selection_salvaged  salvage_selection kept the complete choices of a cut selection
+    unreadable          no path read the answer"""
+    from unittest import mock
+
+    from pipeline import stage3_llm
+    from pipeline.stage3f_ttp_select import parse_selection, salvage_selection
+
+    out = dict.fromkeys(REPAIRS, 0)
+    out["answers"] = len(calls)
+    for c in calls:
+        if c["step"] == "ttp_selection":
+            salvaged = salvage_selection(c["raw"])
+            out["selection_salvaged"] += salvaged is not None
+            out["unreadable"] += salvaged is None and parse_selection(c["raw"]) is None
+            continue
+        if c["step"] not in ("extraction", "doc_relations"):
+            continue
+        used: dict[str, bool] = {}
+
+        def noting(name: str, function: Any, used: dict[str, bool] = used) -> Any:
+            def call(*args: Any) -> Any:
+                got = function(*args)
+                used[name] = used.get(name, False) or bool(got)
+                return got
+            return call
+
+        with mock.patch.multiple(
+                stage3_llm,
+                _try_complete_truncated_json=noting("closed", stage3_llm._try_complete_truncated_json),
+                _try_extract_complete_items=noting("items_kept", stage3_llm._try_extract_complete_items),
+                _drop_invalid_entries=noting("entries_dropped", stage3_llm._drop_invalid_entries)):
+            result = stage3_llm._parse_llm_response(c["raw"])
+        used["closed"] = used.get("closed", False) and not used.get("items_kept", False)
+        for name, hit in used.items():
+            out[name] += hit
+        out["keys_mended"] += result is not None and c["kind"] in ("whole", "wrapped") and not c["conform"]
+        out["unreadable"] += result is None
+    return out
+
+
+def cmd_repairs(args: argparse.Namespace) -> None:
+    for name in args.runs:
+        path = OUT / "inhouse-runs" / name / "calls.jsonl"
+        steps: dict[str, list[dict]] = defaultdict(list)
+        for line in path.read_text(encoding="utf-8").splitlines():
+            call = json.loads(line)
+            steps[call["step"]].append(call)
+        print(f"\n{name}\n| step | " + " | ".join(REPAIRS) + " |\n|---|" + "---:|" * len(REPAIRS))
+        for step in ("extraction", "doc_relations", "ttp_selection"):
+            counts = repairs(steps[step])
+            print(f"| {step} | " + " | ".join(str(counts[r]) for r in REPAIRS) + " |")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("run")
     p.add_argument("--name", required=True)
     p.add_argument("--disable")
+    p.add_argument("--control", action="store_true", help="end every prompt with one more blank line")
     p.set_defaults(func=cmd_run)
     p = sub.add_parser("report")
     p.add_argument("runs", nargs="+")
     p.add_argument("--json")
     p.set_defaults(func=cmd_report)
+    p = sub.add_parser("repairs")
+    p.add_argument("runs", nargs="+")
+    p.set_defaults(func=cmd_repairs)
     args = parser.parse_args(argv)
     args.func(args)
     return 0

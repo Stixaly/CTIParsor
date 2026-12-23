@@ -69,3 +69,27 @@ def test_the_report_adds_up(tmp_path, monkeypatch, capsys):
     assert (got["a"]["broken"], got["a"]["at_ceiling"], got["b"]["conform"]) == (1, 1, 1)
     assert (got["all"]["calls"], got["all"]["tokens_per_second"]) == (2, 5.0)
     assert "| all | 2 |" in capsys.readouterr().out
+
+
+def test_the_control_adds_a_blank_line_and_nothing_else():
+    seen = []
+    study.with_blank_line(lambda *args: seen.append(args) or "x")("vllm", "sys", "user", {"seed": 1}, 9)
+    assert seen == [("vllm", "sys", "user\n\n", {"seed": 1}, 9)]
+
+
+def _line(step: str, raw: str, conform: bool = False) -> dict:
+    return {"step": step, "raw": raw, "kind": study.read_answer(raw)[0], "conform": conform}
+
+
+@pytest.mark.parametrize(("step", "raw", "conform", "path"), [
+    ("extraction", '{"malware_families": ["Emotet"]}', True, None),
+    ("extraction", '{"ttps": [{"id": "T1566", "name": "Phishing"}]}', False, "keys_mended"),
+    ("extraction", '{"malware_families": ["Emotet"], "tools": ["PsE', False, "closed"),
+    ("extraction", "nothing to report", False, "unreadable"),
+    ("ttp_selection", '{"selected": [{"id": "T1566"}]}', True, None),
+    ("ttp_selection", '{"selected": [{"id": "T1566"}, {"id": "T15', False, "selection_salvaged"),
+    ("ttp_selection", "none of them", False, "unreadable"),
+])
+def test_each_repair_path_is_counted(step, raw, conform, path):
+    counts = study.repairs([_line(step, raw, conform)])
+    assert {k for k, v in counts.items() if v and k != "answers"} == ({path} if path else set())
