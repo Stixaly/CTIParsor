@@ -1557,6 +1557,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#settings-llm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Settings (LLM)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#settings-corpora" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1945,6 +1956,8 @@
       
         
           
+        
+      
         
       
         
@@ -6171,6 +6184,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0148-administrable-settings-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0148: administrable settings — a closed registry, revisions, and the revision a job is submitted under
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8305,6 +8346,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#settings-llm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Settings (LLM)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#settings-corpora" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -9621,6 +9673,23 @@ contained around the matched terms. Measured on the test database (500 reports,
 2.2 ms without; a search page 412 ms before the GIN index, the index making the
 full-text part independent of the stored volume. Latency target: a page under
 500 ms with up to ~1 000 stored reports.</p>
+<h2 id="settings-llm">Settings (LLM)<a class="headerlink" href="#settings-llm" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/settings/llm</code></td>
+<td>The administrable LLM settings (ADR-0148, #1447): <code>{ revision, settings }</code>. <code>revision</code> is the active revision, <code>null</code> without one. Each setting has <code>key</code>, <code>value</code> (what a new analysis would use), <code>source</code> (<code>revision</code>, <code>deployment</code> or <code>default</code>), <code>deployment_value</code>, <code>default</code>, <code>bounds</code>, <code>unit</code>, <code>kind</code>, <code>group</code> and <code>applies</code> (<code>next_analysis</code>: a running analysis is never changed). No secret and no server address is in the registry. Admin</td>
+</tr>
+</tbody>
+</table>
 <h2 id="settings-corpora">Settings (corpora)<a class="headerlink" href="#settings-corpora" title="Permanent link">&para;</a></h2>
 <p>Manages the gitignored local overlay only — the committed registry is never edited by the app.</p>
 <table>

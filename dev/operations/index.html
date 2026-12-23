@@ -1926,6 +1926,8 @@
       
         
       
+        
+      
     
     
     
@@ -5872,6 +5874,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0148-administrable-settings-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0148: administrable settings — a closed registry, revisions, and the revision a job is submitted under
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8172,6 +8202,13 @@ default <code>LOG_LEVEL=INFO</code>.</p>
 <td>A rerun of a report as a child job (#690): the child created from the parent, the validated <code>run_config_overrides</code> applied to the worker's environment, and the review decisions inherited from the parent.</td>
 <td><code>[rerun] job &lt;id&gt; rerun as &lt;child-id&gt; (label=..., inherit_decisions=..., overrides=...)</code></td>
 <td>A <code>warning</code> that the inherited decisions were skipped: the child's rows stay pending, which is safe. A <code>warning</code> that the stored overrides are invalid: the job fails rather than run with a value the allow-list refused.</td>
+</tr>
+<tr>
+<td><code>[settings]</code></td>
+<td><code>api/admin_settings.py</code>, <code>api/job_process.py</code></td>
+<td>The administrable LLM settings of a job (#1447, ADR-0148): the revision its worker applied, or why it could not.</td>
+<td><code>[settings] job &lt;id&gt;: revision &lt;n&gt; applied to this worker: ...</code></td>
+<td><code>settings not applied before the pipeline import</code>: the analysis fails rather than run with other values than the ones it records.</td>
 </tr>
 <tr>
 <td><code>[finalize]</code></td>

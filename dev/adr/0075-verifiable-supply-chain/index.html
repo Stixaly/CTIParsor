@@ -1837,6 +1837,8 @@
       
         
       
+        
+      
     
     
     
@@ -4042,6 +4044,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-23-1462-what-the-dependency-graph-hides-is-reported" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-23, #1462): what the dependency graph hides is reported
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -5886,6 +5899,34 @@
     
   
     ADR-0145: qualifying the TAXII 2.1 push client against real servers (medallion, OpenCTI)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0148-administrable-settings-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0148: administrable settings — a closed registry, revisions, and the revision a job is submitted under
   
 
     
@@ -7799,6 +7840,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-23-1462-what-the-dependency-graph-hides-is-reported" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-23, #1462): what the dependency graph hides is reported
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -7953,6 +8005,18 @@ spot for torch.</p>
    (<code>requirements-opencti-overrides.txt</code>), and its three exceptions are removed.
    pycti is then run on versions its authors did not declare; the OpenCTI check
    (TESTING.md) is what tests that.</li>
+</ol>
+<h2 id="amendment-2026-12-23-1462-what-the-dependency-graph-hides-is-reported">Amendment (2026-12-23, #1462): what the dependency graph hides is reported<a class="headerlink" href="#amendment-2026-12-23-1462-what-the-dependency-graph-hides-is-reported" title="Permanent link">&para;</a></h2>
+<p>GitHub's dependency graph keeps one version of a package per file. Compared with the
+eight locks on 2026-12-23, it held 526 of their 528 pins. The two it lacks are the
+versions the image installs: <code>magika 0.6.3</code>, hidden by the Windows pin 0.6.2, and
+<code>torch 2.14.0+cpu</code>, hidden by the macOS pin 2.14.0. Dependabot cannot alert on the first.</p>
+<ol>
+<li>The daily workflow <code>dependency-graph.yml</code> compares each lock with GitHub's graph of
+   that same file. The repository's SBOM names no file, so it only qualifies a gap.</li>
+<li>An answer that is missing or incomplete is "not compared", never "absent".</li>
+<li>The check informs. Making it block is to be decided once its false positives are
+   known. <code>dependency-audit</code> stays the check that blocks, on the files themselves.</li>
 </ol>
 
 

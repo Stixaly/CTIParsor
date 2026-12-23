@@ -2602,6 +2602,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#get-apisettingsllm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GET /api/settings/llm
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#get-apithresholds" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2978,6 +2989,8 @@
       
         
           
+        
+      
         
       
         
@@ -7204,6 +7217,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0148-administrable-settings-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0148: administrable settings — a closed registry, revisions, and the revision a job is submitted under
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -10355,6 +10396,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#get-apisettingsllm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GET /api/settings/llm
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#get-apithresholds" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -10434,7 +10486,7 @@
 <h1 id="openapi-contract-reference">OpenAPI Contract Reference<a class="headerlink" href="#openapi-contract-reference" title="Permanent link">&para;</a></h1>
 <p>This reference is generated directly from <code>contract/openapi.json</code> (surface: <code>openapi</code>, generator: <code>scripts/contract.py</code>): the recorded API contract snapshot verified on every pull request by <code>scripts/contract.py check</code>.</p>
 <ul>
-<li><strong>Operations recorded:</strong> 102 (1951 contract entries)</li>
+<li><strong>Operations recorded:</strong> 103 (1969 contract entries)</li>
 <li><strong>Human guide:</strong> <a href="../api/">REST API Guide</a> · <strong>Contract rules:</strong> <a href="../contracts/">Recorded Contracts</a></li>
 <li><strong>Download snapshot:</strong> <a href="../openapi.json">openapi.json</a></li>
 </ul>
@@ -11250,6 +11302,12 @@
 <tr>
 <td><code>GET</code></td>
 <td><code>/api/settings/formats</code></td>
+<td>active</td>
+<td><code>200</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/settings/llm</code></td>
 <td>active</td>
 <td><code>200</code></td>
 </tr>
@@ -23882,6 +23940,119 @@
 <td><code>formats&#91;&#93;.rules</code></td>
 <td>yes</td>
 <td>integer</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h3 id="get-apisettingsllm">GET <code>/api/settings/llm</code><a class="headerlink" href="#get-apisettingsllm" title="Permanent link">&para;</a></h3>
+<p><strong>Responses</strong></p>
+<ul>
+<li><strong>HTTP <code>200</code></strong> — Media: <code>application/json</code> · Types: object</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>revision</code></td>
+<td>yes</td>
+<td>integer, null</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings</code></td>
+<td>yes</td>
+<td>array</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;</code></td>
+<td>yes</td>
+<td>object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.applies</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: next_analysis</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.bounds</code></td>
+<td>yes</td>
+<td>null, object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.bounds.hi</code></td>
+<td>yes</td>
+<td>number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.bounds.integer</code></td>
+<td>yes</td>
+<td>boolean</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.bounds.lo</code></td>
+<td>yes</td>
+<td>number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.default</code></td>
+<td>yes</td>
+<td>boolean, integer, null, number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.deployment_value</code></td>
+<td>yes</td>
+<td>boolean, integer, null, number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.group</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.key</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.kind</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: bool, float, int</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.source</code></td>
+<td>yes</td>
+<td>string</td>
+<td>enum: default, deployment, revision</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.unit</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>settings&#91;&#93;.value</code></td>
+<td>yes</td>
+<td>boolean, integer, null, number</td>
 <td>—</td>
 </tr>
 </tbody>

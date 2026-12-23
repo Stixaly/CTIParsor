@@ -1837,6 +1837,8 @@
       
         
       
+        
+      
     
     
     
@@ -5786,6 +5788,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="0148-administrable-settings-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0148: administrable settings — a closed registry, revisions, and the revision a job is submitted under
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8346,6 +8376,11 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 <tr>
 <td><a href="0143-opencti-draft-export/">0143</a></td>
 <td>Draft-workspace export to OpenCTI (#1146): <code>mode: "draft"</code> on the push sends every mutation with the <code>opencti-draft-id</code> header into a draft CTIParsor creates or reuses (<code>ctiparsor-export-&lt;sha256[:16]&gt;</code>); OpenCTI &lt; 6.6.0 gets an explicit 409, never a silent push to the base; the export ledger keeps the draft id/name/url; second push of the same bundle is idempotent (ledger + upsert by stix_id)</td>
+<td>Proposed</td>
+</tr>
+<tr>
+<td><a href="0148-administrable-settings-registry/">0148</a></td>
+<td>Administrable settings (#1447): a closed registry of ten LLM settings with their <code>ENV_NUMBER_BOUNDS</code> bounds; append-only revisions in <code>admin_setting_revisions</code>; a job kept to the revision active when it was submitted (<code>jobs.settings_revision</code>, <code>settings_json</code>), applied to its worker's environment before the pipeline import (<code>api/job_process.py</code>); <code>GET /api/settings/llm</code></td>
 <td>Proposed</td>
 </tr>
 </tbody>

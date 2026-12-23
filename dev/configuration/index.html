@@ -831,6 +831,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#administrable-llm-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Administrable LLM settings
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#qualified-for-10" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2022,6 +2033,8 @@
       
         
           
+        
+      
         
       
         
@@ -6248,6 +6261,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0148-administrable-settings-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0148: administrable settings — a closed registry, revisions, and the revision a job is submitted under
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8106,6 +8147,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#administrable-llm-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Administrable LLM settings
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#qualified-for-10" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -8622,6 +8674,14 @@ answer again. The model and image probes each have a TOTAL time budget:
 [1, 60]; a value out of range or not a number is one warning and the default. A
 probe that runs out of time is reported as <code>timeout</code>, and the budget it ran under
 is shown. They are not the analysis's own <code>LLM_TIMEOUT</code> and <code>VISION_TIMEOUT_S</code>.</p>
+<h3 id="administrable-llm-settings">Administrable LLM settings<a class="headerlink" href="#administrable-llm-settings" title="Permanent link">&para;</a></h3>
+<p>Ten LLM settings (sampling, timeout, parallelism, length and token budgets, JSON
+schema, vLLM thinking) can be replaced by a stored revision
+(<a href="../adr/0148-administrable-settings-registry/">ADR-0148</a>). Without a revision, the
+value of <code>.env</code> or the default applies, as before. An analysis keeps the revision
+that was active when it was submitted, and a rerun's own overrides win over it.
+<code>GET /api/settings/llm</code> shows each value and where it comes from. Secrets, server
+addresses and the TLP policy stay in <code>.env</code>.</p>
 <h3 id="qualified-for-10">Qualified for 1.0<a class="headerlink" href="#qualified-for-10" title="Permanent link">&para;</a></h3>
 <p>The LLM configuration qualified for 1.0 is a local vLLM serving
 <code>Inferact/Qwen3.8-27B-NVFP4</code>, for the text and for the figures

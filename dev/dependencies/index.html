@@ -1830,6 +1830,8 @@
       
         
       
+        
+      
     
     
     
@@ -5776,6 +5778,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0148-administrable-settings-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0148: administrable settings — a closed registry, revisions, and the revision a job is submitted under
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8345,6 +8375,63 @@ script compares its answer with the pins of the file:</p>
 </table>
 <p>A missing or empty lock, a lock the script does not list, a pin without a hash and a
 scanner error fail the audit too. The other locks are still audited.</p>
+<p><strong>What GitHub does not see.</strong> Dependabot alerts on GitHub's dependency graph, and
+the graph keeps one version of a package per file. When a lock pins two, one per
+platform, the version Linux installs can be missing: on 2026-12-23 the graph held
+<code>magika 0.6.2</code>, the Windows pin of <code>requirements.lock.txt</code>, and not <code>0.6.3</code>, the one
+in the image. Step 1 does audit it. The workflow <code>dependency-graph.yml</code> runs
+<code>scripts/compare_dependency_graph.py</code> on <code>main</code> every day, with a read-only token, and
+writes in its summary, per lock:</p>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Meaning</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Present</td>
+<td>The graph of this lock holds this version</td>
+<td>Nothing</td>
+</tr>
+<tr>
+<td>Gap, masked</td>
+<td>The graph holds only other versions, which are named</td>
+<td>Check that step 1 audits the pin, then explain it in <code>requirements/dependency-graph-exceptions.toml</code></td>
+</tr>
+<tr>
+<td>Gap, absent</td>
+<td>The graph does not hold the package</td>
+<td>The same, after a day: GitHub may not have read the last push</td>
+</tr>
+<tr>
+<td>Accepted</td>
+<td>A gap that file explains, for this version and lock. It stays in the report</td>
+<td>Remove the entry when the report says it matches no gap</td>
+</tr>
+<tr>
+<td>Excluded</td>
+<td>Missing, but pinned for another platform than Linux x86_64</td>
+<td>Nothing</td>
+</tr>
+<tr>
+<td>Only in the graph</td>
+<td>The lock no longer pins it</td>
+<td>Nothing, unless it lasts more than a day</td>
+</tr>
+<tr>
+<td>Not compared</td>
+<td>After three attempts, GitHub's answer is missing or incomplete, or GitHub does not list or could not read this file</td>
+<td>Nothing is known: run the workflow again</td>
+</tr>
+</tbody>
+</table>
+<p>"In the global inventory" says that the repository's SBOM has the version. The SBOM
+does not say which file it comes from, so it never closes a gap. The check only
+informs: gaps do not fail it, "not compared" does. To run it by hand:
+<code>GH_TOKEN=$(gh auth token) python scripts/compare_dependency_graph.py</code>.</p>
 <p><strong>Step 7: the floors.</strong> The locks decide what is installed, and pip-audit
 checks them. Scorecard's scanner, OSV-Scanner, may instead read a range such
 as <code>python-multipart&gt;=0.0.9</code> as version 0.0.9: in October 2026 that gave
