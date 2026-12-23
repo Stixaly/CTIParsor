@@ -61,6 +61,14 @@ updates:
     schedule:
       interval: weekly
 
+  # The throwaway identity provider of the OIDC qualification (#1461), pinned the
+  # same way.  After such a PR, run the OIDC sign-in journey (TESTING.md): it is
+  # not in CI.
+  - package-ecosystem: docker-compose
+    directory: /docker/oidc-test
+    schedule:
+      interval: weekly
+
   - package-ecosystem: npm
     directory: /frontend
     schedule:

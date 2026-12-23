@@ -41,7 +41,7 @@ first slice holds ten settings, all LLM sampling, limits, budgets and output swi
 - **Excluded on purpose:** secrets, authentication, network and hosts, paths and files, the markings (TLP, PAP),
   security ceilings, the provider and model names (#1450), and the vision settings (#1452).
 
-### 2. Revisions are complete and append-only (PostgreSQL, migration v0034)
+### 2. Revisions are complete and append-only (PostgreSQL, migration v0035)
 
 `admin_setting_revisions(revision IDENTITY, values_json, author_id, reason, created_at)` holds one row per
 revision. A revision is the COMPLETE set of overrides; `{}` is a revision that means the deployment's own values.

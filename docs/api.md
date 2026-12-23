@@ -741,20 +741,25 @@ amendment of 2026-10-19).
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/llm/diagnostic` | The install-level LLM state (ADR-0112, issue #939), read by the Installation page (`/install`). Returns `{ provider, model, provider_configured, missing, model_probe, vision, egress, stage3, configuration_doc }`: `missing` lists the NAMES of the settings the provider still lacks (env var names, never values); `model_probe` is `{ probed, reachable, detail }` — probed only when the provider is configured and its host is local (a hosted provider is never called from the route), with a 3 s bound; `vision` is `{ provider, model, image_probe, probed, waived, reason }` — the image-capability probe runs only on a local vision server, under a total deadline of 10 s shared by its requests; probe HTTP errors carry the status code only (never the response body, which a server may echo with the Authorization header) and credential-looking fragments are redacted from every string served; `egress` is the `/api/llm/egress` answer for the default marking; `stage3` is `{ would_run, provider_ready, egress_allowed, reasons }`. **No secret in the response**: no API key, no base URL — provider and model names, the host the egress record already exposes, booleans, and setting names. Answers are cached 60 s per setting set. Reader |
+| `GET` | `/api/llm/diagnostic` | The install-level LLM state (ADR-0112, issue #939), read by the Installation page (`/install`). Returns `{ provider, model, provider_configured, missing, model_probe, vision, egress, stage3, configuration_doc, evaluated_by }`: `missing` lists the NAMES of the settings the provider still lacks (env var names, never values); `model_probe` is `{ probed, reachable, detail, status, timeout_s, available_models, suggestion }` — probed only when the provider is configured and its host is local (a hosted provider is never called from the route), under a total budget (`LLM_PROBE_TIMEOUT_S`, 3 s by default); `status` tells a server that cannot be reached, a refused access, a timeout and an absent model apart; `available_models` lists at most 50 served ids; `suggestion` is a `{ variable, value }` correction to copy, given only when one served id plausibly matches, never applied; `vision` is `{ provider, model, model_source, image_probe, probed, waived, status, reason, timeout_s, available_models, suggestion }` — the image-capability probe runs only on a local vision server, under a total budget shared by its requests (`VISION_PROBE_TIMEOUT_S`, 10 s by default); probe HTTP errors carry the status code only (never the response body, which a server may echo with the Authorization header) and credential-looking fragments are redacted from every string served; `egress` is the `/api/llm/egress` answer for the default marking; `stage3` is `{ would_run, provider_ready, egress_allowed, reasons }`. **No secret in the response**: no API key, no base URL — provider and model names, the host the egress record already exposes, booleans, and setting names. `evaluated_by` is `{ role, state, built_at, workers, divergent }` (#1442): with `CTIPARSOR_ROLE=api` the route probes nothing and serves the newest answer a running worker published, `state` being `current`, `stale` (more than 900 s old), `pending` (nothing published yet) or `no_worker`; `divergent` names the fields on which the running workers disagree. In role `all` the answer is computed here and cached 60 s per setting set. Reader |
+| `POST` | `/api/llm/diagnostic/refresh` | Ask for a new diagnostic (#1442): with `CTIPARSOR_ROLE=api` the request is recorded and a worker publishes again within a few seconds; in role `all` the cache is dropped. Answers 202 with `{ requested_at }`; 429 beyond 10 requests a minute. Reader |
 
 ```json
 // GET /api/llm/diagnostic on a fresh install (LLM_PROVIDER=anthropic, no key, STIX_TLP unset)
 { "provider": "anthropic", "model": "claude-sonnet-5-5", "provider_configured": false,
   "missing": ["ANTHROPIC_API_KEY"],
-  "model_probe": { "probed": false, "reachable": null, "detail": "not probed: the provider is not configured (missing: ANTHROPIC_API_KEY)" },
-  "vision": { "provider": "anthropic", "model": "claude-haiku-5-5", "image_probe": false, "probed": false, "waived": false, "reason": "no ANTHROPIC_API_KEY" },
+  "model_probe": { "probed": false, "reachable": null, "detail": "not probed: the provider is not configured (missing: ANTHROPIC_API_KEY)",
+                   "status": "not_probed", "timeout_s": null, "available_models": [], "suggestion": null },
+  "vision": { "provider": "anthropic", "model": "claude-haiku-5-5", "model_source": "default", "image_probe": false,
+              "probed": false, "waived": false, "status": "not_probed", "reason": "no ANTHROPIC_API_KEY",
+              "timeout_s": null, "available_models": [], "suggestion": null },
   "egress": { "tlp": "AMBER",
     "text": { "tlp": "AMBER", "provider": "anthropic", "host": "api.anthropic.com", "local": false, "allowed": false, "reason": "TLP:AMBER forbids …" },
     "figures": { "…": "…" } },
   "stage3": { "would_run": false, "provider_ready": false, "egress_allowed": false,
               "reasons": ["the anthropic provider is not configured — missing: ANTHROPIC_API_KEY", "TLP:AMBER forbids …"] },
-  "configuration_doc": "docs/configuration.md#qualified-for-10" }
+  "configuration_doc": "docs/configuration.md#qualified-for-10",
+  "evaluated_by": { "role": "all", "state": "current", "built_at": null, "workers": [], "divergent": [] } }
 ```
 
 ## Audit trail (ADR-0097)
@@ -826,6 +831,12 @@ contained around the matched terms. Measured on the test database (500 reports,
 2.2 ms without; a search page 412 ms before the GIN index, the index making the
 full-text part independent of the stored volume. Latency target: a page under
 500 ms with up to ~1 000 stored reports.
+
+## Settings (LLM)
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/settings/llm` | The administrable LLM settings (ADR-0148, #1447): `{ revision, settings }`. `revision` is the active revision, `null` without one. Each setting has `key`, `value` (what a new analysis would use), `source` (`revision`, `deployment` or `default`), `deployment_value`, `default`, `bounds`, `unit`, `kind`, `group` and `applies` (`next_analysis`: a running analysis is never changed). No secret and no server address is in the registry. Admin |
 
 ## Settings (corpora)
 

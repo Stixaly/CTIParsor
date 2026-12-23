@@ -1,4 +1,4 @@
-"""Version 34 — administrable settings and the settings each job was submitted under (issue #1447, ADR-0148).
+"""Version 35 — administrable settings and the settings each job was submitted under (issue #1447, ADR-0148).
 
 `admin_setting_revisions` holds one row per revision of the administrable LLM
 settings (api/admin_settings.py): `values_json` is the COMPLETE set of
@@ -15,7 +15,7 @@ No backfill.
 from api.migrations import Migration, columns_exist, table_exists, trigger_exists
 
 MIGRATION = Migration(
-    version=34,
+    version=35,
     name="admin_settings",
     store="jobs",
     description="admin_setting_revisions (append-only revisions of the administrable LLM settings) and "

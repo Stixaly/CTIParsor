@@ -105,6 +105,27 @@ dashboard and on every report processed without an LLM, and the
 reads `GET /api/llm/diagnostic` ([api.md](api.md#install-diagnostic-adr-0112))
 and lists what runs, what is skipped and why.
 
+The diagnostic is evaluated where the steps run: each worker publishes its own
+answer (#1442), and the API serves the newest one of a running worker, with
+`evaluated_by` naming the worker, how fresh the answer is, and the fields on which
+running workers disagree. Without a running worker the API probes nothing and
+says why (`no_worker`); `POST /api/llm/diagnostic/refresh` asks the worker to
+answer again. The model and image probes each have a TOTAL time budget:
+`LLM_PROBE_TIMEOUT_S` (3 s by default) and `VISION_PROBE_TIMEOUT_S` (10 s), within
+[1, 60]; a value out of range or not a number is one warning and the default. A
+probe that runs out of time is reported as `timeout`, and the budget it ran under
+is shown. They are not the analysis's own `LLM_TIMEOUT` and `VISION_TIMEOUT_S`.
+
+### Administrable LLM settings
+
+Ten LLM settings (sampling, timeout, parallelism, length and token budgets, JSON
+schema, vLLM thinking) can be replaced by a stored revision
+([ADR-0148](adr/0148-administrable-settings-registry.md)). Without a revision, the
+value of `.env` or the default applies, as before. An analysis keeps the revision
+that was active when it was submitted, and a rerun's own overrides win over it.
+`GET /api/settings/llm` shows each value and where it comes from. Secrets, server
+addresses and the TLP policy stay in `.env`.
+
 ### Qualified for 1.0
 
 The LLM configuration qualified for 1.0 is a local vLLM serving

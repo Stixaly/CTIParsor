@@ -482,6 +482,9 @@ export const fetchEgress = (tlp: string | null) =>
   req<EgressPreview>(`/llm/egress${tlp ? `?tlp=${encodeURIComponent(tlp)}` : ''}`)
 /** The install-level LLM diagnostic (ADR-0112): provider, probes, egress, whether Stage 3 would run. No secret. */
 export const fetchLlmDiagnostic = () => req<LlmDiagnostic>('/llm/diagnostic')
+/** POST /api/llm/diagnostic/refresh (#1442): asks the worker that runs the probes to evaluate them again.
+ *  Answers 202 with the time of the request; 429 beyond 10 a minute. */
+export const refreshLlmDiagnostic = () => req<{ requested_at: string }>('/llm/diagnostic/refresh', { method: 'POST' })
 export const fetchBaselineIntake = (jobId: string) => req<BaselineIntake>(`/jobs/${encodeURIComponent(jobId)}/baseline/intake`)
 
 // NER cutoffs and the server's auto-accept level (ADR-0051, ADR-0058)

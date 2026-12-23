@@ -68,14 +68,14 @@ common "$WORK/torch.in" --index-url "$TORCH_INDEX" --no-deps -o requirements-tor
 # constrained by requirements.lock.txt (-c) so every package it shares with
 # the worker image keeps the version requirements.lock.txt pinned — the two
 # targets cannot drift (ADR-0133).  requirements-api.lock.txt is a strict subset
-# of requirements.lock.txt, so the dependency-audit job's audit of that lock
-# covers it too.
+# of requirements.lock.txt; the dependency-audit job audits it on its own all the
+# same (scripts/audit_locks.py).
 common requirements-api.txt -c requirements.lock.txt $NOT_SHIPPED -o requirements-api.lock.txt
 
 # CI's fast tests: the light runtime and the dev tools, at the image's versions.
 common requirements.txt requirements-dev.txt -c requirements.lock.txt $NOT_SHIPPED -o requirements-ci.lock.txt
 common requirements-audit.txt -o requirements-audit.lock.txt
-common requirements-opencti.txt -o requirements-opencti.lock.txt
+common requirements-opencti.txt --override requirements-opencti-overrides.txt -o requirements-opencti.lock.txt
 common requirements-docs.txt -o requirements-docs.lock.txt
 printf "uv\n" > "$WORK/uv.in"
 common "$WORK/uv.in" -o requirements-uv.lock.txt

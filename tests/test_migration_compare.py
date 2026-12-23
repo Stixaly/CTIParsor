@@ -69,9 +69,10 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
     assert result.applied == list(range(version + 1, history.latest_version() + 1))
     assert result.rows == sum(len(t.rows) for t in before.values()) and result.values > result.rows
     if version == 11:                                       # v0.1.0: versions 12 to latest apply
-        assert result.new_tables == ["admin_setting_revisions", "api_tokens", "audit_events", "export_destinations",
-                                     "export_jobs", "job_baselines", "job_file_cleanups", "login_failures",
-                                     "oidc_logins", "rebuild_jobs", "sessions", "users", "worker_heartbeats"]
+        assert result.new_tables == ["admin_setting_revisions", "api_tokens", "audit_events", "diagnostic_requests",
+                                     "export_destinations", "export_jobs", "job_baselines", "job_file_cleanups",
+                                     "login_failures", "oidc_logins", "rebuild_jobs", "sessions", "users",
+                                     "worker_diagnostics", "worker_heartbeats"]
         assert result.new_columns["jobs"] == ["review_revision", "bundle_review_revision", "bundle_build_json",
                                               "pipeline_mode", "resolved_types_json", "attempts",
                                               "imported_by", "activity_at", "extraction_scope_json",
@@ -79,22 +80,22 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
                                               "parent_job_id", "run_label", "run_config_overrides_json",
                                               "inherit_decisions",
                                               "source_sha256",                             # version 31 (#682)
-                                              "settings_revision", "settings_json"]        # version 34 (#1447)
+                                              "settings_revision", "settings_json"]        # version 35 (#1447)
         assert result.new_columns["entities"] == ["enrichment_status", "baseline_stix_id", "mentions_json"]
         assert "assertion_json" in result.new_columns["relationships"]        # version 28 (#954)
         assert result.new_columns["rule_techniques"] == ["propagated"]
         assert result.new_rows == {"schema_migrations": history.latest_version() - version}
     elif version == 13:                                     # v0.2.0: versions 14 to latest apply
         assert (result.new_tables, result.new_columns, result.new_rows) == (
-            ["admin_setting_revisions", "api_tokens", "audit_events", "export_destinations", "export_jobs",
-             "job_file_cleanups", "login_failures", "oidc_logins", "rebuild_jobs", "sessions", "users",
-             "worker_heartbeats"],                                                  # version 34 (#1447)
+            ["admin_setting_revisions", "api_tokens", "audit_events", "diagnostic_requests", "export_destinations",
+             "export_jobs", "job_file_cleanups", "login_failures", "oidc_logins", "rebuild_jobs", "sessions",
+             "users", "worker_diagnostics", "worker_heartbeats"],
             {"jobs": ["resolved_types_json", "attempts", "imported_by", "activity_at",
                       "extraction_scope_json",
                       # version 29 (#690)
                       "parent_job_id", "run_label", "run_config_overrides_json", "inherit_decisions",
                       "source_sha256",                                         # version 31 (#682)
-                      "settings_revision", "settings_json"],                   # version 34 (#1447)
+                      "settings_revision", "settings_json"],                   # version 35 (#1447)
              "entities": ["mentions_json"],
              "relationships": ["assertion_json", "coref_chain_json"],          # versions 28 (#954), 33 (#1268)
              "rule_techniques": ["propagated"]},

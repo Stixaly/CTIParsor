@@ -1,0 +1,15 @@
+# The vulnerabilities scripts/audit_locks.py accepts (CI's dependency-audit job and
+# `make audit`), each for one package version, in the locks it names, until a date.
+# After `expires` the audit fails again, for a new review.
+#
+# An entry is added only with its row in SECURITY.md ("Accepted vulnerabilities") and
+# its rule in osv-scanner.toml, which Scorecard's scanner reads, at the same date.
+
+# A crash in Pillow's ImageMath, which nothing here calls.  Remove with Pillow 13.1.0.
+[[exception]]
+id = "CVE-2026-137940"
+package = "pillow"
+version = "13.0.0"
+locks = ["requirements.lock.txt", "requirements-api.lock.txt", "requirements-ci.lock.txt"]
+expires = 2027-02-01
+reason = "Unreachable: neither CTIParsor nor its installed Python dependencies call ImageMath (reviewed 2026-12-22)"

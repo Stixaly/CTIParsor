@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import struct
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -330,10 +331,22 @@ def _max_response_bytes() -> int:
     return cap
 
 
+#: When this thread's response reads must be over (time.monotonic), set by the install
+#: diagnostic for its probe threads (#1444); unset everywhere else, Stage 1f included.
+_READ_LIMIT = threading.local()
+
+
+def limit_reads(deadline: float) -> None:
+    """Stop this thread's response reads at `deadline`: a server that sends a byte a second
+    never trips the socket timeout, which bounds one receive, not the whole body."""
+    _READ_LIMIT.deadline = deadline
+
+
 def _read_capped(resp, cap: int) -> bytes:
     """The body of `resp`, at most `cap` bytes, read in chunks: one byte past the
     cap aborts the read (#1234).  Content-Length is only used to refuse early,
-    never to allow — a server can declare anything."""
+    never to allow — a server can declare anything.  Under `limit_reads`, each
+    receive is returned as it comes and the deadline checked between two."""
     declared = (resp.headers.get("Content-Length") or "").strip()
     if declared.isdigit() and int(declared) > cap:
         raise _ResponseTooLarge(
@@ -341,8 +354,12 @@ def _read_capped(resp, cap: int) -> bytes:
         )
     chunks: list[bytes] = []
     total = 0
+    deadline = getattr(_READ_LIMIT, "deadline", None)
+    read = resp.read if deadline is None else getattr(resp, "read1", resp.read)
     while True:
-        chunk = resp.read(min(_READ_CHUNK, cap + 1 - total))
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError("the response was not complete at the probe's deadline")
+        chunk = read(min(_READ_CHUNK, cap + 1 - total))
         if not chunk:
             break
         chunks.append(chunk)
@@ -386,6 +403,32 @@ def _http_get_json(url: str, headers: dict[str, str], timeout: float) -> dict:
         raise RuntimeError(f"HTTP {e.code} (redirect refused)") from e
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"HTTP {e.code}") from e
+
+
+def http_code(exc: BaseException) -> int | None:
+    """The HTTP status behind a failed probe: the error itself, or the one `_http_json`
+    and `_http_get_json` chain with `from e`.  None when no HTTP answer came back."""
+    for err in (exc, exc.__cause__):
+        if isinstance(err, urllib.error.HTTPError):
+            return err.code
+    return None
+
+
+def probe_failure_kind(exc: BaseException) -> str:
+    """Why a probe failed, in the words the install diagnostic serves (#1443, #1444):
+    `redirect_refused`, `access_denied` (401, 403), `http_error` (any other status),
+    `timeout`, `unreachable` (no connection), `invalid_response` (not the JSON
+    expected).  The caller refines it: a 400 on the image request is `incompatible`."""
+    if isinstance(exc, RedirectRefused) or isinstance(exc.__cause__, RedirectRefused):
+        return "redirect_refused"
+    code = http_code(exc)
+    if code is not None:
+        return "access_denied" if code in (401, 403) else "http_error"
+    if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+        return "timeout"
+    if isinstance(exc, OSError):
+        return "unreachable"
+    return "invalid_response"
 
 
 def _parse_payload(raw: str) -> dict:
@@ -602,6 +645,11 @@ class OpenAICompatVisionBackend:
         self.log_level = log_level
         self.unavailable_reason = ""
         self.probe_failed = False
+        # Why the probe failed, in probe_failure_kind's words or `model_absent`,
+        # `empty_list`, `incompatible` (#1443, #1444); None while it passes.
+        self.failure_kind: str | None = None
+        # The model ids the server listed, as the probe saw them (#1443).
+        self.served_models: list[str] = []
         # Server-specific request fields, merged into every chat request —
         # vLLM's `chat_template_kwargs` (see pipeline.vllm_options).
         self.extra_body = dict(extra_body or {})
@@ -634,6 +682,10 @@ class OpenAICompatVisionBackend:
             )
             self._available = True
             return True
+        # The step the probe is in: a 400 on the image request means the model
+        # refuses images (`incompatible`); the same status on /models does not.
+        stage = "models"
+        self.failure_kind = None
         try:
             if self.name == "ollama":
                 root = self.base_url
@@ -641,6 +693,8 @@ class OpenAICompatVisionBackend:
                     root = root[:-3]
                 data = _http_get_json(f"{root}/api/tags", self._headers(), self._probe_timeout())
                 models = data.get("models", [])
+                self.served_models = [str(m.get("name") or m.get("model")) for m in models
+                                      if isinstance(m, dict) and (m.get("name") or m.get("model"))]
                 entry = None
                 wanted = {self.model, f"{self.model}:latest"}
                 for m in models:
@@ -662,6 +716,7 @@ class OpenAICompatVisionBackend:
                         self.model, shown, available_names,
                     )
                     self.unavailable_reason = f"{self.model} is not pulled at {shown}"
+                    self.failure_kind = "empty_list" if not self.served_models else "model_absent"
                     self._available = False
                     return False
                 # `capabilities` belongs to the /api/show response per the
@@ -688,6 +743,7 @@ class OpenAICompatVisionBackend:
                         self.model, caps,
                     )
                     self.unavailable_reason = "the model has no `vision` capability"
+                    self.failure_kind = "incompatible"
             elif self.name == "vllm":
                 # vLLM publishes no capability flag, so the probe asks twice.
                 # First the served ids: vLLM matches the name exactly — the
@@ -695,6 +751,7 @@ class OpenAICompatVisionBackend:
                 # bare `Qwen3.8-27B-NVFP4` 404s on every read.
                 data = _http_get_json(f"{self.base_url}/models", self._headers(), self._probe_timeout())
                 served = [m.get("id") for m in data.get("data", []) if isinstance(m, dict)]
+                self.served_models = [m for m in served if isinstance(m, str)]
                 if self.model not in served:
                     shown = _without_credentials(self.base_url)
                     logger.log(
@@ -703,6 +760,7 @@ class OpenAICompatVisionBackend:
                         shown, self.model, served,
                     )
                     self.unavailable_reason = f"{shown} does not serve {self.model}"
+                    self.failure_kind = "empty_list" if not served else "model_absent"
                     self._available = False
                     return False
                 # Then one real image, one output token.  vLLM refuses image
@@ -720,12 +778,14 @@ class OpenAICompatVisionBackend:
                     ]}],
                     **self.extra_body,
                 }
+                stage = "image"
                 _http_json(f"{self.base_url}/chat/completions", probe, self._headers(), self._probe_timeout())
                 ok = True
             else:
                 if not self.api_key:
                     logger.log(self.log_level, "%s vision backend needs an API key", self.name)
                     self.unavailable_reason = f"no {self.name.upper()}_API_KEY"
+                    self.failure_kind = "access_denied"
                     self._available = False
                     return False
                 data = _http_get_json(
@@ -734,6 +794,7 @@ class OpenAICompatVisionBackend:
                 ok = bool((data.get("capabilities") or {}).get("vision"))
                 if not ok:
                     self.unavailable_reason = "the model reports no vision capability"
+                    self.failure_kind = "incompatible"
         except Exception as e:
             logger.log(
                 self.log_level,
@@ -741,6 +802,11 @@ class OpenAICompatVisionBackend:
                 self.name, self.model, type(e).__name__, _redact(str(e)),
             )
             self.unavailable_reason = "the probe failed"
+            # The image request refused with 400/422: the model cannot read images (#1443).
+            if stage == "image" and http_code(e) in (400, 422):
+                self.failure_kind = "incompatible"
+            else:
+                self.failure_kind = probe_failure_kind(e)
             self.probe_failed = True
             ok = False
         self._available = ok
@@ -884,6 +950,17 @@ def vision_provider_name() -> str | None:
     return provider if provider in _VISION_PROVIDERS else None
 
 
+#: The backend the last `_resolve_backend` call of THIS thread built, even one that
+#: then found itself unavailable (it returns None then): the install diagnostic reads
+#: its failure_kind and served_models (#1443).  Thread-local: each probe runs in its own thread.
+_RESOLVED = threading.local()
+
+
+def last_resolved_backend() -> VisionBackend | None:
+    """The backend this thread's last `_resolve_backend` built, or None."""
+    return getattr(_RESOLVED, "backend", None)
+
+
 def _resolve_backend(timeout_s: float | None = None) -> tuple[VisionBackend | None, str, bool]:
     """The backend VISION_PROVIDER asks for, or why there is none, and whether
     that answer is final.  It is not when the probe itself raised: a network
@@ -901,6 +978,7 @@ def _resolve_backend(timeout_s: float | None = None) -> tuple[VisionBackend | No
     vision-capable model, so it is logged at INFO; a named provider that
     cannot serve is a misconfiguration and warns.
     """
+    _RESOLVED.backend = None
     setting = _setting()
     if setting == "none":
         logger.info("VISION_PROVIDER=none - Stage 1f disabled")
@@ -970,6 +1048,7 @@ def _resolve_backend(timeout_s: float | None = None) -> tuple[VisionBackend | No
             deadline=deadline,
         )
 
+    _RESOLVED.backend = backend
     if not backend.available():
         # A backend that cannot say why (a test double, a future provider) gets the generic line.
         detail = (getattr(backend, "unavailable_reason", "")

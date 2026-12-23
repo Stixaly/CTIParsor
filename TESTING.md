@@ -1432,7 +1432,8 @@ the first five pass:
    ADR-0078), runs `scripts/docker_smoke.sh --backup-restore` on it (with the
    backup and restore commands of docs/docker.md, ADR-0094 item 3) and the
    air-gap image check. On a push to main it hands the archive to job 8.
-4. **dependency-audit**: `pip-audit` on the Python locks and `npm audit` on the
+4. **dependency-audit**: `pip-audit` on the eight Python locks
+   (`scripts/audit_locks.py`, as `make audit`) and `npm audit` on the
    UI's production packages (ADR-0075, ADR-0080). It also runs weekly.
 5. **browser-e2e**: the browser journey, offline, with the network guard
    (`scripts/check_browser_e2e.sh --network-guard`, §4 "Browser journey",
