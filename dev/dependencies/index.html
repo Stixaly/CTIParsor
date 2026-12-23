@@ -7925,6 +7925,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Quarterly maintenance workflow">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#automated-quarterly-lock-pr" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Automated quarterly lock PR
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#manual-recovery" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Manual recovery
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -8105,6 +8133,34 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Quarterly maintenance workflow">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#automated-quarterly-lock-pr" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Automated quarterly lock PR
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#manual-recovery" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Manual recovery
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
         
@@ -8714,6 +8770,61 @@ several times. The repository's Security tab stays the place for the details.</p
 <p>For a release, write in its pull request the counts only: alerts open, advisories
 behind them, fixed, accepted. A flaw that is not public yet, or that a user is still
 exposed to, is never described in an issue or a pull request.</p>
+<h4 id="automated-quarterly-lock-pr">Automated quarterly lock PR<a class="headerlink" href="#automated-quarterly-lock-pr" title="Permanent link">&para;</a></h4>
+<p><code>.github/workflows/python-locks-maintenance.yml</code> runs the Python lock refresh
+automatically on the first day of each quarter (<code>cron: "17 6 1 1,4,7,10 *"</code>) and
+supports manual <code>workflow_dispatch</code> runs from <code>main</code> (with an optional <code>dry_run</code>
+input that skips pushing and calling the GitHub API).</p>
+<ul>
+<li><strong>Two phases, least privilege.</strong> The workflow starts with <code>permissions: contents: read</code>
+  and only grants <code>contents: write</code> and <code>pull-requests: write</code> to its single job.
+  The <code>prepare</code> step runs <code>scripts/lock.sh</code> with <code>LOCK_FLAGS=--upgrade</code> without
+  <code>GH_TOKEN</code>, checks that none of the human-managed <code>requirements/*.txt</code> files or
+  compatibility caps changed, verifies shared versions across the worker, API, CI,
+  and PyTorch (<code>+cpu</code>) locks with <code>diskcache</code> excluded and SHA-256 hashes on every
+  pin, checks that the <code>ruff</code> and <code>reuse</code> hooks in <code>.pre-commit-config.yaml</code> match
+  <code>requirements-ci.lock.txt</code> (#1176), and runs <code>scripts/audit_locks.py</code> (#1460).
+  Only the <code>publish</code> step receives <code>GH_TOKEN: ${{ github.token }}</code>.</li>
+<li><strong>One summary PR, never auto-merged.</strong> When locks change, <code>publish</code> opens or
+  updates a single pull request from <code>chore/quarterly-python-locks</code> to <code>main</code>.
+  It never enables auto-merge, refuses to compete with another open PR that touches
+  Python locks or requirement manifests, skips pushing when the existing maintenance
+  PR already holds the same lock bytes, and refuses to overwrite manual edits on
+  that branch.</li>
+<li><strong>Major bumps stay separate.</strong> Because the workflow never edits
+  <code>requirements/*.txt</code>, upper bounds remain intact; bumping a capped major version
+  follows <a href="#bumping-a-capped-major-version">Bumping a capped major version</a>.</li>
+<li><strong>One-time repository setting.</strong> For <code>github.token</code> to open pull requests, enable:
+  <strong>Settings → Actions → General → Workflow permissions → Allow GitHub Actions to
+  create and approve pull requests → Save</strong>.</li>
+<li><strong>Triggering required checks.</strong> Pull requests created or updated with
+  <code>GITHUB_TOKEN</code> do not always trigger <code>pull_request</code> workflows automatically. If
+  required checks (including <code>dependency-audit</code> / #1460) do not start, close and
+  reopen the pull request or push a follow-up commit before merging.</li>
+</ul>
+<h4 id="manual-recovery">Manual recovery<a class="headerlink" href="#manual-recovery" title="Permanent link">&para;</a></h4>
+<p>When the automated run fails or skips opening a pull request, take over locally:</p>
+<ol>
+<li><strong>Resolution conflict (<code>scripts/lock.sh</code> failed).</strong> Run <code>make lock LOCK_FLAGS=--upgrade</code>
+   locally to inspect the resolver error. Fix any incompatible range or upstream pin
+   in <code>requirements/</code> intentionally (do not weaken security floors), or wait for an
+   upstream release that relaxes the conflicting constraint.</li>
+<li><strong>Pre-commit hook drift (<code>ruff</code> or <code>reuse</code>, #1176).</strong> Move the matching <code>rev</code> in
+   <code>.pre-commit-config.yaml</code> to the full 40-character commit SHA of the tag that
+   <code>requirements/requirements-ci.lock.txt</code> now pins, and update its <code># vX.Y.Z</code> comment
+   on the same branch.</li>
+<li><strong>Audit failure or expired exception (#1460).</strong> Run <code>make audit</code> (or
+   <code>python scripts/audit_locks.py</code>). Upgrade the affected package if a fix exists;
+   otherwise review the finding and update <code>SECURITY.md</code>,
+   <code>requirements/audit-exceptions.toml</code>, and <code>requirements/osv-scanner.toml</code> together.</li>
+<li><strong>Open PR conflict or manual edits.</strong> Merge or close the competing pull request
+   (or finish the manual edits on <code>chore/quarterly-python-locks</code>), then re-run
+   <code>python scripts/maintain_python_locks.py prepare --report-out /tmp/lock.json</code>
+   locally or trigger <code>.github/workflows/python-locks-maintenance.yml</code> manually from <code>main</code>.</li>
+<li><strong>Finish the PR.</strong> Commit all eight lock files together (never a subset), verify
+   <code>ruff check .</code>, <code>pytest tests/test_issue_1460.py tests/test_issue_1463.py tests/test_community_files_issue_941.py</code>,
+   and wait for all required CI checks before merging.</li>
+</ol>
 <h3 id="bumping-a-capped-major-version">Bumping a capped major version<a class="headerlink" href="#bumping-a-capped-major-version" title="Permanent link">&para;</a></h3>
 <p>When a new major ships (e.g., <code>numpy 3.0</code>), bump the cap in <code>requirements/requirements.txt</code> (or <code>requirements-full.txt</code>) <strong>intentionally</strong> after verifying the breaking-changes list:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="c1"># Edit requirements/requirements.txt: change numpy&gt;=1.24.0,&lt;3  →  numpy&gt;=1.24.0,&lt;4</span>
