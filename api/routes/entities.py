@@ -8,6 +8,7 @@ from psycopg.errors import ForeignKeyViolation
 from pydantic import BaseModel, Field, field_validator
 
 from api.db import _lock, get_conn, now_iso, transaction
+from api.logging_config import get_logger, one_line
 from api.response_models.entities import (
     EntityAcceptPending,
     EntityBulkResult,
@@ -21,6 +22,8 @@ from pipeline import baseline_stix, decisions
 from pipeline.host_artifacts import unsafe_value
 
 router = APIRouter(prefix="/api/jobs/{job_id}/entities", tags=["entities"])
+
+logger = get_logger(__name__)
 
 _IMPORTED_ROW: dict[int | str, dict[str, Any]] = {409: {
     "description": "A row imported from the analyst's STIX bundle (ADR-0090) cannot be edited or deleted: accept "
@@ -119,6 +122,34 @@ def _not_imported_sql() -> str:
 #: Ceiling of the entities list (#1233): the route never loads more rows than this; the response
 #: header X-Truncated is "true" when rows were left out.
 LIST_CAP = 5000
+
+
+def _refuse_truncated_list(conn, job_id: str, what: str, eligible: int | None = None) -> None:
+    """#1402: the list route never sends more than LIST_CAP rows, and X-Truncated says when it cut.
+    A bulk action whose perimeter the analyst could not see in full would silently cover rows that
+    were never announced (the button said 5 000, the UPDATE touched 5 001), so it is refused: a 409
+    carrying the server-side total, and not one row written. The audit middleware records the
+    refused POST (audit_events + the ctiparsor.audit log); the refusal is logged here as well."""
+    row = conn.execute("SELECT count(*) AS n FROM entities WHERE job_id=?", (job_id,)).fetchone()
+    total = int(row["n"])
+    if total <= LIST_CAP:
+        return
+    detail: dict[str, Any] = {
+        "error": "entity_list_truncated",
+        "message": (
+            f"the entity list is capped at {LIST_CAP} rows and this report holds {total}; "
+            f"{what} is refused while the list is incomplete — nothing was written"
+        ),
+        "total": total,
+        "cap": LIST_CAP,
+    }
+    if eligible is not None:
+        detail["eligible"] = eligible
+    logger.warning(
+        "[1402] refused %s on job %s: the entity list is truncated (%s rows > LIST_CAP=%s); nothing written",
+        one_line(what), one_line(job_id), total, LIST_CAP,
+    )
+    raise HTTPException(409, detail=detail)
 
 
 @router.get("", response_model=list[EntityOut], response_model_exclude_unset=True)
@@ -317,6 +348,9 @@ def accept_all_pending(job_id: str):
     with _lock:
         with get_conn() as conn:
             with transaction(conn):
+                # #1402: an accept-pending over a report whose list was cut (X-Truncated) would
+                # decide rows the analyst never saw — refuse it, write nothing.
+                _refuse_truncated_list(conn, job_id, "accept-pending (every pending entity)")
                 accepted = decisions.record(
                     conn, "entity", "job_id=? AND accepted IS NULL AND held_reason IS NULL", (job_id,),
                     accepted=True, origin=decisions.HUMAN_BULK, decided_at=now_iso(),
@@ -378,6 +412,18 @@ def bulk_update_entities(job_id: str, body: BulkPatch):
     with _lock:
         with get_conn() as conn:
             with transaction(conn):
+                # #1402: the rows this action would touch, counted with the same clause as the
+                # UPDATE below — if the job's list was cut (total > LIST_CAP), the perimeter the
+                # analyst saw is incomplete and the action is refused, writing nothing.
+                eligible = int(conn.execute(
+                    f"SELECT count(*) AS n FROM entities WHERE job_id=? AND entity_type=? {scope_clause}",
+                    (job_id, body.entity_type),
+                ).fetchone()["n"])
+                _refuse_truncated_list(
+                    conn, job_id,
+                    f"bulk {body.action} of type '{body.entity_type}' (scope '{body.scope}')",
+                    eligible,
+                )
                 updated = decisions.record(
                     conn, "entity", f"job_id=? AND entity_type=? {scope_clause}",
                     (job_id, body.entity_type),
