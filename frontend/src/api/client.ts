@@ -4,7 +4,7 @@
 // STIX schemas refused becomes BundleRefusedError, any other status an Error whose
 // message starts with the status code. Job and entity ids in paths are URL-encoded here.
 
-import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleLint, BundleMeta, BundleStatus, FinalizeAccepted, CancelResult, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, LlmDiagnostic, SearchPage, RerunRequest, RerunResult, JobComparison, DestinationChoice, ExportPreview, ExportResult } from '../types'
+import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleLint, BundleMeta, BundleStatus, FinalizeAccepted, CancelResult, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, InferenceTestRequested, InferenceTestStatus, LlmDiagnostic, SearchPage, RerunRequest, RerunResult, JobComparison, DestinationChoice, ExportPreview, ExportResult } from '../types'
 
 import { sessionEnded, withCsrf } from './session'
 import { cacheBundle, dropBundle, cachedBundle, bundleEpoch } from './bundleCache'
@@ -485,6 +485,35 @@ export const fetchLlmDiagnostic = () => req<LlmDiagnostic>('/llm/diagnostic')
 /** POST /api/llm/diagnostic/refresh (#1442): asks the worker that runs the probes to evaluate them again.
  *  Answers 202 with the time of the request; 429 beyond 10 a minute. */
 export const refreshLlmDiagnostic = () => req<{ requested_at: string }>('/llm/diagnostic/refresh', { method: 'POST' })
+
+/** A test the server refused to start: `status` 403 (not an administrator), 409 (no worker, or a test is
+ *  under way), 429 (the last one ended under 30 s ago, `retryAfter` seconds), or another. */
+export class InferenceTestError extends Error {
+  readonly status: number
+  readonly retryAfter: number | null
+
+  constructor(status: number, message: string, retryAfter: number | null = null) {
+    super(message)
+    this.name = 'InferenceTestError'
+    this.status = status
+    this.retryAfter = retryAfter
+  }
+}
+
+/** POST /api/llm/inference-test (#1445): asks a worker to test the text and the vision model now.
+ *  Answers 202 with the request id; the answer comes from GET /llm/inference-test. */
+export async function requestInferenceTest(): Promise<InferenceTestRequested> {
+  const res = await apiFetch(`${BASE}/llm/inference-test`, { method: 'POST' })
+  if (!res.ok) {
+    const msg = await res.text().catch(() => res.statusText)
+    const retry = Number.parseInt(res.headers.get('Retry-After') ?? '', 10)
+    throw new InferenceTestError(res.status, errorDetail(new Error(`${res.status}: ${msg}`)),
+      Number.isFinite(retry) && retry > 0 ? retry : null)
+  }
+  return res.json()
+}
+/** The state of the last inference test and its two answers (#1445). Starts nothing. */
+export const fetchInferenceTest = () => req<InferenceTestStatus>('/llm/inference-test')
 export const fetchBaselineIntake = (jobId: string) => req<BaselineIntake>(`/jobs/${encodeURIComponent(jobId)}/baseline/intake`)
 
 // NER cutoffs and the server's auto-accept level (ADR-0051, ADR-0058)

@@ -531,7 +531,7 @@ class VisionBackend(Protocol):
     max_concurrency: int
     def available(self) -> bool:
         """True when this backend can read figures. The answer is probed once and cached."""
-    def read_figure(self, png: bytes, prompt: str = PROMPT) -> FigureRead:
+    def read_figure(self, png: bytes, prompt: str = PROMPT, max_tokens: int = _MAX_TOKENS) -> FigureRead:
         """Read one figure from its PNG bytes and return a FigureRead. A failure comes back as an unread FigureRead
         that carries the error."""
 
@@ -550,8 +550,12 @@ class AnthropicVisionBackend:
         # True when the probe itself raised (network, server): not an answer
         # about the model, so `get_backend` does not keep it.
         self.probe_failed = False
+        # `incompatible` when the model reports no image input (#1445); a failed probe keeps its exception.
+        self.failure_kind: str | None = None
         self._client: Any = None   # anthropic.Anthropic; the SDK is optional
         self._available: bool | None = None
+        # The exception of the last probe or read that failed, None after a good read (#1445).
+        self.last_error: BaseException | None = None
 
     def _get_client(self):
         if self._client is None:
@@ -589,6 +593,7 @@ class AnthropicVisionBackend:
             ok = bool((caps.get("image_input") or {}).get("supported"))
             if not ok:
                 self.unavailable_reason = "the model reports no image input"
+                self.failure_kind = "incompatible"
         except Exception as e:
             logger.log(
                 self.log_level,
@@ -596,20 +601,22 @@ class AnthropicVisionBackend:
                 self.model, type(e).__name__, _redact(str(e)),
             )
             self.unavailable_reason = "the capability probe failed"
+            self.last_error = e
             self.probe_failed = True
             ok = False
         self._available = ok
         return ok
 
-    def read_figure(self, png: bytes, prompt: str = PROMPT) -> FigureRead:
+    def read_figure(self, png: bytes, prompt: str = PROMPT, max_tokens: int = _MAX_TOKENS) -> FigureRead:
         """Send one PNG with the figure prompt and the FIGURE_SCHEMA output format. Return the parsed FigureRead, or an
         unread one on error."""
         t0 = time.monotonic()
+        self.last_error = None
         try:
             b64 = base64.b64encode(png).decode("ascii")
             response = self._get_client().messages.create(
                 model=self.model,
-                max_tokens=_MAX_TOKENS,
+                max_tokens=max_tokens,
                 output_config={"format": {"type": "json_schema", "schema": FIGURE_SCHEMA}},
                 messages=[{"role": "user", "content": [
                     {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64}},
@@ -623,6 +630,7 @@ class AnthropicVisionBackend:
                             response.usage.input_tokens, response.usage.output_tokens)
         except Exception as e:
             elapsed = time.monotonic() - t0
+            self.last_error = e
             return _unread(self.name, self.model, elapsed, f"{type(e).__name__}: {e}")
 
 
@@ -654,6 +662,10 @@ class OpenAICompatVisionBackend:
         # vLLM's `chat_template_kwargs` (see pipeline.vllm_options).
         self.extra_body = dict(extra_body or {})
         self._available: bool | None = None
+        # The exception of the last read that failed, None after a good one, and whether
+        # that read was cut at the token limit (#1445).
+        self.last_error: BaseException | None = None
+        self.last_at_ceiling = False
 
     def _headers(self) -> dict[str, str]:
         h = {"Content-Type": "application/json"}
@@ -812,10 +824,12 @@ class OpenAICompatVisionBackend:
         self._available = ok
         return ok
 
-    def read_figure(self, png: bytes, prompt: str = PROMPT) -> FigureRead:
+    def read_figure(self, png: bytes, prompt: str = PROMPT, max_tokens: int = _MAX_TOKENS) -> FigureRead:
         """Send one PNG to the chat completions endpoint with a strict JSON schema. A reply that the token limit cut
         before any content is an error. Return the parsed FigureRead, or an unread one on error."""
         t0 = time.monotonic()
+        self.last_error = None
+        self.last_at_ceiling = False
         try:
             b64 = base64.b64encode(png).decode("ascii")
             payload = {
@@ -824,7 +838,7 @@ class OpenAICompatVisionBackend:
                     {"type": "text", "text": prompt},
                     {"type": "image_url", "image_url": {"url": "data:image/png;base64," + b64}}
                 ]}],
-                "max_tokens": _MAX_TOKENS,
+                "max_tokens": max_tokens,
                 "temperature": 0,
                 "response_format": {
                     "type": "json_schema",
@@ -839,7 +853,8 @@ class OpenAICompatVisionBackend:
             out = _http_json(f"{self.base_url}/chat/completions", payload, self._headers(), self.timeout)
             choice = out["choices"][0]
             text = choice["message"].get("content") or ""
-            if not text and choice.get("finish_reason") == "length":
+            self.last_at_ceiling = choice.get("finish_reason") == "length"
+            if not text and self.last_at_ceiling:
                 raise ValueError("answer cut at max_tokens before any content (finish_reason=length)")
             usage = out.get("usage") or {}
             in_tok = usage.get("prompt_tokens")
@@ -849,6 +864,7 @@ class OpenAICompatVisionBackend:
             return _to_read(data, self.name, self.model, elapsed, in_tok, out_tok)
         except Exception as e:
             elapsed = time.monotonic() - t0
+            self.last_error = e
             return _unread(self.name, self.model, elapsed, f"{type(e).__name__}: {e}")
 
 

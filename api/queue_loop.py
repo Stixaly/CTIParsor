@@ -86,6 +86,8 @@ DIAGNOSTIC_REQUEST_CHECK_S = 2.0
 # After a computation or a publication that failed, the wait before the next try: a
 # pending request would otherwise run the probes again at every check.
 DIAGNOSTIC_RETRY_S = 30.0
+# The API's inference test (#1445) is looked for at most this often; it runs on its own thread.
+INFERENCE_CHECK_S = 2.0
 
 JOB_NOTIFY_CHANNEL = "ctiparsor_job_queued"
 REBUILD_NOTIFY_CHANNEL = "ctiparsor_rebuild_queued"
@@ -789,6 +791,9 @@ class WorkerLoop:
         self._diag_checked_mono = float("-inf")
         self._diag_seen_request: str | None = None
         self._diag_failed = False
+        # The inference test (#1445): one thread at a time, the queue checked at most every INFERENCE_CHECK_S.
+        self._inference_thread: threading.Thread | None = None
+        self._inference_checked_mono = float("-inf")
 
     @property
     def running_ids(self) -> list[str]:
@@ -1031,6 +1036,27 @@ class WorkerLoop:
         except Exception as exc:
             logger.error("Exception in worker diagnostic: %s", _safe_error(exc))
 
+    def inference_test_if_due(self, now: float | None = None) -> bool:
+        """Take the API's inference test when one is queued, and run it on its own thread (#1445): one at a time,
+        never in the loop's thread, whatever the role.  Return True when it started one."""
+        if self._stop.is_set():
+            return False
+        now = now or time.monotonic()
+        if self._inference_thread is not None and self._inference_thread.is_alive():
+            return False
+        if now - self._inference_checked_mono < INFERENCE_CHECK_S:
+            return False
+        self._inference_checked_mono = now
+        from api import inference_test
+
+        request = inference_test.take(self.worker_id)
+        if request is None:
+            return False
+        self._inference_thread = threading.Thread(target=inference_test.run, args=(request,),
+                                                  name="worker-inference-test", daemon=True)
+        self._inference_thread.start()
+        return True
+
     def stop_cancelled_if_due(self, now: float | None = None) -> int:
         """Stop the subprocesses of the jobs this loop runs that are no longer its to run; return how many.
 
@@ -1147,6 +1173,11 @@ class WorkerLoop:
             self.diagnose_if_due()
         except Exception as exc:
             logger.error("Exception in run_once diagnose_if_due: %s", _safe_error(exc))
+        try:
+            # #1445: the API's inference test runs on its own thread; this only starts it when one is queued.
+            self.inference_test_if_due()
+        except Exception as exc:
+            logger.error("Exception in run_once inference_test_if_due: %s", _safe_error(exc))
         try:
             # Housekeeping beside the heartbeat (#1150): throttled inside, so most passes
             # return at once; its own per-job errors are logged there.

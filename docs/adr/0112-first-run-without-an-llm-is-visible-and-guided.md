@@ -201,3 +201,26 @@ sockets and fake key values only, and that a plain 200 still answers.
 - **The Installation page** shows who answered and when, each status in words, the served
   ids and the correction to copy; its Refresh button asks the worker for a new answer.
 - **Not in this change.** The on-demand inference test (#1445).
+
+## Amendment (2026-12-23): the inference test on demand (#1445)
+
+- **The administrator can test both models now.** `POST /api/llm/inference-test` (admin) records a request in
+  `inference_tests` (migration v0035). A queue loop of any role takes it and runs two steps on its own thread: the
+  text step, then the vision step. Each step runs in a child process (spawn, daemon), which calls the real clients
+  (`stage3_llm._call_llm`, `VisionBackend.read_figure`) and sends one answer back by a pipe. The parent kills a child
+  that outlives the budget plus 10 s and reports `timeout`. `GET /api/llm/inference-test` serves the state and the two
+  answers; it starts nothing and writes nothing. The diagnostic is unchanged.
+- **What is sent.** The text step asks for a six-character code in a JSON field, under a schema, with 256 output
+  tokens. The vision step draws its own code, a different one, in a PNG, and reads it with the analysis's figure
+  prompt and 512 output tokens. A step is `ok` only when the code comes back: the vision step is not `ok` because its
+  probe was waived (`VISION_ASSUME_CAPABLE`) and the read did not run. The codes come from a fixed alphabet without
+  the characters an OCR confuses.
+- **Where the text goes.** Both steps check the TLP policy before any request: the default marking through
+  `text_egress`, the vision provider through `egress.decide`. A refusal is `egress_refused` and nothing is sent.
+- **Nothing is kept but a status.** No URL, key, prompt or model answer reaches the database, the API or a log: a
+  status, a fixed sentence, an HTTP code or a duration. The budget is `INFERENCE_TEST_TIMEOUT_S` (60 s, bounded to
+  [10, 300]). A request expires when nobody takes it within a minute, or when a taken one does not finish within
+  twice the budget plus 30 s; a finished one can be requested again 30 s later.
+- **Limits.** The test sends one short text request and one image request per run, so it costs a real call to a
+  hosted provider when an administrator asks for it. Anthropic's vision answer is not cut-checked (its truncation is
+  reported as `invalid_answer`). The worker's own LLM_TIMEOUT and retry delay are fixed for the child only.
