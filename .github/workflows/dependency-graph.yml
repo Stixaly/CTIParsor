@@ -1,0 +1,37 @@
+name: Dependency graph
+
+# What GitHub's dependency graph, and so Dependabot, does not see of the eight Python
+# locks (#1462, ADR-0075).  Informative: a gap is written in the job's summary and does
+# not fail it.  The job fails when GitHub's answer could not be read, since nothing is
+# then known.  The vulnerabilities themselves are ci.yml's dependency-audit job.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Python locks against the dependency graph
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install packaging, with the audit's lock (by hash, ADR-0080)
+        run: pip install --require-hashes -r requirements/requirements-audit.lock.txt
+
+      - name: Compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/compare_dependency_graph.py
