@@ -741,7 +741,7 @@ def _chosen() -> tuple[str, str] | None:
     try:
         return active_choice(get_conn())
     except Exception as exc:
-        logger.warning(f"[diagnostic] the active settings cannot be read ({type(exc).__name__})")
+        logger.warning(f"[settings] the active revision cannot be read for the diagnostic ({type(exc).__name__})")
         return None
 
 

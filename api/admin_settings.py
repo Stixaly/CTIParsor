@@ -606,6 +606,7 @@ def _choice_change(active: Mapping[str, str], clean: Mapping[str, str],
                    env: Mapping[str, str]) -> dict[str, dict[str, str]] | None:
     """The provider and the model before and after a set, each with its source; None when neither changes."""
     def side(values: Mapping[str, str]) -> dict[str, str]:
+        """The pair one set gives, with its source."""
         choice = current_choice(values, env)
         return {"provider": choice.provider, "model": choice.model,
                 "source": "revision" if llm_choice.choice_in(values) else "deployment"}
