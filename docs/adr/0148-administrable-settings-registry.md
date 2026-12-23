@@ -39,7 +39,7 @@ first slice holds ten settings, all LLM sampling, limits, budgets and output swi
   `api/run_config_overrides.py`, and must not match `AUTH`, `AUTHENTICATION`, `TLP`, `PAP`, `HOSTS`, `SECURITY`,
   `EGRESS`. A numeric key needs an `ENV_NUMBER_BOUNDS` entry whose `integer` flag matches the kind.
 - **Excluded on purpose:** secrets, authentication, network and hosts, paths and files, the markings (TLP, PAP),
-  security ceilings, the provider and model names (#1450), and the vision settings (#1452).
+  security ceilings, the provider and model names (added by ADR-0152, #1450), and the vision settings (#1452).
 
 ### 2. Revisions are complete and append-only (PostgreSQL, migration v0035)
 
