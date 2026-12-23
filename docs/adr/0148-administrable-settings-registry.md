@@ -95,9 +95,9 @@ bounds, its unit, and `applies: "next_analysis"`. The write (preview and save) i
   a rerun override wins over it, a corrupt row leaves the defaults and does not log its value, and without a
   revision the defaults apply. The settings read at call time (`LLM_TEMPERATURE`, `LLM_SEED`, `LLM_JSON_SCHEMA`,
   `VLLM_ENABLE_THINKING`) take the revision value in the same way.
-- **`LLM_RETRY_MAX_DELAY` is not in the registry.** The code reads it, but `contract/config.json` has
-  no `env` entry for it, and its default is computed from `LLM_TIMEOUT`. Adding it needs a contract change
-  (#1451 has the retries in its scope). A revision that changes `LLM_TIMEOUT` therefore changes this default too.
+- **`LLM_RETRY_MAX_DELAY` follows `LLM_TIMEOUT`.** Amended by #1451 (2026-12-23): this record first left it out of the
+  registry, because the contract had no `env` entry for it. `.env.example` now names it, and it is the eleventh
+  setting. Its default is computed (`SettingSpec.scales_with`), so a revision that changes `LLM_TIMEOUT` changes it too.
 - **A revision cannot unset a variable.** Leaving a setting out of a revision gives the deployment's value, so a
   temperature fixed in `.env` can be replaced, not removed.
 - **Bundles.** A run's bundle is unchanged when no revision exists. A revision changes what a run sends to the

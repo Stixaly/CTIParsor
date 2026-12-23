@@ -28,6 +28,9 @@ class SettingItem(BaseModel):
     unit: str
     kind: Literal["int", "float", "bool"]
     group: str
+    description: str
+    providers: list[str] | None = Field(description="The providers that read the setting; null: all of them.")
+    has_effect: bool = Field(description="Whether the active provider reads the setting.")
     applies: Literal["next_analysis"]
 
 
@@ -35,6 +38,8 @@ class LlmSettingsResponse(BaseModel):
     """The active revision (null: none, the deployment's values apply) and the settings."""
 
     revision: int | None
+    provider: str = Field(description="The text provider of the deployment (LLM_PROVIDER).")
+    max_attempts: int = Field(description="How many times one call is tried in all; fixed in the code.")
     settings: list[SettingItem]
 
 

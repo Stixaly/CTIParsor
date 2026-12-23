@@ -61,6 +61,8 @@ class SettingSpec:
     effect with every provider, else the names of the providers it has one with.
     `when_refused` is what the code sends when the variable is set to a value it
     refuses, for the settings where that is not `default` (pipeline.stage3_llm.sampling_options).
+    `scales_with` is (name, factor) when the code's default is that setting times the factor (#1451):
+    `default` is then its value with every setting at its default.
     """
 
     key: str
@@ -71,6 +73,12 @@ class SettingSpec:
     providers: frozenset[str] | None
     description: str
     when_refused: Value = None
+    scales_with: tuple[str, int] | None = None
+
+
+#: How many times one call is tried in all (pipeline.stage3_llm._MAX_RETRIES).  Fixed in the code: the screen
+#: shows it beside the total time, which can be set.
+MAX_ATTEMPTS = 3
 
 
 #: The closed list of administrable settings (ADR-0148).  Each default is the
@@ -82,6 +90,9 @@ REGISTRY: tuple[SettingSpec, ...] = (
                 "Sampling seed. Unset: not sent. Sent only to the providers that accept one.", when_refused=0),
     SettingSpec("LLM_TIMEOUT", "int", 120, "s", "llm.limits", None,
                 "Timeout of one call to the model, in seconds."),
+    SettingSpec("LLM_RETRY_MAX_DELAY", "int", 360, "s", "llm.limits", None,
+                "Total time after which a failed call is not tried again. Unset: 3 times LLM_TIMEOUT.",
+                scales_with=("LLM_TIMEOUT", MAX_ATTEMPTS)),
     SettingSpec("LLM_PARALLELISM", "int", 3, "", "llm.concurrency", None,
                 "Number of chunks extracted in parallel."),
     SettingSpec("LLM_MAX_OUTPUT_TOKENS", "int", 8192, "tokens", "llm.budgets", None,
@@ -394,37 +405,68 @@ def apply_job_settings(job_id: str) -> dict[str, str]:
     return clean
 
 
+def active_provider(environ: Mapping[str, str] | None = None) -> str:
+    """The text provider of the deployment, as pipeline.stage3_llm reads it."""
+    env = os.environ if environ is None else environ
+    return env.get("LLM_PROVIDER", "anthropic").lower()
+
+
+def _has_effect(spec: SettingSpec, env: Mapping[str, str]) -> bool:
+    """Whether a provider this deployment calls reads the setting: the text provider, the second one of the
+    consensus pass when it is on, and, for the vLLM option every vLLM call carries, a named vision provider."""
+    if spec.providers is None:
+        return True
+    called = {active_provider(env)}
+    if env.get("ENABLE_CONSENSUS", "").strip().lower() in _TRUE_WORDS:
+        called.add(env.get("CONSENSUS_PROVIDER", "").strip().lower())
+    if spec.key == "VLLM_ENABLE_THINKING":          # pipeline.vlm sends it; it sends no seed
+        called.add(env.get("VISION_PROVIDER", "").strip().lower())
+    return not spec.providers.isdisjoint(called)
+
+
 def effective_settings(values: Mapping[str, str], environ: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
     """Each administrable setting with the value a new analysis would use, and where it comes from.
 
     `source` is "revision" when `values` (a revision's overrides) holds the setting, "deployment"
     when the environment sets it to a value the code accepts, "default" otherwise.
     `deployment_value` is what the environment gives on its own, without the revision.  `applies`
-    is "next_analysis": a change never reaches a running job.
+    is "next_analysis": a change never reaches a running job.  `has_effect` is False for a setting
+    that no provider in use reads; `providers` names the ones that read it (None: all of them).
     """
     env = os.environ if environ is None else environ
     out: list[dict[str, Any]] = []
+    # What each setting gives with the revision, and without it: a scaled default follows its base in both.
+    given: dict[str, tuple[Value, Value]] = {}
     for spec in REGISTRY:
+        default = deployment_default = spec.default
+        if spec.scales_with is not None:
+            base, factor = spec.scales_with
+            with_revision, without = given[base]
+            default, deployment_default = int(with_revision or 0) * factor, int(without or 0) * factor
         raw = env.get(spec.key)
         from_env = raw is not None and raw.strip() != "" and not _env_ignored(spec, raw)
-        deployment = _from_env(spec, raw) if raw is not None and from_env else spec.default
+        deployment = _from_env(spec, raw) if raw is not None and from_env else deployment_default
         if spec.key in values:
             source, value = "revision", _from_text(spec, values[spec.key])
         elif from_env:
             source, value = "deployment", deployment
         else:
-            source, value = "default", spec.default
+            source, value = "default", default
+        given[spec.key] = (value, deployment)
         bound = ENV_NUMBER_BOUNDS.get(spec.key)
         out.append({
             "key": spec.key,
             "value": value,
             "source": source,
             "deployment_value": deployment,
-            "default": spec.default,
+            "default": default,
             "bounds": None if bound is None else {"lo": bound.lo, "hi": bound.hi, "integer": bound.integer},
             "unit": spec.unit,
             "kind": spec.kind,
             "group": spec.group,
+            "description": spec.description,
+            "providers": None if spec.providers is None else sorted(spec.providers),
+            "has_effect": _has_effect(spec, env),
             "applies": "next_analysis",
         })
     return out
@@ -472,17 +514,18 @@ def check_combination(values: Mapping[str, str], environ: Mapping[str, str] | No
            "or a valid answer is cut and its block lost")
     refuse(("LLM_TIMEOUT",), job_timeout > 0 and eff["LLM_TIMEOUT"] > job_timeout,
            "must not exceed WORKER_JOB_TIMEOUT: the job would be cancelled first")
+    refuse(("LLM_RETRY_MAX_DELAY",), job_timeout > 0 and eff["LLM_RETRY_MAX_DELAY"] > job_timeout,
+           "must not exceed WORKER_JOB_TIMEOUT: the job would be cancelled first")
     return errors
 
 
 def _warnings(clean: Mapping[str, str], now: Mapping[str, dict[str, Any]],
               env: Mapping[str, str]) -> list[dict[str, str]]:
     """Settings of the set that the active provider ignores, and reasoning on a budget too small for it."""
-    provider = env.get("LLM_PROVIDER", "anthropic").lower()
+    provider = active_provider(env)
     out: list[dict[str, str]] = []
     for key in sorted(clean):
-        providers = _BY_KEY[key].providers
-        if providers is not None and provider not in providers:
+        if not _has_effect(_BY_KEY[key], env):
             out.append({"key": key, "message": f"has no effect with the {provider} provider"})
     touched = "VLLM_ENABLE_THINKING" in clean or "LLM_MAX_OUTPUT_TOKENS" in clean
     if touched and now["VLLM_ENABLE_THINKING"]["value"] is True \
@@ -490,6 +533,15 @@ def _warnings(clean: Mapping[str, str], now: Mapping[str, dict[str, Any]],
         out.append({"key": "VLLM_ENABLE_THINKING",
                     "message": f"reasoning shares the LLM_MAX_OUTPUT_TOKENS budget, below {_THINKING_MIN_TOKENS} "
                                "tokens: the answer may get no room"})
+    if "LLM_RETRY_MAX_DELAY" in clean or "LLM_TIMEOUT" in clean:
+        total, job_timeout = now["LLM_RETRY_MAX_DELAY"]["value"], _worker_job_timeout(env)
+        if total <= now["LLM_TIMEOUT"]["value"]:
+            out.append({"key": "LLM_RETRY_MAX_DELAY",
+                        "message": "is not above LLM_TIMEOUT: a call that times out is not tried again"})
+        elif 0 < job_timeout < total:                 # refused by check_combination when the set holds it
+            out.append({"key": "LLM_RETRY_MAX_DELAY",
+                        "message": f"is {total} s, above WORKER_JOB_TIMEOUT: the job may be cancelled "
+                                   "during the retries"})
     return out
 
 
