@@ -2238,6 +2238,8 @@
       
         
       
+        
+      
     
     
     
@@ -6212,6 +6214,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0149-settings-preview-and-write/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0149: preview and save of the administrable settings — the checks, the plan, the write
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -9687,6 +9717,16 @@ full-text part independent of the stored volume. Latency target: a page under
 <td><code>GET</code></td>
 <td><code>/api/settings/llm</code></td>
 <td>The administrable LLM settings (ADR-0148, #1447): <code>{ revision, settings }</code>. <code>revision</code> is the active revision, <code>null</code> without one. Each setting has <code>key</code>, <code>value</code> (what a new analysis would use), <code>source</code> (<code>revision</code>, <code>deployment</code> or <code>default</code>), <code>deployment_value</code>, <code>default</code>, <code>bounds</code>, <code>unit</code>, <code>kind</code>, <code>group</code> and <code>applies</code> (<code>next_analysis</code>: a running analysis is never changed). No secret and no server address is in the registry. Admin</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/settings/llm/preview</code></td>
+<td>Says what saving <code>{ values }</code> would do, and writes nothing (ADR-0149, #1448): <code>{ revision, valid, errors, changes, warnings, provider }</code>. <code>valid</code> is false only for a refused field or an incompatible combination; <code>errors</code> maps each refused field to its reason and never shows its value (an unknown name is cut to 80 characters, 50 at most); <code>changes</code> lists each setting whose value or source would change, with its old and new value and source, its unit and <code>applies</code>; <code>warnings</code> name a setting the active provider ignores, and vLLM thinking on an output budget below 8192 tokens. <code>provider</code> is <code>{ name, state, detail }</code>, <code>state</code> being <code>ok</code>, <code>failed</code> or <code>unknown</code>, read from the diagnostic a worker already published (or the local cache), never probed; an unavailable probe does not make a set invalid. Admin</td>
+</tr>
+<tr>
+<td><code>PUT</code></td>
+<td><code>/api/settings/llm</code></td>
+<td>Saves <code>{ values, expected_revision, reason }</code> as one revision (ADR-0149, #1448). <code>expected_revision</code> is the active revision read before (an integer, or <code>null</code> without a revision). Answers the same body as <code>GET /api/settings/llm</code>. A set equal to the active one appends nothing. Refused as a whole with 422 <code>{ detail, errors }</code> when a field or a combination is invalid, or the reason is too long or holds a character the database cannot store; a body of the wrong shape gets the usual 422, whose <code>detail</code> is a list, without the values sent; 409 <code>{ detail, active_revision }</code> when another write came first. Rate-limited to 30 a minute, the preview to 60. Admin</td>
 </tr>
 </tbody>
 </table>

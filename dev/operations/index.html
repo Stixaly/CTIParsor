@@ -1928,6 +1928,8 @@
       
         
       
+        
+      
     
     
     
@@ -5902,6 +5904,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0149-settings-preview-and-write/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0149: preview and save of the administrable settings — the checks, the plan, the write
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8206,9 +8236,9 @@ default <code>LOG_LEVEL=INFO</code>.</p>
 <tr>
 <td><code>[settings]</code></td>
 <td><code>api/admin_settings.py</code>, <code>api/job_process.py</code></td>
-<td>The administrable LLM settings of a job (#1447, ADR-0148): the revision its worker applied, or why it could not.</td>
-<td><code>[settings] job &lt;id&gt;: revision &lt;n&gt; applied to this worker: ...</code></td>
-<td><code>settings not applied before the pipeline import</code>: the analysis fails rather than run with other values than the ones it records.</td>
+<td>The administrable LLM settings: the revision a job's worker applied, or why it could not (#1447, ADR-0148); the revision a save wrote, with the names of its keys and never a value (#1448, ADR-0149).</td>
+<td><code>[settings] job &lt;id&gt;: revision &lt;n&gt; applied to this worker: ...</code>; <code>[settings] revision &lt;n&gt; saved: &lt;key names&gt;</code></td>
+<td><code>settings not applied before the pipeline import</code>: the analysis fails rather than run with other values than the ones it records. A save line appears once per new revision; a save of the active set logs nothing.</td>
 </tr>
 <tr>
 <td><code>[finalize]</code></td>

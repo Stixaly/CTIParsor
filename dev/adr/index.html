@@ -1839,6 +1839,8 @@
       
         
       
+        
+      
     
     
     
@@ -5816,6 +5818,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="0149-settings-preview-and-write/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0149: preview and save of the administrable settings — the checks, the plan, the write
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8381,6 +8411,11 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 <tr>
 <td><a href="0148-administrable-settings-registry/">0148</a></td>
 <td>Administrable settings (#1447): a closed registry of ten LLM settings with their <code>ENV_NUMBER_BOUNDS</code> bounds; append-only revisions in <code>admin_setting_revisions</code>; a job kept to the revision active when it was submitted (<code>jobs.settings_revision</code>, <code>settings_json</code>), applied to its worker's environment before the pipeline import (<code>api/job_process.py</code>); <code>GET /api/settings/llm</code></td>
+<td>Proposed</td>
+</tr>
+<tr>
+<td><a href="0149-settings-preview-and-write/">0149</a></td>
+<td>Preview and save of the administrable settings (#1448): <code>POST /api/settings/llm/preview</code> writes nothing and says per field what is refused and what would change; two combination rules on the effective values; the provider's state from the last published diagnostic, never a probe; <code>PUT /api/settings/llm</code> appends one revision or nothing (422 per field, 409 on a stale revision, no row for an unchanged set)</td>
 <td>Proposed</td>
 </tr>
 </tbody>

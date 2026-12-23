@@ -14,7 +14,7 @@
         <link rel="prev" href="../0145-taxii-interop-qualification/">
       
       
-        <link rel="next" href="../../eval/">
+        <link rel="next" href="../0149-settings-preview-and-write/">
       
       
         
@@ -1557,6 +1557,8 @@
       
         
           
+        
+      
         
       
         
@@ -5968,6 +5970,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0149-settings-preview-and-write/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0149: preview and save of the administrable settings — the checks, the plan, the write
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -7997,7 +8027,7 @@ same revision and the same Stage 3 fingerprint (<code>stage3_settings</code> rec
 <p><code>build_run_config</code> and <code>build_record</code> record <code>settings_revision</code> when the process applied one; the key is absent
 otherwise. <code>GET /api/settings/llm</code> (administrators) returns the active revision and, for each setting, the value a
 new analysis would use, its source (<code>revision</code>, <code>deployment</code> or <code>default</code>), the value of the deployment alone, its
-bounds, its unit, and <code>applies: "next_analysis"</code>. No write route exists here (#1448).</p>
+bounds, its unit, and <code>applies: "next_analysis"</code>. The write (preview and save) is in <a href="../0149-settings-preview-and-write/">ADR-0149</a>.</p>
 <h2 id="consequences">Consequences<a class="headerlink" href="#consequences" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Constants read at import.</strong> <code>pipeline.stage3_llm</code> reads <code>LLM_TIMEOUT</code>, <code>LLM_MAX_PROMPT_LENGTH</code>,

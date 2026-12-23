@@ -2315,6 +2315,8 @@
       
         
       
+        
+      
     
     
     
@@ -6289,6 +6291,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0149-settings-preview-and-write/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0149: preview and save of the administrable settings — the checks, the plan, the write
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -8682,6 +8712,15 @@ value of <code>.env</code> or the default applies, as before. An analysis keeps 
 that was active when it was submitted, and a rerun's own overrides win over it.
 <code>GET /api/settings/llm</code> shows each value and where it comes from. Secrets, server
 addresses and the TLP policy stay in <code>.env</code>.</p>
+<p>A set is checked before it is saved, and <code>POST /api/settings/llm/preview</code> says what
+would change without writing it (<a href="../adr/0149-settings-preview-and-write/">ADR-0149</a>).
+Two combinations are refused: <code>LLM_MAX_RESPONSE_LENGTH</code> below four times
+<code>LLM_MAX_OUTPUT_TOKENS</code> (a valid answer would be cut) and <code>LLM_TIMEOUT</code> above
+<code>WORKER_JOB_TIMEOUT</code>. They are checked on
+the values a new analysis would use, deployment values included. <code>WORKER_JOB_TIMEOUT</code> is
+read from the API's environment (1800 s by default; 0 means no limit). The preview also
+gives the provider's state from the diagnostic a worker published; it never probes the
+provider, and an unavailable probe does not make a set invalid.</p>
 <h3 id="qualified-for-10">Qualified for 1.0<a class="headerlink" href="#qualified-for-10" title="Permanent link">&para;</a></h3>
 <p>The LLM configuration qualified for 1.0 is a local vLLM serving
 <code>Inferact/Qwen3.8-27B-NVFP4</code>, for the text and for the figures
