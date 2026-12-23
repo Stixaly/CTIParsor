@@ -103,6 +103,11 @@ describe('RelationshipRail — relationship dates (ADR-0063)', () => {
     expect(unresolved.title).toContain('2026-08')
   })
 
+  it('says that the percentage is a score and not the chance that the link is right (#1364)', () => {
+    renderRail([rel({ confidence: 0.9 })])
+    expect(screen.getByText('90%').title).toContain('not the chance that the link is right')
+  })
+
   it('clicking Done exits edit mode', async () => {
     const user = userEvent.setup()
     renderRail([rel()])

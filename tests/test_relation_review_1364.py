@@ -71,3 +71,49 @@ def test_an_empty_run_gives_zeros():
     out = rr.analyse([], set(), [])
     assert out["bundle"]["score"]["f1"] == 0.0
     assert out["rules"]["every relationship"]["to_review_per_report"]["mean"] == 0.0
+
+
+# ── The review decision and the exported score are two things (ADR-0154) ──────────
+
+_SCORES = {"r0": 0.31, "r1": 0.95, "r2": 0.31}
+
+
+def _built_job(db, decisions_of: dict[str, tuple]) -> dict[str, int]:
+    """Two rebuilds of a job whose three `uses` rows have `_SCORES` and the (accepted, origin) given: the exported
+    confidence of each row that ships, the same both times."""
+    import json
+
+    from api.worker import _save_entities, re_run_final_stages
+    from pipeline.stage3_llm import LLMEnrichmentResult
+
+    text = "APT99 uses FooRat, BarLoader and BazTool."
+    with db.get_conn() as conn:
+        conn.execute("INSERT INTO jobs (id, original_filename, status, report_text, created_at, updated_at) "
+                     "VALUES ('j1364','r.txt','for_review',?,?,?)", (text, db.now_iso(), db.now_iso()))
+        conn.commit()
+    _save_entities("j1364", [], LLMEnrichmentResult(
+        threat_actors=["APT99"], malware_families=["FooRat", "BarLoader", "BazTool"]), report_text=text)
+    with db.get_conn() as conn:
+        for (rid, conf), target in zip(_SCORES.items(), ("FooRat", "BarLoader", "BazTool"), strict=True):
+            accepted, origin = decisions_of[rid]
+            conn.execute("INSERT INTO relationships (id,job_id,source_value,relationship_type,target_value,confidence,"
+                         "accepted,evidence_text,evidence_label,decision_origin) VALUES (?,?,?,?,?,?,?,?,'reported',?)",
+                         (rid, "j1364", "APT99", "uses", target, conf, accepted, text, origin))
+        conn.commit()
+
+    def shipped() -> dict[str, int]:
+        objects = json.loads(re_run_final_stages("j1364", quick=True))["objects"]
+        names = {o["id"]: o.get("name") for o in objects}
+        return {names[o["target_ref"]]: o["confidence"] for o in objects if o["type"] == "relationship"}
+    first = shipped()
+    assert shipped() == first
+    return first
+
+
+def test_a_low_score_is_not_a_reason_to_hold_a_relationship(temp_db):
+    assert _built_job(temp_db, dict.fromkeys(_SCORES, (1, "default"))) == {"FooRat": 31, "BarLoader": 95, "BazTool": 31}
+
+
+def test_an_analyst_s_decision_wins_over_the_score_and_does_not_change_it(temp_db):
+    shipped = _built_job(temp_db, {"r0": (1, "human"), "r1": (0, "human"), "r2": (1, "default")})
+    assert shipped == {"FooRat": 31, "BazTool": 31}             # 0.95 refused, 0.31 accepted, no score rewritten

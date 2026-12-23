@@ -47,6 +47,10 @@ function shortDate(v: string | null | undefined): string {
   return v.length > 10 && v[10] === 'T' ? v.slice(0, 16).replace('T', ' ') : v
 }
 
+/** What the percentage of a card is (ADR-0154): a score, never a reason to accept. */
+const SCORE_TITLE = 'The score this link was produced with, exported as its STIX confidence. ' +
+  'It is not the chance that the link is right: read the quoted sentence before you accept it.'
+
 const DATE_HINT = '2023, 2023-03, 2023-03-12 or March 2023'
 
 /** Why a date is not verified, in the analyst's words (pipeline/temporal.py). */
@@ -245,7 +249,7 @@ function RelCard({ r, onAccept, onReject, onReset, onJump, onChangeType, onChang
         <button className="rel-node" onClick={() => onJump(r.target_value, r.id)}>
           {r.target_value}
         </button>
-        <span className="rel-conf">{confPct(r.confidence)}%</span>
+        <span className="rel-conf" title={SCORE_TITLE}>{confPct(r.confidence)}%</span>
         {byDefault && (
           <span
             className="marg-origin"
