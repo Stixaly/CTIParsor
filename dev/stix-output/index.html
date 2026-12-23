@@ -8110,7 +8110,7 @@ kept, and the merge still meets because both types are the <code>actor</code> fa
 </tr>
 <tr>
 <td>Infrastructure</td>
-<td><code>infrastructure</code> SDO — <strong>sous condition</strong> : GLiNER est demandé pour le label « attack infrastructure » (défaut de <code>GLINER_ENTITY_TYPES</code>, #977) et le trouve dans le texte (un « C2 server », un « staging server », un « botnet ») ; <strong>saisie par l'analyste</strong> sinon. <code>infrastructure_types</code> reste <code>["unknown"]</code> (le sous-type n'est pas inféré)</td>
+<td><code>infrastructure</code> SDO — <strong>sous condition</strong> : GLiNER est demandé pour le label « attack infrastructure » (défaut de <code>GLINER_ENTITY_TYPES</code>, #977) et le trouve dans le texte (un « C2 server », un « staging server », un « botnet ») sous un nom qu’aucun malware, groupe, outil ou campagne ne porte déjà (ADR-0092) ; <strong>saisie par l'analyste</strong> sinon. <code>infrastructure_types</code> reste <code>["unknown"]</code> (le sous-type n'est pas inféré)</td>
 </tr>
 <tr>
 <td>Remediation step</td>
