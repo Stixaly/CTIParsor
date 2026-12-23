@@ -154,6 +154,18 @@ def test_url_paths_differing_by_case_stay_apart():
     assert bs.normalize_value("url", "https://evil.test/A") != bs.normalize_value("url", "https://evil.test/a")
 
 
+def test_the_fold_of_a_url_keeps_its_path_case():
+    """#1422: `_row_key` / `_rel_key` fold a URL as `normalize_value` does — the
+    scheme and the host fold, the path, query and fragment are as written — so
+    /A and /a are two rows with two review decisions.  Everything else folds."""
+    assert bs._fold("https://evil.test/A") == "https://evil.test/A"
+    assert bs._fold("https://evil.test/A") != bs._fold("https://evil.test/a")
+    assert bs._fold("HTTPS://EVIL.test/A?x=1#f") == bs._fold("https://evil.test/A?x=1#f")
+    assert bs._fold("hxxps://evil[.]test/A") == bs._fold("https://evil.test/A")
+    assert bs._fold("  Cozy   BEAR ") == "cozy bear"
+    assert bs._fold("198.18.0[.]1") == "198.18.0[.]1"      # not a URL: folded as before
+
+
 def test_a_normal_form_is_the_expected_one():
     assert bs.normalize_value("ipv6", "2001:0DB8:0:0:0:0:0:1") == "2001:db8::1"
     assert bs.normalize_value("asn", "AS64500") == "64500"

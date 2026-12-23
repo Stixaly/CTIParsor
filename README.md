@@ -1,8 +1,14 @@
 # CTIParsor
 
+<p align="center">
+  <img src="docs/screenshots/homepage.png" alt="CTIParsor dashboard" width="720">
+</p>
+
 **Turn unstructured CTI reports into validated STIX 2.1 bundles, with the evidence behind every claim.**
 
 <p>
+  <a href="https://github.com/Stixaly/CTIParsor/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI on main" src="https://github.com/Stixaly/CTIParsor/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Stixaly/CTIParsor/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Stixaly/CTIParsor"></a>
   <img alt="STIX 2.1" src="https://img.shields.io/badge/STIX-2.1-1f6feb">
   <img alt="MITRE ATT&CK" src="https://img.shields.io/badge/MITRE-ATT%26CK-c0392b">
   <img alt="Python 3.14" src="https://img.shields.io/badge/python-3.14-3776ab?logo=python&logoColor=white">
@@ -106,6 +112,14 @@ and the [support policy](docs/support-policy.md#capabilities-implemented-qualifi
 for the distinction.
 
 ---
+
+## Measured limits
+
+Extraction quality is measured and published, including the bad numbers: per-stage
+precision/recall on the in-house gold set, relation false-positive taxonomy, LLM
+selection cut-off studies — see [docs/eval/](docs/eval/README.md). The review workflow is
+the other half of the measurement: [review-effort](docs/eval/review-effort.md) tracks
+how long a review takes and what is left wrong after it.
 
 ## Screenshots
 
