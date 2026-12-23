@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from psycopg import Error as PostgresError
 from psycopg.errors import DeadlockDetected
 
+from api.admin_settings import freeze_for_job
 from api.baseline_store import intake_json, log_exclusions, scrubbed
 from api.db import (
     EVENT_DONE,
@@ -494,12 +495,17 @@ def start_job(
                     _check_duplicate(conn, source_sha256, ImportSettings(
                         tlp_level=tlp, pap_level=pap, extraction_scope=extraction_scope, pipeline_mode=mode,
                     ))
+                # The administrable settings the job is submitted under (#1447): the active revision, read in
+                # this transaction, so the row and its revision agree.  NULL while no revision exists.
+                settings_revision, settings_json = freeze_for_job(conn)
                 conn.execute(
                     "INSERT INTO jobs (id, original_filename, status, tlp_level, pap_level, pipeline_mode, "
-                    "imported_by, extraction_scope_json, source_sha256, created_at, updated_at) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    "imported_by, extraction_scope_json, source_sha256, settings_revision, settings_json, "
+                    "created_at, updated_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (job_id, filename, "queued" if check_duplicate else "uploaded", tlp, pap, mode, imported_by,
-                     json.dumps(extraction_scope) if extraction_scope is not None else None, source_sha256, ts, ts),
+                     json.dumps(extraction_scope) if extraction_scope is not None else None, source_sha256,
+                     settings_revision, settings_json, ts, ts),
                 )
                 if baseline is not None:
                     # ASCII JSON: a NUL or a lone surrogate in a string is an escape, which PostgreSQL accepts.

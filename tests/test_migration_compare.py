@@ -69,31 +69,33 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
     assert result.applied == list(range(version + 1, history.latest_version() + 1))
     assert result.rows == sum(len(t.rows) for t in before.values()) and result.values > result.rows
     if version == 11:                                       # v0.1.0: versions 12 to latest apply
-        assert result.new_tables == ["api_tokens", "audit_events", "diagnostic_requests", "export_destinations",
-                                     "export_jobs", "job_baselines", "job_file_cleanups", "login_failures",
-                                     "oidc_logins", "rebuild_jobs", "sessions", "users", "worker_diagnostics",
-                                     "worker_heartbeats"]
+        assert result.new_tables == ["admin_setting_revisions", "api_tokens", "audit_events", "diagnostic_requests",
+                                     "export_destinations", "export_jobs", "job_baselines", "job_file_cleanups",
+                                     "login_failures", "oidc_logins", "rebuild_jobs", "sessions", "users",
+                                     "worker_diagnostics", "worker_heartbeats"]
         assert result.new_columns["jobs"] == ["review_revision", "bundle_review_revision", "bundle_build_json",
                                               "pipeline_mode", "resolved_types_json", "attempts",
                                               "imported_by", "activity_at", "extraction_scope_json",
                                               # version 29 (#690): a rerun is a child job
                                               "parent_job_id", "run_label", "run_config_overrides_json",
                                               "inherit_decisions",
-                                              "source_sha256"]                             # version 31 (#682)
+                                              "source_sha256",                             # version 31 (#682)
+                                              "settings_revision", "settings_json"]        # version 35 (#1447)
         assert result.new_columns["entities"] == ["enrichment_status", "baseline_stix_id", "mentions_json"]
         assert "assertion_json" in result.new_columns["relationships"]        # version 28 (#954)
         assert result.new_columns["rule_techniques"] == ["propagated"]
         assert result.new_rows == {"schema_migrations": history.latest_version() - version}
     elif version == 13:                                     # v0.2.0: versions 14 to latest apply
         assert (result.new_tables, result.new_columns, result.new_rows) == (
-            ["api_tokens", "audit_events", "diagnostic_requests", "export_destinations", "export_jobs",
-             "job_file_cleanups", "login_failures", "oidc_logins", "rebuild_jobs", "sessions", "users",
-             "worker_diagnostics", "worker_heartbeats"],
+            ["admin_setting_revisions", "api_tokens", "audit_events", "diagnostic_requests", "export_destinations",
+             "export_jobs", "job_file_cleanups", "login_failures", "oidc_logins", "rebuild_jobs", "sessions",
+             "users", "worker_diagnostics", "worker_heartbeats"],
             {"jobs": ["resolved_types_json", "attempts", "imported_by", "activity_at",
                       "extraction_scope_json",
                       # version 29 (#690)
                       "parent_job_id", "run_label", "run_config_overrides_json", "inherit_decisions",
-                      "source_sha256"],                                        # version 31 (#682)
+                      "source_sha256",                                         # version 31 (#682)
+                      "settings_revision", "settings_json"],                   # version 35 (#1447)
              "entities": ["mentions_json"],
              "relationships": ["assertion_json", "coref_chain_json"],          # versions 28 (#954), 33 (#1268)
              "rule_techniques": ["propagated"]},
@@ -155,11 +157,11 @@ def test_a_sequence_behind_its_column_is_a_difference(schema):
     migrate.upgrade(schema)
     seeded = ms.seed(schema)
     tables = mc.snapshot(schema)
-    assert mc.sequence_differences(schema, tables) == (6, [])
+    assert mc.sequence_differences(schema, tables) == (7, [])
     top = max(row["id"] for row in seeded.rows["review_decisions"])
     schema.execute_script("ALTER TABLE review_decisions ALTER COLUMN id RESTART WITH 1")   # as a rebuilt table's
     checked, stuck = mc.sequence_differences(schema, tables)
-    assert checked == 6 and [d.line() for d in stuck] == [
+    assert checked == 7 and [d.line() for d in stuck] == [
         f"review_decisions.id: its sequence gives 1 next, not above the highest value stored ({top}): "
         "the next row collides"]
     assert mc.sequence_differences(schema, ["jobs"]) == (0, [])             # only the tables named
@@ -260,7 +262,8 @@ def test_a_restore_that_loses_a_schema_object_or_a_sequence_s_place_is_caught(sc
     assert objects["column jobs.review_revision"] == "17: bigint not null default 0"
     assert objects["sequence review_decisions_id_seq"] == (
         "integer start 1 increment 1 min 1 max 2147483647 cache 1 owned by review_decisions.id")
-    assert sequences == {"sequence audit_events_id_seq state": "last_value 4, is_called True",
+    assert sequences == {"sequence admin_setting_revisions_revision_seq state": "last_value 1, is_called False",
+                         "sequence audit_events_id_seq state": "last_value 4, is_called True",
                          "sequence export_destinations_id_seq state": "last_value 1, is_called True",
                          "sequence export_jobs_id_seq state": "last_value 1, is_called True",
                          "sequence job_file_cleanups_id_seq state": "last_value 1, is_called True",

@@ -141,3 +141,16 @@ spot for torch.
    (`requirements-opencti-overrides.txt`), and its three exceptions are removed.
    pycti is then run on versions its authors did not declare; the OpenCTI check
    (TESTING.md) is what tests that.
+
+## Amendment (2026-12-23, #1462): what the dependency graph hides is reported
+
+GitHub's dependency graph keeps one version of a package per file. Compared with the
+eight locks on 2026-12-23, it held 526 of their 528 pins. The two it lacks are the
+versions the image installs: `magika 0.6.3`, hidden by the Windows pin 0.6.2, and
+`torch 2.14.0+cpu`, hidden by the macOS pin 2.14.0. Dependabot cannot alert on the first.
+
+1. The daily workflow `dependency-graph.yml` compares each lock with GitHub's graph of
+   that same file. The repository's SBOM names no file, so it only qualifies a gap.
+2. An answer that is missing or incomplete is "not compared", never "absent".
+3. The check informs. Making it block is to be decided once its false positives are
+   known. `dependency-audit` stays the check that blocks, on the files themselves.

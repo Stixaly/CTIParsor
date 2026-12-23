@@ -202,6 +202,29 @@ script compares its answer with the pins of the file:
 A missing or empty lock, a lock the script does not list, a pin without a hash and a
 scanner error fail the audit too. The other locks are still audited.
 
+**What GitHub does not see.** Dependabot alerts on GitHub's dependency graph, and
+the graph keeps one version of a package per file. When a lock pins two, one per
+platform, the version Linux installs can be missing: on 2026-12-23 the graph held
+`magika 0.6.2`, the Windows pin of `requirements.lock.txt`, and not `0.6.3`, the one
+in the image. Step 1 does audit it. The workflow `dependency-graph.yml` runs
+`scripts/compare_dependency_graph.py` on `main` every day, with a read-only token, and
+writes in its summary, per lock:
+
+| State | Meaning | What to do |
+|---|---|---|
+| Present | The graph of this lock holds this version | Nothing |
+| Gap, masked | The graph holds only other versions, which are named | Check that step 1 audits the pin, then explain it in `requirements/dependency-graph-exceptions.toml` |
+| Gap, absent | The graph does not hold the package | The same, after a day: GitHub may not have read the last push |
+| Accepted | A gap that file explains, for this version and lock. It stays in the report | Remove the entry when the report says it matches no gap |
+| Excluded | Missing, but pinned for another platform than Linux x86_64 | Nothing |
+| Only in the graph | The lock no longer pins it | Nothing, unless it lasts more than a day |
+| Not compared | After three attempts, GitHub's answer is missing or incomplete, or GitHub does not list or could not read this file | Nothing is known: run the workflow again |
+
+"In the global inventory" says that the repository's SBOM has the version. The SBOM
+does not say which file it comes from, so it never closes a gap. The check only
+informs: gaps do not fail it, "not compared" does. To run it by hand:
+`GH_TOKEN=$(gh auth token) python scripts/compare_dependency_graph.py`.
+
 **Step 7: the floors.** The locks decide what is installed, and pip-audit
 checks them. Scorecard's scanner, OSV-Scanner, may instead read a range such
 as `python-multipart>=0.0.9` as version 0.0.9: in October 2026 that gave
