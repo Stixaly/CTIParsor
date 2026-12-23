@@ -432,6 +432,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "An IoC association ships with a sentence, a table row or a title that links it, a row or a title that names "
      "one threat adds its own, and an association nothing in the report links is held for review (#1144, ADR-0151)",
      "extraction"),
+    ("ede6fd34", "2026-12-23",
+     "A name typed as malware, threat actor, tool or campaign no longer also ships as an infrastructure, and the "
+     "relationships that cite it are no longer dropped as ambiguous_name (#977, ADR-0092)",
+     "extraction"),
 )
 
 
