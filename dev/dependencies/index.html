@@ -8224,6 +8224,11 @@ first URL-capture request to fail; <code>/api/ingest/url</code> responds 503 unt
 <td>When the check moves to another OpenCTI version: the pin, the lock and the compose file together</td>
 </tr>
 <tr>
+<td><code>requirements-opencti-overrides.txt</code></td>
+<td><strong>Human-managed</strong> — fixed versions <code>make lock</code> puts in that lock where pycti's own ranges only allow vulnerable ones (opentelemetry, setuptools). The venv is installed with <code>--no-deps</code>, so pip accepts them</td>
+<td>When pycti moves: drop the lines its ranges satisfy, then run the OpenCTI check (TESTING.md)</td>
+</tr>
+<tr>
 <td><code>requirements-docs.txt</code> / <code>.lock.txt</code></td>
 <td><strong>Human-managed</strong> ranges for MkDocs, MkDocs Material and <code>mike</code>, and their hashed lock (<code>make lock</code>, ADR-0141): <code>.github/workflows/docs.yml</code>, never the image or CI</td>
 <td>When bumping the documentation toolchain or raising a floor after an OSV advisory</td>
@@ -8298,11 +8303,48 @@ optional packages, which choose between the glibc and musl builds: Tailwind
 <a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">"chore: quarterly dependency update </span><span class="k">$(</span>date<span class="w"> </span>+%Y-%m<span class="k">)</span><span class="s2">"</span>
 <a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>
 <a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a><span class="c1"># 6. Review the accepted vulnerabilities (below)</span>
-<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>grep<span class="w"> </span>-n<span class="w"> </span>ignoreUntil<span class="w"> </span>requirements/osv-scanner.toml<span class="w"> </span>frontend/osv-scanner.toml
+<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>grep<span class="w"> </span>-n<span class="w"> </span><span class="s1">'ignoreUntil\|expires'</span><span class="w"> </span>requirements/*.toml<span class="w"> </span>frontend/osv-scanner.toml
 <a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>
 <a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a><span class="c1"># 7. No range's floor may be a vulnerable version (below)</span>
 <a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>python3<span class="w"> </span>scripts/check_requirement_floors.py
 </code></pre></div>
+<p><strong>Step 1: the audit.</strong> <code>make audit</code> and the CI job <code>dependency-audit</code> run the same
+script, <code>scripts/audit_locks.py</code>, on the eight locks, one by one, and print one
+row per lock. pip-audit exits 0 when it could not look a package up, so the
+script compares its answer with the pins of the file:</p>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Meaning</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Verified</td>
+<td>pip-audit looked up this name and version</td>
+<td>Nothing</td>
+</tr>
+<tr>
+<td>Complemented</td>
+<td>pip-audit left it out, so it was looked up on its own. That is the case of <code>torch 2.14.0+cpu</code>, a local version PyPI does not have: the public version, 2.14.0, was looked up</td>
+<td>Before a release, read <a href="https://github.com/pytorch/pytorch/security/advisories">PyTorch's advisories</a> too: a flaw of the CPU build alone would not show</td>
+</tr>
+<tr>
+<td>Excluded</td>
+<td>The pin's marker is false on Linux x86_64 with CPython 3.14, wherever the audit runs; the marker is printed</td>
+<td>Nothing: pip never installs that pin in the images, in CI or in the venvs. If a lock ever serves another platform, add that platform to <code>TARGET</code> in the script</td>
+</tr>
+<tr>
+<td>Unanalysable</td>
+<td>None of the above</td>
+<td>The audit fails. Find why, never skip the pin</td>
+</tr>
+</tbody>
+</table>
+<p>A missing or empty lock, a lock the script does not list, a pin without a hash and a
+scanner error fail the audit too. The other locks are still audited.</p>
 <p><strong>Step 7: the floors.</strong> The locks decide what is installed, and pip-audit
 checks them. Scorecard's scanner, OSV-Scanner, may instead read a range such
 as <code>python-multipart&gt;=0.0.9</code> as version 0.0.9: in October 2026 that gave
@@ -8320,10 +8362,13 @@ shipped"), each with its reason. Every quarter, for each one:</p>
 <li>If a fix has shipped, upgrade, then remove the row and its rule.</li>
 <li>If not, update the row's "Reviewed" date, and move its rule forward.</li>
 </ol>
-<p>The rules come in two kinds:</p>
+<p>The rules come in three kinds:</p>
 <ul>
 <li><strong><code>.grype.yaml</code></strong> (image scan): tied to the exact package version. A rule
   stops matching on its own when the image moves to another version.</li>
+<li><strong><code>requirements/audit-exceptions.toml</code></strong> (<code>make audit</code>, CI): tied to a package
+  version, to the locks it names and to a date, <code>expires</code>. After that date the
+  audit fails until the review.</li>
 <li><strong><code>osv-scanner.toml</code></strong> (Scorecard's Vulnerabilities check), in
   <code>requirements/</code> and in <code>frontend/</code>, next to the manifests they cover: tied to a date, <code>ignoreUntil</code>. After that date
   Scorecard reports the vulnerability again, and the score drops until the

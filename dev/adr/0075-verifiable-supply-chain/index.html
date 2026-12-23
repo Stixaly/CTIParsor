@@ -4031,6 +4031,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-23-1460-every-lock-is-audited-and-not-found-fails" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-23, #1460): every lock is audited, and "not found" fails
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -7777,6 +7788,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-23-1460-every-lock-is-audited-and-not-found-fails" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-23, #1460): every lock is audited, and "not found" fails
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -7910,6 +7932,28 @@ finds none in the UI's production packages.</p>
 <li>Weekly Dependabot PRs for actions, images and npm; Python stays on
   <code>make update-deps</code>.</li>
 </ul>
+<h2 id="amendment-2026-12-23-1460-every-lock-is-audited-and-not-found-fails">Amendment (2026-12-23, #1460): every lock is audited, and "not found" fails<a class="headerlink" href="#amendment-2026-12-23-1460-every-lock-is-audited-and-not-found-fails" title="Permanent link">&para;</a></h2>
+<p><code>make lock</code> had come to write eight locks (ADR-0080, ADR-0133, ADR-0141), and the
+audit read four. Measured on 2026-12-23, <code>pip-audit</code> on <code>requirements-torch.lock.txt</code>
+exits 0 with the message "No known vulnerabilities found" although it skipped its
+only package: PyPI has no <code>torch 2.14.0+cpu</code>. The image's lock had the same blind
+spot for torch.</p>
+<ol>
+<li>CI's <code>dependency-audit</code> job and <code>make audit</code> run <code>scripts/audit_locks.py</code>, which
+   holds the one list of locks and compares pip-audit's answer with the pins of each
+   file. A pin nobody looked up fails the audit.</li>
+<li>A local version is looked up under its public version. This does not see a flaw
+   of the CPU build alone; docs/dependencies.md says what to read for that.</li>
+<li>The accepted vulnerabilities leave the command line for
+   <code>requirements/audit-exceptions.toml</code>: one package version, the locks it covers, a
+   reason and a last day. <code>osv-scanner.toml</code> stays, for Scorecard, at the same dates.</li>
+<li>The first full run found CVE-2026-126360 in the OpenCTI check's lock, in a
+   version pycti pins. Rather than a fourth exception for that lock, <code>make lock</code>
+   overrides what pycti asks for with the fixed releases
+   (<code>requirements-opencti-overrides.txt</code>), and its three exceptions are removed.
+   pycti is then run on versions its authors did not declare; the OpenCTI check
+   (TESTING.md) is what tests that.</li>
+</ol>
 
 
 

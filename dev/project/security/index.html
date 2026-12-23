@@ -8318,7 +8318,8 @@ operator or an analyst; nothing else leaves the host:
   pinned by digest. Dependabot proposes new digests, GitHub Actions and UI
   packages as pull requests.</li>
 <li><strong>Audited on every push.</strong> The <code>dependency-audit</code> CI job runs <code>pip-audit</code> on
-  the lock and <code>npm audit</code> on the UI's production dependencies, and blocks
+  each of the eight Python locks (<code>scripts/audit_locks.py</code>, as <code>make audit</code> does)
+  and <code>npm audit</code> on the UI's production dependencies, and blocks
   the image: a known vulnerability ships only if it is listed below.</li>
 <li><strong>Static analysis.</strong> CodeQL (<code>security-extended</code>) scans the Python, the
   TypeScript and the GitHub Actions workflows on every push and weekly;
@@ -8408,6 +8409,13 @@ operator or an analyst; nothing else leaves the host:
   immutable too; on 2026-11-15 GHCR served its digest for <code>1.0.0</code>, <code>1.0</code>
   and the commit's <code>sha-</code> name.</p>
 <h3 id="not-shipped">Not shipped<a class="headerlink" href="#not-shipped" title="Permanent link">&para;</a></h3>
+<p><strong>opentelemetry-api 1.35 and setuptools 82</strong> (CVE-2026-126360, CVE-2026-114603,
+CVE-2026-59890, GHSA-xmj3-9gf7-h52w), which pycti 7.261215.0 pins, were accepted here
+until 2026-12-23 for the venv of the OpenCTI check (TESTING.md). <code>make lock</code> now puts
+the fixed releases in its lock instead
+(<code>requirements/requirements-opencti-overrides.txt</code>). Expect <code>pip check</code> in that venv to
+report pycti's three unmet ranges. The image's lock has setuptools 84.1.0 and no
+opentelemetry.</p>
 <p><strong>diskcache</strong> (PYSEC-2026-2447 / CVE-2025-69872 / GHSA-w8v5-vhqr-4h9v,
 unsafe pickle deserialisation, no fixed release) was accepted here until
 2026-10-04. It is now left out of every lock (<code>scripts/lock.sh</code>), and every
@@ -8429,7 +8437,9 @@ a new review. The ones in a manifest, which Scorecard's Vulnerabilities check
 scans with OSV-Scanner, are listed in the <code>osv-scanner.toml</code> next to that
 manifest (<code>frontend/osv-scanner.toml</code> for the UI's), each until a review date;
 Scorecard reports them again after it. A row here and its rule there are
-added together.</p>
+added together. The CI audit of the Python locks reads its own list,
+<code>requirements/audit-exceptions.toml</code>: one package version, the locks it covers and
+a date, after which the job fails until a new review.</p>
 <table>
 <thead>
 <tr>
@@ -8471,15 +8481,9 @@ added together.</p>
 <td>2026-12-17</td>
 </tr>
 <tr>
-<td>CVE-2026-114603 (GHSA-xcq7-p3pf-p88h), PYSEC-2026-3447 (CVE-2026-59890), GHSA-xmj3-9gf7-h52w (OSV-Scanner, <code>requirements/requirements-opencti.lock.txt</code>)</td>
-<td>opentelemetry-api 1.35.0 and setuptools 82.0.1, which pycti 7.261215.0 pins (<code>opentelemetry-api~=1.35.0</code>, <code>setuptools~=82.0.0</code>)</td>
-<td>That lock installs only the venv of the OpenCTI check (TESTING.md) on the maintainer's machine, never the image or CI, and the venv runs pycti as a client of a throwaway OpenCTI on loopback. opentelemetry-api's flaw is in parsing an inbound <code>tracestate</code> header, which only a server does; setuptools' are in building a source distribution on macOS and in installing a legacy egg on Windows, which the venv never does (pip installs wheels, on Linux). The image's lock has setuptools 84.1.0 and no opentelemetry (<code>pip-audit</code> against OSV reports no known advisory for setuptools 84.1.0, verified locally on 2026-12-19). Revisit when the check moves to a pycti that lifts the pins.</td>
-<td>2026-11-01</td>
-</tr>
-<tr>
-<td>CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) (<code>pip-audit</code>, OSV-Scanner, <code>requirements/requirements.lock.txt</code> and <code>requirements/requirements-ci.lock.txt</code>)</td>
+<td>CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) (<code>pip-audit</code>, OSV-Scanner, <code>requirements/requirements.lock.txt</code>, <code>requirements/requirements-api.lock.txt</code> and <code>requirements/requirements-ci.lock.txt</code>)</td>
 <td>Pillow 13.0.0, no fixed release</td>
-<td>An integer divide or modulo by -1 in <code>ImageMath</code> crashes the process on a crafted mode-<code>I</code> image. CTIParsor never calls <code>ImageMath</code>, and no Python package of the image's lock does outside Pillow itself (installed files searched on 2026-12-22). <code>pip-audit</code> ignores this one id (<code>ci.yml</code>). The fix is merged upstream (python-pillow/Pillow#10641). Remove the exception with Pillow 13.1.0, due on 2027-01-02.</td>
+<td>An integer divide or modulo by -1 in <code>ImageMath</code> crashes the process on a crafted mode-<code>I</code> image. CTIParsor never calls <code>ImageMath</code>, and no Python package of the image's lock does outside Pillow itself (installed files searched on 2026-12-22). The audit accepts this one id (<code>requirements/audit-exceptions.toml</code>). The fix is merged upstream (python-pillow/Pillow#10641). Remove the exception with Pillow 13.1.0, due on 2027-01-02.</td>
 <td>2026-12-22</td>
 </tr>
 </tbody>
