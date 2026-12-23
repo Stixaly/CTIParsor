@@ -5347,6 +5347,80 @@
         "number"
       ]
     },
+    "GET /api/llm/diagnostic response:200.ocr": {
+      "required": false,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.ocr.installed_languages": {
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.ocr.installed_languages[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.ocr.language": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.ocr.max_pages": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.ocr.missing": {
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.ocr.missing[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.ocr.missing_languages": {
+      "required": false,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.ocr.missing_languages[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.ocr.reason": {
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.ocr.status": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/llm/diagnostic response:200.ocr.used": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
     "GET /api/llm/diagnostic response:200.provider": {
       "required": true,
       "types": [
@@ -6687,6 +6761,35 @@
       "required": true,
       "types": [
         "integer"
+      ]
+    },
+    "GET /api/settings/llm response:200.ocr_lang": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/settings/llm response:200.ocr_lang.deployment_value": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/settings/llm response:200.ocr_lang.source": {
+      "enum": [
+        "default",
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/settings/llm response:200.ocr_lang.value": {
+      "required": true,
+      "types": [
+        "string"
       ]
     },
     "GET /api/settings/llm response:200.provider": {
@@ -12364,6 +12467,25 @@
         "string"
       ]
     },
+    "POST /api/settings/llm/preview response:200.ocr_lang_change": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.ocr_lang_change.new": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/preview response:200.ocr_lang_change.old": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "POST /api/settings/llm/preview response:200.provider": {
       "required": true,
       "types": [
@@ -12557,6 +12679,35 @@
       "required": true,
       "types": [
         "integer"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.ocr_lang": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.ocr_lang.deployment_value": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.ocr_lang.source": {
+      "enum": [
+        "default",
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore response:200.ocr_lang.value": {
+      "required": true,
+      "types": [
+        "string"
       ]
     },
     "POST /api/settings/llm/revisions/{}/restore response:200.provider": {
@@ -12902,6 +13053,25 @@
       ]
     },
     "POST /api/settings/llm/revisions/{}/restore/preview response:200.errors{*}": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.ocr_lang_change": {
+      "required": true,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.ocr_lang_change.new": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/settings/llm/revisions/{}/restore/preview response:200.ocr_lang_change.old": {
       "required": true,
       "types": [
         "string"
@@ -13792,6 +13962,35 @@
       "required": true,
       "types": [
         "integer"
+      ]
+    },
+    "PUT /api/settings/llm response:200.ocr_lang": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "PUT /api/settings/llm response:200.ocr_lang.deployment_value": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.ocr_lang.source": {
+      "enum": [
+        "default",
+        "deployment",
+        "revision"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/settings/llm response:200.ocr_lang.value": {
+      "required": true,
+      "types": [
+        "string"
       ]
     },
     "PUT /api/settings/llm response:200.provider": {

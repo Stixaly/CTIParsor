@@ -76,7 +76,8 @@ def test_a_new_timeout_warns_about_the_total_time_it_gives(temp_db, values, envi
 ])
 def test_a_setting_the_provider_ignores_says_so(provider, ignored):
     items = _shown(LLM_PROVIDER=provider)
-    assert {key for key, item in items.items() if not item["has_effect"]} == ignored
+    ignored_text = {key for key, item in items.items() if not item["has_effect"] and item["group"].startswith("llm.")}
+    assert ignored_text == ignored                                  # the figures' settings: test_issue_1452.py
     assert items["LLM_SEED"]["providers"] == ["lmstudio", "ollama", "vllm"]
     assert items["LLM_TIMEOUT"]["providers"] is None
     assert all(item["description"] for item in items.values())

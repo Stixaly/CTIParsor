@@ -28,6 +28,7 @@ import difflib
 import json
 import logging
 import os
+import shutil
 import threading
 import time
 import urllib.error
@@ -54,6 +55,9 @@ _VISION_PROBE_TIMEOUT_S = 10.0
 #: The most model ids a probe reports, and the longest one (#1443).
 _MAX_SERVED_MODELS = 50
 _MAX_MODEL_ID_CHARS = 200
+#: The most Tesseract languages the OCR state lists (#1452).  A list at the cap is cut: a name missing from it
+#: proves nothing (api/ocr_choice.py).
+MAX_OCR_LANGUAGES = 200
 #: The schema of the answer a worker publishes (#1442): another one is ignored.
 RESULT_SCHEMA = 1
 
@@ -103,6 +107,7 @@ _ENV_KEY_NAMES = (
     "VLLM_MODEL", "OLLAMA_MODEL", "LMSTUDIO_MODEL", "ANTHROPIC_MODEL", "GEMINI_MODEL", "MISTRAL_MODEL",
     "VISION_PROVIDER", "VISION_MODEL", "VISION_ASSUME_CAPABLE", "VISION_TIMEOUT_S",
     "LLM_PROBE_TIMEOUT_S", "VISION_PROBE_TIMEOUT_S",
+    "OCR_LANG", "OCR_MAX_PAGES",
     "STIX_TLP", "PIPELINE_DISABLED_STAGES", "LLM_LOCAL_HOSTS",
     "NO_PROXY", "no_proxy", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY",
 )
@@ -402,6 +407,44 @@ def _vision_status(probe: bool = True) -> dict[str, Any]:
     return _vision(**base, reason="hosted provider: not probed by the diagnostic; Stage 1f's first figure answers")
 
 
+def _ocr_state(probe: bool) -> dict[str, Any]:
+    """The OCR side of the answer (#1452): the engine, the languages OCR_LANG asks for against the ones Tesseract has
+    data for, and the page cap.  Languages are listed, never read: no page is OCR'd and nothing is downloaded.  The
+    API process has no Tesseract of its own, so `probe` False judges nothing.  The languages are listed afresh on
+    each probe, never from an error kept earlier (stage1_ingestion._installed_languages retries a failed listing)."""
+    from pipeline import stage1_ingestion as ocr
+
+    setting = (os.environ.get("OCR_LANG") or "").strip() or ocr.OCR_LANG_DEFAULT
+    state: dict[str, Any] = {"language": setting, "used": None, "missing": [], "missing_languages": [],
+                             "installed_languages": [], "max_pages": ocr._ocr_max_pages(), "status": "not_probed",
+                             "reason": ""}
+    if not probe:
+        return {**state, "reason": "not probed here: the API process has no OCR engine of its own; "
+                                   "the worker's diagnostic judges it"}
+    absent = [name for name, present in (("tesseract", shutil.which("tesseract")),
+                                         ("pdftoppm", shutil.which("pdftoppm")),
+                                         ("pytesseract/pdf2image", ocr._OCR_AVAILABLE)) if not present]
+    if absent:
+        return {**state, "status": "engine_missing", "missing": absent,
+                "reason": f"OCR cannot run: {', '.join(absent)} not found"}
+    installed = ocr._installed_languages()
+    if installed is None:
+        return {**state, "status": "languages_unknown",
+                "reason": _serve(f"the Tesseract languages cannot be listed: {ocr._installed_cache.get('error', '')}")}
+    listed = sorted(installed)[:MAX_OCR_LANGUAGES]
+    if setting == ocr.OCR_LANG_AUTO:
+        return {**state, "status": "ok", "used": ocr.OCR_LANG_AUTO, "installed_languages": listed}
+    wanted = [lang for lang in setting.split("+") if lang]
+    usable = [lang for lang in wanted if lang in installed]
+    absent_langs = [lang for lang in wanted if lang not in installed]
+    if absent_langs:
+        # What the code reads: the usable languages, or the setting itself when none is usable (_resolve_ocr_lang).
+        return {**state, "status": "language_missing", "used": "+".join(usable) or setting,
+                "missing_languages": absent_langs, "installed_languages": listed,
+                "reason": f"Tesseract has no data for {', '.join(absent_langs)}"}
+    return {**state, "status": "ok", "used": setting, "installed_languages": listed}
+
+
 def _not_probed_here() -> dict[str, Any]:
     return _probe_answer(
         False, None, "not probed here: the API process does not call the model; the worker's diagnostic does",
@@ -491,6 +534,7 @@ def _build(probe: bool = True, reason: str = "") -> dict[str, Any]:
         "model_probe": model_probe,
         "choices": _choices(prov, model, model_probe, probe),
         "vision": _vision_status(probe),
+        "ocr": _ocr_state(probe),
         "egress": {"tlp": level, "text": text, "figures": figures},
         "stage3": {
             "would_run": would_run,

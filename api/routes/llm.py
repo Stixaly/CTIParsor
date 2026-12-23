@@ -35,7 +35,8 @@ router = APIRouter(prefix="/api/llm", tags=["llm"])
 DIAGNOSTIC_STALE_S = 900
 #: The fields a worker's answers are compared on: a divergence among running workers is reported by name.
 _COMPARED = ("provider", "model", "provider_configured", "missing", "model_probe.status", "vision.provider",
-             "vision.model", "vision.status", "egress.tlp", "stage3.would_run")
+             "vision.model", "vision.status", "ocr.status", "ocr.installed_languages",
+             "egress.tlp", "stage3.would_run")
 #: The `evaluated_by` of an answer this process computed itself (role all).
 _LOCAL: dict[str, Any] = {"state": "current", "built_at": None, "workers": [], "divergent": []}
 
@@ -111,10 +112,10 @@ def _unworked(state: str, reason: str, workers: list[dict[str, Any]]) -> dict[st
     return {**answer, "evaluated_by": {"role": "api", **_LOCAL, "state": state, "workers": workers}}
 
 
-def _from_workers() -> dict[str, Any]:
-    """Role `api`: the newest answer a running worker published.  A worker runs when its
-    heartbeat is younger than LEASE_TIMEOUT_S (database clock).  Its answer is `stale` past
-    DIAGNOSTIC_STALE_S; `pending` when a worker runs and has published nothing."""
+def _running_workers() -> tuple[list[dict[str, Any]], list[tuple[datetime, str, str, dict[str, Any]]]]:
+    """(workers, answers) of the workers that run: a heartbeat younger than LEASE_TIMEOUT_S (database clock).
+    `workers` names each one and its state; an answer is (built, state, built_at text, answer), and a worker that
+    published none that reads has none."""
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT h.worker_id, d.result_json, d.built_at, "
@@ -124,9 +125,6 @@ def _from_workers() -> dict[str, Any]:
             (LEASE_TIMEOUT_S,),
         ).fetchall()
     live = [row for row in rows if row["alive"]]
-    if not live:
-        return _unworked("no_worker", "no worker is running: queued reports wait", [])
-
     workers: list[dict[str, Any]] = []
     answers: list[tuple[datetime, str, str, dict[str, Any]]] = []  # (built, state, built_at text, answer)
     for row in live:
@@ -139,6 +137,22 @@ def _from_workers() -> dict[str, Any]:
         state = "stale" if (now - built).total_seconds() > DIAGNOSTIC_STALE_S else "current"
         workers.append({"worker_id": row["worker_id"], "built_at": row["built_at"], "state": state})
         answers.append((built, state, row["built_at"], answer))
+    return workers, answers
+
+
+def worker_ocr_states() -> list[dict[str, Any] | None]:
+    """The OCR state of each running worker (#1452): None for one that published none, or is of an earlier version.
+    OCR_LANG is checked against all of them, since any of them may take the next analysis."""
+    workers, answers = _running_workers()
+    return [answer.get("ocr") for _, _, _, answer in answers] + [None] * (len(workers) - len(answers))
+
+
+def _from_workers() -> dict[str, Any]:
+    """Role `api`: the newest answer a running worker published.  It is `stale` past DIAGNOSTIC_STALE_S;
+    `pending` when a worker runs and has published nothing."""
+    workers, answers = _running_workers()
+    if not workers:
+        return _unworked("no_worker", "no worker is running: queued reports wait", [])
     if not answers:
         return _unworked("pending", "the worker has not published its diagnostic yet "
                                     "(a worker of an earlier version never does)", workers)

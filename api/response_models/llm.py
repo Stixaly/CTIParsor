@@ -89,6 +89,25 @@ class VisionStatus(ApiResponse):
                                                "plausibly meant; null when none or several match.")
 
 
+class OcrState(ApiResponse):
+    """The OCR side of the installation (#1452): the engine, and the languages OCR_LANG asks for against the ones
+    Tesseract has data for.  Nothing is read or downloaded: the languages are listed, no page is OCR'd."""
+
+    status: str = Field(description="ok, engine_missing, languages_unknown, language_missing or not_probed (the API "
+                                    "process has no OCR engine and judges nothing).")
+    missing: list[str] = Field(default_factory=list, description="The engine parts not found: tesseract, pdftoppm, "
+                                                                 "pytesseract/pdf2image.")
+    language: str = Field(description="OCR_LANG as the environment gives it; `auto` when unset.")
+    used: str | None = Field(default=None, description="The languages a page is read with: `auto`, or the languages "
+                                                       "Tesseract has data for; null when not probed or the engine "
+                                                       "is missing.")
+    missing_languages: list[str] = Field(default_factory=list, description="The languages of OCR_LANG with no data.")
+    installed_languages: list[str] = Field(default_factory=list, description="The languages Tesseract has data for: "
+                                                                           "at most 200, sorted.")
+    max_pages: int = Field(description="OCR_MAX_PAGES as the code reads it; 0 is no limit.")
+    reason: str = Field(default="", description="Why the state is not ok; a URL or a credential is never shown.")
+
+
 class Stage3Status(ApiResponse):
     """Would Stage 3 (LLM enrichment) run on this installation?"""
 
@@ -134,6 +153,8 @@ class LlmDiagnostic(ApiResponse):
     choices: list[ProviderChoice] = Field(default_factory=list, description="The providers an administrator may "
                                           "choose; empty when the worker is of an earlier version.")
     vision: VisionStatus
+    ocr: OcrState | None = Field(default=None, description="The OCR state (#1452); null when the worker is of an "
+                                                           "earlier version and published none.")
     egress: EgressPreview = Field(description="The egress verdicts for the default marking (STIX_TLP, AMBER if unset).")
     stage3: Stage3Status
     configuration_doc: str = Field(description="Where the qualified configuration (ADR-0100) is documented, to copy.")

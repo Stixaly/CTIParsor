@@ -28,7 +28,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from dotenv import load_dotenv
 
-from pipeline.env_flags import env_float
+from pipeline.env_flags import env_bounded_float, env_bounded_int
 from pipeline.llm_parse import strip_reasoning
 from pipeline.regex_safety import PY_WHITESPACE as _WS
 from pipeline.regex_safety import compile_pattern
@@ -933,18 +933,8 @@ def _ollama_concurrency() -> int:
     Beyond its own `OLLAMA_NUM_PARALLEL`, Ollama queues, and a queued request
     still burns `VISION_TIMEOUT_S`.
     """
-    raw = os.environ.get("VISION_CONCURRENCY", "").strip()
-    if not raw:
-        return 1
-    try:
-        n = int(raw)
-    except ValueError:
-        logger.warning("VISION_CONCURRENCY=%r is not an integer — using 1", raw)
-        return 1
-    if n < 1:
-        logger.warning("VISION_CONCURRENCY=%d is below 1 — using 1", n)
-        return 1
-    return n
+    # The range is ENV_NUMBER_BOUNDS' (#1452): the administration screen shows the value read here.
+    return env_bounded_int("VISION_CONCURRENCY", default=1)
 
 
 def _setting() -> str:
@@ -1040,7 +1030,7 @@ def _resolve_backend(timeout_s: float | None = None) -> tuple[VisionBackend | No
             names = "VLLM_MODEL or VISION_MODEL" if provider == "vllm" else "VISION_MODEL"
             return None, f"{who} has no vision model: set {names}", True
 
-    timeout = timeout_s if timeout_s is not None else env_float("VISION_TIMEOUT_S", default=120.0)
+    timeout = timeout_s if timeout_s is not None else env_bounded_float("VISION_TIMEOUT_S", default=120.0)
     # With an explicit `timeout_s` it is a TOTAL budget for the whole capability
     # probe, not a per-request timeout: the backend gets a monotonic deadline and
     # each probe request takes what remains of it (ADR-0112).

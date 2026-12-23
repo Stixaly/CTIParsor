@@ -50,12 +50,29 @@ class LlmChoice(BaseModel):
                                       "allows: a new analysis fails until another one is saved.")
 
 
+class OcrLangSetting(BaseModel):
+    """The language the scanned pages are OCR'd in (OCR_LANG, #1452): the value a new analysis reads, where it comes
+    from, and what the environment gives on its own."""
+
+    value: str = Field(description="`auto`, or the Tesseract language codes a new analysis reads the pages in.")
+    source: Literal["revision", "deployment", "default"]
+    deployment_value: str = Field(description="OCR_LANG as the environment gives it; `auto` when unset.")
+
+
+class OcrLangChange(BaseModel):
+    """The OCR_LANG a new analysis reads before and after a saved set (#1452)."""
+
+    old: str
+    new: str
+
+
 class LlmSettingsResponse(BaseModel):
     """The active revision (null: none, the deployment's values apply) and the settings."""
 
     revision: int | None
     provider: str = Field(description="The text provider a new analysis would use.")
     choice: LlmChoice
+    ocr_lang: OcrLangSetting = Field(description="The OCR language a new analysis reads (#1452).")
     max_attempts: int = Field(description="How many times one call is tried in all; fixed in the code.")
     settings: list[SettingItem]
 
@@ -110,6 +127,7 @@ class LlmSettingsPreview(BaseModel):
     errors: dict[str, str] = Field(description="Each refused field and why; a value is never shown.")
     changes: list[SettingChange]
     choice_change: ChoiceChange | None = Field(description="The change of provider or model (#1450); null: none.")
+    ocr_lang_change: OcrLangChange | None = Field(description="The change of OCR_LANG (#1452); null: none.")
     warnings: list[SettingWarning]
     provider: ProviderState
 

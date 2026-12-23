@@ -75,6 +75,11 @@ ENV_NUMBER_BOUNDS: dict[str, NumberBound] = {
     "GLINER_THRESHOLD": NumberBound(0.0, 1.0),
     "SPACY_MAX_TEXT_CHARS": NumberBound(1, 100_000_000, integer=True),
     "FIGURES_MAX_READ": NumberBound(1, 100_000, integer=True),
+    # The vision budgets of Stage 1f (#1452): one call's timeout, the reads kept in flight.
+    "VISION_TIMEOUT_S": NumberBound(1, 3_600),
+    "VISION_CONCURRENCY": NumberBound(1, 32, integer=True),
+    # Pages OCR'd per scanned PDF; 0 is no limit (#1225).
+    "OCR_MAX_PAGES": NumberBound(0, 100_000, integer=True),
     "TTP_HIGH_THRESHOLD": NumberBound(0.0, 1.0),
     "TTP_MEDIUM_THRESHOLD": NumberBound(0.0, 1.0),
     "TTP_TOP2_MARGIN": NumberBound(0.0, 1.0),

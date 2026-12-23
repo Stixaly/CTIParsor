@@ -12,14 +12,13 @@ Nothing here reads a secret: the registry holds none (api/admin_settings.py), an
 """
 from __future__ import annotations
 
-import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from api import llm_choice
+from api import llm_choice, ocr_choice
 from api.admin_settings import (
     MAX_ATTEMPTS,
     MAX_REVISION,
@@ -35,6 +34,7 @@ from api.admin_settings import (
     effective_settings,
     list_revisions,
     plan,
+    published_answer,
     restore,
     restore_plan,
     save_checked,
@@ -43,7 +43,6 @@ from api.admin_settings import (
 from api.auth import store
 from api.auth.deps import current_user
 from api.db import get_conn
-from api.queue_loop import role
 from api.rate_limit import limiter
 from api.response_models.admin_settings import (
     LlmComparison,
@@ -51,7 +50,7 @@ from api.response_models.admin_settings import (
     LlmSettingsPreview,
     LlmSettingsResponse,
 )
-from api.routes.llm import _from_workers, ask_for_diagnostic
+from api.routes.llm import ask_for_diagnostic
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -119,28 +118,11 @@ def _refresh_after(written: Written) -> None:
         ask_for_diagnostic()
 
 
-def _published_answer() -> dict[str, Any] | None:
-    """The diagnostic the provider state is read from: the newest one a worker published (role api), or the
-    local cache while it is fresh (other roles).  Nothing is probed here (#1448)."""
-    if role() == "api":
-        return _from_workers()
-    from pipeline import llm_diagnostic
-    from pipeline.stage3_llm import text_choice
-
-    with get_conn() as conn:
-        choice = llm_choice.active_choice(conn)
-    with text_choice(choice):
-        hit = llm_diagnostic._CACHE.get(llm_diagnostic._env_key())
-    if hit is None or time.monotonic() - hit[0] >= llm_diagnostic._CACHE_TTL_S:
-        return None
-    return hit[1]
-
-
 def _provider_state() -> dict[str, str]:
     """The provider's state from the diagnostic already published: `ok` when its model is listed, `failed`
     when the probe says it is not, `unknown` when nothing was probed.  An unavailable probe never makes a set
     invalid (#1448)."""
-    answer = _published_answer()
+    answer = published_answer()
     if answer is None:
         from pipeline import stage3_llm
 
@@ -174,6 +156,7 @@ def get_llm_settings(request: Request):
                        "deployment_provider": deployment.provider, "deployment_model": deployment.model,
                        "allowed": allowed, "model_keys": {name: llm_choice.MODEL_KEYS[name] for name in allowed},
                        "refused": bool(llm_choice.check(values)[1])},
+            "ocr_lang": ocr_choice.effective(values),
             "settings": effective_settings(values)}
 
 
