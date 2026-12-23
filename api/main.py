@@ -199,11 +199,15 @@ async def request_validation_handler(request: Request, exc: RequestValidationErr
     # ensure_ascii: `input` can hold a lone surrogate (a `\ud800` escape in the
     # body), which Starlette's UTF-8 rendering cannot encode.
     """Answer a request that fails validation with 422 and the list of its errors. Non-finite numbers are written as
-    text, so the answer can always be encoded."""
+    text, so the answer can always be encoded. The settings routes get no `input`: what was sent may hold a secret
+    typed under a wrong name, and a refused setting is never answered back (ADR-0149)."""
+    errors = exc.errors()
+    if request.url.path.startswith("/api/settings/llm"):
+        errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in errors]
     return Response(
         status_code=422,
         content=json.dumps(
-            {"detail": jsonable_encoder(_finite(exc.errors()))}, ensure_ascii=True
+            {"detail": jsonable_encoder(_finite(errors))}, ensure_ascii=True
         ),
         media_type="application/json",
     )

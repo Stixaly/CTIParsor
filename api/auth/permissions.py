@@ -115,8 +115,10 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/jobs/{job_id}/detections/export"): "analyst",
     ("POST", "/api/jobs/{job_id}/detections/export"): "analyst",
     ("POST", "/api/rules/lookup"): "reader",
-    # admin_settings.py
+    # admin_settings.py (ADR-0148, ADR-0149): the preview writes nothing, the PUT appends a revision.
     ("GET", "/api/settings/llm"): "admin",
+    ("POST", "/api/settings/llm/preview"): "admin",
+    ("PUT", "/api/settings/llm"): "admin",
     # settings.py
     ("GET", "/api/settings/corpora"): "admin",
     ("GET", "/api/settings/formats"): "admin",

@@ -185,6 +185,13 @@ def _from_env(spec: SettingSpec, raw: str) -> Value:
     return spec.default if spec.when_refused is None else spec.when_refused
 
 
+def _env_ignored(spec: SettingSpec, raw: str) -> bool:
+    """Does the code read its own default although the variable is set, because it refuses the text?"""
+    if spec.kind == "bool":
+        return raw.strip().lower() not in _TRUE_WORDS | _FALSE_WORDS
+    return spec.when_refused is None and bool(bounded_number(spec.key, raw)[1])
+
+
 def _canonical(spec: SettingSpec, value: Any) -> str:
     """The canonical text of one submitted value; ValueError with the reason when it is refused."""
     if spec.kind == "bool":
@@ -209,15 +216,10 @@ def _canonical(spec: SettingSpec, value: Any) -> str:
     return _render(spec, number)
 
 
-def validate_settings(values: Mapping[Any, Any]) -> dict[str, str]:
-    """The canonical {name: text} of a settings set, or SettingsRejected naming every refused field.
-
-    Every key must be in REGISTRY; a value must have the setting's type and lie in its
-    ENV_NUMBER_BOUNDS range (a bool is never a number, nan and inf are never values).
-    Strings are read as the environment would read them.  Nothing is partly accepted.
-    """
+def _check_fields(values: Mapping[Any, Any]) -> tuple[dict[str, str], dict[str, str]]:
+    """(clean, errors): each field checked on its own, nothing raised.  validate_settings and plan use it."""
     if not isinstance(values, Mapping):
-        raise SettingsRejected({"values": "is not a set of settings"})
+        return {}, {"values": "is not a set of settings"}
     errors: dict[str, str] = {}
     clean: dict[str, str] = {}
     for key in sorted(values, key=str):
@@ -229,6 +231,17 @@ def validate_settings(values: Mapping[Any, Any]) -> dict[str, str]:
             clean[key] = _canonical(spec, values[key])
         except ValueError as exc:
             errors[key] = str(exc)
+    return clean, errors
+
+
+def validate_settings(values: Mapping[Any, Any]) -> dict[str, str]:
+    """The canonical {name: text} of a settings set, or SettingsRejected naming every refused field.
+
+    Every key must be in REGISTRY; a value must have the setting's type and lie in its
+    ENV_NUMBER_BOUNDS range (a bool is never a number, nan and inf are never values).
+    Strings are read as the environment would read them.  Nothing is partly accepted.
+    """
+    clean, errors = _check_fields(values)
     if errors:
         raise SettingsRejected(errors)
     return clean
@@ -251,13 +264,15 @@ def active_environment(conn: Any) -> dict[str, str]:
 
 
 def store_revision(conn: Any, values: Mapping[Any, Any], *, expected_revision: int | None,
-                   author_id: str | None, reason: str = "") -> int:
+                   author_id: str | None, reason: str = "", if_changed: bool = False) -> int | None:
     """Append a revision holding the COMPLETE set `values` and return its number.
 
     Validated before anything is written (SettingsRejected, per field).  In one transaction under
     an advisory lock: SettingsConflict when the active revision is not `expected_revision`, so two
     writers that read the same revision cannot both succeed.  `{}` is a valid revision: the
-    deployment's values.
+    deployment's values.  With `if_changed` (#1448) a set equal to the active one appends nothing
+    and the active number is returned (None without a revision); the test runs under the lock,
+    after the expected-revision check.
     """
     clean = validate_settings(values)
     errors: dict[str, str] = {}
@@ -271,9 +286,11 @@ def store_revision(conn: Any, values: Mapping[Any, Any], *, expected_revision: i
         raise SettingsRejected(errors)
     with transaction(conn):
         conn.execute(_WRITE_LOCK_SQL)
-        active, _ = active_revision(conn)
+        active, stored = active_revision(conn)
         if active != expected_revision:
             raise SettingsConflict(active, expected_revision)
+        if if_changed and clean == stored:
+            return active
         row = conn.execute(
             "INSERT INTO admin_setting_revisions (values_json, author_id, reason, created_at) "
             "VALUES (?,?,?,?) RETURNING revision",
@@ -339,15 +356,15 @@ def effective_settings(values: Mapping[str, str], environ: Mapping[str, str] | N
     """Each administrable setting with the value a new analysis would use, and where it comes from.
 
     `source` is "revision" when `values` (a revision's overrides) holds the setting, "deployment"
-    when the environment sets it, "default" otherwise.  `deployment_value` is what the environment
-    gives on its own, without the revision.  `applies` is "next_analysis": a change never reaches a
-    running job.
+    when the environment sets it to a value the code accepts, "default" otherwise.
+    `deployment_value` is what the environment gives on its own, without the revision.  `applies`
+    is "next_analysis": a change never reaches a running job.
     """
     env = os.environ if environ is None else environ
     out: list[dict[str, Any]] = []
     for spec in REGISTRY:
         raw = env.get(spec.key)
-        from_env = raw is not None and raw.strip() != ""
+        from_env = raw is not None and raw.strip() != "" and not _env_ignored(spec, raw)
         deployment = _from_env(spec, raw) if raw is not None and from_env else spec.default
         if spec.key in values:
             source, value = "revision", _from_text(spec, values[spec.key])
@@ -369,3 +386,117 @@ def effective_settings(values: Mapping[str, str], environ: Mapping[str, str] | N
             "applies": "next_analysis",
         })
     return out
+
+
+#: WORKER_JOB_TIMEOUT's default, as api/worker.py reads it (0 is no limit).
+_JOB_TIMEOUT_DEFAULT = 1800
+#: The budget a reasoning model needs before its answer (VLLM_ENABLE_THINKING shares it).
+_THINKING_MIN_TOKENS = 8192
+#: A preview names at most this many errors, and repeats an unknown name up to this many characters.
+_MAX_PLAN_ERRORS = 50
+_MAX_NAME_CHARS = 80
+
+
+def _worker_job_timeout(env: Mapping[str, str]) -> int:
+    """WORKER_JOB_TIMEOUT as api/worker.py reads it: an integer, 1800 when unset or not one."""
+    raw = env.get("WORKER_JOB_TIMEOUT", "").strip()
+    try:
+        return int(raw) if raw else _JOB_TIMEOUT_DEFAULT
+    except ValueError:
+        return _JOB_TIMEOUT_DEFAULT
+
+
+def check_combination(values: Mapping[str, str], environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The fields of `values` (canonical text) that an incompatible combination refuses, with why; {} when none.
+
+    The rules read the EFFECTIVE values (effective_settings, with `environ`).  A rule applies only when one of
+    its keys is in `values`: a set without LLM settings always passes, whatever the deployment holds.
+    """
+    env = os.environ if environ is None else environ
+    eff = {item["key"]: item["value"] for item in effective_settings(values, env)}
+    job_timeout = _worker_job_timeout(env)
+    errors: dict[str, str] = {}
+
+    def refuse(keys: tuple[str, ...], broken: bool, why: str) -> None:
+        """Name `why` on each key of a broken rule that `values` holds."""
+        if broken:
+            for key in keys:
+                if key in values:
+                    errors[key] = why
+
+    refuse(("LLM_MAX_RESPONSE_LENGTH", "LLM_MAX_OUTPUT_TOKENS"),
+           eff["LLM_MAX_RESPONSE_LENGTH"] < 4 * eff["LLM_MAX_OUTPUT_TOKENS"],
+           "LLM_MAX_RESPONSE_LENGTH must be at least 4 times LLM_MAX_OUTPUT_TOKENS, "
+           "or a valid answer is cut and its block lost")
+    refuse(("LLM_TIMEOUT",), job_timeout > 0 and eff["LLM_TIMEOUT"] > job_timeout,
+           "must not exceed WORKER_JOB_TIMEOUT: the job would be cancelled first")
+    return errors
+
+
+def _warnings(clean: Mapping[str, str], now: Mapping[str, dict[str, Any]],
+              env: Mapping[str, str]) -> list[dict[str, str]]:
+    """Settings of the set that the active provider ignores, and reasoning on a budget too small for it."""
+    provider = env.get("LLM_PROVIDER", "anthropic").lower()
+    out: list[dict[str, str]] = []
+    for key in sorted(clean):
+        providers = _BY_KEY[key].providers
+        if providers is not None and provider not in providers:
+            out.append({"key": key, "message": f"has no effect with the {provider} provider"})
+    touched = "VLLM_ENABLE_THINKING" in clean or "LLM_MAX_OUTPUT_TOKENS" in clean
+    if touched and now["VLLM_ENABLE_THINKING"]["value"] is True \
+            and now["LLM_MAX_OUTPUT_TOKENS"]["value"] < _THINKING_MIN_TOKENS:
+        out.append({"key": "VLLM_ENABLE_THINKING",
+                    "message": f"reasoning shares the LLM_MAX_OUTPUT_TOKENS budget, below {_THINKING_MIN_TOKENS} "
+                               "tokens: the answer may get no room"})
+    return out
+
+
+def shown_errors(errors: Mapping[str, str]) -> dict[str, str]:
+    """Refused fields as an answer names them: at most 50, each name cut to 80 characters, and a lone
+    surrogate, which UTF-8 cannot carry, written as its escape."""
+    return {name.encode("utf-8", "backslashreplace").decode("utf-8")[:_MAX_NAME_CHARS]: why
+            for name, why in sorted(errors.items())[:_MAX_PLAN_ERRORS]}
+
+
+def plan(conn: Any, values: Mapping[Any, Any], environ: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """What saving `values` would do, written nowhere (#1448).
+
+    {revision, valid, errors, changes, warnings}.  `errors` names each refused field with why (all of them at
+    once); with none, the combination errors of check_combination.  `changes` lists each registry setting whose
+    value or source differs between the active revision and `values`, old and new, with `applies`.  A refused
+    value is never in `errors` or `changes`; an unknown name is cut to 80 characters.  `warnings` are the
+    settings with no effect for the active provider, and the reasoning budget warning.
+    """
+    env = os.environ if environ is None else environ
+    revision, active = active_revision(conn)
+    clean, refused = _check_fields(values)
+    found = refused if refused else check_combination(clean, env)
+    errors = shown_errors(found)
+    now = {item["key"]: item for item in effective_settings(clean, env)}
+    before = {item["key"]: item for item in effective_settings(active, env)}
+    changes = [{"key": key, "old_value": before[key]["value"], "old_source": before[key]["source"],
+                "new_value": new["value"], "new_source": new["source"], "unit": new["unit"],
+                "applies": "next_analysis"}
+               for key, new in now.items()
+               if key not in refused and (before[key]["value"], before[key]["source"]) != (new["value"], new["source"])]
+    return {"revision": revision, "valid": not errors, "errors": errors, "changes": changes,
+            "warnings": _warnings(clean, now, env)}
+
+
+def save(conn: Any, values: Mapping[Any, Any], *, expected_revision: int | None, author_id: str | None,
+         reason: str) -> int | None:
+    """Append `values` as the next revision, or change nothing when it equals the active one (#1448).
+
+    validate_settings and check_combination first: a refusal writes nothing (SettingsRejected).  The write is
+    store_revision's, with `if_changed`.  Logs the revision number and the names of the keys, never a value.
+    """
+    clean = validate_settings(values)
+    combined = check_combination(clean)
+    if combined:
+        raise SettingsRejected(combined)
+    previous, _ = active_revision(conn)
+    revision = store_revision(conn, values, expected_revision=expected_revision, author_id=author_id,
+                              reason=reason, if_changed=True)
+    if revision != previous:
+        logger.info(f"[settings] revision {revision} saved: {', '.join(sorted(clean)) or 'no override'}")
+    return revision

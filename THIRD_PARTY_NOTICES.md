@@ -151,13 +151,13 @@ listed one by one.
 
 `python -m playwright install --with-deps --only-shell chromium` runs in the
 `Dockerfile` unless it is built with `--build-arg INSTALL_CAPTURE=false`. The
-`playwright` Python package (1.66.0) is Apache-2.0 by its metadata, and its
-driver embeds the Node.js binary (26.15.0) under the Node.js licence. In the
+`playwright` Python package (1.66.1) is Apache-2.0 by its metadata, and its
+driver embeds the Node.js binary (26.15.1) under the Node.js licence. In the
 image, `/ms-playwright` holds two downloads (read on 2026-11-01 with
 Playwright 1.64.1; the shell's revision, version and size read again on
-2026-12-17 with 1.66.0, installed in the base image):
+2026-12-23 with 1.66.1, installed in the base image):
 
-- `chromium_headless_shell-1259`, Chrome for Testing 160.0.8195.19 in
+- `chromium_headless_shell-1260`, Chrome for Testing 161.0.8219.4 in
   its headless shell form (291 MB). This is the browser `pipeline/web_capture.py`
   starts: a headless launch ran this executable in the image. Its `ABOUT` file
   names Google Chrome, "Copyright 2026 Google LLC. All rights reserved", and

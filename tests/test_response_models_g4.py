@@ -34,6 +34,8 @@ _OPERATIONS = {
     ("GET", "/api/settings/corpora"),
     ("GET", "/api/settings/formats"),
     ("GET", "/api/settings/llm"),
+    ("POST", "/api/settings/llm/preview"),
+    ("PUT", "/api/settings/llm"),
     ("POST", "/api/settings/corpora"),
     ("DELETE", "/api/settings/corpora/{name}"),
     ("PATCH", "/api/settings/corpora/{name}"),
