@@ -235,6 +235,14 @@ _IPV4_CIDR_PATTERN = _compile_pattern(
     r"(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)"
     r"/(?:3[0-2]|[12][0-9]|[0-9])"
 )
+# A run of IPv6 characters, then "/" and a number, "2001:db8:42::/48" (#1385).
+# Loose on purpose: _ipv6_ranges checks the address, the prefix and the
+# characters around it.  An address has at most 45 characters.
+_IPV6_CIDR_PATTERN = _compile_pattern(r"[0-9A-Fa-f:.]{2,45}/[0-9]{1,5}")
+# How an address in use begins: global unicast (2000::/3), unique local (fc00::/7),
+# link-local and multicast (fe.., ff..), or the NAT64 prefix.  It tells "2001:db8::"
+# from the end of a clock time ("10:30::") and from a label ("bad:2001:db8::").
+_IPV6_START = _compile_pattern(r"(?:[23][0-9A-Fa-f]{3}|[Ff][C-Fc-f][0-9A-Fa-f]{2}|64:[Ff][Ff]9[Bb]):")
 
 
 def _is_canonical_ipv4(value: str) -> bool:
@@ -253,6 +261,59 @@ def _is_canonical_ipv4_range(value: str) -> bool:
         return isinstance(ipaddress.ip_network(value, strict=False), ipaddress.IPv4Network)
     except ValueError:
         return False
+
+
+def _ipv6_ranges(text: str) -> tuple[list[str], str]:
+    """The IPv6 ranges `text` writes, and `text` with each blanked out (#1385), so
+    that no later pass makes a host of the same mention.
+
+    A range is kept as written, host bits included ("2001:db8:42::5/48"), as an
+    IPv4 one is: turning it into its network would say more than the report does.
+    A number over 128, or with a leading zero, is no prefix: it is recorded (`invalid_prefix_length`) and
+    the text is left alone, so an address before it is still read as an address."""
+    ranges: list[str] = []
+    kept: list[str] = []
+    pos = 0
+    for m in _IPV6_CIDR_PATTERN.finditer(text):
+        start, end = m.span()
+        before, after = text[start - 1:start], text[end:end + 2]
+        # After "/": the path of a URL.
+        if (before in ("/", "_", "%", "-") or after[:1].isalnum() or after[:1] in ("/", "_")
+                or (after[:1] in (".", ":") and after[1:].isalnum())):
+            continue
+        address, prefix = m.group().split("/")
+        # A sentence's dots or a label's colon before the address ("range :2001:db8::/32").
+        lead = len(address) - len(address.lstrip("." if address.startswith("::") else ".:"))
+        # A label glued to it: the run holds the end of "range:", or all of "bad:".
+        head, _, rest = address[lead:].partition(":")
+        if ((before.isalnum() and not lead) or (head.isalpha() and not _IPV6_START.match(address[lead:]))) \
+                and _IPV6_START.match(rest):
+            lead += len(head) + 1
+        elif before.isalnum() and not lead:
+            continue
+        address, start = address[lead:], start + lead
+        if not _is_ipv6_network_address(address):
+            continue
+        if int(prefix) > 128 or prefix != str(int(prefix)):
+            _discard("invalid_prefix_length", f"{address}/{prefix}")
+            continue
+        ranges.append(f"{address}/{prefix}")
+        kept += [text[pos:start], " " * (end - start)]
+        pos = end
+    return ranges, "".join(kept) + text[pos:] if kept else text
+
+
+def _is_ipv6_network_address(address: str) -> bool:
+    """An address a prefix can follow: one worth reporting on its own, one of two
+    groups that ends in "::", which is how a network is written ("2001:db8::"),
+    "::" itself, or one that holds an IPv4 address ("::ffff:203.0.113.0")."""
+    if address != "::" and "." not in address and not (address.endswith("::") and _IPV6_START.match(address)):
+        return _ipv6_literal(address) is not None
+    try:
+        ipaddress.IPv6Address(address)
+    except ValueError:
+        return False
+    return True
 
 
 def _ipv4_matches(text: str) -> Iterator[str]:
@@ -1392,8 +1453,8 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
     """
     Extrait IP, URL, domaines et emails, from text `refang` already ran on.
 
-    IPv4, URLs, emails and domains come from this module's regexes; iocextract
-    gives the IPv6 candidates only.  Until 2026-10 the code also asked it for
+    IPv4, IPv6 ranges, URLs, emails and domains come from this module's regexes;
+    iocextract gives the IPv6 addresses only.  Until 2026-10 the code also asked it for
     URLs and emails, but behind an `extract_ipv6s(text, refang=True)` that
     raised TypeError (the function takes no `refang`) on every report, so none
     of the three ever ran and no IPv6 address was ever extracted.  Turning the
@@ -1410,9 +1471,14 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
     """
     results: list[RawEntity] = []
 
+    # Plages IPv6 (#1385), before the addresses and the IPv4 ranges, which would each
+    # take a part of them ("::ffff:203.0.113.0/120").
+    ranges, text_ip = _ipv6_ranges(text)
+    results += [RawEntity(value=v, entity_type=EntityType.IPV6) for v in ranges]
+
     if _IOCEXTRACT_AVAILABLE:
         try:
-            candidates = list(iocextract.extract_ipv6s(text))
+            candidates = list(iocextract.extract_ipv6s(text_ip))
         except Exception as exc:
             # Nothing else extracts IPv6: say so instead of losing that fact.
             logger.warning(f"[Stage 2] iocextract failed, no IPv6 extraction: {type(exc).__name__}: {exc}")
@@ -1426,9 +1492,9 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
     # address pass reads, so "203.0.113.0/24" is one ipv4 observable, not two.
     blanked: list[str] = []
     pos = 0
-    for m in _IPV4_CIDR_PATTERN.finditer(text):
+    for m in _IPV4_CIDR_PATTERN.finditer(text_ip):
         start, end = m.span()
-        before, after = text[start - 1:start], text[end:end + 2]
+        before, after = text_ip[start - 1:start], text_ip[end:end + 2]
         if (before.isdecimal() or before in (".", "/") or after[:1].isalnum() or after[:1] == "/"
                 or (after[:1] == "." and after[1:].isdecimal())):
             continue
@@ -1439,12 +1505,12 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
             _discard("leading_zero_octet", m.group())
         else:
             results.append(RawEntity(value=m.group(), entity_type=EntityType.IPV4))
-        blanked += [text[pos:start], " " * (end - start)]
+        blanked += [text_ip[pos:start], " " * (end - start)]
         pos = end
     if blanked:
-        text_ipv4 = "".join(blanked) + text[pos:]
+        text_ipv4 = "".join(blanked) + text_ip[pos:]
     else:
-        text_ipv4 = text
+        text_ipv4 = text_ip
 
     # IPv4 par regex
     for ip in _ipv4_matches(text_ipv4):
