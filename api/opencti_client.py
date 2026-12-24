@@ -61,6 +61,7 @@ import httpx
 
 from api.logging_config import get_logger
 from pipeline.env_flags import env_float, env_int
+from pipeline.stix_ids import js_trim
 
 logger = get_logger(__name__)
 
@@ -1196,6 +1197,14 @@ class PreviewMatch:
     id: str
     entity_type: str
     name: str
+    # Its name and aliases as `same_name` compares them: the import joins these only.
+    spellings: frozenset[str]
+
+
+def same_name(value: str) -> str:
+    """The spelling OpenCTI builds an object's id from (identifier.js `normalizeName`):
+    case and outer blanks do not count, accents do (measured on 7.261215.0, #1142)."""
+    return js_trim(value).lower()
 
 
 def _preview_key(value: str) -> str:
@@ -1203,8 +1212,8 @@ def _preview_key(value: str) -> str:
     NFKD, then the Latin combining marks U+0300-U+036F removed (what OpenCTI's
     ASCII folding removes), then lowercased.  Other marks stay: the kana dakuten
     U+3099 keeps 'が' distinct from 'か'.  Anything else OpenCTI folds (ß, æ, ø…)
-    matches no key here, so its batch is refused as unverified.  Not verified on
-    a live instance."""
+    matches no key here, so its batch is refused as unverified.  The key only says
+    why OpenCTI returned the node: `same_name` says whether an import joins it."""
     folded = "".join(c for c in unicodedata.normalize("NFKD", value) if not (0x0300 <= ord(c) <= 0x036F))
     return folded.lower()
 
@@ -1254,11 +1263,12 @@ def _preview_page(answer: Any, names: list[str], token: str) -> tuple[
         if aliases is not None and (not isinstance(aliases, list) or len(aliases) > _PREVIEW_MAX_ALIASES
                                     or any(not _preview_text(alias, _PREVIEW_NAME_LENGTH) for alias in aliases)):
             raise ResponseError("invalid aliases")
-        node_keys = {_preview_key(value) for value in [name, *(aliases or [])]}
+        held = [name, *(aliases or [])]
+        node_keys = {_preview_key(value) for value in held}
         matched_names = {requested for requested in names if _preview_key(requested) in node_keys}
         if not matched_names:
             raise _PreviewUnattributable
-        matches.append((PreviewMatch(oid, kind, name), matched_names))
+        matches.append((PreviewMatch(oid, kind, name, frozenset(map(same_name, held))), matched_names))
     return matches, more, cursor, count
 
 

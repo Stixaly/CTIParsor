@@ -151,7 +151,7 @@ export default function OpenCtiExportDialog({
                     <li key={i}>
                       {obj.name ?? obj.type}{obj.state !== 'new' && ` (${stateLabel(obj.state)})`}
                       {obj.state === 'joins' && obj.opencti_name != null && ` — joins ${obj.opencti_name}`}
-                      {obj.state === 'unverified' && obj.reason != null && ` — ${obj.reason}`}
+                      {(obj.state === 'unverified' || obj.state === 'new') && obj.reason != null && ` — ${obj.reason}`}
                     </li>
                   ))}
                 </ul>

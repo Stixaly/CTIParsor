@@ -20,11 +20,20 @@ preview neither changes the bundle nor copies aliases from OpenCTI.
 Use the destination's existing `OPENCTI_TOKEN_FILE` credential. Its account
 must have `KNOWLEDGE` and permission to read the relevant objects. Check
 destination, validation, TLP and bundle limits before any request. Use
-OpenCTI `eq` filters on names and aliases (OpenCTI folds case and accents, so "Café" matches "CAFE") and refuse redirects. A returned
+OpenCTI `eq` filters on names and aliases (that read folds case and accents, so "CAFE" finds "Café") and refuse redirects. A returned
 node is attributed to the requested names by a comparison key: NFKD, the
 Latin combining marks U+0300 to U+036F removed, then lowercased. What OpenCTI
 folds beyond that (for example ß, æ, ø) matches no key, so the node's batch is
-`unverified`. Not verified on a live instance.
+`unverified`.
+
+Amended 2026-12-24 (#1142, measured on OpenCTI 7.261215.0,
+[results](../eval/opencti-preview-1142.md)): the read and the import do not fold
+alike. An import builds an object's id from its name lowercased and trimmed, so
+it joins "ORCHID" to "Orchid" but creates "CAFE" beside "Café". The preview
+said `joins` for the second. A returned object now counts only when its name or
+an alias equals one of the bundle's once lowercased and trimmed. When accents
+alone separate them, the state is `new` and `reason` says that OpenCTI holds the
+name with other accents.
 
 The destination address is verified once when the preview starts (`check_url`
 at entry, every resolved address checked as public). All subsequent requests
@@ -55,7 +64,7 @@ outcomes are:
 
 | State | Meaning |
 | --- | --- |
-| `new` | Complete lookup succeeded and no object matched any bundle name or alias. |
+| `new` | Complete lookup succeeded and no object matched any bundle name or alias as an import compares them. |
 | `joins` | All matches resolve to one OpenCTI object of the same type; return its ID and name. |
 | `ambiguous` | Multiple objects match, or an object of a different type matches. |
 | `unverified` | Unsupported type, incomplete reading, error, exhausted budget or invalid response. |

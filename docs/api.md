@@ -128,15 +128,17 @@ the destination sees nothing new when nothing changed.
 
 | State | Meaning |
 |---|---|
-| `new` | A complete read found no match for the object's name or any bundle alias. |
+| `new` | A complete read found no object the import would join. When OpenCTI holds the name with other accents, `reason` says so: the import creates a second object. |
 | `joins` | Every match resolves to one object of the same type. The entry includes `opencti_id` and `opencti_name`. |
 | `ambiguous` | More than one object matches, or a match has a different type. |
 | `unverified` | The type is not covered or the lookup could not be completed and verified. The entry includes `reason`. |
 
 Threat actor, intrusion set, campaign, malware and tool are covered; sectors
 and locations are `unverified`. The lookup uses OpenCTI `eq` filters on names
-and aliases (OpenCTI folds case and accents, so "Café" matches "CAFE"), then
-local attribution by the comparison key, refuses redirects and is bounded to
+and aliases (this read folds case and accents, so "CAFE" finds "Café"), then
+local attribution by the comparison key. An import ignores case and outer blanks only, so an
+object that differs by its accents is not a `joins` (measured on 7.261215.0,
+[results](eval/opencti-preview-1142.md)). The lookup refuses redirects and is bounded to
 20 seconds of lookup time, at most 20 requests, 50 names per batch and four
 pages per batch. A failed or truncated read is never reported as `new`. The
 preview changes neither the bundle nor OpenCTI, creates no `export_jobs` row
@@ -144,7 +146,7 @@ and returns no aliases from the destination.
 A returned node is matched to the requested names by a comparison key: NFKD,
 the Latin combining marks U+0300 to U+036F removed, then lowercased. What OpenCTI
 folds beyond that (for example ß, æ, ø) matches no key, so the node's batch is
-`unverified`. Not verified on a live instance. At most one blocking operation
+`unverified`. At most one blocking operation
 per destination host runs at a time, and only for the non-interruptible DNS
 resolution: HTTP requests to the same host run concurrently under the global
 cap of 4 and are bounded by the deadline and socket timeouts.
