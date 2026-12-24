@@ -980,6 +980,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#consolidated-dependency-check-dashboard-1468" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Consolidated dependency check dashboard (#1468)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -6398,6 +6409,8 @@
       
         
       
+        
+      
     
     
     
@@ -7046,6 +7059,34 @@
     
   
     Diagnostic des faux positifs IoC du jeu interne, et mesure du rôle par contexte (issue #958, 2026-12-06)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/llm-inference-comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LLM inference settings comparison (#1435)
   
 
     
@@ -8290,6 +8331,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#consolidated-dependency-check-dashboard-1468" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Consolidated dependency check dashboard (#1468)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -8586,6 +8638,85 @@ WSL does not receive <code>GH_CONFIG_DIR</code>.</p>
 </tr>
 </tbody>
 </table>
+<h2 id="consolidated-dependency-check-dashboard-1468">Consolidated dependency check dashboard (#1468)<a class="headerlink" href="#consolidated-dependency-check-dashboard-1468" title="Permanent link">&para;</a></h2>
+<p><a href="https://github.com/Stixaly/CTIParsor/blob/main/scripts/dependency_dashboard.py"><code>scripts/dependency_dashboard.py</code></a>
+consolidates dependency check coverage, freshness SLAs, expiring exceptions,
+and cross-file advisories across the six supply-chain ecosystems introduced in</p>
+<h1 id="14591467-it-uses-only-the-python-312-standard-library-and-pyyaml-runs">1459–#1467. It uses only the Python 3.12+ standard library and PyYAML, runs<a class="headerlink" href="#14591467-it-uses-only-the-python-312-standard-library-and-pyyaml-runs" title="Permanent link">&para;</a></h1>
+<p>fully offline (honoring <code>--offline</code>, <code>CTIPARSOR_OFFLINE</code>, <code>HF_HUB_OFFLINE</code>, and
+<code>TRANSFORMERS_OFFLINE</code>), and makes no network calls.</p>
+<h3 id="data-sources-and-refresh-slas">Data sources and refresh SLAs<a class="headerlink" href="#data-sources-and-refresh-slas" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Ecosystem</th>
+<th>Primary repository sources</th>
+<th>Refresh schedule / SLA</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>python</code></td>
+<td><code>requirements/requirements*.lock.txt</code>, <code>requirements/audit-exceptions.toml</code>, <code>requirements/osv-scanner.toml</code>, <code>requirements/dependency-graph-exceptions.toml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/main/.github/workflows/python-locks-maintenance.yml"><code>.github/workflows/python-locks-maintenance.yml</code></a>, <a href="https://github.com/Stixaly/CTIParsor/blob/main/.github/workflows/dependency-graph.yml"><code>.github/workflows/dependency-graph.yml</code></a></td>
+<td>Weekly audit (<code>8</code> days SLA) / quarterly lock maintenance (<code>95</code> days)</td>
+</tr>
+<tr>
+<td><code>frontend</code></td>
+<td><code>frontend/package-lock.json</code>, <code>frontend/osv-scanner.toml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/main/.github/dependabot.yml"><code>.github/dependabot.yml</code></a></td>
+<td>Weekly (<code>8</code> days SLA)</td>
+</tr>
+<tr>
+<td><code>container-images</code></td>
+<td><code>compose.yaml</code>, <code>docker/*/compose.yaml</code>, <code>.grype.yaml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/main/.github/workflows/third-party-image-scans.yml"><code>.github/workflows/third-party-image-scans.yml</code></a></td>
+<td>Weekly (<code>8</code> days SLA)</td>
+</tr>
+<tr>
+<td><code>github-actions</code></td>
+<td><code>.github/workflows/*.yml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/main/.github/dependabot.yml"><code>.github/dependabot.yml</code></a></td>
+<td>Weekly (<code>8</code> days SLA)</td>
+</tr>
+<tr>
+<td><code>nlp-models</code></td>
+<td><code>requirements/nlp-models.toml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/main/.github/workflows/nlp-models-check.yml"><code>.github/workflows/nlp-models-check.yml</code></a></td>
+<td>Weekly (<code>8</code> days SLA)</td>
+</tr>
+<tr>
+<td><code>cti-corpora</code></td>
+<td><code>pipeline/data/attack_manifest.json</code>, <code>pipeline/data/attack/*/attack_manifest.json</code>, <code>detection_corpora.yaml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/main/.github/workflows/cti-corpora-integrity.yml"><code>.github/workflows/cti-corpora-integrity.yml</code></a></td>
+<td>Weekly (<code>8</code> days SLA)</td>
+</tr>
+</tbody>
+</table>
+<p>The read-only <a href="https://github.com/Stixaly/CTIParsor/blob/main/.github/workflows/dependency-dashboard.yml"><code>Dependency Check Dashboard</code></a>
+workflow runs weekly on Mondays (<code>11 7 * * 1</code> UTC) and on changes to the
+dashboard script, workflow, or exception/model manifests. It emits only the
+<code>public</code> summary and uses no repository secrets.</p>
+<h3 id="five-state-status-model">Five-state status model<a class="headerlink" href="#five-state-status-model" title="Permanent link">&para;</a></h3>
+<p>Each ecosystem reports one explicit status — missing, stale, or failed
+collection is never reported as clean:</p>
+<ul>
+<li><code>passed_clean</code>: fresh snapshot within <code>freshness_sla_days</code>, zero findings, no collection errors.</li>
+<li><code>passed_with_findings</code>: fresh snapshot within <code>freshness_sla_days</code>, one or more findings.</li>
+<li><code>stale</code>: <code>now - last_success_at</code> exceeds <code>freshness_sla_days</code>.</li>
+<li><code>collection_failed</code>: unreadable file, corrupt or missing snapshot passed on the CLI, or collector error.</li>
+<li><code>no_results</code>: no <code>last_success_at</code> snapshot recorded yet.</li>
+</ul>
+<h3 id="cross-file-advisory-deduplication">Cross-file advisory deduplication<a class="headerlink" href="#cross-file-advisory-deduplication" title="Permanent link">&para;</a></h3>
+<p>When <code>--advisories-snapshot</code> is provided, <code>deduplicate_advisories()</code> groups
+findings by canonical ID or shared aliases (<code>CVE</code>, <code>GHSA</code>, <code>PYSEC</code>, <code>RUSTSEC</code>)
+using transitive union-find merging. Each deduplicated row keeps the canonical
+ID, all aliases, <code>max_severity</code>, and every affected <code>ecosystems</code>,
+<code>environments</code>, <code>files</code>, <code>scanners</code>, and <code>packages</code> entry.</p>
+<h3 id="access-control-and-secret-redaction">Access control and secret redaction<a class="headerlink" href="#access-control-and-secret-redaction" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>--audience public</code> (default, and the only mode used in CI) strips
+  maintainer-only fields (private notes, internal URLs, private corpus names,
+  raw comments) and redacts token patterns (<code>ghp_...</code>, <code>github_pat_...</code>,
+  <code>sk-ant-...</code>, bearer tokens) from all JSON and Markdown output.</li>
+<li><code>--audience maintainer</code> <strong>fails closed</strong> (<code>AccessDeniedError</code>, exit code <code>1</code>)
+  unless both an authorized role (<code>maintainer</code> or <code>admin</code>) and the
+  <code>security:read</code> scope are supplied.</li>
+</ul>
 
 
 
