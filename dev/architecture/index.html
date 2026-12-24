@@ -8432,7 +8432,7 @@ up -d postgres</code> from this repo without starting anything else.</p>
 <h2 id="2-the-pieces">2. The pieces<a class="headerlink" href="#2-the-pieces" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>flowchart LR
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    subgraph frontend [network frontend - has egress]
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>        proxy["proxy (profile)\nnginx\nTLS + htpasswd :8443"]
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>        proxy["proxy (profile)\nnginx-unprivileged\nTLS + htpasswd :8443"]
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>        app["app\nCTIPARSOR_ROLE=api\nFastAPI + React UI :8000\nauth gate (AUTH_MODE)"]
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>        worker["worker x N\nCTIPARSOR_ROLE=worker\nqueue loop + pipeline subprocess"]
 <a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>        bootstrap["bootstrap (profile)\none-shot: models, corpora, rule store"]
@@ -8517,7 +8517,7 @@ up -d postgres</code> from this repo without starting anything else.</p>
 </tr>
 <tr>
 <td><code>proxy</code> (profile)</td>
-<td><code>nginx</code> (slim)</td>
+<td><code>nginxinc/nginx-unprivileged</code></td>
 <td>TLS termination and HTTP basic auth, the only thing meant to be published on a network</td>
 <td>certs and htpasswd you provide</td>
 </tr>
@@ -8605,7 +8605,7 @@ secret (<code>.dockerignore</code>).</p>
 </tr>
 <tr>
 <td><code>proxy</code> (profile)</td>
-<td><code>nginx</code> (slim), upstream</td>
+<td><code>nginxinc/nginx-unprivileged</code>, upstream</td>
 <td>nginx, configured by <code>docker/nginx/default.conf</code>: TLS 1.2 and 1.3, basic auth, uploads up to 72 MB (a 50 MB report and a 20 MB STIX baseline), a reverse proxy to <code>app:8000</code>.</td>
 <td>8443/tcp, HTTPS</td>
 </tr>
@@ -8623,7 +8623,7 @@ secret (<code>.dockerignore</code>).</p>
 </tr>
 <tr>
 <td><code>frontend-dev</code> (profile)</td>
-<td><code>node:26-trixie-slim</code>, upstream</td>
+<td><code>node:26-bookworm-slim</code>, upstream</td>
 <td>The Vite dev server over the bind-mounted <code>frontend/</code>, with the API proxied to <code>app:8000</code>.</td>
 <td>5173/tcp, host loopback</td>
 </tr>
