@@ -61,11 +61,14 @@ WORKDIR /build
 # its ATT&CK data cache imports it — scripts/lock.sh).  No pip upgrade first:
 # the pip this Python bundles is current (26.2.2 with 3.14.10), and an upgrade
 # would be the one download without a hash.
+# Playwright goes at the end: the worker never captures a URL, and its driver
+# embeds a whole Node.js.  So does pip, which nothing calls at runtime.
 COPY requirements/requirements.lock.txt requirements/requirements-torch.lock.txt ./
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --require-hashes --no-deps --index-url https://download.pytorch.org/whl/cpu \
         -r requirements-torch.lock.txt \
-    && pip install --require-hashes --no-deps -r requirements.lock.txt
+    && pip install --require-hashes --no-deps -r requirements.lock.txt \
+    && pip uninstall -y -q playwright pip
 
 # ── Stage 4: the LIGHT virtualenv (the `api` target) ─────────────────────────
 # requirements-api.txt is the light runtime (the API: fastapi/uvicorn/psycopg/
@@ -80,7 +83,8 @@ ENV PATH="/opt/venv/bin:$PATH"
 WORKDIR /build
 COPY requirements/requirements-api.lock.txt ./
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --require-hashes --no-deps -r requirements-api.lock.txt
+    pip install --require-hashes --no-deps -r requirements-api.lock.txt \
+    && pip uninstall -y -q pip
 
 # ── Stage 5: runtime base, shared by `api` and `worker` ───────────────────────
 FROM ${PY_IMAGE} AS runtime-base
@@ -127,12 +131,11 @@ ENV PYTHONUNBUFFERED=1 \
 # 2026-10-04) reach this image only here, not when Dependabot next bumps it.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
-        ca-certificates git tini \
-        libxml2 libxslt1.1 libmagic1 \
+        ca-certificates git tini libmagic1 \
     && rm -rf /var/lib/apt/lists/*
 
 # The base image's own pip (/usr/local) is never used: the application runs
-# from /opt/venv, whose pip the builder upgrades.  Left in place it ships the
+# from /opt/venv, which ships without pip.  Left in place it ships the
 # known vulnerabilities of an old pip (six, Grype 2026-10-04).  The system
 # interpreter is named explicitly: PATH puts the venv first.
 RUN /usr/local/bin/python -m pip uninstall -y -q pip
@@ -193,10 +196,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
 # --only-shell: captures launch headless, which runs the headless shell; the
 # full Chrome for Testing build bundles Google's Widevine module, whose licence
 # forbids redistributing it (THIRD_PARTY_NOTICES.md).
+# --with-deps also installs a virtual X server, which only a windowed browser
+# needs: it goes, and takes Mesa's drivers and LLVM with it.
 ARG INSTALL_CAPTURE
 RUN if [ "${INSTALL_CAPTURE}" = "true" ]; then \
         python -m playwright install --with-deps --only-shell chromium \
         && chmod -R a+rX /ms-playwright \
+        && apt-get purge -y --auto-remove xvfb xfonts-scalable \
         && rm -rf /var/lib/apt/lists/*; \
     fi
 
@@ -206,6 +212,9 @@ RUN if [ "${INSTALL_CAPTURE}" = "true" ]; then \
 # (pipeline/data/stix2_json_schemas/): nothing is downloaded, and the build
 # fails if they do not land (ADR-0069, amendment of 2026-10-10).
 RUN python -c "import sys; from pipeline.stage5_validation import install_schemas; sys.exit(0 if install_schemas() else 1)"
+
+# Last root step: no package manager, Perl, account tool or setuid program.
+RUN sh /app/docker/harden.sh
 
 USER ctiparsor
 EXPOSE 8000
@@ -240,6 +249,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN python -c "import sys; from pipeline.stage5_validation import install_schemas; sys.exit(0 if install_schemas() else 1)"
 
+# Last root step: no package manager, Perl, account tool or setuid program.
+RUN sh /app/docker/harden.sh
+
 USER ctiparsor
 ENTRYPOINT ["tini", "--", "/usr/local/bin/entrypoint.sh"]
 CMD ["worker"]
@@ -252,7 +264,11 @@ CMD ["worker"]
 # Never shipped: built only when asked for by name (`--target dev`).
 FROM worker AS dev
 USER root
-RUN pip install --no-cache-dir --require-hashes --no-deps -r /app/requirements/requirements-ci.lock.txt
+# pip is not in the worker image: this one comes with Python itself.  The API
+# lock brings back Playwright, which the tests import; the rest of it is there.
+RUN python -m ensurepip --default-pip && pip install --no-cache-dir --require-hashes --no-deps \
+        -r /app/requirements/requirements-api.lock.txt \
+    && pip install --no-cache-dir --require-hashes --no-deps -r /app/requirements/requirements-ci.lock.txt
 USER ctiparsor
 # It runs one-shot commands, not the API the inherited check polls.
 HEALTHCHECK NONE

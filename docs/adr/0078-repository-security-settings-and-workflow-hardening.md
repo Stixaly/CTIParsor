@@ -256,3 +256,41 @@ results", which waits for GitHub Code Quality, not enabled here.
 list above was read on 2026-10-10. Read through the API on 2026-11-08 with
 `gh api repos/Stixaly/CTIParsor/rulesets/19765507`: 14 lines. The count of
 13 above is the state of 2026-10-10 and is kept as written.
+
+## Amendment (2026-12-24) — the images drop what they never run
+
+The scan reports only vulnerabilities with a fix, so it showed one alert for
+CTIParsor's two images. Without that filter, Grype counted 716 in the `api`
+image and 732 in `worker` (v1.1.0's images, one line per package and
+vulnerability), many of them in packages the application never uses.
+
+**Decision.** `docker/harden.sh`, the last root step of both targets, removes
+apt, Perl, the account tools, util-linux, mount and e2fsprogs, and clears every
+setuid and setgid bit. The `api` image also loses the X server Playwright
+installs (with Mesa's drivers and LLVM), the `worker` image Playwright and its
+Node.js. Neither keeps pip. `libxslt1.1` goes too, and `libxml2` from `api`:
+lxml's wheel carries its own (in `worker`, Tesseract still needs `libxml2`).
+
+| Image | Before | After | Critical | High | Size |
+|---|---:|---:|---:|---:|---:|
+| `api` | 716 | 530 | 23 → 13 | 153 → 126 | 2.09 → 1.78 GB |
+| `worker` | 732 | 654 | 32 → 23 | 175 → 161 | 3.52 → 3.30 GB |
+
+**Consequences.** `apt-get` and `pip` no longer work in a derived image: a new
+system package goes into the `Dockerfile`, above that step. This is less to
+attack with, not a barrier: dpkg and Python's `ensurepip` stay, and it is
+Compose's read-only root filesystem, uid 1001 and dropped capabilities that stop
+an installation. `dev`, built on `worker`, brings pip back with `ensurepip`. The
+`openssl` command stays, because Debian ships in its package the link through
+which Python finds the CA certificates.
+
+**What remains** is in libraries the images need (libcurl for git, Kerberos,
+SQLite, glibc, Chromium's and Tesseract's dependencies) and has no fix in Debian
+12. One has a fix elsewhere: CVE-2026-147483 (`http.client`), in Python 3.14.12,
+not released yet.
+
+**Rejected: Debian 13 here.** With the same packages, critical and high
+vulnerabilities number 84 instead of 83 (`api`) and 88 instead of 93 (`worker`),
+each counted once (Debian 13 against Debian 12). It would bring another Tesseract and Poppler, so other text
+from scanned reports: that needs its own measurement (ADR-0060), as ADR-0079
+already leaves it.

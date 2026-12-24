@@ -280,6 +280,30 @@ else
     fail "root filesystem read-only (got: $FS_OUT)"
 fi
 
+# ── Step 7b: nothing to install, script or become root with ──────────────────
+# docker/harden.sh (#1465): no package manager, Perl, pip or setuid program in
+# either image, and git and the CA certificates still work.
+info "Checking the images are hardened..."
+for hardened in in_app in_worker; do
+    LEFT=$($hardened sh -c 'for c in apt-get perl pip pip3 su mount Xvfb; do command -v $c; done; find / -xdev -type f -perm /6000 2>/dev/null; true' 2>&1)
+    if [ -z "$LEFT" ]; then
+        pass "no package manager, Perl or setuid program ($hardened)"
+    else
+        fail "no package manager, Perl or setuid program ($hardened, left: $LEFT)"
+    fi
+    if $hardened sh -c 'cd /tmp && git init -q smoke-git && rm -r smoke-git && test -s "$(python -c "import ssl; print(ssl.get_default_verify_paths().capath)")/ca-certificates.crt"' 2>/dev/null; then
+        pass "git and the CA certificates still work ($hardened)"
+    else
+        fail "git and the CA certificates still work ($hardened)"
+    fi
+done
+
+if in_worker python -c "from importlib import util; import sys, lxml.etree; sys.exit(util.find_spec('playwright') is not None)" 2>/dev/null; then
+    pass "worker imports lxml, and has no Playwright"
+else
+    fail "worker imports lxml, and has no Playwright"
+fi
+
 # ── Step 8: state and cache volumes writable ──────────────────────────────────
 info "Checking volume writability..."
 if in_app sh -c 'touch /app/state/.probe /app/cache/.probe && rm /app/state/.probe /app/cache/.probe' 2>/dev/null; then
