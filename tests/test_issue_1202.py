@@ -66,7 +66,7 @@ def test_rate_limit_key_is_the_user_when_one_is_resolved():
 def test_operations_md_states_pinned_and_tested_monitoring_versions():
     compose = _read("compose.yaml")
     prom = re.search(r"image: prom/prometheus:(v[\d.]+)@sha256:", compose).group(1)
-    graf = re.search(r"image: grafana/grafana:([\d.]+)@sha256:", compose).group(1)
+    graf = re.search(r"image: grafana/grafana:([\d.]+)(?:-\w+)?@sha256:", compose).group(1)
     doc = _read("docs/operations.md")
     section = doc[doc.index("### Grafana dashboard and monitoring profile"):]
     section = section[: section.index("## OpenCTI export")]
