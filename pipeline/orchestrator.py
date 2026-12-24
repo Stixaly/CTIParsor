@@ -286,6 +286,10 @@ class RunResult:
     document: Document
     stages: list[StageOutcome] = field(default_factory=list)
     text: str = ""
+    # The report as written and the offset in it of each character of `text`, which
+    # is refanged (#1392).  Kept up to Stage 2, and only when the report wrote a
+    # technology's name defanged ("asp[.]net"): it is then an indicator.
+    source: tuple[str, list[int]] | None = None
     reference_date: datetime | None = None
     # The document anchor relationship dates resolve against, with its source
     # (ADR-0063 §4): a pipeline.temporal.Anchor, or None.
@@ -777,7 +781,7 @@ class _Run:
             ocr_timeout_check,
             reference_date_error,
         )
-        from pipeline.stage2_extraction import refang
+        from pipeline.stage2_extraction import defangs_a_technology, refang, refang_with_offsets
 
         t0 = time.monotonic()
         self.hooks.check_timeout()
@@ -806,6 +810,8 @@ class _Run:
         # Refang immediately so entity values (stored refanged) can be found in
         # the displayed text.  "keepassxc[.]us[.]org" → "keepassxc.us.org"
         self.r.text = refang(raw_text)
+        if defangs_a_technology(raw_text, self.r.text):
+            self.r.source = (raw_text, refang_with_offsets(raw_text)[1])
         t_ingest = time.monotonic() - t0
 
         self.figures()
@@ -966,6 +972,22 @@ class _Run:
                     details=egress_note, figures=len(reads), read=kept, unexpected_kind=unexpected,
                     partial_reads=[figure_cut.as_dict()] if figure_cut else None)
 
+    def _chunk_sources(self) -> list[tuple[str, list[int]] | None]:
+        """What `extract_entities` needs to know how each chunk was written (#1392);
+        None for each chunk when no name of the text depends on it."""
+        if self.r.source is None:
+            return [None] * len(self.r.chunks)
+        from pipeline.stage1_ingestion import chunk_offsets
+
+        written, offsets = self.r.source
+        # The figures Stage 1f appended were not in the report's own text: they are
+        # read as they stand.
+        appended = self.r.text[len(offsets):]
+        offsets = [*offsets, *range(len(written), len(written) + len(appended))]
+        self.r.source = (written + appended, offsets)
+        return [(self.r.source[0], [offsets[i] for i in at])
+                for at in chunk_offsets(self.r.text, chunk_size_for(len(self.r.text)))]
+
     def extract(self) -> None:
         from pipeline import ner_precision
         from pipeline.base import BaseExtractionStage, resolve_type_conflicts
@@ -973,6 +995,7 @@ class _Run:
         from pipeline.host_artifacts import extract_host_artifacts
         from pipeline.stage2_extraction import (
             attach_report_mention_context,
+            cite_defanged_names,
             discarded_counts,
             discarded_iocs,
             document_hash_context,
@@ -1010,10 +1033,12 @@ class _Run:
             discarded_examples: dict[str, list[str]] = {}
             entities_per_chunk = []
             host_enabled = host_artifacts_enabled()
+            options: dict[str, Any] = {"host_artifacts": False} if host_enabled else {}
+            sources = self._chunk_sources()
             with document_hash_context(text):
-                for c in self.r.chunks:
-                    entities_per_chunk.append(extract_entities(c, host_artifacts=False) if host_enabled
-                                              else extract_entities(c))
+                for i, c in enumerate(self.r.chunks):
+                    written: dict[str, Any] = {} if sources[i] is None else {"source": sources[i]}
+                    entities_per_chunk.append(extract_entities(c, **options, **written))
                     merge_into(partials, ner_partial_read())
                     for reason, count in discarded_counts().items():
                         discarded[reason] = discarded.get(reason, 0) + count
@@ -1030,6 +1055,8 @@ class _Run:
                     key = _dedup_key(e)
                     if key not in best or e.confidence > best[key].confidence:
                         best[key] = e
+            if self.r.source is not None:
+                cite_defanged_names(text, self.r.source, list(best.values()))
             # #1274: a figure block split at a chunk boundary has lost its
             # opening sentinel in the later chunk — rebuild the figure/mention
             # context of the merged chunk entities on the FULL report text, so
@@ -1075,6 +1102,8 @@ class _Run:
                                                         **host_details},
                         partial_reads=[p.as_dict() for p in partials] or None,
                         entities=len(best) + len(host_entities))
+
+        self.r.source = None        # one offset per character: not kept further, with Stage 2 or not
 
         # Stage 2b — gazetteer; regex wins a tie (more precise for exact values).
         from pipeline import gazetteer_policy

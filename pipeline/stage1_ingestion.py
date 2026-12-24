@@ -2035,6 +2035,13 @@ def chunk_text(text: str, max_chars: int = 3000, overlap: int = 400) -> list[str
     Returns:
         List of non-empty text chunks
     """
+    chunks, separator, joins = _cut(text, max_chars)
+    return _apply_overlap(chunks, overlap, separator=separator, joins=joins)
+
+
+def _cut(text: str, max_chars: int) -> tuple[list[str], str, list[str] | None]:
+    """The chunks of `chunk_text` before the overlap, with the separator and the
+    joins `_apply_overlap` takes."""
     # Choose separator based on text structure
     if text.count("\n\n") >= 3:
         units = text.split("\n\n")
@@ -2045,7 +2052,7 @@ def chunk_text(text: str, max_chars: int = 3000, overlap: int = 400) -> list[str
     else:
         # Monolithic blob — character slice only
         raw = [text[i:i + max_chars] for i in range(0, len(text), max_chars)]
-        return _apply_overlap(raw, overlap, separator="")
+        return raw, "", None
 
     chunks: list[str] = []
     # Per chunk: the text between it and the one before in the SOURCE.  A
@@ -2092,7 +2099,35 @@ def chunk_text(text: str, max_chars: int = 3000, overlap: int = 400) -> list[str
         chunks.append(separator.join(current))
         joins.append(separator)
 
-    return _apply_overlap(chunks, overlap, separator=separator, joins=joins)
+    return chunks, separator, joins
+
+
+def chunk_offsets(text: str, max_chars: int = 3000, overlap: int = 400) -> list[list[int]]:
+    """For each chunk of `chunk_text(text, max_chars, overlap)`, the offset in `text`
+    of each of its characters.
+
+    Before the overlap is added, the chunks hold the text in order and leave out
+    whitespace only.  Their positions are counted without it, not searched: a report
+    that repeats the same lines has several places where a chunk could be found.  A
+    whitespace character gets the offset of the character before it."""
+    kept = [i for i, ch in enumerate(text) if not ch.isspace()]
+    out: list[list[int]] = []
+    end = 0                                 # of the chunk before, in `kept`
+    bodies, separator, joins = _cut(text, max_chars)
+    for body, chunk in zip(bodies, _apply_overlap(bodies, overlap, separator, joins), strict=True):
+        end += sum(not ch.isspace() for ch in body)
+        n = first = end - sum(not ch.isspace() for ch in chunk)
+        offsets: list[int] = []
+        for ch in chunk:
+            if not ch.isspace():
+                offsets.append(kept[n])
+                n += 1
+            elif offsets:
+                offsets.append(offsets[-1])
+            else:
+                offsets.append(kept[first] if first < len(kept) else 0)
+        out.append(offsets)
+    return out
 
 
 def _slice_at_spaces(unit: str, max_chars: int) -> list[str]:

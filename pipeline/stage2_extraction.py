@@ -734,9 +734,43 @@ def refang_with_offsets(text: str) -> tuple[str, list[int]]:
     return _sub_with_offsets(_HALF_BRACKET_DOT, _half_bracket_repl, once, offsets)
 
 
-def extract_entities(text: str, *, host_artifacts: bool | None = None) -> list[RawEntity]:
+def defangs_a_technology(written: str, text: str) -> bool:
+    """Did the report write a technology's name defanged?  `text` is `written`
+    refanged: it then holds that name more often than `written` does."""
+    before, after = written.lower(), text.lower()
+    return any(after.count(name) > before.count(name) for name in _TECH_NAMES)
+
+
+def cite_defanged_names(text: str, source: tuple[str, list[int]], entities: list[RawEntity]) -> None:
+    """#1392: an entity named like a technology ("asp[.]net") is proved by the
+    places that wrote it defanged, not by the prose about the technology.
+
+    `text` is the refanged report, `source` the report as written and the offset
+    in it of each character of `text`.  Sets the entity's mentions and context."""
+    named = [e for e in entities
+             if e.entity_type in (EntityType.DOMAIN, EntityType.FILE) and e.value.lower() in _TECH_NAMES]
+    if not named:
+        return
+    from pipeline.object_mentions import MentionIndex, spans_to_mentions
+
+    index = MentionIndex(text)
+    ctx = ioc_role.ReportContext(text)
+    for e in named:
+        spans = [(start, end) for start, end in index.spans(e.value, entity_type=e.entity_type.value)
+                 if _written_defanged(source, start, end, e.value)]
+        if spans:
+            e.mentions, _dropped = spans_to_mentions(index, spans)
+            e.context = ctx.mention_window(spans[0][0])
+
+
+def extract_entities(text: str, *, host_artifacts: bool | None = None,
+                     source: tuple[str, list[int]] | None = None) -> list[RawEntity]:
     """
     Extrait toutes les entités IoC du texte.
+
+    `source`: for a text already refanged (a chunk of the report), the report as it
+    was written and the offset in it of each character of `text`.  Without it, `text`
+    is what the author wrote.
 
     Stratégie :
     - Refanging d'abord  → normalise hxxps, [.], etc.
@@ -749,7 +783,7 @@ def extract_entities(text: str, *, host_artifacts: bool | None = None) -> list[R
     _discards.set(refused_by_reason)   # this call's refusals only (#973)
     _ner_read.set(None)                # this call's partial read only (#940)
     refanged, offsets = refang_with_offsets(text)
-    source = (text, offsets)
+    source = (text, offsets) if source is None else (source[0], [source[1][o] for o in offsets])
 
     entities: list[RawEntity] = []
     entities.extend(_extract_hashes_regex(refanged))
