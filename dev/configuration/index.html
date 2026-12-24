@@ -9675,6 +9675,55 @@ endpoints). When Stage 3d is on, its result goes through 3d like the chunks'. On
 answer: on a 37 000-character report it wrote 50 000 characters, 11 minutes at
 ~15 tokens/s. Raise <code>LLM_TIMEOUT</code> and <code>LLM_MAX_OUTPUT_TOKENS</code> with it, or the
 call times out and adds nothing.</p>
+<p>The stage report says what became of the call, so an empty result is never
+ambiguous (#1403). The 3doc entry carries <code>outcome</code>, <code>proposed</code> (relationships
+read in the answer, before the checks) and <code>answer_cut</code> (the answer stopped at
+<code>LLM_MAX_OUTPUT_TOKENS</code> or <code>LLM_MAX_RESPONSE_LENGTH</code>; with <code>ran</code>, only the
+complete relationships before the cut were read):</p>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th><code>outcome</code></th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ran</code></td>
+<td><code>relationships</code></td>
+<td>relationships were kept</td>
+</tr>
+<tr>
+<td><code>ran</code></td>
+<td><code>none_found</code></td>
+<td>the model answered that there is none</td>
+</tr>
+<tr>
+<td><code>ran</code></td>
+<td><code>all_removed</code></td>
+<td>the model proposed some, the checks kept none</td>
+</tr>
+<tr>
+<td><code>ran</code></td>
+<td><code>no_entities</code></td>
+<td>no entity to relate, no call made</td>
+</tr>
+<tr>
+<td><code>skipped</code></td>
+<td><code>provider_not_ready</code></td>
+<td>the provider is not configured, no call made</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td><code>request_failed</code>, <code>empty_answer</code>, <code>unreadable_answer</code>, <code>exception</code></td>
+<td>the report was not searched for relationships between distant passages; those of each passage are kept</td>
+</tr>
+</tbody>
+</table>
+<p>A <code>failed</code> 3doc is shown on the review page, counts in the
+<code>ctiparsor_jobs_with_failed_stages</code> metric and does not fail the report. The
+pass is not run a second time.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>ENABLE_DOCUMENT_LEVEL_RELATIONS=true
 <a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a># Prompt ceiling for this pass only (largest report of this project's corpus: ~110k chars)
 <a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a># LLM_DOC_MAX_PROMPT_LENGTH=300000

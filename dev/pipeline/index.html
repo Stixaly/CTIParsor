@@ -8867,144 +8867,145 @@ not check the baseline objects again, validated once at intake.</p>
 <a id="__codelineno-1-159" name="__codelineno-1-159" href="#__codelineno-1-159"></a>│    40% of the ones it adds are strictly correct                      │
 <a id="__codelineno-1-160" name="__codelineno-1-160" href="#__codelineno-1-160"></a>│  • Needs a context window that fits the report and a long timeout    │
 <a id="__codelineno-1-161" name="__codelineno-1-161" href="#__codelineno-1-161"></a>│  • Goes through 3d like the chunks when 3d is on                     │
-<a id="__codelineno-1-162" name="__codelineno-1-162" href="#__codelineno-1-162"></a>│  On by default; ENABLE_DOCUMENT_LEVEL_RELATIONS=false turns it off  │
-<a id="__codelineno-1-163" name="__codelineno-1-163" href="#__codelineno-1-163"></a>└─────────────────────────────┬────────────────────────────────────────┘
-<a id="__codelineno-1-164" name="__codelineno-1-164" href="#__codelineno-1-164"></a>                              │
-<a id="__codelineno-1-165" name="__codelineno-1-165" href="#__codelineno-1-165"></a>┌─────────────────────────────▼────────────────────────────────────────┐
-<a id="__codelineno-1-166" name="__codelineno-1-166" href="#__codelineno-1-166"></a>│  Stage 3t — ENTITY TYPE VERIFICATION            (optional — #949)     │
-<a id="__codelineno-1-167" name="__codelineno-1-167" href="#__codelineno-1-167"></a>│  One document-level pass, in batches (ENTITY_TYPE_VERIFY_BATCH_SIZE): │
-<a id="__codelineno-1-168" name="__codelineno-1-168" href="#__codelineno-1-168"></a>│  for every named-entity candidate (malware / tool / threat actor /    │
-<a id="__codelineno-1-169" name="__codelineno-1-169" href="#__codelineno-1-169"></a>│  campaign — gazetteer, CyNER, GLiNER and LLM alike) the LLM answers   │
-<a id="__codelineno-1-170" name="__codelineno-1-170" href="#__codelineno-1-170"></a>│  with a type of a CLOSED list, or "aucun", and quotes the sentence    │
-<a id="__codelineno-1-171" name="__codelineno-1-171" href="#__codelineno-1-171"></a>│  establishing it. The code checks the citation: located in the report │
-<a id="__codelineno-1-172" name="__codelineno-1-172" href="#__codelineno-1-172"></a>│  word for word (never a substring) AND containing the name as a whole │
-<a id="__codelineno-1-173" name="__codelineno-1-173" href="#__codelineno-1-173"></a>│  word. No valid citation → held for review with its reason (ADR-0082),│
-<a id="__codelineno-1-174" name="__codelineno-1-174" href="#__codelineno-1-174"></a>│  stored pending, out of the bundle until an analyst accepts it —      │
-<a id="__codelineno-1-175" name="__codelineno-1-175" href="#__codelineno-1-175"></a>│  never dropped silently; every removal/held is in the MappingLedger. │
-<a id="__codelineno-1-176" name="__codelineno-1-176" href="#__codelineno-1-176"></a>│  A valid citation establishing another type retypes the candidate.   │
-<a id="__codelineno-1-177" name="__codelineno-1-177" href="#__codelineno-1-177"></a>│  Gazetteer ATT&amp;CK entries with ONE MITRE id and ONE type are exempt  │
-<a id="__codelineno-1-178" name="__codelineno-1-178" href="#__codelineno-1-178"></a>│  (measured, not assumed — docs/eval/entity-type-citation-*.md).      │
-<a id="__codelineno-1-179" name="__codelineno-1-179" href="#__codelineno-1-179"></a>│  Past LLM_DOC_MAX_PROMPT_LENGTH the report is cut inside the prompt   │
-<a id="__codelineno-1-180" name="__codelineno-1-180" href="#__codelineno-1-180"></a>│  and the candidate list kept whole (as 3doc).                        │
-<a id="__codelineno-1-181" name="__codelineno-1-181" href="#__codelineno-1-181"></a>│  Default: see ADR-0121 (from the published measurement);              │
-<a id="__codelineno-1-182" name="__codelineno-1-182" href="#__codelineno-1-182"></a>│  ENABLE_ENTITY_TYPE_VERIFICATION=true/false switches it             │
-<a id="__codelineno-1-183" name="__codelineno-1-183" href="#__codelineno-1-183"></a>└─────────────────────────────┬────────────────────────────────────────┘
-<a id="__codelineno-1-184" name="__codelineno-1-184" href="#__codelineno-1-184"></a>                              │
-<a id="__codelineno-1-185" name="__codelineno-1-185" href="#__codelineno-1-185"></a>┌─────────────────────────────▼────────────────────────────────────────┐
-<a id="__codelineno-1-186" name="__codelineno-1-186" href="#__codelineno-1-186"></a>│  Stage 3c — MITRE ATT&amp;CK NORMALISATION                 (offline ✅)  │
-<a id="__codelineno-1-187" name="__codelineno-1-187" href="#__codelineno-1-187"></a>│  Runs ONCE per document, after every chunk is merged — not per chunk │
-<a id="__codelineno-1-188" name="__codelineno-1-188" href="#__codelineno-1-188"></a>│  Fuzzy-matches extracted TTPs against the full ATT&amp;CK corpus         │
-<a id="__codelineno-1-189" name="__codelineno-1-189" href="#__codelineno-1-189"></a>│  (Enterprise + Mobile + ICS + CAPEC, compact local JSON index)       │
-<a id="__codelineno-1-190" name="__codelineno-1-190" href="#__codelineno-1-190"></a>│  • Score ≥ 85 : canonical name + correct MITRE ID                    │
-<a id="__codelineno-1-191" name="__codelineno-1-191" href="#__codelineno-1-191"></a>│  • Score 70–84: keep LLM phrasing, override ID                       │
-<a id="__codelineno-1-192" name="__codelineno-1-192" href="#__codelineno-1-192"></a>│  • Score &lt; 70 : pass through unchanged                               │
-<a id="__codelineno-1-193" name="__codelineno-1-193" href="#__codelineno-1-193"></a>│  + Merge precision (ADR-0011): only HIGH-confidence semantic wins    │
-<a id="__codelineno-1-194" name="__codelineno-1-194" href="#__codelineno-1-194"></a>│    over the LLM; parent technique dropped when a sub-technique fires │
-<a id="__codelineno-1-195" name="__codelineno-1-195" href="#__codelineno-1-195"></a>└─────────────────────────────┬────────────────────────────────────────┘
-<a id="__codelineno-1-196" name="__codelineno-1-196" href="#__codelineno-1-196"></a>                              │
-<a id="__codelineno-1-197" name="__codelineno-1-197" href="#__codelineno-1-197"></a>┌─────────────────────────────▼────────────────────────────────────────┐
-<a id="__codelineno-1-198" name="__codelineno-1-198" href="#__codelineno-1-198"></a>│  Stage 3r — BASELINE RECONCILIATION            (offline ✅ — ADR-0090)│
-<a id="__codelineno-1-199" name="__codelineno-1-199" href="#__codelineno-1-199"></a>│  Enrich mode only: the job's baseline is the analyst's STIX bundle.  │
-<a id="__codelineno-1-200" name="__codelineno-1-200" href="#__codelineno-1-200"></a>│  Full mode: skipped ("no baseline"). API: STIX_ENRICHMENT_ENABLED.   │
-<a id="__codelineno-1-201" name="__codelineno-1-201" href="#__codelineno-1-201"></a>│  Matches what the run is about to write, in four passes:             │
-<a id="__codelineno-1-202" name="__codelineno-1-202" href="#__codelineno-1-202"></a>│  • Extracted entities: by match key, names within a family           │
-<a id="__codelineno-1-203" name="__codelineno-1-203" href="#__codelineno-1-203"></a>│  • Baseline entries nothing extracted: whole-word search in the text │
-<a id="__codelineno-1-204" name="__codelineno-1-204" href="#__codelineno-1-204"></a>│       found → baseline_in_text; not found → baseline_only            │
-<a id="__codelineno-1-205" name="__codelineno-1-205" href="#__codelineno-1-205"></a>│  • Extracted relationships: ends and verb match a baseline relation  │
-<a id="__codelineno-1-206" name="__codelineno-1-206" href="#__codelineno-1-206"></a>│  • Baseline relations nothing extracted: imported                    │
-<a id="__codelineno-1-207" name="__codelineno-1-207" href="#__codelineno-1-207"></a>│       baseline_in_text if both ends are found, else baseline_only    │
-<a id="__codelineno-1-208" name="__codelineno-1-208" href="#__codelineno-1-208"></a>│  Rows get enrichment_status: new, matched, baseline_in_text or       │
-<a id="__codelineno-1-209" name="__codelineno-1-209" href="#__codelineno-1-209"></a>│  baseline_only. A matched row: accepted, origin baseline_stix (D5).  │
-<a id="__codelineno-1-210" name="__codelineno-1-210" href="#__codelineno-1-210"></a>│  Imported rows: source baseline_stix, pre-accepted, same origin.     │
-<a id="__codelineno-1-211" name="__codelineno-1-211" href="#__codelineno-1-211"></a>│  Pure: an error fails the run; there is no fall back to full mode.   │
-<a id="__codelineno-1-212" name="__codelineno-1-212" href="#__codelineno-1-212"></a>│  Stage 4 merges the baseline after 4b (ADR-0090 lot 4): see below.   │
-<a id="__codelineno-1-213" name="__codelineno-1-213" href="#__codelineno-1-213"></a>└─────────────────────────────┬────────────────────────────────────────┘
-<a id="__codelineno-1-214" name="__codelineno-1-214" href="#__codelineno-1-214"></a>                              │
-<a id="__codelineno-1-215" name="__codelineno-1-215" href="#__codelineno-1-215"></a>┌─────────────────────────────▼────────────────────────────────────────┐
-<a id="__codelineno-1-216" name="__codelineno-1-216" href="#__codelineno-1-216"></a>│  Stage 2f — CVE ENRICHMENT                  (cache; network opt-in)  │
-<a id="__codelineno-1-217" name="__codelineno-1-217" href="#__codelineno-1-217"></a>│  Adds a description and a CVSS v3 score to each CVE's Vulnerability  │
-<a id="__codelineno-1-218" name="__codelineno-1-218" href="#__codelineno-1-218"></a>│  (x_cvss_v3_score, x_cvss_v3_vector), from the cve_cache table       │
-<a id="__codelineno-1-219" name="__codelineno-1-219" href="#__codelineno-1-219"></a>│  • CVE_ENRICHMENT=true: misses are looked up on the public CIRCL     │
-<a id="__codelineno-1-220" name="__codelineno-1-220" href="#__codelineno-1-220"></a>│    API (≤ 25 lookups, ≤ 30 s per report); off by default             │
-<a id="__codelineno-1-221" name="__codelineno-1-221" href="#__codelineno-1-221"></a>│  Runs just before Stage 4, despite its number                        │
-<a id="__codelineno-1-222" name="__codelineno-1-222" href="#__codelineno-1-222"></a>└─────────────────────────────┬────────────────────────────────────────┘
-<a id="__codelineno-1-223" name="__codelineno-1-223" href="#__codelineno-1-223"></a>                              │
-<a id="__codelineno-1-224" name="__codelineno-1-224" href="#__codelineno-1-224"></a>┌─────────────────────────────▼────────────────────────────────────────┐
-<a id="__codelineno-1-225" name="__codelineno-1-225" href="#__codelineno-1-225"></a>│  Stage 4 — STIX 2.1 MAPPING                            (offline ✅)  │
-<a id="__codelineno-1-226" name="__codelineno-1-226" href="#__codelineno-1-226"></a>│  IoC → SCO  (IPv4Address, DomainName, File, URL, Email, MACAddr…)  │
-<a id="__codelineno-1-227" name="__codelineno-1-227" href="#__codelineno-1-227"></a>│  Malware / Actor / Tool / TTP / CVE / Campaign / Infra → SDO        │
-<a id="__codelineno-1-228" name="__codelineno-1-228" href="#__codelineno-1-228"></a>│  Location → SDO (targeted country, ISO 3166-1 lookup, 80+ nations)  │
-<a id="__codelineno-1-229" name="__codelineno-1-229" href="#__codelineno-1-229"></a>│  Identity → SDO (targeted sector, identity_class=class)             │
-<a id="__codelineno-1-230" name="__codelineno-1-230" href="#__codelineno-1-230"></a>│  CourseOfAction → SDO (recommended remediations)                    │
-<a id="__codelineno-1-231" name="__codelineno-1-231" href="#__codelineno-1-231"></a>│  All accepted IoCs → Indicator → based-on → SCO   (ADR-0061)        │
-<a id="__codelineno-1-232" name="__codelineno-1-232" href="#__codelineno-1-232"></a>│  IoC whose role in its citing sentence is not malicious → SCO only,  │
-<a id="__codelineno-1-233" name="__codelineno-1-233" href="#__codelineno-1-233"></a>│  no Indicator; the ledger says the role and why (ADR-0116, #958)     │
-<a id="__codelineno-1-234" name="__codelineno-1-234" href="#__codelineno-1-234"></a>│  IoC linked to malware → indicates SRO                              │
-<a id="__codelineno-1-235" name="__codelineno-1-235" href="#__codelineno-1-235"></a>│  Threat actor → targets → Location / Identity SROs                 │
-<a id="__codelineno-1-236" name="__codelineno-1-236" href="#__codelineno-1-236"></a>│  Semantic relations → Relationship SRO (deduplicated, spec-valid)    │
-<a id="__codelineno-1-237" name="__codelineno-1-237" href="#__codelineno-1-237"></a>│  Every object: TLP/PAP marking + created_by_ref → authoring Identity │
-<a id="__codelineno-1-238" name="__codelineno-1-238" href="#__codelineno-1-238"></a>└─────────────────────────────┬────────────────────────────────────────┘
-<a id="__codelineno-1-239" name="__codelineno-1-239" href="#__codelineno-1-239"></a>                              │
-<a id="__codelineno-1-240" name="__codelineno-1-240" href="#__codelineno-1-240"></a>┌─────────────────────────────▼────────────────────────────────────────┐
-<a id="__codelineno-1-241" name="__codelineno-1-241" href="#__codelineno-1-241"></a>│  Stage 4b — GRAPH COMPLETION                (offline ✅ — ADR-0013)   │
-<a id="__codelineno-1-242" name="__codelineno-1-242" href="#__codelineno-1-242"></a>│  Enriches edges AFTER the precision gate, never loosening it.        │
-<a id="__codelineno-1-243" name="__codelineno-1-243" href="#__codelineno-1-243"></a>│  Runs before the Report SDO, so new edges are wrapped + stamped.     │
-<a id="__codelineno-1-244" name="__codelineno-1-244" href="#__codelineno-1-244"></a>│  1. Alias merge     : OFF by default — aliases.py (ADR-0012) already │
-<a id="__codelineno-1-245" name="__codelineno-1-245" href="#__codelineno-1-245"></a>│    (fallback)         canonicalises MITRE aliases at SDO creation.   │
-<a id="__codelineno-1-246" name="__codelineno-1-246" href="#__codelineno-1-246"></a>│                       Fallback for non-gazetteer names only.         │
-<a id="__codelineno-1-247" name="__codelineno-1-247" href="#__codelineno-1-247"></a>│  1b. ATT&amp;CK grounding: add MITRE-curated edges (20 015 G/S/T pairs)  │
-<a id="__codelineno-1-248" name="__codelineno-1-248" href="#__codelineno-1-248"></a>│                       when both endpoints resolve to ATT&amp;CK IDs      │
-<a id="__codelineno-1-249" name="__codelineno-1-249" href="#__codelineno-1-249"></a>│                       → x_evidence_label="reported" (expert fact)    │
-<a id="__codelineno-1-250" name="__codelineno-1-250" href="#__codelineno-1-250"></a>│  2. Transitive infer : compose two verified edges via a fixed table  │
-<a id="__codelineno-1-251" name="__codelineno-1-251" href="#__codelineno-1-251"></a>│                       (uses∘uses→uses …); a composed verb that is    │
-<a id="__codelineno-1-252" name="__codelineno-1-252" href="#__codelineno-1-252"></a>│                       not spec-*suggested* is SKIPPED, not emitted   │
-<a id="__codelineno-1-253" name="__codelineno-1-253" href="#__codelineno-1-253"></a>│  Every inferred edge: x_evidence_label="inferred" + x_inference_rule │
-<a id="__codelineno-1-254" name="__codelineno-1-254" href="#__codelineno-1-254"></a>│  + x_inferred_from (premise ids). Pinned policy rules always win.    │
-<a id="__codelineno-1-255" name="__codelineno-1-255" href="#__codelineno-1-255"></a>└─────────────────────────────┬────────────────────────────────────────┘
-<a id="__codelineno-1-256" name="__codelineno-1-256" href="#__codelineno-1-256"></a>                              │
-<a id="__codelineno-1-257" name="__codelineno-1-257" href="#__codelineno-1-257"></a>┌─────────────────────────────▼────────────────────────────────────────┐
-<a id="__codelineno-1-258" name="__codelineno-1-258" href="#__codelineno-1-258"></a>│  Stage 4c — LONG-DISTANCE PREDICTION                    (optional)   │
-<a id="__codelineno-1-259" name="__codelineno-1-259" href="#__codelineno-1-259"></a>│  Connects still-disconnected sub-graphs (CTINexus Phase 3):          │
-<a id="__codelineno-1-260" name="__codelineno-1-260" href="#__codelineno-1-260"></a>│  DFS components → central node per component (degree centrality) →   │
-<a id="__codelineno-1-261" name="__codelineno-1-261" href="#__codelineno-1-261"></a>│  topic node (global max degree) → ask the LLM for the relation.      │
-<a id="__codelineno-1-262" name="__codelineno-1-262" href="#__codelineno-1-262"></a>│  Same evidence bar as 3d: the model must QUOTE the supporting        │
-<a id="__codelineno-1-263" name="__codelineno-1-263" href="#__codelineno-1-263"></a>│  sentence, found in the report text (stored as x_evidence_text) —    │
-<a id="__codelineno-1-264" name="__codelineno-1-264" href="#__codelineno-1-264"></a>│  no quote, or one the report does not hold ⟹ no edge.                │
-<a id="__codelineno-1-265" name="__codelineno-1-265" href="#__codelineno-1-265"></a>│  Off unless policy completion.long_distance=true AND provider ready  │
-<a id="__codelineno-1-266" name="__codelineno-1-266" href="#__codelineno-1-266"></a>│  (so Stage 4 stays network-free by default).                         │
-<a id="__codelineno-1-267" name="__codelineno-1-267" href="#__codelineno-1-267"></a>└─────────────────────────────┬────────────────────────────────────────┘
-<a id="__codelineno-1-268" name="__codelineno-1-268" href="#__codelineno-1-268"></a>                              │
-<a id="__codelineno-1-269" name="__codelineno-1-269" href="#__codelineno-1-269"></a>┌─────────────────────────────▼────────────────────────────────────────┐
-<a id="__codelineno-1-270" name="__codelineno-1-270" href="#__codelineno-1-270"></a>│  Stage 5 — VALIDATION &amp; EXPORT                         (offline ✅)  │
-<a id="__codelineno-1-271" name="__codelineno-1-271" href="#__codelineno-1-271"></a>│  stix2 library validates every object at construction time           │
-<a id="__codelineno-1-272" name="__codelineno-1-272" href="#__codelineno-1-272"></a>│  stix2-validator JSON-schema check (schemas ship with the repo)      │
-<a id="__codelineno-1-273" name="__codelineno-1-273" href="#__codelineno-1-273"></a>│  Enrich mode: the baseline objects, validated at intake, are not     │
-<a id="__codelineno-1-274" name="__codelineno-1-274" href="#__codelineno-1-274"></a>│  checked again here (ADR-0090 lot 4); the file keeps every object.   │
-<a id="__codelineno-1-275" name="__codelineno-1-275" href="#__codelineno-1-275"></a>│  Valid bundle → output/{report}_bundle.json                         │
-<a id="__codelineno-1-276" name="__codelineno-1-276" href="#__codelineno-1-276"></a>│  Invalid bundle → output/{report}_bundle_invalid.json (for debug)   │
-<a id="__codelineno-1-277" name="__codelineno-1-277" href="#__codelineno-1-277"></a>│  The verdict is stored with the bundle (jobs.bundle_validation):     │
-<a id="__codelineno-1-278" name="__codelineno-1-278" href="#__codelineno-1-278"></a>│  invalid is not served (409) and never completes a job (ADR-0084)    │
-<a id="__codelineno-1-279" name="__codelineno-1-279" href="#__codelineno-1-279"></a>└──────────────────────────────────────────────────────────────────────┘
-<a id="__codelineno-1-280" name="__codelineno-1-280" href="#__codelineno-1-280"></a>
-<a id="__codelineno-1-281" name="__codelineno-1-281" href="#__codelineno-1-281"></a>The file name depends on the entry point. The CLI (`main.py`) writes
-<a id="__codelineno-1-282" name="__codelineno-1-282" href="#__codelineno-1-282"></a>`output/{report}_bundle.json`. A batch run (`--input-dir`) plans every name
-<a id="__codelineno-1-283" name="__codelineno-1-283" href="#__codelineno-1-283"></a>before its first file runs: a file whose stem another file shares keeps its
-<a id="__codelineno-1-284" name="__codelineno-1-284" href="#__codelineno-1-284"></a>extension in the name, and a name the batch already takes gets `_2`, `_3`, and
-<a id="__codelineno-1-285" name="__codelineno-1-285" href="#__codelineno-1-285"></a>so on ([support-policy.md](support-policy.md), *Command line*). The API worker writes `output/{report}_{job_id}_bundle.json`
-<a id="__codelineno-1-286" name="__codelineno-1-286" href="#__codelineno-1-286"></a>(`bundle_output_path` in `api/worker.py`), so two uploads with the same file
-<a id="__codelineno-1-287" name="__codelineno-1-287" href="#__codelineno-1-287"></a>name do not overwrite each other's export.
-<a id="__codelineno-1-288" name="__codelineno-1-288" href="#__codelineno-1-288"></a>
-<a id="__codelineno-1-289" name="__codelineno-1-289" href="#__codelineno-1-289"></a>On Finalize (web UI): Stages 4–5 run again on the accepted rows
-<a id="__codelineno-1-290" name="__codelineno-1-290" href="#__codelineno-1-290"></a>(`re_run_final_stages`), and the rebuilt bundle is stored with Stage 5's verdict
-<a id="__codelineno-1-291" name="__codelineno-1-291" href="#__codelineno-1-291"></a>and the record of the build that made it (`jobs.bundle_build_json`), unless a
-<a id="__codelineno-1-292" name="__codelineno-1-292" href="#__codelineno-1-292"></a>bundle built from newer rows is already stored (ADR-0086). It writes the export
-<a id="__codelineno-1-293" name="__codelineno-1-293" href="#__codelineno-1-293"></a>file in `output/` only when its build is stored. The rows it reads are the ones
-<a id="__codelineno-1-294" name="__codelineno-1-294" href="#__codelineno-1-294"></a>that ship (`accepted`, or pending without a hold). In an `enrich` job the rows the
-<a id="__codelineno-1-295" name="__codelineno-1-295" href="#__codelineno-1-295"></a>baseline supplies are not rebuilt: a `baseline_only` entity and an imported
-<a id="__codelineno-1-296" name="__codelineno-1-296" href="#__codelineno-1-296"></a>relationship (`enrichment_status` `baseline_in_text` or `baseline_only`) are left
-<a id="__codelineno-1-297" name="__codelineno-1-297" href="#__codelineno-1-297"></a>out, and the baseline object ships as received (ADR-0090 lot 4). A
-<a id="__codelineno-1-298" name="__codelineno-1-298" href="#__codelineno-1-298"></a>`baseline_in_text` entity is still read, and the merge replaces it by the
-<a id="__codelineno-1-299" name="__codelineno-1-299" href="#__codelineno-1-299"></a>baseline object it matches.
+<a id="__codelineno-1-162" name="__codelineno-1-162" href="#__codelineno-1-162"></a>│  • No usable answer → `failed` with the cause, never a silent "0"    │
+<a id="__codelineno-1-163" name="__codelineno-1-163" href="#__codelineno-1-163"></a>│  On by default; ENABLE_DOCUMENT_LEVEL_RELATIONS=false turns it off  │
+<a id="__codelineno-1-164" name="__codelineno-1-164" href="#__codelineno-1-164"></a>└─────────────────────────────┬────────────────────────────────────────┘
+<a id="__codelineno-1-165" name="__codelineno-1-165" href="#__codelineno-1-165"></a>                              │
+<a id="__codelineno-1-166" name="__codelineno-1-166" href="#__codelineno-1-166"></a>┌─────────────────────────────▼────────────────────────────────────────┐
+<a id="__codelineno-1-167" name="__codelineno-1-167" href="#__codelineno-1-167"></a>│  Stage 3t — ENTITY TYPE VERIFICATION            (optional — #949)     │
+<a id="__codelineno-1-168" name="__codelineno-1-168" href="#__codelineno-1-168"></a>│  One document-level pass, in batches (ENTITY_TYPE_VERIFY_BATCH_SIZE): │
+<a id="__codelineno-1-169" name="__codelineno-1-169" href="#__codelineno-1-169"></a>│  for every named-entity candidate (malware / tool / threat actor /    │
+<a id="__codelineno-1-170" name="__codelineno-1-170" href="#__codelineno-1-170"></a>│  campaign — gazetteer, CyNER, GLiNER and LLM alike) the LLM answers   │
+<a id="__codelineno-1-171" name="__codelineno-1-171" href="#__codelineno-1-171"></a>│  with a type of a CLOSED list, or "aucun", and quotes the sentence    │
+<a id="__codelineno-1-172" name="__codelineno-1-172" href="#__codelineno-1-172"></a>│  establishing it. The code checks the citation: located in the report │
+<a id="__codelineno-1-173" name="__codelineno-1-173" href="#__codelineno-1-173"></a>│  word for word (never a substring) AND containing the name as a whole │
+<a id="__codelineno-1-174" name="__codelineno-1-174" href="#__codelineno-1-174"></a>│  word. No valid citation → held for review with its reason (ADR-0082),│
+<a id="__codelineno-1-175" name="__codelineno-1-175" href="#__codelineno-1-175"></a>│  stored pending, out of the bundle until an analyst accepts it —      │
+<a id="__codelineno-1-176" name="__codelineno-1-176" href="#__codelineno-1-176"></a>│  never dropped silently; every removal/held is in the MappingLedger. │
+<a id="__codelineno-1-177" name="__codelineno-1-177" href="#__codelineno-1-177"></a>│  A valid citation establishing another type retypes the candidate.   │
+<a id="__codelineno-1-178" name="__codelineno-1-178" href="#__codelineno-1-178"></a>│  Gazetteer ATT&amp;CK entries with ONE MITRE id and ONE type are exempt  │
+<a id="__codelineno-1-179" name="__codelineno-1-179" href="#__codelineno-1-179"></a>│  (measured, not assumed — docs/eval/entity-type-citation-*.md).      │
+<a id="__codelineno-1-180" name="__codelineno-1-180" href="#__codelineno-1-180"></a>│  Past LLM_DOC_MAX_PROMPT_LENGTH the report is cut inside the prompt   │
+<a id="__codelineno-1-181" name="__codelineno-1-181" href="#__codelineno-1-181"></a>│  and the candidate list kept whole (as 3doc).                        │
+<a id="__codelineno-1-182" name="__codelineno-1-182" href="#__codelineno-1-182"></a>│  Default: see ADR-0121 (from the published measurement);              │
+<a id="__codelineno-1-183" name="__codelineno-1-183" href="#__codelineno-1-183"></a>│  ENABLE_ENTITY_TYPE_VERIFICATION=true/false switches it             │
+<a id="__codelineno-1-184" name="__codelineno-1-184" href="#__codelineno-1-184"></a>└─────────────────────────────┬────────────────────────────────────────┘
+<a id="__codelineno-1-185" name="__codelineno-1-185" href="#__codelineno-1-185"></a>                              │
+<a id="__codelineno-1-186" name="__codelineno-1-186" href="#__codelineno-1-186"></a>┌─────────────────────────────▼────────────────────────────────────────┐
+<a id="__codelineno-1-187" name="__codelineno-1-187" href="#__codelineno-1-187"></a>│  Stage 3c — MITRE ATT&amp;CK NORMALISATION                 (offline ✅)  │
+<a id="__codelineno-1-188" name="__codelineno-1-188" href="#__codelineno-1-188"></a>│  Runs ONCE per document, after every chunk is merged — not per chunk │
+<a id="__codelineno-1-189" name="__codelineno-1-189" href="#__codelineno-1-189"></a>│  Fuzzy-matches extracted TTPs against the full ATT&amp;CK corpus         │
+<a id="__codelineno-1-190" name="__codelineno-1-190" href="#__codelineno-1-190"></a>│  (Enterprise + Mobile + ICS + CAPEC, compact local JSON index)       │
+<a id="__codelineno-1-191" name="__codelineno-1-191" href="#__codelineno-1-191"></a>│  • Score ≥ 85 : canonical name + correct MITRE ID                    │
+<a id="__codelineno-1-192" name="__codelineno-1-192" href="#__codelineno-1-192"></a>│  • Score 70–84: keep LLM phrasing, override ID                       │
+<a id="__codelineno-1-193" name="__codelineno-1-193" href="#__codelineno-1-193"></a>│  • Score &lt; 70 : pass through unchanged                               │
+<a id="__codelineno-1-194" name="__codelineno-1-194" href="#__codelineno-1-194"></a>│  + Merge precision (ADR-0011): only HIGH-confidence semantic wins    │
+<a id="__codelineno-1-195" name="__codelineno-1-195" href="#__codelineno-1-195"></a>│    over the LLM; parent technique dropped when a sub-technique fires │
+<a id="__codelineno-1-196" name="__codelineno-1-196" href="#__codelineno-1-196"></a>└─────────────────────────────┬────────────────────────────────────────┘
+<a id="__codelineno-1-197" name="__codelineno-1-197" href="#__codelineno-1-197"></a>                              │
+<a id="__codelineno-1-198" name="__codelineno-1-198" href="#__codelineno-1-198"></a>┌─────────────────────────────▼────────────────────────────────────────┐
+<a id="__codelineno-1-199" name="__codelineno-1-199" href="#__codelineno-1-199"></a>│  Stage 3r — BASELINE RECONCILIATION            (offline ✅ — ADR-0090)│
+<a id="__codelineno-1-200" name="__codelineno-1-200" href="#__codelineno-1-200"></a>│  Enrich mode only: the job's baseline is the analyst's STIX bundle.  │
+<a id="__codelineno-1-201" name="__codelineno-1-201" href="#__codelineno-1-201"></a>│  Full mode: skipped ("no baseline"). API: STIX_ENRICHMENT_ENABLED.   │
+<a id="__codelineno-1-202" name="__codelineno-1-202" href="#__codelineno-1-202"></a>│  Matches what the run is about to write, in four passes:             │
+<a id="__codelineno-1-203" name="__codelineno-1-203" href="#__codelineno-1-203"></a>│  • Extracted entities: by match key, names within a family           │
+<a id="__codelineno-1-204" name="__codelineno-1-204" href="#__codelineno-1-204"></a>│  • Baseline entries nothing extracted: whole-word search in the text │
+<a id="__codelineno-1-205" name="__codelineno-1-205" href="#__codelineno-1-205"></a>│       found → baseline_in_text; not found → baseline_only            │
+<a id="__codelineno-1-206" name="__codelineno-1-206" href="#__codelineno-1-206"></a>│  • Extracted relationships: ends and verb match a baseline relation  │
+<a id="__codelineno-1-207" name="__codelineno-1-207" href="#__codelineno-1-207"></a>│  • Baseline relations nothing extracted: imported                    │
+<a id="__codelineno-1-208" name="__codelineno-1-208" href="#__codelineno-1-208"></a>│       baseline_in_text if both ends are found, else baseline_only    │
+<a id="__codelineno-1-209" name="__codelineno-1-209" href="#__codelineno-1-209"></a>│  Rows get enrichment_status: new, matched, baseline_in_text or       │
+<a id="__codelineno-1-210" name="__codelineno-1-210" href="#__codelineno-1-210"></a>│  baseline_only. A matched row: accepted, origin baseline_stix (D5).  │
+<a id="__codelineno-1-211" name="__codelineno-1-211" href="#__codelineno-1-211"></a>│  Imported rows: source baseline_stix, pre-accepted, same origin.     │
+<a id="__codelineno-1-212" name="__codelineno-1-212" href="#__codelineno-1-212"></a>│  Pure: an error fails the run; there is no fall back to full mode.   │
+<a id="__codelineno-1-213" name="__codelineno-1-213" href="#__codelineno-1-213"></a>│  Stage 4 merges the baseline after 4b (ADR-0090 lot 4): see below.   │
+<a id="__codelineno-1-214" name="__codelineno-1-214" href="#__codelineno-1-214"></a>└─────────────────────────────┬────────────────────────────────────────┘
+<a id="__codelineno-1-215" name="__codelineno-1-215" href="#__codelineno-1-215"></a>                              │
+<a id="__codelineno-1-216" name="__codelineno-1-216" href="#__codelineno-1-216"></a>┌─────────────────────────────▼────────────────────────────────────────┐
+<a id="__codelineno-1-217" name="__codelineno-1-217" href="#__codelineno-1-217"></a>│  Stage 2f — CVE ENRICHMENT                  (cache; network opt-in)  │
+<a id="__codelineno-1-218" name="__codelineno-1-218" href="#__codelineno-1-218"></a>│  Adds a description and a CVSS v3 score to each CVE's Vulnerability  │
+<a id="__codelineno-1-219" name="__codelineno-1-219" href="#__codelineno-1-219"></a>│  (x_cvss_v3_score, x_cvss_v3_vector), from the cve_cache table       │
+<a id="__codelineno-1-220" name="__codelineno-1-220" href="#__codelineno-1-220"></a>│  • CVE_ENRICHMENT=true: misses are looked up on the public CIRCL     │
+<a id="__codelineno-1-221" name="__codelineno-1-221" href="#__codelineno-1-221"></a>│    API (≤ 25 lookups, ≤ 30 s per report); off by default             │
+<a id="__codelineno-1-222" name="__codelineno-1-222" href="#__codelineno-1-222"></a>│  Runs just before Stage 4, despite its number                        │
+<a id="__codelineno-1-223" name="__codelineno-1-223" href="#__codelineno-1-223"></a>└─────────────────────────────┬────────────────────────────────────────┘
+<a id="__codelineno-1-224" name="__codelineno-1-224" href="#__codelineno-1-224"></a>                              │
+<a id="__codelineno-1-225" name="__codelineno-1-225" href="#__codelineno-1-225"></a>┌─────────────────────────────▼────────────────────────────────────────┐
+<a id="__codelineno-1-226" name="__codelineno-1-226" href="#__codelineno-1-226"></a>│  Stage 4 — STIX 2.1 MAPPING                            (offline ✅)  │
+<a id="__codelineno-1-227" name="__codelineno-1-227" href="#__codelineno-1-227"></a>│  IoC → SCO  (IPv4Address, DomainName, File, URL, Email, MACAddr…)  │
+<a id="__codelineno-1-228" name="__codelineno-1-228" href="#__codelineno-1-228"></a>│  Malware / Actor / Tool / TTP / CVE / Campaign / Infra → SDO        │
+<a id="__codelineno-1-229" name="__codelineno-1-229" href="#__codelineno-1-229"></a>│  Location → SDO (targeted country, ISO 3166-1 lookup, 80+ nations)  │
+<a id="__codelineno-1-230" name="__codelineno-1-230" href="#__codelineno-1-230"></a>│  Identity → SDO (targeted sector, identity_class=class)             │
+<a id="__codelineno-1-231" name="__codelineno-1-231" href="#__codelineno-1-231"></a>│  CourseOfAction → SDO (recommended remediations)                    │
+<a id="__codelineno-1-232" name="__codelineno-1-232" href="#__codelineno-1-232"></a>│  All accepted IoCs → Indicator → based-on → SCO   (ADR-0061)        │
+<a id="__codelineno-1-233" name="__codelineno-1-233" href="#__codelineno-1-233"></a>│  IoC whose role in its citing sentence is not malicious → SCO only,  │
+<a id="__codelineno-1-234" name="__codelineno-1-234" href="#__codelineno-1-234"></a>│  no Indicator; the ledger says the role and why (ADR-0116, #958)     │
+<a id="__codelineno-1-235" name="__codelineno-1-235" href="#__codelineno-1-235"></a>│  IoC linked to malware → indicates SRO                              │
+<a id="__codelineno-1-236" name="__codelineno-1-236" href="#__codelineno-1-236"></a>│  Threat actor → targets → Location / Identity SROs                 │
+<a id="__codelineno-1-237" name="__codelineno-1-237" href="#__codelineno-1-237"></a>│  Semantic relations → Relationship SRO (deduplicated, spec-valid)    │
+<a id="__codelineno-1-238" name="__codelineno-1-238" href="#__codelineno-1-238"></a>│  Every object: TLP/PAP marking + created_by_ref → authoring Identity │
+<a id="__codelineno-1-239" name="__codelineno-1-239" href="#__codelineno-1-239"></a>└─────────────────────────────┬────────────────────────────────────────┘
+<a id="__codelineno-1-240" name="__codelineno-1-240" href="#__codelineno-1-240"></a>                              │
+<a id="__codelineno-1-241" name="__codelineno-1-241" href="#__codelineno-1-241"></a>┌─────────────────────────────▼────────────────────────────────────────┐
+<a id="__codelineno-1-242" name="__codelineno-1-242" href="#__codelineno-1-242"></a>│  Stage 4b — GRAPH COMPLETION                (offline ✅ — ADR-0013)   │
+<a id="__codelineno-1-243" name="__codelineno-1-243" href="#__codelineno-1-243"></a>│  Enriches edges AFTER the precision gate, never loosening it.        │
+<a id="__codelineno-1-244" name="__codelineno-1-244" href="#__codelineno-1-244"></a>│  Runs before the Report SDO, so new edges are wrapped + stamped.     │
+<a id="__codelineno-1-245" name="__codelineno-1-245" href="#__codelineno-1-245"></a>│  1. Alias merge     : OFF by default — aliases.py (ADR-0012) already │
+<a id="__codelineno-1-246" name="__codelineno-1-246" href="#__codelineno-1-246"></a>│    (fallback)         canonicalises MITRE aliases at SDO creation.   │
+<a id="__codelineno-1-247" name="__codelineno-1-247" href="#__codelineno-1-247"></a>│                       Fallback for non-gazetteer names only.         │
+<a id="__codelineno-1-248" name="__codelineno-1-248" href="#__codelineno-1-248"></a>│  1b. ATT&amp;CK grounding: add MITRE-curated edges (20 015 G/S/T pairs)  │
+<a id="__codelineno-1-249" name="__codelineno-1-249" href="#__codelineno-1-249"></a>│                       when both endpoints resolve to ATT&amp;CK IDs      │
+<a id="__codelineno-1-250" name="__codelineno-1-250" href="#__codelineno-1-250"></a>│                       → x_evidence_label="reported" (expert fact)    │
+<a id="__codelineno-1-251" name="__codelineno-1-251" href="#__codelineno-1-251"></a>│  2. Transitive infer : compose two verified edges via a fixed table  │
+<a id="__codelineno-1-252" name="__codelineno-1-252" href="#__codelineno-1-252"></a>│                       (uses∘uses→uses …); a composed verb that is    │
+<a id="__codelineno-1-253" name="__codelineno-1-253" href="#__codelineno-1-253"></a>│                       not spec-*suggested* is SKIPPED, not emitted   │
+<a id="__codelineno-1-254" name="__codelineno-1-254" href="#__codelineno-1-254"></a>│  Every inferred edge: x_evidence_label="inferred" + x_inference_rule │
+<a id="__codelineno-1-255" name="__codelineno-1-255" href="#__codelineno-1-255"></a>│  + x_inferred_from (premise ids). Pinned policy rules always win.    │
+<a id="__codelineno-1-256" name="__codelineno-1-256" href="#__codelineno-1-256"></a>└─────────────────────────────┬────────────────────────────────────────┘
+<a id="__codelineno-1-257" name="__codelineno-1-257" href="#__codelineno-1-257"></a>                              │
+<a id="__codelineno-1-258" name="__codelineno-1-258" href="#__codelineno-1-258"></a>┌─────────────────────────────▼────────────────────────────────────────┐
+<a id="__codelineno-1-259" name="__codelineno-1-259" href="#__codelineno-1-259"></a>│  Stage 4c — LONG-DISTANCE PREDICTION                    (optional)   │
+<a id="__codelineno-1-260" name="__codelineno-1-260" href="#__codelineno-1-260"></a>│  Connects still-disconnected sub-graphs (CTINexus Phase 3):          │
+<a id="__codelineno-1-261" name="__codelineno-1-261" href="#__codelineno-1-261"></a>│  DFS components → central node per component (degree centrality) →   │
+<a id="__codelineno-1-262" name="__codelineno-1-262" href="#__codelineno-1-262"></a>│  topic node (global max degree) → ask the LLM for the relation.      │
+<a id="__codelineno-1-263" name="__codelineno-1-263" href="#__codelineno-1-263"></a>│  Same evidence bar as 3d: the model must QUOTE the supporting        │
+<a id="__codelineno-1-264" name="__codelineno-1-264" href="#__codelineno-1-264"></a>│  sentence, found in the report text (stored as x_evidence_text) —    │
+<a id="__codelineno-1-265" name="__codelineno-1-265" href="#__codelineno-1-265"></a>│  no quote, or one the report does not hold ⟹ no edge.                │
+<a id="__codelineno-1-266" name="__codelineno-1-266" href="#__codelineno-1-266"></a>│  Off unless policy completion.long_distance=true AND provider ready  │
+<a id="__codelineno-1-267" name="__codelineno-1-267" href="#__codelineno-1-267"></a>│  (so Stage 4 stays network-free by default).                         │
+<a id="__codelineno-1-268" name="__codelineno-1-268" href="#__codelineno-1-268"></a>└─────────────────────────────┬────────────────────────────────────────┘
+<a id="__codelineno-1-269" name="__codelineno-1-269" href="#__codelineno-1-269"></a>                              │
+<a id="__codelineno-1-270" name="__codelineno-1-270" href="#__codelineno-1-270"></a>┌─────────────────────────────▼────────────────────────────────────────┐
+<a id="__codelineno-1-271" name="__codelineno-1-271" href="#__codelineno-1-271"></a>│  Stage 5 — VALIDATION &amp; EXPORT                         (offline ✅)  │
+<a id="__codelineno-1-272" name="__codelineno-1-272" href="#__codelineno-1-272"></a>│  stix2 library validates every object at construction time           │
+<a id="__codelineno-1-273" name="__codelineno-1-273" href="#__codelineno-1-273"></a>│  stix2-validator JSON-schema check (schemas ship with the repo)      │
+<a id="__codelineno-1-274" name="__codelineno-1-274" href="#__codelineno-1-274"></a>│  Enrich mode: the baseline objects, validated at intake, are not     │
+<a id="__codelineno-1-275" name="__codelineno-1-275" href="#__codelineno-1-275"></a>│  checked again here (ADR-0090 lot 4); the file keeps every object.   │
+<a id="__codelineno-1-276" name="__codelineno-1-276" href="#__codelineno-1-276"></a>│  Valid bundle → output/{report}_bundle.json                         │
+<a id="__codelineno-1-277" name="__codelineno-1-277" href="#__codelineno-1-277"></a>│  Invalid bundle → output/{report}_bundle_invalid.json (for debug)   │
+<a id="__codelineno-1-278" name="__codelineno-1-278" href="#__codelineno-1-278"></a>│  The verdict is stored with the bundle (jobs.bundle_validation):     │
+<a id="__codelineno-1-279" name="__codelineno-1-279" href="#__codelineno-1-279"></a>│  invalid is not served (409) and never completes a job (ADR-0084)    │
+<a id="__codelineno-1-280" name="__codelineno-1-280" href="#__codelineno-1-280"></a>└──────────────────────────────────────────────────────────────────────┘
+<a id="__codelineno-1-281" name="__codelineno-1-281" href="#__codelineno-1-281"></a>
+<a id="__codelineno-1-282" name="__codelineno-1-282" href="#__codelineno-1-282"></a>The file name depends on the entry point. The CLI (`main.py`) writes
+<a id="__codelineno-1-283" name="__codelineno-1-283" href="#__codelineno-1-283"></a>`output/{report}_bundle.json`. A batch run (`--input-dir`) plans every name
+<a id="__codelineno-1-284" name="__codelineno-1-284" href="#__codelineno-1-284"></a>before its first file runs: a file whose stem another file shares keeps its
+<a id="__codelineno-1-285" name="__codelineno-1-285" href="#__codelineno-1-285"></a>extension in the name, and a name the batch already takes gets `_2`, `_3`, and
+<a id="__codelineno-1-286" name="__codelineno-1-286" href="#__codelineno-1-286"></a>so on ([support-policy.md](support-policy.md), *Command line*). The API worker writes `output/{report}_{job_id}_bundle.json`
+<a id="__codelineno-1-287" name="__codelineno-1-287" href="#__codelineno-1-287"></a>(`bundle_output_path` in `api/worker.py`), so two uploads with the same file
+<a id="__codelineno-1-288" name="__codelineno-1-288" href="#__codelineno-1-288"></a>name do not overwrite each other's export.
+<a id="__codelineno-1-289" name="__codelineno-1-289" href="#__codelineno-1-289"></a>
+<a id="__codelineno-1-290" name="__codelineno-1-290" href="#__codelineno-1-290"></a>On Finalize (web UI): Stages 4–5 run again on the accepted rows
+<a id="__codelineno-1-291" name="__codelineno-1-291" href="#__codelineno-1-291"></a>(`re_run_final_stages`), and the rebuilt bundle is stored with Stage 5's verdict
+<a id="__codelineno-1-292" name="__codelineno-1-292" href="#__codelineno-1-292"></a>and the record of the build that made it (`jobs.bundle_build_json`), unless a
+<a id="__codelineno-1-293" name="__codelineno-1-293" href="#__codelineno-1-293"></a>bundle built from newer rows is already stored (ADR-0086). It writes the export
+<a id="__codelineno-1-294" name="__codelineno-1-294" href="#__codelineno-1-294"></a>file in `output/` only when its build is stored. The rows it reads are the ones
+<a id="__codelineno-1-295" name="__codelineno-1-295" href="#__codelineno-1-295"></a>that ship (`accepted`, or pending without a hold). In an `enrich` job the rows the
+<a id="__codelineno-1-296" name="__codelineno-1-296" href="#__codelineno-1-296"></a>baseline supplies are not rebuilt: a `baseline_only` entity and an imported
+<a id="__codelineno-1-297" name="__codelineno-1-297" href="#__codelineno-1-297"></a>relationship (`enrichment_status` `baseline_in_text` or `baseline_only`) are left
+<a id="__codelineno-1-298" name="__codelineno-1-298" href="#__codelineno-1-298"></a>out, and the baseline object ships as received (ADR-0090 lot 4). A
+<a id="__codelineno-1-299" name="__codelineno-1-299" href="#__codelineno-1-299"></a>`baseline_in_text` entity is still read, and the merge replaces it by the
+<a id="__codelineno-1-300" name="__codelineno-1-300" href="#__codelineno-1-300"></a>baseline object it matches.
 </code></pre></div>
 <p><strong>Stage 4 in enrich mode (ADR-0090).</strong> Stage 4 builds CTIParsor's objects as in a
 full job, runs Stage 4b on them alone, and then merges the analyst's baseline into
