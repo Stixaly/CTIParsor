@@ -268,8 +268,8 @@ vulnerability), many of them in packages the application never uses.
 apt, Perl, the account tools, util-linux, mount and e2fsprogs, and clears every
 setuid and setgid bit. The `api` image also loses the X server Playwright
 installs (with Mesa's drivers and LLVM), the `worker` image Playwright and its
-Node.js. Neither keeps pip. `libxml2` and `libxslt1.1` go too: lxml's wheel
-carries its own.
+Node.js. Neither keeps pip. `libxslt1.1` goes too, and `libxml2` from `api`:
+lxml's wheel carries its own (in `worker`, Tesseract still needs `libxml2`).
 
 | Image | Before | After | Critical | High | Size |
 |---|---:|---:|---:|---:|---:|

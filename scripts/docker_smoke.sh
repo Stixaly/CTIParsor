@@ -299,9 +299,9 @@ for hardened in in_app in_worker; do
 done
 
 if in_worker python -c "from importlib import util; import sys, lxml.etree; sys.exit(util.find_spec('playwright') is not None)" 2>/dev/null; then
-    pass "worker has lxml without the system libxml2, and no Playwright"
+    pass "worker imports lxml, and has no Playwright"
 else
-    fail "worker has lxml without the system libxml2, and no Playwright"
+    fail "worker imports lxml, and has no Playwright"
 fi
 
 # ── Step 8: state and cache volumes writable ──────────────────────────────────

@@ -143,9 +143,10 @@ licences are the `copyright` files of the application image built from this
 | `libmagic1` | 1:5.44-3 | BSD-2-Clause-like (the `file` project), with BSD-2-Clause variants, an MIT-style licence and public-domain files |
 
 The `lxml` Python package brings its own copies of libxml2 and libxslt, both
-under MIT-style licences; the image does not install Debian's.
+under MIT-style licences. Debian's libxml2 is in the worker image only, for
+Tesseract.
 
-The packages these pull in (for example `libpoppler126` and `liblept5`) are not
+The packages these pull in (for example `libpoppler126`, `libxml2` and `liblept5`) are not
 listed one by one.
 
 ### Playwright and Chromium (the URL tab)
