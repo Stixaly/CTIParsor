@@ -2,3 +2,7 @@
 # af0bee6d…:tests/test_issue_1044.py:generic-api-key:289 — false positive:
 # `r2.idempotency_key` in a test assertion, not a credential (#1044).
 af0bee6dbddbcfd4980aca46b496caf58b6c8fa4:tests/test_issue_1044.py:generic-api-key:289
+# 8a1d74c7…:pipeline/export_signing.py:generic-api-key:652,728 — false positive:
+# Python type annotation for the Ed25519 key parameter, not a credential (#692).
+8a1d74c77f137f678f2f540eb49b52bbf22a078b:pipeline/export_signing.py:generic-api-key:652
+8a1d74c77f137f678f2f540eb49b52bbf22a078b:pipeline/export_signing.py:generic-api-key:728
