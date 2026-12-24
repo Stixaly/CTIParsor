@@ -402,3 +402,129 @@ Ranking is deterministic and offline — no model is involved (ADR-0008).
 | artifact coverage is almost all 0 | expected, and true: a current campaign's indicators are not in public corpora yet. Read the per-tier fractions and treat the uncovered list as the backlog (ADR-0025) |
 | a technique sits in the "Other" tactic column | it is genuinely off the enterprise matrix (mobile/ICS/CAPEC), or the column list drifted from `mitre_index.json`. `pipeline/detection/phases.py` carries fifteen enterprise tactics — `stealth` (TA0005) and `defense-impairment` (TA0112) included — and a test fails if the index ever adds another |
 | artifact coverage takes ~4 s | the title/description sweep dominates it. A `LIKE` there costs ~3.6 s whatever the needle, so it is done as one streaming pass over all canonical rules rather than one query per value |
+
+## Corpus Provenance, Integrity, and Offline Rollback
+
+CTIParsor relies on two distinct families of CTI reference data. Provenance tracking,
+integrity checks, updates, and rollbacks treat them separately:
+
+1. **MITRE ATT&CK release tracks** (committed in the repository):
+   - Default track: `pipeline/data/attack_manifest.json` (currently release `19.2`).
+   - Versioned tracks: `pipeline/data/attack/<version>/attack_manifest.json` (for example `20.0`).
+   - Selected per process via `ATTACK_RELEASE` (managed by `pipeline/attack_data.py`).
+   - Every track records its release version, source bundle URLs/origins, SHA-256 digests,
+     collection metadata, known exceptions, license (`LicenseRef-MITRE-ATTACK`, plus
+     `LicenseRef-MITRE-CAPEC` when CAPEC entries are included), and expected SHA-256 hashes
+     for every generated index file.
+
+2. **Detection-rule corpora** (fetched locally into gitignored directories under `./corpora/`):
+   - Formats supported: `sigma`, `yara`, and `suricata`.
+   - Public registry: `detection_corpora.yaml` (committed).
+   - Local overlay: `detection_corpora.local.yaml` (gitignored; overrides by `name` or appends new entries).
+   - Synced with `scripts/sync_corpora.py` and ingested into the rule store offline by
+     `scripts/build_detection_index.py`.
+
+### Linking Analyses and Indexes to Data Versions
+
+`pipeline/detection/provenance.py` provides `build_analysis_provenance_link(repo_root, config_path)`,
+which resolves the active `ATTACK_RELEASE` track (via `pipeline.attack_data.requested()`) and pairs
+its manifest SHA-256, license, and per-file index hashes with the public detection-rule corpora
+summary (excluding private sources unless explicitly requested locally).
+
+### Provenance CLI Usage
+
+All operations are exposed through `scripts/audit_cti_corpora.py`:
+
+```bash
+# Public inventory (ATT&CK tracks + detection corpora; private entries redacted)
+python scripts/audit_cti_corpora.py inventory --offline --markdown
+
+# Verify ATT&CK track integrity offline (used by CI)
+python scripts/audit_cti_corpora.py verify --offline --attack-only
+
+# Verify ATT&CK tracks and local detection corpora (fails on drift or partial sync)
+python scripts/audit_cti_corpora.py verify --allow-partial-corpora
+
+# Read-only upstream revision check (never modifies active directories)
+python scripts/audit_cti_corpora.py check-updates --offline
+python scripts/audit_cti_corpora.py check-updates --fail-on-error
+
+# Validate a downloaded tarball before activating it
+python scripts/audit_cti_corpora.py stage-validate \
+  --archive /path/to/emerging.rules.tar.gz \
+  --name et-open \
+  --adapter suricata \
+  --subdir rules \
+  --expected-md5 <md5-hex>
+
+# Save and restore checksum-verified offline rollback snapshots
+python scripts/audit_cti_corpora.py snapshot --name et-open --snapshot-dir ./backups/corpora
+python scripts/audit_cti_corpora.py rollback --name et-open --target ./corpora/et-open --snapshot-dir ./backups/corpora
+```
+
+### Private Corpus Exclusion
+
+A corpus is treated as **private** if either:
+
+- its merged registry entry sets `private: true`, or
+- it is defined only in the gitignored `detection_corpora.local.yaml` overlay without an explicit `private: false`.
+
+When `include_private=False` (the default for the Python API, CLI, reports, exports, and CI),
+private corpora are completely omitted from output — their names, URLs, paths, and licenses are
+never printed. Only the aggregate integer `private_redacted_count` is reported.
+
+### Offline Enforcement and Remote Restrictions
+
+Upstream update checks refuse **all** network calls when `--offline` is passed or when any of
+`CTIPARSOR_OFFLINE`, `HF_HUB_OFFLINE`, or `TRANSFORMERS_OFFLINE` is set to a truthy value
+(`1`, `true`, `yes`, `on`). Such corpora are reported as `offline_skipped`.
+
+When online checks are permitted:
+
+- `git:` remotes pass `pipeline.detection.sync.git_remote_refusal` (`https://` only, no credentials, public IPs only).
+- `tarball:` URLs pass `pipeline.web_capture.validate_url`.
+- Disallowed targets are reported as `blocked_remote`.
+- Unreachable or invalid upstream responses are reported as `unreachable` — never as `up_to_date`.
+
+### Pre-Activation Staging, Controlled Rebuild, and Offline Rollback
+
+1. **Pre-activation staging validation (`validate_staged_tarball`)**:
+   - Computes actual SHA-256 and MD5 digests and rejects mismatches against expected values.
+   - Extracts into an isolated temporary directory using `pipeline.detection.sync._safe_members`
+     (with `filter="data"` when supported), rejecting corrupt, truncated, or empty archives.
+   - Runs the corpus's configured adapter (`sigma`, `yara`, or `suricata`) and requires at least
+     one valid parsed rule before approval.
+   - Always deletes the temporary staging directory; active directories are never touched.
+2. **Offline snapshot (`snapshot_validated_corpus`)**:
+   - Writes `<snapshot-dir>/<corpus-name>/<timestamp>/corpus.tar.gz` and `snapshot.json`
+     (recording name, adapter, license, creation time, archive SHA-256, revision/hash, and file count).
+3. **Offline rollback (`rollback_corpus_offline`)**:
+   - Never accesses the network.
+   - Verifies `corpus.tar.gz` SHA-256 against `snapshot.json` **before** modifying the target directory.
+   - Extracts safely into a sibling staging directory and swaps atomically, keeping a temporary
+     backup until activation succeeds and restoring it if renaming fails.
+4. **Controlled rebuild**:
+   - After activating a new corpus version or rolling back, rebuild the detection-rule store offline:
+     `python scripts/build_detection_index.py`.
+
+### Automated CI Check
+
+`.github/workflows/cti-corpora-integrity.yml` (`CTI Corpora Integrity`) runs weekly on Mondays
+(`43 6 * * 1`), on `main` pushes and pull requests touching manifests or provenance tooling, and via
+`workflow_dispatch`. It runs with `permissions: contents: read`, installs only PyYAML from the hashed
+`requirements/requirements-docs.lock.txt`, executes offline ATT&CK integrity verification and public
+inventory reporting, and never passes `--include-private`.
+
+### Known Source-Specific Limits
+
+- **ET Open tarball checksums**: Emerging Threats publishes only an `.md5` sidecar next to
+  `emerging.rules.tar.gz` (no SHA-256 digest or cryptographic signature). Furthermore, ET Open
+  licenses rules by SID range; the corpus-level license recorded in `detection_corpora.yaml` must
+  be re-checked whenever upgrading to a new release drop.
+- **CAPEC upstream version**: The 615 CAPEC entries embedded in `mitre_index.json` (and carried
+  over into versioned ATT&CK tracks such as `20.0`) originate from a CAPEC bundle whose upstream
+  version was not recorded.
+- **Shallow git clones**: `scripts/sync_corpora.py` uses `git clone --depth 1`, so local clones
+  record only the current `HEAD` commit hash and commit date, not full upstream commit history.
+- **Fresh checkouts and CI**: Third-party detection-rule corpora are not committed and are not
+  cloned in CI, so automated CI verifies ATT&CK tracks and registry metadata offline only.

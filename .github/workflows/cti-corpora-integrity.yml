@@ -1,0 +1,68 @@
+# Verify MITRE ATT&CK track manifests/checksums and emit a public-only
+# detection-rule corpus provenance inventory offline (#1467).
+#
+# Public-only inventory; never includes private corpora or clones third-party rule corpora.
+
+name: CTI Corpora Integrity
+
+on:
+  schedule:
+    # Weekly on Mondays (UTC) on the default branch (`main`).
+    - cron: "43 6 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - detection_corpora.yaml
+      - pipeline/data/attack_manifest.json
+      - 'pipeline/data/attack/*/attack_manifest.json'
+      - pipeline/detection/provenance.py
+      - scripts/audit_cti_corpora.py
+      - .github/workflows/cti-corpora-integrity.yml
+  pull_request:
+    paths:
+      - detection_corpora.yaml
+      - pipeline/data/attack_manifest.json
+      - 'pipeline/data/attack/*/attack_manifest.json'
+      - pipeline/detection/provenance.py
+      - scripts/audit_cti_corpora.py
+      - .github/workflows/cti-corpora-integrity.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Audit ATT&CK tracks and public corpus inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install PyYAML from hashed lock
+        run: pip install --require-hashes --no-deps -r requirements/requirements-docs.lock.txt
+
+      - name: Verify ATT&CK track manifests and SHA-256 checksums
+        run: |
+          python scripts/audit_cti_corpora.py verify \
+            --offline \
+            --attack-only \
+            --markdown \
+            --summary-out "$GITHUB_STEP_SUMMARY"
+
+      - name: Emit public detection-rule corpora provenance inventory
+        run: |
+          python scripts/audit_cti_corpora.py inventory \
+            --offline \
+            --markdown \
+            --summary-out "$GITHUB_STEP_SUMMARY"
