@@ -262,8 +262,7 @@ list above was read on 2026-10-10. Read through the API on 2026-11-08 with
 The scan reports only vulnerabilities with a fix, so it showed one alert for
 CTIParsor's two images. Without that filter, Grype counted 716 in the `api`
 image and 732 in `worker` (v1.1.0's images, one line per package and
-vulnerability), many of them in packages the application never uses. The base
-image's digest moves at the same time; it holds the same Python 3.14.11.
+vulnerability), many of them in packages the application never uses.
 
 **Decision.** `docker/harden.sh`, the last root step of both targets, removes
 apt, Perl, the account tools, util-linux, mount and e2fsprogs, and clears every
@@ -274,16 +273,16 @@ carries its own.
 
 | Image | Before | After | Critical | High | Size |
 |---|---:|---:|---:|---:|---:|
-| `api` | 716 | 530 | 23 → 13 | 153 → 126 | 2.09 → 1.74 GB |
-| `worker` | 732 | 654 | 32 → 23 | 175 → 161 | 3.52 → 3.26 GB |
+| `api` | 716 | 530 | 23 → 13 | 153 → 126 | 2.09 → 1.78 GB |
+| `worker` | 732 | 654 | 32 → 23 | 175 → 161 | 3.52 → 3.30 GB |
 
 **Consequences.** `apt-get` and `pip` no longer work in a derived image: a new
 system package goes into the `Dockerfile`, above that step. This is less to
 attack with, not a barrier: dpkg and Python's `ensurepip` stay, and it is
 Compose's read-only root filesystem, uid 1001 and dropped capabilities that stop
-an installation. `dev`, built on `worker`, brings pip back with `ensurepip`. The `openssl` command stays,
-because Debian ships in its package the link through which Python finds the CA
-certificates.
+an installation. `dev`, built on `worker`, brings pip back with `ensurepip`. The
+`openssl` command stays, because Debian ships in its package the link through
+which Python finds the CA certificates.
 
 **What remains** is in libraries the images need (libcurl for git, Kerberos,
 SQLite, glibc, Chromium's and Tesseract's dependencies) and has no fix in Debian

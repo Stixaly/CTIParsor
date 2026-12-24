@@ -18,7 +18,7 @@
 # a digest cannot. Dependabot (.github/dependabot.yml) proposes new digests.
 
 ARG NODE_IMAGE="node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f"
-ARG PY_IMAGE="python:3.14-slim-bookworm@sha256:4d84f2ac464feeb211ba2fdc3e8766446938404b01ab71b16171404119d20b85"
+ARG PY_IMAGE="python:3.14-slim-bookworm@sha256:b295aff0442bf828c71e01c8e6f4eab2076635fd84acc31099132efda6baffb7"
 ARG INSTALL_CAPTURE="true"
 ARG GIT_REV=""
 ARG APP_UID="1001"
