@@ -930,6 +930,8 @@
       
         
       
+        
+      
     
     
     
@@ -990,6 +992,34 @@
     
   
     First Report in Ten Minutes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/example-llm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The Tutorial with an LLM: One Run
   
 
     
@@ -6277,6 +6307,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -6581,6 +6615,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../eval/export-signing-692/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Export Signing and Key Lifecycle Specification (#692)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../eval/follow-ups-2026-12-19/" class="md-nav__link">
         
   
@@ -6589,6 +6651,34 @@
     
   
     Follow-ups of issue #1220 — dated 2026-12-19
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/follow-ups-2026-12-24/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions taken and proofs still open on 2026-12-24 (#1509)
   
 
     
@@ -8941,57 +9031,67 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 <tr>
 <td><a href="0142-intrusion-set-vs-threat-actor/">0142</a></td>
 <td>intrusion-set or threat-actor for a group (#977): the ATT&amp;CK gazetteer decides — a group it recognises with a <code>G…</code> id ships as <code>intrusion-set</code>, an unknown group stays <code>threat-actor</code>; applied at Stage 4's SDO registration; re-typing changes the deterministic id (ADR-0066) so the change is BUNDLE_AFFECTING / breaking, and enrich mode keeps the received type (ADR-0090) while still matching by the actor family</td>
-<td>Proposed</td>
+<td>Accepted (2026-12-24)</td>
 </tr>
 <tr>
 <td><a href="0143-opencti-draft-export/">0143</a></td>
 <td>Draft-workspace export to OpenCTI (#1146): <code>mode: "draft"</code> on the push sends every mutation with the <code>opencti-draft-id</code> header into a draft CTIParsor creates or reuses (<code>ctiparsor-export-&lt;sha256[:16]&gt;</code>); OpenCTI &lt; 6.6.0 gets an explicit 409, never a silent push to the base; the export ledger keeps the draft id/name/url; second push of the same bundle is idempotent (ledger + upsert by stix_id)</td>
+<td>Accepted (2026-12-24)</td>
+</tr>
+<tr>
+<td><a href="0144-exported-object-confidence/">0144</a></td>
+<td>A <code>confidence</code> on every exported SDO built from a review row (#1149): 95 when an analyst accepted that row, else a base by source (80 dictionary, 50 LLM or 30 without a mention, 40 other) raised by the mentions and capped below the auto-accept tier; measured on OpenCTI, where an object without one is applied with the importing user's maximum and rewrites a curated object; a received confidence is never touched</td>
+<td>Accepted (implemented 2026-12-22)</td>
+</tr>
+<tr>
+<td><a href="0145-taxii-interop-qualification/">0145</a></td>
+<td>Qualification of the TAXII 2.1 push against real servers (#1044): what a push must do (discovery, writable collection, batches, read-back), run on medallion and on OpenCTI's TAXII endpoint, both pinned by digest; the capability stays experimental until this decision is accepted and the run is repeated on a release candidate</td>
 <td>Proposed</td>
 </tr>
 <tr>
 <td><a href="0146-retain-llm-related-to/">0146</a></td>
 <td>A <code>related-to</code> that nobody decided (#1153), whether the model asked for it or lost a verb STIX refuses, waits for review instead of shipping: Stage 4 holds it with its reason, a precise verb accepts it, a pinned rule or the analyst's own bundle still ships it</td>
-<td>Proposed</td>
+<td>Accepted (2026-12-24)</td>
 </tr>
 <tr>
 <td><a href="0148-administrable-settings-registry/">0148</a></td>
 <td>Administrable settings (#1447): a closed registry of ten LLM settings with their <code>ENV_NUMBER_BOUNDS</code> bounds; append-only revisions in <code>admin_setting_revisions</code>; a job kept to the revision active when it was submitted (<code>jobs.settings_revision</code>, <code>settings_json</code>), applied to its worker's environment before the pipeline import (<code>api/job_process.py</code>); <code>GET /api/settings/llm</code></td>
-<td>Proposed</td>
+<td>Accepted (2026-12-24)</td>
 </tr>
 <tr>
 <td><a href="0149-settings-preview-and-write/">0149</a></td>
 <td>Preview and save of the administrable settings (#1448): <code>POST /api/settings/llm/preview</code> writes nothing and says per field what is refused and what would change; two combination rules on the effective values; the provider's state from the last published diagnostic, never a probe; <code>PUT /api/settings/llm</code> appends one revision or nothing (422 per field, 409 on a stale revision, no row for an unchanged set)</td>
-<td>Proposed</td>
+<td>Accepted (2026-12-24)</td>
 </tr>
 <tr>
 <td><a href="0150-settings-history-and-restore/">0150</a></td>
 <td>History of the administrable settings (#1449): <code>GET /api/settings/llm/revisions</code> pages the revisions with their author, reason and changes; <code>GET /api/settings/llm/compare</code> compares two of them (0 is none); a restore of an earlier revision, with its preview, reads the values from the database and checks them again, per field (<code>leave_out</code> sets a field aside), and appends one revision or nothing; the audit row of a write holds its numbers, reason and changes (amends ADR-0149 section 5)</td>
-<td>Proposed</td>
+<td>Accepted (2026-12-24)</td>
 </tr>
 <tr>
 <td><a href="0151-ioc-associations-need-evidence/">0151</a></td>
 <td>An IoC association needs a sentence, a table row or a title of the report (#1144): Stage 3i, without a model call, records the words that link the observable to the threat, adds the link a row or a title gives when it names one threat, and holds the others for review with their reason; the role of the observable and the legitimate values keep the last word</td>
-<td>Proposed</td>
+<td>Accepted (2026-12-24)</td>
 </tr>
 <tr>
 <td><a href="0152-provider-and-model-choice/">0152</a></td>
 <td>The text provider and its model chosen from the settings (#1450): the deployment sets the list (<code>LLM_ADMIN_PROVIDERS</code>), the addresses and the keys; a revision holds the pair or nothing; a new pair is saved only after a worker's inference test of that pair; an analysis and its rebuilds keep the pair it was submitted with; no provider takes the place of another</td>
-<td>Proposed</td>
+<td>Accepted (2026-12-24)</td>
 </tr>
 <tr>
 <td><a href="0153-json-schema-default/">0153</a></td>
 <td>The answers of the model stay constrained by a JSON schema wherever the provider has the parameter (#955): measured on a local server, every extraction answer is valid against four in five, the relationships do not move more than with a blank line in the prompts, tools score about 0.02 lower; hosted providers not measured; the repairs a constrained answer no longer needs are listed and kept</td>
-<td>Proposed</td>
+<td>Accepted (2026-12-24)</td>
 </tr>
 <tr>
 <td><a href="0154-relationship-score-and-review/">0154</a></td>
 <td>The score of a relationship does not decide its review (#1364): nine rules by score, quote and production mode measured on recorded bundles, a threshold lowers the F1 and the others are not proven; a relationship waits for a reason that can be read (ADR-0082, 0146, 0151); the review decision and the exported confidence are two things</td>
-<td>Proposed</td>
+<td>Accepted (2026-12-24)</td>
 </tr>
 <tr>
 <td><a href="0155-figures-and-ocr-settings/">0155</a></td>
 <td>The figures' provider and model, the figure and OCR limits and the OCR language from the settings (#1452): figures and OCR are two subjects with their own states; a new vision pair is saved only after a worker read the test image with it; an OCR language that a running worker lacks is refused; the pipeline and the screen share the bounds</td>
-<td>Proposed</td>
+<td>Accepted (2026-12-24)</td>
 </tr>
 </tbody>
 </table>

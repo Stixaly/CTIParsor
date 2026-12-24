@@ -749,7 +749,15 @@
          <lastmod>2026-12-24</lastmod>
     </url>
     <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/export-signing-692/</loc>
+         <lastmod>2026-12-24</lastmod>
+    </url>
+    <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/follow-ups-2026-12-19/</loc>
+         <lastmod>2026-12-24</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/follow-ups-2026-12-24/</loc>
          <lastmod>2026-12-24</lastmod>
     </url>
     <url>
@@ -930,6 +938,10 @@
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/screenshots/</loc>
+         <lastmod>2026-12-24</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/tutorial/example-llm/</loc>
          <lastmod>2026-12-24</lastmod>
     </url>
     <url>

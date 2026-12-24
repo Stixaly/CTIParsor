@@ -930,6 +930,8 @@
       
         
       
+        
+      
     
     
     
@@ -990,6 +992,34 @@
     
   
     First Report in Ten Minutes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/example-llm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The Tutorial with an LLM: One Run
   
 
     
@@ -6565,6 +6595,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -6869,6 +6903,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../eval/export-signing-692/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Export Signing and Key Lifecycle Specification (#692)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../eval/follow-ups-2026-12-19/" class="md-nav__link">
         
   
@@ -6877,6 +6939,34 @@
     
   
     Follow-ups of issue #1220 — dated 2026-12-19
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/follow-ups-2026-12-24/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions taken and proofs still open on 2026-12-24 (#1509)
   
 
     
@@ -9430,7 +9520,8 @@ carry <code>discarded_iocs</code>, the number of values refused per reason, summ
 chunks (#973). The reasons: <code>version_number</code> (an IPv4 address after a version word,
 unless a port follows), <code>technology_name</code> (<code>ASP.NET</code>, <code>Node.js</code>, unless written
 defanged), <code>imphash</code>, <code>ja3</code>, <code>commit_id</code> and <code>non_file_hash</code> (a hex run labelled
-as one of those, not as a file hash). An IPv4 range (<code>203.0.113.0/24</code>) is one <code>ipv4</code>
+as one of those, not as a file hash), <code>invalid_prefix_length</code> (an IPv6 address
+written with an impossible prefix, <code>/200</code>; the address itself is kept). An IPv4 range (<code>203.0.113.0/24</code>) is one <code>ipv4</code>
 entity with its prefix; SHA-512 is a hash type of its own.</p>
 <h3 id="2-sliding-window-chunk-overlap-stage-1">2. Sliding-window chunk overlap (Stage 1)<a class="headerlink" href="#2-sliding-window-chunk-overlap-stage-1" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>Chunk N:   [...──────── entity ─────]

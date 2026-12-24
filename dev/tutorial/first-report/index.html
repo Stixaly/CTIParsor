@@ -14,7 +14,7 @@
         <link rel="prev" href="../../security/">
       
       
-        <link rel="next" href="../../web-ui/">
+        <link rel="next" href="../example-llm/">
       
       
         
@@ -932,6 +932,8 @@
       
         
       
+        
+      
     
     
     
@@ -1182,6 +1184,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../example-llm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The Tutorial with an LLM: One Run
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -6451,6 +6481,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -6755,6 +6789,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../eval/export-signing-692/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Export Signing and Key Lifecycle Specification (#692)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../eval/follow-ups-2026-12-19/" class="md-nav__link">
         
   
@@ -6763,6 +6825,34 @@
     
   
     Follow-ups of issue #1220 — dated 2026-12-19
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/follow-ups-2026-12-24/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions taken and proofs still open on 2026-12-24 (#1509)
   
 
     
@@ -8556,6 +8646,7 @@ frozen in <a href="../expected-bundle.no-llm.json">expected-bundle.no-llm.json</
 in CI by <code>tests/test_tutorial_944.py</code>. With a qualified LLM configuration
 (<a href="../../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/">ADR-0100</a>) the same
 report gives a richer bundle; see <a href="#going-further-with-an-llm">Going further with an LLM</a>.</p>
+<p><img alt="The journey in five screens: import, review, decision, bundle, graph" src="../tutorial.gif" /></p>
 <p>The sample report is <a href="../sample-report.txt">sample-report.txt</a>: CISA Cybersecurity
 Advisory AA25-266A, a U.S. Government work in the public domain (see
 Appendix A below). It is short (about 30 KB), with
@@ -8597,6 +8688,10 @@ tutorial freezes.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>curl<span class="w"> </span>-s<span class="w"> </span>-F<span class="w"> </span><span class="s2">"file=@docs/tutorial/sample-report.txt"</span><span class="w"> </span>http://127.0.0.1:8000/api/upload
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="c1"># {"job_id": "…", "filename": "sample-report.txt", "status": "queued"|"processing"}</span>
 </code></pre></div>
+<p>The web UI does the same: <strong>New report</strong>, choose the file, set the TLP and PAP
+markings, then <strong>Create job</strong>. There the marking is your choice; the upload above
+takes the default, TLP:AMBER.</p>
+<p><img alt="The New report window with the sample report and its markings" src="../1-import.png" /></p>
 <p>Then poll the job until the pipeline is done:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nv">JOB</span><span class="o">=</span>&lt;the<span class="w"> </span>job_id&gt;
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>curl<span class="w"> </span>-s<span class="w"> </span>http://127.0.0.1:8000/api/jobs/<span class="nv">$JOB</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-o<span class="w"> </span><span class="s1">'"status": *"[^"]*"'</span>
@@ -8608,7 +8703,10 @@ report; Stage 3 is recorded as skipped (no LLM configured).</p>
 <h2 id="step-3--read-the-review-page">Step 3 — read the review page<a class="headerlink" href="#step-3--read-the-review-page" title="Permanent link">&para;</a></h2>
 <p>Open <a href="http://127.0.0.1:8000">http://127.0.0.1:8000</a> and click the job: the <a href="../../web-ui/#review-page">review page</a>
 lists every extracted entity and relationship with its evidence (the quote it
-was extracted from). Do the four review actions:</p>
+was extracted from). Which entities are left to confirm varies from one run to
+the next: part of them is drawn at random as a control sample.</p>
+<p><img alt="The review page: the report in the middle, its entities on the right" src="../2-review.png" /></p>
+<p>Do the four review actions:</p>
 <ul>
 <li><strong>accept</strong> an entity or relationship (it lands in the bundle);</li>
 <li><strong>refuse</strong> one (it stays out, with your reason);</li>
@@ -8617,6 +8715,8 @@ was extracted from). Do the four review actions:</p>
 <li><strong>treat a held element</strong>: entities still pending (<code>accepted: null</code>, with a
   <code>held_reason</code>) are decided one by one — accept or refuse.</li>
 </ul>
+<p>A click on an entity's name shows it in the report:</p>
+<p><img alt="China Chopper highlighted in the sentence that names it" src="../3-decide.png" /></p>
 <p>The same actions over the API:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>curl<span class="w"> </span>-s<span class="w"> </span>http://127.0.0.1:8000/api/jobs/<span class="nv">$JOB</span>/entities<span class="w">            </span><span class="c1"># list entities</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>curl<span class="w"> </span>-s<span class="w"> </span>-X<span class="w"> </span>PATCH<span class="w"> </span>http://127.0.0.1:8000/api/jobs/<span class="nv">$JOB</span>/entities/&lt;entity_id&gt;<span class="w"> </span><span class="se">\</span>
@@ -8633,11 +8733,17 @@ was extracted from). Do the four review actions:</p>
 <li>The <a href="../../web-ui/#graph-page">graph page</a> draws the bundle: the report, its
   indicators, observables, ATT&amp;CK techniques and the relationships you accepted
   (<code>GET /api/jobs/$JOB/bundle</code> returns the same STIX bundle as JSON).</li>
+</ul>
+<p><img alt="The graph of the bundle, without an LLM" src="../5-graph.png" /></p>
+<ul>
 <li>The decisions journal is the <a href="../../api/#audit-trail-adr-0097">audit trail</a>:
   <code>curl -s http://127.0.0.1:8000/api/audit</code> lists every accept/refuse/edit with
   who made it and when.</li>
 </ul>
 <h2 id="step-5--export-and-read-the-validation-verdict">Step 5 — export and read the validation verdict<a class="headerlink" href="#step-5--export-and-read-the-validation-verdict" title="Permanent link">&para;</a></h2>
+<p>On the review page, <strong>Complete Review</strong> then <strong>Download STIX</strong> give the file:</p>
+<p><img alt="The review completed, with the Download STIX button" src="../4-bundle.png" /></p>
+<p>Or over the API:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>curl<span class="w"> </span>-s<span class="w"> </span>http://127.0.0.1:8000/api/jobs/<span class="nv">$JOB</span>/bundle<span class="w"> </span>-o<span class="w"> </span>bundle.json<span class="w">   </span><span class="c1"># the STIX 2.1 bundle</span>
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>curl<span class="w"> </span>-s<span class="w"> </span>http://127.0.0.1:8000/api/jobs/<span class="nv">$JOB</span>/bundle/status
 <a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="c1"># {"validation": "validated", …}  — Stage 5 checked the bundle against the</span>
@@ -8729,10 +8835,10 @@ techniques; see <a href="../../detection-coverage/">Detection coverage</a> for t
 <p>The one qualified configuration is a local vLLM: copy the exact variables from
 <a href="../../configuration/">docs/configuration.md</a> ("Qualified for 1.0", ADR-0100)
 into <code>.env</code>, restart the stack (<code>docker compose up -d</code>), and upload the sample
-report again. Stage 3 then runs, the bundle gains the LLM-extracted actors,
-malware families and relationships, and the counts above grow — a different
-model gives a different result, which is why the frozen bundle is the no-LLM
-one.</p>
+report again. Stage 3 then runs and the counts above grow. A different model
+gives a different result, which is why the frozen bundle is the no-LLM one.
+<a href="../example-llm/">One recorded run</a> shows what a local model added to this report,
+and what it left for you to decide.</p>
 <h2 id="appendix-a--the-sample-report">Appendix A — the sample report<a class="headerlink" href="#appendix-a--the-sample-report" title="Permanent link">&para;</a></h2>
 <p><a href="../sample-report.txt">sample-report.txt</a> is CISA Cybersecurity Advisory
 <strong>AA25-266A</strong>, “CISA Shares Lessons Learned from an Incident Response
@@ -8759,7 +8865,11 @@ default. To regenerate it after an intentional pipeline change:</p>
 <p>then check the diff of the counts table in Step 5 and let
 <code>tests/test_tutorial_944.py</code> judge it.</p>
 <h2 id="screenshots">Screenshots<a class="headerlink" href="#screenshots" title="Permanent link">&para;</a></h2>
-<p>The existing captures under <a href="../../screenshots/">docs/screenshots</a> show
+<p>The screens above were taken on 2026-12-24 without an LLM, by
+<code>scripts/capture_tutorial.mjs</code> (its header says how to run it), with the markings
+TLP:CLEAR and PAP:WHITE. <code>tutorial.gif</code> is
+the five of them, 2.5 seconds each.</p>
+<p>The older captures under <a href="../../screenshots/">docs/screenshots</a> show
 the pages this tutorial walks through: the home page, the
 <a href="../../screenshots/review-page.png">review page</a>, the
 <a href="../../screenshots/graph-report-view.png">graph</a> and the detection rules

@@ -930,6 +930,8 @@
       
         
       
+        
+      
     
     
     
@@ -990,6 +992,34 @@
     
   
     First Report in Ten Minutes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tutorial/example-llm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The Tutorial with an LLM: One Run
   
 
     
@@ -4194,6 +4224,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-24-1509-one-approval-becomes-mandatory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-24, #1509): one approval becomes mandatory
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -6440,6 +6481,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -6744,6 +6789,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../eval/export-signing-692/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Export Signing and Key Lifecycle Specification (#692)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../eval/follow-ups-2026-12-19/" class="md-nav__link">
         
   
@@ -6752,6 +6825,34 @@
     
   
     Follow-ups of issue #1220 — dated 2026-12-19
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/follow-ups-2026-12-24/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions taken and proofs still open on 2026-12-24 (#1509)
   
 
     
@@ -8499,6 +8600,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-24-1509-one-approval-becomes-mandatory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-24, #1509): one approval becomes mandatory
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -8871,6 +8983,21 @@ vulnerabilities number 84 instead of 83 (<code>api</code>) and 88 instead of 93 
 each counted once (Debian 13 against Debian 12). It would bring another Tesseract and Poppler, so other text
 from scanned reports: that needs its own measurement (ADR-0060), as ADR-0079
 already leaves it.</p>
+<h2 id="amendment-2026-12-24-1509-one-approval-becomes-mandatory">Amendment (2026-12-24, #1509): one approval becomes mandatory<a class="headerlink" href="#amendment-2026-12-24-1509-one-approval-becomes-mandatory" title="Permanent link">&para;</a></h2>
+<p><strong>Decision (maintainer).</strong> The <code>main</code> ruleset will require <strong>one approval</strong> of each
+pull request, instead of the 0 of item 10. It answers the proposal of #1220: most
+pull requests were merged without a trace of a review.</p>
+<p><strong>Not active yet.</strong> GitHub does not let an author approve their own pull request,
+and the maintainer's is the only account with access to the repository. Turned on
+now, the rule would leave one way to merge: the administrators' bypass of item 10,
+used on every pull request, which proves no review and would hide the emergency
+merges that bypass is for. Until then a pull request says in its text who re-read
+it and what was corrected.</p>
+<p><strong>To turn it on</strong>, once a second person has accepted an invitation with the <em>Write</em>
+role (Settings → Collaborators): Settings → Rules → Rulesets → <em>basic rules</em> →
+<em>Require a pull request before merging</em> → <strong>Required approvals: 1</strong>, and
+<em>Dismiss stale pull request approvals when new commits are pushed</em>. With
+<em>Require review from Code Owners</em>, only the accounts of <code>CODEOWNERS</code> count.</p>
 
 
 

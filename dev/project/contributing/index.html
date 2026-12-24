@@ -930,6 +930,8 @@
       
         
       
+        
+      
     
     
     
@@ -990,6 +992,34 @@
     
   
     First Report in Ten Minutes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tutorial/example-llm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The Tutorial with an LLM: One Run
   
 
     
@@ -6267,6 +6297,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -6571,6 +6605,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../eval/export-signing-692/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Export Signing and Key Lifecycle Specification (#692)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../eval/follow-ups-2026-12-19/" class="md-nav__link">
         
   
@@ -6579,6 +6641,34 @@
     
   
     Follow-ups of issue #1220 — dated 2026-12-19
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/follow-ups-2026-12-24/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions taken and proofs still open on 2026-12-24 (#1509)
   
 
     
@@ -8117,6 +8207,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="How a change gets in">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#closing-an-issue-and-when-to-measure" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Closing an issue, and when to measure
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -8387,6 +8494,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="How a change gets in">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#closing-an-issue-and-when-to-measure" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Closing an issue, and when to measure
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -8532,8 +8656,41 @@ and points at the seams where most changes go. Participation follows the
    (<code>Fuzz (baseline_intake)</code> runs but is not required yet). Run <code>make ci</code>
    before pushing: it runs ruff, mypy, pytest and the frontend checks.</li>
 <li>The maintainer reviews it; review conversations are resolved before the
-   merge.</li>
+   merge. An approval by someone other than the author becomes mandatory once
+   the <code>main</code> ruleset asks for it (<a href="https://github.com/Stixaly/CTIParsor/blob/main/GOVERNANCE.md">GOVERNANCE.md</a>).</li>
 </ol>
+<h3 id="closing-an-issue-and-when-to-measure">Closing an issue, and when to measure<a class="headerlink" href="#closing-an-issue-and-when-to-measure" title="Permanent link">&para;</a></h3>
+<p>A pull request closes an issue only when <strong>each criterion</strong> of that issue has one
+of these, in the pull request's table:</p>
+<ul>
+<li>a <strong>result</strong>: the test, the measurement or the page that shows it;</li>
+<li>a <strong>decision</strong>, with its reason, when the criterion is dropped or changed;</li>
+<li>an <strong>open issue</strong> that takes it over, by number. A closed issue, or "later",
+  is not a follow-up.</li>
+</ul>
+<p>If one criterion has none of the three, write <code>Refs #…</code> and leave the issue open.
+Merging an ADR does not accept it: the maintainer's choice and its reason go in
+its <code>Status</code> line, and the index follows (<code>tests/test_adr_index.py</code>).</p>
+<p><strong>When to attach <code>funnel-compare</code></strong> (ADR-0109): when a change adds, merges, verifies or
+removes extracted elements, in Stages 1 to 4b, or changes a prompt, a threshold or
+a default that does. Run both sides on the same data, model and settings
+(<a href="../../eval/">docs/eval/README.md</a>). It is not needed, and the pull
+request says which case applies, when:</p>
+<ul>
+<li>the change cannot alter an extracted element (interface, API, operations, docs);</li>
+<li>it only alters how an element is written in STIX: the Stage 4 reference
+  bundles show it;</li>
+<li>it refuses or rewrites one well-defined form, and the committed corpora hold
+  none: give the count of the values it touches instead;</li>
+</ul>
+<p>A <code>needs-eval</code> ticket has no exception: it is measured before it merges
+(ADR-0060). When the model or the licensed data is out of reach, the pull
+request says so and waits: whether it can merge first is the maintainer's
+written decision, and the measurement then stays on an open issue.</p>
+<p><strong>No automated replay in CI, for now.</strong> The annotated corpora cannot be
+redistributed and an LLM's answers vary between servers, so a replay in CI would
+need recorded answers of authorised reports. The comparison stays manual.
+No open issue carries its automation: it is to be opened when such a recording exists.</p>
 <p>Contributions are accepted under the project's licence, AGPL-3.0-only
 (<a href="https://github.com/Stixaly/CTIParsor/blob/main/LICENSE">LICENSE</a>). <a href="https://github.com/Stixaly/CTIParsor/blob/main/NOTICE">NOTICE</a> explains attribution and modification
 notices under that licence.
