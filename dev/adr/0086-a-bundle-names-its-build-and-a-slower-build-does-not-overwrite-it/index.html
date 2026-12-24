@@ -8922,7 +8922,9 @@ accumulate. The stored row already says which build holds.</p>
 <ul>
 <li>The file is written before the commit. If the commit itself fails after the
   write, the file holds a build that was not stored. It is never served: the job
-  store is authoritative.</li>
+  store is authoritative. (Repaired since #1508: a mark written before the rename
+  has the file rewritten from the stored bundle, or removed. See
+  <code>api/export_reconcile.py</code> and <a href="../../operations/">operations.md</a>.)</li>
 <li>The file is written in place (<code>_write_file</code>), not through a temporary file
   and a rename. A write that fails part-way leaves it truncated while the
   rollback restores the row, as a failed export already did before.</li>
