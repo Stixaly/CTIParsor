@@ -801,6 +801,14 @@
          <lastmod>2026-12-24</lastmod>
     </url>
     <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/language-detection-685/</loc>
+         <lastmod>2026-12-24</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/legitimate-observables-enrichment/</loc>
+         <lastmod>2026-12-24</lastmod>
+    </url>
+    <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/llm-inference-comparison/</loc>
          <lastmod>2026-12-24</lastmod>
     </url>
@@ -830,6 +838,10 @@
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/presentation-stability/</loc>
+         <lastmod>2026-12-24</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/qualified-summary/</loc>
          <lastmod>2026-12-24</lastmod>
     </url>
     <url>
