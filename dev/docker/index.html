@@ -8522,7 +8522,7 @@ decisions behind the containerization itself.</p>
 <li><code>backup</code>: scheduled backups of the database and <code>cti-state</code> (see <em>Data and backups</em>). Its one-shot <code>backup-init</code> runs first and gives the status volume to uid 70.</li>
 <li><code>bootstrap</code>: one-shot initialisation (models, corpora, rule store), the <code>worker</code> image and the same hardening.</li>
 <li><code>ollama</code>: a local LLM with no published port, reachable by <code>app</code> at <code>http://ollama:11434</code>.</li>
-<li><code>proxy</code>: TLS + password (<code>nginx-unprivileged</code>) in front of <code>app</code>; the only thing worth publishing on a network.</li>
+<li><code>proxy</code>: TLS + password (nginx, unprivileged) in front of <code>app</code>; the only thing worth publishing on a network.</li>
 <li><strong>Not in the images</strong>: the models (2.6 GB) and corpora (0.2 GB) are downloaded once into <code>cti-cache</code> by <code>bootstrap</code>, so a code change rebuilds in minutes. <code>docs/</code>, <code>tests/</code>, <code>evaluation/</code>, <code>fuzz/</code> are left out too (<code>.dockerignore</code>, and the Dockerfile copies explicit paths, not <code>COPY . /app/</code>).</li>
 </ul>
 <p>Known limits: no GPU (torch is the CPU build); <code>git</code> has no repository inside the container, so bundle-staleness checks (ADR-0035) answer "undecidable" and the revision recorded in each bundle comes from the <code>GIT_REV</code> build argument (<code>make docker-build</code> sets it, a bare <code>docker compose build</code> records nothing). Docker Desktop on Windows and docker-ce inside WSL2 both work; the repository may live on the Windows drive, the named volumes live in the Linux VM.</p>
@@ -8728,7 +8728,7 @@ excludes it from <code>app</code>/<code>worker</code> on purpose). Bind-mounting
 also replaces the image's <code>uploads</code>/<code>output</code>/<code>corpora</code> symlinks with this
 repo's own directories, so <code>docker compose run --rm dev cli</code> reads/writes
 those host paths directly. <code>frontend-dev</code> bind-mounts <code>frontend/</code> into a
-plain <code>node:26-bookworm-slim</code> container and proxies <code>/api</code> to the <code>app</code>
+plain <code>node:26-trixie-slim</code> container and proxies <code>/api</code> to the <code>app</code>
 service (<code>VITE_API_PROXY_TARGET=http://app:8000</code>, set in <code>compose.yaml</code>).
 Its <code>node_modules</code> is a named volume (<code>frontend-node-modules</code>), so the
 container's root-run <code>npm ci</code> never writes into the checkout's

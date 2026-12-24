@@ -8803,7 +8803,7 @@ subnet; anyone there who has no account cannot get past the sign-in
 (<a href="#authentication">Authentication</a>).</p>
 <h3 id="option-c--tls--password-proxy-in-front">Option C — TLS + password proxy in front<a class="headerlink" href="#option-c--tls--password-proxy-in-front" title="Permanent link">&para;</a></h3>
 <p>The practical answer for a small team, and already built into the compose
-stack — the <code>proxy</code> profile (<code>nginx-unprivileged</code>) in front of <code>app</code>, both on
+stack — the <code>proxy</code> profile (nginx, unprivileged) in front of <code>app</code>, both on
 loopback until the proxy takes over the exposed port.</p>
 <h4 id="automated-setup-bash-setupsh---https">Automated setup (<code>bash setup.sh --https</code>)<a class="headerlink" href="#automated-setup-bash-setupsh---https" title="Permanent link">&para;</a></h4>
 <p>To configure the built-in proxy in one step (certificate, <code>htpasswd</code>, <code>.env</code>,
