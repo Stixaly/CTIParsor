@@ -385,6 +385,11 @@ By default, the API is bound to `127.0.0.1`.
 Set `CTI_BIND=0.0.0.0` in `.env` and `AUTH_MODE=local` (or `oidc`, or `both`) first: with `AUTH_MODE=off`, the container stops at start when `CTI_BIND` is not loopback. Only use on trusted networks. See `docs/deployment.md` §2 and its Authentication section.
 
 **Option 2: TLS Proxy (Recommended)**
+Run `bash setup.sh --https` to automate certificate generation or validation,
+`htpasswd` creation, `.env` updates (including `COMPOSE_PROFILES=proxy` and
+`FORWARDED_ALLOW_IPS=*`), and config checks — see
+[docs/deployment.md, Option C](deployment.md#option-c--tls--password-proxy-in-front).
+Or configure it manually:
 ```bash
 mkdir -p docker/nginx/certs
 openssl req -x509 -newkey rsa:4096 -nodes -days 365 \
