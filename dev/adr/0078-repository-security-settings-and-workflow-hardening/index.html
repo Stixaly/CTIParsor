@@ -4183,6 +4183,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-24--the-images-drop-what-they-never-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-24) — the images drop what they never run
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -8267,6 +8278,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-24--the-images-drop-what-they-never-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-24) — the images drop what they never run
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -8582,6 +8604,63 @@ results", which waits for GitHub Code Quality, not enabled here.</p>
 list above was read on 2026-10-10. Read through the API on 2026-11-08 with
 <code>gh api repos/Stixaly/CTIParsor/rulesets/19765507</code>: 14 lines. The count of
 13 above is the state of 2026-10-10 and is kept as written.</p>
+<h2 id="amendment-2026-12-24--the-images-drop-what-they-never-run">Amendment (2026-12-24) — the images drop what they never run<a class="headerlink" href="#amendment-2026-12-24--the-images-drop-what-they-never-run" title="Permanent link">&para;</a></h2>
+<p>The scan reports only vulnerabilities with a fix, so it showed one alert for
+CTIParsor's two images. Without that filter, Grype counted 716 in the <code>api</code>
+image and 732 in <code>worker</code> (v1.1.0's images, one line per package and
+vulnerability), many of them in packages the application never uses.</p>
+<p><strong>Decision.</strong> <code>docker/harden.sh</code>, the last root step of both targets, removes
+apt, Perl, the account tools, util-linux, mount and e2fsprogs, and clears every
+setuid and setgid bit. The <code>api</code> image also loses the X server Playwright
+installs (with Mesa's drivers and LLVM), the <code>worker</code> image Playwright and its
+Node.js. Neither keeps pip. <code>libxslt1.1</code> goes too, and <code>libxml2</code> from <code>api</code>:
+lxml's wheel carries its own (in <code>worker</code>, Tesseract still needs <code>libxml2</code>).</p>
+<table>
+<thead>
+<tr>
+<th>Image</th>
+<th style="text-align: right;">Before</th>
+<th style="text-align: right;">After</th>
+<th style="text-align: right;">Critical</th>
+<th style="text-align: right;">High</th>
+<th style="text-align: right;">Size</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>api</code></td>
+<td style="text-align: right;">716</td>
+<td style="text-align: right;">530</td>
+<td style="text-align: right;">23 → 13</td>
+<td style="text-align: right;">153 → 126</td>
+<td style="text-align: right;">2.09 → 1.78 GB</td>
+</tr>
+<tr>
+<td><code>worker</code></td>
+<td style="text-align: right;">732</td>
+<td style="text-align: right;">654</td>
+<td style="text-align: right;">32 → 23</td>
+<td style="text-align: right;">175 → 161</td>
+<td style="text-align: right;">3.52 → 3.30 GB</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Consequences.</strong> <code>apt-get</code> and <code>pip</code> no longer work in a derived image: a new
+system package goes into the <code>Dockerfile</code>, above that step. This is less to
+attack with, not a barrier: dpkg and Python's <code>ensurepip</code> stay, and it is
+Compose's read-only root filesystem, uid 1001 and dropped capabilities that stop
+an installation. <code>dev</code>, built on <code>worker</code>, brings pip back with <code>ensurepip</code>. The
+<code>openssl</code> command stays, because Debian ships in its package the link through
+which Python finds the CA certificates.</p>
+<p><strong>What remains</strong> is in libraries the images need (libcurl for git, Kerberos,
+SQLite, glibc, Chromium's and Tesseract's dependencies) and has no fix in Debian
+12. One has a fix elsewhere: CVE-2026-147483 (<code>http.client</code>), in Python 3.14.12,
+not released yet.</p>
+<p><strong>Rejected: Debian 13 here.</strong> With the same packages, critical and high
+vulnerabilities number 84 instead of 83 (<code>api</code>) and 88 instead of 93 (<code>worker</code>),
+each counted once (Debian 13 against Debian 12). It would bring another Tesseract and Poppler, so other text
+from scanned reports: that needs its own measurement (ADR-0060), as ADR-0079
+already leaves it.</p>
 
 
 

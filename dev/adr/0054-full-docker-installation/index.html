@@ -3594,6 +3594,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-24--both-move-to-node26-trixie-slim" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-24) — both move to node:26-trixie-slim
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -8433,6 +8444,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-24--both-move-to-node26-trixie-slim" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-24) — both move to node:26-trixie-slim
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -8851,6 +8873,11 @@ pin <code>node:26-bookworm-slim</code> by digest — <code>ARG NODE_IMAGE</code>
 decision changes: <code>frontend-dev</code> still bind-mounts <code>frontend/</code> and runs Vite's
 dev server, and the image is digest-pinned like every other image the
 repository builds or pulls.</p>
+<h2 id="amendment-2026-12-24--both-move-to-node26-trixie-slim">Amendment (2026-12-24) — both move to <code>node:26-trixie-slim</code><a class="headerlink" href="#amendment-2026-12-24--both-move-to-node26-trixie-slim" title="Permanent link">&para;</a></h2>
+<p>Same Node.js, on Debian 13 instead of Debian 12, which left regular security
+support in June 2026. Grype reports 28 vulnerabilities with a fix in the Debian
+12 image and none in this one (#1465). Only <code>dist/</code>, plain files, leaves the
+<code>ui</code> stage, so the images CTIParsor ships do not change.</p>
 
 
 

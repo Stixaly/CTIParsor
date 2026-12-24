@@ -8717,7 +8717,13 @@ operator or an analyst; nothing else leaves the host:
 <li><strong>Image scan (ADR-0078).</strong> Grype scans the built image's operating-system
   packages on every push, every PR and weekly; vulnerabilities with a fix are
   reported to Code scanning (category <code>container-image</code>, and
-  <code>container-image-worker</code> for the worker image).</li>
+  <code>container-image-worker</code> for the worker image). A vulnerability Debian has not
+  fixed is not reported there: an image holds several hundred of those, in the
+  libraries it needs. Hence the next point.</li>
+<li><strong>Hardened images (ADR-0078).</strong> The last build step (<code>docker/harden.sh</code>) removes
+  what the application never runs: package manager, Perl, account and mount tools,
+  every setuid bit. pip leaves both images, Playwright the worker, the X server the
+  API. The build fails if one of those tools is left.</li>
 <li><strong>Compose and test-bench image scans (ADR-0078).</strong>
   <code>.github/workflows/third-party-image-scans.yml</code> scans every digest-pinned
   third-party image declared in <code>compose.yaml</code> (all profiles: default,
