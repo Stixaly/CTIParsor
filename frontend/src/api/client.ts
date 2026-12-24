@@ -4,7 +4,7 @@
 // STIX schemas refused becomes BundleRefusedError, any other status an Error whose
 // message starts with the status code. Job and entity ids in paths are URL-encoded here.
 
-import type { Job, Entity, Relationship, StixBundle, BundleLedger, BundleLint, BundleMeta, BundleStatus, FinalizeAccepted, CancelResult, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, InferenceTestRequested, InferenceTestStatus, LlmDiagnostic, SearchPage, RerunRequest, RerunResult, JobComparison, DestinationChoice, ExportPreview, ExportResult } from '../types'
+import type { Job, Entity, TextSelection, Relationship, StixBundle, BundleLedger, BundleLint, BundleMeta, BundleStatus, FinalizeAccepted, CancelResult, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, InferenceTestRequested, InferenceTestStatus, LlmDiagnostic, SearchPage, RerunRequest, RerunResult, JobComparison, DestinationChoice, ExportPreview, ExportResult } from '../types'
 
 import { sessionEnded, withCsrf } from './session'
 import { cacheBundle, dropBundle, cachedBundle, bundleEpoch } from './bundleCache'
@@ -544,6 +544,8 @@ export const updateEntity = (jobId: string, entityId: string, patch: object) =>
   })
 export const createEntity = (jobId: string, body: {
   value: string; entity_type: string; context?: string; confidence?: number; source?: string; mitre_id?: string | null
+  /** The passage it was read in (#1396): refused with a 409 when the report holds something else there. */
+  selection?: TextSelection
 }) =>
   req<Entity>(`/jobs/${encodeURIComponent(jobId)}/entities`, { method: 'POST', body: JSON.stringify(body) })
 export const acceptAllPendingEntities = (jobId: string) =>

@@ -1,9 +1,10 @@
 import { useMemo, useRef, useEffect, cloneElement, type CSSProperties } from 'react'
-import type { Entity } from '../../types'
+import type { Entity, TextSelection } from '../../types'
 import { typeColor, buildRanges } from './tokens'
 import RelationshipOverlay from './RelationshipOverlay'
 import type { Relationship } from '../../types'
 import { useReadOnly } from './readOnly'
+import { selectedPassage } from './textSelection'
 
 interface HoverTarget { id: string; x: number; y: number; bottom?: number }
 
@@ -20,7 +21,8 @@ interface Props {
   onReject: (id: string) => void
   onReset: (id: string) => void
   onChangeType: (id: string, t: string) => void
-  onCreate: (text: string, x: number, y: number) => void
+  /** `selection` is where the text was read; absent when it cannot be told exactly. */
+  onCreate: (text: string, x: number, y: number, selection?: TextSelection) => void
   onMarkShiftClick: (eid: string, x: number, y: number) => void
   onMarkDragStart: (eid: string, from: { x: number; y: number }, evt: PointerEvent) => void
   onSelectionRelate: (payload: { srcId: string; tgtId: string; x: number; y: number; evidenceText: string }) => void
@@ -106,7 +108,7 @@ export default function DocumentReader({
   }, [focusedId, focusedRejected, onEntityNotInText])
 
   // ── text selection ────────────────────────────────────────────────────────
-  const handleMouseUp = () => {
+  const handleMouseUp = (ev: React.MouseEvent<HTMLElement>) => {
     if (readOnly) return
     const sel = window.getSelection()
     const t = sel?.toString().trim() ?? ''
@@ -114,7 +116,8 @@ export default function DocumentReader({
     // Guard: rangeCount can be 0 if the selection was cleared between the
     // toString() call and now (e.g. by a concurrent focus change or React update)
     if (!sel || sel.rangeCount === 0) return
-    const r = sel.getRangeAt(0).getBoundingClientRect()
+    const range = sel.getRangeAt(0)
+    const r = range.getBoundingClientRect()
     lastSelRef.current = true
     setTimeout(() => { lastSelRef.current = false }, 250)
 
@@ -157,7 +160,10 @@ export default function DocumentReader({
       sel!.removeAllRanges()
       return
     }
-    onCreate(t, r.left + r.width / 2, r.bottom)
+    // Read before the selection is cleared: the range follows it (#1396).
+    const passage = selectedPassage(ev.currentTarget, range, text, t)
+    if (passage) onCreate(t, r.left + r.width / 2, r.bottom, passage)
+    else onCreate(t, r.left + r.width / 2, r.bottom)
     sel!.removeAllRanges()
   }
 
@@ -168,20 +174,20 @@ export default function DocumentReader({
 
   const emitPlain = (start: number, end: number) => {
     if (!evidenceSpans.length) {
-      segments.push(<span key={`t-${start}`}>{text.slice(start, end)}</span>)
+      segments.push(<span key={`t-${start}`} data-start={start}>{text.slice(start, end)}</span>)
       return
     }
     let c = start
     while (c < end) {
       const span = evidenceSpans.find(s => s.start < end && s.end > c)
       if (!span) {
-        segments.push(<span key={`t-${c}`}>{text.slice(c, end)}</span>)
+        segments.push(<span key={`t-${c}`} data-start={c}>{text.slice(c, end)}</span>)
         return
       }
-      if (span.start > c) segments.push(<span key={`t-${c}`}>{text.slice(c, span.start)}</span>)
+      if (span.start > c) segments.push(<span key={`t-${c}`} data-start={c}>{text.slice(c, span.start)}</span>)
       const segStart = Math.max(c, span.start)
       const segEnd = Math.min(end, span.end)
-      segments.push(<span key={`ev-${segStart}`} className="rel-ev-hl">{text.slice(segStart, segEnd)}</span>)
+      segments.push(<span key={`ev-${segStart}`} data-start={segStart} className="rel-ev-hl">{text.slice(segStart, segEnd)}</span>)
       c = segEnd
     }
   }
@@ -217,6 +223,7 @@ export default function DocumentReader({
         key={`m-${range.start}`}
         ref={node => { if (node) markRefs.current[key] = node; else delete markRefs.current[key] }}
         data-eid={entity.id}
+        data-start={range.start}
         className={`tok ${isAccepted ? 'tok-accepted' : ''} ${entity.accepted === null ? 'tok-pending' : ''}`}
         style={style}
         onMouseEnter={ev => {
@@ -254,7 +261,7 @@ export default function DocumentReader({
   const paragraphs: React.ReactNode[][] = []
   let buf: React.ReactNode[] = []
   segments.forEach((seg, i) => {
-    const el = seg as React.ReactElement<{ children?: React.ReactNode }>
+    const el = seg as React.ReactElement<{ children?: React.ReactNode; 'data-start': number }>
     const child = el.props?.children
     if (typeof child === 'string' && child.includes('\n\n')) {
       // Each piece is a clone of the segment, so a highlight (rel-ev-hl, tok, focus
@@ -264,8 +271,13 @@ export default function DocumentReader({
       // ref would overwrite it with the last piece.  data-eid stays on every piece,
       // so a drop or a click on any fragment still finds the entity.
       const parts = child.split('\n\n')
-      const piece = (k: string, text: string, first: boolean) =>
-        cloneElement(el, first ? { key: `p-${i}-${k}` } : { key: `p-${i}-${k}`, ref: null } as React.Attributes, text)
+      // Each piece carries its own place in the text (#1396).
+      let at = el.props['data-start']
+      const piece = (k: string, text: string, first: boolean) => {
+        const props = { key: `p-${i}-${k}`, 'data-start': at }
+        at += text.length + 2
+        return cloneElement(el, (first ? props : { ...props, ref: null }) as React.Attributes, text)
+      }
       buf.push(piece('0', parts[0], true))
       paragraphs.push(buf)
       for (let k = 1; k < parts.length - 1; k++) {

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, useMemo } from 'react'
 import { Search, AlertTriangle } from 'lucide-react'
 import { ENTITY_TYPE_LABELS } from '../types'
 import { TYPE_GROUPS, typeSoft, typeInk } from './review/tokens'
+import type { TextSelection } from '../types'
 
 // ── constants ─────────────────────────────────────────────────────────────────
 
@@ -138,6 +139,8 @@ export interface PopoverState {
   x: number
   y: number
   text: string
+  /** Where the text was selected, when it was (#1396). */
+  selection?: TextSelection
 }
 
 interface Props {

@@ -149,7 +149,7 @@ confirmation, and the OpenCTI and TAXII exports are refused (409).
 
 **Shift-click:** Shift-click two entity marks → opens relationship creator.
 
-**Text selection:** Select text spanning two entities → opens relationship creator with the selected text as evidence.
+**Text selection:** Select text spanning two entities → opens relationship creator with the selected text as evidence. Select any other text of the Text view → adds it as an entity, and the selected occurrence becomes its first mention, with its sentence, whatever name or technique you give it (#1396). If the report on the server no longer holds that text there, nothing is created and the page says so. A selection that includes the title, and an entity typed in the relationship creator, have no citation.
 
 ## Enrich mode (ADR-0090)
 

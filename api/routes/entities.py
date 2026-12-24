@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Response
 from psycopg.errors import ForeignKeyViolation
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from api.db import _lock, get_conn, now_iso, transaction
 from api.logging_config import get_logger, one_line
@@ -17,9 +17,11 @@ from api.response_models.entities import (
     MentionOut,
 )
 from api.routes._common import renew_retention, require_job, storable_text
-from models.schemas import EntityType
+from models.schemas import EntityType, Mention
 from pipeline import baseline_stix, decisions
 from pipeline.host_artifacts import unsafe_value
+from pipeline.markdown_text import collapse_whitespace
+from pipeline.object_mentions import _MENTION_SENTENCE_MAX, MENTION_CAP, MentionIndex, _clip, mentions_to_json
 
 router = APIRouter(prefix="/api/jobs/{job_id}/entities", tags=["entities"])
 
@@ -50,6 +52,30 @@ class EntityPatch(BaseModel):
         return storable_text(v)
 
 
+class Selection(BaseModel):
+    """The passage of the report an entity is created from (#1396).
+
+    `start`/`end` are offsets into the job's `report_text`, in characters (Unicode code points,
+    as in `mentions`), end excluded; `text` is what they hold, exactly as the report writes it."""
+
+    start: int = Field(ge=0)
+    end: int = Field(ge=1)
+    text: str = Field(min_length=1, max_length=10_000)
+
+    @field_validator("text")
+    @classmethod
+    def _no_nul_or_lone_surrogate(cls, v: str) -> str | None:
+        return storable_text(v)
+
+    @model_validator(mode="after")
+    def _bounds_fit_the_text(self) -> "Selection":
+        if self.end - self.start != len(self.text):
+            raise ValueError("end - start must be the length of text, in characters")
+        if not self.text.strip():
+            raise ValueError("the selection must not be blank")
+        return self
+
+
 class EntityCreate(BaseModel):
     value: str
     entity_type: str
@@ -57,6 +83,8 @@ class EntityCreate(BaseModel):
     # The scale the store and the STIX export use (0 to 1; the export multiplies by 100).
     confidence: float = Field(1.0, ge=0, le=1, allow_inf_nan=False)
     mitre_id: str | None = None
+    # Where the analyst read it.  Without it the entity has no citation: none is made up.
+    selection: Selection | None = None
 
     @field_validator("value", "entity_type", "context", "mitre_id")
     @classmethod
@@ -168,15 +196,48 @@ def list_entities(job_id: str, response: Response):
     return [_row_to_dict(r) for r in rows]
 
 
-@router.post("", response_model=EntityOut, response_model_exclude_unset=True)
+def _selected_mentions(report_text: str | None, body: EntityCreate) -> list[Mention]:
+    """The mentions of an entity created from a selection: the selected passage first, which is its
+    proof whatever name it is given, then the other occurrences of its value. A selection the
+    report does not hold at that place is a 409: no other occurrence is taken instead."""
+    chosen = body.selection
+    if chosen is None:
+        return []
+    if report_text is None or report_text[chosen.start:chosen.end] != chosen.text:
+        raise HTTPException(
+            409, "the selection is not what the report holds at this place: reload the report and select it again",
+        )
+    index = MentionIndex(report_text)
+    passage = collapse_whitespace(chosen.text)
+    sentence = index.sentence_of(chosen.start, chosen.end)
+    if passage not in sentence:         # it runs over several sentences, or far into a long one
+        sentence = _clip(passage, _MENTION_SENTENCE_MAX)
+    others = [Mention(start=start, end=end, sentence=index.sentence_of(start, end))
+              for start, end in index.spans(body.value, entity_type=body.entity_type)[:MENTION_CAP]
+              if end <= chosen.start or start >= chosen.end]
+    return [Mention(start=chosen.start, end=chosen.end, sentence=sentence), *others][:MENTION_CAP]
+
+
+@router.post("", response_model=EntityOut, response_model_exclude_unset=True, responses={409: {
+    "description": "The selection is not what the report holds at this place: nothing was written."}})
 def create_entity(job_id: str, body: EntityCreate):
-    """Add an entity to a job; its source is manual. Answer 400 for an unknown type or an empty value."""
+    """Add an entity to a job; its source is manual. With `selection`, the passage it was read in becomes
+    its first mention. Answer 400 for an unknown type or an empty value, and 409 when the report does
+    not hold the selected text at that place."""
     if body.entity_type not in VALID_TYPES:
         raise HTTPException(400, f"Unknown entity_type '{body.entity_type}'")
     # Same refusal as the PATCH below: a blank name is not an entity (issue #438, #525).
     if not body.value.strip():
         raise HTTPException(400, "value must not be empty")
     _refuse_unsafe_command_line(body.entity_type, body.value)
+
+    mentions: list[Mention] = []
+    if body.selection is not None:      # searched before the write lock is taken
+        with get_conn() as conn:
+            row = conn.execute("SELECT report_text FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Job not found")
+        mentions = _selected_mentions(row["report_text"], body)
 
     eid = str(uuid4())
     with _lock:
@@ -187,10 +248,10 @@ def create_entity(job_id: str, body: EntityCreate):
                 require_job(conn, job_id)
                 try:
                     conn.execute(
-                        "INSERT INTO entities (id,job_id,value,entity_type,context,confidence,mitre_id,source) "
-                        "VALUES (?,?,?,?,?,?,?,?)",
+                        "INSERT INTO entities (id,job_id,value,entity_type,context,confidence,mitre_id,source,"
+                        "mentions_json) VALUES (?,?,?,?,?,?,?,?,?)",
                         (eid, job_id, body.value, body.entity_type, body.context, body.confidence, body.mitre_id,
-                         "manual"),
+                         "manual", mentions_to_json(mentions)),
                     )
                 except ForeignKeyViolation as exc:
                     # Another process deleted the job after the check: the same answer as an unknown job.
@@ -200,7 +261,7 @@ def create_entity(job_id: str, body: EntityCreate):
             "context": body.context, "confidence": body.confidence, "mitre_id": body.mitre_id,
             "accepted": None, "source": "manual", "decision_origin": None, "control_sample": False,
             "held_reason": None, "enrichment_status": None, "baseline_stix_id": None,
-            "mentions": []}
+            "mentions": [MentionOut.model_validate(m.model_dump()) for m in mentions]}
 
 
 @router.patch("/{entity_id}", response_model=EntityOut, response_model_exclude_unset=True, responses=_IMPORTED_ROW)
