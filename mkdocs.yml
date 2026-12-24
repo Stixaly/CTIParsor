@@ -90,6 +90,7 @@ nav:
       - Security Notes: security.md
   - Use:
       - First Report in Ten Minutes: tutorial/first-report.md
+      - "The Tutorial with an LLM: One Run": tutorial/example-llm.md
       - Web UI & Enrich Mode: web-ui.md
       - Review & Triage: review-triage.md
       - Related Reports: related-reports.md

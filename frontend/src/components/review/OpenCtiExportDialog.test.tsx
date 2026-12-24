@@ -432,7 +432,26 @@ describe('OpenCtiExportDialog', () => {
       </ThemeProvider>,
     )
     await previewOpenCti('New 0 · joins 0 · ambiguous 0 · unverified 1')
-    expect(await screen.findByText(/the platform did not confirm this join/)).toBeInTheDocument()
+    const line = await screen.findByText(/the platform did not confirm this join/)
+    expect(line).toHaveTextContent('relationship b (Unverified) — the platform did not confirm this join')
+    expect(line).not.toHaveTextContent(/new/i)
+    unmount()
+  })
+
+  it('shows what to know of a new object', async () => {
+    mockPreview.mockResolvedValue({
+      ...PREVIEW,
+      objects: [{ stix_id: 'c', type: 'tool', name: 'CAFE', state: 'new',
+        opencti_id: null, opencti_name: null, reason: 'OpenCTI holds this name with other accents' }],
+      counts: { new: 1, joins: 0, ambiguous: 0, unverified: 0 },
+    })
+    const { unmount } = render(
+      <ThemeProvider>
+        <DialogHarness destinations={DESTINATIONS} initialSelected={null} onClose={() => {}} />
+      </ThemeProvider>,
+    )
+    await previewOpenCti('New 1 · joins 0 · ambiguous 0 · unverified 0')
+    expect(await screen.findByText(/^CAFE — OpenCTI holds this name with other accents$/)).toBeInTheDocument()
     unmount()
   })
 

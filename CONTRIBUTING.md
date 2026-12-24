@@ -21,7 +21,44 @@ and points at the seams where most changes go. Participation follows the
    (`Fuzz (baseline_intake)` runs but is not required yet). Run `make ci`
    before pushing: it runs ruff, mypy, pytest and the frontend checks.
 4. The maintainer reviews it; review conversations are resolved before the
-   merge.
+   merge. An approval by someone other than the author becomes mandatory once
+   the `main` ruleset asks for it ([GOVERNANCE.md](GOVERNANCE.md)).
+
+### Closing an issue, and when to measure
+
+A pull request closes an issue only when **each criterion** of that issue has one
+of these, in the pull request's table:
+
+- a **result**: the test, the measurement or the page that shows it;
+- a **decision**, with its reason, when the criterion is dropped or changed;
+- an **open issue** that takes it over, by number. A closed issue, or "later",
+  is not a follow-up.
+
+If one criterion has none of the three, write `Refs #…` and leave the issue open.
+Merging an ADR does not accept it: the maintainer's choice and its reason go in
+its `Status` line, and the index follows (`tests/test_adr_index.py`).
+
+**When to attach `funnel-compare`** (ADR-0109): when a change adds, merges, verifies or
+removes extracted elements, in Stages 1 to 4b, or changes a prompt, a threshold or
+a default that does. Run both sides on the same data, model and settings
+([docs/eval/README.md](docs/eval/README.md)). It is not needed, and the pull
+request says which case applies, when:
+
+- the change cannot alter an extracted element (interface, API, operations, docs);
+- it only alters how an element is written in STIX: the Stage 4 reference
+  bundles show it;
+- it refuses or rewrites one well-defined form, and the committed corpora hold
+  none: give the count of the values it touches instead;
+
+A `needs-eval` ticket has no exception: it is measured before it merges
+(ADR-0060). When the model or the licensed data is out of reach, the pull
+request says so and waits: whether it can merge first is the maintainer's
+written decision, and the measurement then stays on an open issue.
+
+**No automated replay in CI, for now.** The annotated corpora cannot be
+redistributed and an LLM's answers vary between servers, so a replay in CI would
+need recorded answers of authorised reports. The comparison stays manual.
+No open issue carries its automation: it is to be opened when such a recording exists.
 
 Contributions are accepted under the project's licence, AGPL-3.0-only
 ([LICENSE](LICENSE)). [NOTICE](NOTICE) explains attribution and modification

@@ -1153,6 +1153,9 @@ class WorkerLoop:
             sweep_orphan_export_temps()
         except Exception as exc:
             logger.error(f"[cleanup] orphan export temp sweep failed: {one_line(exc)}")
+        from api.export_reconcile import settle_marked_exports
+
+        settle_marked_exports()
         from api.routes.jobs import sweep_expired_jobs
 
         return sweep_expired_jobs()
@@ -1571,6 +1574,9 @@ def main(argv: list[str] | None = None) -> int:
         sweep_orphan_export_temps()
     except Exception as exc:
         logger.error(f"[cleanup] orphan export temp sweep failed: {one_line(exc)}")
+    # Exports whose publication stopped between the rename and the commit (#1508).
+    from api.export_reconcile import settle_marked_exports
+    settle_marked_exports()
 
     logger.info(
         f"[queue] worker {WORKER_ID} starting: max_concurrent={args.max_concurrent}, "
