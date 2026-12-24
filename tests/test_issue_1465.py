@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -292,6 +293,68 @@ class TestSarifVerification:
         assert result.finding_count == 2
 
 
+class TestScopedSarif:
+    @pytest.mark.parametrize("scope", ["test", "production"])
+    def test_scoped_copy_tags_each_run_and_preserves_grype_results(self, tmp_path: Path, scope: str) -> None:
+        rules = [
+            {"id": "CVE-A", "properties": {"security-severity": "9.1", "purls": ["pkg:apk/alpine/a"]}},
+            {"id": "CVE-B", "properties": {"tags": ["security", "ctiparsor-test", "ctiparsor-production"]}},
+            {"id": "CVE-C"},
+        ]
+        run = {
+            "tool": {"driver": {"name": "Grype", "rules": rules}},
+            "results": [{"ruleId": "CVE-A", "level": "error"}, {"ruleId": "CVE-B"}],
+        }
+        original = json.dumps({"version": "2.1.0", "runs": [run, run]})
+        sarif = tmp_path / "input.sarif"
+        sarif.write_text(original, encoding="utf-8")
+        scoped = tmp_path / "scoped.sarif"
+        out = tmp_path / "out.txt"
+        rc = sci.main([
+            "verify-sarif", "--image", "img", "--category", f"compose-{scope}-img", "--scope", scope,
+            "--outcome", "success", "--sarif", str(sarif), "--scoped-sarif", str(scoped), "--out", str(out),
+        ])
+        assert rc == 0
+        assert "findings=4" in out.read_text(encoding="utf-8")
+        assert sarif.read_text(encoding="utf-8") == original
+        expected = json.loads(original)
+        for expected_run in expected["runs"]:
+            first, second, third = expected_run["tool"]["driver"]["rules"]
+            first["properties"]["tags"] = [f"ctiparsor-{scope}"]
+            second["properties"]["tags"] = [f"ctiparsor-{scope}", "security"]
+            third["properties"] = {"tags": [f"ctiparsor-{scope}"]}
+        assert json.loads(scoped.read_text(encoding="utf-8")) == expected
+
+    def test_clean_report_without_rules_is_preserved(self, tmp_path: Path) -> None:
+        sarif = _write_grype_sarif(tmp_path / "input.sarif", [])
+        scoped = tmp_path / "scoped.sarif"
+        result = sci.verify_sarif_result(sarif, "success", "img", "cat", "test", scoped_sarif=scoped)
+        assert result.upload and result.status == "clean"
+        assert json.loads(scoped.read_text()) == json.loads(sarif.read_text())
+
+    def test_refuses_to_overwrite_original(self, tmp_path: Path) -> None:
+        sarif = _write_grype_sarif(tmp_path / "input.sarif", [])
+        original = sarif.read_bytes()
+        result = sci.verify_sarif_result(sarif, "success", "img", "cat", "test", scoped_sarif=sarif)
+        assert not result.upload and result.status == "failed"
+        assert sarif.read_bytes() == original
+
+    @pytest.mark.parametrize("rules", [
+        [], [{"id": "OTHER"}], {}, [None], [{"id": "CVE-A", "properties": []}],
+        [{"id": "CVE-A", "properties": {"tags": "security"}}],
+        [{"id": "CVE-A", "properties": {"tags": [None]}}],
+    ])
+    def test_invalid_or_unmatched_rules_prevent_upload(self, tmp_path: Path, rules: object) -> None:
+        sarif = _write_grype_sarif(tmp_path / "input.sarif", [{"ruleId": "CVE-A"}])
+        payload = json.loads(sarif.read_text())
+        payload["runs"][0]["tool"]["driver"]["rules"] = rules
+        sarif.write_text(json.dumps(payload), encoding="utf-8")
+        scoped = tmp_path / "scoped.sarif"
+        result = sci.verify_sarif_result(sarif, "success", "img", "cat", "test", scoped_sarif=scoped)
+        assert not result.upload and result.status == "failed"
+        assert not scoped.exists()
+
+
 class TestWorkflowAndDocs:
     def test_compose_workflow_hardening_and_contract(self) -> None:
         raw_text = WORKFLOW_PATH.read_text(encoding="utf-8")
@@ -331,7 +394,7 @@ class TestWorkflowAndDocs:
         assert grype_step["continue-on-error"] is True
         assert grype_step["env"]["GRYPE_PLATFORM"] == "linux/amd64"
         assert grype_step["env"]["SYFT_PLATFORM"] == "linux/amd64"
-        assert grype_step["with"]["image"] == "registry:${{ matrix.image }}"
+        assert grype_step["with"]["image"] == "${{ matrix.scan_image }}"
         assert grype_step["with"]["only-fixed"] is True
         assert grype_step["with"]["fail-build"] is False
         assert grype_step["with"]["output-format"] == "sarif"
@@ -341,6 +404,11 @@ class TestWorkflowAndDocs:
         upload_step = next(
             s for _, s in _iter_steps(wf) if isinstance(s.get("uses"), str) and "upload-sarif" in s["uses"]
         )
+        verify_step = next(s for _, s in _iter_steps(wf) if s.get("id") == "verify")
+        assert verify_step["env"]["SCAN_SCOPE"] == "${{ matrix.scope }}"
+        assert '--scoped-sarif "$RUNNER_TEMP/grype-scoped.sarif"' in verify_step["run"]
+        assert upload_step["with"]["sarif_file"] == "${{ runner.temp }}/grype-scoped.sarif"
+        assert "github.event.pull_request.head.repo.full_name == github.repository" in upload_step["if"]
         assert "steps.verify.outputs.upload == 'true'" in upload_step["if"]
         assert upload_step["with"]["category"] == "${{ matrix.category }}"
 
@@ -360,6 +428,36 @@ class TestWorkflowAndDocs:
             if isinstance(s.get("uses"), str) and "upload-sarif" in s["uses"]
         }
         assert {"container-image", "container-image-worker"}.issubset(upload_categories)
+
+    def test_production_uploads_use_distinct_scoped_copies(self) -> None:
+        ci = yaml.safe_load(CI_WORKFLOW_PATH.read_text(encoding="utf-8"))
+        steps = ci["jobs"]["container-image"]["steps"]
+        verify = next(s for s in steps if "verify-sarif" in s.get("run", ""))
+        assert "${{" not in verify["run"] and "set -euo pipefail" in verify["run"]
+        assert verify["run"].count("python3 scripts/scan_compose_images.py verify-sarif") == 2
+        for label, suffix in (("API", ""), ("WORKER", "-worker")):
+            category = f"container-image{suffix}"
+            filename = f"grype-{label.lower()}.sarif"
+            source = "${{ steps.grype" + suffix
+            assert verify["env"][label + "_SARIF"] == source + ".outputs.sarif }}"
+            assert verify["env"][label + "_OUTCOME"] == source + ".outcome }}"
+            assert f"--image ctiparsor:ci{suffix} --category {category} --scope production" in verify["run"]
+            assert f'--outcome "${label}_OUTCOME" --sarif "${label}_SARIF"' in verify["run"]
+            assert f'--scoped-sarif "$RUNNER_TEMP/{filename}"' in verify["run"]
+            upload = next(s for s in steps if s.get("with", {}).get("category") == category)
+            assert steps.index(verify) < steps.index(upload)
+            assert upload["with"]["sarif_file"] == "${{ runner.temp }}/" + filename
+            assert "github.event.pull_request.head.repo.full_name == github.repository" in upload["if"]
+
+    def test_production_cli_needs_only_the_standard_library(self, tmp_path: Path) -> None:
+        original = _write_grype_sarif(tmp_path / "input.sarif", [])
+        scoped = tmp_path / "output.sarif"
+        subprocess.run([
+            sys.executable, "-IS", str(ROOT / "scripts/scan_compose_images.py"), "verify-sarif",
+            "--image", "ctiparsor:ci", "--category", "container-image", "--scope", "production",
+            "--outcome", "success", "--sarif", str(original), "--scoped-sarif", str(scoped),
+        ], check=True)
+        assert json.loads(scoped.read_text()) == json.loads(original.read_text())
 
     def test_security_md_documents_scope_and_triage_responsibilities(self) -> None:
         text = " ".join(SECURITY_MD_PATH.read_text(encoding="utf-8").split())

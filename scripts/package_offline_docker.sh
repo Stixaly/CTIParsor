@@ -19,7 +19,7 @@ set -euo pipefail
 # the api image (CTI_IMAGE, the `app` service) and the worker image
 # (CTI_WORKER_IMAGE, the `worker`/`bootstrap` services) — `docker save` takes
 # several references into the one images.tar.gz — beside postgres,
-# capture-proxy and alpine (all pinned by digest, ALPINE_IMAGE in
+# capture-proxy and alpine (upstream bases pinned by digest, ALPINE_IMAGE in
 # scripts/offline_lib_docker.sh, #1217).
 # =============================================================================
 
@@ -84,6 +84,7 @@ command -v docker >/dev/null 2>&1 || offline_die "docker not found on PATH"
 docker compose version >/dev/null 2>&1 || offline_die "docker compose plugin not found"
 [ -f .secrets/db_password ] || offline_die ".secrets/db_password missing — run 'bash setup.sh' first"
 
+offline_check_patched_override
 GIT_REV=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 ARCH=$(uname -m)
 BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -94,16 +95,21 @@ mkdir -p "$STAGE_DIR" "$OUTPUT_DIR"
 echo "=== [1/8] Building the app and worker images (#1067: both targets, one commit) ==="
 CTI_GIT_REV="$(git rev-parse HEAD 2>/dev/null || echo unknown)" docker compose build app worker
 
-echo "=== [2/8] Pulling supporting images ==="
-docker compose pull postgres capture-proxy
-# Pinned by digest, like every image of the bundle (ALPINE_IMAGE in
+echo "=== [2/8] Preparing supporting images ==="
+# The inventory includes profiles already enabled in .env as well as the
+# explicit flags. Rebuild each included patch layer exactly once.
+IMAGES_LIST=$(offline_bundle_images "$WITH_LLM" "$WITH_PROXY")
+mapfile -t IMAGES <<< "$IMAGES_LIST"
+docker compose build --no-cache postgres
+docker compose pull capture-proxy
+# Pinned by digest (ALPINE_IMAGE in
 # scripts/offline_lib_docker.sh, #1217): the volume tar steps below run it.
 docker pull "$ALPINE_IMAGE"
-if $WITH_LLM; then
-    docker compose --profile ollama pull ollama
+if grep -q '^localhost/ctiparsor-ollama:' <<< "$IMAGES_LIST"; then
+    docker compose --profile ollama build --no-cache ollama
 fi
-if $WITH_PROXY; then
-    docker compose --profile proxy pull proxy
+if grep -q '^localhost/ctiparsor-nginx:' <<< "$IMAGES_LIST"; then
+    docker compose --profile proxy build --no-cache proxy
 fi
 
 # The names compose gives postgres, from the shell or .env (#306).
@@ -111,8 +117,6 @@ DB_USER=$(offline_db_setting CTI_DB_USER)
 DB_NAME=$(offline_db_setting CTI_DB_NAME)
 
 echo "=== [3/8] Saving images → images.tar.gz ==="
-IMAGES_LIST=$(offline_bundle_images "$WITH_LLM" "$WITH_PROXY")
-mapfile -t IMAGES <<< "$IMAGES_LIST"
 echo "  images: ${IMAGES[*]}"
 offline_docker_save_images "$STAGE_DIR/images.tar.gz" "${IMAGES[@]}"
 

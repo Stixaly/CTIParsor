@@ -28,8 +28,8 @@ set -euo pipefail
 #   - requires the app image (CTI_IMAGE, default ctiparsor:local) to be built.
 #     It is not round-tripped: it is a plain tag, which docker save and load
 #     always carry, and it is several GB;
-#   - pulls what is missing, saves the other images, removes them locally and
-#     loads the archive back (offline_docker_save_images, offline_docker_load_images);
+#   - builds or pulls missing images, saves the other images, removes them
+#     locally and loads the archive back (offline_docker_save_images, offline_docker_load_images);
 #   - writes compose.override.yaml if the image store needs one
 #     (offline_write_compose_override);
 #   - runs `docker image inspect` on every image `docker compose config --images`
@@ -93,22 +93,22 @@ mapfile -t IMAGES <<< "$IMAGES_LIST"
 printf '  %s\n' "${IMAGES[@]}"
 
 WITH_LLM_LIST=$(offline_bundle_images true) || offline_die "offline_bundle_images true failed (see the compose error above)"
-if grep -q '^ollama/' <<< "$WITH_LLM_LIST"; then
-    echo "  PASS  --with-llm list carries an ollama/ image"
+if grep -q '^localhost/ctiparsor-ollama:' <<< "$WITH_LLM_LIST"; then
+    echo "  PASS  --with-llm list carries an Ollama image"
 else
-    echo "  FAIL  --with-llm list carries no ollama/ image (bug 2: the ollama profile is not read)"
+    echo "  FAIL  --with-llm list carries no Ollama image (bug 2: the ollama profile is not read)"
     FAILED=1
 fi
 
 WITH_PROXY_LIST=$(offline_bundle_images false true) || offline_die "offline_bundle_images false true failed (see the compose error above)"
-if grep -q '^nginx:' <<< "$WITH_PROXY_LIST"; then
+if grep -q '^localhost/ctiparsor-nginx:' <<< "$WITH_PROXY_LIST"; then
     echo "  PASS  --with-proxy list carries an nginx image"
 else
     echo "  FAIL  --with-proxy list carries no nginx image (the proxy profile is not read)"
     FAILED=1
 fi
 
-echo "=== [2/5] Images on this host (the app image must be built; the others are pulled) ==="
+echo "=== [2/5] Images on this host (the app image must be built) ==="
 docker image inspect "$APP_IMAGE" >/dev/null 2>&1 \
     || offline_die "$APP_IMAGE is not built on this host — build it first (docker compose build app)"
 ROUND_TRIP=()
@@ -116,7 +116,15 @@ for ref in "${IMAGES[@]}"; do
     if [ "$ref" = "$APP_IMAGE" ]; then
         continue
     fi
-    docker image inspect "$ref" >/dev/null 2>&1 || docker pull "$ref"
+    if ! docker image inspect "$ref" >/dev/null 2>&1; then
+        case "$ref" in
+            localhost/ctiparsor-postgres:*) docker compose build postgres ;;
+            localhost/ctiparsor-ollama:*) docker compose --profile ollama build ollama ;;
+            localhost/ctiparsor-nginx:*) docker compose --profile proxy build proxy ;;
+            localhost/*) offline_die "missing local image $ref" ;;
+            *) docker pull "$ref" ;;
+        esac
+    fi
     ROUND_TRIP+=("$ref")
 done
 echo "  ✔  ${#ROUND_TRIP[@]} images present ($APP_IMAGE is built, not round-tripped)"

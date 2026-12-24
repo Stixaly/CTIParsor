@@ -46,12 +46,12 @@ COMPOSE="docker compose -p ${PROJECT}"
 EXPORTER="${PROJECT}-pg-upgrade-export"
 IMPORTER="${PROJECT}-pg-upgrade-import"
 
-# The images the stack has run, pinned as compose.yaml pinned them.  A major
-# missing here is dumped with SOURCE_IMAGE.
+# The images the stack has run. The local 18 image is built from a pinned
+# base in docker/patched. A major missing here is dumped with SOURCE_IMAGE.
 pinned_image() {
     case "$1" in
         17) echo "postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24" ;;
-        18) echo "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5" ;;
+        18) echo "localhost/ctiparsor-postgres:18-r1" ;;
         *)  echo "" ;;
     esac
 }
@@ -98,7 +98,9 @@ trap stop_throwaway EXIT
 # exactly the state of a volume mid-move.  The directories inside the volume
 # are the ones the compose service uses: <major>/docker.
 pg_server() {  # pg_server <name> <image> <volume>:<mount> <PGDATA>
-    docker run -d --name "$1" --user 70:70 \
+    local pull=()
+    if [[ "$2" == localhost/* ]]; then pull=(--pull=never); fi
+    docker run "${pull[@]}" -d --name "$1" --user 70:70 \
         -e POSTGRES_USER="$DB_USER" -e POSTGRES_DB="$DB_NAME" \
         -e POSTGRES_PASSWORD_FILE=/run/secrets/db_password \
         -e POSTGRES_INITDB_ARGS="--auth-host=scram-sha-256 --auth-local=scram-sha-256" \
@@ -113,13 +115,18 @@ if [ -n "$($COMPOSE ps -q app worker 2>/dev/null)" ]; then
 fi
 
 # ── 1. what to move, and where to ─────────────────────────────────────────────
-TARGET_IMAGE="$(sed -n 's/^ *image: *\(postgres:[^ ]*\).*/\1/p' compose.yaml | head -1)"
+TARGET_IMAGE="$(sed -nE 's|^ *image: *((localhost/ctiparsor-)?postgres:[^[:space:]]+).*|\1|p' compose.yaml | head -1)"
 [ -n "$TARGET_IMAGE" ] || die "no postgres image in compose.yaml"
-TARGET="$(docker run --rm --entrypoint sh "$TARGET_IMAGE" -c 'echo "$PG_MAJOR"')"
+TARGET_PULL=()
+if [[ "$TARGET_IMAGE" == localhost/* ]]; then
+    docker image inspect "$TARGET_IMAGE" >/dev/null 2>&1 || $COMPOSE build postgres
+    TARGET_PULL=(--pull=never)
+fi
+TARGET="$(docker run "${TARGET_PULL[@]}" --rm --entrypoint sh "$TARGET_IMAGE" -c 'echo "$PG_MAJOR"')"
 case "$TARGET" in ''|*[!0-9]*) die "cannot read PG_MAJOR from $TARGET_IMAGE" ;; esac
 
 majors_in() {  # majors_in <volume> -> one major per line, from <major>/docker/PG_VERSION
-    docker run --rm -v "$1":/v --entrypoint sh "$TARGET_IMAGE" -c \
+    docker run "${TARGET_PULL[@]}" --rm -v "$1":/v --entrypoint sh "$TARGET_IMAGE" -c \
         'for f in /v/*/docker/PG_VERSION; do [ -s "$f" ] && cat "$f"; done; true'
 }
 
@@ -138,7 +145,7 @@ if docker volume inspect "$VOLUME" >/dev/null 2>&1; then
     fi
 fi
 if [ -z "$SOURCE" ] && docker volume inspect "$LEGACY_VOLUME" >/dev/null 2>&1; then
-    SOURCE="$(docker run --rm -v "$LEGACY_VOLUME":/v --entrypoint sh "$TARGET_IMAGE" -c \
+    SOURCE="$(docker run "${TARGET_PULL[@]}" --rm -v "$LEGACY_VOLUME":/v --entrypoint sh "$TARGET_IMAGE" -c \
         '[ -s /v/PG_VERSION ] && cat /v/PG_VERSION; true')"
     if [ -n "$SOURCE" ]; then
         SRC_VOLUME="$LEGACY_VOLUME" SRC_MOUNT="/var/lib/postgresql/data" SRC_PGDATA="/var/lib/postgresql/data"
@@ -181,7 +188,7 @@ log "creating PostgreSQL $TARGET's cluster in $VOLUME"
 # Mounted away from the image's own data path, a new volume is root's: give
 # its root and the major's directory to the postgres user (uid 70, as compose
 # runs it), which a volume mounted at /var/lib/postgresql inherits from the image.
-docker run --rm -v "$VOLUME":/pgvol --entrypoint sh "$TARGET_IMAGE" -c \
+docker run "${TARGET_PULL[@]}" --rm -v "$VOLUME":/pgvol --entrypoint sh "$TARGET_IMAGE" -c \
     "mkdir -p /pgvol/$TARGET && chown 70:70 /pgvol /pgvol/$TARGET"
 pg_server "$IMPORTER" "$TARGET_IMAGE" "$VOLUME:/pgvol" "/pgvol/$TARGET/docker"
 wait_ready "$IMPORTER" || { docker logs --tail 30 "$IMPORTER" >&2; die "PostgreSQL $TARGET did not start"; }
