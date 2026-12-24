@@ -81,7 +81,7 @@ const api = vi.hoisted(() => ({
   finalizeJob: vi.fn(),
   finalizeJobQuick: vi.fn(),
   waitForBundleCurrent: vi.fn(),
-  fetchBundleWithVerdict: vi.fn(),
+  fetchBundle: vi.fn(),
   createRelationship: vi.fn(),
   fetchCoverageReportRules: vi.fn(),
   fetchBundleMeta: vi.fn(),
@@ -104,7 +104,7 @@ vi.mock('../api/client', async () => ({
   finalizeJob: api.finalizeJob, finalizeJobQuick: api.finalizeJobQuick,
   fetchBundleMeta: api.fetchBundleMeta,
   waitForBundleCurrent: api.waitForBundleCurrent,
-  fetchBundleWithVerdict: api.fetchBundleWithVerdict,
+  fetchBundle: api.fetchBundle,
   sourceUrl: (id: string) => `/api/jobs/${id}/source`,
   detectionsExportUrl: (id: string) => `/api/jobs/${id}/detections/export`,
   errorDetail: (e: unknown) => String(e),
@@ -164,7 +164,7 @@ beforeEach(() => {
   api.finalizeJobQuick.mockReset().mockImplementation(() => Promise.resolve({}))
   // The rebuild is async (#1063): the mocked wait says "current" by default.
   api.waitForBundleCurrent.mockReset().mockResolvedValue(true)
-  api.fetchBundleWithVerdict.mockReset().mockResolvedValue({ bundle: {}, validation: 'validated', exportMode: 'all' })
+  api.fetchBundle.mockReset().mockResolvedValue({})
   api.createRelationship.mockReset()
   api.fetchBundleMeta.mockReset().mockImplementation(() => Promise.resolve(bundleMeta('validated')))
   // #1360: by default the stored bundle is current at mount.
@@ -381,12 +381,12 @@ describe('Review — a finalize whose rebuild did not publish (#1256)', () => {
   it('a 500 reading the bundle itself is a failure, not a completion', async () => {
     const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
     api.waitForBundleCurrent.mockResolvedValue(true)
-    api.fetchBundleWithVerdict.mockRejectedValue(new Error('500: database unavailable'))
+    api.fetchBundle.mockRejectedValue(new Error('500: database unavailable'))
     renderReview()
     await opened()
 
     fireEvent.click(screen.getByRole('button', { name: /^Complete Review/ }))
-    await waitFor(() => expect(api.fetchBundleWithVerdict).toHaveBeenCalled())
+    await waitFor(() => expect(api.fetchBundle).toHaveBeenCalled())
     await waitFor(() => expect(alert).toHaveBeenCalledWith('Finalize failed — check server logs'))
     expect(screen.queryByRole('button', { name: 'Download STIX' })).not.toBeInTheDocument()
     expect(screen.getByText(/Bundle outdated/)).toBeInTheDocument()

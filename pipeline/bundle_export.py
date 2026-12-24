@@ -489,3 +489,29 @@ def record_mode_exclusions(ledger: dict, excluded_entity_rows: list, excluded_re
             "target_value": row["target_value"], "outcome": "dropped",
             "reason": _row_exclusion_reason(row), "changes": [],
         })
+
+
+PROP_SIZE_BYTES = "x_ctiparsor_size_bytes"
+
+
+def omit_attachments(doc: dict) -> dict:
+    """Replace the base64 of every attached file by its size in bytes (in place,
+    returned): `payload_bin` of an artifact, `data` of each `x_opencti_files`
+    entry (#1405).  For display only: the result is not a bundle to import."""
+    def shrink(holder: dict, key: str) -> None:
+        value = holder.get(key)
+        if isinstance(value, str):
+            del holder[key]
+            value = "".join(value.split())     # an analyst's bundle may wrap its base64
+            holder[PROP_SIZE_BYTES] = len(value) * 3 // 4 - value[-2:].count("=")
+
+    objects = doc.get("objects")
+    for obj in objects if isinstance(objects, list) else []:
+        if not isinstance(obj, dict):
+            continue
+        shrink(obj, "payload_bin")
+        files = obj.get("x_opencti_files")
+        for entry in files if isinstance(files, list) else []:
+            if isinstance(entry, dict):
+                shrink(entry, "data")
+    return doc

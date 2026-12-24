@@ -10,7 +10,7 @@ from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -499,7 +499,11 @@ def get_job(job_id: str):
     """One job: its status, its counts and, in enrich mode, its enrichment summary. Answer 404 when the job does not
     exist."""
     with get_conn() as conn:
-        row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        # Named columns (#1405): `*` would also read the bundle, with the source file twice in it, and the ledger.
+        row = conn.execute(
+            "SELECT id, original_filename, status, report_text, tlp_level, pap_level, created_at, updated_at, "
+            "pipeline_mode, extraction_scope_json, run_config_json, parent_job_id, run_label, "
+            "run_config_overrides_json FROM jobs WHERE id=?", (job_id,)).fetchone()
         if not row:
             raise HTTPException(404, "Job not found")
         entity_count = conn.execute(
@@ -593,7 +597,7 @@ def update_job_status(job_id: str, patch: StatusPatch):
             # Read and write under the same lock and connection: a rebuild
             # cannot slip its verdict in between.
             row = conn.execute(
-                "SELECT status, bundle_json, bundle_validation, bundle_validation_errors "
+                "SELECT status, bundle_json IS NULL AS no_bundle, bundle_validation, bundle_validation_errors "
                 "FROM jobs WHERE id=?", (job_id,)
             ).fetchone()
             if row and row["status"] == "processing":
@@ -608,7 +612,7 @@ def update_job_status(job_id: str, patch: StatusPatch):
             elif patch.status == "completed":
                 if row and row["bundle_validation"] == "invalid":
                     refused = _stored_errors(row["bundle_validation_errors"])
-                elif row and (row["bundle_json"] is None
+                elif row and (row["no_bundle"]
                               or row["status"] in ("uploaded", "queued")):
                     # A job still in a worker-execution state, or without a
                     # built bundle, must not be marked completed.
@@ -1177,6 +1181,15 @@ _MODE_PARAM = Query(None, description="Export mode of the served bundle (ADR-011
                           "in, that export is built on demand from the current rows (never stored).")
 
 
+_ATTACHMENTS_PARAM = Query(
+    "include", description="'omit' serves the bundle without the bytes of its attached files (the source document): "
+                           "each `payload_bin` and `x_opencti_files` `data` is replaced by its size, "
+                           "`x_ctiparsor_size_bytes`. That form is for display, it is not a STIX file to import.")
+
+# Is a bundle stored?  NULL and '' both mean no.  Asked of PostgreSQL (#1405), which
+# answers from the value's length, without reading megabytes to test their presence.
+_HAS_BUNDLE = "COALESCE(bundle_json <> '', FALSE) AS has_bundle"
+
 # The format version of the bundle ETag (#1064): bump it when what is hashed, or
 # how it is hashed, changes, so every client's cached tag is refused at once.
 _ETAG_FORMAT = b"ctiparsor-bundle-etag-v1"
@@ -1288,7 +1301,8 @@ def _decode_bundle_export(row: Any, built: dict | None) -> tuple[Any, Any, str]:
     },
 }})
 @limiter.limit("10/minute")
-def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM):
+def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM,
+               attachments: Literal["include", "omit"] = _ATTACHMENTS_PARAM):
     """The stored bundle, with Stage 5's verdict in the `X-Bundle-Validation`
     header: validated, unverified (JSON schemas missing) or unknown (built
     before the verdict was stored).  409 when the schemas refused it: the graph
@@ -1308,7 +1322,12 @@ def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM):
     matching `If-None-Match` gets a 304 and no body, and the browser keeps no
     copy on disk.  The 409 for a refused bundle comes before any 304.  The
     on-demand export carries no ETag and answers `Cache-Control: no-store` too:
-    it is never stored, and no proxy keeps a copy of a TLP:RED export either."""
+    it is never stored, and no proxy keeps a copy of a TLP:RED export either.
+
+    `attachments=omit` (#1405) replaces the bytes of the attached files by their
+    size, for a page that draws the bundle: the source document is in it twice.
+    Everything else is the same, the refusals included; the two forms have
+    different ETags."""
     row, export_mode, built = _select_bundle_export(job_id, mode)
     cache_headers = {"Cache-Control": "no-store"}
     if built is None:
@@ -1317,6 +1336,8 @@ def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM):
         # gets a 304; the 200 carries the tag and `no-store`.
         etag = bundle_etag(row["bundle_json"], row["bundle_validation"] or "unknown",
                            export_mode, row["bundle_ledger_json"])
+        if attachments == "omit":
+            etag = f'{etag[:-1]}-no-attachments"'
         cache_headers = {"ETag": etag, "Cache-Control": "no-store"}
         if if_none_match_matches(request.headers.get("if-none-match"), etag):
             return Response(status_code=304, headers=cache_headers)
@@ -1324,6 +1345,8 @@ def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM):
     # Older stored bundles get the report properties on the fly; a baseline
     # Report stays as received, as at build time (ADR-0111).
     bundle_export.stamp_export_props(bundle, mode=export_mode, verdict=validation, ledger=ledger)
+    if attachments == "omit":
+        bundle_export.omit_attachments(bundle)
     return JSONResponse(bundle, headers={"X-Bundle-Validation": validation, "X-Export-Mode": export_mode,
                                          **cache_headers})
 
@@ -1358,13 +1381,13 @@ def get_bundle_meta(job_id: str):
     stored yet."""
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT bundle_json, bundle_validation, bundle_build_json FROM jobs WHERE id=?", (job_id,)
+            f"SELECT {_HAS_BUNDLE}, bundle_validation, bundle_build_json FROM jobs WHERE id=?", (job_id,)
         ).fetchone()
         if not row:
             raise HTTPException(404, "Job not found")
         counts = bundle_export.review_counts(conn, job_id)
     return {
-        "validation": (row["bundle_validation"] if row["bundle_json"] else None) or "unknown",
+        "validation": (row["bundle_validation"] if row["has_bundle"] else None) or "unknown",
         "export_mode": bundle_export.resolve_export_mode(None, row["bundle_build_json"]),
         "counts": counts,
         "unreviewed": {table: counts[table]["pending"] for table in counts},
@@ -1389,11 +1412,11 @@ def get_bundle_ledger(request: Request, job_id: str, mode: str | None = _MODE_PA
         raise HTTPException(400, f"Invalid export mode {mode!r}. Valid: {list(EXPORT_MODES)}")
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT bundle_json, bundle_ledger_json, bundle_build_json FROM jobs WHERE id=?", (job_id,)
+            f"SELECT {_HAS_BUNDLE}, bundle_ledger_json, bundle_build_json FROM jobs WHERE id=?", (job_id,)
         ).fetchone()
         if not row:
             raise HTTPException(404, "Job not found")
-        if not row["bundle_json"]:
+        if not row["has_bundle"]:
             raise HTTPException(404, "Bundle not yet available")
         stored_mode = bundle_export.resolve_export_mode(None, row["bundle_build_json"])
         if mode is None or mode == stored_mode:
