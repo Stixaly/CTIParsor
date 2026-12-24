@@ -20,7 +20,7 @@ REPO = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(not shutil.which("bash"), reason="the upgrade scripts are bash")
 
 COMPOSE = ("services:\n  postgres:\n    image: postgres:18-alpine@sha256:"
-           "77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873\n")
+           "8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5\n")
 
 # Answers the calls the script makes: `volume inspect` by FAKE_VOLUMES, the
 # PG_MAJOR of the image is 18, the majors of the volume (FAKE_MAJORS, printf %b),
