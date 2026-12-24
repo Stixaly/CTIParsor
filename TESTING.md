@@ -386,6 +386,31 @@ name, value or alias among the objects of the platform (an ATT&CK technique by
 its ATT&CK id: two techniques can share a name), so the instance must be
 a throwaway one. Use it on the throwaway instance only.
 
+**The preview against the import (#1142).** `scripts/check_opencti_preview.py`
+seeds a throwaway OpenCTI with known objects, then runs CTIParsor's own preview
+and export routes on one validated bundle that holds the four states (`new`,
+`joins`, `ambiguous`, `unverified`). It reads back from OpenCTI what the import
+did with each object, and compares. It also checks that neither route rewrites
+the stored bundle, that a preview of 1,100 names stays within 20 requests and
+20 seconds, and that a reading that cannot be made announces nothing new.
+Results: [docs/eval/opencti-preview-1142.md](docs/eval/opencti-preview-1142.md).
+
+```bash
+cp docker/opencti-test/.env.example docker/opencti-test/.env    # then fill it in, test values only
+docker compose -f docker/opencti-test/compose.yaml up -d redis elasticsearch minio rabbitmq opencti
+install -m 600 /dev/null TOKEN_FILE
+grep ^OPENCTI_ADMIN_TOKEN= docker/opencti-test/.env | cut -d= -f2 > TOKEN_FILE
+CTIPARSOR_TEST_DATABASE_URL=postgresql://... SKIP_HEAVY_MODELS=1 \
+    python scripts/check_opencti_preview.py --token-file TOKEN_FILE [--url http://127.0.0.1:4000]
+docker compose -f docker/opencti-test/compose.yaml down -v
+```
+
+It runs in the project's own environment (no pycti). It refuses a destination
+that is not on loopback, uses a database schema of its own, dropped at the end,
+and leaves its objects in OpenCTI under names that start with `Ctp` and a stamp.
+`report.md` and `report.json` go to `output/opencti-preview/<UTC time>/`. Exit
+codes: 0 when every expectation holds, 1 when one fails, 2 when it cannot run.
+
 The tests (`tests/test_opencti_import_bundle.py`) run the script against a fake
 client: a clean import, a missing and a refused object, a refusal alone, a
 duplicate on the second import, an attribute changed by it, a dropped

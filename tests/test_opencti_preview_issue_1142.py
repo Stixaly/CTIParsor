@@ -255,6 +255,29 @@ def test_eq_normalized_hits_cannot_disappear_in_a_batch(make_server, both_exist)
         assert isinstance(matches, str) or len(matches) == expected_count, result
 
 
+# Measured on OpenCTI 7.261215.0: the read folds accents, the import does not (docs/eval/opencti-preview-1142.md).
+@pytest.mark.parametrize("held, state, reason", [
+    ([("Malware", "Café", None)], "new", True),
+    ([("Tool", "Café", None)], "new", True),
+    ([("Malware", "Other", ["Càfe"])], "new", True),
+    ([("Malware", "cafe", None)], "joins", False),
+    ([("Malware", "Other", ["Cafe"])], "joins", False),
+    # The object the import joins is not made ambiguous by its accented homonym.
+    ([("Malware", "Café", None), ("Malware", "cafe", None)], "joins", False),
+    ([("Tool", "cafe", None), ("Malware", "Café", None)], "ambiguous", False),
+])
+def test_accents_separate_what_an_import_joins(temp_db_client, register, held, state, reason):
+    nodes = [_node(kind, name, aliases=aliases) for kind, name, aliases in held]
+    register(_answer(_page(*nodes)), _object("malware", "CAFE"))
+    [item] = _preview(temp_db_client)["objects"]
+    assert item["state"] == state
+    assert ("other accents" in item.get("reason", "")) is reason
+    if state == "joins":
+        assert item["opencti_id"] == next(n["id"] for n in nodes if "é" not in n["name"])
+    else:
+        assert "opencti_id" not in item
+
+
 # Defect 2 (repro): a short page announcing more, then an empty page, is contradictory.
 def test_inconsistent_short_page_must_not_look_complete(temp_db_client, register):
     def reply(handler):

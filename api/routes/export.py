@@ -61,6 +61,7 @@ from api.opencti_client import (
     preview_entity_type,
     preview_names,
     read_token,
+    same_name,
 )
 from api.rate_limit import limiter
 from api.response_models.export import (
@@ -437,6 +438,9 @@ def _read_export_token() -> str:
                                   "(OPENCTI_TOKEN_FILE missing, unreadable, or too permissive)") from None
 
 
+_OTHER_ACCENTS = "OpenCTI holds this name with other accents; the import does not join it"
+
+
 def _preview_outcome(
     item: ExportPreviewObject, entity_type: str, names: list[str], lookups: dict[str, list[PreviewMatch] | str],
 ) -> None:
@@ -451,11 +455,16 @@ def _preview_outcome(
                 item.reason = "the OpenCTI lookup returned inconsistent objects"
                 return
             matches[match.id] = match
-    if not matches:
+    # OpenCTI finds "Café" when asked for "Cafe", but its import does not join them (#1142).
+    ours = {same_name(name) for name in names}
+    joinable = [match for match in matches.values() if match.spellings & ours]
+    if not joinable:
         item.state = "new"
+        if matches:
+            item.reason = _OTHER_ACCENTS
     else:
-        first = next(iter(matches.values()))
-        if len(matches) > 1 or first.entity_type != entity_type:
+        first = joinable[0]
+        if len(joinable) > 1 or first.entity_type != entity_type:
             item.state = "ambiguous"
         else:
             item.state = "joins"
