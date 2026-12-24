@@ -641,10 +641,10 @@ password both got 401, the admin password came only from
 `.secrets/grafana_admin_password`. Note for operators: Grafana applies that file
 at first initialization of its data volume — create the file before the first
 `up`, not after. The images compose.yaml pins today are Prometheus v3.17.0
-(compose.yaml:556) and Grafana 13.4.0 (compose.yaml:603), moved there by
-Dependabot (#1167, #1168) after #945 shipped; the exercise above ran on the
-versions pinned at the time (Prometheus v3.5.1, Grafana 11.6.6), so the
-dashboard and the rules have not been re-run on 13.4.0/v3.17.0.
+and Grafana 13.4.1; the exercise above ran on the versions pinned when #945
+shipped (Prometheus v3.5.1, Grafana 11.6.6). On Grafana 13.4.1 the provisioned
+datasource and dashboard were loaded again (2026-12-24, #1465); the PromQL
+queries and the alert rules have not been re-run on 13.4.1/v3.17.0.
 
 ## OpenCTI export (#677, ADR-0118)
 

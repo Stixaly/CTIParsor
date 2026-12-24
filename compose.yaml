@@ -264,7 +264,7 @@ services:
   # runs as root with CHOWN as its only capability, no network, no secret, and
   # a read-only root filesystem; `backup` itself stays uid 70 with no capability.
   backup-init:
-    image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     profiles: [backup]
     entrypoint: ["/bin/sh", "-c", "chown 70:70 /backup-status"]
     user: "0:0"                          # the only root container of the stack: chown needs it
@@ -285,7 +285,7 @@ services:
       disable: true
 
   backup:
-    image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     profiles: [backup]
     entrypoint: ["/bin/sh", "/backup/run.sh"]
     user: "70:70"                        # as `postgres`: the target directory must be writable by uid 70
@@ -333,8 +333,8 @@ services:
   # directory and /tmp are tmpfs).  Back it up with pg_dump (docs/docker.md).
   postgres:
     # Images are pinned to the multi-arch index digest their tag resolved to on
-    # 2026-10-03 (Docker Hub); move a tag and its digest together.
-    image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+    # 2026-12-24 (Docker Hub); move a tag and its digest together.
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     user: "70:70"
     environment:
       POSTGRES_USER: ${CTI_DB_USER:-ctiparsor}
@@ -460,7 +460,7 @@ services:
 
   # Frontend hot-reload (ADR-0054) -- the docker-world equivalent of the old
   # `cd frontend && npm run dev`. Same base image as the Dockerfile's own
-  # `ui` build stage (node:26-bookworm-slim), bind-mounts frontend/ instead
+  # `ui` build stage (node:26-trixie-slim), bind-mounts frontend/ instead
   # of copying it, so edits show up through Vite's HMR with no rebuild.
   # Talks to `app` over the published API port (same-origin API calls the
   # built frontend already makes; see frontend/vite.config.ts for the dev
@@ -473,7 +473,7 @@ services:
   # not update.  Also the frontend checks, the same steps as CI:
   #   docker compose run --rm frontend-dev sh -c "npm ci && npm run check"
   frontend-dev:
-    image: node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
+    image: node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
     profiles: [dev]
     working_dir: /ui
     environment:
@@ -530,7 +530,12 @@ services:
   # Certificate, key and htpasswd are created by the operator (see docs/docker.md).
   proxy:
     profiles: [proxy]
-    image: nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    # The official image, `slim`: no curl, no image, XSLT or GeoIP module, which
+    # this proxy never uses (#1465).  It runs as its own `nginx` user (uid 101, as
+    # nginx-unprivileged did): 8443 needs no privilege, and the two tmpfs below are
+    # the directories it writes.  Its "user directive" warning at startup is expected.
+    image: nginx:1.31-alpine-slim@sha256:16e1ee2677b0d3bd86f318c5d92e53e77fd84ee60a51313f712b805367059865
+    user: "101:101"
     depends_on:
       app:
         condition: service_healthy
@@ -543,6 +548,8 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+      - /run:uid=101,gid=101
+      - /var/cache/nginx:uid=101,gid=101
     cap_drop:
       - ALL
     security_opt:
@@ -614,7 +621,7 @@ services:
   # .secrets/db_password), created once with `openssl rand -hex 32 > ...` — see
   # docs/operations.md. Anonymous access and sign-up stay off.
   grafana:
-    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
     profiles: [monitoring]
     user: "472:472"                      # the image's own `grafana` user
     environment:
@@ -669,24 +676,23 @@ services:
   # for a second DNS answer to land in. docker/squid/squid.conf mirrors the
   # exact ranges pipeline/web_capture.py::_ip_is_public blocks.
   #
-  # Runs as the image's own `proxy` user (uid/gid 13) rather than root: with
-  # `cap_drop: [ALL]` the entrypoint's usual setuid/setgid privilege-drop has
-  # no capability to do it with and Squid aborts (measured) — starting
-  # already-unprivileged skips that step entirely. The ICMP pinger would lose
-  # its raw socket under `cap_drop: [ALL]`, so squid.conf turns it off. One
-  # "WARNING: no_suid: setuid(0): Operation not permitted" stays at startup:
-  # Squid tries to regain root before starting its log helper, and cannot.
+  # Runs as the image's own `_daemon_` user (uid/gid 584792), never root. The
+  # image's entrypoint is Pebble, a service manager that wants a writable state
+  # directory; Squid is started directly instead, as the only process (`-N`).
+  # The ICMP pinger would lose its raw socket under `cap_drop: [ALL]`, so
+  # squid.conf turns it off.
   capture-proxy:
-    # 24.04 LTS: `latest` pointed at 25.04, end of life since January 2026
-    # (audit B 8.2.6).  Despite the `6.6` tag, this digest ships Squid 6.14
-    # (24.04 updates); docker/squid/squid.conf starts clean on it.
-    image: ubuntu/squid:6.6-24.04_edge@sha256:d9c34c5ab74c6dd41cf1070d9b4221aac072e67e983527ca2d41512958f77506
-    user: "13:13"
+    # Squid 7.2 on Ubuntu 26.04 LTS, the `stable` channel: a chiselled image,
+    # without Perl, bash, coreutils or a package manager (#1465).  An LTS on
+    # purpose: `latest` has pointed at an end-of-life release (audit B 8.2.6).
+    image: ubuntu/squid:7.2-26.04_stable@sha256:ce85cbfd7261f87b3679b2972e65e275cbf32676219b3bd01ba4039f1fb6fd44
+    entrypoint: ["/usr/sbin/squid-gnutls", "-NYC", "-f", "/etc/squid/squid.conf"]
+    user: "584792:584792"
     read_only: true
     tmpfs:
-      - /run:uid=13,gid=13
-      - /var/spool/squid:uid=13,gid=13
-      - /var/log/squid:uid=13,gid=13
+      - /run:uid=584792,gid=584792
+      - /var/spool/squid:uid=584792,gid=584792
+      - /var/log/squid:uid=584792,gid=584792
     cap_drop:
       - ALL
     security_opt:
@@ -696,10 +702,10 @@ services:
     networks:
       - frontend
     healthcheck:
-      # bash, not CMD-SHELL: that runs /bin/sh, which is dash in this image and
-      # has no /dev/tcp ("Directory nonexistent", exit 2), so the check failed
-      # on every run whether Squid was listening or not.
-      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/3128"]
+      # The image has no bash or curl to open a connection with. `-k check` reads
+      # the configuration and signals the running process; Squid exits when it
+      # cannot listen on its port, so a live process is a listening one.
+      test: ["CMD", "/usr/sbin/squid-gnutls", "-k", "check", "-f", "/etc/squid/squid.conf"]
       interval: 30s
       timeout: 5s
       start_period: 10s

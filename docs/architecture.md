@@ -36,7 +36,7 @@ up -d postgres` from this repo without starting anything else.
 ```mermaid
 flowchart LR
     subgraph frontend [network frontend - has egress]
-        proxy["proxy (profile)\nnginx-unprivileged\nTLS + htpasswd :8443"]
+        proxy["proxy (profile)\nnginx\nTLS + htpasswd :8443"]
         app["app\nCTIPARSOR_ROLE=api\nFastAPI + React UI :8000\nauth gate (AUTH_MODE)"]
         worker["worker x N\nCTIPARSOR_ROLE=worker\nqueue loop + pipeline subprocess"]
         bootstrap["bootstrap (profile)\none-shot: models, corpora, rule store"]
@@ -82,7 +82,7 @@ flowchart LR
 | `cti-state` volume | — | `uploads/`, `output/`, `db-identity.json` (the PostgreSQL cluster each database was last seen on, ADR-0077), the private corpus overlay, and an empty `backups/` the entrypoint creates; the `backup` service writes its archives to `BACKUP_TARGET`, not here — no database file lives here any more | back it up with `pg-data-18`, at the same moment ([docker.md](docker.md#data-and-backups)) |
 | `cti-cache` volume | — | 2.6 GB of HuggingFace models, 0.2 GB of corpus clones | rebuildable with `bootstrap` |
 | `capture-proxy` | `ubuntu/squid` | forces the URL capture's traffic (Chromium's and the request filter's fetches) through an egress filter that refuses private, loopback and link-local destinations, closing the DNS-rebinding gap Python's own URL checks leave (`docker/squid/squid.conf`) | nothing persistent |
-| `proxy` (profile) | `nginxinc/nginx-unprivileged` | TLS termination and HTTP basic auth, the only thing meant to be published on a network | certs and htpasswd you provide |
+| `proxy` (profile) | `nginx` (slim) | TLS termination and HTTP basic auth, the only thing meant to be published on a network | certs and htpasswd you provide |
 | `ollama` (profile) | `ollama/ollama` | a local LLM for Stage 3 and Stage 1f, reachable only from `app` and `worker` | volume `ollama-models` |
 | `bootstrap` (profile) | same image, `command: bootstrap` | one shot: creates the schema, downloads the models, clones the corpora, builds the rule store | — |
 | `backup` (profile `backup`) | `postgres:18-alpine`, the image `postgres` uses | a daily `pg_dump` of the database and a tar of `cti-state`, into `BACKUP_TARGET` (default `./backups`), keeping the newest `BACKUP_KEEP` (7) pairs at `BACKUP_TIME` (02:30 UTC); writes a status file read by `/metrics` | the archives in `BACKUP_TARGET` |
@@ -118,10 +118,10 @@ secret (`.dockerignore`).
 | `bootstrap` | the application image, command `bootstrap` | Runs once: the schema (`api.db.init_db`), the models (`docker/warm_models.py`), the corpora (`scripts/sync_corpora.py`), the rule store (`scripts/build_detection_index.py`) and the stage report (`scripts/check_stages.py`). | nothing |
 | `postgres` | `postgres:18-alpine`, upstream | PostgreSQL. No project code: the other containers apply the schema (`api/migrations/`, ADR-0077). | 5432/tcp, `backend` only |
 | `capture-proxy` | `ubuntu/squid`, upstream | Squid, configured by `docker/squid/squid.conf` (mounted read-only): public addresses only, ports 80, 443, 8080 and 8443, no cache. | 3128/tcp, `frontend` |
-| `proxy` (profile) | `nginxinc/nginx-unprivileged`, upstream | nginx, configured by `docker/nginx/default.conf`: TLS 1.2 and 1.3, basic auth, uploads up to 72 MB (a 50 MB report and a 20 MB STIX baseline), a reverse proxy to `app:8000`. | 8443/tcp, HTTPS |
+| `proxy` (profile) | `nginx` (slim), upstream | nginx, configured by `docker/nginx/default.conf`: TLS 1.2 and 1.3, basic auth, uploads up to 72 MB (a 50 MB report and a 20 MB STIX baseline), a reverse proxy to `app:8000`. | 8443/tcp, HTTPS |
 | `ollama` (profile) | `ollama/ollama`, upstream | A local LLM. No project code. | 11434/tcp, `llm` |
 | `dev` (profile) | the `Dockerfile`'s `dev` stage, never published | The application image plus CI's tools, with the checkout bind-mounted over `/app`: tests, lint, type check, `cli`. | nothing |
-| `frontend-dev` (profile) | `node:26-bookworm-slim`, upstream | The Vite dev server over the bind-mounted `frontend/`, with the API proxied to `app:8000`. | 5173/tcp, host loopback |
+| `frontend-dev` (profile) | `node:26-trixie-slim`, upstream | The Vite dev server over the bind-mounted `frontend/`, with the API proxied to `app:8000`. | 5173/tcp, host loopback |
 
 `compose.yaml` pins the upstream images by digest, and Dependabot proposes
 new ones.

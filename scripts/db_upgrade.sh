@@ -51,7 +51,7 @@ IMPORTER="${PROJECT}-pg-upgrade-import"
 pinned_image() {
     case "$1" in
         17) echo "postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24" ;;
-        18) echo "postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873" ;;
+        18) echo "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5" ;;
         *)  echo "" ;;
     esac
 }

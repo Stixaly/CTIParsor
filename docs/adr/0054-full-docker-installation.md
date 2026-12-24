@@ -410,3 +410,10 @@ pin `node:26-bookworm-slim` by digest — `ARG NODE_IMAGE` in `Dockerfile:20`
 decision changes: `frontend-dev` still bind-mounts `frontend/` and runs Vite's
 dev server, and the image is digest-pinned like every other image the
 repository builds or pulls.
+
+## Amendment (2026-12-24) — both move to `node:26-trixie-slim`
+
+Same Node.js, on Debian 13 instead of Debian 12, which left regular security
+support in June 2026. Grype reports 28 vulnerabilities with a fix in the Debian
+12 image and none in this one (#1465). Only `dist/`, plain files, leaves the
+`ui` stage, so the images CTIParsor ships do not change.
