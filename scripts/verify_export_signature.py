@@ -15,7 +15,6 @@ if str(ROOT) not in sys.path:
 from pipeline.export_signing import (
     STATUS_UNVERIFIED,
     STATUS_VERIFIED,
-    ExportSigningError,
     SignedExportEnvelope,
     TrustStore,
     contains_private_key_material,
@@ -32,7 +31,7 @@ def _read_passphrase_from_env(var_name: str | None) -> bytes | None:
         return None
     raw = os.environ.get(var_name)
     if not raw:
-        raise ExportSigningError(f"Environment variable {var_name!r} is unset or empty.")
+        raise ValueError(f"Environment variable {var_name!r} is unset or empty.")
     return raw.encode("utf-8")
 
 
@@ -52,7 +51,7 @@ def _load_envelope_json(path: Path) -> SignedExportEnvelope:
     """Load and validate a detached signature envelope JSON file."""
     raw_text = path.read_text(encoding="utf-8")
     if contains_private_key_material(raw_text):
-        raise ExportSigningError("Private key material is forbidden in signature envelope files.")
+        raise ValueError("Private key material is forbidden in signature envelope files.")
     parsed = json.loads(raw_text)
     return SignedExportEnvelope.from_dict(parsed)
 
@@ -211,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
-    except (ExportSigningError, OSError, json.JSONDecodeError, ValueError) as exc:
+    except (OSError, json.JSONDecodeError, RuntimeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 

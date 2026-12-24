@@ -93,7 +93,7 @@ No function in `pipeline/export_signing.py` or
 3. **Rotation (`rotate_key` / `rotate`):** rotating an active key marks the old
    key `"retired"` (capping `not_after` at `retired_at` if earlier) and
    registers a new `"active"` key for the same `consumer_id`. A retired key
-   cannot sign new exports (`KeyLifecycleError`), but it **can still verify
+   cannot sign new exports (`ValueError`), but it **can still verify
    historical bundles** signed inside its validity window.
 4. **Revocation (`revoke_key` / `revoke`):** revoking a key marks it
    `"revoked"` with `revoked_at` and `revocation_reason`. Verification refuses
@@ -169,7 +169,7 @@ Key-loading errors never echo PEM contents or passphrases.
 ## Explicit limits
 
 - **No implicit key creation:** missing signing configuration produces
-  `SigningNotConfiguredError` or an `unverified`/`refused` result.
+  `RuntimeError` (`signing_not_configured: ...`) or an `unverified`/`refused` result.
 - **No automatic API/UI export wiring or contract change:** this issue delivers
   the reusable signing library, standalone CLI, specification, and tests without
   modifying existing HTTP routes, CLI contracts, database schemas, or UI flows.

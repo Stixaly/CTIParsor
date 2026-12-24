@@ -54,18 +54,6 @@ _PRIVATE_KEY_MARKER = "PRIVATE KEY"
 _ED25519_SIGNATURE_LEN = 64
 
 
-class ExportSigningError(Exception):
-    """Base exception for export signing and trust store failures."""
-
-
-class SigningNotConfiguredError(ExportSigningError):
-    """Raised when signing is requested without explicit key configuration."""
-
-
-class KeyLifecycleError(ExportSigningError):
-    """Raised on invalid key provisioning, loading, rotation, or revocation."""
-
-
 def _utc_now_iso() -> str:
     """Return the current UTC time formatted as ISO-8601 with trailing Z."""
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -74,16 +62,16 @@ def _utc_now_iso() -> str:
 def _parse_iso_timestamp(value: str, *, field_name: str = "timestamp") -> datetime:
     """Parse a timezone-aware ISO-8601 timestamp into UTC."""
     if not isinstance(value, str) or not value.strip():
-        raise KeyLifecycleError(f"{field_name} must be a non-empty ISO-8601 string.")
+        raise ValueError(f"{field_name} must be a non-empty ISO-8601 string.")
     normalized = value.strip()
     if normalized.endswith("Z"):
         normalized = normalized[:-1] + "+00:00"
     try:
         parsed = datetime.fromisoformat(normalized)
     except ValueError as exc:
-        raise KeyLifecycleError(f"{field_name} is not a valid ISO-8601 timestamp: {value!r}") from exc
+        raise ValueError(f"{field_name} is not a valid ISO-8601 timestamp: {value!r}") from exc
     if parsed.tzinfo is None:
-        raise KeyLifecycleError(f"{field_name} must include a timezone offset or trailing 'Z'.")
+        raise ValueError(f"{field_name} must include a timezone offset or trailing 'Z'.")
     return parsed.astimezone(timezone.utc)
 
 
@@ -97,14 +85,14 @@ def _normalize_iso_timestamp(
     if value is None:
         if default_now:
             return _utc_now_iso()
-        raise KeyLifecycleError(f"{field_name} is required.")
+        raise ValueError(f"{field_name} is required.")
     return _parse_iso_timestamp(value, field_name=field_name).isoformat().replace("+00:00", "Z")
 
 
 def _validate_identifier(value: str, *, field_name: str) -> str:
     """Validate that key_id and consumer_id contain only safe identifier characters."""
     if not isinstance(value, str) or not _SAFE_ID_RE.fullmatch(value):
-        raise KeyLifecycleError(
+        raise ValueError(
             f"{field_name} must match {_SAFE_ID_RE.pattern!r} (got invalid identifier)."
         )
     return value
@@ -129,15 +117,15 @@ def _public_key_to_pem(public_key: Ed25519PublicKey) -> str:
 def _load_public_key_from_pem(public_key_pem: str) -> Ed25519PublicKey:
     """Load and validate an Ed25519 public key from PEM text."""
     if not isinstance(public_key_pem, str) or not public_key_pem.strip():
-        raise KeyLifecycleError("public_key_pem must be a non-empty PEM string.")
+        raise ValueError("public_key_pem must be a non-empty PEM string.")
     if contains_private_key_material(public_key_pem):
-        raise ExportSigningError("Private key material is forbidden in public key metadata.")
+        raise ValueError("Private key material is forbidden in public key metadata.")
     try:
         loaded = serialization.load_pem_public_key(public_key_pem.encode("ascii"))
     except (UnicodeEncodeError, ValueError, TypeError, UnsupportedAlgorithm) as exc:
-        raise KeyLifecycleError("Invalid public_key_pem encoding.") from exc
+        raise ValueError("Invalid public_key_pem encoding.") from exc
     if not isinstance(loaded, Ed25519PublicKey):
-        raise KeyLifecycleError("Unsupported public key algorithm: only Ed25519 is supported.")
+        raise ValueError("Unsupported public key algorithm: only Ed25519 is supported.")
     return loaded
 
 
@@ -190,25 +178,25 @@ class SigningKeyMetadata:
         _validate_identifier(self.key_id, field_name="key_id")
         _validate_identifier(self.consumer_id, field_name="consumer_id")
         if self.algorithm not in SUPPORTED_ALGORITHMS:
-            raise KeyLifecycleError(f"Unsupported algorithm: {self.algorithm!r}.")
+            raise ValueError(f"Unsupported algorithm: {self.algorithm!r}.")
         if self.status not in KEY_STATUSES:
-            raise KeyLifecycleError(f"Invalid key status: {self.status!r}.")
+            raise ValueError(f"Invalid key status: {self.status!r}.")
         if contains_private_key_material(self):
-            raise ExportSigningError("Private key material is forbidden in SigningKeyMetadata.")
+            raise ValueError("Private key material is forbidden in SigningKeyMetadata.")
         _parse_iso_timestamp(self.created_at, field_name="created_at")
         nb = _parse_iso_timestamp(self.not_before, field_name="not_before")
         if self.not_after is not None:
             na = _parse_iso_timestamp(self.not_after, field_name="not_after")
             if na < nb:
-                raise KeyLifecycleError("not_after must not precede not_before.")
+                raise ValueError("not_after must not precede not_before.")
         if self.revoked_at is not None:
             _parse_iso_timestamp(self.revoked_at, field_name="revoked_at")
         if self.status == KEY_STATUS_REVOKED and (self.revoked_at is None or not self.revocation_reason):
-            raise KeyLifecycleError("Revoked keys must record revoked_at and revocation_reason.")
+            raise ValueError("Revoked keys must record revoked_at and revocation_reason.")
         _load_public_key_from_pem(self.public_key_pem)
         expected_fp = _compute_fingerprint_sha256(self.public_key_pem)
         if not hmac.compare_digest(self.fingerprint_sha256, expected_fp):
-            raise KeyLifecycleError("fingerprint_sha256 does not match public_key_pem.")
+            raise ValueError("fingerprint_sha256 does not match public_key_pem.")
 
     def load_public_key(self) -> Ed25519PublicKey:
         """Return the validated Ed25519 public key object for this metadata entry."""
@@ -230,16 +218,16 @@ class SigningKeyMetadata:
             "fingerprint_sha256": self.fingerprint_sha256,
         }
         if contains_private_key_material(data):
-            raise ExportSigningError("Private key material is forbidden in public key metadata.")
+            raise ValueError("Private key material is forbidden in public key metadata.")
         return data
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> SigningKeyMetadata:
         """Deserialize and validate public key metadata from a mapping."""
         if not isinstance(data, Mapping):
-            raise ExportSigningError("SigningKeyMetadata entry must be a JSON object.")
+            raise ValueError("SigningKeyMetadata entry must be a JSON object.")
         if contains_private_key_material(data):
-            raise ExportSigningError("Private key material is forbidden in public key metadata.")
+            raise ValueError("Private key material is forbidden in public key metadata.")
         required = (
             "key_id",
             "algorithm",
@@ -252,7 +240,7 @@ class SigningKeyMetadata:
         )
         missing = [field for field in required if field not in data]
         if missing:
-            raise KeyLifecycleError(f"SigningKeyMetadata is missing required fields: {missing}.")
+            raise ValueError(f"SigningKeyMetadata is missing required fields: {missing}.")
         return cls(
             key_id=str(data["key_id"]),
             algorithm=str(data["algorithm"]),
@@ -288,7 +276,7 @@ class SignedExportEnvelope:
     def __post_init__(self) -> None:
         """Reject any private key material embedded inside an envelope."""
         if contains_private_key_material(self):
-            raise ExportSigningError("Private key material is forbidden in SignedExportEnvelope.")
+            raise ValueError("Private key material is forbidden in SignedExportEnvelope.")
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the signature envelope to a JSON-compatible dictionary."""
@@ -305,16 +293,16 @@ class SignedExportEnvelope:
             "note": self.note,
         }
         if contains_private_key_material(data):
-            raise ExportSigningError("Private key material is forbidden in SignedExportEnvelope.")
+            raise ValueError("Private key material is forbidden in SignedExportEnvelope.")
         return data
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> SignedExportEnvelope:
         """Deserialize a detached signature envelope from a JSON object mapping."""
         if not isinstance(data, Mapping):
-            raise ExportSigningError("SignedExportEnvelope must be a JSON object.")
+            raise ValueError("SignedExportEnvelope must be a JSON object.")
         if contains_private_key_material(data):
-            raise ExportSigningError("Private key material is forbidden in SignedExportEnvelope.")
+            raise ValueError("Private key material is forbidden in SignedExportEnvelope.")
         required = (
             "schema_version",
             "algorithm",
@@ -328,10 +316,10 @@ class SignedExportEnvelope:
         )
         missing = [field for field in required if field not in data]
         if missing:
-            raise ExportSigningError(f"SignedExportEnvelope is missing required fields: {missing}.")
+            raise ValueError(f"SignedExportEnvelope is missing required fields: {missing}.")
         payload_len = data["payload_bytes_len"]
         if not isinstance(payload_len, int) or isinstance(payload_len, bool) or payload_len < 0:
-            raise ExportSigningError("payload_bytes_len must be a non-negative integer.")
+            raise ValueError("payload_bytes_len must be a non-negative integer.")
         return cls(
             schema_version=str(data["schema_version"]),
             algorithm=str(data["algorithm"]),
@@ -362,14 +350,14 @@ class VerificationResult:
     def __post_init__(self) -> None:
         """Ensure status is recognized, valid aligns strictly with verified, and no secrets exist."""
         if self.status not in VERIFICATION_STATUSES:
-            raise ExportSigningError(f"Invalid verification status: {self.status!r}.")
+            raise ValueError(f"Invalid verification status: {self.status!r}.")
         expected_valid = self.status == STATUS_VERIFIED
         if self.valid is not expected_valid:
-            raise ExportSigningError(
+            raise ValueError(
                 f"VerificationResult.valid must be {expected_valid} when status is {self.status!r}."
             )
         if contains_private_key_material(self):
-            raise ExportSigningError("Private key material is forbidden in VerificationResult.")
+            raise ValueError("Private key material is forbidden in VerificationResult.")
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the verification outcome to a JSON-compatible dictionary."""
@@ -395,7 +383,7 @@ def build_signing_input(
 ) -> bytes:
     """Build domain-separated signed bytes binding envelope metadata to raw export bytes."""
     if not isinstance(payload_bytes, bytes):
-        raise ExportSigningError("payload_bytes must be raw bytes.")
+        raise ValueError("payload_bytes must be raw bytes.")
     digest = hashlib.sha256(payload_bytes).hexdigest() if payload_sha256 is None else payload_sha256
     header = (
         f"{SIGNATURE_SCHEMA_VERSION}\n"
@@ -440,7 +428,7 @@ def generate_signing_keypair(
         encryption: serialization.KeySerializationEncryption = serialization.NoEncryption()
     else:
         if not isinstance(passphrase, bytes) or not passphrase:
-            raise KeyLifecycleError("Passphrase must be non-empty bytes when provided.")
+            raise ValueError("Passphrase must be non-empty bytes when provided.")
         encryption = serialization.BestAvailableEncryption(passphrase)
 
     private_key = Ed25519PrivateKey.generate()
@@ -473,17 +461,17 @@ def load_private_key_from_pem(
 ) -> Ed25519PrivateKey:
     """Load an Ed25519 private key from PEM without leaking key material on error."""
     if not isinstance(private_pem, bytes) or not private_pem.strip():
-        raise KeyLifecycleError("Private key PEM must be non-empty bytes.")
+        raise ValueError("Private key PEM must be non-empty bytes.")
     if passphrase is not None and not isinstance(passphrase, bytes):
-        raise KeyLifecycleError("Passphrase must be bytes when provided.")
+        raise ValueError("Passphrase must be bytes when provided.")
     try:
         loaded = serialization.load_pem_private_key(private_pem, password=passphrase)
     except (TypeError, ValueError, UnsupportedAlgorithm) as exc:
-        raise KeyLifecycleError(
+        raise ValueError(
             "Failed to load signing key PEM: corrupt key data or incorrect passphrase."
         ) from exc
     if not isinstance(loaded, Ed25519PrivateKey):
-        raise KeyLifecycleError("Unsupported private key algorithm: only Ed25519 is supported.")
+        raise ValueError("Unsupported private key algorithm: only Ed25519 is supported.")
     return loaded
 
 
@@ -498,13 +486,13 @@ class TrustStore:
     ) -> None:
         """Initialize a trust store containing only public SigningKeyMetadata entries."""
         if schema_version != TRUST_STORE_SCHEMA_VERSION:
-            raise ExportSigningError(f"Unsupported trust store schema version: {schema_version!r}.")
+            raise ValueError(f"Unsupported trust store schema version: {schema_version!r}.")
         self.schema_version = schema_version
         self._keys: dict[str, SigningKeyMetadata] = {}
         if keys is not None:
             for key_id, metadata in keys.items():
                 if metadata.key_id != key_id:
-                    raise KeyLifecycleError(
+                    raise ValueError(
                         f"TrustStore mapping key {key_id!r} does not match metadata key_id {metadata.key_id!r}."
                     )
                 self.add_key(metadata)
@@ -517,11 +505,11 @@ class TrustStore:
     def add_key(self, metadata: SigningKeyMetadata, *, replace: bool = False) -> None:
         """Add a validated public key entry, refusing duplicates unless replace is True."""
         if not isinstance(metadata, SigningKeyMetadata):
-            raise ExportSigningError("TrustStore accepts only SigningKeyMetadata instances.")
+            raise ValueError("TrustStore accepts only SigningKeyMetadata instances.")
         if contains_private_key_material(metadata):
-            raise ExportSigningError("Private key material is forbidden in TrustStore.")
+            raise ValueError("Private key material is forbidden in TrustStore.")
         if metadata.key_id in self._keys and not replace:
-            raise KeyLifecycleError(f"Key {metadata.key_id!r} already exists in trust store.")
+            raise ValueError(f"Key {metadata.key_id!r} already exists in trust store.")
         self._keys[metadata.key_id] = metadata
 
     def get_key(self, key_id: str) -> SigningKeyMetadata | None:
@@ -538,25 +526,25 @@ class TrustStore:
         """Retire an active key and register a new active replacement for the same consumer."""
         old_meta = self._keys.get(old_key_id)
         if old_meta is None:
-            raise KeyLifecycleError(f"Cannot rotate unknown key_id {old_key_id!r}.")
+            raise ValueError(f"Cannot rotate unknown key_id {old_key_id!r}.")
         if old_meta.status != KEY_STATUS_ACTIVE:
-            raise KeyLifecycleError(
+            raise ValueError(
                 f"Cannot rotate key {old_key_id!r} because its status is {old_meta.status!r}."
             )
         if new_metadata.key_id == old_key_id or new_metadata.key_id in self._keys:
-            raise KeyLifecycleError(f"Replacement key_id {new_metadata.key_id!r} already exists.")
+            raise ValueError(f"Replacement key_id {new_metadata.key_id!r} already exists.")
         if new_metadata.consumer_id != old_meta.consumer_id:
-            raise KeyLifecycleError(
+            raise ValueError(
                 "Replacement key consumer_id must match the rotated key's consumer_id."
             )
         if new_metadata.status != KEY_STATUS_ACTIVE:
-            raise KeyLifecycleError("Replacement key must have status 'active'.")
+            raise ValueError("Replacement key must have status 'active'.")
 
         retired_ts = _normalize_iso_timestamp(retired_at, default_now=True, field_name="retired_at")
         retired_dt = _parse_iso_timestamp(retired_ts, field_name="retired_at")
         old_nb_dt = _parse_iso_timestamp(old_meta.not_before, field_name="not_before")
         if retired_dt < old_nb_dt:
-            raise KeyLifecycleError("retired_at must not precede the rotated key's not_before timestamp.")
+            raise ValueError("retired_at must not precede the rotated key's not_before timestamp.")
 
         effective_not_after = old_meta.not_after
         if effective_not_after is None or retired_dt < _parse_iso_timestamp(
@@ -583,11 +571,11 @@ class TrustStore:
         """Mark a key as revoked with a timestamp and non-empty reason."""
         existing = self._keys.get(key_id)
         if existing is None:
-            raise KeyLifecycleError(f"Cannot revoke unknown key_id {key_id!r}.")
+            raise ValueError(f"Cannot revoke unknown key_id {key_id!r}.")
         if not isinstance(reason, str) or not reason.strip():
-            raise KeyLifecycleError("Revocation reason must be a non-empty string.")
+            raise ValueError("Revocation reason must be a non-empty string.")
         if contains_private_key_material(reason):
-            raise ExportSigningError("Private key material is forbidden in revocation reason.")
+            raise ValueError("Private key material is forbidden in revocation reason.")
         revoked_ts = _normalize_iso_timestamp(revoked_at, default_now=True, field_name="revoked_at")
         revoked_meta = dataclasses.replace(
             existing,
@@ -605,22 +593,22 @@ class TrustStore:
             "keys": [self._keys[key_id].to_dict() for key_id in sorted(self._keys)],
         }
         if contains_private_key_material(payload):
-            raise ExportSigningError("Private key material is forbidden in TrustStore output.")
+            raise ValueError("Private key material is forbidden in TrustStore output.")
         return payload
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> TrustStore:
         """Deserialize and validate a trust store from a JSON object mapping."""
         if not isinstance(data, Mapping):
-            raise ExportSigningError("Trust store JSON root must be an object.")
+            raise ValueError("Trust store JSON root must be an object.")
         if contains_private_key_material(data):
-            raise ExportSigningError("Private key material is forbidden in TrustStore input.")
+            raise ValueError("Private key material is forbidden in TrustStore input.")
         schema_version = str(data.get("schema_version", ""))
         if schema_version != TRUST_STORE_SCHEMA_VERSION:
-            raise ExportSigningError(f"Unsupported trust store schema version: {schema_version!r}.")
+            raise ValueError(f"Unsupported trust store schema version: {schema_version!r}.")
         raw_keys = data.get("keys")
         if not isinstance(raw_keys, list):
-            raise ExportSigningError("Trust store 'keys' field must be a list.")
+            raise ValueError("Trust store 'keys' field must be a list.")
         store = cls(schema_version=schema_version)
         for entry in raw_keys:
             store.add_key(SigningKeyMetadata.from_dict(entry))
@@ -630,7 +618,7 @@ class TrustStore:
         """Write the public trust store as canonical UTF-8 JSON."""
         encoded = json.dumps(self.to_dict(), indent=2, sort_keys=True) + "\n"
         if contains_private_key_material(encoded):
-            raise ExportSigningError("Private key material is forbidden in trust store files.")
+            raise ValueError("Private key material is forbidden in trust store files.")
         Path(path).write_text(encoded, encoding="utf-8")
 
     @classmethod
@@ -638,11 +626,11 @@ class TrustStore:
         """Load and validate a public trust store JSON file."""
         raw_text = Path(path).read_text(encoding="utf-8")
         if contains_private_key_material(raw_text):
-            raise ExportSigningError("Private key material is forbidden in trust store files.")
+            raise ValueError("Private key material is forbidden in trust store files.")
         try:
             parsed = json.loads(raw_text)
         except json.JSONDecodeError as exc:
-            raise ExportSigningError(f"Invalid trust store JSON: {exc}") from exc
+            raise ValueError(f"Invalid trust store JSON: {exc}") from exc
         return cls.from_dict(parsed)
 
 
@@ -657,13 +645,13 @@ def sign_export_bytes(
 ) -> SignedExportEnvelope:
     """Sign exact raw export bytes with an explicitly configured Ed25519 private key."""
     if private_key is None or not key_id or not consumer_id:
-        raise SigningNotConfiguredError(
-            "Explicit private_key, key_id, and consumer_id are required to sign exports."
+        raise RuntimeError(
+            "signing_not_configured: Explicit private_key, key_id, and consumer_id are required to sign exports."
         )
     if not isinstance(payload_bytes, bytes):
-        raise ExportSigningError("payload_bytes must be raw bytes.")
+        raise ValueError("payload_bytes must be raw bytes.")
     if not isinstance(private_key, Ed25519PrivateKey):
-        raise KeyLifecycleError("Unsupported private key algorithm: only Ed25519 is supported.")
+        raise ValueError("Unsupported private key algorithm: only Ed25519 is supported.")
     _validate_identifier(key_id, field_name="key_id")
     _validate_identifier(consumer_id, field_name="consumer_id")
 
@@ -673,19 +661,19 @@ def sign_export_bytes(
     if trust_store is not None:
         metadata = trust_store.get_key(key_id)
         if metadata is None:
-            raise KeyLifecycleError(f"Signing key {key_id!r} is not registered in the trust store.")
+            raise ValueError(f"Signing key {key_id!r} is not registered in the trust store.")
         if metadata.consumer_id != consumer_id:
-            raise KeyLifecycleError(
+            raise ValueError(
                 f"Signing key {key_id!r} is bound to a different consumer_id."
             )
         actual_pub = _public_key_raw_bytes(private_key.public_key())
         expected_pub = _public_key_raw_bytes(metadata.load_public_key())
         if not hmac.compare_digest(actual_pub, expected_pub):
-            raise KeyLifecycleError(
+            raise ValueError(
                 f"Private key does not match the public key registered for {key_id!r}."
             )
         if metadata.status != KEY_STATUS_ACTIVE:
-            raise KeyLifecycleError(
+            raise ValueError(
                 f"Signing key {key_id!r} cannot sign new exports (status is {metadata.status!r})."
             )
         not_before_dt = _parse_iso_timestamp(metadata.not_before, field_name="not_before")
@@ -695,7 +683,7 @@ def sign_export_bytes(
             else None
         )
         if signed_dt < not_before_dt or (not_after_dt is not None and signed_dt > not_after_dt):
-            raise KeyLifecycleError(
+            raise ValueError(
                 f"Signing timestamp {signed_ts!r} is outside validity window for key {key_id!r}."
             )
 
@@ -734,7 +722,7 @@ def sign_export_or_unverified(
 ) -> tuple[SignedExportEnvelope | None, VerificationResult]:
     """Sign export bytes when configured, or return unverified/refused without creating keys."""
     if not isinstance(payload_bytes, bytes):
-        raise ExportSigningError("payload_bytes must be raw bytes.")
+        raise ValueError("payload_bytes must be raw bytes.")
     payload_sha256 = hashlib.sha256(payload_bytes).hexdigest()
     if private_key is None or not key_id or not consumer_id:
         if require_signed:
@@ -789,7 +777,7 @@ def verify_export_bytes(
 ) -> VerificationResult:
     """Verify a detached Ed25519 signature envelope against exact raw export bytes."""
     if not isinstance(payload_bytes, bytes):
-        raise ExportSigningError("payload_bytes must be raw bytes.")
+        raise ValueError("payload_bytes must be raw bytes.")
     actual_sha256 = hashlib.sha256(payload_bytes).hexdigest()
 
     def _result(status: str, reason_code: str, message: str) -> VerificationResult:
@@ -855,13 +843,13 @@ def verify_export_bytes(
 
     try:
         signed_dt = _parse_iso_timestamp(envelope.signed_at, field_name="signed_at")
-    except KeyLifecycleError as exc:
+    except ValueError as exc:
         return _result(STATUS_REFUSED, "invalid_signed_at", str(exc))
 
     if reference_time is not None:
         try:
             ref_dt = _parse_iso_timestamp(reference_time, field_name="reference_time")
-        except KeyLifecycleError as exc:
+        except ValueError as exc:
             return _result(STATUS_REFUSED, "invalid_reference_time", str(exc))
         if signed_dt > ref_dt:
             return _result(

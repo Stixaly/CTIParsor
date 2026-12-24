@@ -18,10 +18,7 @@ from pipeline.export_signing import (
     STATUS_REFUSED,
     STATUS_UNVERIFIED,
     STATUS_VERIFIED,
-    ExportSigningError,
-    KeyLifecycleError,
     SignedExportEnvelope,
-    SigningNotConfiguredError,
     TrustStore,
     contains_private_key_material,
     generate_signing_keypair,
@@ -205,7 +202,7 @@ def test_key_rotation_retires_old_key_and_preserves_historical_verification() ->
     assert retired.status == "retired"
 
     # Retired key can NO longer sign new exports.
-    with pytest.raises(KeyLifecycleError, match="retired"):
+    with pytest.raises(ValueError, match="retired"):
         sign_export_bytes(
             payload_new,
             private_key=old_priv,
@@ -311,7 +308,7 @@ def test_unknown_key_returns_unverified() -> None:
 
 def test_missing_key_config_never_creates_key_implicitly() -> None:
     payload = b'{"bundle":"unsigned"}'
-    with pytest.raises(SigningNotConfiguredError):
+    with pytest.raises(RuntimeError, match="signing_not_configured"):
         sign_export_bytes(payload, private_key=None, key_id=None, consumer_id=None)
 
     env_opt, res_opt = sign_export_or_unverified(payload, require_signed=False)
@@ -338,7 +335,7 @@ def test_encrypted_private_key_backup_and_error_hygiene() -> None:
     assert loaded is not None
 
     # Wrong passphrase raises cleanly without leaking PEM or passphrase.
-    with pytest.raises(KeyLifecycleError) as exc_info:
+    with pytest.raises(ValueError) as exc_info:
         load_private_key_from_pem(private_pem, passphrase=wrong_pass)
     msg = str(exc_info.value)
     assert not contains_private_key_material(msg)
@@ -352,7 +349,7 @@ def test_encrypted_private_key_backup_and_error_hygiene() -> None:
         format=serialization.PrivateFormat.PKCS8,
         encryption_algorithm=serialization.NoEncryption(),
     )
-    with pytest.raises(KeyLifecycleError, match="only Ed25519"):
+    with pytest.raises(ValueError, match="only Ed25519"):
         load_private_key_from_pem(rsa_pem)
 
 
@@ -379,7 +376,7 @@ def test_secret_hygiene_guards() -> None:
     # TrustStore refuses injected private key material.
     poisoned = store.to_dict()
     poisoned["keys"][0]["public_key_pem"] = private_pem.decode("ascii")
-    with pytest.raises(ExportSigningError, match="Private key material"):
+    with pytest.raises(ValueError, match="Private key material"):
         TrustStore.from_dict(poisoned)
 
 
