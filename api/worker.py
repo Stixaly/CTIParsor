@@ -538,7 +538,8 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
     # its occurrences, else the span of its verbatim citation (`entity_quotes`,
     # the citation the prompt now asks for).  A name without a locatable
     # citation keeps an empty mention list — "no proof" stays visible.
-    from pipeline.object_mentions import entity_mentions, mentions_to_json
+    from pipeline.object_mentions import MentionIndex, entity_mentions, mentions_to_json
+    _index = MentionIndex(report_text or "")      # one for every name of the report (#1411)
     _quotes = {q.name.lower(): (q.evidence_text or "").strip()
                for q in getattr(llm_result, "entity_quotes", []) if q.name}
 
@@ -546,7 +547,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
         if not report_text or not name:
             return None
         try:
-            return mentions_to_json(entity_mentions(report_text, name, quote=quote or None))
+            return mentions_to_json(entity_mentions(report_text, name, quote=quote or None, index=_index))
         except Exception as exc:   # locating must never fail a job
             logger.warning(f"[Worker] job {job_id}: mentions of {name!r} not located: "
                            f"{type(exc).__name__}: {exc}")

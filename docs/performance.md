@@ -200,6 +200,28 @@ takes to carry 32 MiB is not in these figures.
 The API still reads the whole bundle from PostgreSQL to serve the bundle view,
 and to compute its ETag. The harness is not in the repository.
 
+## Locating the names an LLM adds (#1411)
+
+Stages 3doc and 4 look for each name of the LLM in the report. Each search built
+its own index of the text; one index now serves all the names of a pass, and is
+dropped after it. The opt-in two-pass mode of Stage 3 (`TWO_PASS_RELATIONS`) does
+the same with one index per chunk; it is not in this table.
+
+`scripts/bench_mentions.py` measures it on synthetic reports of 50 names (WSL2,
+Python 3.12, 2026-12-24). Median CPU of 5 rounds, `075c8549` and the new code in
+turn (AB, BA, ...):
+
+| Report | 50 names located, before / after | Whole pipeline, before / after | Indexes built, before / after | Peak Python memory, before / after |
+|---|---:|---:|---:|---:|
+| 10,076 characters | 48 / 1.7 ms | 0.68 / 0.59 s | 101 / 3 | 3.1 / 3.1 MiB |
+| 21,052 characters | 104 / 4.0 ms | 1.10 / 0.91 s | 101 / 3 | 4.4 / 4.3 MiB |
+| 105,077 characters | 547 / 34 ms | 5.38 / 4.33 s | 101 / 3 | 14.5 / 14.1 MiB |
+
+At each size, the slowest round of the new code is faster than the fastest of the
+old one. The whole pipeline runs with a fixed answer in place of the LLM: with a
+real one, its calls take minutes and this gain is not visible. The mentions are
+the same: `tests/test_issue_1411.py` compares them.
+
 ## Before/after evidence for #1062–#1066
 
 Capture a before and an after artifact with the same workload, hardware and

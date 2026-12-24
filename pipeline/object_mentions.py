@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Collection, Mapping, Sequence
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from api.logging_config import get_logger
@@ -292,12 +293,33 @@ def _whole_token(low: str, needle: str, idx: int, end: int) -> bool:
 class MentionIndex:
     """One lowered view of the report text, with the offset map back to the
     original and the sentence bounds — built once per document, not per
-    entity, so locating hundreds of entities stays one pass over the text."""
+    entity, so locating hundreds of entities stays one pass over the text.
+
+    Each view is built when it is first read (#1411): a caller makes one index
+    before its loop, and it costs nothing when the loop locates no name.  It
+    holds the text, so it lives as long as the loop, never in a module cache."""
 
     def __init__(self, text: str) -> None:
         self.text = text
-        self.low, self.imap = _lower_with_map(text)
-        self.bounds = sentence_bounds(text)
+
+    @cached_property
+    def _lowered(self) -> tuple[str, list[int]]:
+        return _lower_with_map(self.text)
+
+    @property
+    def low(self) -> str:
+        """The text in lower case."""
+        return self._lowered[0]
+
+    @property
+    def imap(self) -> list[int]:
+        """For each character of `low`, its offset in the text."""
+        return self._lowered[1]
+
+    @cached_property
+    def bounds(self) -> list[tuple[int, int]]:
+        """The start and end of each sentence of the text."""
+        return sentence_bounds(self.text)
 
     def spans(self, value: str, *, entity_type: str = "", written: str | None = None,
               limit: int = MENTION_CAP) -> list[tuple[int, int]]:
@@ -405,16 +427,20 @@ def locate_mentions(text: str, entities: Sequence[RawEntity], *,
 
 def entity_mentions(text: str, value: str, *, entity_type: str = "",
                     written: str | None = None, quote: str | None = None,
-                    limit: int = MENTION_CAP) -> list[Mention]:
+                    limit: int = MENTION_CAP, index: MentionIndex | None = None) -> list[Mention]:
     """The mentions of ONE entity (value) in `text`: every whole-token
     occurrence of the value (and its written/defanged spellings).  When the
     value is nowhere in the text but a verbatim `quote` is locatable (the LLM's
     citation, evidence_span.locate), the quote's span is the mention — a
     paraphrased name still gets its proof.  No citation, no occurrence:
-    an empty list, the "no proof" state (#966)."""
+    an empty list, the "no proof" state (#966).
+
+    `index`: the index of `text`, for a caller that locates several names in it
+    (#1411).  An index of another text is not used."""
     if not text or not value:
         return []
-    index = MentionIndex(text)
+    if index is None or index.text != text:
+        index = MentionIndex(text)
     spans = index.spans(value, entity_type=entity_type, written=written, limit=limit)
     mentions, _dropped = spans_to_mentions(index, spans, limit=limit)
     if not mentions and quote:
