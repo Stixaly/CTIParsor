@@ -106,8 +106,8 @@ def test_adr_0054_appends_a_dated_node_26_amendment() -> None:
 def test_the_pinned_images_are_the_source_of_truth_for_node_26() -> None:
     dockerfile = _read("Dockerfile")
     compose = _read("compose.yaml")
-    assert re.search(r'^ARG NODE_IMAGE="node:26-bookworm-slim@sha256:[0-9a-f]{64}"', dockerfile, flags=re.M)
-    assert re.search(r"^    image: node:26-bookworm-slim@sha256:[0-9a-f]{64}$", compose, flags=re.M)
+    assert re.search(r'^ARG NODE_IMAGE="node:26-trixie-slim@sha256:[0-9a-f]{64}"', dockerfile, flags=re.M)
+    assert re.search(r"^    image: node:26-trixie-slim@sha256:[0-9a-f]{64}$", compose, flags=re.M)
 
 
 def test_adr_index_mentions_the_0054_amendment() -> None:

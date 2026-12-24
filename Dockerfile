@@ -17,7 +17,7 @@
 # Base images are pinned by digest, like compose.yaml's: a tag can be re-pushed,
 # a digest cannot. Dependabot (.github/dependabot.yml) proposes new digests.
 
-ARG NODE_IMAGE="node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f"
+ARG NODE_IMAGE="node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e"
 ARG PY_IMAGE="python:3.14-slim-bookworm@sha256:b295aff0442bf828c71e01c8e6f4eab2076635fd84acc31099132efda6baffb7"
 ARG INSTALL_CAPTURE="true"
 ARG GIT_REV=""
