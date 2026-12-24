@@ -1,0 +1,1135 @@
+"""Atomic drop-folder inbox and quarantine contract (#693).
+
+Implements a stdlib-only, crash-safe ingestion drop folder with two explicit
+deposit protocols (``atomic_rename`` and ``ready_marker``), multi-worker
+atomic claiming via :func:`os.replace`, inter-process SHA-256 deduplication
+backed by ``fcntl.flock``, strict TLP sidecar validation, hostile-file and
+symlink refusal, disk-full deferral, and stale-claim crash recovery.
+"""
+from __future__ import annotations
+
+import errno
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import tempfile
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+INBOX_SCHEMA_VERSION = "ctiparsor-inbox-drop/1"
+DEFAULT_ALLOWED_EXTENSIONS = frozenset(
+    {".pdf", ".docx", ".pptx", ".xlsx", ".csv", ".html", ".htm", ".txt", ".md"}
+)
+DEFAULT_MAX_FILE_BYTES = 50 * 1024 * 1024
+DEFAULT_MIN_FREE_BYTES = 64 * 1024 * 1024
+DEFAULT_PARTIAL_SUFFIXES = (".part", ".tmp", ".uploading", ".inprogress")
+VALID_TLP_LEVELS = frozenset(
+    {"TLP:CLEAR", "TLP:GREEN", "TLP:AMBER", "TLP:AMBER+STRICT", "TLP:RED"}
+)
+VALID_DEPOSIT_MODES = ("atomic_rename", "ready_marker")
+VALID_RECEIPT_STATUSES = frozenset(
+    {
+        "enqueued",
+        "duplicate",
+        "rejected",
+        "skipped_partial",
+        "deferred_disk_full",
+        "recovered",
+    }
+)
+
+_SIDECAR_SUFFIXES = (".ready", ".reason.json", ".meta.json", ".tlp")
+_MAX_TLP_SIDECAR_BYTES = 64
+_HASH_CHUNK_BYTES = 65536
+_SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_META_SUFFIX = ".meta.json"
+
+DiskUsageFn = Callable[[Path], shutil._ntuple_diskusage]
+ClockFn = Callable[[], float]
+EnqueueFn = Callable[[Path, dict[str, Any]], str]
+
+
+def _format_utc(epoch: float) -> str:
+    """Format an epoch timestamp as an ISO-8601 UTC string."""
+    return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat()
+
+
+def _has_control_chars(value: str) -> bool:
+    """Return True if ``value`` contains NUL or ASCII control characters."""
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+
+
+def _is_unsafe_filename(name: str) -> bool:
+    """Return True if a directory entry name violates safe filename rules."""
+    if not name or name in {".", ".."}:
+        return True
+    if "/" in name or "\\" in name or ".." in name:
+        return True
+    return _has_control_chars(name)
+
+
+def _is_sidecar_name(name: str) -> bool:
+    """Return True if ``name`` ends with a reserved drop-folder sidecar suffix."""
+    lower = name.lower()
+    return lower.endswith(_SIDECAR_SUFFIXES)
+
+
+def _is_partial_suffix(name: str) -> bool:
+    """Return True if ``name`` ends with a known temporary/partial upload suffix."""
+    lower = name.lower()
+    return lower.endswith(DEFAULT_PARTIAL_SUFFIXES)
+
+
+def _safe_token(raw: str, *, fallback: str = "file", max_len: int = 64) -> str:
+    """Sanitize an identifier or stem for use inside processing claim filenames."""
+    cleaned = _SAFE_NAME_RE.sub("_", raw).strip("._-")
+    if not cleaned:
+        return fallback
+    return cleaned[:max_len]
+
+
+def _normalize_extensions(extensions: frozenset[str]) -> frozenset[str]:
+    """Normalize allowed extensions to lowercase strings with a leading dot."""
+    normalized: set[str] = set()
+    for ext in extensions:
+        item = ext.strip().lower()
+        if not item:
+            continue
+        if not item.startswith("."):
+            item = f".{item}"
+        normalized.add(item)
+    return frozenset(normalized)
+
+
+def _sha256_file(path: Path) -> str:
+    """Compute the SHA-256 hex digest of a regular file using 64 KiB chunks."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while True:
+            chunk = handle.read(_HASH_CHUNK_BYTES)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _unique_dest_path(target_dir: Path, filename: str) -> Path:
+    """Return a non-clobbering path inside ``target_dir`` without following symlinks."""
+    candidate = target_dir / filename
+    if not os.path.lexists(candidate):
+        return candidate
+    suffix = Path(filename).suffix
+    stem = filename[: -len(suffix)] if suffix else filename
+    counter = 2
+    while True:
+        alt = target_dir / f"{stem}.{counter}{suffix}"
+        if not os.path.lexists(alt):
+            return alt
+        counter += 1
+
+
+def _atomic_write_json(target_path: Path, payload: dict[str, Any]) -> None:
+    """Atomically write JSON to ``target_path`` via a sibling temp file and fsync."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    serialized = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target_path.parent,
+            prefix=".",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(serialized)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, target_path)
+    except OSError:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError as cleanup_err:
+                _ = cleanup_err
+        raise
+
+
+def _read_json_file(path: Path) -> dict[str, Any]:
+    """Read and parse a JSON object file."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(f"Expected JSON object in {path}")
+    return raw
+
+
+def _remove_file_if_present(path: Path) -> None:
+    """Remove a single sidecar file if it exists, ignoring ``FileNotFoundError``."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return
+    if stat.S_ISDIR(st.st_mode):
+        return
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return
+
+
+@contextmanager
+def _file_lock(lock_path: Path) -> Iterator[None]:
+    """Acquire an exclusive inter-process ``fcntl.flock`` lock on ``lock_path``."""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+", encoding="utf-8") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+@dataclass(frozen=True)
+class InboxLayout:
+    """Filesystem layout for the atomic drop-folder inbox and quarantine."""
+
+    root_dir: Path
+
+    @property
+    def incoming(self) -> Path:
+        """Directory where external producers deposit files atomically."""
+        return self.root_dir / "incoming"
+
+    @property
+    def processing(self) -> Path:
+        """Directory holding claimed files and their ``.meta.json`` journals."""
+        return self.root_dir / "processing"
+
+    @property
+    def done(self) -> Path:
+        """Directory holding files successfully handed off to ``enqueue_fn``."""
+        return self.root_dir / "done"
+
+    @property
+    def rejected(self) -> Path:
+        """Quarantine directory holding refused files and ``.reason.json`` sidecars."""
+        return self.root_dir / "rejected"
+
+    @property
+    def state(self) -> Path:
+        """Directory holding deduplication ledger state and lock files."""
+        return self.root_dir / "state"
+
+    @property
+    def ledger_path(self) -> Path:
+        """Append-only JSONL ledger mapping SHA-256 digests to durable job IDs."""
+        return self.state / "ledger.jsonl"
+
+    @property
+    def ledger_lock_path(self) -> Path:
+        """Lock file guarding concurrent ledger checks, enqueues, and appends."""
+        return self.state / "ledger.lock"
+
+    def ensure_dirs(self) -> None:
+        """Create all required inbox subdirectories safely with ``exist_ok=True``."""
+        for directory in (self.incoming, self.processing, self.done, self.rejected, self.state):
+            directory.mkdir(parents=True, exist_ok=True)
+
+    def to_dict(self) -> dict[str, str]:
+        """Serialize the resolved directory layout paths to a JSON-friendly dict."""
+        return {
+            "root_dir": str(self.root_dir),
+            "incoming": str(self.incoming),
+            "processing": str(self.processing),
+            "done": str(self.done),
+            "rejected": str(self.rejected),
+            "state": str(self.state),
+            "ledger_path": str(self.ledger_path),
+            "ledger_lock_path": str(self.ledger_lock_path),
+        }
+
+
+@dataclass(frozen=True)
+class InboxConfig:
+    """Validated runtime configuration for :class:`InboxDropProcessor`."""
+
+    root_dir: Path
+    worker_id: str
+    deposit_mode: str = "atomic_rename"
+    allowed_extensions: frozenset[str] = DEFAULT_ALLOWED_EXTENSIONS
+    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES
+    min_free_bytes: int = DEFAULT_MIN_FREE_BYTES
+    default_tlp: str = "TLP:AMBER"
+    actor_identity: str = "inbox-drop"
+    recursive: bool = False
+    claim_stale_seconds: float = 300.0
+
+    def __post_init__(self) -> None:
+        """Validate configuration invariants and normalize canonical fields."""
+        root = Path(self.root_dir)
+        worker_id = self.worker_id.strip()
+        actor_identity = self.actor_identity.strip()
+        default_tlp = self.default_tlp.strip().upper()
+        extensions = _normalize_extensions(frozenset(self.allowed_extensions))
+
+        if not worker_id or _has_control_chars(worker_id) or "/" in worker_id or "\\" in worker_id:
+            raise ValueError("worker_id must be a non-empty identifier without path separators or control chars")
+        if not actor_identity or _has_control_chars(actor_identity):
+            raise ValueError("actor_identity must be non-empty without control chars")
+        if default_tlp not in VALID_TLP_LEVELS:
+            raise ValueError(f"Invalid default_tlp {self.default_tlp!r}; expected one of {sorted(VALID_TLP_LEVELS)}")
+        if self.deposit_mode not in VALID_DEPOSIT_MODES:
+            raise ValueError(f"Invalid deposit_mode {self.deposit_mode!r}; expected one of {list(VALID_DEPOSIT_MODES)}")
+        if self.max_file_bytes < 0:
+            raise ValueError("max_file_bytes must be non-negative")
+        if self.min_free_bytes < 0:
+            raise ValueError("min_free_bytes must be non-negative")
+        if self.claim_stale_seconds <= 0:
+            raise ValueError("claim_stale_seconds must be positive")
+
+        object.__setattr__(self, "root_dir", root)
+        object.__setattr__(self, "worker_id", worker_id)
+        object.__setattr__(self, "actor_identity", actor_identity)
+        object.__setattr__(self, "default_tlp", default_tlp)
+        object.__setattr__(self, "allowed_extensions", extensions)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the configuration to a JSON-friendly dictionary."""
+        return {
+            "schema_version": INBOX_SCHEMA_VERSION,
+            "root_dir": str(self.root_dir),
+            "worker_id": self.worker_id,
+            "deposit_mode": self.deposit_mode,
+            "allowed_extensions": sorted(self.allowed_extensions),
+            "max_file_bytes": self.max_file_bytes,
+            "min_free_bytes": self.min_free_bytes,
+            "default_tlp": self.default_tlp,
+            "actor_identity": self.actor_identity,
+            "recursive": self.recursive,
+            "claim_stale_seconds": self.claim_stale_seconds,
+        }
+
+
+@dataclass(frozen=True)
+class DepositReceipt:
+    """Immutable outcome record for one drop-folder entry or recovery action."""
+
+    filename: str
+    status: str
+    reason_code: str
+    sha256: str | None
+    size_bytes: int | None
+    actor_identity: str
+    tlp: str
+    job_id: str | None
+    source_path: str
+    destination_path: str | None
+    worker_id: str
+    processed_at: str
+
+    def __post_init__(self) -> None:
+        """Ensure ``status`` belongs to the documented receipt status enum."""
+        if self.status not in VALID_RECEIPT_STATUSES:
+            raise ValueError(f"Invalid status {self.status!r}; expected one of {sorted(VALID_RECEIPT_STATUSES)}")
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this deposit receipt to a JSON-friendly dictionary."""
+        return {
+            "schema_version": INBOX_SCHEMA_VERSION,
+            "filename": self.filename,
+            "status": self.status,
+            "reason_code": self.reason_code,
+            "sha256": self.sha256,
+            "size_bytes": self.size_bytes,
+            "actor_identity": self.actor_identity,
+            "tlp": self.tlp,
+            "job_id": self.job_id,
+            "source_path": self.source_path,
+            "destination_path": self.destination_path,
+            "worker_id": self.worker_id,
+            "processed_at": self.processed_at,
+        }
+
+
+class InboxDropProcessor:
+    """Process an atomic drop-folder inbox into durable enqueue handoffs."""
+
+    def __init__(
+        self,
+        config: InboxConfig,
+        enqueue_fn: EnqueueFn,
+        *,
+        disk_usage_fn: DiskUsageFn = shutil.disk_usage,
+        clock_fn: ClockFn = time.time,
+    ) -> None:
+        """Initialize the processor with config, enqueue hook, and test seams."""
+        self.config = config
+        self.enqueue_fn = enqueue_fn
+        self.disk_usage_fn = disk_usage_fn
+        self.clock_fn = clock_fn
+        self.layout = InboxLayout(config.root_dir)
+        self.layout.ensure_dirs()
+
+    def _now(self) -> tuple[float, str]:
+        epoch = float(self.clock_fn())
+        return epoch, _format_utc(epoch)
+
+    def _make_receipt(
+        self,
+        *,
+        filename: str,
+        status: str,
+        reason_code: str,
+        source_path: Path,
+        destination_path: Path | None = None,
+        sha256: str | None = None,
+        size_bytes: int | None = None,
+        tlp: str | None = None,
+        job_id: str | None = None,
+    ) -> DepositReceipt:
+        _, now_iso = self._now()
+        return DepositReceipt(
+            filename=filename,
+            status=status,
+            reason_code=reason_code,
+            sha256=sha256,
+            size_bytes=size_bytes,
+            actor_identity=self.config.actor_identity,
+            tlp=tlp or self.config.default_tlp,
+            job_id=job_id,
+            source_path=str(source_path),
+            destination_path=str(destination_path) if destination_path is not None else None,
+            worker_id=self.config.worker_id,
+            processed_at=now_iso,
+        )
+
+    def _has_disk_space(self) -> bool:
+        usage = self.disk_usage_fn(self.config.root_dir)
+        return usage.free >= self.config.min_free_bytes
+
+    def _load_ledger_map(self) -> dict[str, str]:
+        if not self.layout.ledger_path.exists():
+            return {}
+        seen: dict[str, str] = {}
+        with self.layout.ledger_path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                record = json.loads(stripped)
+                if not isinstance(record, dict):
+                    continue
+                digest = record.get("sha256")
+                job_id = record.get("job_id")
+                if isinstance(digest, str) and isinstance(job_id, str) and job_id:
+                    seen[digest] = job_id
+        return seen
+
+    def _append_ledger(self, record: dict[str, Any]) -> None:
+        self.layout.state.mkdir(parents=True, exist_ok=True)
+        line = json.dumps(record, sort_keys=True) + "\n"
+        with self.layout.ledger_path.open("a", encoding="utf-8") as handle:
+            handle.write(line)
+            handle.flush()
+            os.fsync(handle.fileno())
+
+    def _write_reason_sidecar(
+        self,
+        dest_path: Path,
+        receipt: DepositReceipt,
+        *,
+        detail: str,
+        prior_job_id: str | None = None,
+    ) -> None:
+        reason_path = dest_path.with_name(f"{dest_path.name}.reason.json")
+        payload: dict[str, Any] = receipt.to_dict()
+        payload["detail"] = detail
+        if prior_job_id is not None:
+            payload["prior_job_id"] = prior_job_id
+        _atomic_write_json(reason_path, payload)
+
+    def _quarantine_entry(
+        self,
+        *,
+        entry_path: Path,
+        filename: str,
+        status: str,
+        reason_code: str,
+        detail: str,
+        sha256: str | None = None,
+        size_bytes: int | None = None,
+        tlp: str | None = None,
+        job_id: str | None = None,
+        prior_job_id: str | None = None,
+        move_entry: bool = True,
+        cleanup_paths: tuple[Path, ...] = (),
+        dry_run: bool = False,
+    ) -> DepositReceipt | None:
+        if dry_run:
+            return self._make_receipt(
+                filename=filename,
+                status=status,
+                reason_code=reason_code,
+                source_path=entry_path,
+                sha256=sha256,
+                size_bytes=size_bytes,
+                tlp=tlp,
+                job_id=job_id,
+            )
+
+        if not self._has_disk_space():
+            return self._make_receipt(
+                filename=filename,
+                status="deferred_disk_full",
+                reason_code="insufficient_disk_space",
+                source_path=entry_path,
+                sha256=sha256,
+                size_bytes=size_bytes,
+                tlp=tlp,
+            )
+
+        safe_name = _safe_token(filename, fallback="rejected_item", max_len=120)
+        dest_name = filename if not _is_unsafe_filename(filename) else safe_name
+        dest_path = _unique_dest_path(self.layout.rejected, dest_name)
+
+        try:
+            if move_entry:
+                os.replace(entry_path, dest_path)
+            receipt = self._make_receipt(
+                filename=filename,
+                status=status,
+                reason_code=reason_code,
+                source_path=entry_path,
+                destination_path=dest_path if move_entry else None,
+                sha256=sha256,
+                size_bytes=size_bytes,
+                tlp=tlp,
+                job_id=job_id,
+            )
+            self._write_reason_sidecar(dest_path, receipt, detail=detail, prior_job_id=prior_job_id)
+        except FileNotFoundError:
+            return None
+        except OSError as err:
+            if err.errno == errno.ENOSPC:
+                return self._make_receipt(
+                    filename=filename,
+                    status="deferred_disk_full",
+                    reason_code="enospc",
+                    source_path=entry_path,
+                    sha256=sha256,
+                    size_bytes=size_bytes,
+                    tlp=tlp,
+                )
+            raise
+
+        for sidecar in cleanup_paths:
+            _remove_file_if_present(sidecar)
+        return receipt
+
+    def _read_tlp_sidecar(self, tlp_path: Path) -> tuple[str | None, str | None]:
+        """Validate optional per-file ``.tlp`` sidecar strictly.
+
+        Returns ``(tlp_value, error_detail)``. When no sidecar exists, returns
+        ``(None, None)``.
+        """
+        try:
+            st = os.lstat(tlp_path)
+        except FileNotFoundError:
+            return None, None
+        if stat.S_ISLNK(st.st_mode):
+            return None, "TLP sidecar must not be a symlink"
+        if not stat.S_ISREG(st.st_mode):
+            return None, "TLP sidecar must be a regular file"
+        if st.st_size > _MAX_TLP_SIDECAR_BYTES:
+            return None, f"TLP sidecar exceeds {_MAX_TLP_SIDECAR_BYTES} bytes"
+        try:
+            raw = tlp_path.read_bytes().decode("utf-8").strip().upper()
+        except UnicodeDecodeError:
+            return None, "TLP sidecar is not valid UTF-8"
+        if raw not in VALID_TLP_LEVELS:
+            return None, f"Invalid TLP value {raw!r}"
+        return raw, None
+
+    def _check_ready_marker(self, ready_path: Path) -> str | None:
+        """Check ``<filename>.ready`` marker in ``ready_marker`` mode.
+
+        Returns ``None`` when valid and present, or a reason code string when
+        missing or invalid.
+        """
+        try:
+            st = os.lstat(ready_path)
+        except FileNotFoundError:
+            return "missing_ready_marker"
+        if stat.S_ISLNK(st.st_mode):
+            return "symlink_refused"
+        if not stat.S_ISREG(st.st_mode):
+            return "invalid_ready_marker"
+        return None
+
+    def _iter_incoming_entries(self, base_dir: Path) -> list[Path]:
+        """List incoming entries deterministically without following symlinks."""
+        entries: list[Path] = []
+        for name in sorted(os.listdir(base_dir)):
+            path = base_dir / name
+            entries.append(path)
+            if self.config.recursive and not _is_unsafe_filename(name):
+                try:
+                    st = os.lstat(path)
+                except FileNotFoundError:
+                    continue
+                if stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode):
+                    entries.extend(self._iter_incoming_entries(path))
+        return entries
+
+    def _build_claim_path(self, filename: str) -> Path:
+        suffix = Path(filename).suffix.lower()
+        stem = _safe_token(Path(filename).stem, fallback="file", max_len=64)
+        worker_safe = _safe_token(self.config.worker_id, fallback="worker", max_len=32)
+        token = uuid.uuid4().hex[:12]
+        return self.layout.processing / f"{stem}.{worker_safe}.{token}.claim{suffix}"
+
+    def _restore_claim_to_incoming(self, claim_path: Path, original_name: str) -> Path:
+        target = self.layout.incoming / original_name
+        dest = target if not os.path.lexists(target) else _unique_dest_path(self.layout.incoming, original_name)
+        os.replace(claim_path, dest)
+        return dest
+
+    def _process_entry(self, entry_path: Path, *, dry_run: bool) -> DepositReceipt | None:
+        entry_name = entry_path.name
+        if _is_sidecar_name(entry_name):
+            return None
+
+        if _is_unsafe_filename(entry_name):
+            return self._quarantine_entry(
+                entry_path=entry_path,
+                filename=entry_name,
+                status="rejected",
+                reason_code="unsafe_filename",
+                detail="Filename contains path separators, '..', NUL, or control characters",
+                move_entry=False,
+                dry_run=dry_run,
+            )
+
+        try:
+            st = os.lstat(entry_path)
+        except FileNotFoundError:
+            return None
+
+        if stat.S_ISLNK(st.st_mode):
+            return self._quarantine_entry(
+                entry_path=entry_path,
+                filename=entry_name,
+                status="rejected",
+                reason_code="symlink_refused",
+                detail="Symlinks are refused without reading or touching their targets",
+                move_entry=True,
+                dry_run=dry_run,
+            )
+
+        if stat.S_ISDIR(st.st_mode):
+            if self.config.recursive:
+                return None
+            return self._quarantine_entry(
+                entry_path=entry_path,
+                filename=entry_name,
+                status="rejected",
+                reason_code="subdirectory_not_allowed",
+                detail="Subdirectories are rejected when recursive mode is disabled",
+                move_entry=False,
+                dry_run=dry_run,
+            )
+
+        if not stat.S_ISREG(st.st_mode):
+            return self._quarantine_entry(
+                entry_path=entry_path,
+                filename=entry_name,
+                status="rejected",
+                reason_code="non_regular_file",
+                detail="Non-regular files (FIFOs, sockets, device nodes) are refused without opening",
+                move_entry=True,
+                dry_run=dry_run,
+            )
+
+        if entry_name.startswith("."):
+            return self._make_receipt(
+                filename=entry_name,
+                status="skipped_partial",
+                reason_code="hidden_file",
+                source_path=entry_path,
+                size_bytes=st.st_size,
+            )
+
+        if _is_partial_suffix(entry_name):
+            return self._make_receipt(
+                filename=entry_name,
+                status="skipped_partial",
+                reason_code="partial_suffix",
+                source_path=entry_path,
+                size_bytes=st.st_size,
+            )
+
+        ready_path = entry_path.with_name(f"{entry_name}.ready")
+        ready_marker_name: str | None = None
+        if self.config.deposit_mode == "ready_marker":
+            marker_issue = self._check_ready_marker(ready_path)
+            if marker_issue == "missing_ready_marker":
+                return self._make_receipt(
+                    filename=entry_name,
+                    status="skipped_partial",
+                    reason_code="missing_ready_marker",
+                    source_path=entry_path,
+                    size_bytes=st.st_size,
+                )
+            if marker_issue is not None:
+                return self._quarantine_entry(
+                    entry_path=entry_path,
+                    filename=entry_name,
+                    status="rejected",
+                    reason_code=marker_issue,
+                    detail=f"Ready marker failed validation: {marker_issue}",
+                    size_bytes=st.st_size,
+                    move_entry=True,
+                    dry_run=dry_run,
+                )
+            ready_marker_name = ready_path.name
+
+        if not self._has_disk_space():
+            return self._make_receipt(
+                filename=entry_name,
+                status="deferred_disk_full",
+                reason_code="insufficient_disk_space",
+                source_path=entry_path,
+                size_bytes=st.st_size,
+            )
+
+        ext = Path(entry_name).suffix.lower()
+        tlp_path = entry_path.with_name(f"{entry_name}.tlp")
+        cleanup_sidecars = tuple(p for p in (ready_path, tlp_path) if os.path.lexists(p))
+
+        if ext not in self.config.allowed_extensions:
+            return self._quarantine_entry(
+                entry_path=entry_path,
+                filename=entry_name,
+                status="rejected",
+                reason_code="disallowed_extension",
+                detail=f"Extension {ext or '<none>'} is not in allowed_extensions",
+                size_bytes=st.st_size,
+                cleanup_paths=cleanup_sidecars,
+                dry_run=dry_run,
+            )
+
+        if st.st_size == 0:
+            return self._quarantine_entry(
+                entry_path=entry_path,
+                filename=entry_name,
+                status="rejected",
+                reason_code="empty_file",
+                detail="Zero-byte files are rejected",
+                size_bytes=0,
+                cleanup_paths=cleanup_sidecars,
+                dry_run=dry_run,
+            )
+
+        if st.st_size > self.config.max_file_bytes:
+            return self._quarantine_entry(
+                entry_path=entry_path,
+                filename=entry_name,
+                status="rejected",
+                reason_code="file_too_large",
+                detail=f"File size {st.st_size} exceeds max_file_bytes {self.config.max_file_bytes}",
+                size_bytes=st.st_size,
+                cleanup_paths=cleanup_sidecars,
+                dry_run=dry_run,
+            )
+
+        tlp_override, tlp_error = self._read_tlp_sidecar(tlp_path)
+        if tlp_error is not None:
+            return self._quarantine_entry(
+                entry_path=entry_path,
+                filename=entry_name,
+                status="rejected",
+                reason_code="invalid_tlp_sidecar",
+                detail=tlp_error,
+                size_bytes=st.st_size,
+                cleanup_paths=(ready_path,) if ready_marker_name else (),
+                dry_run=dry_run,
+            )
+        tlp_value = tlp_override or self.config.default_tlp
+        tlp_sidecar_name = tlp_path.name if tlp_override is not None else None
+
+        if dry_run:
+            digest = _sha256_file(entry_path)
+            prior_job_id = self._load_ledger_map().get(digest)
+            if prior_job_id is not None:
+                return self._make_receipt(
+                    filename=entry_name,
+                    status="duplicate",
+                    reason_code="duplicate_content",
+                    source_path=entry_path,
+                    sha256=digest,
+                    size_bytes=st.st_size,
+                    tlp=tlp_value,
+                    job_id=prior_job_id,
+                )
+            return self._make_receipt(
+                filename=entry_name,
+                status="enqueued",
+                reason_code="dry_run_ready",
+                source_path=entry_path,
+                sha256=digest,
+                size_bytes=st.st_size,
+                tlp=tlp_value,
+            )
+
+        return self._claim_and_process(
+            entry_path=entry_path,
+            entry_name=entry_name,
+            tlp_value=tlp_value,
+            ready_marker_name=ready_marker_name,
+            tlp_sidecar_name=tlp_sidecar_name,
+        )
+
+    def _claim_and_process(
+        self,
+        *,
+        entry_path: Path,
+        entry_name: str,
+        tlp_value: str,
+        ready_marker_name: str | None,
+        tlp_sidecar_name: str | None,
+    ) -> DepositReceipt | None:
+        claim_path = self._build_claim_path(entry_name)
+        meta_path = claim_path.with_name(f"{claim_path.name}{_META_SUFFIX}")
+        ready_path = entry_path.with_name(ready_marker_name) if ready_marker_name else None
+        tlp_path = entry_path.with_name(tlp_sidecar_name) if tlp_sidecar_name else None
+        cleanup_sidecars = tuple(p for p in (ready_path, tlp_path) if p is not None)
+
+        try:
+            os.replace(entry_path, claim_path)
+        except FileNotFoundError:
+            return None
+        except OSError as err:
+            if err.errno == errno.ENOSPC:
+                return self._make_receipt(
+                    filename=entry_name,
+                    status="deferred_disk_full",
+                    reason_code="enospc",
+                    source_path=entry_path,
+                    tlp=tlp_value,
+                )
+            raise
+
+        claimed_epoch, claimed_iso = self._now()
+        claim_st = os.lstat(claim_path)
+        if not stat.S_ISREG(claim_st.st_mode) or stat.S_ISLNK(claim_st.st_mode):
+            return self._quarantine_entry(
+                entry_path=claim_path,
+                filename=entry_name,
+                status="rejected",
+                reason_code="non_regular_file",
+                detail="Claimed entry is no longer a regular file",
+                tlp=tlp_value,
+                cleanup_paths=cleanup_sidecars,
+            )
+
+        digest = _sha256_file(claim_path)
+        size_bytes = claim_st.st_size
+        meta: dict[str, Any] = {
+            "schema_version": INBOX_SCHEMA_VERSION,
+            "original_name": entry_name,
+            "claim_filename": claim_path.name,
+            "worker_id": self.config.worker_id,
+            "claimed_at": claimed_iso,
+            "claimed_at_epoch": claimed_epoch,
+            "actor_identity": self.config.actor_identity,
+            "tlp": tlp_value,
+            "sha256": digest,
+            "size_bytes": size_bytes,
+            "enqueued_job_id": None,
+            "ready_marker_name": ready_marker_name,
+            "tlp_sidecar_name": tlp_sidecar_name,
+            "source_path": str(entry_path),
+        }
+
+        try:
+            _atomic_write_json(meta_path, meta)
+        except OSError as err:
+            if err.errno == errno.ENOSPC:
+                try:
+                    self._restore_claim_to_incoming(claim_path, entry_name)
+                except OSError as restore_err:
+                    _ = restore_err
+                return self._make_receipt(
+                    filename=entry_name,
+                    status="deferred_disk_full",
+                    reason_code="enospc",
+                    source_path=entry_path,
+                    sha256=digest,
+                    size_bytes=size_bytes,
+                    tlp=tlp_value,
+                )
+            raise
+
+        with _file_lock(self.layout.ledger_lock_path):
+            ledger = self._load_ledger_map()
+            prior_job_id = ledger.get(digest)
+            if prior_job_id is not None:
+                duplicate_receipt = self._quarantine_entry(
+                    entry_path=claim_path,
+                    filename=entry_name,
+                    status="duplicate",
+                    reason_code="duplicate_content",
+                    detail=f"Content SHA-256 already enqueued as job {prior_job_id}",
+                    sha256=digest,
+                    size_bytes=size_bytes,
+                    tlp=tlp_value,
+                    job_id=prior_job_id,
+                    prior_job_id=prior_job_id,
+                    cleanup_paths=cleanup_sidecars,
+                )
+                if duplicate_receipt is not None and duplicate_receipt.status == "duplicate":
+                    _remove_file_if_present(meta_path)
+                return duplicate_receipt
+
+            metadata = {
+                "schema_version": INBOX_SCHEMA_VERSION,
+                "original_name": entry_name,
+                "sha256": digest,
+                "size_bytes": size_bytes,
+                "actor_identity": self.config.actor_identity,
+                "tlp": tlp_value,
+                "worker_id": self.config.worker_id,
+                "claimed_at": claimed_iso,
+                "source_path": str(entry_path),
+            }
+            try:
+                job_id = self.enqueue_fn(claim_path, metadata)
+            except OSError as err:
+                if err.errno == errno.ENOSPC:
+                    try:
+                        self._restore_claim_to_incoming(claim_path, entry_name)
+                        _remove_file_if_present(meta_path)
+                    except OSError as restore_err:
+                        _ = restore_err
+                    return self._make_receipt(
+                        filename=entry_name,
+                        status="deferred_disk_full",
+                        reason_code="enospc",
+                        source_path=entry_path,
+                        sha256=digest,
+                        size_bytes=size_bytes,
+                        tlp=tlp_value,
+                    )
+                raise
+
+            if not isinstance(job_id, str) or not job_id.strip():
+                raise ValueError("enqueue_fn must return a non-empty string job_id")
+            job_id = job_id.strip()
+
+            enqueued_epoch, enqueued_iso = self._now()
+            meta["enqueued_job_id"] = job_id
+            meta["enqueued_at"] = enqueued_iso
+            meta["enqueued_at_epoch"] = enqueued_epoch
+            self._append_ledger(
+                {
+                    "schema_version": INBOX_SCHEMA_VERSION,
+                    "sha256": digest,
+                    "job_id": job_id,
+                    "original_name": entry_name,
+                    "size_bytes": size_bytes,
+                    "actor_identity": self.config.actor_identity,
+                    "tlp": tlp_value,
+                    "worker_id": self.config.worker_id,
+                    "enqueued_at": enqueued_iso,
+                }
+            )
+            try:
+                _atomic_write_json(meta_path, meta)
+            except OSError as err:
+                if err.errno == errno.ENOSPC:
+                    return self._make_receipt(
+                        filename=entry_name,
+                        status="deferred_disk_full",
+                        reason_code="enospc",
+                        source_path=entry_path,
+                        sha256=digest,
+                        size_bytes=size_bytes,
+                        tlp=tlp_value,
+                        job_id=job_id,
+                    )
+                raise
+
+        done_path = _unique_dest_path(self.layout.done, entry_name)
+        try:
+            os.replace(claim_path, done_path)
+        except OSError as err:
+            if err.errno == errno.ENOSPC:
+                return self._make_receipt(
+                    filename=entry_name,
+                    status="deferred_disk_full",
+                    reason_code="enospc",
+                    source_path=entry_path,
+                    sha256=digest,
+                    size_bytes=size_bytes,
+                    tlp=tlp_value,
+                    job_id=job_id,
+                )
+            raise
+
+        _remove_file_if_present(meta_path)
+        for sidecar in cleanup_sidecars:
+            _remove_file_if_present(sidecar)
+
+        return self._make_receipt(
+            filename=entry_name,
+            status="enqueued",
+            reason_code="enqueued",
+            source_path=entry_path,
+            destination_path=done_path,
+            sha256=digest,
+            size_bytes=size_bytes,
+            tlp=tlp_value,
+            job_id=job_id,
+        )
+
+    def process_once(self, dry_run: bool = False) -> list[DepositReceipt]:
+        """Scan ``incoming/`` deterministically and process eligible entries once."""
+        self.layout.ensure_dirs()
+        receipts: list[DepositReceipt] = []
+        for entry_path in self._iter_incoming_entries(self.layout.incoming):
+            receipt = self._process_entry(entry_path, dry_run=dry_run)
+            if receipt is not None:
+                receipts.append(receipt)
+        return receipts
+
+    def recover_stale_claims(self, now_epoch: float | None = None) -> list[DepositReceipt]:
+        """Recover claims in ``processing/`` older than ``claim_stale_seconds``.
+
+        Claims with a recorded ``enqueued_job_id`` (in ``.meta.json`` or in the
+        deduplication ledger) are moved to ``done/`` without re-enqueuing.
+        Unenqueued claims are atomically returned to ``incoming/`` for retry.
+        """
+        self.layout.ensure_dirs()
+        current_epoch = float(self.clock_fn()) if now_epoch is None else float(now_epoch)
+        receipts: list[DepositReceipt] = []
+
+        meta_files = sorted(
+            path
+            for path in self.layout.processing.iterdir()
+            if path.name.endswith(_META_SUFFIX)
+        )
+        for meta_path in meta_files:
+            try:
+                st = os.lstat(meta_path)
+            except FileNotFoundError:
+                continue
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                continue
+
+            meta = _read_json_file(meta_path)
+            claimed_epoch = float(meta.get("claimed_at_epoch", 0.0))
+            if (current_epoch - claimed_epoch) < self.config.claim_stale_seconds:
+                continue
+
+            claim_filename = str(meta.get("claim_filename") or meta_path.name[: -len(_META_SUFFIX)])
+            original_name = str(meta.get("original_name") or claim_filename)
+            if _is_unsafe_filename(claim_filename) or _is_unsafe_filename(original_name):
+                continue
+
+            claim_path = self.layout.processing / claim_filename
+            if not os.path.lexists(claim_path):
+                continue
+
+            digest = meta.get("sha256")
+            size_bytes = meta.get("size_bytes")
+            tlp_value = str(meta.get("tlp") or self.config.default_tlp)
+            enqueued_job_id = meta.get("enqueued_job_id")
+            if not enqueued_job_id and isinstance(digest, str):
+                with _file_lock(self.layout.ledger_lock_path):
+                    enqueued_job_id = self._load_ledger_map().get(digest)
+
+            if isinstance(enqueued_job_id, str) and enqueued_job_id:
+                done_path = _unique_dest_path(self.layout.done, original_name)
+                try:
+                    os.replace(claim_path, done_path)
+                except OSError as err:
+                    if err.errno == errno.ENOSPC:
+                        receipts.append(
+                            self._make_receipt(
+                                filename=original_name,
+                                status="deferred_disk_full",
+                                reason_code="enospc",
+                                source_path=claim_path,
+                                sha256=digest if isinstance(digest, str) else None,
+                                size_bytes=size_bytes if isinstance(size_bytes, int) else None,
+                                tlp=tlp_value,
+                                job_id=enqueued_job_id,
+                            )
+                        )
+                        continue
+                    raise
+
+                _remove_file_if_present(meta_path)
+                for key in ("ready_marker_name", "tlp_sidecar_name"):
+                    sidecar_name = meta.get(key)
+                    if isinstance(sidecar_name, str) and not _is_unsafe_filename(sidecar_name):
+                        _remove_file_if_present(self.layout.incoming / sidecar_name)
+
+                receipts.append(
+                    self._make_receipt(
+                        filename=original_name,
+                        status="recovered",
+                        reason_code="completed_after_enqueue_crash",
+                        source_path=claim_path,
+                        destination_path=done_path,
+                        sha256=digest if isinstance(digest, str) else None,
+                        size_bytes=size_bytes if isinstance(size_bytes, int) else None,
+                        tlp=tlp_value,
+                        job_id=enqueued_job_id,
+                    )
+                )
+            else:
+                try:
+                    restored_path = self._restore_claim_to_incoming(claim_path, original_name)
+                except OSError as err:
+                    if err.errno == errno.ENOSPC:
+                        receipts.append(
+                            self._make_receipt(
+                                filename=original_name,
+                                status="deferred_disk_full",
+                                reason_code="enospc",
+                                source_path=claim_path,
+                                sha256=digest if isinstance(digest, str) else None,
+                                size_bytes=size_bytes if isinstance(size_bytes, int) else None,
+                                tlp=tlp_value,
+                            )
+                        )
+                        continue
+                    raise
+
+                _remove_file_if_present(meta_path)
+                receipts.append(
+                    self._make_receipt(
+                        filename=original_name,
+                        status="recovered",
+                        reason_code="returned_to_incoming",
+                        source_path=claim_path,
+                        destination_path=restored_path,
+                        sha256=digest if isinstance(digest, str) else None,
+                        size_bytes=size_bytes if isinstance(size_bytes, int) else None,
+                        tlp=tlp_value,
+                    )
+                )
+
+        return receipts
