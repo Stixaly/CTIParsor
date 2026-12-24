@@ -398,11 +398,11 @@ Results: [docs/eval/opencti-preview-1142.md](docs/eval/opencti-preview-1142.md).
 ```bash
 cp docker/opencti-test/.env.example docker/opencti-test/.env    # then fill it in, test values only
 docker compose -f docker/opencti-test/compose.yaml up -d redis elasticsearch minio rabbitmq opencti
-install -m 600 /dev/null TOKEN_FILE
-grep ^OPENCTI_ADMIN_TOKEN= docker/opencti-test/.env | cut -d= -f2 > TOKEN_FILE
+install -D -m 600 /dev/null ~/.cache/opencti-preview.token    # outside the repository
+grep ^OPENCTI_ADMIN_TOKEN= docker/opencti-test/.env | cut -d= -f2 > ~/.cache/opencti-preview.token
 CTIPARSOR_TEST_DATABASE_URL=postgresql://... SKIP_HEAVY_MODELS=1 \
-    python scripts/check_opencti_preview.py --token-file TOKEN_FILE [--url http://127.0.0.1:4000]
-docker compose -f docker/opencti-test/compose.yaml down -v
+    python scripts/check_opencti_preview.py --token-file ~/.cache/opencti-preview.token [--url http://127.0.0.1:4000]
+docker compose -f docker/opencti-test/compose.yaml down -v; rm ~/.cache/opencti-preview.token
 ```
 
 It runs in the project's own environment (no pycti). It refuses a destination

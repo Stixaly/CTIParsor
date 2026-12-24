@@ -438,7 +438,7 @@ def _read_export_token() -> str:
                                   "(OPENCTI_TOKEN_FILE missing, unreadable, or too permissive)") from None
 
 
-_OTHER_ACCENTS = "OpenCTI holds this name with other accents; the import does not join it"
+_OTHER_ACCENTS = "OpenCTI holds this name with other accents or letter forms; the import does not join it"
 
 
 def _preview_outcome(

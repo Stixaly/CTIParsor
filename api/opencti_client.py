@@ -1198,7 +1198,7 @@ class PreviewMatch:
     entity_type: str
     name: str
     # Its name and aliases as `same_name` compares them: the import joins these only.
-    spellings: frozenset[str] = frozenset()
+    spellings: frozenset[str]
 
 
 def same_name(value: str) -> str:

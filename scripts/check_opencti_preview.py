@@ -28,7 +28,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -50,6 +49,8 @@ _LIST = """query List($search: String, $after: ID) {
       ... on Malware { name aliases } ... on Tool { name aliases } ... on Sector { name }
       ... on Country { name } ... on Report { name } } }
     pageInfo { hasNextPage endCursor } } }"""
+_RENAME = """mutation Rename($id: ID!, $input: [EditInput]!) {
+  stixDomainObjectEdit(id: $id) { fieldPatch(input: $input) { id } } }"""
 _BY_STIX_ID = "query One($id: String!) { stixDomainObject(id: $id) { id entity_type } }"
 
 
@@ -64,6 +65,7 @@ class Case:
     aliases: list[str] = field(default_factory=list)
     fields: dict[str, Any] = field(default_factory=dict)
     joins: str | None = None                 # the seed the object must join
+    reason: str = ""                         # what a `new` entry's reason must hold
     why: str = ""
 
 
@@ -74,6 +76,7 @@ class Seed:
     type: str
     name: str
     aliases: tuple[str, ...] = ()
+    renamed: str = ""                        # the name an analyst then gives it, in OpenCTI
 
 
 def seeds(stamp: str) -> list[Seed]:
@@ -90,6 +93,7 @@ def seeds(stamp: str) -> list[Seed]:
         Seed("other-type", "tool", f"{n} Twin"),
         Seed("first-of-two", "malware", f"{n} Alder"),
         Seed("second-of-two", "malware", f"{n} Birch"),
+        Seed("renamed", "malware", f"{n} Sorrel", renamed=f"{n} Bracken"),
     ]
 
 
@@ -101,13 +105,16 @@ def cases(stamp: str) -> list[Case]:
         Case("joins-name", "malware", f"{n} Orchid", "joins", "joined", fields={"is_family": True}, joins="by-name"),
         Case("joins-alias", "intrusion-set", f"{n} Thistle", "joins", "joined", joins="by-alias",
              why="the bundle's name is an alias in OpenCTI"),
-        Case("new-accent", "tool", f"{n} CAFE", "new", "created", why="OpenCTI holds the name with an accent"),
+        Case("new-accent", "tool", f"{n} CAFE", "new", "created", why="OpenCTI holds the name with an accent",
+             reason="other accents"),
         Case("joins-case", "malware", f"{n} MARIGOLD", "joins", "joined", fields={"is_family": True}, joins="case",
              why="the names differ by case"),
         Case("joins-plain", "malware", f"{n} ROSE", "joins", "joined", fields={"is_family": True},
              joins="plain-twin", why="two names in OpenCTI, one with an accent"),
         Case("joins-actor", "threat-actor", f"{n} Heron", "joins", "joined", joins="actor"),
         Case("joins-campaign", "campaign", f"{n} Lantern", "joins", "joined", joins="campaign"),
+        Case("new-renamed", "malware", f"{n} Sorrel", "new", "created", fields={"is_family": True},
+             why="an analyst renamed it in OpenCTI, which does not keep the id of the old name"),
         Case("ambiguous-type", "malware", f"{n} Twin", "ambiguous", "any", fields={"is_family": True},
              why="a Tool holds the name"),
         Case("ambiguous-two", "malware", f"{n} Alder", "ambiguous", "any", aliases=[f"{n} Birch"],
@@ -160,6 +167,8 @@ def judge(case: Case, entry: dict, effect: str, node: dict | None, seeded: dict[
         wrong.append(f"the import {effect} the object, {case.effect} expected")
     if entry["state"] == "new" and effect != "created":
         wrong.append(f"announced as new, but the import says {effect}")
+    if entry["state"] == "new" and case.reason not in (entry.get("reason") or ""):
+        wrong.append(f"new without its reason ({case.reason})")
     if case.joins is not None:
         target = seeded[case.joins]
         if entry.get("opencti_id") != target:
@@ -245,8 +254,9 @@ class Destination:
                 return found
             after = page["pageInfo"]["endCursor"]
 
-    def settled(self, stamp: str, at_least: int) -> dict[str, dict]:
-        """`named` once two readings agree and hold `at_least` objects."""
+    def settled(self, stamp: str, at_least: int, *, strict: bool = True) -> dict[str, dict]:
+        """`named` once two readings agree and hold `at_least` objects.  Not `strict`: the last
+        reading when they never come, for the comparison to say which one is missing."""
         deadline, last = time.monotonic() + SETTLE_S, None
         while time.monotonic() < deadline:
             now = self.named(stamp)
@@ -254,6 +264,8 @@ class Destination:
                 return now
             last = now
             time.sleep(2)
+        if not strict and last is not None:
+            return last
         raise RuntimeError(f"OpenCTI did not settle: {len(last or {})} objects, at least {at_least} expected")
 
     def by_stix_id(self, stix_id: str) -> dict | None:
@@ -266,6 +278,12 @@ class Destination:
         result = self.client.push_bundle(json.dumps(bundle).encode())
         if result["refused"] or len(result["imported"]) != len(items):
             raise RuntimeError(f"OpenCTI refused a seed: {result['refused']}")
+        for item, obj in zip(items, bundle["objects"], strict=True):
+            if item.renamed:
+                node = self.by_stix_id(obj["id"])
+                if node is None:
+                    raise RuntimeError(f"OpenCTI does not hold the seed {item.key}")
+                self.ask(_RENAME, {"id": node["id"], "input": [{"key": "name", "value": [item.renamed]}]})
 
 
 def store_job(db: Any, job_id: str, bundle: dict) -> str:
@@ -306,7 +324,7 @@ def run(url: str, token: str, db: Any, stamp: str) -> dict:
     there.seed(seed_items)
     before = there.settled(stamp, len(seed_items))
     by_name = {node["name"]: key for key, node in before.items()}
-    seeded = {s.key: by_name[s.name] for s in seed_items}
+    seeded = {s.key: by_name[s.renamed or s.name] for s in seed_items}
 
     now = db.now_iso()
     with db.get_conn() as conn:
@@ -340,17 +358,18 @@ def run(url: str, token: str, db: Any, stamp: str) -> dict:
                             "refused": (pushed.get("result") or {}).get("refused", [])}
         if stored(db, "cases") != text:
             failures.append("the export rewrote the stored bundle")
-        after = there.settled(stamp, len(before) + sum(c.effect == "created" for c in items))
+        after = there.settled(stamp, len(before) + sum(c.effect == "created" for c in items), strict=False)
         entries = {entry["stix_id"]: entry for entry in first["objects"]}
         report["cases"] = []
-        reached: Counter[str] = Counter()
+        created: set[str] = set()
         for case in items:
             entry, node = entries[ids[case.key]], there.by_stix_id(ids[case.key])
             effect = effect_of(set(before), node)
             wrong = judge(case, entry, effect, node, seeded)
             failures += [f"{case.key}: {line}" for line in wrong]
             held = after.get(node["id"], {}) if node else {}
-            reached[node["id"] if node else ""] += 1
+            if effect == "created" and held:
+                created.add(held["id"])
             report["cases"].append({
                 "case": case.key, "type": case.type, "name": case.name, "aliases": case.aliases, "why": case.why,
                 "preview": entry["state"], "reason": entry.get("reason"), "announced": entry.get("opencti_name"),
@@ -362,6 +381,12 @@ def run(url: str, token: str, db: Any, stamp: str) -> dict:
         report["renamed"] = [{"before": node["name"], "after": after[key]["name"]}
                              for key, node in before.items() if key in after and after[key]["name"] != node["name"]]
         report["gone"] = [node["name"] for key, node in before.items() if key not in after]
+
+        if report["gone"]:
+            failures.append(f"the import removed {report['gone']}")
+        extra = [node for key, node in after.items() if key not in before and key not in created]
+        if [node["entity_type"] for node in extra] != ["Report"]:      # the bundle's own Report
+            failures.append("the import created objects that no case accounts for")
 
         # A second preview: what was new is there now.
         again = {entry["stix_id"]: entry["state"] for entry in post("/preview", "cases")["objects"]}

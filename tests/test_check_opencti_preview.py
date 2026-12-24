@@ -34,6 +34,8 @@ def test_the_cases_cover_the_four_states_in_a_valid_bundle():
     ("new-malware", _entry("new"), {"id": "id-by-name"}, "announced as new, but the import says joined"),
     ("new-malware", _entry("new"), None, "announced as new, but the import says absent"),
     ("new-malware", _entry("unverified", reason="x"), {"id": "fresh"}, "the preview says unverified"),
+    ("new-accent", _entry("new", reason="held with other accents"), {"id": "fresh"}, None),
+    ("new-accent", _entry("new"), {"id": "fresh"}, "without its reason"),
     ("joins-name", _entry("joins", opencti_id="id-by-name"), {"id": "id-by-name"}, None),
     ("joins-name", _entry("joins", opencti_id="id-by-name"), {"id": "fresh"}, "did not reach the object"),
     ("joins-name", _entry("joins", opencti_id="id-case"), {"id": "id-by-name"}, "names another object"),

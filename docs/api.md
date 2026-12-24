@@ -136,7 +136,7 @@ the destination sees nothing new when nothing changed.
 Threat actor, intrusion set, campaign, malware and tool are covered; sectors
 and locations are `unverified`. The lookup uses OpenCTI `eq` filters on names
 and aliases (this read folds case and accents, so "CAFE" finds "Café"), then
-local attribution by the comparison key. An import folds case only, so an
+local attribution by the comparison key. An import ignores case and outer blanks only, so an
 object that differs by its accents is not a `joins` (measured on 7.261215.0,
 [results](eval/opencti-preview-1142.md)). The lookup refuses redirects and is bounded to
 20 seconds of lookup time, at most 20 requests, 50 names per batch and four
