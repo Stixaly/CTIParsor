@@ -280,6 +280,8 @@ export const rerunJob = (id: string, body: RerunRequest = {}) =>
 export const compareJobs = (a: string, b: string) =>
   req<JobComparison>(`/jobs/${encodeURIComponent(a)}/compare/${encodeURIComponent(b)}`)
 /** GET /api/jobs/{id}/bundle (#1064): the stored bundle, revalidated in memory.
+ *  For display: it comes without the bytes of its attached files (#1405), each
+ *  replaced by its size.  A download reads fetchBundleWithVerdict instead.
  *  The server answers `Cache-Control: no-store` — a bundle can be TLP:RED, so
  *  the browser keeps no copy on disk — and the page holds the last bundle it
  *  fetched (one entry, src/api/bundleCache.ts) and sends `If-None-Match`
@@ -290,7 +292,7 @@ export const compareJobs = (a: string, b: string) =>
  *  With a `mode` the export is built on demand and never stored: no cache, no
  *  `If-None-Match`.  The errors are the ones `req` throws. */
 export async function fetchBundle(id: string, mode?: ExportMode): Promise<StixBundle> {
-  const path = `/jobs/${encodeURIComponent(id)}/bundle${mode ? `?mode=${mode}` : ''}`
+  const path = `/jobs/${encodeURIComponent(id)}/bundle?${mode ? `mode=${mode}` : 'attachments=omit'}`
   if (mode) return req<StixBundle>(path)
   // The epoch before the request (#1064, security review): a session end bumps it
   // and drops the entry, so a response that crosses one is returned to its caller
@@ -334,7 +336,8 @@ async function serveFreshBundle(res: Response, id: string, epoch: number): Promi
 
 /** GET /api/jobs/{id}/bundle with the `X-Bundle-Validation` / `X-Export-Mode`
  *  headers (ADR-0111, #930): the verdict the UI shows next to the download.
- *  `mode` asks for the other export (built on demand, never stored). */
+ *  `mode` asks for the other export (built on demand, never stored).  The whole
+ *  bundle, attached files included. */
 export async function fetchBundleWithVerdict(
   id: string, mode?: ExportMode,
 ): Promise<{ bundle: StixBundle; validation: string; exportMode: string }> {

@@ -18,7 +18,7 @@ import {
   createRelationship, updateRelationship, bulkUpdateRelationships,
   finalizeJob, finalizeJobQuick, sourceUrl, bulkUpdateEntities,
   fetchCoverageReportRules, detectionsExportUrl,
-  errorDetail, fetchThresholds, BundleRefusedError, apiFetch, fetchBundleMeta, fetchBundleWithVerdict,
+  errorDetail, fetchThresholds, BundleRefusedError, apiFetch, fetchBundleMeta, fetchBundle,
   fetchBundleStatus, waitForBundleCurrent, fetchBundleLedger,
   summaryUrl, summaryFilename, downloadNavigatorLayer, NAVIGATOR_DOMAINS, type NavigatorDomain,
 } from '../api/client'
@@ -1066,7 +1066,7 @@ export default function Review() {
       // A refused rebuild is stored, not served: reading the bundle says so (409).
       let refused: BundleRefusedError | null = null
       try {
-        await fetchBundleWithVerdict(jobId)
+        await fetchBundle(jobId)   // without its attached files (#1405): only the answer matters
       } catch (e) {
         if (e instanceof BundleRefusedError) refused = e
         else throw e   // a 500 reading the bundle is a failure, not a completion (#1256)

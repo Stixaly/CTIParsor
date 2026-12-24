@@ -2,7 +2,7 @@
 // answers the stored bundle `Cache-Control: no-store` — a bundle can be TLP:RED,
 // so the browser keeps no copy on disk — and the web UI revalidates with
 // If-None-Match itself.  This module is that copy: memory only, never
-// localStorage or sessionStorage.
+// localStorage or sessionStorage.  It is the form without attached files (#1405).
 //
 // ONE entry, on purpose: the graph shows one job at a time, and react-query
 // already holds the same object while the page is open, so a second copy would

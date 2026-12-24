@@ -1486,10 +1486,13 @@ export default function Graph() {
   // A failed load is an error to retry, not an empty graph (#812).
   const loadError = entFailed ? entFailure : relFailed ? relFailure : null
   const retryLoad = () => { void refetchEntities(); void refetchRelations() }
+  const [mode, setModeState] = useState<ViewMode>(readMode)
+  // Only the bundle view reads the bundle (#1405); a rebuild made while the
+  // review view is open marks it stale, and the switch then fetches it again.
   // A missing bundle is a state to show, not an error to retry.  So is a
   // refused one (the STIX schemas said no): it exists, but it is not served.
   const { data: served = null, isLoading: bundleLoading, error: bundleError } = useQuery({
-    queryKey: ['bundle', jobId], enabled: !!jobId, retry: false,
+    queryKey: ['bundle', jobId], enabled: !!jobId && mode === 'bundle', retry: false,
     queryFn: () => fetchBundle(jobId!).catch((e: unknown) => {
       if (e instanceof BundleRefusedError) throw e
       return null
@@ -1511,7 +1514,6 @@ export default function Graph() {
   // The review data always exists: the link editor works on the stored rows in
   // both views.  The bundle view is derived from the bundle + its ledger.
 
-  const [mode, setModeState] = useState<ViewMode>(readMode)
   const review = useMemo(
     () => buildGraphData(entities, relations, ledger),
     [entities, relations, ledger],
@@ -1601,7 +1603,7 @@ export default function Graph() {
   const selectedNode = selectedId ? byId.get(selectedId) ?? null : null
   const selectedEdgeObj = selectedEdge ? edges.find(e => e.id === selectedEdge) ?? null : null
 
-  const labelOf = useMemo(() => makeLabelOf(byId, graphBundle?.objects ?? []), [byId, graphBundle])
+  const labelOf = useMemo(() => makeLabelOf(byId, graphBundle?.objects ?? [], ledger), [byId, graphBundle, ledger])
 
   // ── Legend toggle helpers ──────────────────────────────────────────────────
 

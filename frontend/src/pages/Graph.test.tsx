@@ -6,6 +6,7 @@ import Graph, { RelEditor } from './Graph'
 import type { GraphEdge, GraphNode } from '../components/graph/graphLayout'
 import type { Entity, Job, Relationship, StixBundle } from '../types'
 import { suggestRelType } from '../components/review/tokens'
+import { BundleRefusedError } from '../api/client'
 
 const api = vi.hoisted(() => ({
   fetchJob: vi.fn(),
@@ -175,7 +176,73 @@ function renderGraph() {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return qc
 }
+
+// #1405: a stored bundle holds the source file twice; only the view that draws it asks for it.
+describe('Graph page — the bundle is fetched for the bundle view only (#1405)', () => {
+  const bundleOf = (name: string): StixBundle => ({ id: 'bundle--1', type: 'bundle', objects: [
+    { id: 'malware--w', type: 'malware', name },
+    { id: 'artifact--s', type: 'artifact', mime_type: 'application/pdf', x_ctiparsor_size_bytes: 3 * 1024 * 1024 },
+  ] })
+
+  beforeEach(() => {
+    localStorage.setItem('ctiparsor.graph.mode', 'review')
+    api.fetchJob.mockResolvedValue(JOB)
+    api.fetchEntities.mockResolvedValue(ENTITIES)
+    api.fetchRelationships.mockResolvedValue(RELATIONS)
+    api.fetchBundle.mockReset().mockResolvedValue(bundleOf('WINELOADER'))
+    api.fetchBundleLedger.mockResolvedValue(null)
+  })
+  afterEach(() => localStorage.clear())
+
+  it('opens the review view without it, then fetches it once for the switch', async () => {
+    renderGraph()
+    expect(await screen.findByText(/Review rows — what the analyst edits/)).toBeInTheDocument()
+    await waitFor(() => expect(api.fetchBundleLedger).toHaveBeenCalled())
+    expect(api.fetchBundle).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'STIX bundle' }))
+    // The size of the attached file is shown without its bytes.
+    expect(await screen.findByText('Source document embedded (application/pdf, 3072 KB)')).toBeInTheDocument()
+    expect(api.fetchBundle).toHaveBeenCalledTimes(1)
+  })
+
+  it('names the objects of a rewritten link from the ledger', async () => {
+    api.fetchBundleLedger.mockResolvedValue({ objects: {}, entities: [
+      { value: '1.2.3.4', entity_type: 'ipv4', outcome: 'emitted', stix_id: 'ipv4-addr--1' },
+    ], relationships: [
+      { id: 'rel-1', source_value: 'APT29', relationship_type: 'uses', target_value: 'WINELOADER', outcome: 'emitted',
+        stix_id: 'relationship--1', final_type: 'indicates',
+        changes: [{ kind: 'reroute', end: 'source', from: 'ipv4-addr--1', to: 'indicator--1' }] },
+    ] })
+    renderGraph()
+    fireEvent.click(await screen.findByTitle('Edit links'))
+    expect(await screen.findByTitle(/^Source 1\.2\.3\.4 replaced by its Indicator 1\.2\.3\.4 /)).toBeInTheDocument()
+    expect(api.fetchBundle).not.toHaveBeenCalled()
+  })
+
+  it('still says a bundle was refused when the view that reads it opens', async () => {
+    api.fetchBundle.mockRejectedValue(new BundleRefusedError(409, ['bad id']))
+    renderGraph()
+    await screen.findByText(/Review rows — what the analyst edits/)
+    expect(screen.queryByText('bad id')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'STIX bundle' }))
+    expect(await screen.findByText('bad id')).toBeInTheDocument()
+  })
+
+  it('reads the bundle again after a rebuild made from the review view', async () => {
+    const qc = renderGraph()
+    fireEvent.click(await screen.findByRole('button', { name: 'STIX bundle' }))
+    await waitFor(() => expect(api.fetchBundle).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Review rows' }))
+    api.fetchBundle.mockResolvedValue(bundleOf('REBUILT'))
+    await qc.invalidateQueries({ queryKey: ['bundle', 'job-1'] })
+    expect(api.fetchBundle).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'STIX bundle' }))
+    await waitFor(() => expect(api.fetchBundle).toHaveBeenCalledTimes(2))
+  })
+})
 
 describe('Graph page — a refused delete is reported where it happened (ADR-0090)', () => {
   beforeEach(() => {

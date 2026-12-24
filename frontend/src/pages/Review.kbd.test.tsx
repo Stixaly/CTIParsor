@@ -81,7 +81,7 @@ vi.mock('../api/client', async () => ({
   createEntity: vi.fn(), createRelationship: api.createRelationship,
   finalizeJob: api.finalizeJob, finalizeJobQuick: api.finalizeJobQuick,
   waitForBundleCurrent: vi.fn(() => Promise.resolve(true)),
-  fetchBundleWithVerdict: vi.fn(() => Promise.resolve({ bundle: {}, validation: 'validated', exportMode: 'all' })),
+  fetchBundle: vi.fn(() => Promise.resolve({})),
   sourceUrl: (id: string) => `/api/jobs/${id}/source`,
   detectionsExportUrl: (id: string) => `/api/jobs/${id}/detections/export`,
   errorDetail: (e: unknown) => String(e),

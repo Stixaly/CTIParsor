@@ -163,6 +163,43 @@ The harness mounts the reader alone, not the whole review page, and is not
 in the repository. Entities without served spans, which the reader searches
 for in the text, were not measured.
 
+## Opening the graph without the source file (#1405)
+
+Measured on 2026-12-24 on WSL2, before (`4007aa80`) and after the change, with
+production builds, the same PostgreSQL database and headless Chromium. Two
+synthetic reports hold the same 301 entities and 300 relationships; their
+source files are 60 KiB and 12 MiB, and the bundle holds each file twice in
+base64. No local GATE ran at the same time.
+
+Bytes PostgreSQL returned to the API for one request, and the median time of
+five requests in process, for the 12 MiB report:
+
+| Request | SQL bytes, before / after | Time, before / after |
+|---|---:|---:|
+| `/api/jobs/{id}` | 33,711,396 / 34,092 | 121 / 14 ms |
+| `/bundle/meta` | 33,677,257 / 30 | 117 / 12 ms |
+| `/bundle/ledger` | 33,677,295 / 68 | 118 / 10 ms |
+| `/bundle` as the graph asks for it | 33,677,313 / 33,677,313 | 262 / 190 ms |
+
+First opening of the graph page in a new browser context (median of five,
+versions interleaved). "Shown" is the time until the object count is on screen:
+
+| Report, view | API bytes received, before / after | JavaScript heap, before / after | Shown, before / after |
+|---|---:|---:|---:|
+| 60 KiB, review rows | 0.53 / 0.26 MiB | 13 / 13 MiB | 300 / 291 ms |
+| 60 KiB, bundle | 0.53 / 0.37 MiB | 28 / 12 MiB | 405 / 463 ms |
+| 12 MiB, review rows | 32.37 / 0.26 MiB | 87 / 12 MiB | 308 / 282 ms |
+| 12 MiB, bundle | 32.37 / 0.37 MiB | 62 / 11 MiB | 970 / 529 ms |
+
+Going back to the page a moment later took 86 to 215 ms in every case and
+received nothing: the page still held its data. With five samples, a gap of a
+few tens of milliseconds is not a result: for the 60 KiB report no time gain is
+claimed. The API and the browser were on one machine, so the time a network
+takes to carry 32 MiB is not in these figures.
+
+The API still reads the whole bundle from PostgreSQL to serve the bundle view,
+and to compute its ETag. The harness is not in the repository.
+
 ## Before/after evidence for #1062–#1066
 
 Capture a before and an after artifact with the same workload, hardware and

@@ -5,7 +5,7 @@
  */
 import { useMemo, useState } from 'react'
 import { X, ArrowRight } from 'lucide-react'
-import type { LedgerRelationship, StixObject } from '../../types'
+import type { BundleLedger, LedgerEntity, LedgerRelationship, StixObject } from '../../types'
 import type { EdgeKind, GraphEdge, GraphNode } from './graphLayout'
 import type { BundleEdgeInfo, BundleNodeInfo, DiffItem, DiffKind } from './buildBundleGraph'
 import { isStixObject, stixLabel } from './buildBundleGraph'
@@ -157,7 +157,10 @@ export function BundleMeta({ meta }: { meta: StixObject[] }) {
       }
       case 'identity':           return `Author: ${safeText(o.name)}`
       case 'artifact': {
-        const size = typeof o.payload_bin === 'string' ? Math.round(o.payload_bin.length * 0.75 / 1024) : 0
+        // The page's bundle carries the size of the file, not its bytes (#1405).
+        const bytes = typeof o.x_ctiparsor_size_bytes === 'number' ? o.x_ctiparsor_size_bytes
+          : typeof o.payload_bin === 'string' ? o.payload_bin.length * 0.75 : 0
+        const size = Math.round(bytes / 1024)
         return `Source document embedded (${safeText(o.mime_type, 'file')}, ${size} KB)`
       }
       default: return `${o.type}`
@@ -782,8 +785,20 @@ export function FateChip({ fate, hasLedger, rejected, labelOf }: {
   )
 }
 
-/** Label for any STIX id: the drawn node's name, else the object's own. */
-export function makeLabelOf(byId: Map<string, GraphNode>, objects: StixObject[]) {
+/** Label for any STIX id: the drawn node's name, else the object's own, else the one
+ *  the ledger gives (the review view does not fetch the bundle, #1405). */
+export function makeLabelOf(byId: Map<string, GraphNode>, objects: StixObject[], ledger?: BundleLedger | null) {
+  const inLedger = new Map<string, string>()
+  for (const e of asObjectArray<LedgerEntity>(ledger?.entities)) {
+    if (typeof e.stix_id === 'string') inLedger.set(e.stix_id, safeText(e.stix_name ?? e.value))
+  }
+  // An Indicator has no row of its own: it goes by the observable it stands for.
+  for (const r of asObjectArray<LedgerRelationship>(ledger?.relationships)) {
+    for (const c of asObjectArray<LedgerRelationship['changes'][number]>(r.changes)) {
+      const name = c.kind === 'reroute' ? inLedger.get(safeText(c.from)) : undefined
+      if (name && !inLedger.has(safeText(c.to))) inLedger.set(safeText(c.to), name)
+    }
+  }
   const byStix = new Map<string, StixObject>()
   for (const o of asArray(objects)) {
     if (isStixObject(o)) byStix.set(o.id, o)
@@ -793,7 +808,7 @@ export function makeLabelOf(byId: Map<string, GraphNode>, objects: StixObject[])
     const n = byId.get(id)
     if (n) return n.name
     const o = byStix.get(id)
-    if (!o) return id
+    if (!o) return inLedger.get(id) ?? id
     if (o.type === 'relationship') {
       const srcRef = typeof o.source_ref === 'string' ? o.source_ref : ''
       const tgtRef = typeof o.target_ref === 'string' ? o.target_ref : ''

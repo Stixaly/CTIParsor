@@ -99,7 +99,7 @@ const api = vi.hoisted(() => ({
   fetchJob: vi.fn(), fetchEntities: vi.fn(), fetchRelationships: vi.fn(), fetchJobFunnel: vi.fn(),
   finalizeJob: vi.fn(), finalizeJobQuick: vi.fn(),
   fetchBundleStatus: vi.fn(), fetchBundleMeta: vi.fn(), fetchBundleLedger: vi.fn(),
-  fetchBundleWithVerdict: vi.fn(), waitForBundleCurrent: vi.fn(),
+  fetchBundle: vi.fn(), waitForBundleCurrent: vi.fn(),
   fetchCoverageReportRules: vi.fn(),
   listOpenCtiDestinations: vi.fn(), previewOpenCtiExport: vi.fn(), exportToOpenCti: vi.fn(),
 }))
@@ -125,7 +125,7 @@ vi.mock('../api/client', async importOriginal => {
     fetchBundleStatus: api.fetchBundleStatus,
     fetchBundleMeta: api.fetchBundleMeta,
     fetchBundleLedger: api.fetchBundleLedger,
-    fetchBundleWithVerdict: api.fetchBundleWithVerdict,
+    fetchBundle: api.fetchBundle,
     waitForBundleCurrent: api.waitForBundleCurrent,
     fetchCoverageReportRules: api.fetchCoverageReportRules,
     fetchThresholds: () => Promise.resolve({ enabled: true, auto_accept_level: 0.9, control_sample_rate: 0.1 }),
@@ -181,7 +181,7 @@ beforeEach(() => {
   api.fetchCoverageReportRules.mockReset().mockImplementation(() => Promise.resolve(NO_BASE_RULES))
   api.fetchBundleMeta.mockReset().mockImplementation(() => Promise.resolve(BUNDLE_META))
   api.fetchBundleLedger.mockReset().mockImplementation(() => Promise.resolve(null))
-  api.fetchBundleWithVerdict.mockReset().mockResolvedValue({ bundle: {}, validation: 'validated', exportMode: 'all' })
+  api.fetchBundle.mockReset().mockResolvedValue({})
   api.waitForBundleCurrent.mockReset().mockResolvedValue(true)
   api.fetchBundleStatus.mockReset().mockResolvedValue(STATUS_CURRENT)
   api.finalizeJob.mockReset().mockResolvedValue({})

@@ -4,7 +4,7 @@ import {
   createEntity, createRelationship, acceptAllPendingEntities,
   deleteJob, deleteRelationship, detectionsExportUrl, downloadExportSelection, errorDetail, fetchAttackIndex,
   cancelJob,
-  fetchBaselineIntake, fetchBaselineStatus, fetchBundle, fetchBundleLedger, fetchCoverage, fetchCoverageReportRules,
+  fetchBaselineIntake, fetchBaselineStatus, fetchBundle, fetchBundleWithVerdict, fetchBundleLedger, fetchCoverage, fetchCoverageReportRules,
   fetchCoverageRules, fetchDetectionProposals, fetchEntities, fetchJob, fetchRelationships, finalizeJob, finalizeJobQuick,
   fetchBundleStatus, waitForBundleCurrent, compareJobs, rerunJob,
   ingestText, ingestUrl, inspectBaseline, req, sourceUrl, updateEntity, updateJobStatus, updateRelationship, uploadFile,
@@ -239,7 +239,7 @@ describe('path segments are encoded (#551)', () => {
     ['fetchBundleStatus', () => fetchBundleStatus(SLASHED), `/api/jobs/${ENC}/bundle/status`],
     ['deleteJob', () => deleteJob(SLASHED), `/api/jobs/${ENC}`],
     ['cancelJob', () => cancelJob(SLASHED), `/api/jobs/${ENC}/cancel`],
-    ['fetchBundle', () => fetchBundle(SLASHED), `/api/jobs/${ENC}/bundle`],
+    ['fetchBundle', () => fetchBundle(SLASHED), `/api/jobs/${ENC}/bundle?attachments=omit`],
     ['fetchBundleLedger', () => fetchBundleLedger(SLASHED), `/api/jobs/${ENC}/bundle/ledger`],
     ['fetchBaselineIntake', () => fetchBaselineIntake(SLASHED), `/api/jobs/${ENC}/baseline/intake`],
     ['fetchEntities', () => fetchEntities(SLASHED), `/api/jobs/${ENC}/entities`],
@@ -495,6 +495,17 @@ describe('fetchBundle revalidates in memory (#1064)', () => {
     expect(sentHeaders(1).has('If-None-Match')).toBe(false)
     await fetchBundle('j1')
     expect(sentHeaders(2).get('If-None-Match')).toBe('"e1"')
+  })
+
+  it('asks for the display form, and a download for the whole bundle (#1405)', async () => {
+    serve({ status: 200, etag: '"e1"' })
+    await fetchBundle('j1')
+    await fetchBundleWithVerdict('j1')
+    await fetchBundleWithVerdict('j1', 'human_only')
+    expect(vi.mocked(fetch).mock.calls.map(c => c[0])).toEqual([
+      '/api/jobs/j1/bundle?attachments=omit', '/api/jobs/j1/bundle', '/api/jobs/j1/bundle?mode=human_only'])
+    // The tag of the display form is never sent for the whole bundle.
+    expect(sentHeaders(1).has('If-None-Match')).toBe(false)
   })
 
   it('clearBundleCache() drops the entry', async () => {

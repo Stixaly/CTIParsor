@@ -1695,6 +1695,17 @@
         "string"
       ]
     },
+    "GET /api/jobs/{}/bundle param:query:attachments": {
+      "default": "include",
+      "enum": [
+        "include",
+        "omit"
+      ],
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
     "GET /api/jobs/{}/bundle param:query:mode": {
       "required": false,
       "types": [
