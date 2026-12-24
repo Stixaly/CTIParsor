@@ -46,6 +46,19 @@ describe('EntityPopover — defanged IoCs (#554)', () => {
   })
 })
 
+describe('EntityPopover — an IPv6 range (#1385)', () => {
+  it.each([
+    ['2001:db8:42::/48', true], ['::/0', true], ['2001:db8::1/128', true], ['2001:db8::1', true],
+    ['2001:db8::/129', false], ['2001:db8::/', false],
+  ])('%s as IPv6: accepted without a warning is %s', async (text, accepted) => {
+    const user = userEvent.setup()
+    const { onCreate } = renderPopover(text)
+    await user.click(screen.getByRole('button', { name: /^IPv6/ }))
+    expect(screen.queryByText('Format does not match') === null).toBe(accepted)
+    expect(onCreate).toHaveBeenCalledTimes(accepted ? 1 : 0)
+  })
+})
+
 describe('EntityPopover — Escape while the format warning is shown (#559)', () => {
   it('closes the popover when Escape is pressed on the warning', async () => {
     const user = userEvent.setup()

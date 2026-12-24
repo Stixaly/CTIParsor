@@ -51,8 +51,9 @@ function validateIoC(text: string, type: string): ValidationResult | null {
     }
     case 'ipv6':
       return {
-        valid: /^[0-9a-fA-F:]{2,39}$/.test(v) && v.includes(':'),
-        hint: 'Expected format: 2001:db8::1  (hex groups separated by :)',
+        // A range is an IPv6 value too: "2001:db8:42::/48" (#1385).
+        valid: /^[0-9a-fA-F:]{2,39}(\/(12[0-8]|1[01]\d|[1-9]?\d))?$/.test(v) && v.includes(':'),
+        hint: 'Expected format: 2001:db8::1 or 2001:db8::/32  (hex groups separated by :)',
       }
     case 'domain':
       return {

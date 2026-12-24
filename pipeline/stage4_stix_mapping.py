@@ -3502,6 +3502,13 @@ def _entity_to_sco(entity: RawEntity):
                 return None
             return stix2.IPv4Address(value=v)
         if t == EntityType.IPV6:
+            if "/" in v:              # the same guard for a range (#1385): "2001:db8::/129"
+                import ipaddress
+                try:
+                    ipaddress.IPv6Network(v, strict=False)
+                except ValueError:
+                    logger.debug("invalid IPv6 range refused at the STIX boundary: %r", v)
+                    return None
             return stix2.IPv6Address(value=v)
         if t == EntityType.DOMAIN:
             return stix2.DomainName(value=v)
