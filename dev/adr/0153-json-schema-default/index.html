@@ -8197,7 +8197,7 @@
 
 <h1 id="adr-0153-the-answers-of-the-model-stay-constrained-by-a-json-schema">ADR-0153: The answers of the model stay constrained by a JSON schema<a class="headerlink" href="#adr-0153-the-answers-of-the-model-stay-constrained-by-a-json-schema" title="Permanent link">&para;</a></h1>
 <p><strong>Status:</strong> Proposed (issue #955)</p>
-<p><strong>Date:</strong> 2026-12-23</p>
+<p><strong>Date:</strong> 2026-12-23, AnnoCTR added on 2026-12-24</p>
 <p><strong>Deciders:</strong> maintainer</p>
 <p><strong>Relates to:</strong> <a href="../0060-evaluation-protocol/">ADR-0060</a> (measure before a change),
 <a href="../0140-two-pass-relations/">ADR-0140</a> (the document pass)</p>
@@ -8209,7 +8209,9 @@ that no longer serve.</p>
 <p><a href="../../eval/llm-json-schema-2026-12/">The measurement</a>: on a local server, every extraction answer is valid with the
 schema, against about four in five without it. The relationships of the bundle do not move more than when a
 blank line is added to the prompts, and the time per report is the same. Tools score a little lower with the schema in
-both comparisons (−0.017 and −0.025 of F1); techniques go down in one and not in the other.</p>
+both comparisons (−0.017 and −0.025 of F1); techniques go down in one and not in the other. The 16 reports of AnnoCTR
+dev say the same: every extraction answer valid against five in six, techniques unchanged beyond what the blank line
+moves, tools −0.032 and −0.051 (3 to 5 false names more, the same right ones).</p>
 <h2 id="decision">Decision<a class="headerlink" href="#decision" title="Permanent link">&para;</a></h2>
 <ol>
 <li><strong>The schema stays on by default for every provider that has the parameter.</strong> <code>LLM_JSON_SCHEMA=false</code> turns it off.</li>
@@ -8258,8 +8260,12 @@ both comparisons (−0.017 and −0.025 of F1); techniques go down in one and no
 <td>no key or value to mend; it still adds the default values (<code>times</code>, the <code>assertion</code> fields) to nearly every answer, so the function stays</td>
 </tr>
 <tr>
-<td><code>_drop_invalid_entries</code>, <code>_try_extract_complete_items</code></td>
+<td><code>_drop_invalid_entries</code></td>
 <td>not used in these runs, with or without the schema</td>
+</tr>
+<tr>
+<td><code>_try_extract_complete_items</code></td>
+<td>not used with the schema; once without it, on an AnnoCTR document answer cut at the limit</td>
 </tr>
 <tr>
 <td><code>salvage_selection</code></td>
@@ -8267,7 +8273,7 @@ both comparisons (−0.017 and −0.025 of F1); techniques go down in one and no
 </tr>
 <tr>
 <td><code>_try_complete_truncated_json</code></td>
-<td><strong>needed</strong>: 5 to 7 of the 8 document answers are cut at the token limit</td>
+<td><strong>needed</strong>: 5 to 7 of the 8 in-house document answers are cut at the token limit, 2 to 5 of the 16 of AnnoCTR</td>
 </tr>
 <tr>
 <td>The reading of a list in text or a code fence (3d)</td>
@@ -8278,7 +8284,7 @@ both comparisons (−0.017 and −0.025 of F1); techniques go down in one and no
 <h2 id="alternatives-considered">Alternatives considered<a class="headerlink" href="#alternatives-considered" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Turn it off</strong>: a fifth of the extraction answers would depend on the repairs again, and up to half of the document
-  passes would not be read, for a gain of about 0.02 on tools alone, on eight reports.</li>
+  passes would not be read, for a gain on tools alone: about 0.02 on the eight in-house reports, 0.03 to 0.05 on AnnoCTR.</li>
 <li><strong>On for <code>vllm</code> only, off where nothing was measured</strong> (rejected): it would change what 1.1 does for them with no
   evidence either way. The table says what was not measured instead.</li>
 <li><strong>Remove the unused repairs now</strong> (rejected): #955 leaves it to another ticket, and a removal must keep the providers

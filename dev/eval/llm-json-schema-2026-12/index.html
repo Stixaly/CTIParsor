@@ -7048,6 +7048,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#annoctr-dev" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        AnnoCTR dev
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#what-is-not-covered" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -8212,6 +8223,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#annoctr-dev" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        AnnoCTR dev
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#what-is-not-covered" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -8246,6 +8268,8 @@
 <p>What <code>LLM_JSON_SCHEMA</code> changes: the form of the answers, the repairs they need, the score of the bundle and the speed.
 The decision taken from it is in <a href="../../adr/0153-json-schema-default/">ADR-0153</a>.</p>
 <h2 id="what-was-run">What was run<a class="headerlink" href="#what-was-run" title="Permanent link">&para;</a></h2>
+<p>Two sets of reports: the in-house ones, below, and <a href="#annoctr-dev">AnnoCTR dev</a>, further down, which has no
+relationships to score and says the same of the rest.</p>
 <p>Four full runs of the 8 in-house reports (gold v2) on 2026-12-23, at commit <code>aa7ab4cc</code>: with and without the schema,
 and each of the two again with a <strong>neutral control</strong>, one more blank line at the end of every prompt. The control asks
 nothing new. What it moves is what any change of the request moves, and an effect of the schema has to exceed it.</p>
@@ -8359,7 +8383,7 @@ byte (381 of 381 and 374 of 374): the differences below are not run-to-run noise
 </tbody>
 </table>
 <p><code>_normalize_llm_json</code> is what makes the 24 and 20 usable. It also adds default values to nearly every answer, the
-constrained ones included. No run needed <code>_try_extract_complete_items</code>, <code>_drop_invalid_entries</code> or <code>salvage_selection</code>.</p>
+constrained ones included. None of these runs needed <code>_try_extract_complete_items</code>, <code>_drop_invalid_entries</code> or <code>salvage_selection</code>.</p>
 <h2 id="the-score-of-the-bundle">The score of the bundle<a class="headerlink" href="#the-score-of-the-bundle" title="Permanent link">&para;</a></h2>
 <p>F1, with the true, false and missed counts of the relationships:</p>
 <table>
@@ -8490,13 +8514,218 @@ right ones fewer and 1 to 6 false ones more, on 119.</p>
 </table>
 <p>The schema slows decoding by 3 to 5 % and the model writes 2 to 4 % less: the time per report is the same within about 1 %.
 Two runs shared the server at a time, so these are comparisons between arms, not the speed of the server.</p>
+<h2 id="annoctr-dev">AnnoCTR dev<a class="headerlink" href="#annoctr-dev" title="Permanent link">&para;</a></h2>
+<p>The same four runs on the 16 reports of AnnoCTR dev, in the night of 2026-12-23 to 24 at commit <code>0bd0f455</code>, with the same model and
+settings (<code>run --annoctr dev</code>, then <code>python -m evaluation score --name &lt;run&gt;</code>). As in every AnnoCTR run, stages 1f, 4 and 5 are off:
+what is scored is the entities and techniques before the bundle, and AnnoCTR has no relationships to score. The last
+two reports, one of them 205,000 characters long, were analysed with one run at a time and <code>GLINER_BATCH_SIZE=1</code>, in the
+four runs alike, to stay within the memory of the machine; the others with two runs at a time. No call failed.</p>
+<p><strong>The form of the answers</strong>, valid against the schema before any repair:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th style="text-align: right;">With</th>
+<th style="text-align: right;">With, control</th>
+<th style="text-align: right;">Without</th>
+<th style="text-align: right;">Without, control</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Extraction, by chunk</td>
+<td style="text-align: right;">62 / 62</td>
+<td style="text-align: right;">62 / 62</td>
+<td style="text-align: right;">52 / 62</td>
+<td style="text-align: right;">53 / 62</td>
+</tr>
+<tr>
+<td>Relationships of the whole document</td>
+<td style="text-align: right;">12 / 16</td>
+<td style="text-align: right;">14 / 16</td>
+<td style="text-align: right;">9 / 16</td>
+<td style="text-align: right;">8 / 16</td>
+</tr>
+<tr>
+<td>Technique selection (3f)</td>
+<td style="text-align: right;">60 / 60</td>
+<td style="text-align: right;">60 / 60</td>
+<td style="text-align: right;">59 / 60</td>
+<td style="text-align: right;">59 / 60</td>
+</tr>
+<tr>
+<td>Relationship verification (3d), never constrained</td>
+<td style="text-align: right;">77 / 81</td>
+<td style="text-align: right;">78 / 79</td>
+<td style="text-align: right;">74 / 78</td>
+<td style="text-align: right;">71 / 74</td>
+</tr>
+</tbody>
+</table>
+<p><strong>The repairs:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Repair</th>
+<th style="text-align: right;">With</th>
+<th style="text-align: right;">With, control</th>
+<th style="text-align: right;">Without</th>
+<th style="text-align: right;">Without, control</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Extraction: read, with a key, a shape or a value outside the schema</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">9</td>
+</tr>
+<tr>
+<td>Document pass: a cut answer closed</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr>
+<td>Document pass: only the complete relationships of a cut answer kept</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Document pass: read, outside the schema</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
+<td>Document pass: not readable</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">5</td>
+</tr>
+<tr>
+<td>Selection: not readable</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table>
+<p>With the schema, the only defect left in a constrained answer is the cut at the token limit, and each cut answer is
+read once closed.</p>
+<p><strong>The score</strong>, F1 with the true, false and missed counts:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align: right;">With</th>
+<th style="text-align: right;">With, control</th>
+<th style="text-align: right;">Without</th>
+<th style="text-align: right;">Without, control</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Techniques</td>
+<td style="text-align: right;">0.551 (62 / 34 / 67)</td>
+<td style="text-align: right;">0.560 (65 / 38 / 64)</td>
+<td style="text-align: right;">0.556 (64 / 37 / 65)</td>
+<td style="text-align: right;">0.564 (66 / 39 / 63)</td>
+</tr>
+<tr>
+<td>Malware</td>
+<td style="text-align: right;">0.325 (33 / 131 / 6)</td>
+<td style="text-align: right;">0.327 (33 / 130 / 6)</td>
+<td style="text-align: right;">0.325 (33 / 131 / 6)</td>
+<td style="text-align: right;">0.327 (33 / 130 / 6)</td>
+</tr>
+<tr>
+<td>Threat actors</td>
+<td style="text-align: right;">0.525 (16 / 29 / 0)</td>
+<td style="text-align: right;">0.516 (16 / 30 / 0)</td>
+<td style="text-align: right;">0.525 (16 / 29 / 0)</td>
+<td style="text-align: right;">0.516 (16 / 30 / 0)</td>
+</tr>
+<tr>
+<td>Tools</td>
+<td style="text-align: right;">0.444 (10 / 20 / 5)</td>
+<td style="text-align: right;">0.425 (10 / 22 / 5)</td>
+<td style="text-align: right;">0.476 (10 / 17 / 5)</td>
+<td style="text-align: right;">0.476 (10 / 17 / 5)</td>
+</tr>
+<tr>
+<td>Identities</td>
+<td style="text-align: right;">0.441 (39 / 61 / 38)</td>
+<td style="text-align: right;">0.432 (38 / 61 / 39)</td>
+<td style="text-align: right;">0.436 (39 / 63 / 38)</td>
+<td style="text-align: right;">0.427 (38 / 63 / 39)</td>
+</tr>
+<tr>
+<td>Locations</td>
+<td style="text-align: right;">0.494 (43 / 34 / 54)</td>
+<td style="text-align: right;">0.494 (43 / 34 / 54)</td>
+<td style="text-align: right;">0.494 (43 / 34 / 54)</td>
+<td style="text-align: right;">0.468 (40 / 34 / 57)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Techniques</strong>: −0.005 and −0.004 with the schema, less than the blank line moves them (+0.009 and +0.008).</li>
+<li><strong>Tools again score a little lower with the schema</strong>, in both pairs, as on the in-house reports: the same 10 right
+  ones, and 3 to 5 false ones more. That is few names on 16 reports, but the direction is the same in the four
+  comparisons of the two sets.</li>
+<li><strong>The other types</strong>: the schema does not move them by more than 0.005, except the locations on the control prompts,
+  where the blank line alone costs as much without the schema (three names, 0.026).</li>
+</ul>
+<p><strong>Speed:</strong></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align: right;">With</th>
+<th style="text-align: right;">With, control</th>
+<th style="text-align: right;">Without</th>
+<th style="text-align: right;">Without, control</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tokens per second</td>
+<td style="text-align: right;">86.0</td>
+<td style="text-align: right;">85.2</td>
+<td style="text-align: right;">87.5</td>
+<td style="text-align: right;">90.8</td>
+</tr>
+<tr>
+<td>Tokens written</td>
+<td style="text-align: right;">266,056</td>
+<td style="text-align: right;">259,524</td>
+<td style="text-align: right;">278,187</td>
+<td style="text-align: right;">280,032</td>
+</tr>
+<tr>
+<td>Seconds in the model, 16 reports</td>
+<td style="text-align: right;">3,094</td>
+<td style="text-align: right;">3,046</td>
+<td style="text-align: right;">3,181</td>
+<td style="text-align: right;">3,083</td>
+</tr>
+</tbody>
+</table>
+<p>Decoding is 2 to 6 % slower, the model writes 4 to 7 % less, and the time in the model is 1 to 3 % shorter.</p>
 <h2 id="what-is-not-covered">What is not covered<a class="headerlink" href="#what-is-not-covered" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Hosted providers (Anthropic, Mistral, Gemini) were not measured</strong>, by a decision of the maintainer: no report leaves
   the installation for a measurement. Nor were Ollama and LM Studio.</li>
-<li><strong>AnnoCTR dev was not run.</strong></li>
-<li>The runs carry a defect of that day's <code>main</code>: an infrastructure doubled the malware, tool or actor of its name (#977,
-  fixed since). It is in the four runs alike, and the scores above must not be compared with another version's.</li>
+<li>The in-house runs carry a defect of that day's <code>main</code>: an infrastructure doubled the malware, tool or actor of its name (#977,
+  fixed since, and absent from the AnnoCTR runs). It is in the four in-house runs alike, and their scores must not be compared with another version's.</li>
 </ul>
 
 
