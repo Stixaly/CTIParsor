@@ -621,12 +621,15 @@ services:
   # .secrets/db_password), created once with `openssl rand -hex 32 > ...` — see
   # docs/operations.md. Anonymous access and sign-up stay off.
   grafana:
-    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    image: grafana/grafana:13.4.1-distroless@sha256:f7c88e29d25c4fa73c4fdce494830fa7141a7ade75d1afcb03df277590eddf4c
     profiles: [monitoring]
     user: "472:472"                      # the image's own `grafana` user
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      # Read by Grafana itself.  The GF_..__FILE form needs the start script of
+      # the Alpine image: this one has no shell, would ignore it without a word
+      # and keep admin/admin.
+      GF_SECURITY_ADMIN_PASSWORD: $$__file{/run/secrets/grafana_admin_password}
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"

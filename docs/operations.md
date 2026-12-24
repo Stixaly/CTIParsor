@@ -646,6 +646,11 @@ shipped (Prometheus v3.5.1, Grafana 11.6.6). On Grafana 13.4.1 the provisioned
 datasource and dashboard were loaded again (2026-12-24, #1465); the PromQL
 queries and the alert rules have not been re-run on 13.4.1/v3.17.0.
 
+The image is Grafana's `distroless` variant: no shell and no Alpine packages, so
+`docker compose exec grafana sh` does not work. Its own command does, for instance
+`docker compose exec grafana grafana cli admin reset-admin-password --password-from-stdin`.
+The smaller `slim` variants do not fit: they lack the Prometheus data source.
+
 ## OpenCTI export (#677, ADR-0118)
 
 An analyst pushes a report's **validated** STIX bundle to an administered OpenCTI

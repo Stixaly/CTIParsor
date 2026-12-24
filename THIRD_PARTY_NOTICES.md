@@ -126,6 +126,8 @@ image holds operating-system packages, each under its own licence: in
 | `postgres:18-alpine` | the `postgres` service | PostgreSQL License ([the project's statement](https://www.postgresql.org/about/licence/)). Alpine (3.24.2 when read, 3.25.1 at the pinned digest): `alpine-baselayout` and `busybox` GPL-2.0-only, `musl` MIT. The image's other contents are not verified |
 | `nginx:1.31-alpine-slim` | the `proxy` service (profile `proxy`) | nginx: BSD-2-Clause ([the project's LICENSE](https://github.com/nginx/nginx/blob/master/LICENSE)). The image's Alpine packages keep their own licences, listed in `/lib/apk/db/installed` |
 | `ubuntu/squid:7.2-26.04_stable` | the `capture-proxy` service | Squid 7.2 on Ubuntu 26.04: GPL-2.0 ([upstream COPYING](https://github.com/squid-cache/squid/blob/master/COPYING)). The image also ships Canonical's Pebble (GPL-3.0, [the project's LICENSE](https://github.com/canonical/pebble/blob/master/LICENSE)), which CTIParsor does not start |
+| `prom/prometheus:v3.17.0` | the `prometheus` service (profile `monitoring`) | Prometheus: Apache-2.0 ([the project's LICENSE](https://github.com/prometheus/prometheus/blob/main/LICENSE)) |
+| `grafana/grafana:13.4.1-distroless` | the `grafana` service (profile `monitoring`) | Grafana: AGPL-3.0-only, some parts Apache-2.0 ([the project's LICENSING.md](https://github.com/grafana/grafana/blob/main/LICENSING.md)) |
 | `ollama/ollama:0.40.25` | the `ollama` service (profile `ollama`) | Ollama: MIT ([the project's LICENSE](https://github.com/ollama/ollama/blob/main/LICENSE)). The image was not pulled: its contents (operating-system packages, GPU libraries) are not verified |
 
 The application image installs these packages from Debian 12, unmodified

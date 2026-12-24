@@ -34,7 +34,7 @@ decisions behind the containerization itself.
   - `backup`: scheduled backups of the database and `cti-state` (see *Data and backups*). Its one-shot `backup-init` runs first and gives the status volume to uid 70.
   - `bootstrap`: one-shot initialisation (models, corpora, rule store), the `worker` image and the same hardening.
   - `ollama`: a local LLM with no published port, reachable by `app` at `http://ollama:11434`.
-  - `proxy`: TLS + password (`nginx-unprivileged`) in front of `app`; the only thing worth publishing on a network.
+  - `proxy`: TLS + password (nginx, unprivileged) in front of `app`; the only thing worth publishing on a network.
 - **Not in the images**: the models (2.6 GB) and corpora (0.2 GB) are downloaded once into `cti-cache` by `bootstrap`, so a code change rebuilds in minutes. `docs/`, `tests/`, `evaluation/`, `fuzz/` are left out too (`.dockerignore`, and the Dockerfile copies explicit paths, not `COPY . /app/`).
 
 Known limits: no GPU (torch is the CPU build); `git` has no repository inside the container, so bundle-staleness checks (ADR-0035) answer "undecidable" and the revision recorded in each bundle comes from the `GIT_REV` build argument (`make docker-build` sets it, a bare `docker compose build` records nothing). Docker Desktop on Windows and docker-ce inside WSL2 both work; the repository may live on the Windows drive, the named volumes live in the Linux VM.
@@ -222,7 +222,7 @@ excludes it from `app`/`worker` on purpose). Bind-mounting `.` over `/app`
 also replaces the image's `uploads`/`output`/`corpora` symlinks with this
 repo's own directories, so `docker compose run --rm dev cli` reads/writes
 those host paths directly. `frontend-dev` bind-mounts `frontend/` into a
-plain `node:26-bookworm-slim` container and proxies `/api` to the `app`
+plain `node:26-trixie-slim` container and proxies `/api` to the `app`
 service (`VITE_API_PROXY_TARGET=http://app:8000`, set in `compose.yaml`).
 Its `node_modules` is a named volume (`frontend-node-modules`), so the
 container's root-run `npm ci` never writes into the checkout's
