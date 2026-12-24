@@ -294,3 +294,22 @@ vulnerabilities number 84 instead of 83 (`api`) and 88 instead of 93 (`worker`),
 each counted once (Debian 13 against Debian 12). It would bring another Tesseract and Poppler, so other text
 from scanned reports: that needs its own measurement (ADR-0060), as ADR-0079
 already leaves it.
+
+## Amendment (2026-12-24, #1509): one approval becomes mandatory
+
+**Decision (maintainer).** The `main` ruleset will require **one approval** of each
+pull request, instead of the 0 of item 10. It answers the proposal of #1220: most
+pull requests were merged without a trace of a review.
+
+**Not active yet.** GitHub does not let an author approve their own pull request,
+and the maintainer's is the only account with access to the repository. Turned on
+now, the rule would leave one way to merge: the administrators' bypass of item 10,
+used on every pull request, which proves no review and would hide the emergency
+merges that bypass is for. Until then a pull request says in its text who re-read
+it and what was corrected.
+
+**To turn it on**, once a second person has accepted an invitation with the *Write*
+role (Settings → Collaborators): Settings → Rules → Rulesets → *basic rules* →
+*Require a pull request before merging* → **Required approvals: 1**, and
+*Dismiss stale pull request approvals when new commits are pushed*. With
+*Require review from Code Owners*, only the accounts of `CODEOWNERS` count.

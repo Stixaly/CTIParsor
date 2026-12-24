@@ -1,6 +1,6 @@
 # ADR-0143: export OpenCTI to a draft workspace instead of the knowledge base
 
-**Status:** Proposed (issue #1146)
+**Status:** Accepted (2026-12-24, the maintainer's choice, #1509: in service, delivered with #1146, checked on OpenCTI 7.261215.0; off unless asked for)
 **Date:** 2026-12-22
 **Deciders:** maintainer
 **Relates to:** [ADR-0118](0118-export-a-validated-bundle-to-opencti.md) (the export itself), [ADR-0136](0136-read-opencti-before-export.md) (the preview), issue #1146

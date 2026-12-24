@@ -1,6 +1,6 @@
 # ADR-0142: intrusion-set or threat-actor for a group — the ATT&CK gazetteer decides
 
-**Status:** Proposed (issue #977)
+**Status:** Accepted (2026-12-24, the maintainer's choice, #1509: in service, delivered with #977)
 **Date:** 2026-12-21
 **Deciders:** maintainer
 **Relates to:** ADR-0066 (STIX ids are OpenCTI standard ids), ADR-0090 (enriching an
