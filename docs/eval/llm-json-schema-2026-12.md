@@ -5,6 +5,8 @@ The decision taken from it is in [ADR-0153](../adr/0153-json-schema-default.md).
 
 ## What was run
 
+Two sets of reports: the in-house ones, below, and [AnnoCTR dev](#annoctr-dev), further down with the same result.
+
 Four full runs of the 8 in-house reports (gold v2) on 2026-12-23, at commit `aa7ab4cc`: with and without the schema,
 and each of the two again with a **neutral control**, one more blank line at the end of every prompt. The control asks
 nothing new. What it moves is what any change of the request moves, and an effect of the schema has to exceed it.
@@ -90,10 +92,67 @@ right ones fewer and 1 to 6 false ones more, on 119.
 The schema slows decoding by 3 to 5 % and the model writes 2 to 4 % less: the time per report is the same within about 1 %.
 Two runs shared the server at a time, so these are comparisons between arms, not the speed of the server.
 
+## AnnoCTR dev
+
+The same four runs on the 16 reports of AnnoCTR dev, on 2026-12-24 at commit `0bd0f455`, with the same model and
+settings (`run --annoctr dev`, then `python -m evaluation score`). As in every AnnoCTR run, stages 1f, 4 and 5 are off:
+what is scored is the entities and techniques before the bundle, and AnnoCTR has no relationships to score. The last
+two reports, one of them 205,000 characters long, were analysed with one run at a time and `GLINER_BATCH_SIZE=1`, in the
+four runs alike, to stay within the memory of the machine; the others with two runs at a time. No call failed.
+
+**The form of the answers**, valid against the schema before any repair:
+
+| Step | With | With, control | Without | Without, control |
+|---|--:|--:|--:|--:|
+| Extraction, by chunk | 62 / 62 | 62 / 62 | 52 / 62 | 53 / 62 |
+| Relationships of the whole document | 12 / 16 | 14 / 16 | 9 / 16 | 8 / 16 |
+| Technique selection (3f) | 60 / 60 | 60 / 60 | 59 / 60 | 59 / 60 |
+| Relationship verification (3d), never constrained | 77 / 81 | 78 / 79 | 74 / 78 | 71 / 74 |
+
+**The repairs:**
+
+| Repair | With | With, control | Without | Without, control |
+|---|--:|--:|--:|--:|
+| Extraction: read, with a key, a shape or a value outside the schema | 0 | 0 | 10 | 9 |
+| Document pass: a cut answer closed | 4 | 2 | 4 | 3 |
+| Document pass: only the complete relationships of a cut answer kept | 0 | 0 | 1 | 0 |
+| Document pass: read, outside the schema | 0 | 0 | 1 | 1 |
+| Document pass: not readable | 0 | 0 | 2 | 5 |
+| Selection: not readable | 0 | 0 | 1 | 0 |
+
+With the schema, the only defect left in a constrained answer is the cut at the token limit, and each cut answer is
+read once closed.
+
+**The score**, F1 with the true, false and missed counts:
+
+| | With | With, control | Without | Without, control |
+|---|--:|--:|--:|--:|
+| Techniques | 0.551 (62 / 34 / 67) | 0.560 (65 / 38 / 64) | 0.556 (64 / 37 / 65) | 0.564 (66 / 39 / 63) |
+| Malware | 0.325 (33 / 131 / 6) | 0.327 (33 / 130 / 6) | 0.325 (33 / 131 / 6) | 0.327 (33 / 130 / 6) |
+| Threat actors | 0.525 (16 / 29 / 0) | 0.516 (16 / 30 / 0) | 0.525 (16 / 29 / 0) | 0.516 (16 / 30 / 0) |
+| Tools | 0.444 (10 / 20 / 5) | 0.425 (10 / 22 / 5) | 0.476 (10 / 17 / 5) | 0.476 (10 / 17 / 5) |
+| Identities | 0.441 (39 / 61 / 38) | 0.432 (38 / 61 / 39) | 0.436 (39 / 63 / 38) | 0.427 (38 / 63 / 39) |
+| Locations | 0.494 (43 / 34 / 54) | 0.494 (43 / 34 / 54) | 0.494 (43 / 34 / 54) | 0.468 (40 / 34 / 57) |
+
+- **Techniques**: −0.005 and −0.004 with the schema, less than the blank line moves them (+0.009 and +0.008).
+- **Tools again score a little lower with the schema**, in both pairs, as on the in-house reports: the same 10 right
+  ones, and 3 to 5 false ones more. That is few names on 16 reports, but the direction is the same in the four
+  comparisons of the two sets.
+- The other types do not move with the schema by more than the blank line moves them.
+
+**Speed:**
+
+| | With | With, control | Without | Without, control |
+|---|--:|--:|--:|--:|
+| Tokens per second | 86.0 | 85.2 | 87.5 | 90.8 |
+| Tokens written | 266,056 | 259,524 | 278,187 | 280,032 |
+| Seconds in the model, 16 reports | 3,094 | 3,046 | 3,181 | 3,083 |
+
+Decoding is 2 to 6 % slower, the model writes 4 to 7 % less, and the time in the model is 1 to 3 % shorter.
+
 ## What is not covered
 
 - **Hosted providers (Anthropic, Mistral, Gemini) were not measured**, by a decision of the maintainer: no report leaves
   the installation for a measurement. Nor were Ollama and LM Studio.
-- **AnnoCTR dev was not run.**
-- The runs carry a defect of that day's `main`: an infrastructure doubled the malware, tool or actor of its name (#977,
+- The in-house runs carry a defect of that day's `main`: an infrastructure doubled the malware, tool or actor of its name (#977,
   fixed since). It is in the four runs alike, and the scores above must not be compared with another version's.
