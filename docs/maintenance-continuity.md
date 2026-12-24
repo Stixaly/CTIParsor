@@ -173,3 +173,57 @@ docker buildx imagetools inspect \
 | Rehearse release commands on the downloaded source using `scripts/release.py check v1.0.0`, `version --next minor` and `notes 1.0.0`. | Passed: `1.0.0`, `1.1.0` and nonempty notes, respectively. `prepare` and the hosted [dry run](releasing.md#the-dry-run) were **not run**: the former edits version files and the latter is a workflow job. |
 | Check the restore instructions locally. | `scripts/check_clean_install.sh --print-blocks` found the install, backup, check, restore and upgrade command blocks. An actual restore was **not run**: this exercise did not use an operator backup or start a Compose project. |
 | Build, publish or transfer privileges. | **Not run**: no image was built or started, no fork was published, and no role, token, GitHub setting or upstream release was changed. The exercise tested public access and local release checks, not a live handoff. |
+
+## Consolidated dependency check dashboard (#1468)
+
+[`scripts/dependency_dashboard.py`](../scripts/dependency_dashboard.py)
+consolidates dependency check coverage, freshness SLAs, expiring exceptions,
+and cross-file advisories across the six supply-chain ecosystems introduced in
+#1459–#1467. It uses only the Python 3.12+ standard library and PyYAML, runs
+fully offline (honoring `--offline`, `CTIPARSOR_OFFLINE`, `HF_HUB_OFFLINE`, and
+`TRANSFORMERS_OFFLINE`), and makes no network calls.
+
+### Data sources and refresh SLAs
+
+| Ecosystem | Primary repository sources | Refresh schedule / SLA |
+|---|---|---|
+| `python` | `requirements/requirements*.lock.txt`, `requirements/audit-exceptions.toml`, `requirements/osv-scanner.toml`, `requirements/dependency-graph-exceptions.toml`, [`.github/workflows/python-locks-maintenance.yml`](../.github/workflows/python-locks-maintenance.yml), [`.github/workflows/dependency-graph.yml`](../.github/workflows/dependency-graph.yml) | Weekly audit (`8` days SLA) / quarterly lock maintenance (`95` days) |
+| `frontend` | `frontend/package-lock.json`, `frontend/osv-scanner.toml`, [`.github/dependabot.yml`](../.github/dependabot.yml) | Weekly (`8` days SLA) |
+| `container-images` | `compose.yaml`, `docker/*/compose.yaml`, `.grype.yaml`, [`.github/workflows/third-party-image-scans.yml`](../.github/workflows/third-party-image-scans.yml) | Weekly (`8` days SLA) |
+| `github-actions` | `.github/workflows/*.yml`, [`.github/dependabot.yml`](../.github/dependabot.yml) | Weekly (`8` days SLA) |
+| `nlp-models` | `requirements/nlp-models.toml`, [`.github/workflows/nlp-models-check.yml`](../.github/workflows/nlp-models-check.yml) | Weekly (`8` days SLA) |
+| `cti-corpora` | `pipeline/data/attack_manifest.json`, `pipeline/data/attack/*/attack_manifest.json`, `detection_corpora.yaml`, [`.github/workflows/cti-corpora-integrity.yml`](../.github/workflows/cti-corpora-integrity.yml) | Weekly (`8` days SLA) |
+
+The read-only [`Dependency Check Dashboard`](../.github/workflows/dependency-dashboard.yml)
+workflow runs weekly on Mondays (`11 7 * * 1` UTC) and on changes to the
+dashboard script, workflow, or exception/model manifests. It emits only the
+`public` summary and uses no repository secrets.
+
+### Five-state status model
+
+Each ecosystem reports one explicit status — missing, stale, or failed
+collection is never reported as clean:
+
+- `passed_clean`: fresh snapshot within `freshness_sla_days`, zero findings, no collection errors.
+- `passed_with_findings`: fresh snapshot within `freshness_sla_days`, one or more findings.
+- `stale`: `now - last_success_at` exceeds `freshness_sla_days`.
+- `collection_failed`: unreadable file, corrupt or missing snapshot passed on the CLI, or collector error.
+- `no_results`: no `last_success_at` snapshot recorded yet.
+
+### Cross-file advisory deduplication
+
+When `--advisories-snapshot` is provided, `deduplicate_advisories()` groups
+findings by canonical ID or shared aliases (`CVE`, `GHSA`, `PYSEC`, `RUSTSEC`)
+using transitive union-find merging. Each deduplicated row keeps the canonical
+ID, all aliases, `max_severity`, and every affected `ecosystems`,
+`environments`, `files`, `scanners`, and `packages` entry.
+
+### Access control and secret redaction
+
+- `--audience public` (default, and the only mode used in CI) strips
+  maintainer-only fields (private notes, internal URLs, private corpus names,
+  raw comments) and redacts token patterns (`ghp_...`, `github_pat_...`,
+  `sk-ant-...`, bearer tokens) from all JSON and Markdown output.
+- `--audience maintainer` **fails closed** (`AccessDeniedError`, exit code `1`)
+  unless both an authorized role (`maintainer` or `admin`) and the
+  `security:read` scope are supplied.

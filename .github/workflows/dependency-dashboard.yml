@@ -1,0 +1,65 @@
+# Consolidate dependency check coverage, freshness, exceptions, and coverage gaps
+# into a public-only summary (#1468). Runs fully offline with read-only permissions.
+
+name: Dependency Check Dashboard
+
+on:
+  schedule:
+    # Weekly on Mondays (UTC) after the individual dependency checks.
+    - cron: "11 7 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - scripts/dependency_dashboard.py
+      - .github/workflows/dependency-dashboard.yml
+      - requirements/audit-exceptions.toml
+      - requirements/osv-scanner.toml
+      - frontend/osv-scanner.toml
+      - .grype.yaml
+      - requirements/nlp-models.toml
+  pull_request:
+    paths:
+      - scripts/dependency_dashboard.py
+      - .github/workflows/dependency-dashboard.yml
+      - requirements/audit-exceptions.toml
+      - requirements/osv-scanner.toml
+      - frontend/osv-scanner.toml
+      - .grype.yaml
+      - requirements/nlp-models.toml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  dashboard:
+    name: Build public dependency check dashboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install PyYAML from hashed lock
+        run: pip install --require-hashes --no-deps -r requirements/requirements-docs.lock.txt
+
+      - name: Build offline public dependency dashboard summary
+        run: |
+          python scripts/dependency_dashboard.py build \
+            --offline \
+            --audience public \
+            --markdown \
+            --summary-out "$GITHUB_STEP_SUMMARY"
