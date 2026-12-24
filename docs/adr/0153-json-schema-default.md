@@ -2,7 +2,7 @@
 
 **Status:** Proposed (issue #955)
 
-**Date:** 2026-12-23
+**Date:** 2026-12-23, AnnoCTR added on 2026-12-24
 
 **Deciders:** maintainer
 
@@ -19,7 +19,9 @@ that no longer serve.
 [The measurement](../eval/llm-json-schema-2026-12.md): on a local server, every extraction answer is valid with the
 schema, against about four in five without it. The relationships of the bundle do not move more than when a
 blank line is added to the prompts, and the time per report is the same. Tools score a little lower with the schema in
-both comparisons (−0.017 and −0.025 of F1); techniques go down in one and not in the other.
+both comparisons (−0.017 and −0.025 of F1); techniques go down in one and not in the other. The 16 reports of AnnoCTR
+dev say the same: every extraction answer valid against five in six, techniques unchanged beyond what the blank line
+moves, tools −0.032 and −0.051 (3 to 5 false names more, the same right ones).
 
 ## Decision
 
@@ -38,15 +40,16 @@ both comparisons (−0.017 and −0.025 of F1); techniques go down in one and no
    | Repair | With the schema |
    |---|---|
    | `_normalize_llm_json` and its key tables (`_TIME_LIST_KEYS`, `_TIME_TEXT_KEYS`, `_TIME_VALUE_KEYS`) | no key or value to mend; it still adds the default values (`times`, the `assertion` fields) to nearly every answer, so the function stays |
-   | `_drop_invalid_entries`, `_try_extract_complete_items` | not used in these runs, with or without the schema |
+   | `_drop_invalid_entries` | not used in these runs, with or without the schema |
+   | `_try_extract_complete_items` | not used with the schema; once without it, on an AnnoCTR document answer cut at the limit |
    | `salvage_selection` | not used in these runs; a selection cut at the limit would need it |
-   | `_try_complete_truncated_json` | **needed**: 5 to 7 of the 8 document answers are cut at the token limit |
+   | `_try_complete_truncated_json` | **needed**: 5 to 7 of the 8 in-house document answers are cut at the token limit, 2 to 5 of the 16 of AnnoCTR |
    | The reading of a list in text or a code fence (3d) | **needed**: those answers are not constrained |
 
 ## Alternatives considered
 
 - **Turn it off**: a fifth of the extraction answers would depend on the repairs again, and up to half of the document
-  passes would not be read, for a gain of about 0.02 on tools alone, on eight reports.
+  passes would not be read, for a gain on tools alone: about 0.02 on the eight in-house reports, 0.03 to 0.05 on AnnoCTR.
 - **On for `vllm` only, off where nothing was measured** (rejected): it would change what 1.1 does for them with no
   evidence either way. The table says what was not measured instead.
 - **Remove the unused repairs now** (rejected): #955 leaves it to another ticket, and a removal must keep the providers

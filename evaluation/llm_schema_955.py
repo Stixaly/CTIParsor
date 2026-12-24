@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """What the per-call JSON schema (LLM_JSON_SCHEMA, #955) changes, step by step.
 
-    python -m evaluation.llm_schema_955 run --name <run> [--control]     # reads LLM_JSON_SCHEMA in the environment
+    python -m evaluation.llm_schema_955 run --name <run> [--annoctr dev] [--control]
     python -m evaluation.llm_schema_955 report <run> [<run> ...] [--json <file>]
     python -m evaluation.llm_schema_955 repairs <run> [<run> ...]
 
-`run` is `python -m evaluation inhouse-run` with a journal: every answer of the model is
-kept as it came back, before any repair, in inhouse-runs/<run>/calls.jsonl (git-ignored,
+`run` reads LLM_JSON_SCHEMA in the environment. It is `python -m evaluation inhouse-run` with a journal:
+every answer of the model is kept as it came back, before any repair, in inhouse-runs/<run>/calls.jsonl (git-ignored,
 like the rest of data/eval).  Resumable the same way: a document already recorded is
 skipped, and the calls of an interrupted document are dropped when it starts again.
+`--annoctr <split>` runs the reports of an AnnoCTR split instead, as `python -m evaluation run` does, under runs/<run>/.
 `--control` ends every prompt with one more blank line: it asks nothing new, so what it
 moves is what any change of the request moves, and the effect of the schema has to exceed it.
 
@@ -110,9 +111,9 @@ def with_blank_line(dispatch: Any) -> Any:
 
 def cmd_run(args: argparse.Namespace) -> None:
     from evaluation import __main__ as main
-    from pipeline import stage3_llm
+    from pipeline import orchestrator, stage3_llm
 
-    run_dir = OUT / "inhouse-runs" / args.name
+    run_dir = OUT / ("runs" if args.annoctr else "inhouse-runs") / args.name
     path = run_dir / "calls.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     done = {p.stem for p in (run_dir / "docs").glob("*.json")}
@@ -127,9 +128,20 @@ def cmd_run(args: argparse.Namespace) -> None:
         current["doc_id"] = source.parent.name
         return run_file(source, *rest, **kw)
 
-    main._run_file = with_doc  # type: ignore[assignment]
+    run_document = orchestrator.run_document
+
+    def with_annoctr_doc(document: Any, *rest: Any, **kw: Any) -> Any:
+        current["doc_id"] = Path(document.original_filename).stem
+        return run_document(document, *rest, **kw)
+
     dispatch = with_blank_line(stage3_llm._dispatch_llm) if args.control else stage3_llm._dispatch_llm
     stage3_llm._dispatch_llm = journalled(dispatch, path, current)
+    if args.annoctr:
+        orchestrator.run_document = with_annoctr_doc
+        main.cmd_run(argparse.Namespace(name=args.name, disable=args.disable, split=args.annoctr,
+                                        allow_degraded=False, limit=None))
+        return
+    main._run_file = with_doc  # type: ignore[assignment]
     cmd_inhouse_run(argparse.Namespace(name=args.name, disable=args.disable))
 
 
@@ -168,11 +180,21 @@ def by_step(calls: list[dict]) -> dict[str, dict]:
     return {**{s: summary(v) for s, v in sorted(steps.items())}, "all": summary(calls)}
 
 
+def journal(name: str) -> list[dict]:
+    """The calls of a run, of either set."""
+    paths = [OUT / folder / name / "calls.jsonl" for folder in ("inhouse-runs", "runs")]
+    found = [p for p in paths if p.exists()]
+    if not found:
+        raise SystemExit(f"{name}: no calls.jsonl, this run was not made with `run`")
+    if len(found) > 1:
+        raise SystemExit(f"{name}: a run of this name exists in inhouse-runs and in runs, rename one")
+    return [json.loads(line) for line in found[0].read_text(encoding="utf-8").splitlines()]
+
+
 def cmd_report(args: argparse.Namespace) -> None:
     out = {}
     for name in args.runs:
-        path = OUT / "inhouse-runs" / name / "calls.jsonl"
-        out[name] = by_step([reread(json.loads(line)) for line in path.read_text(encoding="utf-8").splitlines()])
+        out[name] = by_step([reread(call) for call in journal(name)])
     cols = ("calls", *KINDS, "conform", "at_ceiling", "failed", "tokens", "tokens_per_second", "seconds")
     for name, steps in out.items():
         print(f"\n{name}\n| step | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
@@ -235,10 +257,8 @@ def repairs(calls: list[dict]) -> dict[str, int]:
 
 def cmd_repairs(args: argparse.Namespace) -> None:
     for name in args.runs:
-        path = OUT / "inhouse-runs" / name / "calls.jsonl"
         steps: dict[str, list[dict]] = defaultdict(list)
-        for line in path.read_text(encoding="utf-8").splitlines():
-            call = json.loads(line)
+        for call in journal(name):
             steps[call["step"]].append(call)
         print(f"\n{name}\n| step | " + " | ".join(REPAIRS) + " |\n|---|" + "---:|" * len(REPAIRS))
         for step in ("extraction", "doc_relations", "ttp_selection"):
@@ -253,6 +273,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--name", required=True)
     p.add_argument("--disable")
     p.add_argument("--control", action="store_true", help="end every prompt with one more blank line")
+    p.add_argument("--annoctr", metavar="SPLIT", choices=("train", "dev"),
+                   help="the reports of this AnnoCTR split instead of the in-house ones; test is not measured on")
     p.set_defaults(func=cmd_run)
     p = sub.add_parser("report")
     p.add_argument("runs", nargs="+")
