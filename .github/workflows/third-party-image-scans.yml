@@ -4,7 +4,7 @@
 # CTIParsor's own built API (`container-image`) and worker
 # (`container-image-worker`) images remain scanned in `.github/workflows/ci.yml`
 # with `.grype.yaml`. This workflow scans every digest-pinned third-party image
-# directly from its OCI registry with an isolated empty Grype config so
+# from its OCI registry or after local patching, with an empty Grype config so
 # `.grype.yaml` exceptions never suppress findings in third-party images.
 
 name: Compose Image Scans
@@ -17,6 +17,7 @@ on:
     branches: [main]
     paths:
       - compose.yaml
+      - docker/patched/**
       - docker/oidc-test/compose.yaml
       - docker/opencti-test/compose.yaml
       - .grype.yaml
@@ -25,6 +26,7 @@ on:
   pull_request:
     paths:
       - compose.yaml
+      - docker/patched/**
       - docker/oidc-test/compose.yaml
       - docker/opencti-test/compose.yaml
       - .grype.yaml
@@ -116,7 +118,15 @@ jobs:
         run: |
           printf 'ignore: []\n' > "$RUNNER_TEMP/grype-third-party.yaml"
 
-      - name: Scan image from registry (Grype, vulnerabilities with a fix)
+      - name: Build patched image for the scan
+        if: matrix.build_target != ''
+        env:
+          TARGET: ${{ matrix.build_target }}
+          SCAN_IMAGE: ${{ matrix.scan_image }}
+        run: |
+          docker build --platform linux/amd64 --target "$TARGET" --tag "${SCAN_IMAGE#docker:}" --load docker/patched
+
+      - name: Scan final image (Grype, vulnerabilities with a fix)
         id: grype
         continue-on-error: true
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
@@ -124,7 +134,7 @@ jobs:
           GRYPE_PLATFORM: linux/amd64
           SYFT_PLATFORM: linux/amd64
         with:
-          image: registry:${{ matrix.image }}
+          image: ${{ matrix.scan_image }}
           only-fixed: true
           fail-build: false
           output-format: sarif
@@ -136,7 +146,7 @@ jobs:
       - name: Verify scan outcome and SARIF output
         id: verify
         env:
-          SCAN_IMAGE: ${{ matrix.image }}
+          SCAN_IMAGE: ${{ matrix.scan_image }}
           SCAN_CATEGORY: ${{ matrix.category }}
           SCAN_SCOPE: ${{ matrix.scope }}
           GRYPE_OUTCOME: ${{ steps.grype.outcome }}
@@ -148,6 +158,7 @@ jobs:
             --scope "$SCAN_SCOPE" \
             --outcome "$GRYPE_OUTCOME" \
             --sarif "$GRYPE_SARIF" \
+            --scoped-sarif "$RUNNER_TEMP/grype-scoped.sarif" \
             --out "$GITHUB_OUTPUT" \
             --summary-out "$GITHUB_STEP_SUMMARY"
 
@@ -156,5 +167,5 @@ jobs:
         if: steps.verify.outputs.upload == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          sarif_file: ${{ steps.grype.outputs.sarif }}
+          sarif_file: ${{ runner.temp }}/grype-scoped.sarif
           category: ${{ matrix.category }}

@@ -45,6 +45,14 @@ updates:
   # old one in the data volume, so a major is a data move (`make db-upgrade`,
   # docs/upgrading.md), tested and announced as its own change (ADR-0076), never
   # a routine bump.  Minors and new digests of the same major still arrive here.
+  - package-ecosystem: docker
+    directory: /docker/patched
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+
   - package-ecosystem: docker-compose
     directory: /
     schedule:

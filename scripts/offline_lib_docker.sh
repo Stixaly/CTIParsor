@@ -27,6 +27,8 @@
 # alpine 3.25.1). As compose.yaml's pins: move the tag and its digest together.
 ALPINE_IMAGE="alpine:latest@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e"
 
+OFFLINE_OVERRIDE_MARKER="# Written by setup.sh --offline (scripts/offline_lib_docker.sh) — the classic image store keeps no registry digest after docker load."
+
 offline_die() {
     echo "  ✖  $*" >&2
     exit 1
@@ -77,6 +79,18 @@ offline_validate_bundle() {
     local arch_note=""
     if [ -n "${BUNDLE_ARCH:-}" ]; then arch_note=" ($BUNDLE_ARCH)"; fi
     echo "  ✔  bundle built ${BUNDLE_BUILT_AT:-(time not recorded)} from git ${BUNDLE_GIT_REV:-(revision not recorded)}${arch_note}"
+}
+
+# An override produced before the patch layers were introduced can still
+# point Compose at the old upstream images, even after a successful load.
+offline_check_patched_override() {
+    local override=compose.override.yaml
+    [ -f "$override" ] || return 0
+    [ "$(head -n 1 "$override")" = "$OFFLINE_OVERRIDE_MARKER" ] || return 0
+    if grep -qE '^[[:space:]]+image: localhost/ctiparsor-' compose.yaml \
+        && grep -qE '^  (postgres|backup|backup-init|proxy|ollama):[[:space:]]*$' "$override"; then
+        offline_die "$override from an earlier offline install overrides locally patched services. Move it aside and rerun with the matching bundle and checkout."
+    fi
 }
 
 # Prints every image the bundle carries, one per line, sorted and de-duplicated:
@@ -182,11 +196,26 @@ offline_docker_load_images() {
 # compose.override.yaml this function did not write is never overwritten.
 offline_write_compose_override() {
     local override="compose.override.yaml"
-    local marker="# Written by setup.sh --offline (scripts/offline_lib_docker.sh) — the classic image store keeps no registry digest after docker load."
+    local marker="$OFFLINE_OVERRIDE_MARKER"
     local pairs svc ref bundle_ref in_bundle plain body="" overridden="" needed=0
 
     [ "$#" -gt 0 ] || offline_die "offline_write_compose_override: no bundle image references given (a caller bug)"
     [ -f compose.yaml ] || offline_die "compose.yaml not found in $(pwd)"
+    offline_check_patched_override
+    # Compose would try a networked build if a local image was missing.
+    # Require the database and each optional patched service in this bundle.
+    local local_refs
+    local_refs=$(awk '$1 == "image:" && $2 ~ /^localhost\/ctiparsor-/ {print $2}' compose.yaml) \
+        || offline_die "could not read local images from compose.yaml"
+    while read -r ref; do
+        [ -n "$ref" ] || continue
+        case "$ref" in
+            localhost/ctiparsor-nginx:*) [[ " $* " == *" localhost/ctiparsor-nginx:"* ]] || continue ;;
+            localhost/ctiparsor-ollama:*) [[ " $* " == *" localhost/ctiparsor-ollama:"* ]] || continue ;;
+        esac
+        [[ " $* " == *" $ref "* ]] || offline_die "$ref is absent from this bundle — use its matching checkout"
+        docker image inspect "$ref" >/dev/null 2>&1 || offline_die "$ref was not loaded from the bundle"
+    done <<< "$local_refs"
     pairs=$(awk '/^services:/{s=1;next} /^[^ #]/{s=0} s&&/^  [A-Za-z0-9_.-]+:[ ]*$/{svc=$1;sub(/:$/,"",svc)} s&&/^    image:/&&/@sha256:/{print svc, $2}' compose.yaml) \
         || offline_die "could not read compose.yaml"
     [ -n "$pairs" ] || offline_die "compose.yaml has no digest-pinned services — nothing to check"
@@ -580,7 +609,7 @@ offline_summary() {
     if [ -n "${BUNDLE_OLLAMA_MODEL:-}" ]; then
         echo "     docker compose --profile ollama up -d ollama"
     fi
-    if [[ " ${BUNDLE_IMAGES:-} " == *" nginx:"* ]]; then
+    if [[ " ${BUNDLE_IMAGES:-} " == *" localhost/ctiparsor-nginx:"* || " ${BUNDLE_IMAGES:-} " == *" nginx:"* ]]; then
         echo "     # TLS + password front (docs/docker.md): create docker/nginx/certs/cti.crt,"
         echo "     # docker/nginx/certs/cti.key and docker/nginx/htpasswd first, then:"
         echo "     docker compose --profile proxy up -d       # https://<host>:8443"

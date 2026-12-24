@@ -70,10 +70,14 @@ def test_the_upgrading_block_sets_both_variables_and_clears_both_on_upgrade():
     assert re.fullmatch(r"worker_digest=sha256:[0-9a-f]{64}", lines[1])
     assert any(line.startswith("sed -i") and "/^CTI_IMAGE=/d" in line and "/^CTI_WORKER_IMAGE=/d" in line
                for line in lines), "the upgrade must drop both old pins before writing the new ones"
-    assert lines[-5] == ECHO_API
-    assert lines[-4] == ECHO_WORKER
-    # Both images are pulled by digest before anything starts; none is built.
-    assert lines.index("docker compose pull") < lines.index("docker compose up -d")
+    assert lines[-6] == ECHO_API
+    assert lines[-5] == ECHO_WORKER
+    # Only the service images are rebuilt. Both release images stay pinned.
+    assert lines[-4:-1] == [
+        "docker compose pull",
+        "if [ -f docker/patched/Dockerfile ]; then bash scripts/rebuild_service_images.sh; fi",
+        "docker compose up -d",
+    ]
     assert not any("build" in line.split() for line in lines)
 
 

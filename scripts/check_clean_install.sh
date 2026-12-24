@@ -244,6 +244,22 @@ done
 in_project() {  # in_project PROJECT DIR compose-arguments...: the check's own calls, not the docs'
     "${CLEAN_ENV[@]}" "$DOCKER_PATH" compose -p "$1" -f "$2/compose.yaml" --project-directory "$2" "${@:3}"
 }
+# Supporting services can build their patch layers during 'up'. Compare the
+# app and worker containers directly with the two published references.
+check_release_images() {  # check_release_images STEP DIR API_REF WORKER_REF
+    local service ref container running want
+    for service in app worker; do
+        if [ "$service" = app ]; then ref="$3"; else ref="$4"; fi
+        if ! container="$(in_project "$PROJECT" "$2" ps -q "$service")" || [ -z "$container" ] \
+            || ! running="$("$DOCKER_BIN" inspect --format '{{.Image}}' "$container")" \
+            || ! want="$("$DOCKER_BIN" image inspect --format '{{.Id}}' "$ref")" \
+            || [ -z "$running" ] || [ "$running" != "$want" ]; then
+            step "$1" FAIL 0 "cannot verify $service runs $ref"
+            return
+        fi
+    done
+    step "$1" PASS 0 "app runs $3, worker runs $4"
+}
 any_dir() { local dir; for dir in "$WORK"/ctiparsor-*/; do [ -f "$dir/compose.yaml" ] && { echo "${dir%/}"; return; }; done; }
 
 remove_project() {     # every container, network and volume of the project, nothing else
@@ -466,7 +482,6 @@ mkdir -p "$STANDIN/v$NEW_VERSION"
 (cd "$STANDIN/v$NEW_VERSION" && sha256sum -- "ctiparsor-$NEW_VERSION.tar.gz" >SHA256SUMS)
 echo "candidate $DIGEST_REF and $CAND_WORKER_REF, commit $COMMIT, files ctiparsor-$NEW_VERSION.tar.gz (git archive, file:// stand-in)"
 step "candidate" PASS $((SECONDS - t0)) "$DIGEST_REF, $CAND_WORKER_REF, commit $COMMIT"
-PREV_PRESENT="$("$DOCKER_BIN" image inspect "$IMAGE_NAME@$PREV_DIGEST" >/dev/null 2>&1 && echo yes || echo no)"
 
 # Memory, every 5 s: the host's, and each container of the two projects.
 BEFORE_MB="$(free -m | awk '/^Mem:/ {print $3}')"
@@ -517,10 +532,7 @@ fi
 step ".env" INFO 0 "no LLM provider (ANTHROPIC_API_KEY empty: Stage 3 skipped); WORKER_DRAIN_S=5$([ "$QUICK" = 1 ] && echo '; --quick: model stages off')"
 
 run_block INSTALL_START "$PROJECT" "$PORT" "$QUICK_BOOT" || finish
-sed -n '/^\$ docker compose pull$/,/^\$ docker compose --profile bootstrap/p' "$OUT/logs/"*-INSTALL_START.log \
-        | grep -qE ' Building|#[0-9]+ \[internal\]|build tag cannot' \
-    && step "no build" FAIL 0 "Compose built or tried to build an image (logs)" \
-    || step "no build" PASS 0 "the image came from the registry, by digest (already present before the run: $PREV_PRESENT)"
+check_release_images "no build" "$OLD_DIR" "$IMAGE_NAME@$PREV_DIGEST" "$WORKER_NAME@$PREV_WORKER_DIGEST"
 while IFS=$'\t' read -r code secs line; do
     case "$line" in
         "docker compose pull") note pull_previous "$secs" durations ;;
@@ -641,13 +653,7 @@ else
     step "files of the new release" INFO 0 "docker/squid/squid.conf mode $SQUID_MODE; root keeps the archive's modes, the umask step is the check"
 fi
 healthy "$PORT" && step "health after upgrade" PASS 0 "GET /api/health ok on $NEW_VERSION" || abort "health after upgrade" 0 "no healthy API after 300 s"
-RUNNING="$(in_project "$PROJECT" "$NEW_DIR" ps -q app | xargs -r "$DOCKER_BIN" inspect --format '{{.Image}}')"
-WANT="$("$DOCKER_BIN" image inspect --format '{{.Id}}' "$DIGEST_REF")"
-RUNNING_WORKER="$(in_project "$PROJECT" "$NEW_DIR" ps -q worker | xargs -r "$DOCKER_BIN" inspect --format '{{.Image}}')"
-WANT_WORKER="$("$DOCKER_BIN" image inspect --format '{{.Id}}' "$CAND_WORKER_REF")"
-[ -n "$RUNNING" ] && [ "$RUNNING" = "$WANT" ] && [ -n "$RUNNING_WORKER" ] && [ "$RUNNING_WORKER" = "$WANT_WORKER" ] \
-    && step "image after upgrade" PASS 0 "app runs $DIGEST_REF, worker runs $CAND_WORKER_REF" \
-    || step "image after upgrade" FAIL 0 "app runs $RUNNING (candidate $WANT), worker runs $RUNNING_WORKER (candidate $WANT_WORKER)"
+check_release_images "image after upgrade" "$NEW_DIR" "$DIGEST_REF" "$CAND_WORKER_REF"
 SCHEMA_AFTER="$(schema_version "$PROJECT" "$NEW_DIR")"
 # Whichever process starts first on the new image migrates, under a lock the
 # others wait for: app, worker, or the bootstrap the upgrade runs after them.

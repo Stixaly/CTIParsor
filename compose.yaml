@@ -50,6 +50,14 @@ x-worker-image: &worker-image
       GIT_REV: ${CTI_GIT_REV:-}
       INSTALL_CAPTURE: ${CTI_INSTALL_CAPTURE:-true}
 
+# Share the locally patched server and client tools across backup profiles.
+x-postgres-image: &postgres-image
+  image: localhost/ctiparsor-postgres:18-r1
+  pull_policy: never
+  build:
+    context: ./docker/patched
+    target: postgres
+
 # Where the app finds its job store AND its rule store (ADR-0045, ADR-0053
 # -- both stores are this one PostgreSQL database).  The password itself is
 # delivered via the .secrets/db_password bind mount (see each service's
@@ -264,7 +272,7 @@ services:
   # runs as root with CHOWN as its only capability, no network, no secret, and
   # a read-only root filesystem; `backup` itself stays uid 70 with no capability.
   backup-init:
-    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    <<: *postgres-image
     profiles: [backup]
     entrypoint: ["/bin/sh", "-c", "chown 70:70 /backup-status"]
     user: "0:0"                          # the only root container of the stack: chown needs it
@@ -285,7 +293,7 @@ services:
       disable: true
 
   backup:
-    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    <<: *postgres-image
     profiles: [backup]
     entrypoint: ["/bin/sh", "/backup/run.sh"]
     user: "70:70"                        # as `postgres`: the target directory must be writable by uid 70
@@ -332,9 +340,7 @@ services:
   # capability is dropped and the root filesystem is read-only (the socket
   # directory and /tmp are tmpfs).  Back it up with pg_dump (docs/docker.md).
   postgres:
-    # Images are pinned to the multi-arch index digest their tag resolved to on
-    # 2026-12-24 (Docker Hub); move a tag and its digest together.
-    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    <<: *postgres-image
     user: "70:70"
     environment:
       POSTGRES_USER: ${CTI_DB_USER:-ctiparsor}
@@ -499,7 +505,11 @@ services:
   #             capabilities: [gpu]
   ollama:
     profiles: [ollama]
-    image: ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
+    image: localhost/ctiparsor-ollama:0.40.25-r1
+    pull_policy: never
+    build:
+      context: ./docker/patched
+      target: ollama
     volumes:
       - ollama-models:/root/.ollama
     # The pipeline calls the OpenAI-compatible endpoint, which takes no
@@ -534,7 +544,11 @@ services:
     # this proxy never uses (#1465).  It runs as its own `nginx` user (uid 101, as
     # nginx-unprivileged did): 8443 needs no privilege, and the two tmpfs below are
     # the directories it writes.  Its "user directive" warning at startup is expected.
-    image: nginx:1.31-alpine-slim@sha256:16e1ee2677b0d3bd86f318c5d92e53e77fd84ee60a51313f712b805367059865
+    image: localhost/ctiparsor-nginx:1.31-r1
+    pull_policy: never
+    build:
+      context: ./docker/patched
+      target: proxy
     user: "101:101"
     depends_on:
       app:

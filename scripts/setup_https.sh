@@ -443,7 +443,7 @@ _https_validate_nginx_docker() {
     abs_root="$(pwd)"
     local image=""
     if [ -f "compose.yaml" ]; then
-        image=$(grep -E '^[[:space:]]*image:[[:space:]]*nginx:' compose.yaml | head -1 | sed 's/^[[:space:]]*image:[[:space:]]*//' | tr -d '\r')
+        image=$(grep -E '^[[:space:]]*image:[[:space:]]*localhost/ctiparsor-nginx:' compose.yaml | head -1 | sed 's/^[[:space:]]*image:[[:space:]]*//' | tr -d '\r')
     fi
     if [ -z "$image" ] || ! docker image inspect "$image" >/dev/null 2>&1; then
         _https_log_info "Skipping nginx -t (neither local nginx nor cached proxy image found)"
@@ -451,7 +451,7 @@ _https_validate_nginx_docker() {
     fi
     # nginx resolves the upstream `app` while it reads the file: without an address
     # for it, a valid configuration is refused.
-    docker run --rm --network none --add-host app:127.0.0.1 \
+    docker run --rm --pull=never --network none --add-host app:127.0.0.1 \
         -v "${abs_root}/docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
         -v "${abs_root}/docker/nginx/certs:/etc/nginx/certs:ro" \
         -v "${abs_root}/docker/nginx/htpasswd:/etc/nginx/htpasswd:ro" \

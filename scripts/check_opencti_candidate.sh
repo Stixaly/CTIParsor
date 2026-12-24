@@ -266,7 +266,7 @@ fi
 CHECKOUT_FILES="$(cd "$ROOT" && sha256sum scripts/check_opencti_candidate.sh scripts/opencti_candidate_bundles.py \
     scripts/opencti_import_check.py scripts/opencti_expectations.py tests/fixtures/sample_report.txt \
     tests/fixtures/baselines/opencti_report.txt tests/fixtures/baselines/opencti_report.json \
-    docker/opencti-test/compose.yaml compose.yaml 2>/dev/null)"
+    docker/opencti-test/compose.yaml compose.yaml docker/patched/Dockerfile 2>/dev/null)"
 STARTED=$SECONDS
 CANDIDATE_S=0
 
@@ -347,10 +347,12 @@ services:
   postgres:
     volumes: ["$TMP/secrets/db_password:/run/secrets/db_password:ro"]
 EOF
-    # Compose never pulls the candidate (--pull never): it is local, by digest.  The
-    # database and the proxy, pinned by digest in compose.yaml, are pulled if absent.
-    "${CANDIDATE[@]}" pull --quiet --policy missing postgres capture-proxy >"$OUT/logs/candidate-pull.log" 2>&1 \
-        || unusable "cannot pull the candidate's database and proxy images (logs/candidate-pull.log)"
+    # Only the database needs a local patch layer. The two candidate images
+    # remain pinned by digest and must never be built here.
+    "${CANDIDATE[@]}" build postgres >"$OUT/logs/candidate-build.log" 2>&1 \
+        || unusable "cannot build the candidate's database (logs/candidate-build.log)"
+    "${CANDIDATE[@]}" pull --quiet --policy missing capture-proxy >"$OUT/logs/candidate-pull.log" 2>&1 \
+        || unusable "cannot pull the candidate's proxy image (logs/candidate-pull.log)"
     CANDIDATE_UP=1
     "${CANDIDATE[@]}" up -d --no-build --pull never app worker >"$OUT/logs/candidate-up.log" 2>&1 \
         || unusable "the candidate did not start (logs/candidate-up.log)"

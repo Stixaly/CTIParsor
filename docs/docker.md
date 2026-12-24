@@ -73,11 +73,38 @@ The full map with data flow and the reasoning is in [docs/architecture.md](archi
 
 When the worker hits its limit the kernel's OOM killer takes the largest process in the container, the pipeline subprocess, and the report is marked `failed`; the supervisor and the API are unaffected.
 
+## Refreshing service images
+
+On first start, Compose builds missing local images for PostgreSQL and,
+when enabled, nginx (`proxy`) and Ollama (`ollama`). The build needs access
+to Docker Hub and the Alpine package repositories, plus Ubuntu repositories
+for Ollama. [The Dockerfile](../docker/patched/Dockerfile) pins the base
+images by digest and checks the minimum versions of `krb5-libs` in PostgreSQL,
+`zlib` in nginx and `perl-base` in Ollama. The backup services share the
+PostgreSQL image.
+
+`docker compose pull` leaves these local images unchanged. To refresh them on
+a connected host, set `COMPOSE_PROFILES` to the profiles you use in `.env`
+(for example `COMPOSE_PROFILES=proxy,ollama`). From the release directory run
+
+```bash
+bash scripts/rebuild_service_images.sh && docker compose up -d
+```
+
+The script rebuilds PostgreSQL and the enabled proxy and Ollama images
+without the build cache. Allow for a database restart when the image changes.
+
+For an air-gapped host, regenerate the bundle on a connected machine of the
+same architecture with `bash scripts/package_offline_docker.sh`. Include
+`--with-proxy` for nginx and `--with-llm` for Ollama as needed. Transfer the
+bundle and the source tree from the same commit, then follow the
+[offline installation steps](../README.md#offline-air-gapped-installation).
+
 ## Pulling a pre-built image (ADR-0047)
 
-The quick start of the [README](../README.md#quick-start) installs a release:
-its archive, and its images pinned by digest in `.env`, which `docker compose
-pull` fetches and nothing builds. Since #1067/ADR-0133 there are two images,
+The [README quick start](../README.md#quick-start) pins the release's API
+and worker images by digest in `.env`. `docker compose pull` fetches both.
+Since #1067/ADR-0133 there are two images,
 both built from the same commit by CI and published under two GHCR packages,
 `ghcr.io/stixaly/ctiparsor` (the `api` target) and
 `ghcr.io/stixaly/ctiparsor-worker` (the `worker` target):

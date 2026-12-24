@@ -144,7 +144,7 @@ def test_the_downloads_come_from_the_releases_page_the_check_stands_in_for():
                          f"curl -fsSLO {RELEASES}v${var}/SHA256SUMS"], name
         assert "sha256sum -c --ignore-missing SHA256SUMS" in blocks[name]
         # Both images are pinned by digest in .env (#1207): the api one, then the worker one.
-        tail = -2 if name == "INSTALL_FILES" else -5
+        tail = -2 if name == "INSTALL_FILES" else -6
         assert blocks[name][tail] == 'echo "CTI_IMAGE=ghcr.io/stixaly/ctiparsor@$digest" >> .env'
         assert blocks[name][tail + 1] == \
             'echo "CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@$worker_digest" >> .env'
@@ -156,11 +156,50 @@ def test_the_downloads_come_from_the_releases_page_the_check_stands_in_for():
     assert "CTI_WORKER_IMAGE=$WORKER_NAME@$PREV_WORKER_DIGEST" in script
     # The stand-in replaces that URL, its dots escaped for sed.
     assert r"s#${RELEASES//./\\.}#file://$STANDIN/#g" in script
-    # Every block that starts the stack pulls by digest first; none builds.
+    # The release images are pulled by digest before any supporting services are built.
+    assert blocks["UPGRADE_COMMANDS"][-3] == \
+        "if [ -f docker/patched/Dockerfile ]; then bash scripts/rebuild_service_images.sh; fi"
     for name in ("INSTALL_START", "UPGRADE_COMMANDS"):
         lines = blocks[name]
         assert lines.index("docker compose pull") < lines.index("docker compose up -d"), name
         assert not any("build" in line.split() for line in lines), name
+
+
+@needs_tools
+@pytest.mark.parametrize(("api", "worker", "status"), [
+    ("api-id", "worker-id", "PASS"),
+    ("other", "worker-id", "FAIL"),
+    ("api-id", "other", "FAIL"),
+    ("", "worker-id", "FAIL"),
+    ("api-id", "", "FAIL"),
+])
+def test_release_images_are_checked_by_id_even_when_supporting_images_build(api, worker, status):
+    script = CHECK.read_text(encoding="utf-8")
+    assert ('check_release_images "no build" "$OLD_DIR" '
+            '"$IMAGE_NAME@$PREV_DIGEST" "$WORKER_NAME@$PREV_WORKER_DIGEST"') in script
+    assert 'check_release_images "image after upgrade" "$NEW_DIR" "$DIGEST_REF" "$CAND_WORKER_REF"' in script
+    helper = re.search(r"^check_release_images\(\) \{.*?^\}\n", script, re.M | re.S)
+    assert helper
+    stub = """
+PROJECT=example
+DOCKER_BIN=fake_docker
+step() { echo "$2"; }
+in_project() { echo "$5"; }
+fake_docker() {
+    case "${@: -1}" in
+        app) echo "$API_ID" ;;
+        worker) echo "$WORKER_ID" ;;
+        api-ref) echo api-id ;;
+        worker-ref) echo worker-id ;;
+        *) exit 1 ;;
+    esac
+}
+check_release_images "no build" . api-ref worker-ref
+"""
+    result = subprocess.run(["bash", "-uc", helper[0] + stub], capture_output=True, text=True, timeout=30,
+                            env={**os.environ, "API_ID": api, "WORKER_ID": worker})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == status
 
 
 @needs_tools

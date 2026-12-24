@@ -32,8 +32,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-import yaml
-
 Scope = Literal["production", "test"]
 ScanStatus = Literal["clean", "findings", "failed"]
 
@@ -41,6 +39,13 @@ ALLOWED_REGISTRIES: frozenset[str] = frozenset({"docker.io", "ghcr.io"})
 RESERVED_CATEGORIES: frozenset[str] = frozenset({"container-image", "container-image-worker"})
 TARGET_PLATFORM = "linux/amd64"
 DEV_PROFILES: frozenset[str] = frozenset({"dev"})
+
+# Keep the upstream repository as the stable category even for a patched build.
+PATCHED_REPOSITORIES = {"postgres": "postgres", "proxy": "nginx", "ollama": "ollama/ollama"}
+PATCHED_SERVICES = {
+    "postgres": "postgres", "backup": "postgres", "backup-init": "postgres",
+    "proxy": "proxy", "ollama": "ollama",
+}
 
 # (compose relative path, fixed profile if file is a dedicated test bench, default scope)
 COMPOSE_SOURCES: tuple[tuple[str, str | None, Scope], ...] = (
@@ -87,11 +92,15 @@ class ImageTarget:
     profiles: tuple[str, ...]
     services: tuple[str, ...]
     sources: tuple[str, ...]
+    build_target: str
+    scan_image: str
 
     def to_matrix_entry(self) -> dict[str, Any]:
         """Serialize as a compact GitHub Actions matrix object."""
         return {
             "image": self.image,
+            "build_target": self.build_target,
+            "scan_image": self.scan_image,
             "digest": self.digest,
             "registry": self.registry,
             "repository": self.repository,
@@ -188,6 +197,8 @@ def make_category(scope: Scope, registry: str, repository: str) -> str:
 
 
 def _load_compose_services(compose_path: Path) -> dict[str, dict[str, Any]]:
+    import yaml
+
     try:
         data = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
@@ -222,6 +233,34 @@ def _classify_scope(default_scope: Scope, profiles: tuple[str, ...]) -> Scope:
     return default_scope
 
 
+def _patched_bases(repo_root: Path) -> dict[str, ParsedImage]:
+    """Accept only the three independent, digest-pinned FROM stages."""
+    path = repo_root / "docker/patched/Dockerfile"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise InventoryError(f"Cannot read {path}: {exc}") from exc
+
+    bases: dict[str, ParsedImage] = {}
+    for line in lines:
+        if not re.match(r"^\s*FROM\b", line, re.IGNORECASE):
+            continue
+        match = re.fullmatch(r"FROM (\S+) AS ([a-z]+)", line.strip())
+        if not match:
+            raise InventoryError(f"Invalid patched image stage: {line!r}")
+        ref, stage = match.groups()
+        if stage not in PATCHED_REPOSITORIES or stage in bases:
+            raise InventoryError(f"Unexpected or duplicate patched stage: {stage!r}")
+        base = parse_pinned_image(ref)
+        if (base.registry != "docker.io" or base.repository != PATCHED_REPOSITORIES[stage]
+                or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}", base.tag)):
+            raise InventoryError(f"Unexpected base for patched stage {stage}: {ref!r}")
+        bases[stage] = base
+    if missing := PATCHED_REPOSITORIES.keys() - bases.keys():
+        raise InventoryError(f"Missing patched stages: {sorted(missing)}")
+    return bases
+
+
 def discover_compose_images(
     repo_root: Path,
     scope: str = "all",
@@ -237,17 +276,32 @@ def discover_compose_images(
     for rel_path, fixed_profile, default_scope in sources:
         compose_path = repo_root / rel_path
         services = _load_compose_services(compose_path)
+        bases = _patched_bases(repo_root) if rel_path == "compose.yaml" else {}
+        if bases and (missing := PATCHED_SERVICES.keys() - services.keys()):
+            raise InventoryError(f"Missing patched services: {sorted(missing)}")
         for service_name, cfg in sorted(services.items()):
-            # Locally built services are covered by ci.yml (container-image / container-image-worker).
-            if "build" in cfg:
+            # CTIParsor's own builds are covered by ci.yml.
+            if bases and service_name in {"app", "worker", "bootstrap", "dev"} and "build" in cfg:
                 continue
             image_ref = cfg.get("image")
             if not isinstance(image_ref, str):
-                raise InventoryError(f"Service {rel_path}:{service_name} has neither 'build' nor string 'image'")
-            if "${" in image_ref:
-                continue
-
-            parsed = parse_pinned_image(image_ref)
+                raise InventoryError(f"Missing image for {rel_path}:{service_name}")
+            build_target = PATCHED_SERVICES.get(service_name, "") if bases else ""
+            if build_target:
+                if cfg.get("build") != {"context": "./docker/patched", "target": build_target}:
+                    raise InventoryError(f"Unexpected build for patched service {service_name}")
+                parsed = bases[build_target]
+                name = parsed.repository.split("/")[-1]
+                if cfg.get("pull_policy") != "never" or not re.fullmatch(
+                    rf"localhost/ctiparsor-{name}:[0-9][0-9a-z.-]*", image_ref
+                ):
+                    raise InventoryError(f"Expected local patched image for {service_name}")
+                scan_image = f"docker:{image_ref}"
+            else:
+                if "build" in cfg:
+                    raise InventoryError(f"Unexpected build for {rel_path}:{service_name}")
+                parsed = parse_pinned_image(image_ref)
+                scan_image = f"registry:{parsed.image}"
             profiles = _service_profiles(cfg, fixed_profile)
             service_scope = _classify_scope(default_scope, profiles)
             service_id = f"{rel_path}:{service_name}"
@@ -256,12 +310,16 @@ def discover_compose_images(
             if entry is None:
                 grouped[parsed.digest] = {
                     "parsed": parsed,
+                    "scan_image": scan_image,
+                    "build_target": build_target,
                     "scope": service_scope,
                     "profiles": set(profiles),
                     "services": {service_id},
                     "sources": {rel_path},
                 }
             else:
+                if (build_target or entry["build_target"]) and scan_image != entry["scan_image"]:
+                    raise InventoryError(f"Conflicting builds for digest {parsed.digest}")
                 # Escalate to production if a digest is shared between production and test.
                 if service_scope == "production":
                     entry["scope"] = "production"
@@ -286,6 +344,8 @@ def discover_compose_images(
         full_inventory.append(
             ImageTarget(
                 image=parsed.image,
+                build_target=entry["build_target"],
+                scan_image=entry["scan_image"],
                 digest=digest,
                 registry=parsed.registry,
                 repository=parsed.repository,
@@ -314,6 +374,8 @@ def check_grype_config_scope(grype_config_path: Path) -> list[str]:
     images. Third-party Compose scans never pass this file to Grype.
     """
     errors: list[str] = []
+    import yaml
+
     try:
         raw = yaml.safe_load(grype_config_path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
@@ -347,12 +409,43 @@ def check_grype_config_scope(grype_config_path: Path) -> list[str]:
     return errors
 
 
+def _tag_sarif_rules(run: dict[str, Any], scope: str) -> None:
+    """Tag each Grype rule without changing the tool, rule IDs or result fingerprints."""
+    rules = run["tool"]["driver"].get("rules", [])
+    if not isinstance(rules, list):
+        raise ValueError("invalid Grype rules list")
+    ids: set[str] = set()
+    for rule in rules:
+        rule_id = rule.get("id") if isinstance(rule, dict) else None
+        if not isinstance(rule_id, str) or not rule_id.strip():
+            raise ValueError("missing Grype rule ID")
+        ids.add(rule_id)
+        properties = rule.setdefault("properties", {})
+        if not isinstance(properties, dict):
+            raise ValueError("invalid Grype rule properties")
+        tags = properties.get("tags", [])
+        if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+            raise ValueError("invalid Grype rule tags")
+        # GitHub displays only the first few tags. Keep the scope first.
+        properties["tags"] = [
+            f"ctiparsor-{scope}",
+            *(tag for tag in tags if tag not in {"ctiparsor-production", "ctiparsor-test"}),
+        ]
+
+    for result in run["results"]:
+        rule_id = result.get("ruleId") if isinstance(result, dict) else None
+        if not isinstance(rule_id, str) or rule_id not in ids:
+            raise ValueError("result has no matching Grype rule")
+
+
 def verify_sarif_result(
     sarif_path: Path | None,
     scan_outcome: str,
     image: str,
     category: str,
     scope: str,
+    *,
+    scoped_sarif: Path | None = None,
 ) -> SarifVerification:
     """Strictly distinguish a failed scan from a valid scan with 0 or N findings."""
     if scan_outcome != "success":
@@ -500,6 +593,26 @@ def verify_sarif_result(
             )
         total_findings += len(results)
 
+    if scoped_sarif is not None:
+        try:
+            if scope not in {"production", "test"}:
+                raise ValueError("invalid scan scope")
+            for run in runs:
+                _tag_sarif_rules(run, scope)
+            # Never overwrite the original report or upload a stale file.
+            with scoped_sarif.open("x", encoding="utf-8") as fh:
+                json.dump(payload, fh)
+        except (ValueError, OSError) as exc:
+            return SarifVerification(
+                status="failed",
+                upload=False,
+                finding_count=0,
+                reason=f"Cannot prepare scoped SARIF: {exc}",
+                image=image,
+                category=category,
+                scope=scope,
+            )
+
     if total_findings == 0:
         return SarifVerification(
             status="clean",
@@ -543,14 +656,15 @@ def _format_inventory_markdown(targets: list[ImageTarget], grype_checked: bool) 
         "",
         f"Target platform: `{TARGET_PLATFORM}` — **{len(targets)}** unique digest(s) scheduled.",
         "",
-        "| Scope | Category | Profiles | Services | Image |",
-        "|---|---|---|---|---|",
+        "| Scope | Category | Profiles | Services | Upstream image | Scan target |",
+        "|---|---|---|---|---|---|",
     ]
     for target in targets:
         profiles = ", ".join(f"`{p}`" for p in target.profiles)
         services = ", ".join(f"`{s}`" for s in target.services)
         lines.append(
-            f"| `{target.scope}` | `{target.category}` | {profiles} | {services} | `{target.image}` |"
+            f"| `{target.scope}` | `{target.category}` | {profiles} | {services} | "
+            f"`{target.image}` | `{target.scan_image}` |"
         )
     lines.append("")
     if grype_checked:
@@ -603,6 +717,7 @@ def _cmd_verify_sarif(args: argparse.Namespace) -> int:
         image=args.image,
         category=args.category,
         scope=args.scope,
+        scoped_sarif=args.scoped_sarif,
     )
 
     if args.out is not None:
@@ -658,6 +773,7 @@ def build_parser() -> argparse.ArgumentParser:
     ver.add_argument("--scope", choices=("production", "test"), required=True)
     ver.add_argument("--outcome", required=True)
     ver.add_argument("--sarif", default="")
+    ver.add_argument("--scoped-sarif", type=Path, help="Write a new SARIF file with Code scanning scope tags.")
     ver.add_argument("--out", default=None, help="Append status/upload/findings to GITHUB_OUTPUT file.")
     ver.add_argument("--summary-out", default=None, help="Append Markdown status summary to file.")
     ver.set_defaults(func=_cmd_verify_sarif)
