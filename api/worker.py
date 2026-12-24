@@ -42,7 +42,7 @@ from api.llm_choice import frozen_choice, frozen_vision_choice
 from api.paths import output_dir, uploads_dir
 from api.run_config import BuildKind, build_record, run_build_record, utc_stamp
 from api.run_config_overrides import apply_run_overrides as _apply_run_overrides
-from models.schemas import EntityType, RawEntity, assertion_from_json, assertion_to_json
+from models.schemas import EntityType, Mention, RawEntity, assertion_from_json, assertion_to_json
 from pipeline import baseline_stix, bundle_export, decisions
 from pipeline.baseline_stix import BaselineBuild, BaselineError, BaselineIndex, Reconciliation
 from pipeline.decisions import BASELINE_STIX
@@ -1843,16 +1843,22 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         EntityType.CAMPAIGN.value, EntityType.INCIDENT.value,
     })
 
+    from pipeline.object_mentions import mentions_from_json
+
     raw_entities: list[RawEntity] = []
+    # #1396: a malware, actor or tool reaches Stage 4 as a name only: the passages
+    # an analyst selected for it go with it.
+    chosen_mentions: dict[str, list[Mention]] = {}
     unreadable: list[str] = []
 
     for row in all_entity_rows:
         etype_str = row["entity_type"]
         value     = row["value"]
 
+        if row["source"] == "manual" and (chosen := mentions_from_json(row["mentions_json"])):
+            chosen_mentions.setdefault(value.lower(), chosen)
         if etype_str in _RAW_ENTITY_TYPES:
             try:
-                from pipeline.object_mentions import mentions_from_json
                 raw_entities.append(RawEntity(
                     value=value,
                     entity_type=EntityType(etype_str),
@@ -2133,6 +2139,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
             refused_relationships=refused_relationships,
             indicators=scope is None or "indicator" in scope["types"],
             withheld_entity_names=withheld_names,
+            chosen_mentions=chosen_mentions,
             generic_review=generic,
             long_distance=not refused,
         )

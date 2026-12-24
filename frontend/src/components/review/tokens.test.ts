@@ -301,6 +301,15 @@ describe('buildRanges — server mention spans (#966)', () => {
     expect(ranges.every(r => r.entityId === '1')).toBe(true)
   })
 
+  it('reads the spans in characters, not in UTF-16 units (#1396)', () => {
+    const t = '𝒜𝒜 then APT29 came.'
+    const e = { ...ent('1', 'APT29', 'threat_actor'), mentions: [
+      { start: 8, end: 13, sentence: t, mapped: true },
+    ] }
+    const [range] = buildRanges(t, [e], true)
+    expect(t.slice(range.start, range.end)).toBe('APT29')
+  })
+
   it('keeps the client-side match when useMentions is not set (PDF pages)', () => {
     const e = { ...ent('1', 'APT29', 'threat_actor'), mentions: [
       { start: 0, end: 5, sentence: 'APT29 hit A.', mapped: true },

@@ -6,6 +6,7 @@
 
 import { pairVerbs, shippedVerbs } from '../../stix/relConstraints'
 import type { DetectionFormat, EnrichmentView } from '../../types'
+import { toStringIndex } from './textSelection'
 
 export interface TypeStyle {
   hue: number
@@ -563,6 +564,7 @@ export function buildRanges(text: string, entities: RangeEntity[], useMentions =
   const lower = _lowerSameLength(text)
   const used = new Uint8Array(text.length)
   const ranges: Range[] = []
+  let at: ((offset: number) => number) | null = null      // built for the first mention
   const sorted = [...entities]
     .filter(e => e.accepted !== false && e.value && e.value.length > 1)
     .sort((a, b) => b.value.length - a.value.length)
@@ -573,11 +575,12 @@ export function buildRanges(text: string, entities: RangeEntity[], useMentions =
     // need no client search.  Unmapped mentions (null start/end) highlight
     // nothing — a position is never invented.
     if (useMentions && e.mentions?.length) {
+      at ??= toStringIndex(text)
       let added = false
       for (const m of e.mentions) {
         if (m.mapped === false || m.start == null || m.end == null) continue
-        const start = Math.max(0, Math.min(m.start, text.length))
-        const end = Math.max(start, Math.min(m.end, text.length))
+        const start = at(Math.max(0, m.start))
+        const end = Math.max(start, at(Math.max(0, m.end)))
         if (end <= start) continue
         let overlap = false
         for (let i = start; i < end; i++) if (used[i]) { overlap = true; break }

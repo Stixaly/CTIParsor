@@ -365,6 +365,14 @@ export type MarkingLevel = TlpLevel | PapLevel
 /** One occurrence of an entity in the report's original text (#966).
  *  `start`/`end` are offsets into `report_text` (both null when the mention
  *  could not be mapped into the document — `mapped` false). */
+/** The passage an entity is created from, in the API's offsets (end excluded). */
+export interface TextSelection {
+  start: number
+  end: number
+  /** The passage as the report writes it. */
+  text: string
+}
+
 export interface EntityMention {
   start: number | null
   end: number | null

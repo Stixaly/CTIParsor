@@ -23,7 +23,7 @@ import {
   summaryUrl, summaryFilename, downloadNavigatorLayer, NAVIGATOR_DOMAINS, type NavigatorDomain,
 } from '../api/client'
 import { downloadBundle } from '../stix/downloadBundle'
-import type { ClientDecisionOrigin, Entity, ExportMode, Job, Relationship } from '../types'
+import type { ClientDecisionOrigin, Entity, ExportMode, Job, Relationship, TextSelection } from '../types'
 import { isImported } from '../types'
 
 import TopChrome from '../components/review/TopChrome'
@@ -87,6 +87,7 @@ interface PopoverState {
   text: string
   x: number
   y: number
+  selection?: TextSelection
 }
 
 /** A write the page could not save: shown until dismissed or retried. */
@@ -1442,6 +1443,8 @@ export default function Review() {
     createEntityMutation.mutate({
       value, entity_type: type,
       context: '', confidence: 1.0, source: 'manual', mitre_id: mitreId ?? null,
+      // The occurrence that was selected, whatever name the entity gets (#1396).
+      selection: popover?.selection,
     })
     setPopover(null)
   }
@@ -1743,7 +1746,7 @@ export default function Review() {
                 onReject={reject}
                 onReset={reset}
                 onChangeType={changeType}
-                onCreate={(text, x, y) => setPopover({ mode: 'create', text, x, y })}
+                onCreate={(text, x, y, selection) => setPopover({ mode: 'create', text, x, y, selection })}
                 onMarkShiftClick={openRelCreatorFromShiftClick}
                 onMarkDragStart={onMarkDragStart}
                 onSelectionRelate={payload => setRelCreator(payload)}
