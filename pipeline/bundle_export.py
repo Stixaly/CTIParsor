@@ -503,7 +503,7 @@ def omit_attachments(doc: dict) -> dict:
         if isinstance(value, str):
             del holder[key]
             value = "".join(value.split())     # an analyst's bundle may wrap its base64
-            holder[PROP_SIZE_BYTES] = len(value) * 3 // 4 - value[-2:].count("=")
+            holder[PROP_SIZE_BYTES] = len(value.rstrip("=")) * 3 // 4
 
     objects = doc.get("objects")
     for obj in objects if isinstance(objects, list) else []:
