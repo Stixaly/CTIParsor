@@ -20,7 +20,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import anthropic
 from dotenv import load_dotenv
@@ -73,6 +73,9 @@ from pipeline.temporal import (
     status_counts,
 )
 from pipeline.vllm_options import vllm_extra_body
+
+if TYPE_CHECKING:
+    from pipeline.object_mentions import MentionIndex
 
 logger = get_logger(__name__)
 
@@ -3281,6 +3284,7 @@ def candidate_relationship_pairs(
     entities: list[RawEntity],
     *,
     cap: int | None = None,
+    index: "MentionIndex | None" = None,
 ) -> list[PairCandidate]:
     """Step B: the candidate relationship pairs of one chunk.
 
@@ -3310,7 +3314,8 @@ def candidate_relationship_pairs(
 
     sents = sentence_bounds(text)
     paras = _paragraph_bounds(text)
-    index = MentionIndex(text)
+    if index is None or index.text != text:
+        index = MentionIndex(text)
     occ: dict[tuple[str, str], list[tuple[int, int]]] = {}
     for e in ents:
         key = (e.value.strip().lower(), e.entity_type.value)
@@ -3569,8 +3574,9 @@ def _two_pass_chunk_relations(
     named entities this very call just extracted (located through their
     #966 citation when the name itself is not in the chunk)."""
     from pipeline import llm_stats
-    from pipeline.object_mentions import entity_mentions
+    from pipeline.object_mentions import MentionIndex, entity_mentions
 
+    index = MentionIndex(text)
     ents = (list(detected_entities or []) + list(gazetteer_entities or [])
             + list(cyner_entities or []) + list(semantic_ttp_entities or []))
     known = {(e.value.lower(), e.entity_type) for e in ents}
@@ -3585,11 +3591,11 @@ def _two_pass_chunk_relations(
             continue
         quote = quotes.get(name.lower()) or None
         e = RawEntity(value=name, entity_type=etype, source="llm", evidence_text=quote)
-        e.mentions = entity_mentions(text, name, entity_type=etype.value, quote=quote)
+        e.mentions = entity_mentions(text, name, entity_type=etype.value, quote=quote, index=index)
         ents.append(e)
         known.add((name.lower(), etype))
 
-    pairs = candidate_relationship_pairs(text, ents)
+    pairs = candidate_relationship_pairs(text, ents, index=index)
     llm_stats.bump("pair_candidates", len(pairs))
     if not pairs:
         return result

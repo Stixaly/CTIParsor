@@ -1981,7 +1981,8 @@ class _Run:
         # #966: the verbatim citation the LLM was asked for each named entity
         # (entity_quotes), so the RawEntity carries its evidence and its
         # mentions are located in the report's original text like any other's.
-        from pipeline.object_mentions import entity_mentions
+        from pipeline.object_mentions import MentionIndex, entity_mentions
+        index = MentionIndex(self.r.text)
         quotes = {q.name.lower(): (q.evidence_text or "").strip()
                   for res in results for q in getattr(res, "entity_quotes", []) if q.name}
         for res in results:
@@ -1993,7 +1994,7 @@ class _Run:
                     _e = RawEntity(value=name, entity_type=etype, source="llm",
                                    evidence_text=_quote)
                     _e.mentions = entity_mentions(self.r.text, name, entity_type=etype.value,
-                                                  quote=_quote)
+                                                  quote=_quote, index=index)
                     known.append(_e)
                     keys.add((name.lower(), etype))
         logger.info(f"[Stage 3 doc-relations] {len(known)} known entities, "

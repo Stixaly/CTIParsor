@@ -200,6 +200,26 @@ takes to carry 32 MiB is not in these figures.
 The API still reads the whole bundle from PostgreSQL to serve the bundle view,
 and to compute its ETag. The harness is not in the repository.
 
+## Locating the names an LLM adds (#1411)
+
+Stages 3doc and 4 look for each name of the LLM in the report. Each search built
+its own index of the text; one index now serves all the names of a pass, and is
+dropped after it. `scripts/bench_mentions.py` measures it on synthetic reports of
+50 names (WSL2, Python 3.12, 2026-12-24, median CPU of 5 rounds):
+
+| Report | 50 names located, before / after | Whole pipeline, before / after | Indexes built, before / after | Peak Python memory, before / after |
+|---|---:|---:|---:|---:|
+| 10,076 characters | 49 / 1.7 ms | 0.59 / 0.56 s | 101 / 3 | 3.1 / 3.5 MiB |
+| 21,052 characters | 113 / 4.3 ms | 1.17 / 0.95 s | 101 / 3 | 4.4 / 4.9 MiB |
+| 105,077 characters | 584 / 37 ms | 7.1 / 5.0 s | 101 / 3 | 14.7 / 16.0 MiB |
+
+The whole pipeline runs with a fixed answer in place of the LLM: with a real one,
+its calls take minutes and this gain is not visible. "Before" is `075c8549`; its
+rounds ran before those of the new code, on a machine with another load, so the
+two seconds of the last row are an order of magnitude (5.6 to 8.0 s, against 4.6
+to 5.1 s). The peak grows a little because the index lives as long as the pass.
+The mentions are the same: `tests/test_issue_1411.py` compares them.
+
 ## Before/after evidence for #1062–#1066
 
 Capture a before and an after artifact with the same workload, hardware and

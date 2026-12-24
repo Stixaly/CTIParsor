@@ -53,6 +53,7 @@ from pipeline.network_traffic import parse_network_traffic
 from pipeline.object_aliases import collect_object_aliases
 from pipeline.object_mentions import (
     MENTION_TYPES,
+    MentionIndex,
     entity_mentions,
     find_mentions,
     mention_description,
@@ -2876,10 +2877,11 @@ def build_stix_bundle(
         for t in llm_result.ttps:
             if t.technique_name:
                 _llm_names.add(t.technique_name)
+        _index = MentionIndex(report_text) if report_text else None
         for name in _llm_names:
             key = name.lower()
             if key not in mentions_by_key and report_text:
-                _ms = entity_mentions(report_text, name, quote=_quotes.get(key) or None)
+                _ms = entity_mentions(report_text, name, quote=_quotes.get(key) or None, index=_index)
                 if _ms:
                     mentions_by_key[key] = _mention_dicts(_ms)
         mention_spans_by_id: dict[str, list[dict]] = {}
