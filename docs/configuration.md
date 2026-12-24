@@ -694,6 +694,25 @@ answer: on a 37 000-character report it wrote 50 000 characters, 11 minutes at
 ~15 tokens/s. Raise `LLM_TIMEOUT` and `LLM_MAX_OUTPUT_TOKENS` with it, or the
 call times out and adds nothing.
 
+The stage report says what became of the call, so an empty result is never
+ambiguous (#1403). The 3doc entry carries `outcome`, `proposed` (relationships
+read in the answer, before the checks) and `answer_cut` (the answer stopped at
+`LLM_MAX_OUTPUT_TOKENS` or `LLM_MAX_RESPONSE_LENGTH`; with `ran`, only the
+complete relationships before the cut were read):
+
+| Status | `outcome` | Meaning |
+|---|---|---|
+| `ran` | `relationships` | relationships were kept |
+| `ran` | `none_found` | the model answered that there is none |
+| `ran` | `all_removed` | the model proposed some, the checks kept none |
+| `ran` | `no_entities` | no entity to relate, no call made |
+| `skipped` | `provider_not_ready` | the provider is not configured, no call made |
+| `failed` | `request_failed`, `empty_answer`, `unreadable_answer`, `exception` | the report was not searched for relationships between distant passages; those of each passage are kept |
+
+A `failed` 3doc is shown on the review page, counts in the
+`ctiparsor_jobs_with_failed_stages` metric and does not fail the report. The
+pass is not run a second time.
+
 ```env
 ENABLE_DOCUMENT_LEVEL_RELATIONS=true
 # Prompt ceiling for this pass only (largest report of this project's corpus: ~110k chars)

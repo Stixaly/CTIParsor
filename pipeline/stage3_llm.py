@@ -188,6 +188,55 @@ _doc_read: ContextVar[PartialRead | None] = ContextVar("stage3_doc_read", defaul
 def document_partial_read() -> PartialRead | None:
     """The LLM_DOC_MAX_PROMPT_LENGTH cut of the last document-level pass, or None."""
     return _doc_read.get()
+
+
+@dataclass(frozen=True)
+class DocumentPassOutcome:
+    """What became of one document-level pass (#1403): an empty result alone does
+    not say whether the model found nothing or was never heard."""
+    kind: str
+    reason: str = ""
+    proposed: int = 0           # relationships read in the answer, before any check
+    answer_cut: bool = False    # the answer was stopped at an output limit
+
+    @property
+    def made_a_call(self) -> bool:
+        """The provider was asked: there was something to ask, and someone to ask."""
+        return self.kind not in (DOC_NO_ENTITIES, DOC_PROVIDER_NOT_READY)
+
+    @property
+    def answered(self) -> bool:
+        """The model's answer was read, whatever it holds."""
+        return self.kind in (DOC_RELATIONSHIPS, DOC_NONE_FOUND, DOC_ALL_REMOVED)
+
+
+# The kinds: no call made...
+DOC_NO_ENTITIES = "no_entities"
+DOC_PROVIDER_NOT_READY = "provider_not_ready"
+# ...a call without a usable answer...
+DOC_REQUEST_FAILED = "request_failed"
+DOC_EMPTY_ANSWER = "empty_answer"
+DOC_UNREADABLE = "unreadable_answer"
+# ...and an answer that was read.
+DOC_NONE_FOUND = "none_found"
+DOC_ALL_REMOVED = "all_removed"
+DOC_RELATIONSHIPS = "relationships"
+
+# A "relationships" list that holds something, in an answer from which none was read
+# (JSON's own white space).
+_SOME_RELATIONSHIP = re.compile(r'"relationships"[ \t\r\n]*:[ \t\r\n]*\[[ \t\r\n]*[^ \t\r\n\]]')
+
+# The same list, given empty and closed.
+_NO_RELATIONSHIP = re.compile(r'"relationships"[ \t\r\n]*:[ \t\r\n]*\[[ \t\r\n]*\]')
+
+_doc_outcome: ContextVar[DocumentPassOutcome | None] = ContextVar("stage3_doc_outcome", default=None)
+
+
+def document_pass_outcome() -> DocumentPassOutcome | None:
+    """What became of the last document-level pass; None when none ran to its end."""
+    return _doc_outcome.get()
+
+
 # Maximum response length (characters) to prevent overly large responses.
 #
 # This cap TRUNCATES the string, so a value below what the token ceiling allows
@@ -2936,13 +2985,17 @@ def enrich_document_relations(
     Returns LLMEnrichmentResult() (empty) when the provider is not ready, no
     entities are known yet, or the call/parse fails — a caller can always
     append the result unconditionally without checking first.
+    document_pass_outcome() then says which of these it was (#1403).
     """
     # #940: reset first, so an early return below never leaves a previous call's
     # cut readable by document_partial_read() (a long-lived worker runs many jobs).
     _doc_read.set(None)
+    _doc_outcome.set(None)
     if not _provider_ready(provider):
+        _doc_outcome.set(DocumentPassOutcome(DOC_PROVIDER_NOT_READY, "LLM provider not ready"))
         return LLMEnrichmentResult()
     if not known_entities:
+        _doc_outcome.set(DocumentPassOutcome(DOC_NO_ENTITIES, "no entity to relate"))
         return LLMEnrichmentResult()
 
     entity_list = "\n".join(
@@ -2957,7 +3010,6 @@ def enrich_document_relations(
     if coref_enabled():
         engine = coref_setting()
         if engine == "llm":
-            from pipeline import llm_stats
             llm_stats.bump("coref_llm_calls", 1)
             coref_res = resolve_coref(
                 full_text, known_entities, engine="llm",
@@ -2994,14 +3046,27 @@ def enrich_document_relations(
     logger.info(f"[Stage 3 doc-relations] Calling LLM ({len(prompt)} prompt chars, "
                 f"{len(known_entities)} known entities)")
 
+    llm_stats.reset_last_call()
     token = response_schema_ctx.set(doc_relations_response_schema())
     try:
         raw_text = _call_llm(f"{_DOC_RELATIONS_SYSTEM_PROMPT}\n\n{spotlight}", prompt,
                              provider=provider, max_prompt_length=_DOC_MAX_PROMPT_LENGTH)
     finally:
         response_schema_ctx.reset(token)
+    # Read now: Stage 3d below makes calls of its own.
+    answer_cut = llm_stats.last_call_at_ceiling() or len(raw_text) > _MAX_RESPONSE_LENGTH
     if not raw_text:
         logger.warning("[Stage 3 doc-relations] LLM returned empty response")
+        if llm_stats.last_call_failed():
+            error = llm_stats.last_call_error()
+            _doc_outcome.set(DocumentPassOutcome(
+                DOC_REQUEST_FAILED,
+                "provider request failed" + (f" ({type(error).__name__})" if error is not None else "")))
+        else:
+            # A reasoning model can spend its whole output budget before it answers.
+            _doc_outcome.set(DocumentPassOutcome(
+                DOC_EMPTY_ANSWER, "the model reached the output limit before it answered" if answer_cut
+                else "the model gave an empty answer", answer_cut=answer_cut))
         return LLMEnrichmentResult()
 
     if len(raw_text) > _MAX_RESPONSE_LENGTH:
@@ -3010,8 +3075,14 @@ def enrich_document_relations(
         raw_text = raw_text[:_MAX_RESPONSE_LENGTH]
 
     result = _parse_llm_response(raw_text)
-    if result is None:
+    # Cut before its first complete relationship, an answer is repaired into an
+    # empty list: that is not a model that found nothing.
+    if result is None or (answer_cut and not result.relationships and not _NO_RELATIONSHIP.search(raw_text)):
+        _doc_outcome.set(DocumentPassOutcome(
+            DOC_UNREADABLE, "the model's answer was cut at the output limit before a complete relationship"
+            if answer_cut else "the model's answer could not be read", answer_cut=answer_cut))
         return LLMEnrichmentResult()
+    proposed = len(result.relationships)
 
     # Defense in depth: the prompt says "relationships only", but nothing
     # forces the model to comply. Strip anything else it returned rather than
@@ -3056,6 +3127,17 @@ def enrich_document_relations(
     # only the notes inside its span are attached.
     result = _attach_coref(result, coref_res, full_text)
 
+    if result.relationships:
+        outcome = DocumentPassOutcome(
+            DOC_RELATIONSHIPS, "the model's answer was cut at the output limit: only its complete "
+            "relationships were read" if answer_cut else "", proposed, answer_cut)
+    elif proposed or _SOME_RELATIONSHIP.search(raw_text):
+        outcome = DocumentPassOutcome(
+            DOC_ALL_REMOVED, "the checks kept none of the relationships the model proposed",
+            proposed, answer_cut)
+    else:
+        outcome = DocumentPassOutcome(DOC_NONE_FOUND, "the model found no relationship", answer_cut=answer_cut)
+    _doc_outcome.set(outcome)
     return result
 
 

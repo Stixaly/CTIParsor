@@ -221,6 +221,7 @@ The boxes below give each stage in detail, in execution order.
 │    40% of the ones it adds are strictly correct                      │
 │  • Needs a context window that fits the report and a long timeout    │
 │  • Goes through 3d like the chunks when 3d is on                     │
+│  • No usable answer → `failed` with the cause, never a silent "0"    │
 │  On by default; ENABLE_DOCUMENT_LEVEL_RELATIONS=false turns it off  │
 └─────────────────────────────┬────────────────────────────────────────┘
                               │
