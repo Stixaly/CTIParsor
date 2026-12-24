@@ -40,49 +40,102 @@ _NOT = r"(?:did\s+not|didn['’]t|do\s+not|don['’]t|have\s+not|haven['’]t|ha
 _AUTHORS = r"(?:we|our\s+\w+|researchers?|analysts?|investigators?|(?:the|this)\s+(?:investigation|analysis))"
 _ACTORS = r"(?:attackers?|actors?|operators?|adversar(?:y|ies)|group|intruders?|they)"
 
+# French verbs, authors, and actors (matched alongside English rules without translating text).
+_FR_OBSERVE = r"(?:observé|identifié|trouvé|vu|détecté|constaté|relevé|découvert)"
+_FR_PRESENT = (r"(?:observée?s?|identifiée?s?|trouvée?s?|vue?s?|détectée?s?|utilisée?s?|déployée?s?"
+               r"|installée?s?|déposée?s?|exécutée?s?|livrée?s?|impliquée?s?|présente?s?)")
+_FR_ACTORS = r"(?:(?:les?\s+)?(?:attaquants?|acteurs?|opérateurs?|adversaires?|intrus|groupe)|ils|elles)"
+_FR_EVIDENCE = r"(?:preuves?|traces?|indices?|signes?|indications?)"
+
 # What may stand between a denial and the name it reaches.
 _FILLER = (r"(?:any|the|a|an|of|use|usage|presence|deployment|execution|sign|signs|trace|traces|evidence"
-           r"|either|both|or|and|nor|malware|ransomware|backdoor|tool|loader)")
-_NAME = r"(?:[A-Z0-9][\w.-]*)"
+           r"|either|both|or|and|nor|malware|ransomware|backdoor|tool|loader"
+           r"|aucun|aucune|aucuns|de|du|des|la|le|les|un|une|d['’]|l['’]"
+           r"|utilisation|présence|déploiement|exécution|signe|signes|trace|traces|preuve|preuves"
+           r"|indice|indices|indication|indications|ni|soit|ou|et|maliciel|logiciel|rançongiciel"
+           r"|porte|dérobée|chargeur|outil|groupe)")
+_NAME = r"(?:[A-ZÀ-ÖØ-Þ0-9][\wÀ-ÖØ-öø-ÿ.-]*)"
 _GAP = rf"(?:[\s,\"“”'‘’(]+(?:{_FILLER}|{_NAME}))*[\s,\"“”'‘’(]+$"
+_FR_FILLER = (r"(?:aucun|aucune|aucuns|de|du|des|la|le|les|un|une|utilisation|usage|présence"
+              r"|déploiement|exécution|signe|signes|trace|traces|preuve|preuves|indice|indices"
+              r"|indication|indications|ni|soit|ou|et|maliciel|logiciel|rançongiciel|porte|dérobée"
+              r"|chargeur|outil|groupe)")
+# French gap allows elisions (`d'Orage`, `l'outil Brume`) attached directly before a filler or name.
+_FR_GAP = (rf"(?:[\s,\"“”'‘’(]+(?:[dl]['’])?(?:{_FR_FILLER}|{_NAME}))*"
+           rf"[\s,\"“”'‘’(]+(?:[dl]['’]\s*)?$")
 
 _BEFORE = [re.compile(p) for p in (
     rf"(?i:\b{_AUTHORS}\s+(?:also\s+)?{_NOT}\s+{_OBSERVE})" + _GAP,
     rf"(?i:\b{_ACTORS}\s+(?:did\s+not|didn['’]t|never)\s+(?:use|deploy|install|drop|execute|deliver)d?)" + _GAP,
     r"(?i:\b(?:no|without\s+any)\s+(?:evidence|signs?|traces?|indications?)\s+(?:of|for))" + _GAP,
+    # French author observations (straight `'` and typographic `’`).
+    rf"(?i:\bnous\s+n['’]avons\s+(?:pas|jamais)(?:\s+non\s+plus)?\s+{_FR_OBSERVE})" + _FR_GAP,
+    rf"(?i:(?:\bl['’](?:analyse|enquête|équipe|investigation)|\bnotre\s+(?:analyse|enquête|équipe|investigation))"
+    rf"\s+n['’]a\s+(?:pas|jamais)(?:\s+non\s+plus)?\s+{_FR_OBSERVE})" + _FR_GAP,
+    rf"(?i:\bles\s+(?:chercheurs|analystes|enquêteurs)\s+n['’]ont\s+(?:pas|jamais)(?:\s+non\s+plus)?\s+{_FR_OBSERVE})"
+    + _FR_GAP,
+    rf"(?i:\bnous\s+ne\s+(?:disposons|possédons)(?:\s+pas)?\s+d['’]aucune?\s+{_FR_EVIDENCE}"
+    rf"\s+(?:(?:de|du|de\s+la|des)|d['’]\s*))" + _FR_GAP,
+    # French actor denials.
+    rf"(?i:\b{_FR_ACTORS}\s+n['’](?:ont|a)\s+(?:pas|jamais)(?:\s+non\s+plus)?\s+"
+    r"(?:utilisé|déployé|installé|déposé|exécuté|livré))" + _FR_GAP,
+    # French no-evidence constructions.
+    rf"(?i:\b(?:aucune?|sans\s+aucune?|pas\s+de)\s+{_FR_EVIDENCE}"
+    rf"\s+(?:(?:de|du|de\s+la|des)(?=[\s,\"“”'‘’(])|d['’]))"
+    rf"(?:(?:[\s,\"“”'‘’(]+(?:[dl]['’])?(?:{_FR_FILLER}|{_NAME}))*[\s,\"“”'‘’(]+(?:[dl]['’]\s*)?|\s+)$",
 )]
 # "Mimikatz was not used to dump LSASS" denies the purpose, "was not found by the
 # scanner" the scanner's success: neither denies Mimikatz.
-_NOT_QUALIFIED = r"(?!\s+(?i:by|to|for|as|with|via|through|from|against)\b)"
+_NOT_QUALIFIED = (r"(?!\s+(?i:by|to|for|as|with|via|through|from|against"
+                  r"|contre|pour|par|vers|sur|comme|avec|auprès\s+de|afin\s+de|afin\s+d['’]|en\s+tant\s+que)\b)")
 # "no evidence that Emotet was deployed": the verb after the name decides, since
 # "no evidence that Emotet is linked to TrickBot" denies the link, not Emotet.
-_BEFORE_THAT = re.compile(r"(?i:\bno\s+(?:evidence|signs?|indications?)\s+that)" + _GAP)
+_BEFORE_THAT = re.compile(
+    r"(?i:\bno\s+(?:evidence|signs?|indications?)\s+that)" + _GAP
+    + rf"|(?i:\baucune?\s+{_FR_EVIDENCE}\s+(?:que(?=[\s,\"“”'‘’(])|qu['’]\s*))"
+    rf"(?:(?:[\s,\"“”'‘’(]+(?:[dl]['’])?(?:{_FR_FILLER}|{_NAME}))*[\s,\"“”'‘’(]+(?:[dl]['’]\s*)?|\s+)$")
 _AFTER_THAT = re.compile(
-    rf"^[\"”'’)]*(?:\s+(?:or|and|nor|{_NAME}))*\s+(?i:was|were|is|has\s+been|had\s+been|have\s+been)\s+"
-    rf"(?i:ever\s+|actually\s+)?(?i:{_PRESENT})\b" + _NOT_QUALIFIED)
+    rf"^[\"”'’)]*(?:\s+(?:or|and|nor|ou|et|ni|{_NAME}))*\s+"
+    rf"(?:(?i:was|were|is|has\s+been|had\s+been|have\s+been)\s+(?i:ever\s+|actually\s+)?(?i:{_PRESENT})"
+    rf"|(?i:ait\s+été|aient\s+été|a\s+été|ont\s+été|soit|soient|était|étaient|fut|furent)\s+"
+    rf"(?i:réellement\s+|jamais\s+)?(?i:{_FR_PRESENT}))\b" + _NOT_QUALIFIED)
 # Not `detected`: "Emotet was not detected" often says it went unnoticed.
 _AFTER = re.compile(
-    rf"^[\"”'’)]*(?i:\s+(?:malware|ransomware|backdoor|tool|loader|itself))?\s+"
-    rf"(?i:(?:was|were|has\s+been|have\s+been)\s+(?:not|never)(?:\s+been)?|(?:wasn|weren)['’]t)"
-    rf"\s+(?!(?i:detected))(?i:{_PRESENT})\b" + _NOT_QUALIFIED)
+    rf"^[\"”'’)]*(?i:\s+(?:malware|ransomware|backdoor|tool|loader|itself"
+    rf"|maliciel|logiciel|rançongiciel|outil|lui-même|elle-même))?\s+"
+    rf"(?:(?i:(?:was|were|has\s+been|have\s+been)\s+(?:not|never)(?:\s+been)?|(?:wasn|weren)['’]t)"
+    rf"\s+(?!(?i:detected))(?i:{_PRESENT})"
+    rf"|(?:\b(?i:et|ou|ni)\s+{_NAME}\s+)*"
+    rf"(?i:n['’](?:a|ont)\s+(?:pas|jamais)\s+été)"
+    rf"\s+(?!(?i:détectée?s?))(?i:{_FR_PRESENT}))\b" + _NOT_QUALIFIED)
 
 # What may follow the name itself: "did not see Emotet drop TrickBot" denies the
 # drop, not Emotet, while "did not see Emotet on any host" denies Emotet.
 _ENDS = re.compile(
     r"^[\"”'’)]*(?:\s*$|\s*[,.!?)]|\s+(?i:and|or|nor|on|in|at|within|during|among|anywhere|itself|activity"
-    r"|infections?|malware|ransomware|backdoor|tool|loader)\b)")
+    r"|infections?|malware|ransomware|backdoor|tool|loader"
+    r"|et|ou|ni|sur|dans|en|chez|parmi|lors|pendant|lui-même|elle-même|partout|activité"
+    r"|maliciel|logiciel|rançongiciel|outil)\b)")
 
 # After "and", the name must close the list: "no evidence of Emotet and TrickBot
 # activity continued" may start a new statement with TrickBot.
 _LIST_END = re.compile(r"^[\"”'’)]*\s*(?:$|[,.!?)])")
-_AND = re.compile(r"(?i)\band\b")
+_AND = re.compile(r"(?i)\b(?:and|et)\b")
 
 _BOUNDED = re.compile(
     r"(?i)\b(?:until|since|before|prior|previous(?:ly)?|earlier|again|any\s?more|any\s+longer|outside|beyond"
     r"|except|other\s+than|only|initially|at\s+first|yet|related|linked|connect\w*|variants?|samples?|versions?|first|initial|early|stages?|phases?"
-    r"|during(?!\s+(?:the|this|our)\s+(?:investigation|intrusion|incident|analysis|engagement)\b))\b")
+    r"|during(?!\s+(?:the|this|our)\s+(?:investigation|intrusion|incident|analysis|engagement)\b)"
+    r"|depuis|avant|auparavant|jusqu['’]à|hors\s+de|en\s+dehors\s+de|sauf|seulement|uniquement|encore"
+    r"|n['’](?:y\s+a|avons|a|ont|est|sont|avait|avaient|était|étaient)\s+plus"
+    r"|(?<!non\s)plus\s+(?:aucune?|tard|récemment|jamais|observé\w*|identifié\w*|trouvé\w*|vue?s?|détecté\w*"
+    r"|constaté\w*|relevé\w*|utilisé\w*|déployé\w*|installé\w*|exécuté\w*|présente?s?|actifs?|actives?)"
+    r"|liée?s?|reliée?s?|variantes?|échantillons?|premi(?:er|ère)s?|initial(?:e|es|aux)?|étapes?"
+    r"|pendant(?!\s+(?:l['’]|cette\s+|notre\s+)(?:analyse|enquête|intrusion|incident|investigation)\b))\b")
 _CLAUSE = re.compile(
-    r"(?i);|:\s|\s[–—-]\s|,\s+and\b|,?\s+\b(?:but|however|although|though|while|whereas|instead|which|who|because)\b")
+    r"(?i);|:\s|\s[–—-]\s|,\s+(?:and|et)\b|,?\s+\b(?:but|however|although|though|while|whereas|instead|which|who|because"
+    r"|mais|cependant|toutefois|pourtant|tandis\s+que|alors\s+que|bien\s+que|quoique|plutôt\s+que|parce\s+que|car)\b"
+    r"|,?\s+\b(?:tandis|alors|bien|plutôt|parce)\s+qu['’]|,?\s+\bquoiqu['’]")
 
 
 def _clause(sentence: str, start: int, end: int) -> tuple[str, str]:
