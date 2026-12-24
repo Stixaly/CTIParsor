@@ -222,11 +222,12 @@ DOC_NONE_FOUND = "none_found"
 DOC_ALL_REMOVED = "all_removed"
 DOC_RELATIONSHIPS = "relationships"
 
-# A "relationships" list that holds something, in an answer from which none was read.
-_SOME_RELATIONSHIP = re.compile(r'"relationships"\s*:\s*\[\s*[^\s\]]')
+# A "relationships" list that holds something, in an answer from which none was read
+# (JSON's own white space).
+_SOME_RELATIONSHIP = re.compile(r'"relationships"[ \t\r\n]*:[ \t\r\n]*\[[ \t\r\n]*[^ \t\r\n\]]')
 
 # The same list, given empty and closed.
-_NO_RELATIONSHIP = re.compile(r'"relationships"\s*:\s*\[\s*\]')
+_NO_RELATIONSHIP = re.compile(r'"relationships"[ \t\r\n]*:[ \t\r\n]*\[[ \t\r\n]*\]')
 
 _doc_outcome: ContextVar[DocumentPassOutcome | None] = ContextVar("stage3_doc_outcome", default=None)
 
