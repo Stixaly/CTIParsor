@@ -9150,9 +9150,11 @@ operator or an analyst; nothing else leaves the host:
   <code>backup</code>, <code>proxy</code>, <code>ollama</code>, <code>monitoring</code>, <code>dev</code>),
   <code>docker/oidc-test/compose.yaml</code> (<code>oidc-test</code>) and
   <code>docker/opencti-test/compose.yaml</code> (<code>opencti-test</code>) for <code>linux/amd64</code>
-  directly from its registry (<code>registry:</code> source, without starting any
-  service). It runs weekly on <code>main</code>, on changes to those Compose files or
-  scanner files, and on demand (<code>workflow_dispatch</code> with a <code>scope</code> input of
+  without starting services. Grype scans the final images that the workflow
+  builds from <code>docker/patched/Dockerfile</code> for PostgreSQL, nginx and Ollama.
+  It reads the other images directly from their registries. The workflow runs
+  weekly on <code>main</code>, on changes to the Compose files, patch directory or scan
+  files, and on demand (<code>workflow_dispatch</code> with a <code>scope</code> input of
   <code>all</code>, <code>production</code>, or <code>test</code>). <code>scripts/scan_compose_images.py</code> validates
   digest pinning and allowed registries (<code>docker.io</code>, <code>ghcr.io</code>), deduplicates
   shared digests across services and profiles, checks that <code>.grype.yaml</code> rules
@@ -9162,13 +9164,17 @@ operator or an analyst; nothing else leaves the host:
   Grype config (<code>ignore: []</code>) so <code>.grype.yaml</code> exceptions apply only to
   CTIParsor's own API and worker images. A failed scan (unavailable image,
   registry error, non-success outcome, or missing/invalid/empty SARIF) fails
-  its job and is never uploaded or reported as zero findings. <strong>Triage
-  responsibilities:</strong> the maintainer triages fixable alerts in GitHub Code
-  scanning by stable category, prioritizing <code>compose-production-*</code> images
-  ahead of <code>compose-test-*</code> test benches — remediating by bumping the pinned
-  digest (via Dependabot or manual update) or, when an advisory is not
-  applicable to CTIParsor's usage, recording the rationale and review trigger
-  here rather than widening <code>.grype.yaml</code>.</li>
+  its job and is never uploaded or reported as zero findings.</li>
+<li><strong>Triage responsibilities.</strong> The maintainer reviews
+  <a href="https://github.com/Stixaly/CTIParsor/security/code-scanning?q=is%3Aopen+tag%3Actiparsor-production">production alerts</a>
+  (API, worker and production services, including optional profiles) before
+  <a href="https://github.com/Stixaly/CTIParsor/security/code-scanning?q=is%3Aopen+tag%3Actiparsor-test">test alerts</a>
+  (development images and test benches). GitHub Code scanning still lists
+  both by default. Each category gets its scope tag on its next successful
+  SARIF upload. The Grype rule IDs and categories stay the same to preserve
+  alert history. Update the pinned image or its package fixes, then
+  <a href="../../docker/#refreshing-service-images">rebuild the affected services</a>.
+  If an advisory does not apply, record the rationale and review trigger here.</li>
 <li><strong>Pull requests (ADR-0078).</strong> Dependency review fails a PR that adds or
   changes a dependency with a known vulnerability of high severity or worse.</li>
 <li><strong>Pinned workflows (ADR-0078).</strong> Every GitHub Action is pinned to a full
