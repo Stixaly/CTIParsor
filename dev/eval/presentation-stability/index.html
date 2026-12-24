@@ -8700,7 +8700,7 @@ error.</p>
 <tr>
 <td>#1392 defanged domain</td>
 <td>defanged domain added next to <code>asp.net</code> in prose</td>
-<td>known defect</td>
+<td>conforming (fixed by #1392)</td>
 </tr>
 </tbody>
 </table>
@@ -8725,24 +8725,18 @@ is neither allowed nor known).</p>
 <a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>  absent  in the variant: url https://demo.example.com/a, first absent at extraction  [known]
 </code></pre></div>
 <h2 id="known-defects">Known defects<a class="headerlink" href="#known-defects" title="Permanent link">&para;</a></h2>
-<p>Each defect is checked three ways:</p>
-<ul>
-<li><code>xfail(strict=True, raises=AssertionError)</code> against the variant without its
-  mark, which must be <code>conforming</code>. It fails today. Once the defect is fixed, it
-  passes, which is reported as an unexpected pass: remove the mark.</li>
-<li>a passing test that the marked variant still gives <code>known defect</code>;</li>
-<li>a passing test that names the exact value lost and the stage where it is lost.</li>
-</ul>
-<p>The known value is: <code>domain asp.net</code> (#1392).</p>
+<p>None is marked now. A marked variant is checked two ways: it must still give
+<code>known defect</code>, and it must not be <code>conforming</code> without its mark. Once the defect
+is fixed, both fail: remove the mark.</p>
 <ul>
 <li><strong>#1390</strong> (fixed by #1428): <code>/A</code> and <code>/a</code> in one chunk no longer lose <code>/a</code> at
   extraction; the local deduplication used to lowercase the whole value.</li>
 <li><strong>#1391</strong> (fixed by #1428): an e-mail line beside <code>demo.example.com/guide</code>, in
   either order, no longer loses the path; the path pass used to drop any domain
   that an e-mail of the text has as host, wherever it stands.</li>
-<li><strong>#1392</strong>: <code>asp[.]net</code> (defanged) next to <code>asp.net</code> in prose. The defanged domain
-  is missing from the variant at extraction: normalization runs before the
-  extractor reads the written form, so <code>asp.net</code> is taken for a technology name.</li>
+<li><strong>#1392</strong> (fixed): <code>asp[.]net</code> (defanged) next to <code>asp.net</code> in prose is extracted.
+  Normalization runs before the extractor, which took both for a technology name;
+  the written form now follows each chunk.</li>
 </ul>
 <h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
 <ul>
