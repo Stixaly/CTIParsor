@@ -6265,6 +6265,8 @@
       
         
       
+        
+      
     
     
     
@@ -7165,6 +7167,34 @@
     
   
     #975 — Object aliases: measurements and checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/opencti-preview-1142/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The OpenCTI preview against the real import (#1142)
   
 
     
@@ -9234,6 +9264,27 @@ platform, not with CTIParsor's baseline and enriched bundles (that is
 name, value or alias among the objects of the platform (an ATT&amp;CK technique by
 its ATT&amp;CK id: two techniques can share a name), so the instance must be
 a throwaway one. Use it on the throwaway instance only.</p>
+<p><strong>The preview against the import (#1142).</strong> <code>scripts/check_opencti_preview.py</code>
+seeds a throwaway OpenCTI with known objects, then runs CTIParsor's own preview
+and export routes on one validated bundle that holds the four states (<code>new</code>,
+<code>joins</code>, <code>ambiguous</code>, <code>unverified</code>). It reads back from OpenCTI what the import
+did with each object, and compares. It also checks that neither route rewrites
+the stored bundle, that a preview of 1,100 names stays within 20 requests and
+20 seconds, and that a reading that cannot be made announces nothing new.
+Results: <a href="../../eval/opencti-preview-1142/">docs/eval/opencti-preview-1142.md</a>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>cp<span class="w"> </span>docker/opencti-test/.env.example<span class="w"> </span>docker/opencti-test/.env<span class="w">    </span><span class="c1"># then fill it in, test values only</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>-f<span class="w"> </span>docker/opencti-test/compose.yaml<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>redis<span class="w"> </span>elasticsearch<span class="w"> </span>minio<span class="w"> </span>rabbitmq<span class="w"> </span>opencti
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>install<span class="w"> </span>-D<span class="w"> </span>-m<span class="w"> </span><span class="m">600</span><span class="w"> </span>/dev/null<span class="w"> </span>~/.cache/opencti-preview.token<span class="w">    </span><span class="c1"># outside the repository</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>grep<span class="w"> </span>^OPENCTI_ADMIN_TOKEN<span class="o">=</span><span class="w"> </span>docker/opencti-test/.env<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-d<span class="o">=</span><span class="w"> </span>-f2<span class="w"> </span>&gt;<span class="w"> </span>~/.cache/opencti-preview.token
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="nv">CTIPARSOR_TEST_DATABASE_URL</span><span class="o">=</span>postgresql://...<span class="w"> </span><span class="nv">SKIP_HEAVY_MODELS</span><span class="o">=</span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="w">    </span>python<span class="w"> </span>scripts/check_opencti_preview.py<span class="w"> </span>--token-file<span class="w"> </span>~/.cache/opencti-preview.token<span class="w"> </span><span class="o">[</span>--url<span class="w"> </span>http://127.0.0.1:4000<span class="o">]</span>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>docker<span class="w"> </span>compose<span class="w"> </span>-f<span class="w"> </span>docker/opencti-test/compose.yaml<span class="w"> </span>down<span class="w"> </span>-v<span class="p">;</span><span class="w"> </span>rm<span class="w"> </span>~/.cache/opencti-preview.token
+</code></pre></div>
+<p>It runs in the project's own environment (no pycti). It refuses a destination
+that is not on loopback, uses a database schema of its own, dropped at the end,
+and leaves its objects in OpenCTI under names that start with <code>Ctp</code> and a stamp.
+<code>report.md</code> and <code>report.json</code> go to <code>output/opencti-preview/&lt;UTC time&gt;/</code>. Exit
+codes: 0 when every expectation holds, 1 when one fails, 2 when it cannot run.</p>
 <p>The tests (<code>tests/test_opencti_import_bundle.py</code>) run the script against a fake
 client: a clean import, a missing and a refused object, a refusal alone, a
 duplicate on the second import, an attribute changed by it, a dropped
@@ -10633,7 +10684,7 @@ outcomes. A failure names the first differing object.</p>
 valid ones pass Stage 5, the invalid ones fail for the intended reason.</p>
 <p>A change to Stage 4 or 5 that is meant to change the output regenerates the
 references and adds a <code>BUNDLE_AFFECTING</code> entry in the same PR:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nv">UPDATE_STAGE4_REFERENCE</span><span class="o">=</span><span class="m">1</span><span class="w"> </span><span class="nv">SKIP_HEAVY_MODELS</span><span class="o">=</span><span class="m">1</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>-q<span class="w"> </span>tests/test_stage4_reference.py
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="nv">UPDATE_STAGE4_REFERENCE</span><span class="o">=</span><span class="m">1</span><span class="w"> </span><span class="nv">SKIP_HEAVY_MODELS</span><span class="o">=</span><span class="m">1</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>-q<span class="w"> </span>tests/test_stage4_reference.py
 </code></pre></div>
 <p>The test pins what the output reads from the environment (<code>ATTACK_RELEASE</code>,
 <code>STIX_TLP</code>, <code>STIX_AUTHOR_NAME</code>, <code>BENIGN_IOC_FILTER</code>). It also checks that the
@@ -10704,8 +10755,8 @@ one file each, and <code>tests/test_contract.py</code> runs
 <p>Each difference is <code>breaking</code>, <code>default</code> or <code>compatible</code>, by the rules of the
 support policy (<code>tests/test_contract_rules.py</code> checks each rule both ways); any
 difference fails the test. After a deliberate change:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>make<span class="w"> </span>contract<span class="w">                     </span><span class="c1"># record it in contract/, commit it with the change</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>make<span class="w"> </span>contract<span class="w"> </span><span class="nv">ACCEPT_BREAKING</span><span class="o">=</span><span class="m">1</span><span class="w">   </span><span class="c1"># a breaking change: a CHANGELOG entry, and from 1.0 on a major version</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>make<span class="w"> </span>contract<span class="w">                     </span><span class="c1"># record it in contract/, commit it with the change</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>make<span class="w"> </span>contract<span class="w"> </span><span class="nv">ACCEPT_BREAKING</span><span class="o">=</span><span class="m">1</span><span class="w">   </span><span class="c1"># a breaking change: a CHANGELOG entry, and from 1.0 on a major version</span>
 </code></pre></div>
 <p>The extractors have tests of their own (<code>tests/test_contract_openapi.py</code>,
 <code>tests/test_contract_cli_config.py</code>, <code>tests/test_contract_stix.py</code>). The CLI's
@@ -10785,8 +10836,8 @@ the checkout's. Known limits:</p>
   fails ("the database is at schema version N ... this code knows up to M")
   until it is rebased.</li>
 </ul>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="nv">CTIPARSOR_TEST_DATABASE_URL</span><span class="o">=</span>postgresql://user:pw@host/db<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span>python<span class="w"> </span>scripts/check_migration_from.py<span class="w"> </span>--last-release<span class="w"> </span>origin/main
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="nv">CTIPARSOR_TEST_DATABASE_URL</span><span class="o">=</span>postgresql://user:pw@host/db<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span>python<span class="w"> </span>scripts/check_migration_from.py<span class="w"> </span>--last-release<span class="w"> </span>origin/main
 </code></pre></div>
 <h3 id="backup-and-restore-adr-0094-item-3">Backup and restore (ADR-0094 item 3)<a class="headerlink" href="#backup-and-restore-adr-0094-item-3" title="Permanent link">&para;</a></h3>
 <p><code>python scripts/check_backup_restore.py [--pg-container NAME]</code> backs up a used
@@ -10874,8 +10925,8 @@ objects). Known limits:</p>
   that restart fails loudly, and <code>--single-transaction</code> leaves the database
   empty: start again, as the docs say for any failed restore.</li>
 </ul>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="nv">CTIPARSOR_TEST_DATABASE_URL</span><span class="o">=</span>postgresql://user:pw@host/db<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span>python<span class="w"> </span>scripts/check_backup_restore.py<span class="w"> </span>--pg-container<span class="w"> </span>&lt;the<span class="w"> </span>server<span class="err">'</span>s<span class="w"> </span>container&gt;
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="nv">CTIPARSOR_TEST_DATABASE_URL</span><span class="o">=</span>postgresql://user:pw@host/db<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="w">  </span>python<span class="w"> </span>scripts/check_backup_restore.py<span class="w"> </span>--pg-container<span class="w"> </span>&lt;the<span class="w"> </span>server<span class="err">'</span>s<span class="w"> </span>container&gt;
 </code></pre></div>
 <h3 id="load-and-failure-recipe-adr-0097-item-23">Load and failure recipe (ADR-0097 item 23)<a class="headerlink" href="#load-and-failure-recipe-adr-0097-item-23" title="Permanent link">&para;</a></h3>
 <p><code>tests/test_failure_recipe.py</code> tests <code>scripts/check_failure_recipe.py</code> without Docker or network. It covers the alert evaluator on each form of <code>docs/monitoring/ctiparsor.rules.yml</code>, the report writing, each case with a passing and a failing path against a fake stack, the refusal without <code>--i-know-this-stops-services</code>, <code>--case</code> selection, and the command blocks against <code>docs/docker.md</code>. The recipe itself runs on a candidate stack, not in CI: see <a href="../../releases/1.0-failure-recipe/">docs/releases/1.0-failure-recipe.md</a>. Its results are its reports, not the test run.</p>
@@ -10951,9 +11002,9 @@ The report, <code>output/clean-install/&lt;UTC time&gt;/report.md</code> and <co
 holds both digests and commits, each step PASS or FAIL, each documented
 command with its exit status and duration, sizes, peak memory, report B's
 timeline and the logs.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="c1"># from the checkout, as root when Docker needs root (sudo); the candidate is main's image of the release commit</span>
-<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>bash<span class="w"> </span>scripts/check_clean_install.sh<span class="w"> </span>--candidate<span class="w"> </span>ghcr.io/stixaly/ctiparsor:sha-&lt;commit&gt;
-<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>bash<span class="w"> </span>scripts/check_clean_install.sh<span class="w"> </span>--candidate<span class="w"> </span>ghcr.io/stixaly/ctiparsor:sha-&lt;commit&gt;<span class="w"> </span>--quick<span class="w">   </span><span class="c1"># not the gate</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="c1"># from the checkout, as root when Docker needs root (sudo); the candidate is main's image of the release commit</span>
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>bash<span class="w"> </span>scripts/check_clean_install.sh<span class="w"> </span>--candidate<span class="w"> </span>ghcr.io/stixaly/ctiparsor:sha-&lt;commit&gt;
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>bash<span class="w"> </span>scripts/check_clean_install.sh<span class="w"> </span>--candidate<span class="w"> </span>ghcr.io/stixaly/ctiparsor:sha-&lt;commit&gt;<span class="w"> </span>--quick<span class="w">   </span><span class="c1"># not the gate</span>
 </code></pre></div>
 <p>Reference runs, 2026-11-01, WSL2 (16 GB, 12 CPUs), 0.2.0 to main's 248382c
 (<code>sha256:d3ee078f…</code>), run as root:</p>
@@ -11159,12 +11210,12 @@ the API with <code>AUTH_MODE=local</code> and runs <code>auth-roles.spec.ts</cod
 script's header). The provider used for the recorded run is
 <code>docker compose -f docker/oidc-test/compose.yaml up -d</code> (project
 <code>ctiparsor-idp</code>, loopback port 18080), then:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="nv">CTIPARSOR_TEST_DATABASE_URL</span><span class="o">=</span>postgresql://USER:PASSWORD@127.0.0.1:5433/DB<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="nv">E2E_OIDC_ISSUER</span><span class="o">=</span>http://localhost:18080/default<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="nv">E2E_OIDC_CLIENT_ID</span><span class="o">=</span>ctiparsor-e2e<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="nv">E2E_OIDC_CLIENT_SECRET_FILE</span><span class="o">=</span>/path/to/a/file/with/the/secret<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a>bash<span class="w"> </span>scripts/check_browser_e2e.sh<span class="w"> </span>--no-build<span class="w"> </span>--auth<span class="w"> </span>oidc
-<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a>docker<span class="w"> </span>compose<span class="w"> </span>-f<span class="w"> </span>docker/oidc-test/compose.yaml<span class="w"> </span>down<span class="w"> </span>-v
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="nv">CTIPARSOR_TEST_DATABASE_URL</span><span class="o">=</span>postgresql://USER:PASSWORD@127.0.0.1:5433/DB<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="nv">E2E_OIDC_ISSUER</span><span class="o">=</span>http://localhost:18080/default<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="nv">E2E_OIDC_CLIENT_ID</span><span class="o">=</span>ctiparsor-e2e<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="nv">E2E_OIDC_CLIENT_SECRET_FILE</span><span class="o">=</span>/path/to/a/file/with/the/secret<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a>bash<span class="w"> </span>scripts/check_browser_e2e.sh<span class="w"> </span>--no-build<span class="w"> </span>--auth<span class="w"> </span>oidc
+<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a>docker<span class="w"> </span>compose<span class="w"> </span>-f<span class="w"> </span>docker/oidc-test/compose.yaml<span class="w"> </span>down<span class="w"> </span>-v
 </code></pre></div>
 <p>The passwords and the client secret are only read by the scripts and never
 printed; the database each run makes is dropped at the end, as for the default
@@ -11203,9 +11254,9 @@ guard's group. A chain left by a run that was killed stops the next one
 <p><strong>Run it locally</strong> (Linux or WSL; Python with <code>requirements/requirements-ci.lock.txt</code>
 or the full one, Node 24 and npm 11, a PostgreSQL server you may create
 databases on):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="o">(</span><span class="nb">cd</span><span class="w"> </span>frontend<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>ci<span class="o">)</span>
-<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="nv">CTIPARSOR_TEST_DATABASE_URL</span><span class="o">=</span>postgresql://ctiparsor:ctitest@127.0.0.1:5433/ctiparsor<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="w">  </span><span class="nv">PYTHON</span><span class="o">=</span>.venv/bin/python<span class="w"> </span>bash<span class="w"> </span>scripts/check_browser_e2e.sh<span class="w"> </span>--docker
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="o">(</span><span class="nb">cd</span><span class="w"> </span>frontend<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>ci<span class="o">)</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="nv">CTIPARSOR_TEST_DATABASE_URL</span><span class="o">=</span>postgresql://ctiparsor:ctitest@127.0.0.1:5433/ctiparsor<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="w">  </span><span class="nv">PYTHON</span><span class="o">=</span>.venv/bin/python<span class="w"> </span>bash<span class="w"> </span>scripts/check_browser_e2e.sh<span class="w"> </span>--docker
 </code></pre></div>
 <p><code>--docker</code> runs Playwright in <code>mcr.microsoft.com/playwright:v&lt;version&gt;-noble</code>
 (the version <code>frontend/node_modules</code> holds) with <code>--network host</code>, so neither
@@ -11393,16 +11444,16 @@ rail covers part of the review margin.</p>
 </tbody>
 </table>
 <p><strong>Persistence round-trip (P1-b):</strong>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="k">def</span><span class="w"> </span><span class="nf">test_relationship_evidence_label_survives_db_roundtrip</span><span class="p">(</span><span class="n">tmp_job</span><span class="p">):</span>
-<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>    <span class="c1"># _save_entities writes a relationship with evidence_label="observed"</span>
-<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>    <span class="c1"># re_run_final_stages reads it back into RelationshipExtracted</span>
-<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a>    <span class="c1"># assert the rebuilt relationship.evidence_label == EvidenceLabel.OBSERVED</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="k">def</span><span class="w"> </span><span class="nf">test_relationship_evidence_label_survives_db_roundtrip</span><span class="p">(</span><span class="n">tmp_job</span><span class="p">):</span>
+<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>    <span class="c1"># _save_entities writes a relationship with evidence_label="observed"</span>
+<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>    <span class="c1"># re_run_final_stages reads it back into RelationshipExtracted</span>
+<a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a>    <span class="c1"># assert the rebuilt relationship.evidence_label == EvidenceLabel.OBSERVED</span>
 </code></pre></div></p>
 <p><strong>Route validation (P1-c):</strong>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="k">def</span><span class="w"> </span><span class="nf">test_patch_rejects_unknown_evidence_label</span><span class="p">(</span><span class="n">api_client</span><span class="p">,</span> <span class="n">job_with_rel</span><span class="p">):</span>
-<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>    <span class="n">r</span> <span class="o">=</span> <span class="n">api_client</span><span class="o">.</span><span class="n">patch</span><span class="p">(</span><span class="sa">f</span><span class="s2">"/api/jobs/</span><span class="si">{</span><span class="n">job</span><span class="si">}</span><span class="s2">/relationships/</span><span class="si">{</span><span class="n">rid</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>                         <span class="n">json</span><span class="o">=</span><span class="p">{</span><span class="s2">"evidence_label"</span><span class="p">:</span> <span class="s2">"bogus"</span><span class="p">})</span>
-<a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a>    <span class="k">assert</span> <span class="n">r</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">400</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="k">def</span><span class="w"> </span><span class="nf">test_patch_rejects_unknown_evidence_label</span><span class="p">(</span><span class="n">api_client</span><span class="p">,</span> <span class="n">job_with_rel</span><span class="p">):</span>
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>    <span class="n">r</span> <span class="o">=</span> <span class="n">api_client</span><span class="o">.</span><span class="n">patch</span><span class="p">(</span><span class="sa">f</span><span class="s2">"/api/jobs/</span><span class="si">{</span><span class="n">job</span><span class="si">}</span><span class="s2">/relationships/</span><span class="si">{</span><span class="n">rid</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>                         <span class="n">json</span><span class="o">=</span><span class="p">{</span><span class="s2">"evidence_label"</span><span class="p">:</span> <span class="s2">"bogus"</span><span class="p">})</span>
+<a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a>    <span class="k">assert</span> <span class="n">r</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">400</span>
 </code></pre></div></p>
 <hr />
 <h2 id="8-coverage-floors--ci">8. Coverage floors &amp; CI<a class="headerlink" href="#8-coverage-floors--ci" title="Permanent link">&para;</a></h2>

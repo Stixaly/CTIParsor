@@ -6366,6 +6366,8 @@
       
         
       
+        
+      
     
     
     
@@ -7266,6 +7268,34 @@
     
   
     #975 — Object aliases: measurements and checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/opencti-preview-1142/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The OpenCTI preview against the real import (#1142)
   
 
     
@@ -8361,11 +8391,19 @@ preview neither changes the bundle nor copies aliases from OpenCTI.</p>
 <p>Use the destination's existing <code>OPENCTI_TOKEN_FILE</code> credential. Its account
 must have <code>KNOWLEDGE</code> and permission to read the relevant objects. Check
 destination, validation, TLP and bundle limits before any request. Use
-OpenCTI <code>eq</code> filters on names and aliases (OpenCTI folds case and accents, so "Café" matches "CAFE") and refuse redirects. A returned
+OpenCTI <code>eq</code> filters on names and aliases (that read folds case and accents, so "CAFE" finds "Café") and refuse redirects. A returned
 node is attributed to the requested names by a comparison key: NFKD, the
 Latin combining marks U+0300 to U+036F removed, then lowercased. What OpenCTI
 folds beyond that (for example ß, æ, ø) matches no key, so the node's batch is
-<code>unverified</code>. Not verified on a live instance.</p>
+<code>unverified</code>.</p>
+<p>Amended 2026-12-24 (#1142, measured on OpenCTI 7.261215.0,
+<a href="../../eval/opencti-preview-1142/">results</a>): the read and the import do not fold
+alike. An import builds an object's id from its name lowercased and trimmed, so
+it joins "ORCHID" to "Orchid" but creates "CAFE" beside "Café". The preview
+said <code>joins</code> for the second. A returned object now counts only when its name or
+an alias equals one of the bundle's once lowercased and trimmed. When accents
+alone separate them, the state is <code>new</code> and <code>reason</code> says that OpenCTI holds the
+name with other accents.</p>
 <p>The destination address is verified once when the preview starts (<code>check_url</code>
 at entry, every resolved address checked as public). All subsequent requests
 dial one of those verified IPs directly (the socket is wrapped against the
@@ -8399,7 +8437,7 @@ outcomes are:</p>
 <tbody>
 <tr>
 <td><code>new</code></td>
-<td>Complete lookup succeeded and no object matched any bundle name or alias.</td>
+<td>Complete lookup succeeded and no object matched any bundle name or alias as an import compares them.</td>
 </tr>
 <tr>
 <td><code>joins</code></td>

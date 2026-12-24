@@ -6671,6 +6671,8 @@
       
         
       
+        
+      
     
     
     
@@ -7571,6 +7573,34 @@
     
   
     #975 — Object aliases: measurements and checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/opencti-preview-1142/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The OpenCTI preview against the real import (#1142)
   
 
     
@@ -9224,7 +9254,7 @@ the destination sees nothing new when nothing changed.</p>
 <tbody>
 <tr>
 <td><code>new</code></td>
-<td>A complete read found no match for the object's name or any bundle alias.</td>
+<td>A complete read found no object the import would join. When OpenCTI holds the name with other accents, <code>reason</code> says so: the import creates a second object.</td>
 </tr>
 <tr>
 <td><code>joins</code></td>
@@ -9242,8 +9272,10 @@ the destination sees nothing new when nothing changed.</p>
 </table>
 <p>Threat actor, intrusion set, campaign, malware and tool are covered; sectors
 and locations are <code>unverified</code>. The lookup uses OpenCTI <code>eq</code> filters on names
-and aliases (OpenCTI folds case and accents, so "Café" matches "CAFE"), then
-local attribution by the comparison key, refuses redirects and is bounded to
+and aliases (this read folds case and accents, so "CAFE" finds "Café"), then
+local attribution by the comparison key. An import ignores case and outer blanks only, so an
+object that differs by its accents is not a <code>joins</code> (measured on 7.261215.0,
+<a href="../eval/opencti-preview-1142/">results</a>). The lookup refuses redirects and is bounded to
 20 seconds of lookup time, at most 20 requests, 50 names per batch and four
 pages per batch. A failed or truncated read is never reported as <code>new</code>. The
 preview changes neither the bundle nor OpenCTI, creates no <code>export_jobs</code> row
@@ -9251,7 +9283,7 @@ and returns no aliases from the destination.
 A returned node is matched to the requested names by a comparison key: NFKD,
 the Latin combining marks U+0300 to U+036F removed, then lowercased. What OpenCTI
 folds beyond that (for example ß, æ, ø) matches no key, so the node's batch is
-<code>unverified</code>. Not verified on a live instance. At most one blocking operation
+<code>unverified</code>. At most one blocking operation
 per destination host runs at a time, and only for the non-interruptible DNS
 resolution: HTTP requests to the same host run concurrently under the global
 cap of 4 and are bounded by the deadline and socket timeouts.
