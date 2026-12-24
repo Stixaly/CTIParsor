@@ -1,11 +1,9 @@
 """Presentation stability of entities and citations (#1393): the bench's variants as tests.
 
-Each variant must give the same bundle in both presentations.  The known defect
-(#1392) is checked three ways: `xfail(strict=True)` against the variant without
-its mark (it must conform once fixed), a passing test that the marked variant
-still reproduces the defect, and a passing test that names the exact value lost
-and the stage where it is lost.  #1390 and #1391 were fixed by #1428: their
-variants now conform and are covered by `test_presentation_gives_the_same_bundle`.
+Each variant must give the same bundle in both presentations.  A variant marked with
+a known defect must still reproduce it, and must not conform without its mark: once
+fixed, the mark goes.  None is marked now: #1390 and #1391 were fixed by #1428, #1392
+after them, and `test_presentation_gives_the_same_bundle` covers their variants.
 """
 from __future__ import annotations
 
@@ -60,19 +58,11 @@ def test_presentation_gives_the_same_bundle(variant):
     assert diagnosis.status == "conforming", st.render(diagnosis)
 
 
-@pytest.mark.parametrize("variant", [
-    pytest.param(v, id=v.name, marks=pytest.mark.xfail(strict=True, raises=AssertionError,
-                                                       reason=f"#{v.known_issue}"))
-    for v in KNOWN
-])
-def test_known_defect_is_fixed(variant):
-    diagnosis = st.compare(_unmarked(variant))
-    assert diagnosis.status == "conforming", st.render(diagnosis)
-
-
-@pytest.mark.parametrize("variant", KNOWN, ids=[v.name for v in KNOWN])
-def test_marked_defect_still_reproduces(variant):
-    assert st.compare(variant).status == "known defect"
+def test_marked_defects_still_reproduce():
+    """A loop, not a parametrization: with nothing marked, that would be a skip."""
+    for variant in KNOWN:
+        assert st.compare(variant).status == "known defect", variant.name
+        assert st.compare(_unmarked(variant)).status != "conforming", variant.name
 
 
 def test_1390_second_url_survives_in_one_chunk():
@@ -103,26 +93,31 @@ def test_1391_path_survives_beside_an_email(name):
     assert diagnosis.status == "conforming", st.render(diagnosis)
 
 
-def test_1392_defanged_domain_is_missing_from_the_variant_at_extraction():
+def test_1392_defanged_domain_is_extracted_beside_the_technology_name():
     diagnosis = st.compare(_variant("#1392 defanged domain"))
-    assert [(m.pair, m.verdict) for m in diagnosis.missing] == [(("domain", "asp.net"), "known")]
-    assert "first absent at extraction" in diagnosis.missing[0].text
-    assert ("domain", "demo.example.com") in diagnosis.var.export
+    assert not diagnosis.missing
+    assert {st.ASP_PAIR, ("domain", "demo.example.com")} <= diagnosis.var.export
+    assert st.ASP_PAIR not in diagnosis.base.export
 
 
 def test_a_fixed_1392_is_conforming_unmarked_and_stale_when_marked():
     variant = _variant("#1392 defanged domain")
+    assert st.compare(variant).status == "conforming"
+    marked = dataclasses.replace(variant, known_lost=frozenset({st.ASP_PAIR}), known_issue=1392)
+    assert st.compare(marked).status == "stale mark"
+
+
+def test_a_marked_value_that_is_missing_is_a_known_defect():
+    variant = dataclasses.replace(_variant("#1392 defanged domain"),
+                                  known_lost=frozenset({st.ASP_PAIR}), known_issue=1392)
     base = st.snapshot(variant.base)
     written = st.snapshot(variant.variant)
-    fixed = dataclasses.replace(
-        written,
-        extraction=written.extraction | {st.ASP_PAIR},
-        merge=written.merge | {st.ASP_PAIR},
-        export=written.export | {st.ASP_PAIR},
-        cited=written.cited | {st.ASP_PAIR},
-    )
-    assert st.diagnose(_unmarked(variant), base, fixed).status == "conforming"
-    assert st.diagnose(variant, base, fixed).status == "stale mark"
+    lost = dataclasses.replace(written, **{
+        stage: getattr(written, stage) - {st.ASP_PAIR} for stage in ("extraction", "merge", "export", "cited")})
+    diagnosis = st.diagnose(variant, base, lost)
+    assert diagnosis.status == "known defect"
+    assert [(m.pair, m.verdict) for m in diagnosis.missing] == [(st.ASP_PAIR, "known")]
+    assert "first absent at extraction" in diagnosis.missing[0].text
 
 
 def test_marked_defect_that_loses_more_is_an_unexpected_difference():

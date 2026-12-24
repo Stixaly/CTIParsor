@@ -451,10 +451,9 @@ VARIANTS: tuple[Variant, ...] = (
             expected=PATH_EXPECTED, allowed_added=MAIL),
     Variant("#1391 e-mail after the path", "e-mail line added after the path (fixed by #1428)", PATH, PATH_THEN_MAIL,
             expected=PATH_EXPECTED, allowed_added=MAIL),
-    Variant("#1392 defanged domain", "defanged domain added next to a technology name", ASP_BASE,
+    Variant("#1392 defanged domain", "defanged domain added next to a technology name (fixed)", ASP_BASE,
             ASP_BASE + "\n- asp[.]net", expected=frozenset({("domain", "demo.example.com")}),
-            expected_variant=frozenset({ASP_PAIR}), allowed_added=frozenset({ASP_PAIR}),
-            known_lost=frozenset({ASP_PAIR}), known_issue=1392),
+            expected_variant=frozenset({ASP_PAIR}), allowed_added=frozenset({ASP_PAIR})),
     Variant("observables: hash, IPv6, MAC", "the same observables, one per line", SCO_TEXT,
             SCO_TEXT.replace(" and ", "\n"), expected=SCO_EXPECTED),
 )
