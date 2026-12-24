@@ -163,9 +163,27 @@ file is missing".
    decision in `GET /api/jobs/<id>/bundle`. After a failed rebuild, resolve
    the logged cause and request `POST /api/jobs/<id>/finalize` again.
 
-The file rename and PostgreSQL commit are separate. A kill after the
-rename but before commit can leave a newer file on disk. Use the API:
-it serves the committed bundle, which can still be the previous revision.
+PostgreSQL is authoritative: the API serves the committed bundle, and the
+file in `output/` is a copy of it. The file is written just before the
+bundle is committed, so a commit that fails, a run cancelled at its end, or a
+kill between the two can leave a file that is newer than the committed bundle.
+It is repaired without any action (#1508): a mark,
+`output/.ctiparsor-publish-<16 hex>.mark`, is written before the file is
+replaced (for an analysis, when it starts). It is settled at the end of the
+analysis, or at once when a commit failed, else at the next start of the API or
+of a worker, or at the worker's next sweep (`JOB_RETENTION_SWEEP_S`, one hour by
+default). The file is rewritten from the committed bundle, or removed when there
+is none or when the report was deleted. To check, or to force it:
+
+1. `docker compose exec worker sh -c 'ls -A /app/state/output | grep ^.ctiparsor-publish-'`
+   prints nothing when no analysis or publication is in progress.
+2. `docker compose restart worker` settles the marks. The log says
+   `[cleanup] interrupted publication settled (…): export restored`
+   (or `removed`, or `unchanged`). A mark that stays has an error line with
+   its cause; one whose report is being analysed waits for the end of the run.
+3. The file `output/<report>_<id>_bundle.json` (`…_bundle_invalid.json` when
+   Stage 5 refused the bundle) then equals the committed `jobs.bundle_json`. If the rebuild itself was lost, request
+   `POST /api/jobs/<id>/finalize` again.
 Atomic replacement protects readers against a process kill, not a power
 loss or machine crash: the file is synced, but its parent directory is not.
 For regular files the replacement preserves the existing read, write and
