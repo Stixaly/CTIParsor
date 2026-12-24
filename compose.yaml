@@ -531,8 +531,7 @@ services:
   proxy:
     profiles: [proxy]
     # The official image, `slim`: no curl, no image, XSLT or GeoIP module, which
-    # this proxy never uses, and it is rebuilt with Alpine's fixes more often than
-    # nginx-unprivileged (#1465).  It runs as its own `nginx` user (uid 101, as
+    # this proxy never uses (#1465).  It runs as its own `nginx` user (uid 101, as
     # nginx-unprivileged did): 8443 needs no privilege, and the two tmpfs below are
     # the directories it writes.  Its "user directive" warning at startup is expected.
     image: nginx:1.31-alpine-slim@sha256:16e1ee2677b0d3bd86f318c5d92e53e77fd84ee60a51313f712b805367059865

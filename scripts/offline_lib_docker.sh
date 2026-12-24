@@ -167,7 +167,7 @@ offline_docker_load_images() {
 # on every plain `docker compose` run in that directory, names the plain tag of
 # each affected service. Measured: with it `docker compose up --no-start --pull
 # never postgres capture-proxy` creates both containers; without it the same
-# command fails with "No such image: ubuntu/squid:6.6-24.04_edge@sha256:...".
+# command fails with "No such image: ubuntu/squid:7.2-26.04_stable@sha256:...".
 # The services come from an awk over compose.yaml, one `service ref` per
 # digest-pinned `image:` line, because `docker compose config --images SERVICE`
 # cannot map a service to its own image (it lists the dependencies too). A
@@ -580,7 +580,7 @@ offline_summary() {
     if [ -n "${BUNDLE_OLLAMA_MODEL:-}" ]; then
         echo "     docker compose --profile ollama up -d ollama"
     fi
-    if [[ " ${BUNDLE_IMAGES:-} " == *" nginxinc/"* ]]; then
+    if [[ " ${BUNDLE_IMAGES:-} " == *" nginx:"* ]]; then
         echo "     # TLS + password front (docs/docker.md): create docker/nginx/certs/cti.crt,"
         echo "     # docker/nginx/certs/cti.key and docker/nginx/htpasswd first, then:"
         echo "     docker compose --profile proxy up -d       # https://<host>:8443"

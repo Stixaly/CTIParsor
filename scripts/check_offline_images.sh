@@ -23,7 +23,7 @@ set -euo pipefail
 # What this does, with the functions in scripts/offline_lib_docker.sh:
 #   - lists the bundle's images (offline_bundle_images) and checks that the
 #     --with-llm list carries the Ollama image (bug 2);
-#   - checks that the --with-proxy list carries the nginxinc/ proxy image. It is
+#   - checks that the --with-proxy list carries the nginx proxy image. It is
 #     listed, not round-tripped (CI cost);
 #   - requires the app image (CTI_IMAGE, default ctiparsor:local) to be built.
 #     It is not round-tripped: it is a plain tag, which docker save and load
@@ -101,10 +101,10 @@ else
 fi
 
 WITH_PROXY_LIST=$(offline_bundle_images false true) || offline_die "offline_bundle_images false true failed (see the compose error above)"
-if grep -q '^nginxinc/' <<< "$WITH_PROXY_LIST"; then
-    echo "  PASS  --with-proxy list carries an nginxinc/ image"
+if grep -q '^nginx:' <<< "$WITH_PROXY_LIST"; then
+    echo "  PASS  --with-proxy list carries an nginx image"
 else
-    echo "  FAIL  --with-proxy list carries no nginxinc/ image (the proxy profile is not read)"
+    echo "  FAIL  --with-proxy list carries no nginx image (the proxy profile is not read)"
     FAILED=1
 fi
 

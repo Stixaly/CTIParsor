@@ -47,7 +47,7 @@ requires_make = pytest.mark.skipif(not shutil.which("make") or not shutil.which(
                                    reason="the secret is written by a make recipe")
 
 COMPOSE = ("services:\n  postgres:\n    image: postgres:18-alpine@sha256:"
-           "77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873\n")
+           "8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5\n")
 
 ALPINE_PIN_RE = re.compile(r'^ALPINE_IMAGE="alpine:latest@sha256:([0-9a-f]{64})"$', re.M)
 

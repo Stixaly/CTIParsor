@@ -38,4 +38,13 @@ def test_the_egress_filter_needs_no_shell() -> None:
     assert service["entrypoint"][0] == "/usr/sbin/squid-gnutls"
     assert "/etc/squid/squid.conf" in service["entrypoint"]
     check = service["healthcheck"]["test"]
-    assert check[:2] == ["CMD", service["entrypoint"][0]]
+    assert check[:4] == ["CMD", service["entrypoint"][0], "-k", "check"]
+
+
+def test_the_offline_scripts_recognise_the_tls_proxy_image() -> None:
+    """The air-gap check and the install's closing advice look for it by name."""
+    name = SERVICES["proxy"]["image"].split(":")[0] + ":"
+    check = (ROOT / "scripts" / "check_offline_images.sh").read_text(encoding="utf-8")
+    advice = (ROOT / "scripts" / "offline_lib_docker.sh").read_text(encoding="utf-8")
+    assert f"grep -q '^{name}' <<< \"$WITH_PROXY_LIST\"" in check
+    assert f'" ${{BUNDLE_IMAGES:-}} " == *" {name}"*' in advice

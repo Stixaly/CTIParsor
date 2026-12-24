@@ -113,7 +113,7 @@ an LLM provider, or pulled into Ollama, is under that provider's terms.
 `Dockerfile` and `compose.yaml` pin every base image by digest. On 2026-11-01
 the licences below were read from images on the build machine (the
 application image built from this `Dockerfile`; the `postgres` and
-`ubuntu/squid` images at the pinned digests) or, where marked, from the
+`ubuntu/squid` images pinned that day; their digests have moved since) or, where marked, from the
 project's own statement. Besides the project named in the first column, an
 image holds operating-system packages, each under its own licence: in
 `/usr/share/doc/<package>/copyright` on Debian and Ubuntu,
@@ -123,10 +123,10 @@ image holds operating-system packages, each under its own licence: in
 |---|---|---|
 | `python:3.14-slim-bookworm` | the application image's base (Debian 12, Python 3.14.11) | Python Software Foundation License Version 2, and Zero-Clause BSD for documentation examples (`LICENSE.txt` in the image) |
 | `node:26-trixie-slim` | the frontend build stage, of which only `dist/` reaches the image, and the `frontend-dev` service (profile `dev`) | Node.js: MIT, with the licences of its bundled dependencies appended (`/usr/local/LICENSE` of `node:24-bookworm-slim`; the 26 image is not present, so not verified for it) |
-| `postgres:18-alpine` | the `postgres` service | PostgreSQL License ([the project's statement](https://www.postgresql.org/about/licence/)). Alpine 3.24.2: `alpine-baselayout` and `busybox` GPL-2.0-only, `musl` MIT. The image's other contents are not verified |
+| `postgres:18-alpine` | the `postgres` service | PostgreSQL License ([the project's statement](https://www.postgresql.org/about/licence/)). Alpine (3.24.2 when read, 3.25.1 at the pinned digest): `alpine-baselayout` and `busybox` GPL-2.0-only, `musl` MIT. The image's other contents are not verified |
 | `nginx:1.31-alpine-slim` | the `proxy` service (profile `proxy`) | nginx: BSD-2-Clause ([the project's LICENSE](https://github.com/nginx/nginx/blob/master/LICENSE)). The image's Alpine packages keep their own licences, listed in `/lib/apk/db/installed` |
 | `ubuntu/squid:7.2-26.04_stable` | the `capture-proxy` service | Squid 7.2 on Ubuntu 26.04: GPL-2.0 ([upstream COPYING](https://github.com/squid-cache/squid/blob/master/COPYING)). The image also ships Canonical's Pebble (GPL-3.0, [the project's LICENSE](https://github.com/canonical/pebble/blob/master/LICENSE)), which CTIParsor does not start |
-| `ollama/ollama:0.40.12` | the `ollama` service (profile `ollama`) | Ollama: MIT ([the project's LICENSE](https://github.com/ollama/ollama/blob/main/LICENSE)). The image was not pulled: its contents (operating-system packages, GPU libraries) are not verified |
+| `ollama/ollama:0.40.25` | the `ollama` service (profile `ollama`) | Ollama: MIT ([the project's LICENSE](https://github.com/ollama/ollama/blob/main/LICENSE)). The image was not pulled: its contents (operating-system packages, GPU libraries) are not verified |
 
 The application image installs these packages from Debian 12, unmodified
 (`apt-get install` in `Dockerfile`; their source is in Debian's archive). The
