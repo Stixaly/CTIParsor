@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from api.logging_config import get_logger
-from models.schemas import EntityType, RawEntity
+from models.schemas import EntityType, Mention, RawEntity
 from pipeline import attack_data, egress
 from pipeline.egress import EgressDecision
 from pipeline.env_flags import ENV_NUMBER_BOUNDS, env_bool, env_bounded_int
@@ -576,6 +576,7 @@ def build_bundle(
     refused_relationships=None,
     indicators: bool = True,
     withheld_entity_names: Mapping[str, str] | None = None,
+    chosen_mentions: Mapping[str, list[Mention]] | None = None,
     generic_review: GenericReview | None = None,
 ):
     """Stage 4 (with the Stage 4c long-distance inferer it needs) — shared by
@@ -591,6 +592,7 @@ def build_bundle(
     (`rejected_by_analyst`, `denied`, `held_for_review`, `not_reviewed`): such a
     name is not published as an alias (#975).  Both production paths pass it; None
     means the names are unknown to the caller (Stage 4 documents what that allows).
+    `chosen_mentions` are the passages an analyst selected, by lower-case name (#1396).
     `generic_review` holds back the `related-to` rows nobody decided and says which
     (ADR-0146).  Both production paths pass it too."""
     from pipeline.stage4_stix_mapping import build_stix_bundle
@@ -616,6 +618,7 @@ def build_bundle(
         baseline=baseline,
         refused_relationships=refused_relationships,
         withheld_entity_names=withheld_entity_names,
+        chosen_mentions=chosen_mentions,
         indicators=indicators,
         generic_review=generic_review,
     )

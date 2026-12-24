@@ -25,7 +25,7 @@ from jsonschema import Draft202012Validator
 
 # Initialize logging
 from api.logging_config import get_logger
-from models.schemas import PROPERTIES_BY_STIX_TYPE, STIX_RELATIONSHIP_TYPES, EntityType, RawEntity
+from models.schemas import PROPERTIES_BY_STIX_TYPE, STIX_RELATIONSHIP_TYPES, EntityType, Mention, RawEntity
 from pipeline import attack_data, attack_ids, gazetteer_policy, ioc_role, stix_ids
 from pipeline.aliases import (
     alias_surface_forms,
@@ -939,6 +939,7 @@ def build_stix_bundle(
     refused_relationships: list[RefusedRelationship] | None = None,
     indicators: bool = True,
     withheld_entity_names: Mapping[str, str] | None = None,
+    chosen_mentions: Mapping[str, list[Mention]] | None = None,
     object_property_infer: Callable[[str, str, list[str]], str] | None = None,
     generic_review: GenericReview | None = None,
 ) -> stix2.Bundle:
@@ -1030,6 +1031,9 @@ def build_stix_bundle(
       back — not by the actor × targeted country/sector product, a pinned
       rule, nor Stage 4b (ADR-0013, amendment 2026-10-26); the ledger's
       `refused` lists what was not built.
+
+    chosen_mentions - {lower-case name: mentions} for the names an analyst read
+      somewhere: they are written as given, not searched again (#1396).
 
     withheld_entity_names - {name: reason} for the names that do not ship: the
       rows the mode leaves out (`rejected_by_analyst`, `held_for_review`,
@@ -2864,6 +2868,8 @@ def build_stix_bundle(
         for e in raw_entities:
             if e.mentions and not has_literal_value(e):
                 mentions_by_key.setdefault(_url_value_key(e.value), []).extend(_mention_dicts(e.mentions))
+        for key, chosen in (chosen_mentions or {}).items():
+            mentions_by_key.setdefault(key, _mention_dicts(chosen))
         _quotes = {q.name.lower(): (q.evidence_text or "").strip()
                    for q in getattr(llm_result, "entity_quotes", []) if q.name}
         _llm_names = {n for n in (*llm_result.threat_actors, *llm_result.malware_families,
