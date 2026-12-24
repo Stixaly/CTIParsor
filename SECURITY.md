@@ -271,7 +271,13 @@ With no API key the pipeline still produces valid STIX.
 - **Image scan (ADR-0078).** Grype scans the built image's operating-system
   packages on every push, every PR and weekly; vulnerabilities with a fix are
   reported to Code scanning (category `container-image`, and
-  `container-image-worker` for the worker image).
+  `container-image-worker` for the worker image). A vulnerability Debian has not
+  fixed is not reported there: an image holds several hundred of those, in the
+  libraries it needs. Hence the next point.
+- **Hardened images (ADR-0078).** The last build step (`docker/harden.sh`) removes
+  what the application never runs: package manager, Perl, account and mount tools,
+  every setuid bit. pip leaves both images, Playwright the worker, the X server the
+  API. The build fails if one of those tools is left.
 - **Compose and test-bench image scans (ADR-0078).**
   `.github/workflows/third-party-image-scans.yml` scans every digest-pinned
   third-party image declared in `compose.yaml` (all profiles: default,

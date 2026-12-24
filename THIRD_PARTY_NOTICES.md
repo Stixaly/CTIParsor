@@ -140,9 +140,10 @@ licences are the `copyright` files of the application image built from this
 | `tini` | 0.19.0-1+b3 | MIT |
 | `tesseract-ocr`, with `tesseract-ocr-eng`, `tesseract-ocr-osd` and `libtesseract5` | 5.3.0-2; 1:4.1.0-2 for the two language packages | Apache-2.0 |
 | `poppler-utils` | 22.12.0-2+deb12u3 | GPL-2 or GPL-3 (one test file Apache-2.0) |
-| `libxml2` | 2.9.14+dfsg-1.3~deb12u6 | MIT, with some files under ISC |
-| `libxslt1.1` | 1.1.35-1+deb12u4 | MIT-style permission notice (Daniel Veillard); `libexslt` has its own, in the copyright file |
 | `libmagic1` | 1:5.44-3 | BSD-2-Clause-like (the `file` project), with BSD-2-Clause variants, an MIT-style licence and public-domain files |
+
+The `lxml` Python package brings its own copies of libxml2 and libxslt, both
+under MIT-style licences; the image does not install Debian's.
 
 The packages these pull in (for example `libpoppler126` and `liblept5`) are not
 listed one by one.
