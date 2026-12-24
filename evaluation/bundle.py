@@ -35,6 +35,8 @@ _MAX_PATTERN_CHARS = 65_536
 _MAX_PATTERN_JOINERS = 256          # AND, OR, FOLLOWEDBY outside literals
 _MAX_PATTERN_DEPTH = 64             # brackets and parentheses outside literals
 _PATTERN_JOINERS = frozenset({"AND", "OR", "FOLLOWEDBY"})
+# Recognized relationship assertion polarities (ADR-0119, issue #1407).
+_KNOWN_POLARITIES = frozenset({"affirmed", "denied", "hypothetical", "uncertain"})
 
 Pair = tuple[str, str]
 
@@ -92,6 +94,23 @@ def _list(v: object) -> list:
 def _str(o: dict, key: str) -> str:
     v = o.get(key)
     return v if isinstance(v, str) else ""
+
+
+def _opt_str(o: dict, key: str, *, lower: bool = False) -> str | None:
+    v = o.get(key)
+    if not isinstance(v, str):
+        return None
+    s = v.strip()
+    if not s:
+        return None
+    return s.lower() if lower else s
+
+
+def _norm_polarity(raw: object) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    s = raw.strip().lower()
+    return s if s in _KNOWN_POLARITIES else None
 
 
 def _typed(sco_type: str, value: object) -> Pair | None:
@@ -190,9 +209,14 @@ def _pairs(pairs: list[Pair]) -> list[dict]:
 
 
 def project(bundle: dict) -> dict:
-    """The bundle's content in the gold's layers (see the module docstring)."""
+    """The bundle's content in the gold's layers (see the module docstring).
+
+    `relations` keeps its historical `{source, type, target}` shape; the
+    parallel `relation_assertions` list carries assertion polarity, status,
+    attribution and temporal window for each projected relationship (#1407).
+    """
     out: dict = {"iocs": [], "indicated": [], "entities": [], "techniques": [], "relations": [],
-                 "unsupported_patterns": [], "problems": []}
+                 "relation_assertions": [], "unsupported_patterns": [], "problems": []}
     if not isinstance(bundle, dict):
         out["problems"].append("bundle root is not an object")
         return out
@@ -248,6 +272,7 @@ def project(bundle: dict) -> dict:
         return list(dict.fromkeys(forms)) or [ref]
 
     relations = []
+    relation_assertions = []
     for o in objs:
         if o.get("type") != "relationship":
             continue
@@ -259,8 +284,22 @@ def project(bundle: dict) -> dict:
         # `based-on` is STIX plumbing between an Indicator and its SCO, not a verb of the guide.
         if o.get("relationship_type") == "based-on":
             continue
-        relations.append({"source": src, "type": str(o.get("relationship_type", "")), "target": tgt})
+        rtype = str(o.get("relationship_type", ""))
+        raw_pol = o.get("x_assertion_polarity")
+        relations.append({"source": src, "type": rtype, "target": tgt})
+        relation_assertions.append({
+            "source": src,
+            "type": rtype,
+            "target": tgt,
+            "polarity": _norm_polarity(raw_pol),
+            "raw_polarity": _opt_str(o, "x_assertion_polarity", lower=True),
+            "assertion_status": _opt_str(o, "x_assertion_status", lower=True),
+            "assertion_attribution": _opt_str(o, "x_assertion_attribution"),
+            "start_time": _opt_str(o, "start_time"),
+            "stop_time": _opt_str(o, "stop_time"),
+        })
 
     return {**out, "iocs": _pairs(iocs), "indicated": _pairs(indicated), "entities": entities,
             "techniques": list(dict.fromkeys(techniques)), "relations": relations,
+            "relation_assertions": relation_assertions,
             "unsupported_patterns": unsupported}

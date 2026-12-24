@@ -87,6 +87,9 @@ ENTITY_LAYER_TYPES = {"malware", "tool", "threat_actor", "campaign"}
 MAX_GOLD_BYTES = 10_485_760
 GOLD_FORMAT = 2                      # "format": 2; absent means v1
 ASSERTIONS = ("stated", "enrichment")
+NEGATIVE_SCORING_VERSION = "v2-polarity-1407"
+_KNOWN_POLARITIES = frozenset({"affirmed", "denied", "hypothetical", "uncertain"})
+_V2_VIOLATION_OUTCOMES = frozenset({"affirmed_violation", "contradictory_same_period", "technique_violation"})
 CHANGELOG_NAME = "GOLDCHANGELOG.jsonl"
 ARCHIVE_NAME = ".archive"
 CHANGELOG_FIELDS = ("date", "doc_id", "couche", "sha256_avant", "sha256_après", "résumé", "auteur")
@@ -479,6 +482,219 @@ def _gold_relations(g: dict) -> tuple[set, set]:
     return stated, {(r["source"], r["type"], r["target"]) for r in rels}
 
 
+def _opt_str(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    s = value.strip()
+    return s or None
+
+
+def _opt_lower(value: object) -> str | None:
+    s = _opt_str(value)
+    return s.lower() if s is not None else None
+
+
+def _norm_polarity(raw: object) -> str | None:
+    s = _opt_lower(raw)
+    return s if s in _KNOWN_POLARITIES else None
+
+
+def _extract_assertion(r: dict) -> dict[str, str | None]:
+    """Extract normalized polarity, raw status, attribution and period from one relation record."""
+    nested = r.get("assertion") if isinstance(r.get("assertion"), dict) else None
+    raw_pol = r.get("polarity")
+    if raw_pol is None:
+        raw_pol = r.get("x_assertion_polarity")
+    if raw_pol is None and nested is not None:
+        raw_pol = nested.get("polarity")
+    return {
+        "polarity": _norm_polarity(raw_pol),
+        "raw_polarity": _opt_lower(r.get("raw_polarity")) or _opt_lower(raw_pol),
+        "assertion_status": _opt_lower(r.get("assertion_status")) or _opt_lower(r.get("x_assertion_status")),
+        "assertion_attribution": (
+            _opt_str(r.get("assertion_attribution")) or _opt_str(r.get("x_assertion_attribution"))
+        ),
+        "start_time": _opt_str(r.get("start_time")),
+        "stop_time": _opt_str(r.get("stop_time")),
+    }
+
+
+def _counts_delta(legacy: metrics.Counts, current: metrics.Counts) -> dict[str, int]:
+    return {"tp": current.tp - legacy.tp, "fp": current.fp - legacy.fp, "fn": current.fn - legacy.fn}
+
+
+def _classify_negative_case_kind(n: dict) -> str:
+    """Classify a gold negative entry as explicit denial vs absent/ungrounded (#1407)."""
+    if n.get("denial") is True:
+        return "explicit_denial"
+    if _opt_lower(n.get("polarity")) == "denied":
+        return "explicit_denial"
+    if _opt_lower(n.get("kind_detail")) == "explicit_denial":
+        return "explicit_denial"
+    reason = _opt_lower(n.get("reason"))
+    if reason and any(tok in reason for tok in ("explicit_denial", "explicit denial", "explicitly denied", "denied")):
+        return "explicit_denial"
+    return "absent_or_ungrounded"
+
+
+def _classify_relation_assertions(assertions: list[dict[str, str | None]]) -> str:
+    """Classify all assertions grouped on one normalized negative triple (#1407)."""
+    if not assertions:
+        return "absent"
+    affirmed = [a for a in assertions if a["polarity"] == "affirmed"]
+    denied = [a for a in assertions if a["polarity"] == "denied"]
+    if affirmed and denied:
+        aff_periods = {(a["start_time"], a["stop_time"]) for a in affirmed}
+        den_periods = {(a["start_time"], a["stop_time"]) for a in denied}
+        if (all(p != (None, None) for p in aff_periods)
+                and all(p != (None, None) for p in den_periods)
+                and aff_periods.isdisjoint(den_periods)):
+            return "temporal_split"
+        return "contradictory_same_period"
+    if affirmed:
+        return "affirmed_violation"
+    if denied:
+        return "properly_denied"
+    return "unknown_status"
+
+
+def _evaluate_negatives(
+    g: dict,
+    pred_parents: set[str],
+    assertions_by_triple: dict[tuple[str, str, str], list[dict[str, str | None]]],
+    canonical,
+    end_fn,
+) -> tuple[dict, dict]:
+    """Return legacy `negatives` and polarity-aware `negatives_v2` (#1407)."""
+    negatives = g.get("negatives", [])
+    violations = []
+    details: list[dict] = []
+    affirmed_violations = 0
+    contradictory = 0
+    technique_violations = 0
+    properly_denied = 0
+    absent = 0
+    unknown_status = 0
+    temporal_split = 0
+
+    for n in negatives:
+        kind = n.get("kind")
+        case_kind = _classify_negative_case_kind(n)
+        if kind == "technique":
+            c = canonical(n.get("id", "").upper())
+            hit = c is not None and c.split(".", 1)[0] in pred_parents
+            if hit:
+                violations.append(n)
+                technique_violations += 1
+                outcome = "technique_violation"
+            else:
+                absent += 1
+                outcome = "absent"
+            details.append({
+                "kind": kind,
+                "case_kind": case_kind,
+                "id": n.get("id"),
+                "triple": None,
+                "outcome": outcome,
+                "polarities": [],
+                "raw_statuses": [],
+                "periods": [],
+                "attributions": [],
+            })
+        elif kind == "relation" and isinstance(n.get("triple"), list) and len(n["triple"]) == 3:
+            s, r, o = n["triple"]
+            norm_key = metrics.norm_triple((end_fn(s), r, end_fn(o)))
+            matched = assertions_by_triple.get(norm_key, [])
+            if matched:
+                violations.append(n)
+            outcome = _classify_relation_assertions(matched)
+            if outcome == "absent":
+                absent += 1
+            elif outcome == "affirmed_violation":
+                affirmed_violations += 1
+            elif outcome == "properly_denied":
+                properly_denied += 1
+            elif outcome == "temporal_split":
+                temporal_split += 1
+            elif outcome == "contradictory_same_period":
+                contradictory += 1
+            elif outcome == "unknown_status":
+                unknown_status += 1
+            raw_statuses = list(dict.fromkeys(
+                v for a in matched for v in (a["raw_polarity"], a["assertion_status"]) if v is not None
+            ))
+            attributions = list(dict.fromkeys(
+                a["assertion_attribution"] for a in matched if a["assertion_attribution"] is not None
+            ))
+            details.append({
+                "kind": kind,
+                "case_kind": case_kind,
+                "id": None,
+                "triple": list(n["triple"]),
+                "outcome": outcome,
+                "polarities": [a["polarity"] for a in matched],
+                "raw_statuses": raw_statuses,
+                "periods": [{"start_time": a["start_time"], "stop_time": a["stop_time"]} for a in matched],
+                "attributions": attributions,
+            })
+        else:
+            absent += 1
+            detail: dict = {
+                "kind": kind,
+                "case_kind": case_kind,
+                "id": n.get("id") if kind == "technique" else None,
+                "triple": list(n["triple"]) if isinstance(n.get("triple"), list) else None,
+                "outcome": "absent",
+                "polarities": [],
+                "raw_statuses": [],
+                "periods": [],
+                "attributions": [],
+            }
+            if kind == "relation":
+                detail["incomplete_triple"] = True
+            details.append(detail)
+
+    legacy = {"cases": len(negatives), "violated": len(violations), "violations": violations}
+    v2 = {
+        "version": NEGATIVE_SCORING_VERSION,
+        "cases": len(negatives),
+        "violated": affirmed_violations + contradictory + technique_violations,
+        "properly_denied": properly_denied,
+        "absent": absent,
+        "unknown_status": unknown_status,
+        "contradictory": contradictory,
+        "temporal_split": temporal_split,
+        "details": details,
+    }
+    return legacy, v2
+
+
+def _relations_polarity_block(
+    pred_triples: set[tuple[str, str, str]],
+    assertions_by_triple: dict[tuple[str, str, str], list[dict[str, str | None]]],
+    gold_stated: set[tuple[str, str, str]],
+    gold_all: set[tuple[str, str, str]],
+    legacy_block: dict,
+) -> dict:
+    """Positive relation scoring excluding triples whose assertions are solely denied (#1407)."""
+    excluded_norm = {
+        key for key, items in assertions_by_triple.items()
+        if items and all(a["polarity"] == "denied" for a in items)
+    }
+    pred_non_denied = {t for t in pred_triples if metrics.norm_triple(t) not in excluded_norm}
+    stated = _relation_block(pred_non_denied, gold_stated)
+    with_enrichment = _relation_block(pred_non_denied, gold_all)
+    return {
+        "stated": stated,
+        "with_enrichment": with_enrichment,
+        "excluded_denied": len(excluded_norm),
+        "delta_vs_legacy": {
+            "stated": _counts_delta(legacy_block["stated"]["strict"], stated["strict"]),
+            "with_enrichment": _counts_delta(legacy_block["with_enrichment"]["strict"], with_enrichment["strict"]),
+        },
+    }
+
+
 def score(doc: InhouseDoc, pred: dict, canonical) -> dict:
     """`pred`: the evaluation runner's record for this document
     (evaluation.__main__._predictions)."""
@@ -510,36 +726,31 @@ def score(doc: InhouseDoc, pred: dict, canonical) -> dict:
         for t in g.get("techniques", []):
             kinds.setdefault(t["id"].upper(), set()).add(t.get("kind", "explicit"))
         out["techniques"] = metrics.score_ttps(set(pred["ttp_ids"]), kinds, canonical)
+    # Same source for positive relations and negatives: what the bundle ships
+    # when there is one, else Stage 3's own relationships.
+    shipped = pred.get("bundle_relations")
+    rel_source = shipped if shipped is not None else pred.get("relations", [])
+    pred_r = {(r["source"], r["type"], r["target"]) for r in rel_source}
+    assertions_by_triple: dict[tuple[str, str, str], list[dict[str, str | None]]] = {}
+    for r in rel_source:
+        key = metrics.norm_triple((r["source"], r["type"], r["target"]))
+        assertions_by_triple.setdefault(key, []).append(_extract_assertion(r))
+
     if "relations" in doc.layers:
         gold_stated, gold_all = _gold_relations(g)
-        # What the bundle ships when there is one (4b / 4c edges included),
-        # else Stage 3's own relationships.
-        shipped = pred.get("bundle_relations")
-        pred_r = {(r["source"], r["type"], r["target"])
-                  for r in (shipped if shipped is not None else pred.get("relations", []))}
         out["relations"] = {"stated": _relation_block(pred_r, gold_stated),
-                          "with_enrichment": _relation_block(pred_r, gold_all)}
+                            "with_enrichment": _relation_block(pred_r, gold_all)}
+        out["relations_polarity"] = _relations_polarity_block(
+            pred_r, assertions_by_triple, gold_stated, gold_all, out["relations"]
+        )
 
     # Negative cases: a technique or relation the report denies or only
     # recommends against must NOT come out.
-    violations = []
     # Same canonical() and triple normalisation as the positive scores.
     pred_parents = {c.split(".", 1)[0] for t in pred["ttp_ids"] if (c := canonical(t)) is not None}
-    # Same source as the positive relation score: what the bundle ships when
-    # there is one, else Stage 3's own relationships.
-    shipped = pred.get("bundle_relations")
-    rel_source = shipped if shipped is not None else pred.get("relations", [])
-    pred_triples = {metrics.norm_triple((r["source"], r["type"], r["target"])) for r in rel_source}
-    for n in g.get("negatives", []):
-        if n.get("kind") == "technique":
-            c = canonical(n.get("id", "").upper())
-            if c is not None and c.split(".", 1)[0] in pred_parents:
-                violations.append(n)
-        elif n.get("kind") == "relation" and isinstance(n.get("triple"), list) and len(n["triple"]) == 3 \
-                and metrics.norm_triple(n["triple"]) in pred_triples:
-            violations.append(n)
-    out["negatives"] = {"cases": len(g.get("negatives", [])), "violated": len(violations),
-                        "violations": violations}
+    out["negatives"], out["negatives_v2"] = _evaluate_negatives(
+        g, pred_parents, assertions_by_triple, canonical, lambda v: v
+    )
     return out
 
 
@@ -571,7 +782,16 @@ def score_bundle(doc: InhouseDoc, projection: dict, canonical) -> dict:
     def gold_end(v: str) -> str:
         return names.get(one(v), v)
 
+    rel_assertions_src = (
+        projection["relation_assertions"]
+        if isinstance(projection.get("relation_assertions"), list)
+        else projection["relations"]
+    )
     pred_r = {(end(r["source"]), r["type"], end(r["target"])) for r in projection["relations"]}
+    assertions_by_triple: dict[tuple[str, str, str], list[dict[str, str | None]]] = {}
+    for r in rel_assertions_src:
+        key = metrics.norm_triple((end(r["source"]), r["type"], end(r["target"])))
+        assertions_by_triple.setdefault(key, []).append(_extract_assertion(r))
     if "iocs" in doc.layers:
         gold_i = {_ioc_norm(i["type"], i["value"]) for i in g.get("iocs", [])}
         scored_types = (IOC_TYPES - HOST_ARTIFACT_IOC_TYPES) | {t for t, _ in gold_i}
@@ -597,24 +817,139 @@ def score_bundle(doc: InhouseDoc, projection: dict, canonical) -> dict:
         gold_all = {(gold_end(r["source"]), r["type"], gold_end(r["target"])) for r in g.get("relations", [])}
         out["relations"] = {"stated": _relation_block(pred_r, gold_stated),
                             "with_enrichment": _relation_block(pred_r, gold_all)}
+        out["relations_polarity"] = _relations_polarity_block(
+            pred_r, assertions_by_triple, gold_stated, gold_all, out["relations"]
+        )
 
-    violations = []
     pred_parents = {c.split(".", 1)[0] for t in projection["techniques"] if (c := canonical(t)) is not None}
-    pred_triples = {metrics.norm_triple(t) for t in pred_r}
-    for n in g.get("negatives", []):
-        if n.get("kind") == "technique":
-            c = canonical(n.get("id", "").upper())
-            if c is not None and c.split(".", 1)[0] in pred_parents:
-                violations.append(n)
-        elif n.get("kind") == "relation" and len(n.get("triple", [])) == 3:
-            s, r, o = n["triple"]
-            if metrics.norm_triple((gold_end(s), r, gold_end(o))) in pred_triples:
-                violations.append(n)
-    out["negatives"] = {"cases": len(g.get("negatives", [])), "violated": len(violations),
-                        "violations": violations}
+    out["negatives"], out["negatives_v2"] = _evaluate_negatives(
+        g, pred_parents, assertions_by_triple, canonical, gold_end
+    )
     out["unsupported_patterns"] = len(projection["unsupported_patterns"])
     out["problems"] = list(projection["problems"])
     return out
+
+
+def compare_archived_bundles_v1_v2(bundle_dir: Path, gold_dir: Path, canonical) -> dict:
+    """Offline replay comparing legacy v1 vs polarity-aware v2 scoring (#1407).
+
+    Matches `<bundle_dir>/<doc_id>.json` against `<gold_dir>/<doc_id>/gold.json`
+    (standard in-house layout) or `<gold_dir>/<doc_id>.json` (flat layout).
+    Purely offline — zero LLM calls.
+    """
+    from evaluation import bundle as bundle_mod
+
+    v1_cases = v1_violated = 0
+    v2_cases = v2_violated = 0
+    v2_properly_denied = v2_absent = v2_unknown_status = v2_contradictory = v2_temporal_split = 0
+    v2_excluded_denied = 0
+    v1_rel_stated = metrics.Counts()
+    v1_rel_we = metrics.Counts()
+    v2_rel_stated = metrics.Counts()
+    v2_rel_we = metrics.Counts()
+    documents: list[str] = []
+    unmatched_bundles: list[str] = []
+    per_case: list[dict] = []
+    changed_cases: list[dict] = []
+
+    bundle_files = sorted(p for p in bundle_dir.glob("*.json") if p.is_file()) if bundle_dir.is_dir() else []
+    for bundle_path in bundle_files:
+        doc_id = bundle_path.stem
+        gold_path = gold_dir / doc_id / "gold.json"
+        if not gold_path.is_file():
+            flat = gold_dir / f"{doc_id}.json"
+            gold_path = flat if flat.is_file() else gold_path
+        if not gold_path.is_file():
+            unmatched_bundles.append(doc_id)
+            continue
+
+        gold = read_gold(gold_path, doc_id)
+        problems = validate_gold(gold, doc_id)
+        if problems:
+            raise GoldError(doc_id, "; ".join(problems))
+        doc = InhouseDoc(doc_id, gold_path, gold, frozenset(gold.get("layers", [])) & frozenset(LAYERS))
+        projection = bundle_mod.project(json.loads(bundle_path.read_text(encoding="utf-8")))
+        scored = score_bundle(doc, projection, canonical)
+        documents.append(doc_id)
+
+        neg_v1 = scored["negatives"]
+        neg_v2 = scored["negatives_v2"]
+        v1_cases += neg_v1["cases"]
+        v1_violated += neg_v1["violated"]
+        v2_cases += neg_v2["cases"]
+        v2_violated += neg_v2["violated"]
+        v2_properly_denied += neg_v2["properly_denied"]
+        v2_absent += neg_v2["absent"]
+        v2_unknown_status += neg_v2["unknown_status"]
+        v2_contradictory += neg_v2["contradictory"]
+        v2_temporal_split += neg_v2["temporal_split"]
+
+        if "relations" in doc.layers:
+            v1_rel_stated = v1_rel_stated + scored["relations"]["stated"]["strict"]
+            v1_rel_we = v1_rel_we + scored["relations"]["with_enrichment"]["strict"]
+            rp = scored["relations_polarity"]
+            v2_rel_stated = v2_rel_stated + rp["stated"]["strict"]
+            v2_rel_we = v2_rel_we + rp["with_enrichment"]["strict"]
+            v2_excluded_denied += rp["excluded_denied"]
+
+        for detail in neg_v2["details"]:
+            outcome = detail["outcome"]
+            case_v1_viol = outcome != "absent" and not detail.get("incomplete_triple", False)
+            case_v2_viol = outcome in _V2_VIOLATION_OUTCOMES
+            changed = case_v1_viol != case_v2_viol
+            entry = {
+                "doc_id": doc_id,
+                "kind": detail["kind"],
+                "case_kind": detail["case_kind"],
+                "id": detail["id"],
+                "triple": detail["triple"],
+                "v1_violated": case_v1_viol,
+                "v2_violated": case_v2_viol,
+                "v2_outcome": outcome,
+                "polarities": detail["polarities"],
+                "raw_statuses": detail["raw_statuses"],
+                "periods": detail["periods"],
+                "changed": changed,
+            }
+            per_case.append(entry)
+            if changed:
+                changed_cases.append(entry)
+
+    return {
+        "version": NEGATIVE_SCORING_VERSION,
+        "documents": len(documents),
+        "document_ids": documents,
+        "summary": {
+            "v1": {
+                "cases": v1_cases,
+                "violated": v1_violated,
+                "relations_stated": v1_rel_stated.as_dict(),
+                "relations_with_enrichment": v1_rel_we.as_dict(),
+            },
+            "v2": {
+                "cases": v2_cases,
+                "violated": v2_violated,
+                "properly_denied": v2_properly_denied,
+                "absent": v2_absent,
+                "unknown_status": v2_unknown_status,
+                "contradictory": v2_contradictory,
+                "temporal_split": v2_temporal_split,
+                "relations_stated": v2_rel_stated.as_dict(),
+                "relations_with_enrichment": v2_rel_we.as_dict(),
+                "excluded_denied": v2_excluded_denied,
+            },
+            "delta": {
+                "violated": v2_violated - v1_violated,
+                "relations_stated": _counts_delta(v1_rel_stated, v2_rel_stated),
+                "relations_with_enrichment": _counts_delta(v1_rel_we, v2_rel_we),
+            },
+            "changed_case_count": len(changed_cases),
+            "no_diff": len(changed_cases) == 0 and v2_excluded_denied == 0,
+        },
+        "changed_cases": changed_cases,
+        "per_case": per_case,
+        "unmatched_bundles": unmatched_bundles,
+    }
 
 
 def draft_from_run(doc_id: str, source_file: str, pred: dict) -> dict:
