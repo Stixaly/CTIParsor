@@ -2884,6 +2884,7 @@ def build_stix_bundle(
                 _ms = entity_mentions(report_text, name, quote=_quotes.get(key) or None, index=_index)
                 if _ms:
                     mentions_by_key[key] = _mention_dicts(_ms)
+        del _index              # as large as the report, and of no use below
         mention_spans_by_id: dict[str, list[dict]] = {}
         for entity, sco in entity_scos:
             if not entity.mentions or not has_literal_value(entity):

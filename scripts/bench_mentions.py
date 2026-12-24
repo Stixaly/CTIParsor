@@ -6,10 +6,12 @@
 Synthetic reports of three sizes, 50 malware names each.  Two measurements:
 
 - locating the names: one index per name, then one shared index, in turn (AB, BA,
-  ...), each round building its own.  The mentions must be the same;
+  ...), each round building its own.  The mentions must be the same.  A revision
+  without the shared index only has the first;
 - a whole report through the pipeline, its LLM replaced by a fixed answer that
   names them.  The names are then located by Stages 3 to 4 as they are in service.
-  Run the script on two revisions to compare them.
+  To compare two revisions, run this script in a checkout of each, in turn and
+  with one round each time: one after the other, they do not see the same load.
 
 CPU time is the process's.  Memory is the peak of what Python allocated during one
 more call, measured apart: tracing slows the code down.
@@ -17,6 +19,7 @@ more call, measured apart: tracing slows the code down.
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import os
 import random
@@ -97,15 +100,17 @@ def locating(text: str, rounds: int) -> dict:
         index = MentionIndex(text)
         return [entity_mentions(text, name, index=index) for name in NAMES]
 
-    variants = {"one_per_name": alone, "shared": shared}
+    variants = {"one_per_name": alone}
+    if "index" in inspect.signature(entity_mentions).parameters:
+        variants["shared"] = shared
     times: dict[str, list[float]] = {name: [] for name in variants}
     results = {name: call() for name, call in variants.items()}       # warm, and compared
-    if results["one_per_name"] != results["shared"]:
+    if results["one_per_name"] != results.get("shared", results["one_per_name"]):
         raise SystemExit("the shared index gives other mentions")
     for i in range(rounds):
         for name in sorted(variants, reverse=bool(i % 2)):
             times[name].append(cpu(variants[name])[0])
-    out = {"mentions": sum(len(m) for m in results["shared"])}
+    out = {"mentions": sum(len(m) for m in results["one_per_name"])}
     for name, call in variants.items():
         with Built() as built:
             call()

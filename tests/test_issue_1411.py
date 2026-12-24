@@ -8,7 +8,7 @@ import weakref
 import pytest
 
 from models.schemas import EntityType, RawEntity
-from pipeline import object_mentions
+from pipeline import object_mentions, stage4_stix_mapping
 from pipeline.object_mentions import MENTION_CAP, MentionIndex, entity_mentions
 from pipeline.orchestrator import Document, RunOptions, run_document
 
@@ -111,7 +111,7 @@ def test_the_two_pass_mode_shares_the_index_of_its_chunk(monkeypatch, built):
     assert built == [text]
 
 
-def test_the_report_is_not_kept_after_the_run(monkeypatch):
+def test_an_index_is_dropped_after_its_pass(monkeypatch):
     indexes = weakref.WeakSet()
     real = MentionIndex.__init__
 
@@ -120,6 +120,16 @@ def test_the_report_is_not_kept_after_the_run(monkeypatch):
         indexes.add(self)
 
     monkeypatch.setattr(MentionIndex, "__init__", noted)
+    alive: list[int] = []
+    find = stage4_stix_mapping.find_mentions
+
+    def after_the_names(*args, **kwargs):           # Stage 4, once every name is located
+        gc.collect()
+        alive.append(len(indexes))
+        return find(*args, **kwargs)
+
+    monkeypatch.setattr(stage4_stix_mapping, "find_mentions", after_the_names)
     _run(monkeypatch, "Brakavdok calls evil[.]example.com.", ["Brakavdok"])
     gc.collect()
+    assert set(alive) == {0}
     assert list(indexes) == []
