@@ -15,7 +15,7 @@
     "check": "npm run lint && npm run typecheck && npm test"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-query": "^5.108.9",
     "d3-force": "^3.0.1",
     "lucide-react": "^1.94.0",
     "react": "^19.3.1",
@@ -28,7 +28,7 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@stylistic/eslint-plugin": "^6.1.0",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
@@ -45,8 +45,8 @@
     "jsdom": "^31.3.0",
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.76.0",
-    "vite": "^8.4.4",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
   },
   "overrides": {
