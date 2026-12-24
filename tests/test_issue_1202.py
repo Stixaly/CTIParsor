@@ -5,7 +5,7 @@ Six desyncs between the docs (or comments) and the code on `main` were corrected
 - docs/docker.md: without `FORWARDED_ALLOW_IPS`, the upload limit counts PER
   SIGNED-IN USER since #697 (PR #1157, `api/rate_limit.py`), not per IP — only
   the address-keyed fallback (sign-in) collapses to the proxy's address.
-- docs/operations.md: compose.yaml pins Prometheus v3.17.0 and Grafana 13.4.0
+- docs/operations.md: compose.yaml pins Prometheus v3.17.0 and Grafana 13.4.1
   since #1167/#1168; the #945 dashboard was exercised on v3.5.1 / 11.6.6 and
   says so.
 - api/migrations/v0030 and v0023 docstrings (comments only): since #1085

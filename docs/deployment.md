@@ -302,7 +302,7 @@ subnet; anyone there who has no account cannot get past the sign-in
 ### Option C — TLS + password proxy in front
 
 The practical answer for a small team, and already built into the compose
-stack — the `proxy` profile (`nginx-unprivileged`) in front of `app`, both on
+stack — the `proxy` profile (nginx, unprivileged) in front of `app`, both on
 loopback until the proxy takes over the exposed port.
 
 #### Automated setup (`bash setup.sh --https`)

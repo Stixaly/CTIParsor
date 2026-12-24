@@ -443,13 +443,15 @@ _https_validate_nginx_docker() {
     abs_root="$(pwd)"
     local image=""
     if [ -f "compose.yaml" ]; then
-        image=$(grep -E '^[[:space:]]*image:[[:space:]]*nginxinc/nginx-unprivileged:' compose.yaml | head -1 | sed 's/^[[:space:]]*image:[[:space:]]*//' | tr -d '\r')
+        image=$(grep -E '^[[:space:]]*image:[[:space:]]*nginx:' compose.yaml | head -1 | sed 's/^[[:space:]]*image:[[:space:]]*//' | tr -d '\r')
     fi
     if [ -z "$image" ] || ! docker image inspect "$image" >/dev/null 2>&1; then
         _https_log_info "Skipping nginx -t (neither local nginx nor cached proxy image found)"
         return 0
     fi
-    docker run --rm --network none \
+    # nginx resolves the upstream `app` while it reads the file: without an address
+    # for it, a valid configuration is refused.
+    docker run --rm --network none --add-host app:127.0.0.1 \
         -v "${abs_root}/docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
         -v "${abs_root}/docker/nginx/certs:/etc/nginx/certs:ro" \
         -v "${abs_root}/docker/nginx/htpasswd:/etc/nginx/htpasswd:ro" \
@@ -496,7 +498,7 @@ _https_apply_permissions() {
         local key_gid=""
         key_gid=$(stat -c '%g' "$_HTTPS_KEY_PATH" 2>/dev/null || stat -f '%g' "$_HTTPS_KEY_PATH" 2>/dev/null || true)
         if [ "$key_gid" != "101" ]; then
-            _https_log_warn "Private key group is '${key_gid:-unknown}', not 101 (nginx-unprivileged)."
+            _https_log_warn "Private key group is '${key_gid:-unknown}', not 101 (the proxy's nginx user)."
             echo "     Before starting the proxy container, run:"
             echo "       sudo chown 0:101 ${_HTTPS_KEY_PATH}"
         fi
