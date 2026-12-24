@@ -1,6 +1,6 @@
 # ADR-0146: A generic `related-to` that nobody decided waits for review
 
-**Status:** Proposed (issue #1153)
+**Status:** Accepted (2026-12-24, the maintainer's choice, #1509: in service, delivered with #1153 and measured)
 **Date:** 2026-12-23
 **Deciders:** maintainer
 **Relates to:** [ADR-0082](0082-what-the-model-could-not-decide-waits-for-an-analyst.md) (the held state this

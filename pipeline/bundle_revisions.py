@@ -444,6 +444,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "An IPv6 range (2001:db8:42::/48) is one ipv6-addr with its prefix, where it gave nothing or a host the "
      "report does not name (#1385)",
      "extraction"),
+    ("d7c41a97", "2026-12-12",
+     "Every named entity carries its positions in the report (x_ctiparsor_mentions), and a name an extractor "
+     "located is no longer refused by the fuzzy check of Stage 3b (#966; entry added on 2026-12-24, #1509)",
+     "extraction"),
 )
 
 

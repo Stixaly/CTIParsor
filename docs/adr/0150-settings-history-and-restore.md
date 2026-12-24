@@ -1,6 +1,6 @@
 # ADR-0150: history of the administrable settings — the revisions, their comparison, a restore
 
-**Status:** Proposed (issue #1449)
+**Status:** Accepted (2026-12-24, the maintainer's choice, #1509: in service, delivered with #1449)
 **Date:** 2026-12-23
 **Deciders:** maintainer
 **Amends:** ADR-0149, section 5

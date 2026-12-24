@@ -1,6 +1,6 @@
 # ADR-0148: administrable settings — a closed registry, revisions, and the revision a job is submitted under
 
-**Status:** Proposed (issue #1447)
+**Status:** Accepted (2026-12-24, the maintainer's choice, #1509: in service, delivered with #1447)
 **Date:** 2026-12-23
 **Deciders:** maintainer
 **Relates to:** ADR-0053 (PostgreSQL only), ADR-0077 (expand-then-contract migrations), ADR-0086 (bundle build

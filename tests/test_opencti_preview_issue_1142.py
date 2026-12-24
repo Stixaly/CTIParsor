@@ -255,6 +255,44 @@ def test_eq_normalized_hits_cannot_disappear_in_a_batch(make_server, both_exist)
         assert isinstance(matches, str) or len(matches) == expected_count, result
 
 
+# Measured on OpenCTI 7.261215.0: the read folds accents, the import does not (docs/eval/opencti-preview-1142.md).
+@pytest.mark.parametrize("held, state, reason", [
+    ([("Malware", "Café", None)], "new", True),
+    ([("Tool", "Café", None)], "new", True),
+    ([("Malware", "Other", ["Càfe"])], "new", True),
+    ([("Malware", "ＣＡＦＥ", None)], "new", True),
+    ([("Malware", "cafe", None)], "joins", False),
+    ([("Malware", "Other", ["Cafe"])], "joins", False),
+    # The object the import joins is not made ambiguous by its accented homonym.
+    ([("Malware", "Café", None), ("Malware", "cafe", None)], "joins", False),
+    ([("Tool", "cafe", None), ("Malware", "Café", None)], "ambiguous", False),
+])
+def test_accents_separate_what_an_import_joins(temp_db_client, register, held, state, reason):
+    nodes = [_node(kind, name, aliases=aliases) for kind, name, aliases in held]
+    register(_answer(_page(*nodes)), _object("malware", "CAFE"))
+    [item] = _preview(temp_db_client)["objects"]
+    assert item["state"] == state
+    assert ("other accents" in item.get("reason", "")) is reason
+    if state == "joins":
+        assert item["opencti_id"] == next(n["id"] for n in nodes if "é" not in n["name"])
+    else:
+        assert "opencti_id" not in item
+
+
+def test_a_decomposed_accent_is_another_name_for_an_import(temp_db_client, register):
+    register(_answer(_page(_node("Malware", "Cafe\u0301"))), _object("malware", "Caf\u00e9"))
+    [item] = _preview(temp_db_client)["objects"]
+    assert item["state"] == "new" and "letter forms" in item["reason"]
+
+
+@pytest.mark.parametrize("one, other, same", [
+    ("Orchid", " ORCHID\u00a0", True), ("İstanbul", "i\u0307stanbul", True), ("ΟΔΟΣ", "οδος", True),
+    ("Straße", "STRASSE", False), ("Café", "Cafe", False), ("Caf\u00e9", "Cafe\u0301", False),
+])
+def test_same_name_compares_as_the_import_does(one, other, same):
+    assert (opencti_client.same_name(one) == opencti_client.same_name(other)) is same
+
+
 # Defect 2 (repro): a short page announcing more, then an empty page, is contradictory.
 def test_inconsistent_short_page_must_not_look_complete(temp_db_client, register):
     def reply(handler):

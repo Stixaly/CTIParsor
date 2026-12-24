@@ -1,6 +1,6 @@
 # ADR-0149: preview and save of the administrable settings — the checks, the plan, the write
 
-**Status:** Proposed (issue #1448)
+**Status:** Accepted (2026-12-24, the maintainer's choice, #1509: in service, delivered with #1448)
 **Date:** 2026-12-23
 **Deciders:** maintainer
 **Relates to:** ADR-0148 (registry, revisions, the job's revision), ADR-0097 (roles, audit trail), ADR-0112 and #1442

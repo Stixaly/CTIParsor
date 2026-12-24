@@ -23,8 +23,12 @@ maintainer grants any such role explicitly. Nothing here confers a right to
 merge, to release, or to administer the repository.
 
 Today a pull request needs the CI checks to pass, not an approval: only the
-maintainer can write to the repository. Before anyone else gets write access,
-the branch rules will require an approval from a code owner.
+maintainer can write to the repository. The maintainer decided on 2026-12-24
+that one approval becomes mandatory; the rule is turned on with the second
+account that can give it
+([ADR-0078](docs/adr/0078-repository-security-settings-and-workflow-hardening.md)).
+Before anyone else gets write access, the branch rules will require that approval
+from a code owner.
 
 ## Absence and delegation
 

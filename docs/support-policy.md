@@ -182,7 +182,7 @@ recorded value; a name added is compatible.
 - **The arguments of the pipeline CLI** (`main.py`, run through `cli`): a file
   or `--input-dir DIR`, `--output`, `--output-dir`, `--disable-stage ID`,
   `--require-stage ID`, `--policy db|none|FILE` and `--no-llm`. The stage ids
-  are `1 1f 2 2b 2c 2d 2e 2g 3 3d 3f 3e 3doc 3r 2f 4 4b 4c 5`; `1` and `3r`
+  are `1 1f 2 2b 2c 2d 2e 2g 3 3d 3f 3e 3doc 3t 3i 3r 2f 4 4b 4c 5`; `1` and `3r`
   cannot be disabled.
 - **Its exit codes:**
 
