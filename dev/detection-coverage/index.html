@@ -1302,6 +1302,100 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#corpus-provenance-integrity-and-offline-rollback" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Corpus Provenance, Integrity, and Offline Rollback
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Corpus Provenance, Integrity, and Offline Rollback">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#linking-analyses-and-indexes-to-data-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Linking Analyses and Indexes to Data Versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#provenance-cli-usage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Provenance CLI Usage
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#private-corpus-exclusion" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Private Corpus Exclusion
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#offline-enforcement-and-remote-restrictions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Offline Enforcement and Remote Restrictions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pre-activation-staging-controlled-rebuild-and-offline-rollback" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pre-Activation Staging, Controlled Rebuild, and Offline Rollback
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#automated-ci-check" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Automated CI Check
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#known-source-specific-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Known Source-Specific Limits
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -8370,6 +8464,100 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#corpus-provenance-integrity-and-offline-rollback" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Corpus Provenance, Integrity, and Offline Rollback
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Corpus Provenance, Integrity, and Offline Rollback">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#linking-analyses-and-indexes-to-data-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Linking Analyses and Indexes to Data Versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#provenance-cli-usage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Provenance CLI Usage
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#private-corpus-exclusion" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Private Corpus Exclusion
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#offline-enforcement-and-remote-restrictions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Offline Enforcement and Remote Restrictions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pre-activation-staging-controlled-rebuild-and-offline-rollback" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pre-Activation Staging, Controlled Rebuild, and Offline Rollback
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#automated-ci-check" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Automated CI Check
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#known-source-specific-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Known Source-Specific Limits
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -8917,6 +9105,122 @@ YARA rules, the Detections tab can still rank YARA candidates.</p>
 </tr>
 </tbody>
 </table>
+<h2 id="corpus-provenance-integrity-and-offline-rollback">Corpus Provenance, Integrity, and Offline Rollback<a class="headerlink" href="#corpus-provenance-integrity-and-offline-rollback" title="Permanent link">&para;</a></h2>
+<p>CTIParsor relies on two distinct families of CTI reference data. Provenance tracking,
+integrity checks, updates, and rollbacks treat them separately:</p>
+<ol>
+<li><strong>MITRE ATT&amp;CK release tracks</strong> (committed in the repository):</li>
+<li>Default track: <code>pipeline/data/attack_manifest.json</code> (currently release <code>19.2</code>).</li>
+<li>Versioned tracks: <code>pipeline/data/attack/&lt;version&gt;/attack_manifest.json</code> (for example <code>20.0</code>).</li>
+<li>Selected per process via <code>ATTACK_RELEASE</code> (managed by <code>pipeline/attack_data.py</code>).</li>
+<li>
+<p>Every track records its release version, source bundle URLs/origins, SHA-256 digests,
+     collection metadata, known exceptions, license (<code>LicenseRef-MITRE-ATTACK</code>, plus
+     <code>LicenseRef-MITRE-CAPEC</code> when CAPEC entries are included), and expected SHA-256 hashes
+     for every generated index file.</p>
+</li>
+<li>
+<p><strong>Detection-rule corpora</strong> (fetched locally into gitignored directories under <code>./corpora/</code>):</p>
+</li>
+<li>Formats supported: <code>sigma</code>, <code>yara</code>, and <code>suricata</code>.</li>
+<li>Public registry: <code>detection_corpora.yaml</code> (committed).</li>
+<li>Local overlay: <code>detection_corpora.local.yaml</code> (gitignored; overrides by <code>name</code> or appends new entries).</li>
+<li>Synced with <code>scripts/sync_corpora.py</code> and ingested into the rule store offline by
+     <code>scripts/build_detection_index.py</code>.</li>
+</ol>
+<h3 id="linking-analyses-and-indexes-to-data-versions">Linking Analyses and Indexes to Data Versions<a class="headerlink" href="#linking-analyses-and-indexes-to-data-versions" title="Permanent link">&para;</a></h3>
+<p><code>pipeline/detection/provenance.py</code> provides <code>build_analysis_provenance_link(repo_root, config_path)</code>,
+which resolves the active <code>ATTACK_RELEASE</code> track (via <code>pipeline.attack_data.requested()</code>) and pairs
+its manifest SHA-256, license, and per-file index hashes with the public detection-rule corpora
+summary (excluding private sources unless explicitly requested locally).</p>
+<h3 id="provenance-cli-usage">Provenance CLI Usage<a class="headerlink" href="#provenance-cli-usage" title="Permanent link">&para;</a></h3>
+<p>All operations are exposed through <code>scripts/audit_cti_corpora.py</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="c1"># Public inventory (ATT&amp;CK tracks + detection corpora; private entries redacted)</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>python<span class="w"> </span>scripts/audit_cti_corpora.py<span class="w"> </span>inventory<span class="w"> </span>--offline<span class="w"> </span>--markdown
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="c1"># Verify ATT&amp;CK track integrity offline (used by CI)</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>python<span class="w"> </span>scripts/audit_cti_corpora.py<span class="w"> </span>verify<span class="w"> </span>--offline<span class="w"> </span>--attack-only
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="c1"># Verify ATT&amp;CK tracks and local detection corpora (fails on drift or partial sync)</span>
+<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>python<span class="w"> </span>scripts/audit_cti_corpora.py<span class="w"> </span>verify<span class="w"> </span>--allow-partial-corpora
+<a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>
+<a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a><span class="c1"># Read-only upstream revision check (never modifies active directories)</span>
+<a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>python<span class="w"> </span>scripts/audit_cti_corpora.py<span class="w"> </span>check-updates<span class="w"> </span>--offline
+<a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a>python<span class="w"> </span>scripts/audit_cti_corpora.py<span class="w"> </span>check-updates<span class="w"> </span>--fail-on-error
+<a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a>
+<a id="__codelineno-6-14" name="__codelineno-6-14" href="#__codelineno-6-14"></a><span class="c1"># Validate a downloaded tarball before activating it</span>
+<a id="__codelineno-6-15" name="__codelineno-6-15" href="#__codelineno-6-15"></a>python<span class="w"> </span>scripts/audit_cti_corpora.py<span class="w"> </span>stage-validate<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-6-16" name="__codelineno-6-16" href="#__codelineno-6-16"></a><span class="w">  </span>--archive<span class="w"> </span>/path/to/emerging.rules.tar.gz<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-6-17" name="__codelineno-6-17" href="#__codelineno-6-17"></a><span class="w">  </span>--name<span class="w"> </span>et-open<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-6-18" name="__codelineno-6-18" href="#__codelineno-6-18"></a><span class="w">  </span>--adapter<span class="w"> </span>suricata<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-6-19" name="__codelineno-6-19" href="#__codelineno-6-19"></a><span class="w">  </span>--subdir<span class="w"> </span>rules<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-6-20" name="__codelineno-6-20" href="#__codelineno-6-20"></a><span class="w">  </span>--expected-md5<span class="w"> </span>&lt;md5-hex&gt;
+<a id="__codelineno-6-21" name="__codelineno-6-21" href="#__codelineno-6-21"></a>
+<a id="__codelineno-6-22" name="__codelineno-6-22" href="#__codelineno-6-22"></a><span class="c1"># Save and restore checksum-verified offline rollback snapshots</span>
+<a id="__codelineno-6-23" name="__codelineno-6-23" href="#__codelineno-6-23"></a>python<span class="w"> </span>scripts/audit_cti_corpora.py<span class="w"> </span>snapshot<span class="w"> </span>--name<span class="w"> </span>et-open<span class="w"> </span>--snapshot-dir<span class="w"> </span>./backups/corpora
+<a id="__codelineno-6-24" name="__codelineno-6-24" href="#__codelineno-6-24"></a>python<span class="w"> </span>scripts/audit_cti_corpora.py<span class="w"> </span>rollback<span class="w"> </span>--name<span class="w"> </span>et-open<span class="w"> </span>--target<span class="w"> </span>./corpora/et-open<span class="w"> </span>--snapshot-dir<span class="w"> </span>./backups/corpora
+</code></pre></div>
+<h3 id="private-corpus-exclusion">Private Corpus Exclusion<a class="headerlink" href="#private-corpus-exclusion" title="Permanent link">&para;</a></h3>
+<p>A corpus is treated as <strong>private</strong> if either:</p>
+<ul>
+<li>its merged registry entry sets <code>private: true</code>, or</li>
+<li>it is defined only in the gitignored <code>detection_corpora.local.yaml</code> overlay without an explicit <code>private: false</code>.</li>
+</ul>
+<p>When <code>include_private=False</code> (the default for the Python API, CLI, reports, exports, and CI),
+private corpora are completely omitted from output — their names, URLs, paths, and licenses are
+never printed. Only the aggregate integer <code>private_redacted_count</code> is reported.</p>
+<h3 id="offline-enforcement-and-remote-restrictions">Offline Enforcement and Remote Restrictions<a class="headerlink" href="#offline-enforcement-and-remote-restrictions" title="Permanent link">&para;</a></h3>
+<p>Upstream update checks refuse <strong>all</strong> network calls when <code>--offline</code> is passed or when any of
+<code>CTIPARSOR_OFFLINE</code>, <code>HF_HUB_OFFLINE</code>, or <code>TRANSFORMERS_OFFLINE</code> is set to a truthy value
+(<code>1</code>, <code>true</code>, <code>yes</code>, <code>on</code>). Such corpora are reported as <code>offline_skipped</code>.</p>
+<p>When online checks are permitted:</p>
+<ul>
+<li><code>git:</code> remotes pass <code>pipeline.detection.sync.git_remote_refusal</code> (<code>https://</code> only, no credentials, public IPs only).</li>
+<li><code>tarball:</code> URLs pass <code>pipeline.web_capture.validate_url</code>.</li>
+<li>Disallowed targets are reported as <code>blocked_remote</code>.</li>
+<li>Unreachable or invalid upstream responses are reported as <code>unreachable</code> — never as <code>up_to_date</code>.</li>
+</ul>
+<h3 id="pre-activation-staging-controlled-rebuild-and-offline-rollback">Pre-Activation Staging, Controlled Rebuild, and Offline Rollback<a class="headerlink" href="#pre-activation-staging-controlled-rebuild-and-offline-rollback" title="Permanent link">&para;</a></h3>
+<ol>
+<li><strong>Pre-activation staging validation (<code>validate_staged_tarball</code>)</strong>:</li>
+<li>Computes actual SHA-256 and MD5 digests and rejects mismatches against expected values.</li>
+<li>Extracts into an isolated temporary directory using <code>pipeline.detection.sync._safe_members</code>
+     (with <code>filter="data"</code> when supported), rejecting corrupt, truncated, or empty archives.</li>
+<li>Runs the corpus's configured adapter (<code>sigma</code>, <code>yara</code>, or <code>suricata</code>) and requires at least
+     one valid parsed rule before approval.</li>
+<li>Always deletes the temporary staging directory; active directories are never touched.</li>
+<li><strong>Offline snapshot (<code>snapshot_validated_corpus</code>)</strong>:</li>
+<li>Writes <code>&lt;snapshot-dir&gt;/&lt;corpus-name&gt;/&lt;timestamp&gt;/corpus.tar.gz</code> and <code>snapshot.json</code>
+     (recording name, adapter, license, creation time, archive SHA-256, revision/hash, and file count).</li>
+<li><strong>Offline rollback (<code>rollback_corpus_offline</code>)</strong>:</li>
+<li>Never accesses the network.</li>
+<li>Verifies <code>corpus.tar.gz</code> SHA-256 against <code>snapshot.json</code> <strong>before</strong> modifying the target directory.</li>
+<li>Extracts safely into a sibling staging directory and swaps atomically, keeping a temporary
+     backup until activation succeeds and restoring it if renaming fails.</li>
+<li><strong>Controlled rebuild</strong>:</li>
+<li>After activating a new corpus version or rolling back, rebuild the detection-rule store offline:
+     <code>python scripts/build_detection_index.py</code>.</li>
+</ol>
+<h3 id="automated-ci-check">Automated CI Check<a class="headerlink" href="#automated-ci-check" title="Permanent link">&para;</a></h3>
+<p><code>.github/workflows/cti-corpora-integrity.yml</code> (<code>CTI Corpora Integrity</code>) runs weekly on Mondays
+(<code>43 6 * * 1</code>), on <code>main</code> pushes and pull requests touching manifests or provenance tooling, and via
+<code>workflow_dispatch</code>. It runs with <code>permissions: contents: read</code>, installs only PyYAML from the hashed
+<code>requirements/requirements-docs.lock.txt</code>, executes offline ATT&amp;CK integrity verification and public
+inventory reporting, and never passes <code>--include-private</code>.</p>
+<h3 id="known-source-specific-limits">Known Source-Specific Limits<a class="headerlink" href="#known-source-specific-limits" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>ET Open tarball checksums</strong>: Emerging Threats publishes only an <code>.md5</code> sidecar next to
+  <code>emerging.rules.tar.gz</code> (no SHA-256 digest or cryptographic signature). Furthermore, ET Open
+  licenses rules by SID range; the corpus-level license recorded in <code>detection_corpora.yaml</code> must
+  be re-checked whenever upgrading to a new release drop.</li>
+<li><strong>CAPEC upstream version</strong>: The 615 CAPEC entries embedded in <code>mitre_index.json</code> (and carried
+  over into versioned ATT&amp;CK tracks such as <code>20.0</code>) originate from a CAPEC bundle whose upstream
+  version was not recorded.</li>
+<li><strong>Shallow git clones</strong>: <code>scripts/sync_corpora.py</code> uses <code>git clone --depth 1</code>, so local clones
+  record only the current <code>HEAD</code> commit hash and commit date, not full upstream commit history.</li>
+<li><strong>Fresh checkouts and CI</strong>: Third-party detection-rule corpora are not committed and are not
+  cloned in CI, so automated CI verifies ATT&amp;CK tracks and registry metadata offline only.</li>
+</ul>
 
 
 
