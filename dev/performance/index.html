@@ -6250,6 +6250,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#opening-the-graph-without-the-source-file-1405" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Opening the graph without the source file (#1405)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#beforeafter-evidence-for-10621066" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -8248,6 +8259,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#opening-the-graph-without-the-source-file-1405" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Opening the graph without the source file (#1405)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#beforeafter-evidence-for-10621066" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -8496,6 +8518,90 @@ isolated nor virtualized.</p>
 <p>The harness mounts the reader alone, not the whole review page, and is not
 in the repository. Entities without served spans, which the reader searches
 for in the text, were not measured.</p>
+<h2 id="opening-the-graph-without-the-source-file-1405">Opening the graph without the source file (#1405)<a class="headerlink" href="#opening-the-graph-without-the-source-file-1405" title="Permanent link">&para;</a></h2>
+<p>Measured on 2026-12-24 on WSL2, before (<code>4007aa80</code>) and after the change, with
+production builds, the same PostgreSQL database and headless Chromium. Two
+synthetic reports hold the same 301 entities and 300 relationships; their
+source files are 60 KiB and 12 MiB, and the bundle holds each file twice in
+base64. No local GATE ran at the same time.</p>
+<p>Bytes PostgreSQL returned to the API for one request, and the median time of
+five requests in process, for the 12 MiB report:</p>
+<table>
+<thead>
+<tr>
+<th>Request</th>
+<th style="text-align: right;">SQL bytes, before / after</th>
+<th style="text-align: right;">Time, before / after</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/api/jobs/{id}</code></td>
+<td style="text-align: right;">33,711,396 / 34,092</td>
+<td style="text-align: right;">121 / 14 ms</td>
+</tr>
+<tr>
+<td><code>/bundle/meta</code></td>
+<td style="text-align: right;">33,677,257 / 30</td>
+<td style="text-align: right;">117 / 12 ms</td>
+</tr>
+<tr>
+<td><code>/bundle/ledger</code></td>
+<td style="text-align: right;">33,677,295 / 68</td>
+<td style="text-align: right;">118 / 10 ms</td>
+</tr>
+<tr>
+<td><code>/bundle</code> as the graph asks for it</td>
+<td style="text-align: right;">33,677,313 / 33,677,313</td>
+<td style="text-align: right;">262 / 190 ms</td>
+</tr>
+</tbody>
+</table>
+<p>First opening of the graph page in a new browser context (median of five,
+versions interleaved). "Shown" is the time until the object count is on screen:</p>
+<table>
+<thead>
+<tr>
+<th>Report, view</th>
+<th style="text-align: right;">API bytes received, before / after</th>
+<th style="text-align: right;">JavaScript heap, before / after</th>
+<th style="text-align: right;">Shown, before / after</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>60 KiB, review rows</td>
+<td style="text-align: right;">0.53 / 0.26 MiB</td>
+<td style="text-align: right;">13 / 13 MiB</td>
+<td style="text-align: right;">300 / 291 ms</td>
+</tr>
+<tr>
+<td>60 KiB, bundle</td>
+<td style="text-align: right;">0.53 / 0.37 MiB</td>
+<td style="text-align: right;">28 / 12 MiB</td>
+<td style="text-align: right;">405 / 463 ms</td>
+</tr>
+<tr>
+<td>12 MiB, review rows</td>
+<td style="text-align: right;">32.37 / 0.26 MiB</td>
+<td style="text-align: right;">87 / 12 MiB</td>
+<td style="text-align: right;">308 / 282 ms</td>
+</tr>
+<tr>
+<td>12 MiB, bundle</td>
+<td style="text-align: right;">32.37 / 0.37 MiB</td>
+<td style="text-align: right;">62 / 11 MiB</td>
+<td style="text-align: right;">970 / 529 ms</td>
+</tr>
+</tbody>
+</table>
+<p>Going back to the page a moment later took 86 to 215 ms in every case and
+received nothing: the page still held its data. With five samples, a gap of a
+few tens of milliseconds is not a result: for the 60 KiB report no time gain is
+claimed. The API and the browser were on one machine, so the time a network
+takes to carry 32 MiB is not in these figures.</p>
+<p>The API still reads the whole bundle from PostgreSQL to serve the bundle view,
+and to compute its ETag. The harness is not in the repository.</p>
 <h2 id="beforeafter-evidence-for-10621066">Before/after evidence for #1062–#1066<a class="headerlink" href="#beforeafter-evidence-for-10621066" title="Permanent link">&para;</a></h2>
 <p>Capture a before and an after artifact with the same workload, hardware and
 settings. For #1066, the <code>complete_graph</code> case can isolate CPU growth; use
