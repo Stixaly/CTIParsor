@@ -21,7 +21,8 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 # Initialize logging
-from api.logging_config import get_logger
+from api.export_reconcile import mark_publication, settle_now
+from api.logging_config import get_logger, one_line
 
 logger = get_logger(__name__)
 
@@ -1194,6 +1195,7 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
     # subprocess holds its own fresh copy of the counter, so checking here would
     # always pass and the check that used to live here was dead code.
     start_time = time.monotonic()
+    export_mark: Path | None = None
     _owner_worker_id: str | None = None
 
     try:
@@ -1279,6 +1281,9 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
         document.output_path = str(bundle_output_path(job_id, document.report_name))
 
         hooks = _WorkerHooks(job_id, _owner_worker_id, start_time, extraction_scope=scope)
+        # Stage 5 writes the export before this run stores its bundle, and the store may
+        # refuse it (a cancel, a lost lease): the mark has the file settled (#1508).
+        export_mark = mark_publication(job_id, document.output_path)
         from pipeline.orchestrator import StageRequired
         try:
             result = run_document(document, RunOptions.from_env(), hooks)
@@ -1337,6 +1342,8 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
         _finalize_job(job_id, "failed", _owner_worker_id, done={"status": "failed", "error": str(exc)})
         logger.error(f"[Worker ERROR] job {job_id}: {error_msg}")
     finally:
+        if export_mark is not None:
+            settle_now(export_mark)
         # No need to reset RLIMIT_AS — this subprocess is about to exit.  The
         # parent's watcher thread reports the exit to the queue loop.
         logger.info(f"[Worker] Subprocess finished for job {job_id}")
@@ -2208,7 +2215,10 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     # same filesystem), so the file is the last bundle published; a refused build
     # or a job deleted meanwhile writes no final file, and a write that failed
     # raised before the transaction, so nothing was published.
+    # The commit follows the rename: a mark tells the next process, should this one
+    # fail or die between the two, to bring the file back to the stored bundle (#1508).
     tmp, final = stage_export(bundle_json, out_path, validation)
+    mark: Path | None = None
     try:
         with _lock:
             with get_conn() as conn:
@@ -2234,9 +2244,19 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
                         conn.execute("UPDATE rebuild_jobs SET status='done', result='published' "
                                      "WHERE job_id=? AND status='failed'", (job_id,))
                     if published:
+                        mark = mark_publication(job_id, final)
                         os.replace(tmp, final)
+    except BaseException:
+        if mark is not None:
+            settle_now(mark)
+        raise
     finally:
         Path(tmp).unlink(missing_ok=True)
+    if mark is not None:
+        try:
+            mark.unlink(missing_ok=True)
+        except OSError as exc:         # published all the same; the next sweep settles it
+            logger.warning(f"[finalize] job {job_id}: export mark not removed: {one_line(exc)}")
 
     if not published:
         # Why nothing was published, read now: the job is gone (None: nothing is stored, the
