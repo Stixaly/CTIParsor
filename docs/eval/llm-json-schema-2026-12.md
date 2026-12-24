@@ -5,7 +5,8 @@ The decision taken from it is in [ADR-0153](../adr/0153-json-schema-default.md).
 
 ## What was run
 
-Two sets of reports: the in-house ones, below, and [AnnoCTR dev](#annoctr-dev), further down with the same result.
+Two sets of reports: the in-house ones, below, and [AnnoCTR dev](#annoctr-dev), further down, which has no
+relationships to score and says the same of the rest.
 
 Four full runs of the 8 in-house reports (gold v2) on 2026-12-23, at commit `aa7ab4cc`: with and without the schema,
 and each of the two again with a **neutral control**, one more blank line at the end of every prompt. The control asks
@@ -53,7 +54,7 @@ Answers each repair path had to mend, over the 121 extraction, 8 document and 11
 | Selection: complete choices of a cut answer kept | 0 | 0 | 0 | 0 |
 
 `_normalize_llm_json` is what makes the 24 and 20 usable. It also adds default values to nearly every answer, the
-constrained ones included. No run needed `_try_extract_complete_items`, `_drop_invalid_entries` or `salvage_selection`.
+constrained ones included. None of these runs needed `_try_extract_complete_items`, `_drop_invalid_entries` or `salvage_selection`.
 
 ## The score of the bundle
 
@@ -94,8 +95,8 @@ Two runs shared the server at a time, so these are comparisons between arms, not
 
 ## AnnoCTR dev
 
-The same four runs on the 16 reports of AnnoCTR dev, on 2026-12-24 at commit `0bd0f455`, with the same model and
-settings (`run --annoctr dev`, then `python -m evaluation score`). As in every AnnoCTR run, stages 1f, 4 and 5 are off:
+The same four runs on the 16 reports of AnnoCTR dev, in the night of 2026-12-23 to 24 at commit `0bd0f455`, with the same model and
+settings (`run --annoctr dev`, then `python -m evaluation score --name <run>`). As in every AnnoCTR run, stages 1f, 4 and 5 are off:
 what is scored is the entities and techniques before the bundle, and AnnoCTR has no relationships to score. The last
 two reports, one of them 205,000 characters long, were analysed with one run at a time and `GLINER_BATCH_SIZE=1`, in the
 four runs alike, to stay within the memory of the machine; the others with two runs at a time. No call failed.
@@ -138,7 +139,8 @@ read once closed.
 - **Tools again score a little lower with the schema**, in both pairs, as on the in-house reports: the same 10 right
   ones, and 3 to 5 false ones more. That is few names on 16 reports, but the direction is the same in the four
   comparisons of the two sets.
-- The other types do not move with the schema by more than the blank line moves them.
+- **The other types**: the schema does not move them by more than 0.005, except the locations on the control prompts,
+  where the blank line alone costs as much without the schema (three names, 0.026).
 
 **Speed:**
 
@@ -155,4 +157,4 @@ Decoding is 2 to 6 % slower, the model writes 4 to 7 % less, and the time in the
 - **Hosted providers (Anthropic, Mistral, Gemini) were not measured**, by a decision of the maintainer: no report leaves
   the installation for a measurement. Nor were Ollama and LM Studio.
 - The in-house runs carry a defect of that day's `main`: an infrastructure doubled the malware, tool or actor of its name (#977,
-  fixed since). It is in the four runs alike, and the scores above must not be compared with another version's.
+  fixed since, and absent from the AnnoCTR runs). It is in the four in-house runs alike, and their scores must not be compared with another version's.

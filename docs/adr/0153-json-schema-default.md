@@ -41,9 +41,9 @@ moves, tools −0.032 and −0.051 (3 to 5 false names more, the same right ones
    |---|---|
    | `_normalize_llm_json` and its key tables (`_TIME_LIST_KEYS`, `_TIME_TEXT_KEYS`, `_TIME_VALUE_KEYS`) | no key or value to mend; it still adds the default values (`times`, the `assertion` fields) to nearly every answer, so the function stays |
    | `_drop_invalid_entries` | not used in these runs, with or without the schema |
-   | `_try_extract_complete_items` | not used; once without the schema, on a document answer cut at the limit |
+   | `_try_extract_complete_items` | not used with the schema; once without it, on an AnnoCTR document answer cut at the limit |
    | `salvage_selection` | not used in these runs; a selection cut at the limit would need it |
-   | `_try_complete_truncated_json` | **needed**: 5 to 7 of the 8 in-house document answers are cut at the token limit, 2 to 4 of the 16 of AnnoCTR |
+   | `_try_complete_truncated_json` | **needed**: 5 to 7 of the 8 in-house document answers are cut at the token limit, 2 to 5 of the 16 of AnnoCTR |
    | The reading of a list in text or a code fence (3d) | **needed**: those answers are not constrained |
 
 ## Alternatives considered

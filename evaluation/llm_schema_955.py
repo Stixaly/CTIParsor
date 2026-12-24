@@ -183,10 +183,12 @@ def by_step(calls: list[dict]) -> dict[str, dict]:
 def journal(name: str) -> list[dict]:
     """The calls of a run, of either set."""
     paths = [OUT / folder / name / "calls.jsonl" for folder in ("inhouse-runs", "runs")]
-    path = next((p for p in paths if p.exists()), None)
-    if path is None:
+    found = [p for p in paths if p.exists()]
+    if not found:
         raise SystemExit(f"{name}: no calls.jsonl, this run was not made with `run`")
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    if len(found) > 1:
+        raise SystemExit(f"{name}: a run of this name exists in inhouse-runs and in runs, rename one")
+    return [json.loads(line) for line in found[0].read_text(encoding="utf-8").splitlines()]
 
 
 def cmd_report(args: argparse.Namespace) -> None:

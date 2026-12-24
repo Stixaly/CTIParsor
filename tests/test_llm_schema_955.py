@@ -126,6 +126,52 @@ def test_a_run_names_the_report_of_each_call(tmp_path, monkeypatch, extra, folde
     assert seen == ({"split": "dev"} if extra else {})
 
 
+def test_the_annoctr_command_itself_is_journalled_and_resumes(tmp_path, monkeypatch):
+    """Through the real `evaluation run`: a report that fails keeps its calls, and a report done again has them once."""
+    from types import SimpleNamespace
+
+    from api import run_config
+    from evaluation import __main__ as main
+    from pipeline import orchestrator, stage3_llm
+
+    def dispatch(*_args):
+        llm_stats.record_call(at_ceiling=False)
+        return "{}"
+
+    def run_document(document, _options):
+        stage3_llm._dispatch_llm("vllm", "s", "u", {}, None)
+        if document.original_filename == "bad.txt":
+            raise ValueError("unreadable")
+        return SimpleNamespace(stage_report=dict)
+
+    monkeypatch.setenv("TTP_RETRIEVAL_EXCLUDE_CITED", "unused")
+    for module in (study, main):
+        monkeypatch.setattr(module, "OUT", tmp_path)
+    monkeypatch.setattr(main, "_stay_on_the_release", lambda *_a: None)
+    monkeypatch.setattr(main, "_embedding_in_use", lambda *_a: {})
+    monkeypatch.setattr(main, "_docs", lambda *_a: [SimpleNamespace(doc_id=i, text="x") for i in ("good", "bad")])
+    monkeypatch.setattr(main, "_predictions", lambda _r: {"ttp_ids": []})
+    monkeypatch.setattr(run_config, "build_manifest", dict)
+
+    docs = tmp_path / "runs" / "r" / "docs"
+    for _ in range(2):
+        monkeypatch.setattr(stage3_llm, "_dispatch_llm", dispatch)
+        monkeypatch.setattr(orchestrator, "run_document", run_document)
+        assert study.main(["run", "--name", "r", "--annoctr", "dev"]) == 0
+        assert [c["doc_id"] for c in study.journal("r")] == ["good", "bad"]
+        assert "unreadable" in json.loads((docs / "bad.json").read_text(encoding="utf-8"))["error"]
+        (docs / "bad.json").unlink()   # done again on the second pass; "good" is not
+
+
+def test_a_name_used_by_both_sets_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(study, "OUT", tmp_path)
+    for folder in ("inhouse-runs", "runs"):
+        (tmp_path / folder / "r").mkdir(parents=True)
+        (tmp_path / folder / "r" / "calls.jsonl").write_text("", encoding="utf-8")
+    with pytest.raises(SystemExit, match="rename one"):
+        study.main(["report", "r"])
+
+
 def test_a_run_without_a_journal_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(study, "OUT", tmp_path)
     with pytest.raises(SystemExit, match="no calls.jsonl"):
