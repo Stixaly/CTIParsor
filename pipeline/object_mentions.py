@@ -308,14 +308,17 @@ class MentionIndex:
 
     @property
     def low(self) -> str:
+        """The text in lower case."""
         return self._lowered[0]
 
     @property
     def imap(self) -> list[int]:
+        """For each character of `low`, its offset in the text."""
         return self._lowered[1]
 
     @cached_property
     def bounds(self) -> list[tuple[int, int]]:
+        """The start and end of each sentence of the text."""
         return sentence_bounds(self.text)
 
     def spans(self, value: str, *, entity_type: str = "", written: str | None = None,
