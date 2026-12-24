@@ -659,6 +659,20 @@ def text_egress(tlp_level: str | None, provider: str | None = None) -> EgressDec
     return egress.decide(egress.effective_tlp(tlp_level), provider or text_provider())
 
 
+def _is_control_exception(exc: BaseException) -> bool:
+    """True when `exc` must stop the whole run even though it was raised inside
+    an LLM call (#1236): check_timeout's TimeoutError, the worker's
+    JobCancelled (#1150) and a hook's RunAborted.  KeyboardInterrupt is a
+    BaseException — an `except Exception` handler never catches it."""
+    if isinstance(exc, (TimeoutError, RunAborted)):
+        return True
+    try:
+        from api.worker import JobCancelled  # lazy: api.worker imports this module
+    except ImportError:                        # the pipeline running without the worker module
+        return False
+    return isinstance(exc, JobCancelled)
+
+
 class _Run:
     """State of one run_document() call; one method per stage."""
 
@@ -1646,19 +1660,6 @@ class _Run:
         log_lock = threading.Lock()
         doubled = 0
 
-        def is_control_exception(exc: BaseException) -> bool:
-            """True when `exc` must stop the whole run even though it was raised inside
-            one chunk's call (#1236): check_timeout's TimeoutError, the worker's
-            JobCancelled (#1150) and a hook's RunAborted.  KeyboardInterrupt is a
-            BaseException — the `except Exception` handlers below never catch it."""
-            if isinstance(exc, (TimeoutError, RunAborted)):
-                return True
-            try:
-                from api.worker import JobCancelled  # lazy: api.worker imports this module
-            except ImportError:                        # the pipeline running without the worker module
-                return False
-            return isinstance(exc, JobCancelled)
-
         def process(idx: int, chunk: str, ents: list) -> tuple[int, LLMEnrichmentResult, bool, str | None]:
             # The last element is None when the model's answer was read, else why it was not (#969).
             with log_lock:
@@ -1709,7 +1710,7 @@ class _Run:
                 # #1236: an unexpected exception while enriching one chunk makes that
                 # chunk a failed chunk (#969: second try below, then a note in
                 # failed_chunks), not a failed run.  Control flow still stops the run.
-                if is_control_exception(exc):
+                if _is_control_exception(exc):
                     raise
                 with log_lock:
                     logger.exception(f"[Stage 3] chunk {idx}/{total} — {type(exc).__name__} "
@@ -1734,7 +1735,7 @@ class _Run:
             except Exception as exc:
                 # #1236: same as in process() — a crash in one chunk is a failed chunk,
                 # not a failed run; control flow is re-raised.
-                if is_control_exception(exc):
+                if _is_control_exception(exc):
                     raise
                 with log_lock:
                     logger.exception(f"[Stage 3] chunk {idx}/{total} — selection only, "
@@ -1956,8 +1957,15 @@ class _Run:
     def _document_relations(self, results: list) -> None:
         """ADR-0057 (opt-in): one call over the whole report for relationships
         whose two facts sit in different chunks.  Its result is appended to the
-        per-chunk ones, so the existing merge dedups it."""
-        from pipeline.stage3_llm import document_partial_read, enrich_document_relations
+        per-chunk ones, so the existing merge dedups it.  A pass without a usable
+        answer is recorded as such (#1403) and leaves the chunks' results alone."""
+        from pipeline.stage3_llm import (
+            DOC_PROVIDER_NOT_READY,
+            LLMEnrichmentResult,
+            document_partial_read,
+            document_pass_outcome,
+            enrich_document_relations,
+        )
         from pipeline.stage3d_verify import verify_enabled as rel_verify_enabled
 
         if not self._document_relations_on():
@@ -1990,21 +1998,45 @@ class _Run:
                     keys.add((name.lower(), etype))
         logger.info(f"[Stage 3 doc-relations] {len(known)} known entities, "
                     f"{len(self.r.text)} chars of report text")
-        doc_result = enrich_document_relations(
-            self.r.text, known,
-            document_time=getattr(self, "_document_time", None)
-            or DocumentTime.build(self.r.text, self.r.anchor),
-            # The same 3d switch the chunks got — it used to read the
-            # environment only, ignoring a run that asked for 3d.
-            verify_rels=self.opts.switch("3d", self.opts.verify_relationships, rel_verify_enabled))
+        crash = ""
+        try:
+            doc_result = enrich_document_relations(
+                self.r.text, known,
+                document_time=getattr(self, "_document_time", None)
+                or DocumentTime.build(self.r.text, self.r.anchor),
+                # The same 3d switch the chunks got — it used to read the
+                # environment only, ignoring a run that asked for 3d.
+                verify_rels=self.opts.switch("3d", self.opts.verify_relationships, rel_verify_enabled))
+        except Exception as exc:
+            # As for a chunk (#1236): the passages already read are worth keeping.
+            if _is_control_exception(exc):
+                raise
+            logger.exception(f"[Stage 3 doc-relations] {type(exc).__name__}")
+            doc_result, crash = LLMEnrichmentResult(), type(exc).__name__
         logger.info(f"[Stage 3 doc-relations] {len(doc_result.relationships)} relationships found")
         results.append(doc_result)
         # #940: the LLM_DOC_MAX_PROMPT_LENGTH cut of the whole report, when it cut.
         doc_cut = document_partial_read()
-        self.record("3doc", RAN, "", time.monotonic() - t0,
-                    details={"dropped_by_3b": stage3b_validate.dropped_trace(since=trace_from)},
-                    partial_reads=[doc_cut.as_dict()] if doc_cut else None,
-                    relationships=len(doc_result.relationships))
+        outcome = None if crash else document_pass_outcome()
+        status, reason = RAN, outcome.reason if outcome else ""
+        details: dict[str, Any] = {"dropped_by_3b": stage3b_validate.dropped_trace(since=trace_from)}
+        if crash:
+            status, reason, details["outcome"] = FAILED, f"exception: {crash}", "exception"
+        elif outcome is None:   # an exit that sets none must not read as a search that ran
+            status, reason = FAILED, "the pass did not record its outcome"
+        else:
+            details |= {"outcome": outcome.kind, "answer_cut": outcome.answer_cut}
+            if outcome.kind == DOC_PROVIDER_NOT_READY:
+                status = SKIPPED
+            elif outcome.made_a_call and not outcome.answered:
+                status = FAILED
+        if status == FAILED:
+            reason += ": relationships between distant passages were not looked for, those of each passage are kept"
+        self.record("3doc", status, reason, time.monotonic() - t0, details=details,
+                    # Without an answer, no part of the report was read.
+                    partial_reads=[doc_cut.as_dict()] if doc_cut and status == RAN else None,
+                    relationships=len(doc_result.relationships),
+                    proposed=outcome.proposed if outcome else 0)
 
     def map_to_stix(self) -> None:
         from pipeline.stage2f_cve_enrichment import enrichment_enabled
