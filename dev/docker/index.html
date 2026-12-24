@@ -8898,6 +8898,11 @@ Otherwise, the entrypoint fails with <code>ERROR: /app/state is not writable by 
 <p><strong>Option 1: Expose API directly (Insecure)</strong>
 Set <code>CTI_BIND=0.0.0.0</code> in <code>.env</code> and <code>AUTH_MODE=local</code> (or <code>oidc</code>, or <code>both</code>) first: with <code>AUTH_MODE=off</code>, the container stops at start when <code>CTI_BIND</code> is not loopback. Only use on trusted networks. See <code>docs/deployment.md</code> §2 and its Authentication section.</p>
 <p><strong>Option 2: TLS Proxy (Recommended)</strong>
+Run <code>bash setup.sh --https</code> to automate certificate generation or validation,
+<code>htpasswd</code> creation, <code>.env</code> updates (including <code>COMPOSE_PROFILES=proxy</code> and
+<code>FORWARDED_ALLOW_IPS=*</code>), and config checks — see
+<a href="../deployment/#option-c--tls--password-proxy-in-front">docs/deployment.md, Option C</a>.
+Or configure it manually:
 <div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>docker/nginx/certs
 <a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>openssl<span class="w"> </span>req<span class="w"> </span>-x509<span class="w"> </span>-newkey<span class="w"> </span>rsa:4096<span class="w"> </span>-nodes<span class="w"> </span>-days<span class="w"> </span><span class="m">365</span><span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">  </span>-keyout<span class="w"> </span>docker/nginx/certs/cti.key<span class="w"> </span>-out<span class="w"> </span>docker/nginx/certs/cti.crt<span class="w"> </span><span class="se">\</span>

@@ -883,6 +883,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Option C — TLS + password proxy in front">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#automated-setup-bash-setupsh---https" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Automated setup (bash setup.sh --https)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#manual-setup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Manual setup
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
       </ul>
@@ -8350,6 +8378,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Option C — TLS + password proxy in front">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#automated-setup-bash-setupsh---https" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Automated setup (bash setup.sh --https)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#manual-setup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Manual setup
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
       </ul>
@@ -8718,20 +8774,68 @@ subnet; anyone there who has no account cannot get past the sign-in
 <h3 id="option-c--tls--password-proxy-in-front">Option C — TLS + password proxy in front<a class="headerlink" href="#option-c--tls--password-proxy-in-front" title="Permanent link">&para;</a></h3>
 <p>The practical answer for a small team, and already built into the compose
 stack — the <code>proxy</code> profile (<code>nginx-unprivileged</code>) in front of <code>app</code>, both on
-loopback until the proxy takes over the exposed port:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a># .env
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>CTI_BIND=127.0.0.1
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>CTI_PORT=8000
-<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>FORWARDED_ALLOW_IPS=*
+loopback until the proxy takes over the exposed port.</p>
+<h4 id="automated-setup-bash-setupsh---https">Automated setup (<code>bash setup.sh --https</code>)<a class="headerlink" href="#automated-setup-bash-setupsh---https" title="Permanent link">&para;</a></h4>
+<p>To configure the built-in proxy in one step (certificate, <code>htpasswd</code>, <code>.env</code>,
+and Compose/Nginx validation):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>bash<span class="w"> </span>setup.sh<span class="w"> </span>--https
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>docker/nginx/certs
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>openssl<span class="w"> </span>req<span class="w"> </span>-x509<span class="w"> </span>-newkey<span class="w"> </span>rsa:4096<span class="w"> </span>-nodes<span class="w"> </span>-days<span class="w"> </span><span class="m">365</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">  </span>-keyout<span class="w"> </span>docker/nginx/certs/cti.key<span class="w"> </span>-out<span class="w"> </span>docker/nginx/certs/cti.crt<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">  </span>-subj<span class="w"> </span><span class="s1">'/CN=cti.example.internal'</span>
-<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>htpasswd<span class="w"> </span>-nBC<span class="w"> </span><span class="m">12</span><span class="w"> </span>alice<span class="w"> </span>&gt;<span class="w"> </span>docker/nginx/htpasswd<span class="w">   </span><span class="c1"># bcrypt, prompts for the password (apt install apache2-utils)</span>
-<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>chmod<span class="w"> </span><span class="m">644</span><span class="w"> </span>docker/nginx/certs/cti.crt<span class="w"> </span>docker/nginx/htpasswd
-<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>chmod<span class="w"> </span><span class="m">640</span><span class="w"> </span>docker/nginx/certs/cti.key<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>chown<span class="w"> </span><span class="m">0</span>:101<span class="w"> </span>docker/nginx/certs/cti.key
-<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>docker<span class="w"> </span>compose<span class="w"> </span>--profile<span class="w"> </span>proxy<span class="w"> </span>up<span class="w"> </span>-d<span class="w">       </span><span class="c1"># https://&lt;host&gt;:8443</span>
+<p>The script:</p>
+<ul>
+<li>keeps <code>CTI_BIND=127.0.0.1</code> so the API stays on loopback only and sets
+  <code>CTI_TLS_BIND</code> (default <code>0.0.0.0</code>), <code>CTI_TLS_PORT</code> (default <code>8443</code>),
+  <code>API_ALLOWED_HOSTS</code>, <code>FORWARDED_ALLOW_IPS=*</code>, and <code>COMPOSE_PROFILES</code>
+  (appending <code>proxy</code> without removing existing profiles such as <code>monitoring</code>);</li>
+<li>sets <code>AUTH_MODE=local</code> only when unset, empty, or <code>off</code> (preserving <code>local</code>,
+  <code>oidc</code>, and <code>both</code>), and resets a truthy <code>ALLOW_PLAINTEXT_HTTP</code> back to <code>0</code>;</li>
+<li>preserves existing <code>docker/nginx/certs/cti.{crt,key}</code> and
+  <code>docker/nginx/htpasswd</code> on re-runs unless replacement files or credentials are
+  explicitly supplied, or generates a self-signed RSA-4096 certificate with a
+  matching DNS or IP SAN (valid 365 days);</li>
+<li>validates PEM format, RSA/ECDSA key algorithm, public-key match, expiration,
+  and SAN/hostname match via OpenSSL, writes <code>htpasswd</code> using bcrypt cost 12
+  (or <code>openssl passwd -6</code> SHA-512-crypt fallback), and sets file permissions
+  for unprivileged Nginx (<code>uid</code>/<code>gid</code> <code>101</code>);</li>
+<li>prints the final HTTPS URL, SHA-256 certificate fingerprint, and the
+  <code>docker compose exec app python -m api.admin create-admin --username &lt;user&gt;</code>
+  command.</li>
+</ul>
+<p>For non-interactive runs, pass <code>SETUP_HTTPS_HOST</code>, <code>SETUP_HTTPS_BIND</code>,
+<code>SETUP_HTTPS_PORT</code>, <code>SETUP_HTTPS_CERT</code> + <code>SETUP_HTTPS_KEY</code> (or
+<code>SETUP_HTTPS_SELF_SIGNED=1</code>), <code>SETUP_HTTPS_USER</code>, and <code>SETUP_HTTPS_PASSWORD</code>.
+Do not combine <code>--https</code> with <code>--offline=DIR</code>: run <code>--offline=DIR</code> first, then
+<code>--https</code>.</p>
+<p><strong>Two-step sign-in.</strong> When <code>AUTH_MODE</code> is on, analysts authenticate twice with
+independent credentials: first at the Nginx Basic auth gate
+(<code>docker/nginx/htpasswd</code>), then at the CTIParsor application login screen.</p>
+<p><strong>Trust &amp; renewal.</strong> For a self-signed certificate, distribute
+<code>docker/nginx/certs/cti.crt</code> out-of-band and have analysts compare its SHA-256
+fingerprint before trusting it. To renew or install a CA-issued pair, pass both
+files and re-run:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nv">SETUP_HTTPS_CERT</span><span class="o">=</span>/path/to/fullchain.pem<span class="w"> </span><span class="nv">SETUP_HTTPS_KEY</span><span class="o">=</span>/path/to/privkey.pem<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span>bash<span class="w"> </span>setup.sh<span class="w"> </span>--https
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
+</code></pre></div>
+<p><strong>Backup &amp; rollback.</strong> Before modifying <code>.env</code>, <code>setup.sh --https</code> saves a
+mode-<code>600</code> copy to <code>.env.bak.&lt;UTC-timestamp&gt;</code>. If certificate validation,
+<code>htpasswd</code> creation, Compose validation, or <code>nginx -t</code> fails, it restores
+<code>.env</code> from that backup, restores any replaced pre-existing cert/key/<code>htpasswd</code>,
+and removes only newly created files.</p>
+<h4 id="manual-setup">Manual setup<a class="headerlink" href="#manual-setup" title="Permanent link">&para;</a></h4>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a># .env
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>CTI_BIND=127.0.0.1
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>CTI_PORT=8000
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>FORWARDED_ALLOW_IPS=*
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>docker/nginx/certs
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>openssl<span class="w"> </span>req<span class="w"> </span>-x509<span class="w"> </span>-newkey<span class="w"> </span>rsa:4096<span class="w"> </span>-nodes<span class="w"> </span>-days<span class="w"> </span><span class="m">365</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="w">  </span>-keyout<span class="w"> </span>docker/nginx/certs/cti.key<span class="w"> </span>-out<span class="w"> </span>docker/nginx/certs/cti.crt<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="w">  </span>-subj<span class="w"> </span><span class="s1">'/CN=cti.example.internal'</span>
+<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>htpasswd<span class="w"> </span>-nBC<span class="w"> </span><span class="m">12</span><span class="w"> </span>alice<span class="w"> </span>&gt;<span class="w"> </span>docker/nginx/htpasswd<span class="w">   </span><span class="c1"># bcrypt, prompts for the password (apt install apache2-utils)</span>
+<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>chmod<span class="w"> </span><span class="m">644</span><span class="w"> </span>docker/nginx/certs/cti.crt<span class="w"> </span>docker/nginx/htpasswd
+<a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a>chmod<span class="w"> </span><span class="m">640</span><span class="w"> </span>docker/nginx/certs/cti.key<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>chown<span class="w"> </span><span class="m">0</span>:101<span class="w"> </span>docker/nginx/certs/cti.key
+<a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a>docker<span class="w"> </span>compose<span class="w"> </span>--profile<span class="w"> </span>proxy<span class="w"> </span>up<span class="w"> </span>-d<span class="w">       </span><span class="c1"># https://&lt;host&gt;:8443</span>
 </code></pre></div>
 <p>Without <code>htpasswd</code>, <code>printf 'alice:%s\n' "$(openssl passwd -6)"</code> writes a
 salted SHA-512-crypt entry, which nginx also reads. Do not use
@@ -8782,28 +8886,28 @@ the largest upload with enrichment on: a 50 MB report, a 20 MB STIX baseline and
 reboot (as long as the Docker daemon itself is enabled at boot, the default
 on most distributions: <code>sudo systemctl enable docker</code>). No systemd unit is
 needed for the application itself:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
 </code></pre></div>
 <p>If you want one anyway — e.g. to gate startup on something else, or to get
 <code>systemctl status</code> for the whole stack — wrap <code>docker compose</code> rather than
 the Python process directly:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="c1"># /etc/systemd/system/ctiparsor.service</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="k">[Unit]</span>
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="na">Description</span><span class="o">=</span><span class="s">CTIParsor (docker compose)</span>
-<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="na">After</span><span class="o">=</span><span class="s">docker.service network-online.target</span>
-<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="na">Requires</span><span class="o">=</span><span class="s">docker.service</span>
-<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>
-<a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="k">[Service]</span>
-<a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a><span class="na">Type</span><span class="o">=</span><span class="s">oneshot</span>
-<a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a><span class="na">RemainAfterExit</span><span class="o">=</span><span class="s">true</span>
-<a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a><span class="na">WorkingDirectory</span><span class="o">=</span><span class="s">/opt/ctiparsor</span>
-<a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a><span class="na">ExecStart</span><span class="o">=</span><span class="s">/usr/bin/docker compose up -d</span>
-<a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a><span class="na">ExecStop</span><span class="o">=</span><span class="s">/usr/bin/docker compose down</span>
-<a id="__codelineno-11-13" name="__codelineno-11-13" href="#__codelineno-11-13"></a>
-<a id="__codelineno-11-14" name="__codelineno-11-14" href="#__codelineno-11-14"></a><span class="k">[Install]</span>
-<a id="__codelineno-11-15" name="__codelineno-11-15" href="#__codelineno-11-15"></a><span class="na">WantedBy</span><span class="o">=</span><span class="s">multi-user.target</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="c1"># /etc/systemd/system/ctiparsor.service</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="k">[Unit]</span>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="na">Description</span><span class="o">=</span><span class="s">CTIParsor (docker compose)</span>
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="na">After</span><span class="o">=</span><span class="s">docker.service network-online.target</span>
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="na">Requires</span><span class="o">=</span><span class="s">docker.service</span>
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>
+<a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a><span class="k">[Service]</span>
+<a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a><span class="na">Type</span><span class="o">=</span><span class="s">oneshot</span>
+<a id="__codelineno-13-9" name="__codelineno-13-9" href="#__codelineno-13-9"></a><span class="na">RemainAfterExit</span><span class="o">=</span><span class="s">true</span>
+<a id="__codelineno-13-10" name="__codelineno-13-10" href="#__codelineno-13-10"></a><span class="na">WorkingDirectory</span><span class="o">=</span><span class="s">/opt/ctiparsor</span>
+<a id="__codelineno-13-11" name="__codelineno-13-11" href="#__codelineno-13-11"></a><span class="na">ExecStart</span><span class="o">=</span><span class="s">/usr/bin/docker compose up -d</span>
+<a id="__codelineno-13-12" name="__codelineno-13-12" href="#__codelineno-13-12"></a><span class="na">ExecStop</span><span class="o">=</span><span class="s">/usr/bin/docker compose down</span>
+<a id="__codelineno-13-13" name="__codelineno-13-13" href="#__codelineno-13-13"></a>
+<a id="__codelineno-13-14" name="__codelineno-13-14" href="#__codelineno-13-14"></a><span class="k">[Install]</span>
+<a id="__codelineno-13-15" name="__codelineno-13-15" href="#__codelineno-13-15"></a><span class="na">WantedBy</span><span class="o">=</span><span class="s">multi-user.target</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>sudo<span class="w"> </span>systemctl<span class="w"> </span><span class="nb">enable</span><span class="w"> </span>--now<span class="w"> </span>ctiparsor
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>sudo<span class="w"> </span>systemctl<span class="w"> </span><span class="nb">enable</span><span class="w"> </span>--now<span class="w"> </span>ctiparsor
 </code></pre></div>
 <h2 id="5-workers-and-memory">5. Workers and memory<a class="headerlink" href="#5-workers-and-memory" title="Permanent link">&para;</a></h2>
 <p>Since ADR-0046 the pipeline can run in a process of its own. <code>CTIPARSOR_ROLE</code>
@@ -8846,7 +8950,7 @@ ADR-0053, why PostgreSQL is the only datastore CTIParsor supports at all).
 All workers share the same <code>cti-state</code> volume as the API (uploads/output).</p>
 <p><code>app</code> and <code>worker</code> already carry the right <code>CTIPARSOR_ROLE</code> in
 <code>compose.yaml</code> — nothing to configure. Scale workers with:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--scale<span class="w"> </span><span class="nv">worker</span><span class="o">=</span><span class="m">2</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--scale<span class="w"> </span><span class="nv">worker</span><span class="o">=</span><span class="m">2</span>
 </code></pre></div>
 <p><code>API_WORKERS</code> defaults to <code>1</code>. <strong>Leave it there unless you have measured the
 memory.</strong></p>
@@ -8869,7 +8973,7 @@ workers. Raise it only from a measurement, and in the compose stack raise
 <code>CTI_WORKER_MEMORY</code> by 4.4 GB per extra report.
 <code>scripts/measure_cold_start.py</code> measures the figure on your host and suggests a
 value:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>dev<span class="w"> </span>python<span class="w"> </span>scripts/measure_cold_start.py
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>dev<span class="w"> </span>python<span class="w"> </span>scripts/measure_cold_start.py
 </code></pre></div>
 <p>It exits non-zero and declines to suggest anything if a step fails — a partial
 measurement understates the peak RSS and would recommend a pool several times
@@ -9006,16 +9110,16 @@ is running, because the rebuild commits one statement at a time.</p>
 <p><code>DATABASE_URL</code> is mandatory (ADR-0053 removed SQLite support entirely — the
 API and the CLI test suite both refuse to start without it). Point it at a
 real PostgreSQL server:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>DATABASE_URL=postgresql://ctiparsor@db.example.internal:5432/ctiparsor
-<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>PGPASSWORD=...
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>DATABASE_URL=postgresql://ctiparsor@db.example.internal:5432/ctiparsor
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>PGPASSWORD=...
 </code></pre></div>
 <p>An install still on the pre-ADR-0053 single-file <code>cti_stix.db</code> layout copies
 its existing rows once, with <strong>both</strong> scripts (they cover different tables —
 job-store rows and rule-store rows respectively):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>dev<span class="w"> </span>python<span class="w"> </span>scripts/migrate_jobs_to_postgres.py<span class="w"> </span>--dry-run<span class="w">    </span><span class="c1"># counts only</span>
-<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>dev<span class="w"> </span>python<span class="w"> </span>scripts/migrate_jobs_to_postgres.py<span class="w">              </span><span class="c1"># one transaction, all or nothing</span>
-<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>dev<span class="w"> </span>python<span class="w"> </span>scripts/migrate_rules_to_postgres.py<span class="w"> </span>--dry-run<span class="w">   </span><span class="c1"># counts only</span>
-<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>dev<span class="w"> </span>python<span class="w"> </span>scripts/migrate_rules_to_postgres.py<span class="w">             </span><span class="c1"># one transaction, all or nothing</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>dev<span class="w"> </span>python<span class="w"> </span>scripts/migrate_jobs_to_postgres.py<span class="w"> </span>--dry-run<span class="w">    </span><span class="c1"># counts only</span>
+<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>dev<span class="w"> </span>python<span class="w"> </span>scripts/migrate_jobs_to_postgres.py<span class="w">              </span><span class="c1"># one transaction, all or nothing</span>
+<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>dev<span class="w"> </span>python<span class="w"> </span>scripts/migrate_rules_to_postgres.py<span class="w"> </span>--dry-run<span class="w">   </span><span class="c1"># counts only</span>
+<a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>dev<span class="w"> </span>python<span class="w"> </span>scripts/migrate_rules_to_postgres.py<span class="w">             </span><span class="c1"># one transaction, all or nothing</span>
 </code></pre></div>
 <p>The detection-rule corpus now lives in the same PostgreSQL database as the
 job store — <code>make detection-index</code> still rebuilds it, just against
