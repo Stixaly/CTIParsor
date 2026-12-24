@@ -440,6 +440,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Wrapped 32+32 SHA-256 hashes in tables and labelled sections are rejoined using column/section headers "
      "and document-wide corroboration instead of emitting two false MD5s (#1375)",
      "extraction"),
+    ("318b407c", "2026-12-24",
+     "An IPv6 range (2001:db8:42::/48) is one ipv6-addr with its prefix, where it gave nothing or a host the "
+     "report does not name (#1385)",
+     "extraction"),
 )
 
 
