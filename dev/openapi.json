@@ -9807,6 +9807,35 @@
         "string"
       ]
     },
+    "POST /api/jobs/{}/entities body.selection": {
+      "required": false,
+      "types": [
+        "null",
+        "object"
+      ]
+    },
+    "POST /api/jobs/{}/entities body.selection.end": {
+      "minimum": 1.0,
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/entities body.selection.start": {
+      "minimum": 0.0,
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "POST /api/jobs/{}/entities body.selection.text": {
+      "maxLength": 10000,
+      "minLength": 1,
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "POST /api/jobs/{}/entities body.value": {
       "required": true,
       "types": [
@@ -9957,6 +9986,9 @@
       "types": [
         "string"
       ]
+    },
+    "POST /api/jobs/{}/entities response:409": {
+      "media": []
     },
     "POST /api/jobs/{}/entities/accept-pending": {
       "deprecated": false
