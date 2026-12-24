@@ -7,6 +7,7 @@ No request leaves the process: clients are fakes, retries do not sleep.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 from types import SimpleNamespace
@@ -229,10 +230,13 @@ def test_anthropic_timeouts_on_every_attempt_are_one_recorded_failure(monkeypatc
 
 @pytest.mark.parametrize("error,logged", [
     (_auth_error(), "Invalid Anthropic API key"),
-    (ValueError("404 model not found"), "Anthropic (0.0s): 404 model not found"),
+    (ValueError("404 model not found"), "Anthropic (1.5s): 404 model not found"),
 ])
 def test_a_permanent_anthropic_error_is_not_retried(monkeypatch, no_sleep, caplog, error, logged):
     messages = _anthropic(monkeypatch, error)
+    # Each reading is 1.5 s after the one before: the real clock depends on the machine's load.
+    clock = itertools.count(100.0, 1.5)
+    monkeypatch.setattr(s3, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     before = llm_stats.snapshot()
 
     assert s3._call_anthropic("s", "u") == ""
