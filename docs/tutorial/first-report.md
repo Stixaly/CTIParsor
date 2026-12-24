@@ -10,6 +10,8 @@ in CI by `tests/test_tutorial_944.py`. With a qualified LLM configuration
 ([ADR-0100](../adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md)) the same
 report gives a richer bundle; see [Going further with an LLM](#going-further-with-an-llm).
 
+![The journey in five screens: import, review, decision, bundle, graph](tutorial.gif)
+
 The sample report is [sample-report.txt](sample-report.txt): CISA Cybersecurity
 Advisory AA25-266A, a U.S. Government work in the public domain (see
 Appendix A below). It is short (about 30 KB), with
@@ -61,6 +63,12 @@ curl -s -F "file=@docs/tutorial/sample-report.txt" http://127.0.0.1:8000/api/upl
 # {"job_id": "…", "filename": "sample-report.txt", "status": "queued"|"processing"}
 ```
 
+The web UI does the same: **New report**, choose the file, set the TLP and PAP
+markings, then **Create job**. There the marking is your choice; the upload above
+takes the default, TLP:AMBER.
+
+![The New report window with the sample report and its markings](1-import.png)
+
 Then poll the job until the pipeline is done:
 
 ```bash
@@ -77,7 +85,12 @@ report; Stage 3 is recorded as skipped (no LLM configured).
 
 Open <http://127.0.0.1:8000> and click the job: the [review page](../web-ui.md#review-page)
 lists every extracted entity and relationship with its evidence (the quote it
-was extracted from). Do the four review actions:
+was extracted from). Which entities are left to confirm varies from one run to
+the next: part of them is drawn at random as a control sample.
+
+![The review page: the report in the middle, its entities on the right](2-review.png)
+
+Do the four review actions:
 
 - **accept** an entity or relationship (it lands in the bundle);
 - **refuse** one (it stays out, with your reason);
@@ -85,6 +98,10 @@ was extracted from). Do the four review actions:
   (`evidence_text`) it was built from;
 - **treat a held element**: entities still pending (`accepted: null`, with a
   `held_reason`) are decided one by one — accept or refuse.
+
+A click on an entity's name shows it in the report:
+
+![China Chopper highlighted in the sentence that names it](3-decide.png)
 
 The same actions over the API:
 
@@ -105,11 +122,20 @@ curl -s -X PATCH http://127.0.0.1:8000/api/jobs/$JOB/relationships/<rel_id> \
 - The [graph page](../web-ui.md#graph-page) draws the bundle: the report, its
   indicators, observables, ATT&CK techniques and the relationships you accepted
   (`GET /api/jobs/$JOB/bundle` returns the same STIX bundle as JSON).
+
+  ![The graph of the bundle, without an LLM](5-graph.png)
+
 - The decisions journal is the [audit trail](../api.md#audit-trail-adr-0097):
   `curl -s http://127.0.0.1:8000/api/audit` lists every accept/refuse/edit with
   who made it and when.
 
 ## Step 5 — export and read the validation verdict
+
+On the review page, **Complete Review** then **Download STIX** give the file:
+
+![The review completed, with the Download STIX button](4-bundle.png)
+
+Or over the API:
 
 ```bash
 curl -s http://127.0.0.1:8000/api/jobs/$JOB/bundle -o bundle.json   # the STIX 2.1 bundle
@@ -182,10 +208,10 @@ See [STIX 2.1 output & OpenCTI](../stix-output.md) and the
 The one qualified configuration is a local vLLM: copy the exact variables from
 [docs/configuration.md](../configuration.md) ("Qualified for 1.0", ADR-0100)
 into `.env`, restart the stack (`docker compose up -d`), and upload the sample
-report again. Stage 3 then runs, the bundle gains the LLM-extracted actors,
-malware families and relationships, and the counts above grow — a different
-model gives a different result, which is why the frozen bundle is the no-LLM
-one.
+report again. Stage 3 then runs and the counts above grow. A different model
+gives a different result, which is why the frozen bundle is the no-LLM one.
+[One recorded run](example-llm.md) shows what a local model added to this report,
+and what it left for you to decide.
 
 ## Appendix A — the sample report
 
@@ -221,7 +247,12 @@ then check the diff of the counts table in Step 5 and let
 
 ## Screenshots
 
-The existing captures under [docs/screenshots](../screenshots/README.md) show
+The screens above were taken on 2026-12-24 without an LLM, by
+`scripts/capture_tutorial.mjs` (its header says how to run it), with the markings
+TLP:CLEAR and PAP:WHITE. `tutorial.gif` is
+the five of them, 2.5 seconds each.
+
+The older captures under [docs/screenshots](../screenshots/README.md) show
 the pages this tutorial walks through: the home page, the
 [review page](../screenshots/review-page.png), the
 [graph](../screenshots/graph-report-view.png) and the detection rules

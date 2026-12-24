@@ -1,14 +1,15 @@
-# Decisions and proofs still open on 2026-12-24 (#1509)
+# Decisions taken and proofs still open on 2026-12-24 (#1509)
 
 This page continues [follow-ups-2026-12-19.md](follow-ups-2026-12-19.md). It
-lists what waits for a decision of the maintainer, or for a proof nobody can
+lists the decisions the maintainer took that day, and the proofs nobody can
 produce from the code. "Merged" says that the code is on `main`: it is not a
 decision.
 
-## ADRs still "Proposed"
+## The twelve ADRs left "Proposed"
 
-The choice is the maintainer's: accept, amend or reject, with a reason. The last
-column gives what each decision rests on, and what is missing.
+The maintainer chose on 2026-12-24: **eleven are accepted**, because the code is in
+service and each rests on what the last column gives. **0145 stays proposed**. The
+column also says what was not measured: accepting does not fill it.
 
 | ADR | Subject | What it rests on, and what is missing |
 |---|---|---|
@@ -29,9 +30,9 @@ column gives what each decision rests on, and what is missing.
 
 | Subject | State |
 |---|---|
-| Proof of re-reading of each pull request, proposed in #1220 (section 5): a branch rule that requires a review, by a person or by a documented automatic reviewer | Waits for the maintainer: it is a repository setting. Done here: the pull request template asks for a result, a decision or an open issue per criterion |
+| Proof of re-reading of each pull request, proposed in #1220 (section 5): a branch rule that requires a review, by a person or by a documented automatic reviewer | **Decided on 2026-12-24: an approval on GitHub becomes mandatory.** Not active yet: it is a setting of the `main` ruleset, and a second account has to exist to approve ([ADR-0078](../adr/0078-repository-security-settings-and-workflow-hardening.md), amendment of 2026-12-24). The pull request template already asks for a result, a decision or an open issue per criterion |
 | Automated replay of `funnel-compare` | Postponed. The annotated corpora cannot be redistributed and an LLM's answers vary between servers. The rule for the manual comparison and its exceptions is in [CONTRIBUTING.md](../../CONTRIBUTING.md#closing-an-issue-and-when-to-measure). To reopen when answers of authorised reports can be recorded |
-| Screenshots, GIF and an example with an LLM for the [tutorial](../tutorial/first-report.md) (#944, #1420) | Waits for the maintainer: keep, produce or drop |
+| Screenshots, GIF and an example with an LLM for the [tutorial](../tutorial/first-report.md) (#944, #1420) | **Decided on 2026-12-24: produced**, with `scripts/capture_tutorial.mjs` for the screens and [example-llm.md](../tutorial/example-llm.md) for the run with an LLM |
 
 ## Proofs that need someone else
 
@@ -51,5 +52,5 @@ column gives what each decision rests on, and what is missing.
   The entry adds the reason.
 - **ADR index**: 0144 and 0145 are listed, and `tests/test_adr_index.py` compares
   each ADR with its row.
-- **Stage ids**: `3t` and `3i` are in the two lists, and a test compares them with
+- **Stage ids**: `3t` and `3i` are in the four lists, and a test compares them with
   the orchestrator.

@@ -1,6 +1,6 @@
 # ADR-0151: An IoC association needs a sentence, a row or a title of the report
 
-**Status:** Proposed (issue #1144)
+**Status:** Accepted (2026-12-24, the maintainer's choice, #1509: in service, delivered with #1144 and measured)
 **Date:** 2026-12-23
 **Deciders:** maintainer
 **Relates to:** [ADR-0082](0082-what-the-model-could-not-decide-waits-for-an-analyst.md) (the held state this

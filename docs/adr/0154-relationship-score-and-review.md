@@ -1,6 +1,6 @@
 # ADR-0154: The score of a relationship does not decide its review
 
-**Status:** Proposed (issue #1364)
+**Status:** Accepted (2026-12-24, the maintainer's choice, #1509: in service, measured on recorded bundles (#1364))
 
 **Date:** 2026-12-23
 

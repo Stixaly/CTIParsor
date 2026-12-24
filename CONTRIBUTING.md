@@ -21,7 +21,8 @@ and points at the seams where most changes go. Participation follows the
    (`Fuzz (baseline_intake)` runs but is not required yet). Run `make ci`
    before pushing: it runs ruff, mypy, pytest and the frontend checks.
 4. The maintainer reviews it; review conversations are resolved before the
-   merge.
+   merge. An approval by someone other than the author becomes mandatory once
+   the `main` ruleset asks for it ([GOVERNANCE.md](GOVERNANCE.md)).
 
 ### Closing an issue, and when to measure
 

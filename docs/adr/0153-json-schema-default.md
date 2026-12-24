@@ -1,6 +1,6 @@
 # ADR-0153: The answers of the model stay constrained by a JSON schema
 
-**Status:** Proposed (issue #955)
+**Status:** Accepted (2026-12-24, the maintainer's choice, #1509: in service, measured on a local server (#955))
 
 **Date:** 2026-12-23, AnnoCTR added on 2026-12-24
 
