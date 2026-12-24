@@ -67,7 +67,8 @@ class ExportPreviewObject(ApiResponse):
     state: Literal["new", "joins", "ambiguous", "unverified"]
     opencti_id: str | None = Field(default=None, description="OpenCTI internal ID, only for joins.")
     opencti_name: str | None = Field(default=None, description="OpenCTI primary name, only for joins.")
-    reason: str | None = Field(default=None, description="Why the lookup is unverified.")
+    reason: str | None = Field(
+        default=None, description="Why the lookup is unverified, or what to know of a new object.")
 
 
 class ExportPreviewCounts(ApiResponse):

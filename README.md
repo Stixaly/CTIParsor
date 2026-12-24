@@ -18,6 +18,8 @@
   <a href="https://scorecard.dev/viewer/?uri=github.com/Stixaly/CTIParsor"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/Stixaly/CTIParsor/badge"></a>
 </p>
 
+**New here?** [Your first report in ten minutes](docs/tutorial/first-report.md): from a machine that has only Docker to an exported STIX 2.1 bundle, with a sample report and no LLM key.
+
 **Documentation:** [stixaly.github.io/CTIParsor](https://stixaly.github.io/CTIParsor/) (searchable, versioned by release).
 
 CTIParsor reads a threat-intelligence report — a PDF, DOCX, PPTX, XLSX, CSV,
@@ -546,7 +548,7 @@ docker compose run --rm dev cli input/report.pdf --disable-stage 2d,2e    # abla
 docker compose run --rm dev cli input/report.pdf --require-stage 3        # fail if the LLM cannot run
 ```
 
-Stage ids: `1 1f 2 2b 2c 2d 2e 2g 3 3d 3f 3e 3doc 3r 2f 4 4b 4c 5`; `1`
+Stage ids: `1 1f 2 2b 2c 2d 2e 2g 3 3d 3f 3e 3doc 3t 3i 3r 2f 4 4b 4c 5`; `1`
 (ingestion) and `3r` (baseline reconciliation) cannot be disabled.
 `PIPELINE_DISABLED_STAGES` (comma-separated) does the same for every run of a
 process, the API worker included. `--no-llm` (Stage 3 disabled) sends nothing

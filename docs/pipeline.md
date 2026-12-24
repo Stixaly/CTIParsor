@@ -552,7 +552,8 @@ carry `discarded_iocs`, the number of values refused per reason, summed over the
 chunks (#973). The reasons: `version_number` (an IPv4 address after a version word,
 unless a port follows), `technology_name` (`ASP.NET`, `Node.js`, unless written
 defanged), `imphash`, `ja3`, `commit_id` and `non_file_hash` (a hex run labelled
-as one of those, not as a file hash). An IPv4 range (`203.0.113.0/24`) is one `ipv4`
+as one of those, not as a file hash), `invalid_prefix_length` (an IPv6 address
+written with an impossible prefix, `/200`; the address itself is kept). An IPv4 range (`203.0.113.0/24`) is one `ipv4`
 entity with its prefix; SHA-512 is a hash type of its own.
 
 ### 2. Sliding-window chunk overlap (Stage 1)

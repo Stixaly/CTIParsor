@@ -15,6 +15,9 @@ Product screenshots referenced by the top-level [`README.md`](../../README.md#sc
 | `relationships-settings.png` | Relationship policy — canonical STIX links |
 | `Sigma-rules-settings.png`   | Settings — Sigma corpus management |
 
+The screens of the [tutorial](../tutorial/first-report.md) are in
+`docs/tutorial/`: `scripts/capture_tutorial.mjs` takes them again.
+
 ## Re-capturing / adding shots
 
 - Serve the app (production build via FastAPI at `:8000`, or the Vite dev server) and open the relevant route.

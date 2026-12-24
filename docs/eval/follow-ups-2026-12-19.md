@@ -179,8 +179,9 @@ reference. The ADR statuses of #1220's section 1 were settled separately on
 - **In code on main:** the preview is delivered and tested against local test
   servers (`tests/test_opencti_preview_issue_1142.py`); ADR-0136 itself records
   "Not verified on a live instance".
-- **Remains:** the comparison between the preview and the real import on a
-  live OpenCTI is **not done**; #937 (open) only covers the scheduled
+- **Done 2026-12-24:** the comparison between the preview and the real import on
+  a live OpenCTI ([results](opencti-preview-1142.md)). It was **not done** on
+  2026-12-19; #937 (open) only covers the scheduled
   requalification, partially.
 
 ### ADR-0090 lot 7 (PR #206–#208) — A4 control (upsert and trust rule) on a real OpenCTI; `STIX_ENRICHMENT_ENABLED` activation

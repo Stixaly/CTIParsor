@@ -1,6 +1,6 @@
 # ADR-0155: the figures' model, the figure and OCR limits and the OCR language, from the settings
 
-**Status:** Proposed (issue #1452)
+**Status:** Accepted (2026-12-24, the maintainer's choice, #1509: in service, delivered with #1452)
 **Date:** 2026-12-23
 **Deciders:** maintainer
 **Amends:** ADR-0148, section 1 (four more settings), ADR-0152 (the same rules for the figures' pair)

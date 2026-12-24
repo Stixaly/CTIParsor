@@ -305,7 +305,9 @@ Limits:
 
 - The file is written before the commit. If the commit itself fails after the
   write, the file holds a build that was not stored. It is never served: the job
-  store is authoritative.
+  store is authoritative. (Repaired since #1508: a mark written before the rename
+  has the file rewritten from the stored bundle, or removed. See
+  `api/export_reconcile.py` and [operations.md](../operations.md).)
 - The file is written in place (`_write_file`), not through a temporary file
   and a rename. A write that fails part-way leaves it truncated while the
   rollback restores the row, as a failed export already did before.

@@ -117,6 +117,9 @@ async def lifespan(app: FastAPI):
         sweep_orphan_export_temps()
     except Exception as exc:
         logger.error(f"[cleanup] orphan export temp sweep failed: {one_line(exc)}")
+    # Exports whose publication stopped between the rename and the commit (#1508).
+    from api.export_reconcile import settle_marked_exports
+    settle_marked_exports()
     # Who runs the pipeline depends on CTIPARSOR_ROLE (ADR-0046).  `all`, the
     # host-install default: this process, through the queue loop in a background
     # thread — and a job left `processing` at boot is an orphan of a restart,

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from api import queue_loop
+from api.export_reconcile import settle_marked_exports
 from api.paths import output_dir, uploads_dir
 from api.rate_limit import limiter
 from pipeline.stage5_validation import EXPORT_TMP_RE, VALIDATED, ValidationResult, export_bundle, validate_bundle
@@ -200,6 +201,10 @@ raise SystemExit(queue_loop.run_rebuild(*claim, worker_id="victim"))
     current = _served(client)
     assert any(o.get("name") == "MoonDrop" for o in current["objects"])
     assert json.loads(final.read_bytes()) == current
+    # The victim's mark (#1508) is settled by the next sweep, which has nothing to repair.
+    published = final.read_bytes()
+    assert settle_marked_exports() == (1, 0)
+    assert final.read_bytes() == published
     assert set(output_dir().iterdir()) == {final, orphan}
     assert orphan.read_bytes() == staged
 

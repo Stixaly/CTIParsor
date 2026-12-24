@@ -1,6 +1,6 @@
 # ADR-0152: the text provider and its model, chosen from the settings within a list the deployment sets
 
-**Status:** Proposed (issue #1450)
+**Status:** Accepted (2026-12-24, the maintainer's choice, #1509: in service, delivered with #1450)
 **Date:** 2026-12-23
 **Deciders:** maintainer
 **Amends:** ADR-0148, section 1 (the provider and model names were excluded from the settings)
