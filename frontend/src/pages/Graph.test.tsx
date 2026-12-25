@@ -902,6 +902,22 @@ describe('Graph page — no merge/split without the loaded revision (#1239)', ()
     expect(api.req).not.toHaveBeenCalled()
   })
 
+  // The split preview reads every row of the job, not the drawn nodes (#1251).
+  it('announces a rejected twin, which has no node in the graph', async () => {
+    api.fetchEntities.mockResolvedValue([...THREE, {
+      ...THREE[2], id: 'ent-r', value: 'Cozy Bear', accepted: false,
+    }])
+    api.fetchBundleStatus.mockResolvedValue(STATUS)
+    renderGraph()
+    fireEvent.click(await screen.findByRole('button', { name: 'Review rows' }))
+    fireEvent.change(await screen.findByPlaceholderText('Search nodes…'), { target: { value: 'APT29' } })
+    fireEvent.mouseDown((await screen.findAllByRole('button', { name: /APT29/ }))[0])
+    fireEvent.click(await screen.findByText('Split…'))
+    fireEvent.change(screen.getByPlaceholderText('e.g. APT29 Cluster'), { target: { value: 'Cozy Bear' } })
+
+    expect(await screen.findByText(/is REJECTED/)).toHaveTextContent(/attached to that rejected entity/)
+  })
+
   it('sends the CAS token once the revision loaded normally', async () => {
     api.fetchBundleStatus.mockResolvedValue(STATUS)
     await openMergePanel()

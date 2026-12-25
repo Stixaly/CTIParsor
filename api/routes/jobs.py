@@ -103,7 +103,8 @@ def _legacy_bundle_claimed_by_another_job(report_name: str, job_id: str, content
     """Whether a legacy bundle file with this `content` is another same-report-name
     job's.  A worker publishes a job's bundle by storing the very string in
     `jobs.bundle_json` and writing it to the export file, so a stored bundle equal
-    to the file's content names the job that wrote it (#1219).  Never raises."""
+    to the file's content names the job that wrote it (#1219).  A store that
+    cannot answer counts as claimed, so the file stays.  Never raises."""
     try:
         with get_conn() as conn:
             rows = conn.execute(
@@ -113,7 +114,7 @@ def _legacy_bundle_claimed_by_another_job(report_name: str, job_id: str, content
             ).fetchall()
     except Exception as exc:
         logger.error(f"[cleanup] could not read the other jobs' bundles: {exc}")
-        return False
+        return True
     for row in rows:
         if _report_name(row["original_filename"] or "") == report_name and row["bundle_json"] == content:
             return True
@@ -123,19 +124,18 @@ def _legacy_bundle_claimed_by_another_job(report_name: str, job_id: str, content
 def _legacy_bundle_attached(path: Path, *, job_id: str, report_name: str, bundle_json: str | None) -> bool:
     """Whether the legacy (not job-scoped) bundle file at `path` belongs to this job.
 
-    The legacy names carry no job id, so the attachment is decided by content and
-    name (#1219): the file is this job's when its content is the job's stored
-    `bundle_json`, or when no other job with the same report name has a stored
-    bundle equal to the file's content — the legacy name is this job's report name
-    and nothing in base claims it elsewhere.  A file another same-named job's
-    `bundle_json` matches is that job's, and a file that cannot be read is never
-    removed."""
+    The legacy names carry no job id, so only the content attaches one (#1219): the
+    file is this job's when its content is exactly the job's stored `bundle_json`
+    and no other job with the same report name stores that same bundle.  Any other
+    file stays on disk, and the log says so: nothing says it is this job's."""
     content = _read_legacy_bundle(path)
-    if content is None:
-        return False
-    if bundle_json is not None and bundle_json == content:
+    if (content is not None and content == bundle_json
+            and not _legacy_bundle_claimed_by_another_job(report_name, job_id, content)):
         return True
-    return not _legacy_bundle_claimed_by_another_job(report_name, job_id, content)
+    if os.path.lexists(path):
+        logger.warning("[cleanup] job %s: the legacy bundle file %s is kept: it cannot be attributed to this "
+                       "job alone", one_line(job_id), one_line(path.name))
+    return False
 
 
 def _job_file_paths(job_id: str, original_filename: str) -> list[Path]:
@@ -147,9 +147,9 @@ def _job_file_paths(job_id: str, original_filename: str) -> list[Path]:
       • output/{report_name}_{job_id}_bundle.json         — valid STIX bundle
       • output/{report_name}_{job_id}_bundle_invalid.json — bundle written when validation fails
       • output/{report_name}_bundle.json and _bundle_invalid.json — legacy names of older builds,
-        not job-scoped: they collided across same-filename jobs, so one is removed only when it is
-        attached to this job — its content is the job's stored bundle_json, or no other same-named
-        job's stored bundle is the file's content (#1219)
+        not job-scoped: they collided across same-filename jobs, so one is removed only when its
+        content is exactly this job's stored bundle_json and no other same-named job stores the
+        same one; otherwise it stays on disk (#1219)
       • output/{job_id}_stage3.ckpt.json                  — LLM checkpoint (deleted on clean finish,
                                                             kept on crash — clean it up now)
       • output/{job_id}_stage3.ckpt.tmp                   — atomic-rename temp file if crash mid-save
