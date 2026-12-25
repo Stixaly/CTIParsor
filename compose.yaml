@@ -505,7 +505,7 @@ services:
   #             capabilities: [gpu]
   ollama:
     profiles: [ollama]
-    image: localhost/ctiparsor-ollama:0.40.25-r1
+    image: localhost/ctiparsor-ollama:0.40.25-r2
     pull_policy: never
     build:
       context: ./docker/patched

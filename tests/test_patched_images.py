@@ -53,8 +53,16 @@ def test_upgrades_require_fixed_package_versions() -> None:
         assert "apk upgrade --no-cache" in stage
         assert f"&& apk info -e '{package}'" in stage
     assert "apt-get update -o APT::Update::Error-Mode=any" in ollama
-    assert "--only-upgrade" in ollama and "perl-base dpkg passwd login" in ollama
-    assert "dpkg --compare-versions" in ollama and "perl-base)\" ge 5.38.2-3.2ubuntu0.9" in ollama
+    assert "--only-upgrade" in ollama and "perl-base dpkg passwd login libc6 libc-bin" in ollama
+    for package, version in (
+        ("perl-base", "5.38.2-3.2ubuntu0.9"),
+        ("libc6", "2.39-0ubuntu8.14"),
+        ("libc-bin", "2.39-0ubuntu8.14"),
+    ):
+        query = f"dpkg-query -W -f='${{Version}}' {package}"
+        assert f'&& dpkg --compare-versions "$({query})" ge {version}' in ollama
+    services = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
+    assert services["ollama"]["image"] == "localhost/ctiparsor-ollama:0.40.25-r2"
 
 
 def test_runtime_http_client_backport_is_pinned_and_guarded() -> None:
