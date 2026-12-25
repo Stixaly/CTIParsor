@@ -178,6 +178,10 @@ describe('MergePanel (#704)', () => {
 function renderSplitPanel(over: Partial<Parameters<typeof SplitPanel>[0]> = {}) {
   const props = {
     jobId: 'job-1', entity: NODES[0], edges: EDGES, byId: BY_ID, revision: 7,
+    entities: NODES.map((n): Entity => ({
+      id: n.id, job_id: 'job-1', value: n.name, entity_type: n.type, context: '', confidence: 1,
+      mitre_id: null, accepted: true, source: 'llm',
+    })),
     onClose: vi.fn(), onDone: vi.fn(), ...over,
   }
   render(<SplitPanel {...props} />)

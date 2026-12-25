@@ -33,7 +33,7 @@ import {
 } from '../api/client'
 import { downloadBundle } from '../stix/downloadBundle'
 import { useDebouncedFinalize } from '../stix/useDebouncedFinalize'
-import { isImported, type LedgerRelationship } from '../types'
+import { isImported, type Entity, type LedgerRelationship } from '../types'
 import { typeDot, typeSoft, typeInk, typeLabel, REL_TYPES, suggestRelType, confPct, TYPE_GROUPS, verbsForPair } from '../components/review/tokens'
 import GraphCanvas, { type GraphCanvasHandle } from '../components/graph/GraphCanvas'
 import { type GraphNode, type GraphEdge, type EdgeKind, getTier } from '../components/graph/graphLayout'
@@ -1007,19 +1007,21 @@ export interface SplitTargetCheck {
   /** Alert text shown when `conflict` is true. */
   message: string | null
   /** Another entity (not the split one) already holding the new value with the
-   *  chosen type: the server attaches the moved relationships to it
-   *  (created=false) instead of creating a new entity — announced, not hidden (#1251). */
-  existing: GraphNode | null
+   *  chosen type, rejected or not: the server attaches the moved relationships to
+   *  it (created=false) instead of creating a new entity — announced, not hidden (#1251). */
+  existing: Entity | null
 }
 
 /** What the server will do with a split's `newValue` (api/routes/relationships.py):
- *  an existing entity of the same value AND type receives the moved relationships
- *  (created=false); the same value under another type is refused (409).  Mirrors
+ *  among ALL the job's entities, rejected ones included (`entities`, not the drawn
+ *  nodes), an existing one of the same value AND type receives the moved
+ *  relationships (created=false); the value held only under other types is
+ *  refused (409).  Mirrors
  *  that here so the preview says "attached to the existing entity" instead of
  *  implying a new one will be created (#1251). */
 export function checkSplitTarget(
   entity: GraphNode,
-  byId: Map<string, GraphNode>,
+  entities: Entity[],
   newValue: string,
   newType: string,
 ): SplitTargetCheck {
@@ -1028,16 +1030,19 @@ export function checkSplitTarget(
   if (nKey === valKey(entity.name)) {
     return { conflict: true, message: `The new value must differ from “${safeText(entity.name)}”`, existing: null }
   }
-  const twin = [...byId.values()].find(n => n.id !== entity.id && valKey(n.name) === nKey) ?? null
-  if (!twin) return { conflict: false, message: null, existing: null }
-  if (twin.type !== newType) {
+  const twins = entities.filter(e => e.id !== entity.id && valKey(e.value) === nKey)
+  if (twins.length === 0) return { conflict: false, message: null, existing: null }
+  // A same-type holder wins over one of another type, whatever their order.
+  const existing = twins.find(e => e.entity_type === newType) ?? null
+  if (!existing) {
+    const rejected = twins[0].accepted === false ? ' (a rejected entity)' : ''
     return {
       conflict: true,
-      message: `“${newValue.trim()}” already exists as ${typeLabel(twin.type)}, not ${typeLabel(newType)} — the server refuses this alias collision`,
+      message: `“${newValue.trim()}” already exists as ${typeLabel(twins[0].entity_type)}${rejected}, not ${typeLabel(newType)} — the server refuses this alias collision`,
       existing: null,
     }
   }
-  return { conflict: false, message: null, existing: twin }
+  return { conflict: false, message: null, existing }
 }
 
 // ── MergePanel ────────────────────────────────────────────────────────────────
@@ -1244,12 +1249,14 @@ export function MergePanel({
 // ── SplitPanel ────────────────────────────────────────────────────────────────
 
 export function SplitPanel({
-  jobId, entity, edges, byId, revision, revisionError, onRetryRevision, onClose, onDone,
+  jobId, entity, edges, byId, entities, revision, revisionError, onRetryRevision, onClose, onDone,
 }: {
   jobId: string
   entity: GraphNode
   edges: GraphEdge[]
   byId: Map<string, GraphNode>
+  /** Every entity of the job, rejected ones included — what the server searches. */
+  entities: Entity[]
   revision: number | undefined
   /** #1239: why the revision is unknown (the bundle-status request failed). */
   revisionError?: string | null
@@ -1280,8 +1287,8 @@ export function SplitPanel({
   // #1251: the new value may already belong to another entity — same type → the
   // server attaches the moved links to it (announced below); other type → 409.
   const target = useMemo(
-    () => checkSplitTarget(entity, byId, newValue, newType),
-    [entity, byId, newValue, newType],
+    () => checkSplitTarget(entity, entities, newValue, newType),
+    [entity, entities, newValue, newType],
   )
   const valueConflict = target.conflict
 
@@ -1351,8 +1358,9 @@ export function SplitPanel({
             )}
             {target.existing && (
               <div role="status" style={{ fontSize: 10, color: 'var(--warn)', marginTop: 3 }}>
-                “{safeText(target.existing.name)}” already exists as {typeLabel(target.existing.type)} — the moved links will be
-                attached to that entity, no new one will be created
+                “{safeText(target.existing.value)}” already exists as {typeLabel(target.existing.entity_type)}
+                {target.existing.accepted === false ? ' and is REJECTED' : ''} — the moved links will be
+                attached to that {target.existing.accepted === false ? 'rejected ' : ''}entity, no new one will be created
               </div>
             )}
           </div>
@@ -1423,7 +1431,9 @@ export function SplitPanel({
           <div style={{ marginTop: 10, fontSize: 11, color: 'var(--ink-2)', display: 'flex', flexDirection: 'column', gap: 4 }}>
             <div>
               {preview.moved.length} relationship(s) will point at “{newValue.trim() || '…'}”
-              {target.existing ? ` (the existing ${typeLabel(target.existing.type)} entity)` : ' (a new entity)'}
+              {target.existing
+                ? ` (the existing ${target.existing.accepted === false ? 'rejected ' : ''}${typeLabel(target.existing.entity_type)} entity)`
+                : ' (a new entity)'}
             </div>
             {preview.selfLoops.length > 0 && (
               <div style={{ color: 'var(--warn)' }}>{preview.selfLoops.length} moved link(s) stay self-loops on the new entity</div>
@@ -2160,6 +2170,7 @@ export default function Graph() {
                 entity={review.byId.get(splitId)!}
                 edges={review.edges}
                 byId={review.byId}
+                entities={entities}
                 revision={bundleStatus?.review_revision}
                 revisionError={bundleStatusQ.isError ? errorDetail(bundleStatusQ.error) : null}
                 onRetryRevision={() => void bundleStatusQ.refetch()}

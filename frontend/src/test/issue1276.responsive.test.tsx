@@ -22,7 +22,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from '../context/ThemeContext'
@@ -174,7 +174,7 @@ const topChromeProps = {
   onCoverage: vi.fn(),
   onFinalize: vi.fn(),
   onDownload: vi.fn(),
-  bundleValidation: 'validated' as const,
+  bundleValidation: 'validated' as 'validated' | 'unknown',
   unreviewed: null,
   onDownloadSummary: vi.fn(),
   onPrintSummary: vi.fn(),
@@ -225,6 +225,98 @@ describe('#1276 TopChrome — secondary actions are foldable, primary CTAs are n
       const el = screen.getByRole('button', { name: new RegExp(name) })
       expect(el.className, `« ${name} » should stay visible`).not.toContain('top-action-secondary')
     }
+  })
+})
+
+describe('#1276 index.css — "More actions" replaces the folded actions', () => {
+  it('is hidden by default and shown below 1400px', () => {
+    expect(ruleBody('.top-actions .top-action-more')).toContain('display:none')
+    expect(mediaBody('(max-width:1400px)')).toContain('.top-action-more{display:inline-flex')
+  })
+
+  it('the panel cannot be wider or taller than the screen', () => {
+    const body = ruleBody('.top-more-panel')
+    expect(body).toContain('max-width:calc(100vw-44px)')
+    expect(body).toContain('overflow-y:auto')
+  })
+})
+
+describe('#1276 TopChrome — "More actions" holds every folded action', () => {
+  const handlers = () => ({
+    onGraph: vi.fn(), onCoverage: vi.fn(), onRerun: vi.fn(), onCompare: vi.fn(),
+    onDownloadSummary: vi.fn(), onPrintSummary: vi.fn(), onDownloadSigma: vi.fn(),
+    onRevalidate: vi.fn(), onDownloadNavigator: vi.fn(), bundleValidation: 'unknown' as const,
+  })
+  const toggle = () => screen.getByRole('button', { name: 'More actions' })
+  const panel = () => screen.getByRole('dialog', { name: 'More actions' })
+  const open = () => { fireEvent.click(toggle()); return panel() }
+
+  it('the button announces the panel and its state', () => {
+    renderTopChrome()
+    expect(toggle().closest('.top-action-more')).toBeTruthy()
+    expect(toggle()).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    open()
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it.each([
+    ['Graph', 'onGraph', []],
+    ['Coverage', 'onCoverage', []],
+    ['Relancer', 'onRerun', []],
+    ['Comparer', 'onCompare', []],
+    ['Summary · MD', 'onDownloadSummary', []],
+    ['Summary · HTML', 'onPrintSummary', []],
+    ['Navigator layer · Enterprise', 'onDownloadNavigator', ['enterprise-attack']],
+    ['Navigator layer · Mobile', 'onDownloadNavigator', ['mobile-attack']],
+    ['Navigator layer · ICS', 'onDownloadNavigator', ['ics-attack']],
+    ['Detection rules · 3', 'onDownloadSigma', []],
+    ['Revalidate', 'onRevalidate', []],
+  ] as const)('« %s » runs %s, then closes the panel and returns the focus', (name, handler, args) => {
+    const h = handlers()
+    renderTopChrome(h)
+    fireEvent.click(within(open()).getByRole('button', { name }))
+    expect(h[handler]).toHaveBeenCalledTimes(1)
+    if (args.length) expect(h[handler]).toHaveBeenCalledWith(...args)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(toggle()).toHaveFocus()
+  })
+
+  it('links to the related reports', () => {
+    renderTopChrome()
+    expect(within(open()).getByRole('link', { name: 'Related reports' })).toHaveAttribute('href', '/related/job-1')
+  })
+
+  it('keeps the same disabled states and display conditions', () => {
+    renderTopChrome({ sigmaRuleCount: 0, onDownloadNavigator: undefined })
+    const inPanel = within(open())
+    expect(inPanel.getByRole('button', { name: 'Detection rules' })).toBeDisabled()
+    for (const name of ['Relancer', 'Comparer', 'Revalidate', /Navigator layer/]) {
+      expect(inPanel.queryByRole('button', { name })).not.toBeInTheDocument()
+    }
+  })
+
+  it('Escape closes it and returns the focus to the button', () => {
+    renderTopChrome()
+    const link = within(open()).getByRole('link', { name: 'Related reports' })
+    link.focus()
+    fireEvent.keyDown(link, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(toggle()).toHaveFocus()
+  })
+
+  it('closes when the focus leaves it, and on a click outside, but not on one inside', () => {
+    renderTopChrome()
+    const inside = within(open()).getByRole('button', { name: 'Graph' })
+    inside.focus()
+    fireEvent.pointerDown(inside)
+    expect(panel()).toBeInTheDocument()
+    fireEvent.blur(inside, { relatedTarget: screen.getByRole('button', { name: /Complete Review/ }) })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    open()
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
 

@@ -8,11 +8,11 @@
 // column), native checkboxes/inputs/buttons so Tab reaches every control, a
 // visible focus ring, state as text (never colour alone) and a polite live
 // region for the selection count and the copy feedback.  The page's existing
-// shortcuts (j/k/a/r/u, Review.tsx) act on the focused row — focusing a row
-// calls onFocusEntity — and no shortcut fires while a field of the table has
+// shortcuts (j/k/a/r/u, Review.tsx) act on the focused entity row — focusing it
+// calls onFocusEntity; a relationship row answers a/r/u itself (#1549) — and no shortcut fires while a field of the table has
 // the focus (the page's handler ignores INPUT/SELECT/TEXTAREA): the field wins.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { Entity, Relationship } from '../types'
 import {
   confPct, EVIDENCE_LABEL_HINT, heldTitle, SOURCE_LABEL, typeInk, typeLabel, typeSoft,
@@ -186,6 +186,7 @@ export default function TriageTable({
   // Explicit selection only: nothing is selected until the analyst ticks a row.
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [copyNote, setCopyNote] = useState<string | null>(null)
+  const [focusedRel, setFocusedRel] = useState<string | null>(null)
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const selectAllRef = useRef<HTMLInputElement>(null)
 
@@ -218,6 +219,9 @@ export default function TriageTable({
   }, [selected, rows.length])
 
   const switchResource = (res: TriageResource) => {
+    // The focused row belongs to the tab being left: a key must not write it unseen.
+    setFocusedRel(null)
+    onFocusEntity?.(null)
     setResource(res)
     setSelected(new Set())
     setFilter({ text: '', state: 'all', type: 'all' })
@@ -247,6 +251,48 @@ export default function TriageTable({
     if (resource === 'entities') onBulkEntities(ids, action)
     else onBulkRels(ids, action)
     setSelected(new Set())
+  }
+
+  /** A held claim is accepted on its own card only (ADR-0082): the table says so
+   *  instead of offering a button that does nothing. */
+  const heldRel = (row: TriageRow) =>
+    resource === 'relationships' && row.state === 'pending' && !!row.heldReason
+
+  /** The page's a/r/u keys write the focused ENTITY, so a relationship row never
+   *  hands its id to them: it keeps the focus here and answers the keys itself (#1549). */
+  const onRowFocus = (row: TriageRow) => {
+    setFocusedRel(resource === 'relationships' ? row.id : null)
+    onFocusEntity?.(resource === 'relationships' ? null : row.id)
+  }
+  const onRowKey = (event: KeyboardEvent<HTMLTableRowElement>, row: TriageRow) => {
+    if (resource !== 'relationships') return
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    if ((event.target as HTMLElement).tagName === 'INPUT') return
+    const key = event.key.toLowerCase()
+    if (!['a', 'r', 'u', 'j', 'k', 'arrowdown', 'arrowup'].includes(key)) return
+    // Kept from the page's own listener: j/k would focus an entity this tab does
+    // not show, and a/r/u would then write that entity as well as this row.
+    event.stopPropagation()
+    const action = ({ a: 'accept', r: 'reject', u: 'reset' } as Record<string, TriageAction>)[key]
+    if (!action || readOnly || event.repeat) return
+    event.preventDefault()
+    if (action === 'accept' && heldRel(row)) {
+      if (copyTimer.current) clearTimeout(copyTimer.current)
+      setCopyNote('Held for review: accept it on its own card')
+      copyTimer.current = setTimeout(() => setCopyNote(null), 4000)
+      return
+    }
+    decideRow(row, action)
+  }
+
+  /** One row's decision.  onAccept/onReject/onReset are the ENTITY mutations:
+   *  a relationship row goes through the relationship route instead (#1549). */
+  const decideRow = (row: TriageRow, action: TriageAction) => {
+    if (action === 'accept' && heldRel(row)) return
+    if (resource === 'relationships') onBulkRels([row.id], action)
+    else if (action === 'accept') onAccept(row.id)
+    else if (action === 'reject') onReject(row.id)
+    else onReset(row.id)
   }
 
   /** The defanged display form of a row's main value — also exactly what the
@@ -416,8 +462,9 @@ export default function TriageTable({
               <tr
                 key={row.id}
                 data-row-id={row.id}
-                className={focusedId === row.id ? 'tt-focused' : undefined}
-                onFocusCapture={() => onFocusEntity?.(row.id)}
+                className={(resource === 'relationships' ? focusedRel : focusedId) === row.id ? 'tt-focused' : undefined}
+                onFocusCapture={() => onRowFocus(row)}
+                onKeyDown={event => onRowKey(event, row)}
               >
                 {!readOnly && (
                   <td className="tt-sel">
@@ -459,19 +506,20 @@ export default function TriageTable({
                   <td className="tt-actions">
                     <button
                       className={`mbtn ok ${row.state === 'accepted' ? 'on' : ''}`}
-                      onClick={() => (row.state === 'accepted' ? onReset(row.id) : onAccept(row.id))}
-                      title="Accept (A)"
+                      onClick={() => decideRow(row, row.state === 'accepted' ? 'reset' : 'accept')}
+                      disabled={heldRel(row)}
+                      title={heldRel(row) ? 'Held for review: accept it on its own card' : 'Accept (A)'}
                       aria-label={`Accept ${disp}`}
                     >✓</button>
                     <button
                       className={`mbtn no ${row.state === 'rejected' ? 'on' : ''}`}
-                      onClick={() => (row.state === 'rejected' ? onReset(row.id) : onReject(row.id))}
+                      onClick={() => decideRow(row, row.state === 'rejected' ? 'reset' : 'reject')}
                       title="Reject (R)"
                       aria-label={`Reject ${disp}`}
                     >✗</button>
                     <button
                       className="mbtn"
-                      onClick={() => onReset(row.id)}
+                      onClick={() => decideRow(row, 'reset')}
                       title="Reset to pending (U)"
                       aria-label={`Reset ${disp} to pending`}
                     >↺</button>
