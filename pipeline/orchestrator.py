@@ -784,7 +784,12 @@ class _Run:
             ocr_timeout_check,
             reference_date_error,
         )
-        from pipeline.stage2_extraction import defangs_a_technology, refang, refang_with_offsets
+        from pipeline.stage2_extraction import (
+            defangs_a_technology,
+            defangs_an_unknown_suffix,
+            refang,
+            refang_with_offsets,
+        )
 
         t0 = time.monotonic()
         self.hooks.check_timeout()
@@ -813,7 +818,8 @@ class _Run:
         # Refang immediately so entity values (stored refanged) can be found in
         # the displayed text.  "keepassxc[.]us[.]org" → "keepassxc.us.org"
         self.r.text = refang(raw_text)
-        if defangs_a_technology(raw_text, self.r.text):
+        if (defangs_a_technology(raw_text, self.r.text)
+                or defangs_an_unknown_suffix(raw_text, self.r.text)):
             self.r.source = (raw_text, refang_with_offsets(raw_text)[1])
         t_ingest = time.monotonic() - t0
 

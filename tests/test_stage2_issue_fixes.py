@@ -138,7 +138,8 @@ class TestPunycodeTld:
         assert _values("Then foo.xn--p1ai_bar returns.", EntityType.DOMAIN) == []
 
     def test_a_two_letter_tld_is_unchanged(self):
-        assert _values("Seen at test.xn now.", EntityType.DOMAIN) == ["test.xn"]
+        assert _values("Seen at test.ru now.", EntityType.DOMAIN) == ["test.ru"]
+        assert _values("Seen at test.xn now.", EntityType.DOMAIN) == []      # no such TLD (#1374)
         assert _values("An example.com-based lure.", EntityType.DOMAIN) == ["example.com"]
 
 

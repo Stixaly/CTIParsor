@@ -452,6 +452,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "A domain the report writes defanged is kept when it reads like a technology name: asp[.]net beside "
      "ASP.NET (#1392)",
      "extraction"),
+    ("d18962b9", "2026-12-25",
+     "A dotted name whose suffix is no top-level domain (agent.pdb, net.webclient) is no longer a domain, "
+     "a bare filename is read in any script, and a fragment of a longer filename is refused (#1374, #1376)",
+     "extraction"),
 )
 
 

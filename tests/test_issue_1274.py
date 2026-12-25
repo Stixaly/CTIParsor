@@ -145,7 +145,7 @@ def test_parse_ignores_review_fields_emitted_by_the_model_anyway():
 
 # ── 3. figure block split across chunks + host artifacts (#958 item 4) ────────
 
-TAIL_IOC = "tail-ioc-958.example"
+TAIL_IOC = "tail-ioc-958.com"
 
 
 def _split_figure_report() -> str:

@@ -76,7 +76,7 @@ _DATA_FILES = (
     "attack_retrieval_corpus.json", "attack_retrieval_embeddings.npy",
     "warninglists.json", "legitimate_observables.json", "attack_revoked.json",
     "gazetteer_policy.json", "gazetteer_context_rules.json",
-    "mitre_embeddings_manifest.json", "attack_manifest.json",
+    "mitre_embeddings_manifest.json", "attack_manifest.json", "iana_tlds.json",
 )
 
 # Distributions whose version can change an extraction or a bundle.

@@ -39,15 +39,15 @@ T = EntityType
 
 FIGURE_VICTIM = render_block(2, FigureRead(
     kind="table",
-    verbatim_text=["mail.contoso.example"],
+    verbatim_text=["mail.contoso-lab.com"],
     edges=[],
-    iocs=["mail.contoso.example"],
+    iocs=["mail.contoso-lab.com"],
     provider="vllm", model="test", elapsed_s=0.0,
 ))
 
 FIGURE_C2 = render_block(1, FigureRead(
     kind="network-diagram",
-    verbatim_text=["185.220.101.4 -> beacon.evil.example"],
+    verbatim_text=["185.220.101.4 -> beacon.evil-lab.com"],
     edges=[],
     iocs=["185.220.101.4"],
     provider="vllm", model="test", elapsed_s=0.0,
@@ -55,7 +55,7 @@ FIGURE_C2 = render_block(1, FigureRead(
 
 REPORT_WITH_FIGURE = f"""# Victimology
 
-The victim's mail server mail.contoso.example was compromised.
+The victim's mail server mail.contoso-lab.com was compromised.
 
 {FIGURE_VICTIM}
 
@@ -96,7 +96,7 @@ def test_a_figure_only_observable_gets_source_figure_and_lower_confidence():
 
 def test_an_observable_cited_in_text_and_figure_keeps_the_text_source():
     entities = extract_entities(REPORT_WITH_FIGURE)
-    [mail] = [e for e in entities if e.value == "mail.contoso.example"]
+    [mail] = [e for e in entities if e.value == "mail.contoso-lab.com"]
     assert mail.source == "ioc"          # cited in the prose too: the text read wins
     assert mail.confidence == pytest.approx(1.0)
 
@@ -132,7 +132,7 @@ def _build(entities, report_text, llm=None):
 
 
 def test_the_ledger_shows_which_figure_an_observable_was_read_in():
-    entities = [RawEntity(value="mail.contoso.example", entity_type=T.DOMAIN),
+    entities = [RawEntity(value="mail.contoso-lab.com", entity_type=T.DOMAIN),
                 RawEntity(value="185.220.101.4", entity_type=T.IPV4),
                 RawEntity(value="45.77.12.9", entity_type=T.IPV4)]
     bundle, ledger = _build(entities, REPORT_WITH_FIGURE)
@@ -151,12 +151,12 @@ def test_the_ledger_shows_which_figure_an_observable_was_read_in():
 
 
 def test_a_victim_observable_gets_no_indicator_and_a_ledger_reason():
-    entities = [RawEntity(value="mail.contoso.example", entity_type=T.DOMAIN)]
+    entities = [RawEntity(value="mail.contoso-lab.com", entity_type=T.DOMAIN)]
     bundle, ledger = _build(entities, REPORT_WITH_FIGURE)
     indicators = [o for o in bundle.objects if o["type"] == "indicator"]
     assert indicators == []
     scos = [o for o in bundle.objects if o["type"] == "domain-name"]
-    assert [o["value"] for o in scos] == ["mail.contoso.example"]   # the SCO ships
+    assert [o["value"] for o in scos] == ["mail.contoso-lab.com"]   # the SCO ships
     [info] = [i for i in ledger["objects"].values() if i.get("no_indicator")]
     assert info["no_indicator"] == "role:victim"
     assert info["role"] == "victim" and info["role_reason"] == "victim_named"
@@ -274,7 +274,7 @@ def test_a_wrapped_hash_read_only_in_a_figure_is_downgraded_too():
 
 def test_association_indicator_path_records_figures_on_the_sco():
     fig = render_block(1, FigureRead(kind="network-diagram",
-                                      verbatim_text=["185.220.101.4 -> beacon.evil.example"],
+                                      verbatim_text=["185.220.101.4 -> beacon.evil-lab.com"],
                                       edges=[], iocs=["185.220.101.4"],
                                       provider="vllm", model="test", elapsed_s=0.0))
     report = f"# IOCs\nThe malware beacons out.\n\n{fig}\n"
@@ -292,20 +292,20 @@ def test_association_indicator_path_records_figures_on_the_sco():
 
 
 def test_association_role_hold_records_figures_on_the_sco():
-    fig = render_block(3, FigureRead(kind="table", verbatim_text=["mail.contoso.example"],
+    fig = render_block(3, FigureRead(kind="table", verbatim_text=["mail.contoso-lab.com"],
                                       edges=[], iocs=[], provider="vllm", model="test",
                                       elapsed_s=0.0))
     report = f"# Victimology\nThe victim's mail server was hit.\n\n{fig}\n"
-    entities = [RawEntity(value="mail.contoso.example", entity_type=T.DOMAIN)]
+    entities = [RawEntity(value="mail.contoso-lab.com", entity_type=T.DOMAIN)]
     llm = LLMEnrichmentResult(
         malware_families=["BadRabbit"],
-        ioc_associations=[IoCAssociation(ioc_value="mail.contoso.example",
+        ioc_associations=[IoCAssociation(ioc_value="mail.contoso-lab.com",
                                          malware_name="BadRabbit")],
     )
     bundle, ledger = _build(entities, report, llm=llm)
     assert [o for o in bundle.objects if o["type"] == "indicator"] == []   # no Indicator
     sco_id = next(e["stix_id"] for e in ledger["entities"]
-                  if e["value"] == "mail.contoso.example" and e.get("stix_id"))
+                  if e["value"] == "mail.contoso-lab.com" and e.get("stix_id"))
     entry = ledger["objects"][sco_id]
     assert entry["no_indicator"] == "role:victim"
     assert entry.get("figures") == ["figure:3"]
