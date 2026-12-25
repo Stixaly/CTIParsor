@@ -223,6 +223,7 @@ CTIParsor/
 │       ├── gazetteer_policy.json  # Decision per gazetteer form (CASE, CONTEXT, RETAIN), built by build_gazetteer_policy.py
 │       ├── gazetteer_context_rules.json # The naming constructions that qualify each CONTEXT form (step 2)
 │       ├── warninglists.json      # MISP warninglists (CC0) behind benign.py: security vendors' blogs, sandboxes, the 10,000 most popular domains
+│       ├── iana_tlds.json         # IANA's top-level domains, which a domain's suffix is checked against (#1374)
 │       ├── attack_revoked.json    # Revoked ATT&CK ids and what replaced them
 │       ├── attack_relationships.json # 20 015 curated ATT&CK edges (Stage 4b grounding)
 │       ├── attack_manifest.json   # The default track's release (19.2), what was checked against a rebuild, sha256 of its files (ADR-0087)
