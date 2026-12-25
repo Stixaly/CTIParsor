@@ -24,6 +24,8 @@ const BUNDLE_CHANGED_MARK = 'the bundle changed since the preview'
  *  row's `status` when that is a short (non-empty, <= 40 chars) string, nothing
  *  else.  `errorDetail` is left alone — other pages rely on its raw fallback. */
 const ERROR_PUSH_502 = 'OpenCTI could not be reached or refused the export; the attempt is recorded in the export history.'
+/** The draft workspace could not be opened: the API writes no ledger row for it (#1550). */
+const ERROR_DRAFT_502 = 'OpenCTI could not be reached or refused to open the draft workspace; nothing was sent. You can export again.'
 const ERROR_PUSH_503 = 'The OpenCTI token is not available; ask an administrator.'
 const ERROR_PUSH_409 = 'The export was refused (HTTP 409).'
 
@@ -96,6 +98,8 @@ function parseExportError(e: unknown): ExportErrorInfo {
 function describeExportError(info: ExportErrorInfo): string {
   switch (info.status) {
     case 502: {
+      if (info.detail !== null && typeof info.detail === 'object'
+          && (info.detail as { error?: unknown }).error === 'draft_unavailable') return ERROR_DRAFT_502
       const rowStatus = info.detail !== null && typeof info.detail === 'object'
         ? (info.detail as { status?: unknown }).status
         : undefined
@@ -534,7 +538,7 @@ export default function TopChrome({
             More actions
           </button>
           {moreOpen && (
-            <div className="top-more-panel" role="dialog" aria-label="More actions">
+            <div className="top-more-panel" role="dialog" aria-label="More actions" tabIndex={-1}>
               {pageActions.map(action => renderAction(action, 'btn-ghost', closeMore))}
               {onDownloadNavigator && (Object.keys(NAVIGATOR_DOMAINS) as NavigatorDomain[]).map(domain =>
                 renderAction({

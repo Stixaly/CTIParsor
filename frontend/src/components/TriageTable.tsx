@@ -265,12 +265,23 @@ export default function TriageTable({
     onFocusEntity?.(resource === 'relationships' ? null : row.id)
   }
   const onRowKey = (event: KeyboardEvent<HTMLTableRowElement>, row: TriageRow) => {
-    if (readOnly || resource !== 'relationships' || event.repeat) return
+    if (resource !== 'relationships') return
     if (event.ctrlKey || event.metaKey || event.altKey) return
     if ((event.target as HTMLElement).tagName === 'INPUT') return
-    const action = ({ a: 'accept', r: 'reject', u: 'reset' } as const)[event.key.toLowerCase() as 'a' | 'r' | 'u']
-    if (!action) return
+    const key = event.key.toLowerCase()
+    if (!['a', 'r', 'u', 'j', 'k', 'arrowdown', 'arrowup'].includes(key)) return
+    // Kept from the page's own listener: j/k would focus an entity this tab does
+    // not show, and a/r/u would then write that entity as well as this row.
+    event.stopPropagation()
+    const action = ({ a: 'accept', r: 'reject', u: 'reset' } as Record<string, TriageAction>)[key]
+    if (!action || readOnly || event.repeat) return
     event.preventDefault()
+    if (action === 'accept' && heldRel(row)) {
+      if (copyTimer.current) clearTimeout(copyTimer.current)
+      setCopyNote('Held for review: accept it on its own card')
+      copyTimer.current = setTimeout(() => setCopyNote(null), 4000)
+      return
+    }
     decideRow(row, action)
   }
 

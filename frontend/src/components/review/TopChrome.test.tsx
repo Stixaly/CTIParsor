@@ -235,6 +235,22 @@ describe('TopChrome — the OpenCTI export wiring (#1142)', () => {
     expect(container.querySelector('script')).toBeNull()
   })
 
+  it('a draft that could not be opened is not announced as recorded in the history (#1550)', async () => {
+    api.previewOpenCtiExport.mockResolvedValue(previewFor('opencti', 1))
+    api.exportToOpenCti.mockRejectedValue(new Error('502: ' + JSON.stringify({
+      detail: { error: 'draft_unavailable', destination: 'opencti', detail: 'ConnectError: secret' },
+    })))
+    const { container } = renderTopChrome()
+    await openDialog()
+    await previewChosen('opencti')
+    await screen.findByText(COUNTER(1))
+    fireEvent.click(screen.getByRole('button', { name: /^Export$/ }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('nothing was sent. You can export again.')
+    expect(alert).not.toHaveTextContent('export history')
+    expect(container.textContent).not.toContain('secret')
+  })
+
   it('omits a 502 ledger status longer than 40 characters', async () => {
     const long = 'x'.repeat(41)
     api.previewOpenCtiExport.mockResolvedValue(previewFor('opencti', 1))

@@ -217,6 +217,7 @@ describe('TriageTable alone', () => {
     expect(accept).toBeDisabled()
     expect(accept.title).toContain('Held for review')
     fireEvent.keyDown(screen.getByRole('button', { name: /^Reject evil/ }), { key: 'a' })
+    expect(screen.getByText('Held for review: accept it on its own card')).toBeInTheDocument()
     expect(props.onBulkRels).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: /^Reject evil/ }))
     expect(props.onBulkRels).toHaveBeenCalledWith(['r1'], 'reject')
@@ -285,6 +286,7 @@ const REVIEW_ENTITIES: Entity[] = [
 const api = vi.hoisted(() => ({
   updateEntity: vi.fn(() => Promise.resolve({})),
   updateRelationship: vi.fn(() => Promise.resolve({})),
+  bulkUpdateRelationships: vi.fn(() => Promise.resolve({ updated: 1 })),
   fetchJob: vi.fn(),
   fetchEntities: vi.fn(),
   fetchRelationships: vi.fn(),
@@ -313,7 +315,7 @@ vi.mock('../api/client', async importOriginal => {
     waitForBundleCurrent: vi.fn(() => Promise.resolve(true)),
     fetchBundleWithVerdict: vi.fn(() => Promise.resolve({ bundle: {}, validation: 'validated', exportMode: 'all' })),
     bulkUpdateEntities: vi.fn(() => Promise.resolve({ updated: 0 })),
-    bulkUpdateRelationships: vi.fn(() => Promise.resolve({ updated: 0 })),
+    bulkUpdateRelationships: api.bulkUpdateRelationships,
     sourceUrl: (id: string) => `/api/jobs/${id}/source`,
     detectionsExportUrl: (id: string) => `/api/jobs/${id}/detections/export`,
     apiFetch: (input: string, init?: RequestInit) => globalThis.fetch(input, { ...init, credentials: 'same-origin' }),
@@ -429,5 +431,19 @@ describe('TriageTable inside Review (same mutations as the review)', () => {
     fireEvent.keyDown(window, { key: 'a' })
     await waitFor(() =>
       expect(api.updateEntity).toHaveBeenCalledWith('job-1', 'e-high', { accepted: true, decision_origin: 'human' }))
+  })
+
+  it('a key on a focused relationship row never writes an entity, even after j (#1549)', async () => {
+    renderReview()
+    await screen.findAllByText('WellMess', {}, { timeout: 10_000 })
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Relationships \(/ }))
+    const row = document.querySelector('tr[data-row-id]') as HTMLElement
+    const button = within(row).getByRole('button', { name: /^Reject / })
+    fireEvent.focus(button)
+    fireEvent.keyDown(button, { key: 'j' })
+    fireEvent.keyDown(button, { key: 'r' })
+    await waitFor(() => expect(api.bulkUpdateRelationships).toHaveBeenCalledTimes(1))
+    expect(api.updateEntity).not.toHaveBeenCalled()
   })
 })
