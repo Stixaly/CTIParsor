@@ -10,13 +10,16 @@ pipeline.regex_safety.
 """
 
 import ipaddress
+import json
 import re
 import sys
 from bisect import bisect_right
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse, urlsplit
 
@@ -497,6 +500,27 @@ def _domain_accepted(domain: str) -> bool:
     """Is this `_DOMAIN_PATTERN` match short enough to be a DNS name?"""
     return len(domain) <= _DOMAIN_MAX_LENGTH
 
+
+# Suffixes the IANA root does not hold but malware resolves: Tor, Namecoin and
+# EmerDNS.  Their other suffixes (.lib, .coin, .emc) read as file or code names.
+_ALTERNATIVE_ROOT_TLDS = frozenset({"onion", "bit", "bazar"})
+
+
+def _load_tlds() -> frozenset[str]:
+    """The top-level domains of the embedded IANA list, and the alternative roots."""
+    path = Path(__file__).parent / "data" / "iana_tlds.json"
+    return frozenset(json.loads(path.read_text(encoding="utf-8"))["tlds"]) | _ALTERNATIVE_ROOT_TLDS
+
+
+_TLDS = _load_tlds()
+
+
+def _known_suffix(domain: str, source: tuple[str, list[int]] | None, start: int, end: int) -> bool:
+    """Can `domain` (refanged[start:end], lower case) be a DNS name by its last label (#1374)?
+    "agent.pdb" and "net.webclient" have the shape of one.  A name the author wrote
+    neutralised ("host[.]corp") is an indicator whatever its suffix."""
+    return domain.rsplit(".", 1)[-1] in _TLDS or _written_defanged(source, start, end, domain)
+
 # URLs complètes (http/https/ftp + domaine + chemin optionnel)
 _URL_PATTERN = _compile_pattern(
     r"(?:https?|ftp)://[a-zA-Z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+",
@@ -579,12 +603,43 @@ _WIN_PATH_PATTERN = _compile_pattern(
 # _DOMAIN_PATTERN, which derives its own exclusion list from it — see the
 # comment there). The lookbehind skips filenames that are already part of a
 # captured path (preceded by "/" or "\") so we don't double-extract them.
+# A name may be in any script ("Матеріали_конференції_pdf.exe", #1376).  The
+# lookarounds keep this pattern on `re`, whose `\w` is Unicode: RE2's is ASCII.
 _BARE_FILENAME_PATTERN = _compile_pattern(
     r"(?<![\w./\\-])"                          # not mid-word and not inside a path
-    r"([A-Za-z0-9_][\w.-]*\.(?:" + _MALWARE_FILE_EXTS + r"))"
+    r"(\w[\w.-]*\.(?:" + _MALWARE_FILE_EXTS + r"))"
     r"(?![\w-])",                              # full extension, nothing trailing
     re.IGNORECASE,
 )
+
+# A filename with spaces in it (#1376) is read only where the text marks both its
+# ends: quotes, Markdown code, parentheses, or a table cell.  No `\w` and no
+# lookaround, so RE2 and `re` read it alike.  What the content must be is checked by
+# _spaced_filename.
+_QUOTES = "\"“”„«»`'‘’"
+_BOUNDED_FILENAME_PATTERN = _compile_pattern(
+    r"([" + _QUOTES + r"(|])([^" + _QUOTES + r"()|<>:/\\?*\r\n]{1,120}\.(?:" + _MALWARE_FILE_EXTS + r"))"
+    r"[ *]{0,4}[" + _QUOTES + r")|]",
+    re.IGNORECASE,
+)
+_SPACED_FILENAME_MAX_WORDS = 10
+# Words of a command or of a sentence: between quotes, "run the file update.exe" and
+# "wscript doc.vbs" are not one filename.
+_NOT_IN_A_FILENAME = frozenset((
+    "a an the this that is was are were via using run runs running ran execute executes executed start starts "
+    "detects creates writes deletes installs contains "
+    "launch launches open opens drop drops dropped download downloads downloaded load loads call calls "
+    "named called file files python python3 powershell pwsh cmd wscript cscript rundll32 regsvr32 mshta msiexec "
+    "bash sh sudo java node perl ruby php start-process iex curl wget chmod"
+).split())
+# Nouns that say what the next name is: "the Winnti Dropper Install.exe" names Install.exe.
+_FILENAME_LABELS = frozenset((
+    "name filename file archive attachment document dropper downloader loader payload script binary executable "
+    "installer library driver malware trojan backdoor implant sample process module dll exe zip rar "
+    "md5 sha1 sha256 sha512"
+).split())
+# What may stand before the first word of a sentence, a cell or a list item.
+_SEGMENT_START = frozenset(".!?:;\"“”„«»`'‘’([{|*•→>-–—=")
 
 # Unix / Linux file paths — must start with a recognised system root directory
 # to avoid false positives on prose fragments.
@@ -739,6 +794,18 @@ def defangs_a_technology(written: str, text: str) -> bool:
     refanged: it then holds that name more often than `written` does."""
     before, after = written.lower(), text.lower()
     return any(after.count(name) > before.count(name) for name in _TECH_NAMES)
+
+
+def defangs_an_unknown_suffix(written: str, text: str) -> bool:
+    """Did the report write a name whose suffix is no known TLD defanged, as
+    "host[.]corp" (#1374)?  `text` is `written` refanged."""
+    if written == text:
+        return False
+    before, after = (
+        Counter(m.group().lower() for m in _DOMAIN_PATTERN.finditer(t)
+                if m.group().lower().rsplit(".", 1)[-1] not in _TLDS)
+        for t in (written, text))
+    return any(count > before[name] for name, count in after.items())
 
 
 def cite_defanged_names(text: str, source: tuple[str, list[int]], entities: list[RawEntity]) -> None:
@@ -1615,6 +1682,9 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
         if domain in _TECH_NAMES and not _written_defanged(source, start, end, domain):
             _discard("technology_name", m.group())
             continue
+        if not _known_suffix(domain, source, start, end):
+            _discard("unknown_tld", m.group())
+            continue
         # The host of a URL or an e-mail is not a second observable, but only where it
         # is written as that host: the same domain listed on its own elsewhere is one
         # the author gives as an indicator, and it is kept.
@@ -1642,6 +1712,8 @@ def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None
             continue
         if domain in _TECH_NAMES and not _written_defanged(source, start, end, domain):
             continue
+        if not _known_suffix(domain, source, start, end):
+            continue          # counted by the domain pass above
         if _in_spans(start, email_spans):
             continue
         if any(s <= start < e for s, e in url_spans):
@@ -1846,6 +1918,49 @@ def _extract_file_paths(text: str) -> list[RawEntity]:
     return results
 
 
+def _spaced_filename(text: str, opening: int, name: str) -> bool:
+    """Is `name`, found after the mark text[opening], one filename with spaces in it?"""
+    words = name.split(" ")
+    if not 2 <= len(words) <= _SPACED_FILENAME_MAX_WORDS or not all(words):
+        return False
+    if any(w.lower() in _NOT_IN_A_FILENAME or w[0] in "-%$" for w in words):
+        return False
+    if any(w.rsplit(".", 1)[-1].lower() in _KNOWN_FILE_EXTS for w in words[:-1] if "." in w):
+        return False                      # "loader.dll and update.exe"
+    mark = text[opening]
+    if mark == "(":
+        # Parentheses also hold prose: only a name with no Latin word before its last one.
+        return all(not w.isascii() for w in words[:-1])
+    if mark == "|":
+        # A cell also holds prose: only one that follows a "File name" cell.
+        label = text[max(0, opening - 40):opening].rsplit("|", 1)[-1].strip(" *").lower()
+        return label in ("file name", "filename", "file", "name", "file names", "filenames")
+    return not (opening and text[opening - 1].isalnum())      # an apostrophe or a closing quote
+
+
+def _starts_mid_name(text: str, start: int, name: str) -> bool:
+    """Can the word before `name` (at text[start]) be the head of the same filename (#1376)?
+    "K-Lite Codec Pack.exe" is not the file Pack.exe, and prose does not say where the
+    name starts."""
+    if start < 2 or text[start - 1] not in " \n":
+        return False
+    head = start - 1
+    while head and start - head <= 64 and (text[head - 1].isalnum() or text[head - 1] in "_-&+'"):
+        head -= 1
+    word = text[head:start - 1]
+    if not word:
+        return False
+    if not name[0].isascii():
+        return not word[0].isascii()      # the same foreign script, or close enough
+    if text[start - 1] == "\n" or not (word[0].isupper() and name[0].isupper()):
+        return False
+    if word.lower() in _FILENAME_LABELS:
+        return False
+    # The capital of a sentence's or a line's first word says nothing.
+    before = text[max(0, head - 3):head].rstrip(" ")
+    return bool(before) and before[-1] != "\n" and before[-1] not in _SEGMENT_START
+
+
 def _extract_bare_filenames(text: str, source: tuple[str, list[int]] | None = None) -> list[RawEntity]:
     """
     Extract bare filenames (no directory) that carry an executable / script /
@@ -1856,9 +1971,22 @@ def _extract_bare_filenames(text: str, source: tuple[str, list[int]] | None = No
     """
     results: list[RawEntity] = []
     seen: set[str] = set()
+    spaced: list[tuple[int, int]] = []
+    for m in _BOUNDED_FILENAME_PATTERN.finditer(text):
+        v = m.group(2).strip(" *")
+        if _spaced_filename(text, m.start(1), v):
+            spaced.append(m.span(2))
+            if v.lower() not in seen:
+                seen.add(v.lower())
+                results.append(RawEntity(value=v, entity_type=EntityType.FILE))
     for m in _BARE_FILENAME_PATTERN.finditer(text):
         v = m.group(1).strip()
         start, end = m.span(1)
+        if _in_spans(start, spaced):
+            continue                      # the last word of a name kept whole above
+        if _starts_mid_name(text, start, v):
+            _discard("partial_filename", v)
+            continue
         if v.lower() in _TECH_NAMES and not _written_defanged(source, start, end, v.lower()):
             _discard("technology_name", v)
             continue

@@ -553,7 +553,14 @@ chunks (#973). The reasons: `version_number` (an IPv4 address after a version wo
 unless a port follows), `technology_name` (`ASP.NET`, `Node.js`, unless written
 defanged), `imphash`, `ja3`, `commit_id` and `non_file_hash` (a hex run labelled
 as one of those, not as a file hash), `invalid_prefix_length` (an IPv6 address
-written with an impossible prefix, `/200`; the address itself is kept). An IPv4 range (`203.0.113.0/24`) is one `ipv4`
+written with an impossible prefix, `/200`; the address itself is kept), `unknown_tld`
+(a dotted name whose last label is no top-level domain, `agent.pdb` or
+`net.webclient`; the list is IANA's, embedded in `pipeline/data/iana_tlds.json`, plus
+`.onion`, `.bit` and `.bazar`; a name written defanged, `host[.]corp`, is kept
+whatever its suffix), `partial_filename` (`Pack.exe` in "K-Lite Codec Pack.exe": the
+word before it may belong to the name, and prose does not say where the name starts;
+the whole name is kept between quotes, in Markdown code or in a "File name" cell).
+An IPv4 range (`203.0.113.0/24`) is one `ipv4`
 entity with its prefix; SHA-512 is a hash type of its own.
 
 ### 2. Sliding-window chunk overlap (Stage 1)
