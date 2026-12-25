@@ -257,9 +257,11 @@ def create_relationship(job_id: str, body: RelCreate):
         raise HTTPException(400, f"Unknown relationship_type '{body.relationship_type}'. "
                                  f"Valid types: {', '.join(VALID_REL_TYPES)}")
     # A blank end names no object: the claim would be accepted with nothing to export (issue #494).
-    if not body.source_value.strip():
+    source_value = body.source_value.strip()
+    target_value = body.target_value.strip()
+    if not source_value:
         raise HTTPException(400, "source_value must not be empty")
-    if not body.target_value.strip():
+    if not target_value:
         raise HTTPException(400, "target_value must not be empty")
     with get_conn() as conn:
         require_job(conn, job_id)
@@ -284,8 +286,8 @@ def create_relationship(job_id: str, body: RelCreate):
                         "confidence,accepted,evidence_text,evidence_label,times_json,assertion_json,"
                         "decision_origin,decided_at) "
                         "VALUES (?,?,?,?,?,?,1,?,?,?,?,?,?)",
-                        (rid, job_id, body.source_value.strip(), body.relationship_type,
-                         body.target_value.strip(), body.confidence, body.evidence_text, _label,
+                        (rid, job_id, source_value, body.relationship_type,
+                         target_value, body.confidence, body.evidence_text, _label,
                          times_to_json(_times), assertion_to_json(_assertion), decisions.HUMAN, now),
                     )
                 except ForeignKeyViolation as exc:
@@ -300,7 +302,9 @@ def create_relationship(job_id: str, body: RelCreate):
                 renew_retention(conn, job_id)
     _shown_start, _shown_stop = display_bounds(_times)
     return {
-        "id": rid, "job_id": job_id, **body.model_dump(), "evidence_label": _label,
+        "id": rid, "job_id": job_id, **body.model_dump(),
+        "source_value": source_value, "target_value": target_value,
+        "evidence_label": _label,
         "assertion": _assertion.model_dump(mode="json"),
         "start_time": _shown_start, "stop_time": _shown_stop,
         "times": [a.model_dump(mode="json", exclude_none=True) for a in _times],
