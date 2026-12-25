@@ -849,6 +849,10 @@
          <lastmod>2026-12-25</lastmod>
     </url>
     <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/messaging-ingestion-1024/</loc>
+         <lastmod>2026-12-25</lastmod>
+    </url>
+    <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/multilingual-ocr-679/</loc>
          <lastmod>2026-12-25</lastmod>
     </url>
@@ -926,6 +930,10 @@
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/settings-recommendation-1458/</loc>
+         <lastmod>2026-12-25</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/stage-ablation-1424/</loc>
          <lastmod>2026-12-25</lastmod>
     </url>
     <url>
