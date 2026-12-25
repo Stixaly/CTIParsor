@@ -131,9 +131,10 @@ _GLINER_LABELS = _configured_labels()
 # the limit with a margin for the special tokens and the label prompt: a chunk
 # is built word by word while it stays under _CHUNK_TOKENS tokens.  Without a
 # tokenizer — or with GLINER_CHUNK_TOKENS=0, the kill switch — the previous
-# char-based windows (_CHUNK_CHARS / _OVERLAP_CHARS) apply, and whatever the
-# model then does not read in full is reported (GLiNER_UNREAD_WARN_RATIO,
-# see GLiNERRun.note).
+# char-based windows (_CHUNK_CHARS / _OVERLAP_CHARS) apply.  With a tokenizer,
+# whatever the model then does not read in full is measured and reported
+# (GLINER_UNREAD_WARN_RATIO); without one the share read cannot be measured,
+# and the run says so (see GLiNERRun.note).
 #
 # Bounded (#1246): GLINER_CHUNK_CHARS=0 or negative used to read zero chunks and
 # the stage was still recorded `ran` with 0 entities — now the read warns and
@@ -357,6 +358,7 @@ class GLiNERRun:
     truncated_chunks: int = 0     # answered chunks GLiNER cut to its token limit before reading them
     unread_chars: int = 0         # chars of the text in no window the model read in full (#1245)
     unread_ratio: float = 0.0     # unread_chars over the text length
+    unread_unmeasured: bool = False   # no tokenizer, and a window may be over the token limit (#1245)
     error: str = ""               # why nothing was loaded, or the last unanswered chunk's error
 
     @property
@@ -381,7 +383,8 @@ class GLiNERRun:
     def note(self) -> str:
         """What a stage that ran still has to say: chunks left unanswered, batches
         the batch API did not answer, chunks cut to the token limit, and — #1245 —
-        text no window read in full, once it passes GLINER_UNREAD_WARN_RATIO."""
+        text no window read in full, once it passes GLINER_UNREAD_WARN_RATIO, or
+        that this could not be measured."""
         parts = []
         if self.unanswered:
             parts.append(f"{self.unanswered} of {self.chunks} chunks unanswered: {self.error}")
@@ -392,6 +395,9 @@ class GLiNERRun:
         if self.unread_chars and self.unread_ratio > _UNREAD_WARN_RATIO:
             parts.append(f"{100 * self.unread_ratio:.0f}% of the text ({self.unread_chars} chars) "
                          f"read by no chunk")
+        if self.unread_unmeasured:
+            parts.append(f"share of the text read not measured (no tokenizer): chunks may be cut "
+                         f"at {_MODEL_TOKEN_LIMIT} tokens")
         return "; ".join(parts)
 
 
@@ -480,6 +486,8 @@ def run_gliner(text: str) -> GLiNERRun:
     windows are sized in tokens under the model's 384-token limit, so each is
     read in full (#1245); any text no window read in full is reported in the
     run (unread_chars / unread_ratio, and note() above GLINER_UNREAD_WARN_RATIO).
+    Without a tokenizer a window the model cuts cannot be measured: the run says
+    so (unread_unmeasured).
 
     Results are deduplicated by (value.lower(), entity_type) keeping the
     highest-confidence occurrence of each span.
@@ -523,6 +531,8 @@ def run_gliner(text: str) -> GLiNERRun:
         run.error = (f"the chunk size GLINER_CHUNK_CHARS={_CHUNK_CHARS} reads no chunk "
                      f"of the {len(text)} chars of text")
     run.unread_chars, run.unread_ratio = _unread_share(text, all_chunks, tokenizer)
+    # A window of at most _MODEL_TOKEN_LIMIT chars cannot hold more tokens than that.
+    run.unread_unmeasured = tokenizer is None and any(len(t) > _MODEL_TOKEN_LIMIT for t, _ in all_chunks)
 
     for batch_start in range(0, len(all_chunks), _BATCH_SIZE):
         batch      = all_chunks[batch_start : batch_start + _BATCH_SIZE]

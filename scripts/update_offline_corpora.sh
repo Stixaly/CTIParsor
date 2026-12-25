@@ -32,7 +32,6 @@ cd "$(dirname "$0")/.."
 source scripts/offline_lib_docker.sh
 
 VOLUME="ctiparsor_cti-cache"   # compose.yaml: `name: ctiparsor` + volume cti-cache
-IMAGE="alpine:latest"          # in every full bundle, so present with no pull
 
 usage() {
     cat <<'EOF'
@@ -127,6 +126,12 @@ if ! mv corpora.new corpora; then
 fi
 rm -rf corpora.old || echo "  note: could not remove corpora.old" >&2
 '
+# The pinned alpine every full bundle carries, so present with no pull. The
+# pinned reference when it resolves (containerd image store); on the classic
+# store `docker load` restores no registry digest, so fall back to the plain tag,
+# as offline_docker_restore_volume does.
+IMAGE="$ALPINE_IMAGE"
+docker image inspect "$IMAGE" >/dev/null 2>&1 || IMAGE="${ALPINE_IMAGE%%@*}"
 docker run --rm --network none \
     -v "$VOLUME:/data" \
     -v "$DIR:/backup:ro" \

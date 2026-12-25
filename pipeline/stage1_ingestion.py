@@ -21,6 +21,7 @@ import zlib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timezone
 from html.parser import HTMLParser
 from pathlib import Path
@@ -33,6 +34,7 @@ import openpyxl
 import pdfplumber
 from bs4 import BeautifulSoup, CData, NavigableString, Tag
 from defusedxml import DefusedXmlException
+from openpyxl.utils.cell import coordinate_to_tuple, range_boundaries
 from pdfminer.converter import TextConverter
 from pdfminer.layout import LAParams
 from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
@@ -530,7 +532,8 @@ def _is_scanned_pdf(path: Path) -> bool:
 # length, at the cost of one extra poppler invocation per batch.
 _OCR_BATCH_PAGES = 10
 
-# The most pages one scanned PDF is OCR'd for.  OCR_MAX_PAGES caps a scan of
+# The most pages one PDF is OCR'd for (all its pages for a scan, its scanned
+# pages for a mixed one).  OCR_MAX_PAGES caps a scan of
 # thousands of pages, which at seconds per page would hold a worker far past
 # WORKER_JOB_TIMEOUT (#1225); beyond the cap the read stops cleanly, as an
 # incomplete read (#994), with the unread pages counted as failed.  0 or less
@@ -1105,9 +1108,22 @@ def _read_pdf(path: Path) -> str:
                     f"(lang={ocr_lang()})")
         _note_pages_total(n_pages)
         tables = _pdf_table_rows_by_page(path, scanned)
+        to_ocr = sorted(scanned)
+        max_pages = _ocr_max_pages()
+        if 0 < max_pages < len(to_ocr):
+            # #1225: the same cap as a fully scanned PDF, on the scanned pages; the
+            # ones beyond it keep their text layer.
+            skipped = len(to_ocr) - max_pages
+            logger.warning(f"OCR capped at {max_pages} pages (OCR_MAX_PAGES) for {path.name}: "
+                           f"{skipped} of {len(to_ocr)} scanned pages not read")
+            _note_incomplete(f"OCR stopped after {max_pages} of {len(to_ocr)} scanned pages "
+                             f"(OCR_MAX_PAGES={max_pages}): {skipped} scanned pages not read")
+            _note_failed(skipped)
+            to_ocr = to_ocr[:max_pages]
+        within_cap = frozenset(to_ocr)
         for i, text in enumerate(page_texts):
             _check_ocr_stop()   # #1225: the job timeout / cancel apply per page here too
-            if i in scanned:
+            if i in within_cap:
                 page_texts[i] = _ocr_page(path, i + 1) or text
             elif i in tables:
                 page_texts[i] = f"{text}\n\n{tables[i]}"
@@ -1479,6 +1495,23 @@ _MAX_PPTX_GROUP_DEPTH = 10
 _MAX_XLSX_CELLS = 500_000
 _MAX_CSV_ROWS = 200_000
 _MAX_CSV_FIELD_BYTES = 1024 * 1024
+# Array formulas reading outside the workbook whose range covers one row: each
+# cell of the row is checked against them.
+_MAX_XLSX_EXTERNAL_ARRAYS = 100
+_XLSX_NAMED_FORMULAS = 5   # coordinates quoted in the note on discarded values
+
+# A formula that reads data from outside its workbook (#1025): its cached value
+# is what another source answered on the author's machine, not what the report
+# says.  HYPERLINK is not listed: it calls nothing, and it often carries an IoC.
+_EXTERNAL_CALL = compile_pattern(
+    r"(?:^|[^A-Za-z0-9_.])(?:_xlfn\.|_xlws\.)*"
+    r"(?:WEBSERVICE|FILTERXML|IMAGE|RTD|CALL|REGISTER\.ID|SQL\.REQUEST)[ \t\r\n]*\(",
+    re.IGNORECASE)
+_FORMULA_SPECIAL = compile_pattern(r"""["'\[]""")
+_BRACKET_SPECIAL = compile_pattern(r"['\[\]]")
+# `[1]Sheet!A1`, `[file.xlsx]Sheet!A1`, `[1]!Name`, once the brackets are emptied.  A
+# table's structured reference (`Table1[Col]`) has no `!` after its bracket.
+_EXTERNAL_BOOK = compile_pattern(r"""\[\][^\[\]!'"+*/^&=<>,;(){} -]*!""")
 
 
 def _read_pptx(path: Path) -> str:
@@ -1555,34 +1588,231 @@ def _cell_text(value: Any) -> str:
     return " ".join(str(value).split())
 
 
+def _bracket_end(formula: str, start: int) -> int:
+    """The index after the bracket that closes the one at `start`, or -1.  Inside
+    a structured reference brackets nest and `'` escapes the next character
+    (`Table1['#Hits]`)."""
+    depth, i = 1, start + 1
+    while depth:
+        special = _BRACKET_SPECIAL.search(formula, i)
+        if special is None:
+            return -1
+        i = special.end()
+        if special.group() == "'":
+            i += 1
+        else:
+            depth += 1 if special.group() == "[" else -1
+    return i
+
+
+def _reads_outside_workbook(formula: str) -> bool:
+    """True when a formula's text fetches data from outside its workbook: a web,
+    RTD, DLL or SQL function, a DDE link (`prog|topic!item`) or a reference to
+    another workbook.  The formula is only read as text, never evaluated."""
+    # A function name or a "|" inside a string, a sheet name or a column name is
+    # only text: each is emptied before the search.
+    parts: list[str] = []
+    i = 0
+    while (special := _FORMULA_SPECIAL.search(formula, i)) is not None:
+        start, mark = special.start(), special.group()
+        # A doubled quote reads as two quoted texts in a row.
+        end = _bracket_end(formula, start) if mark == "[" else formula.find(mark, start + 1) + 1
+        if end <= 0:
+            break                       # never closed: the rest is searched as it is
+        if mark == "'" and "[" in formula[start:end]:
+            return True                 # '[file.xlsx]Sheet name'!A1
+        parts += (formula[i:start], "[]" if mark == "[" else '""')
+        i = end
+    bare = "".join([*parts, formula[i:]])
+    return "|" in bare or bool(_EXTERNAL_CALL.search(bare)) or bool(_EXTERNAL_BOOK.search(bare))
+
+
+_XLSX_MAIN_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_XLSX_REL_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+
+
+@dataclass
+class _ExternalCells:
+    """The cells of one sheet whose cached value comes from a formula reading
+    outside the workbook."""
+    cells: set[tuple[int, int]] = field(default_factory=set)                 # (row, column)
+    # (first row, first column, last row, last column) of the array formulas:
+    # only their first cell carries the formula, the others a cached value.
+    arrays: list[tuple[int, int, int, int]] = field(default_factory=list)
+
+
+def _xlsx_sheet_members(archive: ZipFile) -> list[str]:
+    """The archive member of each worksheet, by xl/workbook.xml and its
+    relationships.  A target outside the archive is a ValueError."""
+    with archive.open("xl/_rels/workbook.xml.rels") as stream:
+        rels = {rel.get("Id"): rel for rel in ET.parse(stream, forbid_dtd=True).getroot()}
+    with archive.open("xl/workbook.xml") as stream:
+        sheets = ET.parse(stream, forbid_dtd=True).getroot().iter(f"{_XLSX_MAIN_NS}sheet")
+        ids = [sheet.get(_XLSX_REL_ID) for sheet in sheets]
+    names = set(archive.namelist())
+    members: list[str] = []
+    for rel_id in ids:
+        rel = rels[rel_id]
+        if not rel.get("Type", "").endswith("/worksheet"):
+            continue                    # a chart sheet holds no cell
+        target = rel.get("Target", "")
+        member = posixpath.normpath(target.lstrip("/") if target.startswith("/")
+                                    else posixpath.join("xl", target))
+        if rel.get("TargetMode") == "External" or member not in names:
+            raise ValueError("a worksheet relationship points outside the archive")
+        members.append(member)
+    return members
+
+
+def _xlsx_external_cells(stream: Any, found: _ExternalCells, budget: int) -> int:
+    """Reads the `<f>` elements of one worksheet XML, as a stream, into `found`.
+
+    A formula's text is tested once: the cells sharing it (t="shared") inherit the
+    verdict of the cell that holds it, by `si`, without any translation, and an
+    array formula (t="array") covers its whole `ref`.  Only the coordinates of
+    external cells are kept, and each element is dropped once read.  Returns what
+    is left of `budget`, the cells with a value or a formula still to check;
+    negative when the walk stopped there."""
+    shared: dict[str, bool] = {}
+    open_elements: list[Element] = []
+    row_number = column = in_cell = 0
+    for event, element in ET.iterparse(stream, events=("start", "end"), forbid_dtd=True):
+        if event == "start":
+            open_elements.append(element)
+            if element.tag == f"{_XLSX_MAIN_NS}row":
+                # A row or a cell without `r` follows the previous one, as openpyxl counts.
+                row_number = int(element.get("r") or row_number + 1)
+                column = 0
+            elif element.tag == f"{_XLSX_MAIN_NS}c":
+                in_cell += 1
+            continue
+        open_elements.pop()
+        if element.tag == f"{_XLSX_MAIN_NS}c":
+            in_cell -= 1
+            coordinate = element.get("r")
+            row, column = coordinate_to_tuple(coordinate) if coordinate else (row_number, column + 1)
+            if element.get("t") == "inlineStr":
+                valued = element.find(f"{_XLSX_MAIN_NS}is") is not None
+            else:
+                valued = bool(element.findtext(f"{_XLSX_MAIN_NS}v"))
+            external = False
+            formula = element.find(f"{_XLSX_MAIN_NS}f")
+            # A formula counts even without a value: `shared` and `found.arrays` grow with it.
+            if valued or formula is not None:
+                budget -= 1
+                if budget < 0:
+                    return budget
+            if formula is not None:
+                kind, group = formula.get("t"), formula.get("si", "")
+                if kind == "shared" and group in shared:
+                    external = shared[group]
+                else:
+                    external = bool(formula.text) and _reads_outside_workbook(formula.text)
+                    if kind == "shared" and formula.text:
+                        shared[group] = external
+                    if kind == "array" and external and formula.get("ref"):
+                        first_col, first_row, last_col, last_row = range_boundaries(formula.get("ref"))
+                        if None in (first_col, first_row, last_col, last_row):
+                            raise ValueError("an array formula's range is not a cell range")
+                        found.arrays.append((first_row, first_col, last_row, last_col))
+            if valued and external:
+                found.cells.add((row, column))
+        if not in_cell and open_elements:
+            open_elements[-1].remove(element)
+    return budget
+
+
+def _xlsx_formula_check(path: Path) -> tuple[dict[str, _ExternalCells], bool]:
+    """The external cells of each worksheet of a workbook, keyed by its archive
+    member, and whether every worksheet was checked.  What could not be checked is
+    one note, and is read as it is."""
+    checked: dict[str, _ExternalCells] = {}
+    try:
+        with zipfile.ZipFile(path) as archive:
+            budget = _MAX_XLSX_CELLS
+            for member in _xlsx_sheet_members(archive):
+                checked[member] = found = _ExternalCells()
+                with archive.open(member) as stream:
+                    budget = _xlsx_external_cells(stream, found, budget)
+                if budget < 0:
+                    _note_incomplete(f"XLSX formulas not checked past {_MAX_XLSX_CELLS} cells")
+                    return checked, False
+    except MemoryError:
+        raise
+    except Exception as exc:
+        # The type alone: the message may quote the document (#1118).
+        _note_incomplete(f"XLSX formulas could not be checked: {type(exc).__name__}")
+        logger.warning(f"[Stage 1] {path.name}: formulas could not be checked: {type(exc).__name__}")
+        return checked, False
+    return checked, True
+
+
+def _xlsx_lines(wb: Any, checked: dict[str, _ExternalCells], complete: bool, name: str,
+                discarded: list[str]) -> list[str]:
+    """The cell lines of a workbook.  The coordinate of each cached value left out
+    because its formula reads outside the workbook is added to `discarded`."""
+    lines: list[str] = []
+    cells = 0
+    for ws in wb.worksheets:
+        # openpyxl's own member for the sheet: were it not the one the formulas
+        # were read from, the check would say nothing about these values.
+        member = getattr(ws, "_worksheet_path", "")
+        if complete and member not in checked:
+            _note_once("XLSX formulas could not be checked: a sheet was not matched to its part")
+        found = checked.get(member) or _ExternalCells()
+        pending = sorted(found.arrays, reverse=True)
+        arrays: list[tuple[int, int, int, int]] = []     # those covering the current row
+        for row_number, row in enumerate(ws.iter_rows(), 1):
+            while pending and pending[-1][0] <= row_number:
+                arrays.append(pending.pop())
+            arrays = [a for a in arrays if a[2] >= row_number]
+            if len(arrays) > _MAX_XLSX_EXTERNAL_ARRAYS:
+                _note_incomplete(f"XLSX read stopped: more than {_MAX_XLSX_EXTERNAL_ARRAYS} "
+                                 "array formulas reading outside the workbook")
+                return lines
+            for cell in row:
+                if cell.value is None:
+                    continue
+                cells += 1
+                if cells > _MAX_XLSX_CELLS:
+                    _note_incomplete(f"lecture arrêtée à {_MAX_XLSX_CELLS} cellules")
+                    logger.warning(f"[Stage 1] {name}: lecture arrêtée à {_MAX_XLSX_CELLS} cellules")
+                    return lines
+                if ((cell.row, cell.column) in found.cells
+                        or any(first <= cell.column <= last for _, first, _, last in arrays)):
+                    discarded.append(f"{ws.title}!{cell.coordinate}")
+                    continue
+                lines.append(f"{ws.title}!{cell.coordinate} = {_cell_text(cell.value)}")
+    return lines
+
+
 def _read_xlsx(path: Path) -> str:
     """Every non-empty cell as one line `Feuille!Cellule = valeur` (sheet name,
     `!` the cell's coordinate, `= ` the value), so an IoC Stage 2 finds in a
     workbook cites the exact cell it came from as its evidence span.
 
-    openpyxl reads with `data_only=True`: a formula cell yields its cached
-    value only and formulas are NEVER evaluated — no macro, no recalculation; a
-    workbook that was never calculated simply yields nothing for those cells
-    (the formula cells are quarantined, not executed).
+    openpyxl reads with `data_only=True`: a formula cell yields its cached value
+    and formulas are NEVER evaluated — no macro, no recalculation; a workbook that
+    was never calculated simply yields nothing for those cells.  The exception is
+    a formula that reads data from outside the workbook (_reads_outside_workbook):
+    its cached value is left out and the read is noted as incomplete.  The formula
+    texts are read from the sheets' XML (_xlsx_formula_check), not with openpyxl,
+    which translates each shared formula cell by cell.
     """
     _check_ooxml_size(path)
+    discarded: list[str] = []
     wb = openpyxl.load_workbook(filename=str(path), read_only=True, data_only=True)
-    lines: list[str] = []
-    cells = 0
     try:
-        for ws in wb.worksheets:
-            for row in ws.iter_rows():
-                for cell in row:
-                    if cell.value is None:
-                        continue
-                    cells += 1
-                    if cells > _MAX_XLSX_CELLS:
-                        _note_incomplete(f"lecture arrêtée à {_MAX_XLSX_CELLS} cellules")
-                        logger.warning(f"[Stage 1] {path.name}: lecture arrêtée à {_MAX_XLSX_CELLS} cellules")
-                        return "\n".join(lines)
-                    lines.append(f"{ws.title}!{cell.coordinate} = {_cell_text(cell.value)}")
+        checked, complete = _xlsx_formula_check(path)
+        lines = _xlsx_lines(wb, checked, complete, path.name, discarded)
     finally:
         wb.close()
+    if discarded:
+        named = ", ".join(discarded[:_XLSX_NAMED_FORMULAS])
+        more = ", ..." if len(discarded) > _XLSX_NAMED_FORMULAS else ""
+        _note_incomplete(f"{len(discarded)} XLSX cached values left out, their formula reads outside "
+                         f"the workbook ({named}{more})")
+        logger.warning(f"[Stage 1] {path.name}: {len(discarded)} cached values of external formulas left out")
     return "\n".join(lines)
 
 

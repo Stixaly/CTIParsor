@@ -202,7 +202,8 @@ def verify_ttps(
         llm_stats.bump("ttp_verification_failed")
         return result
 
-    verifications = parse_numbered_claims(raw, len(to_verify))
+    conflicts: set[int] = set()
+    verifications = parse_numbered_claims(raw, len(to_verify), conflicts=conflicts)
     if verifications is None:
         logger.warning("Could not parse TTP verification response — keeping all TTPs")
         llm_stats.bump("ttp_verification_unparsed")
@@ -214,8 +215,9 @@ def verify_ttps(
     removed = 0
     for i, t in enumerate(to_verify):
         v = verifications.get(i + 1)
-        # No entry for this claim → default to keeping it (safe fallback).
-        if v is None:
+        # No entry for this claim, or more than one, as when a format example or a
+        # "correction" also numbers it (#1242) → default to keeping it (safe fallback).
+        if v is None or i + 1 in conflicts:
             kept_verified.append(t)
             continue
         if not _verdict(v):

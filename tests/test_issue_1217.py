@@ -355,6 +355,24 @@ def test_no_floating_alpine_pull_or_run_is_left_in_the_bundle_scripts():
             assert not re.search(r'(?<![\w@.-])alpine:latest(?!@sha256)', line), (name, line)
 
 
+def test_no_script_uses_alpine_latest_without_its_digest():
+    """(#1217) No command of scripts/*.sh names the floating alpine:latest."""
+    for path in sorted((REPO / "scripts").glob("*.sh")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip().startswith("#"):
+                continue
+            assert not re.search(r'(?<![\w@.-])alpine:latest(?!@sha256)', line), (path.name, line)
+
+
+def test_the_corpora_scripts_run_the_pinned_alpine():
+    """(#1217) The update runs offline: like offline_docker_restore_volume, it falls
+    back to the plain tag where `docker load` restored no registry digest."""
+    update = (REPO / "scripts" / "update_offline_corpora.sh").read_text(encoding="utf-8")
+    assert 'docker image inspect "$IMAGE" >/dev/null 2>&1 || IMAGE="${ALPINE_IMAGE%%@*}"' in update
+    package = (REPO / "scripts" / "package_offline_corpora.sh").read_text(encoding="utf-8")
+    assert package.count('"$ALPINE_IMAGE"') == 2
+
+
 @requires_bash
 def test_offline_bundle_images_lists_the_pinned_alpine(tmp_path):
     """(#1217) The bundle's image list carries the digest-pinned alpine, so the

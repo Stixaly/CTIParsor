@@ -457,3 +457,273 @@ def test_deeply_nested_slide_groups_are_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(s1, "_MAX_PPTX_GROUP_DEPTH", 0)
     with pytest.raises(ValueError, match="imbriqués sur plus de 0 niveaux"):
         ingest(str(path))
+
+
+# ── XLSX formulas that read outside the workbook (#1025) ─────────────────────
+
+def _xlsx_with_cells(path: Path, cells: str) -> Path:
+    """A workbook whose one sheet "IOC" is exactly the `<c>` elements of row 1,
+    so formulas carry a cached value (openpyxl writes none)."""
+    wb = openpyxl.Workbook()
+    wb.active.title = "IOC"
+    base = path.with_suffix(".base.xlsx")
+    wb.save(str(base))
+    sheet = ('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+             f"<sheetData>{cells}</sheetData></worksheet>")
+    with zipfile.ZipFile(base) as src, zipfile.ZipFile(path, "w") as dst:
+        for info in src.infolist():
+            data = sheet if info.filename == "xl/worksheets/sheet1.xml" else src.read(info)
+            dst.writestr(info.filename, data)
+    return path
+
+
+def _formula(ref: str, formula: str, cached: str = "cached", attrs: str = "") -> str:
+    formula = formula.replace("&", "&amp;").replace("<", "&lt;")
+    value = f"<v>{cached}</v>" if cached else ""
+    return f'<c r="{ref}" t="str"><f{attrs}>{formula}</f>{value}</c>'
+
+
+def _read_with_notes(path: Path) -> tuple[str, list[str]]:
+    with s1.ingestion_record():
+        text = s1._read_xlsx(path)
+        return text, s1.ingestion_notes()
+
+
+@pytest.mark.parametrize("formula", [
+    'WEBSERVICE("http://a.example/x")',
+    '_xlfn.WEBSERVICE("http://a.example/x")',
+    '_xlfn.filterxml(A2,"//a")',
+    '1+_xlfn.IMAGE("http://a.example/i.png")',
+    'RTD("prog.id",,"topic")',
+    'CALL("kernel32","Beep","JJJ",1,1)',
+    'REGISTER.ID("kernel32","Beep")',
+    'SQL.REQUEST("DSN=x",,,"select 1")',
+    "cmd|' /C calc'!A0",
+    "[1]Sheet1!A1",
+    "SUM([1]Sheet1!A1:B2)",
+    "[book.xlsx]Sheet1!A1",
+    "[1]!Name",
+    "'[book.xlsx]Other sheet'!A1",
+    "'C:\\tmp\\[book.xlsx]Bob''s'!A1",
+    "Table1['#Hits]+[1]Sheet1!A1",
+    "Table1[Col]&WEBSERVICE(A2)",
+    "[@Col]&'[book.xlsx]S'!A1",
+    'Table1[Col&WEBSERVICE("http://a.example")',       # a bracket never closed hides nothing
+])
+def test_the_cached_value_of_a_formula_reading_outside_the_workbook_is_left_out(tmp_path, formula):
+    path = _xlsx_with_cells(tmp_path / "ext.xlsx",
+                            '<row r="1">' + _formula("A1", formula, "LEAK") + "</row>")
+
+    text, notes = _read_with_notes(path)
+
+    assert text == ""
+    assert notes == ["1 XLSX cached values left out, their formula reads outside the workbook (IOC!A1)"]
+
+
+@pytest.mark.parametrize("formula", [
+    "1+1",
+    'HYPERLINK("http://a.example/x","a.example")',
+    'CONCAT("WEBSERVICE(","cmd|x",")","[1]Sheet1!A1")',
+    "SUM(Table1[Col])",
+    "Table1[[#This Row],[Col]]*2",
+    "[@Col]&Sheet2!A1",
+    "'a|CALL('!A1",
+    "MYCALL(A2)+My.CALL(A2)",
+    "Table1['#Hits]+Table1['#Miss]",
+    "[@['#]]&[@['#]]",
+    "SUM(Table1[API call (count)])",
+    "Table1[Screenshot Image (url)]",
+    "COUNTA(Table1[IP|Port])",
+    "Table1[a']b (x|y)]",
+])
+def test_any_other_formula_keeps_its_cached_value(tmp_path, formula):
+    path = _xlsx_with_cells(tmp_path / "in.xlsx",
+                            '<row r="1">' + _formula("A1", formula) + "</row>")
+
+    text, notes = _read_with_notes(path)
+
+    assert text == "IOC!A1 = cached"
+    assert notes == []
+
+
+def test_external_formulas_are_counted_in_one_bounded_note(tmp_path):
+    cells = "".join(_formula(f"{col}1", 'WEBSERVICE("http://a.example")') for col in "ABCDEFG")
+    cells += '<c r="H1" t="str"><v>kept</v></c>'
+    # An external formula never calculated has no value to leave out.
+    cells += _formula("I1", 'WEBSERVICE("http://a.example")', cached="")
+    path = _xlsx_with_cells(tmp_path / "many.xlsx", f'<row r="1">{cells}</row>')
+
+    text, notes = _read_with_notes(path)
+
+    assert text == "IOC!H1 = kept"
+    assert notes == ["7 XLSX cached values left out, their formula reads outside the workbook "
+                     "(IOC!A1, IOC!B1, IOC!C1, IOC!D1, IOC!E1, ...)"]
+
+
+def test_shared_and_array_external_formulas_cover_their_other_cells(tmp_path):
+    cells = ('<row r="1">'
+             + _formula("A1", "[1]S!A1", "one", ' t="shared" si="0" ref="A1:A2"')
+             + _formula("B1", "[1]S!A1:A3", "two", ' t="array" ref="B1:B3"')
+             + '<c r="C1" t="str"><v>kept</v></c></row>'
+             '<row r="2"><c r="A2" t="str"><f t="shared" si="0"/><v>three</v></c>'
+             '<c r="B2" t="str"><v>four</v></c></row>'
+             '<row r="3"><c r="B3" t="str"><v>five</v></c></row>'
+             '<row r="4"><c r="B4" t="str"><v>after</v></c></row>')
+    path = _xlsx_with_cells(tmp_path / "spill.xlsx", cells)
+
+    text, notes = _read_with_notes(path)
+
+    assert text.splitlines() == ["IOC!C1 = kept", "IOC!B4 = after"]
+    assert notes and notes[0].startswith("5 XLSX cached values left out")
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_workbook_is_opened_once_for_its_values_and_closed(tmp_path, monkeypatch, fails):
+    path = _make_xlsx(tmp_path / "ioc.xlsx")
+    real, opened, closed = openpyxl.load_workbook, [], []
+
+    def load(**kwargs):
+        wb = real(**kwargs)
+        opened.append(kwargs["data_only"])
+        close = wb.close
+        wb.close = lambda: closed.append(True) or close()
+        return wb
+
+    monkeypatch.setattr(s1.openpyxl, "load_workbook", load)
+    if fails:
+        def broken(value):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(s1, "_cell_text", broken)
+        with pytest.raises(RuntimeError):
+            s1._read_xlsx(path)
+    else:
+        s1._read_xlsx(path)
+
+    assert opened == [True] and closed == [True]
+
+
+def _shared_column(formula: str, count: int) -> str:
+    """A shared formula held by A1 and reused by the `count` - 1 cells below it."""
+    head = ('<row r="1">' + _formula("A1", formula, "v1", f' t="shared" si="0" ref="A1:A{count}"')
+            + "</row>")
+    return head + "".join(f'<row r="{n}"><c r="A{n}" t="str"><f t="shared" si="0"/><v>v{n}</v></c></row>'
+                          for n in range(2, count + 1))
+
+
+def test_the_cells_of_an_external_shared_formula_inherit_its_verdict(tmp_path):
+    path = _xlsx_with_cells(tmp_path / "s.xlsx", _shared_column('WEBSERVICE("http://a.example")', 3))
+    text, notes = _read_with_notes(path)
+    assert text == ""
+    assert notes == ["3 XLSX cached values left out, their formula reads outside the workbook "
+                     "(IOC!A1, IOC!A2, IOC!A3)"]
+
+
+def test_an_ordinary_shared_formula_keeps_every_cached_value(tmp_path):
+    path = _xlsx_with_cells(tmp_path / "s.xlsx", _shared_column("B1*2", 3))
+    text, notes = _read_with_notes(path)
+    assert text.splitlines() == ["IOC!A1 = v1", "IOC!A2 = v2", "IOC!A3 = v3"]
+    assert notes == []
+
+
+def test_a_shared_formula_openpyxl_cannot_translate_does_not_stop_the_read(tmp_path):
+    # Held by B2 and reused one row and column earlier: the reference leaves the sheet.
+    cells = ('<row r="2">' + _formula("B2", "A1", "one", ' t="shared" si="0" ref="A1:B2"') + "</row>"
+             '<row r="3"><c r="A3" t="str"><f t="shared" si="0"/><v>two</v></c></row>')
+    path = _xlsx_with_cells(tmp_path / "t.xlsx", cells)
+    with pytest.raises(Exception, match="(?i)range|translat|reference"):
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=False)
+        try:
+            list(wb.active.iter_rows())
+        finally:
+            wb.close()
+
+    text, notes = _read_with_notes(path)
+
+    assert text.splitlines() == ["IOC!B2 = one", "IOC!A3 = two"]
+    assert notes == []
+
+
+def test_a_long_shared_formula_is_tested_once_however_many_cells_share_it(tmp_path, monkeypatch):
+    path = _xlsx_with_cells(tmp_path / "long.xlsx", _shared_column("+".join(["B1"] * 2000), 500))
+    real, tested = s1._reads_outside_workbook, []
+    monkeypatch.setattr(s1, "_reads_outside_workbook", lambda f: tested.append(len(f)) or real(f))
+
+    text, _ = _read_with_notes(path)
+
+    assert len(text.splitlines()) == 500
+    assert len(tested) == 1
+
+
+def test_formulas_that_cannot_be_read_leave_the_workbook_read_with_one_note(tmp_path):
+    # openpyxl accepts a DOCTYPE, the formula check refuses it.
+    path = _xlsx_with_cells(tmp_path / "d.xlsx",
+                            '<row r="1">' + _formula("A1", "[1]S!A1") + "</row>")
+    with zipfile.ZipFile(path) as src:
+        parts = {name: src.read(name) for name in src.namelist()}
+    parts["xl/worksheets/sheet1.xml"] = b"<!DOCTYPE worksheet>" + parts["xl/worksheets/sheet1.xml"]
+    with zipfile.ZipFile(path, "w") as dst:
+        for name, data in parts.items():
+            dst.writestr(name, data)
+
+    text, notes = _read_with_notes(path)
+
+    assert text == "IOC!A1 = cached"
+    assert notes == ["XLSX formulas could not be checked: DTDForbidden"]
+
+
+def test_formulas_without_a_value_count_against_the_cell_budget(tmp_path, monkeypatch):
+    monkeypatch.setattr(s1, "_MAX_XLSX_CELLS", 3)
+    cells = "".join(f'<c r="A{n}"><f t="array" ref="A{n}">[1]S!A1</f></c>' for n in range(1, 10))
+    path = _xlsx_with_cells(tmp_path / "f.xlsx", f'<row r="1">{cells}</row>')
+    with s1.ingestion_record(), zipfile.ZipFile(path) as zf:
+        found = s1._ExternalCells()
+        with zf.open("xl/worksheets/sheet1.xml") as stream:
+            assert s1._xlsx_external_cells(stream, found, 3) < 0
+    assert len(found.arrays) == 3
+
+
+def test_an_interrupted_check_gives_one_note_for_a_workbook_of_two_sheets(tmp_path, monkeypatch):
+    path = tmp_path / "two.xlsx"
+    wb = openpyxl.Workbook()
+    for ws in (wb.active, wb.create_sheet("B")):
+        ws["A1"], ws["A2"] = "x", "y"
+    wb.save(str(path))
+
+    def broken(*args):
+        raise ValueError("boom")
+
+    monkeypatch.setattr(s1, "_xlsx_external_cells", broken)
+    text, notes = _read_with_notes(path)
+
+    assert len(text.splitlines()) == 4
+    assert notes == ["XLSX formulas could not be checked: ValueError"]
+
+
+def _workbook_parts(path: Path, target: str) -> Path:
+    ns = "http://schemas.openxmlformats.org"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("xl/workbook.xml",
+                    f'<workbook xmlns="{ns}/spreadsheetml/2006/main" '
+                    f'xmlns:r="{ns}/officeDocument/2006/relationships">'
+                    '<sheets><sheet name="S" sheetId="1" r:id="r1"/></sheets></workbook>')
+        zf.writestr("xl/_rels/workbook.xml.rels",
+                    f'<Relationships xmlns="{ns}/package/2006/relationships"><Relationship Id="r1" '
+                    f'Type="{ns}/officeDocument/2006/relationships/worksheet" Target="{target}"/>'
+                    "</Relationships>")
+        zf.writestr("xl/worksheets/sheet1.xml", "<x/>")
+    return path
+
+
+@pytest.mark.parametrize("target", ["worksheets/sheet1.xml", "/xl/worksheets/sheet1.xml",
+                                    "../xl/worksheets/sheet1.xml"])
+def test_a_sheet_member_is_resolved_from_a_relative_or_absolute_target(tmp_path, target):
+    with zipfile.ZipFile(_workbook_parts(tmp_path / "w.zip", target)) as zf:
+        assert s1._xlsx_sheet_members(zf) == ["xl/worksheets/sheet1.xml"]
+
+
+@pytest.mark.parametrize("target", ["../../etc/passwd", "/etc/passwd", "worksheets/absent.xml"])
+def test_a_sheet_target_outside_the_archive_is_refused(tmp_path, target):
+    with zipfile.ZipFile(_workbook_parts(tmp_path / "w.zip", target)) as zf:
+        with pytest.raises(ValueError, match="outside the archive"):
+            s1._xlsx_sheet_members(zf)

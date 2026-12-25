@@ -146,22 +146,36 @@ def _excerpt(text: str, forms_a: list[str], forms_b: list[str], budget: int) -> 
 
 
 def _parse(raw: str) -> Optional[dict]:
-    """Return the first valid JSON object in the response, or None.  The
+    """Return the JSON object of the response that answers, or None.  The
     `<think>` block of a reasoning model is dropped first (#503): a draft
-    object in it is not the answer."""
+    object in it is not the answer.
+
+    An example object may come before the answer (#1242): the last object with
+    a `related` key, the one `infer` decides on, is taken, else the first
+    object.  A format reminder after the answer is so read in its place; the edge
+    is then usually lost, never invented: `infer` checks the quote against the
+    report.  The inside of a decoded object is not decoded again."""
     cleaned = strip_reasoning(raw)
     scan = JsonScan(cleaned)
-    for i, ch in enumerate(cleaned):
-        if ch == "{":
-            try:
-                obj, _ = scan.decode(i)
-                if isinstance(obj, dict):
-                    return obj
-            except json.JSONDecodeError:
-                continue
-            except ScanExhausted:
-                return None         # too deep, or too costly, to read (#617)
-    return None
+    first: Optional[dict] = None
+    answer: Optional[dict] = None
+    i = cleaned.find("{")
+    while i != -1:
+        end = i + 1
+        try:
+            obj, end = scan.decode(i)
+        except json.JSONDecodeError:
+            pass
+        except ScanExhausted:
+            break               # too deep, or too costly, to read (#617)
+        else:
+            if isinstance(obj, dict):
+                if first is None:
+                    first = obj
+                if "related" in obj:
+                    answer = obj
+        i = cleaned.find("{", end)
+    return answer if answer is not None else first
 
 
 def build_long_distance_inferer(

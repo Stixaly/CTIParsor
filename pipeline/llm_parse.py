@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Callable, Iterator
 from contextvars import ContextVar
 from typing import Any
 
@@ -412,6 +413,65 @@ def effective_response_schema() -> dict | None:
     return schema
 
 
+def _decoded_arrays(raw: str) -> Iterator[list]:
+    """The JSON arrays of a model's answer, left to right.  The inside of a decoded
+    array is not decoded again; the scan stops once it is too deep, or too costly,
+    to go on (#617)."""
+    scan = JsonScan(raw)
+    i = raw.find("[")
+    while i != -1:
+        end = i + 1
+        try:
+            arr, end = scan.decode(i)
+        except json.JSONDecodeError:
+            pass
+        except ScanExhausted:
+            return
+        else:
+            if isinstance(arr, list):
+                yield arr
+        i = raw.find("[", end)
+
+
+def _best_rows(raw: str, read: Callable[[list], tuple[dict, set[int]]]) -> tuple[dict, set[int]] | None:
+    """What `read` makes of the array that answers, or None when none does.
+
+    An example or a draft may come before the answer (#1242), so the first array
+    with a valid row is not enough: the one answering the most claims wins, the
+    later one on a tie, since the answer comes after any prologue.  In an array
+    with no valid row of its own, the first nested array that has one is read."""
+    best: tuple[dict, set[int]] | None = None
+    for top in _decoded_arrays(raw):
+        stack: list[object] = [top]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, dict):
+                stack.extend(reversed(list(node.values())))
+            elif isinstance(node, list):
+                found = read(node)
+                if not found[0]:
+                    stack.extend(reversed(node))
+                    continue
+                if best is None or len(found[0]) >= len(best[0]):
+                    best = found
+                break
+    return best
+
+
+def _read_verdict(row: dict) -> tuple[object, object]:
+    """The verdict a claim row gives (`verified`, or the `verdict` class of #962),
+    normalised as its readers normalise it; the quote and the reasons are not it."""
+    def norm(value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            text = value.strip().lower()
+            return {"true": True, "false": False, "no": False, "0": False}.get(text, text)
+        return bool(value)
+
+    return norm(row.get("verified")), norm(row.get("verdict"))
+
+
 def parse_blind_answers(raw: str, count: int) -> dict[int, list[dict]] | None:
     """Parse a blind-question answer (issue #962) into {question_num -> rows}.
 
@@ -421,32 +481,25 @@ def parse_blind_answers(raw: str, count: int) -> dict[int, list[dict]] | None:
       [{"q": 1, "target": "SUNBURST", "quote": "exact sentence"}, ...]
 
     Returns {q: [row, ...]} — only well-formed rows whose `q` is an integer in
-    1..count are kept — or None when no valid JSON array is found.
+    1..count are kept — or None when no valid JSON array is found.  Of several
+    arrays with such rows, the one answering the most questions is read, the
+    later one on a tie (#1242).
     """
-    scan = JsonScan(raw)
-    for i, ch in enumerate(raw):
-        if ch == "[":
-            try:
-                arr, _ = scan.decode(i)
-            except json.JSONDecodeError:
+    def read(arr: list) -> tuple[dict, set[int]]:
+        result: dict[int, list[dict]] = {}
+        for item in arr:
+            if not isinstance(item, dict):
                 continue
-            except ScanExhausted:
-                return None         # too deep, or too costly, to read (#617)
-            if not isinstance(arr, list):
-                continue
-            result: dict[int, list[dict]] = {}
-            for item in arr:
-                if not isinstance(item, dict):
-                    continue
-                q = item.get("q")
-                target = item.get("target")
-                if (isinstance(q, (int, float)) and not isinstance(q, bool)
-                        and math.isfinite(q) and q == int(q) and 1 <= int(q) <= count
-                        and isinstance(target, str) and target.strip()):
-                    result.setdefault(int(q), []).append(item)
-            if result:
-                return result
-    return None
+            q = item.get("q")
+            target = item.get("target")
+            if (isinstance(q, (int, float)) and not isinstance(q, bool)
+                    and math.isfinite(q) and q == int(q) and 1 <= int(q) <= count
+                    and isinstance(target, str) and target.strip()):
+                result.setdefault(int(q), []).append(item)
+        return result, set()
+
+    best = _best_rows(raw, read)
+    return best[0] if best else None
 
 
 def parse_numbered_claims(raw: str, count: int, *, conflicts: "set[int] | None" = None) -> dict[int, dict] | None:
@@ -455,54 +508,60 @@ def parse_numbered_claims(raw: str, count: int, *, conflicts: "set[int] | None" 
     The expected format is a JSON array:
       [{"n": 1, "verified": true, "quote": "..."}, ...]
 
-    Returns None if no valid JSON array can be found in the response.
+    Returns None if no valid JSON array can be found in the response.  Of several
+    arrays with a valid row, the one answering the most claims is read, the later
+    one on a tie (#1242).
 
     Issue #1244: a duplicated `n` never overwrites — the FIRST verdict is
     kept and the number is added to `conflicts` when the caller passes a set,
     so a contradictory second verdict (a "correction" appended at the end of
     the answer) cannot win silently; the caller decides what to do with the
     conflict (Stage 3d holds the claim for review).
+
+    Two arrays that give a claim different verdicts are a conflict too, whichever
+    is read: picking one must not let a contradiction win silently.  An example
+    or a draft before the answer can so send a claim to review; that is intended.
     """
-    scan = JsonScan(raw)
+    # For each array with a valid row: {claim_num -> the verdicts it gives}.
+    answers: list[dict[int, set[tuple[object, object]]]] = []
 
-    # Scan for the first valid JSON array in the response
-    for i, ch in enumerate(raw):
-        if ch == "[":
-            try:
-                arr, _ = scan.decode(i)
-                if not isinstance(arr, list):
-                    continue
-
-                result: dict[int, dict] = {}
-                for item in arr:
-                    if not isinstance(item, dict):
-                        continue
-                    n = item.get("n")
-                    # Accept both int and float (e.g. 1.0) — LLMs occasionally
-                    # serialise integers as JSON floats.  Exclude bool (a subclass
-                    # of int) and non-finite floats: json's default decoder accepts
-                    # NaN/Infinity, and int(nan) would raise and crash the chunk.
-                    if (isinstance(n, (int, float))
-                            and not isinstance(n, bool)
-                            and math.isfinite(n)
-                            and n == int(n)
-                            and 1 <= int(n) <= count):
-                        key = int(n)
-                        if key in result:
-                            # Duplicated claim number (#1244): keep the first,
-                            # report the conflict instead of letting the last win.
-                            if conflicts is not None:
-                                conflicts.add(key)
-                        else:
-                            result[key] = item
-
-                # Return even if partial (some claims missing — handled by caller)
-                if result:
-                    return result
-
-            except json.JSONDecodeError:
+    def read(arr: list) -> tuple[dict, set[int]]:
+        result: dict[int, dict] = {}
+        duplicated: set[int] = set()
+        verdicts: dict[int, set[tuple[object, object]]] = {}
+        for item in arr:
+            if not isinstance(item, dict):
                 continue
-            except ScanExhausted:
-                return None         # too deep, or too costly, to read (#617)
+            n = item.get("n")
+            # Accept both int and float (e.g. 1.0) — LLMs occasionally
+            # serialise integers as JSON floats.  Exclude bool (a subclass
+            # of int) and non-finite floats: json's default decoder accepts
+            # NaN/Infinity, and int(nan) would raise and crash the chunk.
+            if (isinstance(n, (int, float))
+                    and not isinstance(n, bool)
+                    and math.isfinite(n)
+                    and n == int(n)
+                    and 1 <= int(n) <= count):
+                key = int(n)
+                verdicts.setdefault(key, set()).add(_read_verdict(item))
+                if key in result:
+                    # Duplicated claim number (#1244): keep the first,
+                    # report the conflict instead of letting the last win.
+                    duplicated.add(key)
+                else:
+                    result[key] = item
+        if result:
+            answers.append(verdicts)
+        return result, duplicated
 
-    return None
+    best = _best_rows(raw, read)
+    if best is None:
+        return None
+    # Return even if partial (some claims missing — handled by caller)
+    if conflicts is not None:
+        conflicts.update(best[1])
+        for n in range(1, count + 1) if len(answers) > 1 else ():
+            given = [a[n] for a in answers if n in a]
+            if len(given) > 1 and len(set().union(*given)) > 1:
+                conflicts.add(n)
+    return best[0]
