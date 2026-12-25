@@ -51,9 +51,34 @@ describe('ProgressModal — the outcome', () => {
       .toBe(0)
   })
 
-  it('ticks every stage that ran once the run succeeded', () => {
+  it.each([
+    ['the stream timed out', { status: 'processing', error: 'progress stream timed out' }],
+    ['the session ended', { status: 'processing', error: 'session ended' }],
+    ['the job was still queued', { status: 'queued', error: 'progress stream timed out' }],
+  ])('does not announce a result when %s before the job ended (#1527)', (_why, end) => {
     sse.value = {
-      events: [{ stage: 1, chars: 10, chunks: 1 }, { stage: 2, entities: 3 }, { status: 'completed' }],
+      events: [{ stage: 1, chars: 10, chunks: 1 }, { stage: 2, entities: 3 }, end],
+      done: true, lost: false, partialGraphEvents: [],
+    }
+    const { container } = render(<ProgressModal jobId="j" filename="a.txt" onClose={() => {}} />)
+    expect(screen.getByRole('status')).toHaveTextContent(/stopped before the result — the job may still be running/)
+    expect(screen.queryByText(/Complete — ready for review/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Pipeline failed/)).not.toBeInTheDocument()
+    // Stage 1 finished before stage 2 began; stage 2 is not known to have finished.
+    expect(container.querySelectorAll('.lucide-circle-check-big, .lucide-check-circle-2, .lucide-circle-check').length)
+      .toBe(1)
+  })
+
+  it('does not announce a success when the done event could not be read (#1527)', () => {
+    sse.value = { events: [{ stage: 1, chars: 10, chunks: 1 }], done: true, lost: false, partialGraphEvents: [] }
+    render(<ProgressModal jobId="j" filename="a.txt" onClose={() => {}} />)
+    expect(screen.getByText(/stopped before the result/)).toBeInTheDocument()
+    expect(screen.queryByText(/Complete — ready for review/)).not.toBeInTheDocument()
+  })
+
+  it.each(['for_review', 'completed'])('ticks every stage that ran once the run ended %s', status => {
+    sse.value = {
+      events: [{ stage: 1, chars: 10, chunks: 1 }, { stage: 2, entities: 3 }, { status }],
       done: true, lost: false, partialGraphEvents: [],
     }
     const { container } = render(<ProgressModal jobId="j" filename="a.txt" onClose={() => {}} />)
