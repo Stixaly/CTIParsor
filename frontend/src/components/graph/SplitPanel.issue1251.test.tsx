@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { SplitPanel } from '../../pages/Graph'
 import type { GraphEdge, GraphNode } from './graphLayout'
+import type { Entity } from '../../types'
 
 const api = vi.hoisted(() => ({ req: vi.fn() }))
 
@@ -26,12 +27,22 @@ const APT29 = node('a', 'APT29', 'threat_actor')
 const WELLMESS = node('x', 'WellMess', 'malware')
 const EDGES = [edge('e1', 'a', 'x')]
 
-function renderSplitPanel(byId: Map<string, GraphNode>) {
+const row = (n: GraphNode, accepted: boolean | null = n.accepted): Entity => ({
+  id: n.id, job_id: 'job-1', value: n.name, entity_type: n.type, context: '', confidence: 1,
+  mitre_id: null, accepted, source: 'llm',
+})
+
+/** `rejected`: rows of the job that are not drawn (no node), as on the page. */
+function renderSplitPanel(byId: Map<string, GraphNode>, rejected: GraphNode[] = []) {
+  const entities = [...[...byId.values()].map(n => row(n)), ...rejected.map(n => row(n, false))]
   return render(
-    <SplitPanel jobId="job-1" entity={APT29} edges={EDGES} byId={byId} revision={7}
+    <SplitPanel jobId="job-1" entity={APT29} edges={EDGES} byId={byId} entities={entities} revision={7}
       onClose={vi.fn()} onDone={vi.fn()} />,
   )
 }
+
+const typeNewValue = (value: string) =>
+  fireEvent.change(screen.getByPlaceholderText('e.g. APT29 Cluster'), { target: { value } })
 
 describe('SplitPanel — split towards a value that already exists (#1251)', () => {
   beforeEach(() => { api.req.mockReset() })
@@ -80,5 +91,34 @@ describe('SplitPanel — split towards a value that already exists (#1251)', () 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'identity' } })
     expect(screen.getByRole('alert')).toHaveTextContent(/alias collision/)
     expect(screen.getByRole('button', { name: 'Split' })).toBeDisabled()
+  })
+
+  it('announces that the links go to a REJECTED entity of the same type', () => {
+    renderSplitPanel(new Map([APT29, WELLMESS].map(n => [n.id, n])), [node('c', 'Cozy Bear', 'threat_actor')])
+    typeNewValue('cozy bear')
+
+    expect(screen.getByRole('status')).toHaveTextContent(/is REJECTED.*attached to that rejected entity/)
+    expect(screen.getByRole('button', { name: 'Split' })).toBeEnabled()
+    fireEvent.click(screen.getAllByRole('checkbox')[0])
+    expect(screen.getByText(/will point at/)).toHaveTextContent(/existing rejected/)
+  })
+
+  it('refuses a collision with a rejected entity of another type, and says it is rejected', () => {
+    renderSplitPanel(new Map([APT29, WELLMESS].map(n => [n.id, n])), [node('c', 'Cozy Bear', 'identity')])
+    typeNewValue('Cozy Bear')
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/a rejected entity.*alias collision/)
+    expect(screen.getByRole('button', { name: 'Split' })).toBeDisabled()
+  })
+
+  it('lets a same-type holder win over an earlier one of another type, as the server does', () => {
+    const other = node('i', 'Cozy Bear', 'identity')
+    const same = node('c', 'Cozy Bear', 'threat_actor')
+    renderSplitPanel(new Map([APT29, other, same, WELLMESS].map(n => [n.id, n])))
+    typeNewValue('Cozy Bear')
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/attached to that entity/)
+    expect(screen.getByRole('button', { name: 'Split' })).toBeEnabled()
   })
 })

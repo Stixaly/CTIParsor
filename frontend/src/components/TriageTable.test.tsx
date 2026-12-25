@@ -181,6 +181,61 @@ describe('TriageTable alone', () => {
     expect(props.onBulkRels).toHaveBeenCalledWith(['r1'], 'reject')
   })
 
+  // #1549 — the row buttons must hit the mutations of the resource shown.
+  it.each([
+    ['Accept evil-c2-domain[.]ru', 'onAccept'],
+    ['Reject evil-c2-domain[.]ru', 'onReject'],
+    ['Reset evil-c2-domain[.]ru to pending', 'onReset'],
+  ] as const)('entity row button "%s" calls %s, not a relationship write', (name, handler) => {
+    const { props } = renderTable()
+    fireEvent.click(screen.getByRole('button', { name }))
+    expect(props[handler]).toHaveBeenCalledWith('e-dom')
+    expect(props.onBulkRels).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [null, 'Accept', 'accept'],
+    [null, 'Reject', 'reject'],
+    [null, 'Reset', 'reset'],
+    [true, 'Accept', 'reset'],
+    [false, 'Reject', 'reset'],
+  ] as const)('relationship row (accepted=%s): %s sends "%s" to the relationship route', (accepted, button, action) => {
+    const { props } = renderTable({ rels: [{ ...RELS[0], accepted }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Relationships (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${button} evil`) }))
+    expect(props.onBulkRels).toHaveBeenCalledTimes(1)
+    expect(props.onBulkRels).toHaveBeenCalledWith(['r1'], action)
+    expect(props.onAccept).not.toHaveBeenCalled()
+    expect(props.onReject).not.toHaveBeenCalled()
+    expect(props.onReset).not.toHaveBeenCalled()
+  })
+
+  it('a held relationship cannot be accepted from the table, and says why (ADR-0082)', () => {
+    const { props } = renderTable({ rels: [{ ...RELS[0], accepted: null, held_reason: 'no quote' }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Relationships (1)' }))
+    const accept = screen.getByRole('button', { name: /^Accept evil/ })
+    expect(accept).toBeDisabled()
+    expect(accept.title).toContain('Held for review')
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Reject evil/ }), { key: 'a' })
+    expect(props.onBulkRels).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /^Reject evil/ }))
+    expect(props.onBulkRels).toHaveBeenCalledWith(['r1'], 'reject')
+  })
+
+  it.each([['a', 'accept'], ['r', 'reject'], ['u', 'reset']] as const)(
+    'key "%s" on a focused relationship row sends "%s" to the relationship route', (key, action) => {
+      const onFocusEntity = vi.fn()
+      const { props } = renderTable({ rels: [{ ...RELS[0], accepted: null }], onFocusEntity })
+      fireEvent.click(screen.getByRole('button', { name: 'Relationships (1)' }))
+      const button = screen.getByRole('button', { name: /^Reject evil/ })
+      fireEvent.focus(button)
+      fireEvent.keyDown(button, { key })
+      expect(props.onBulkRels).toHaveBeenCalledWith(['r1'], action)
+      // The page's own a/r/u keys would write this id to the entity route.
+      expect(onFocusEntity).not.toHaveBeenCalledWith('r1')
+      expect(onFocusEntity).toHaveBeenLastCalledWith(null)
+    })
+
   it('distinguishes "no rows at all" from "no row matches the filters"', () => {
     renderTable({ entities: [], rels: [] })
     expect(screen.getByText('No rows in this report yet.')).toBeInTheDocument()

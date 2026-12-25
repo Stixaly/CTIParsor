@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, GitGraph, ShieldCheck, Download, FileCode, FileText, Loader2, Printer, BadgeCheck, BadgeAlert, RotateCcw, GitCompareArrows, Upload } from 'lucide-react'
+import { ArrowLeft, Ellipsis, GitGraph, ShieldCheck, Download, FileCode, FileText, Loader2, Printer, BadgeCheck, BadgeAlert, RotateCcw, GitCompareArrows, Upload } from 'lucide-react'
 import { NAVIGATOR_DOMAINS, type NavigatorDomain, listOpenCtiDestinations, previewOpenCtiExport, exportToOpenCti, req, errorDetail } from '../../api/client'
 import { useAppTheme, themeLabel, THEME_LABELS } from '../../context/ThemeContext'
 import { JOB_STATUS_LABEL } from '../jobStatus'
@@ -117,6 +117,18 @@ function describeExportError(info: ExportErrorInfo): string {
   }
 }
 
+/** One secondary action, defined once and drawn twice: inline in the header,
+ *  and in the "More actions" panel that replaces it below 1400 px (#1276). */
+interface SecondaryAction {
+  key: string
+  label: ReactNode
+  title?: string
+  disabled?: boolean
+  onClick?: () => void
+  /** A navigation: drawn as a link. */
+  to?: string
+}
+
 interface Props {
   title: string
   /** The report's status, as the Dashboard shows it; unknown → "Reports". */
@@ -193,6 +205,25 @@ export default function TopChrome({
   const { jobId } = useParams()
   const [navigatorOpen, setNavigatorOpen] = useState(false)
   const navigatorToggle = useRef<HTMLButtonElement>(null)
+
+  // ── "More actions" (#1276) ───────────────────────────────────────────────
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreRef = useRef<HTMLDivElement>(null)
+  const moreToggle = useRef<HTMLButtonElement>(null)
+  // A click outside closes the panel: it may move no focus, so blur is not enough.
+  useEffect(() => {
+    if (!moreOpen) return
+    const onPointerDown = (event: Event) => {
+      if (!moreRef.current?.contains(event.target as Node)) setMoreOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [moreOpen])
+  /** Focus goes back to the toggle first, so a dialog the action opens returns it there. */
+  const closeMore = () => {
+    moreToggle.current?.focus()
+    setMoreOpen(false)
+  }
 
   // ── OpenCTI export dialog state ──────────────────────────────────────────
   const [openCtiOpen, setOpenCtiOpen] = useState(false)
@@ -358,6 +389,82 @@ export default function TopChrome({
     ? 'Export to OpenCTI — sent to a DRAFT workspace of the destination: nothing enters its knowledge base until the draft is validated there (needs OpenCTI >= 6.6.0; older destinations refuse the export).'
     : 'Export the validated STIX bundle to an administered OpenCTI destination, directly into its knowledge base.'
 
+  // ── Secondary actions (#1276) ────────────────────────────────────────────
+  const pageActions: SecondaryAction[] = [
+    { key: 'graph', onClick: onGraph, label: <><GitGraph size={14} />Graph</> },
+    { key: 'coverage', onClick: onCoverage, title: "Sigma detection coverage for this report's techniques",
+      label: <><ShieldCheck size={14} />Coverage</> },
+  ]
+  if (jobId) pageActions.push({ key: 'related', to: `/related/${encodeURIComponent(jobId)}`, label: 'Related reports' })
+  // #690/#687: rerun this report as a child job, or diff its bundle
+  // against another report's.  onRerun is only passed for an analyst.
+  if (onRerun) {
+    pageActions.push({ key: 'rerun', onClick: onRerun, title: 'Re-run this report as a new job (the original stays consultable)',
+      label: <><RotateCcw size={14} />Relancer</> })
+  }
+  if (onCompare) {
+    pageActions.push({ key: 'compare', onClick: onCompare, title: "Diff this report's bundle against another report's (semantic match, A → B)",
+      label: <><GitCompareArrows size={14} />Comparer</> })
+  }
+  // Readable summary of the report (ADR-0114): a read, so a reader sees
+  // the buttons too. Markdown downloads; HTML opens printable.
+  pageActions.push(
+    { key: 'summary-md', onClick: onDownloadSummary,
+      title: 'Download a readable Markdown summary of this report: identity and TLP, provenance, review state, what ships in the bundle, coverage limits.',
+      label: <><FileText size={14} />Summary · MD</> },
+    { key: 'summary-html', onClick: onPrintSummary,
+      title: 'Open the printable HTML summary of this report in a new tab (Ctrl+P to print).',
+      label: <><Printer size={14} />Summary · HTML</> },
+  )
+
+  const sigmaAction: SecondaryAction | null = readOnly ? null : {
+    key: 'sigma',
+    onClick: onDownloadSigma,
+    disabled: sigmaRuleCount === 0 || sigmaDownloading,
+    title: sigmaDownloading
+      ? 'Building the detection-rule archive — this can take a moment for large reports…'
+      : sigmaRuleCount === 0
+        ? 'No detection rules match this report’s techniques yet.'
+        : `Download all ${sigmaRuleCount} detected rule${sigmaRuleCount === 1 ? '' : 's'} as a ZIP. `
+          + 'Use the Coverage page to pick a subset.',
+    label: sigmaDownloading ? (
+      <>
+        <Loader2 size={14} className="bundle-status-spin" />
+        Preparing…
+      </>
+    ) : (
+      <>
+        <FileCode size={14} />
+        Detection rules{sigmaRuleCount > 0 ? ` · ${sigmaRuleCount}` : ''}
+      </>
+    ),
+  }
+
+  const revalidateAction: SecondaryAction | null =
+    !readOnly && bundleValidation === 'unknown' && onRevalidate ? {
+      key: 'revalidate',
+      onClick: onRevalidate,
+      disabled: revalidating,
+      title: 'Rebuild the bundle and validate it again, instead of downloading one with no recorded verdict.',
+      label: <>{revalidating ? <Loader2 size={14} className="bundle-status-spin" /> : null}Revalidate</>,
+    } : null
+
+  const renderAction = (action: SecondaryAction, className: string, after?: () => void) =>
+    action.to ? (
+      <Link key={action.key} className={className} to={action.to} onClick={after}>{action.label}</Link>
+    ) : (
+      <button
+        key={action.key}
+        type="button"
+        className={className}
+        title={action.title}
+        disabled={action.disabled}
+        onClick={() => { after?.(); action.onClick?.() }}
+      >
+        {action.label}
+      </button>
+    )
+
   return (
     <>
       <header className="top-chrome">
@@ -400,53 +507,49 @@ export default function TopChrome({
         </button>
 
         {/* #1276: the secondary actions carry .top-action-secondary and fold
-            away below 1400 px (index.css); the primary CTAs never do. */}
-        <button className="btn-ghost top-action-secondary" onClick={onGraph}>
-          <GitGraph size={14} />
-          Graph
-        </button>
-
-        <button className="btn-ghost top-action-secondary" onClick={onCoverage} title="Sigma detection coverage for this report's techniques">
-          <ShieldCheck size={14} />
-          Coverage
-        </button>
-        {jobId && <Link className="btn-ghost top-action-secondary" to={`/related/${encodeURIComponent(jobId)}`}>Related reports</Link>}
-
-        {/* #690/#687: rerun this report as a child job, or diff its bundle
-            against another report's.  onRerun is only passed for an analyst. */}
-        {onRerun && (
-          <button className="btn-ghost top-action-secondary" onClick={onRerun}
-                  title="Re-run this report as a new job (the original stays consultable)">
-            <RotateCcw size={14} />
-            Relancer
-          </button>
-        )}
-        {onCompare && (
-          <button className="btn-ghost top-action-secondary" onClick={onCompare}
-                  title="Diff this report's bundle against another report's (semantic match, A → B)">
-            <GitCompareArrows size={14} />
-            Comparer
-          </button>
-        )}
-
-        {/* Readable summary of the report (ADR-0114): a read, so a reader sees
-            the buttons too. Markdown downloads; HTML opens printable. */}
-        <button
-          className="btn-ghost top-action-secondary"
-          onClick={onDownloadSummary}
-          title="Download a readable Markdown summary of this report: identity and TLP, provenance, review state, what ships in the bundle, coverage limits."
+            away below 1400 px (index.css), where "More actions" holds them;
+            the primary CTAs never do. */}
+        <div
+          ref={moreRef}
+          className="top-action-more"
+          onBlur={event => {
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMoreOpen(false)
+          }}
+          onKeyDown={event => {
+            if (event.key === 'Escape' && moreOpen) {
+              event.stopPropagation()
+              closeMore()
+            }
+          }}
         >
-          <FileText size={14} />
-          Summary · MD
-        </button>
-        <button
-          className="btn-ghost top-action-secondary"
-          onClick={onPrintSummary}
-          title="Open the printable HTML summary of this report in a new tab (Ctrl+P to print)."
-        >
-          <Printer size={14} />
-          Summary · HTML
-        </button>
+          <button
+            ref={moreToggle}
+            type="button"
+            className="btn-ghost"
+            aria-haspopup="dialog"
+            aria-expanded={moreOpen}
+            onClick={() => { moreToggle.current?.focus(); setMoreOpen(open => !open) }}
+          >
+            <Ellipsis size={14} />
+            More actions
+          </button>
+          {moreOpen && (
+            <div className="top-more-panel" role="dialog" aria-label="More actions">
+              {pageActions.map(action => renderAction(action, 'btn-ghost', closeMore))}
+              {onDownloadNavigator && (Object.keys(NAVIGATOR_DOMAINS) as NavigatorDomain[]).map(domain =>
+                renderAction({
+                  key: domain,
+                  disabled: navigatorDownloading,
+                  onClick: () => onDownloadNavigator(domain),
+                  label: <><Download size={14} />Navigator layer · {NAVIGATOR_DOMAINS[domain]}</>,
+                }, 'btn-ghost', closeMore))}
+              {sigmaAction && renderAction(sigmaAction, 'btn-ghost', closeMore)}
+              {revalidateAction && renderAction(revalidateAction, 'btn-ghost', closeMore)}
+            </div>
+          )}
+        </div>
+
+        {pageActions.map(action => renderAction(action, 'btn-ghost top-action-secondary'))}
         {onDownloadNavigator && <div style={{ position: 'relative' }} onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) setNavigatorOpen(false)
         }} onKeyDown={event => {
@@ -518,30 +621,7 @@ export default function TopChrome({
           </span>
         )}
 
-        {!readOnly && <button
-          className="btn-ghost top-action-secondary"
-          onClick={onDownloadSigma}
-          disabled={sigmaRuleCount === 0 || sigmaDownloading}
-          title={sigmaDownloading
-            ? 'Building the detection-rule archive — this can take a moment for large reports…'
-            : sigmaRuleCount === 0
-              ? 'No detection rules match this report’s techniques yet.'
-              : `Download all ${sigmaRuleCount} detected rule${sigmaRuleCount === 1 ? '' : 's'} as a ZIP. `
-                + 'Use the Coverage page to pick a subset.'
-          }
-        >
-          {sigmaDownloading ? (
-            <>
-              <Loader2 size={14} className="bundle-status-spin" />
-              Preparing…
-            </>
-          ) : (
-            <>
-              <FileCode size={14} />
-              Detection rules{sigmaRuleCount > 0 ? ` · ${sigmaRuleCount}` : ''}
-            </>
-          )}
-        </button>}
+        {sigmaAction && renderAction(sigmaAction, 'btn-ghost top-action-secondary')}
 
         {/* ── Validation verdict of the stored bundle (ADR-0111, #930) ────── */}
         {bundleValidation ? (
@@ -561,17 +641,7 @@ export default function TopChrome({
             {bundleValidation === 'validated' ? 'Validated' : bundleValidation === 'unverified' ? 'Unverified' : bundleValidation === 'unknown' ? 'Unknown' : 'Refused'}
           </span>
         ) : null}
-        {!readOnly && bundleValidation === 'unknown' && onRevalidate ? (
-          <button
-            className="btn-ghost top-action-secondary"
-            onClick={onRevalidate}
-            disabled={revalidating}
-            title="Rebuild the bundle and validate it again, instead of downloading one with no recorded verdict."
-          >
-            {revalidating ? <Loader2 size={14} className="bundle-status-spin" /> : null}
-            Revalidate
-          </button>
-        ) : null}
+        {revalidateAction && renderAction(revalidateAction, 'btn-ghost top-action-secondary')}
 
         {reviewCompleted ? (
           <>
