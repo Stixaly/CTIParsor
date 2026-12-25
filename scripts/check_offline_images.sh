@@ -121,6 +121,8 @@ for ref in "${IMAGES[@]}"; do
             localhost/ctiparsor-postgres:*) docker compose build postgres ;;
             localhost/ctiparsor-ollama:*) docker compose --profile ollama build ollama ;;
             localhost/ctiparsor-nginx:*) docker compose --profile proxy build proxy ;;
+            localhost/ctiparsor-prometheus:*) docker compose --profile monitoring build prometheus ;;
+            localhost/ctiparsor-grafana:*) docker compose --profile monitoring build grafana ;;
             localhost/*) offline_die "missing local image $ref" ;;
             *) docker pull "$ref" ;;
         esac

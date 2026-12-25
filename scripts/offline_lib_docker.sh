@@ -88,7 +88,7 @@ offline_check_patched_override() {
     [ -f "$override" ] || return 0
     [ "$(head -n 1 "$override")" = "$OFFLINE_OVERRIDE_MARKER" ] || return 0
     if grep -qE '^[[:space:]]+image: localhost/ctiparsor-' compose.yaml \
-        && grep -qE '^  (postgres|backup|backup-init|proxy|ollama):[[:space:]]*$' "$override"; then
+        && grep -qE '^  (postgres|backup|backup-init|proxy|ollama|prometheus|grafana):[[:space:]]*$' "$override"; then
         offline_die "$override from an earlier offline install overrides locally patched services. Move it aside and rerun with the matching bundle and checkout."
     fi
 }
@@ -207,11 +207,23 @@ offline_write_compose_override() {
     local local_refs
     local_refs=$(awk '$1 == "image:" && $2 ~ /^localhost\/ctiparsor-/ {print $2}' compose.yaml) \
         || offline_die "could not read local images from compose.yaml"
+    # Resolve profiles on the destination, including those enabled by .env.
+    # Require the pair if either service is active or included in the bundle.
+    local active require_monitoring=false
+    if grep -Eq '^localhost/ctiparsor-(prometheus|grafana):' <<< "$local_refs"; then
+        active=$(docker compose config --services) || offline_die "docker compose config --services failed"
+        if grep -Exq 'prometheus|grafana' <<< "$active" \
+            || [[ " $* " == *" localhost/ctiparsor-prometheus:"* || " $* " == *" localhost/ctiparsor-grafana:"* ]]; then
+            require_monitoring=true
+        fi
+    fi
     while read -r ref; do
         [ -n "$ref" ] || continue
         case "$ref" in
             localhost/ctiparsor-nginx:*) [[ " $* " == *" localhost/ctiparsor-nginx:"* ]] || continue ;;
             localhost/ctiparsor-ollama:*) [[ " $* " == *" localhost/ctiparsor-ollama:"* ]] || continue ;;
+            localhost/ctiparsor-prometheus:*|localhost/ctiparsor-grafana:*)
+                [ "$require_monitoring" = true ] || continue ;;
         esac
         [[ " $* " == *" $ref "* ]] || offline_die "$ref is absent from this bundle — use its matching checkout"
         docker image inspect "$ref" >/dev/null 2>&1 || offline_die "$ref was not loaded from the bundle"

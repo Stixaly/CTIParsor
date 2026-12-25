@@ -30,11 +30,12 @@ decisions behind the containerization itself.
   - `pg-data-18`: the PostgreSQL 18 job store AND rule store (jobs, entities, relationships, progress, policy, figure and CVE caches, plus the detection-rule corpus since ADR-0053) — back it up together with `cti-state` ([Data and backups](#data-and-backups)).
   - `cti-cache`: HuggingFace models, Sigma/YARA/Suricata corpora — rebuildable with `bootstrap`.
   - `ollama-models`: (Only if using the `ollama` profile).
-- **Services**: `app`, `worker`, `postgres` and `capture-proxy` always run. `app` runs the `api` image and only accepts and queues reports (`CTIPARSOR_ROLE=api`) and never loads a model; `worker` runs the `worker` image, claims queued reports from the job store and runs each in an isolated subprocess, heartbeating the rows it owns so several workers can share the queue (ADR-0046) — scale it with `docker compose up -d --scale worker=2`; `postgres` is both stores (ADR-0045, ADR-0053: PostgreSQL 18, on the internal network only, running as the image's `postgres` user with every capability dropped and a read-only root; `CTI_DB_PASSWORD` in `.env` is required). `capture-proxy` is a Squid egress filter the URL-capture tab's Chromium goes through, so it can reach public addresses only (see *Security model*). Four optional profiles:
+- **Services**: `app`, `worker`, `postgres` and `capture-proxy` always run. `app` runs the `api` image and only accepts and queues reports (`CTIPARSOR_ROLE=api`) and never loads a model; `worker` runs the `worker` image, claims queued reports from the job store and runs each in an isolated subprocess, heartbeating the rows it owns so several workers can share the queue (ADR-0046) — scale it with `docker compose up -d --scale worker=2`; `postgres` is both stores (ADR-0045, ADR-0053: PostgreSQL 18, on the internal network only, running as the image's `postgres` user with every capability dropped and a read-only root; `CTI_DB_PASSWORD` in `.env` is required). `capture-proxy` is a Squid egress filter the URL-capture tab's Chromium goes through, so it can reach public addresses only (see *Security model*). You can enable these additional services.
   - `backup`: scheduled backups of the database and `cti-state` (see *Data and backups*). Its one-shot `backup-init` runs first and gives the status volume to uid 70.
   - `bootstrap`: one-shot initialisation (models, corpora, rule store), the `worker` image and the same hardening.
   - `ollama`: a local LLM with no published port, reachable by `app` at `http://ollama:11434`.
   - `proxy`: TLS + password (nginx, unprivileged) in front of `app`; the only thing worth publishing on a network.
+  - `monitoring` adds Prometheus and Grafana. Follow the [monitoring instructions](operations.md#grafana-dashboard-and-monitoring-profile-945) to set the admin password or restore the full Grafana image.
 - **Not in the images**: the models (2.6 GB) and corpora (0.2 GB) are downloaded once into `cti-cache` by `bootstrap`, so a code change rebuilds in minutes. `docs/`, `tests/`, `evaluation/`, `fuzz/` are left out too (`.dockerignore`, and the Dockerfile copies explicit paths, not `COPY . /app/`).
 
 Known limits: no GPU (torch is the CPU build); `git` has no repository inside the container, so bundle-staleness checks (ADR-0035) answer "undecidable" and the revision recorded in each bundle comes from the `GIT_REV` build argument (`make docker-build` sets it, a bare `docker compose build` records nothing). Docker Desktop on Windows and docker-ce inside WSL2 both work; the repository may live on the Windows drive, the named volumes live in the Linux VM.
@@ -76,12 +77,21 @@ When the worker hits its limit the kernel's OOM killer takes the largest process
 ## Refreshing service images
 
 On first start, Compose builds missing local images for PostgreSQL and,
-when enabled, nginx (`proxy`) and Ollama (`ollama`). The build needs access
+when enabled, nginx (`proxy`), Ollama (`ollama`), Prometheus and Grafana
+(`monitoring`). The build needs access
 to Docker Hub and the Alpine package repositories, plus Ubuntu repositories
 for Ollama. [The Dockerfile](../docker/patched/Dockerfile) pins the base
 images by digest and checks the minimum versions of `krb5-libs` in PostgreSQL,
 `zlib` in nginx and `perl-base` in Ollama. The backup services share the
 PostgreSQL image.
+
+Allow extra time on the first `monitoring` build. It compiles `prometheus`
+and `promtool` with Go 1.27.5 and `golang.org/x/net` v0.64.0, using the
+release's web UI. The build downloads both archives from GitHub by SHA-256
+and needs access to the Go module proxy and checksum database. The Grafana
+build copies the signed Prometheus plugin from the full image into the slim
+image of the same version. Building the API or worker from source also
+requires access to `raw.githubusercontent.com` for the pinned CPython fix.
 
 `docker compose pull` leaves these local images unchanged. To refresh them on
 a connected host, set `COMPOSE_PROFILES` to the profiles you use in `.env`
@@ -91,12 +101,15 @@ a connected host, set `COMPOSE_PROFILES` to the profiles you use in `.env`
 bash scripts/rebuild_service_images.sh && docker compose up -d
 ```
 
-The script rebuilds PostgreSQL and the enabled proxy and Ollama images
-without the build cache. Allow for a database restart when the image changes.
+The script rebuilds PostgreSQL and the enabled proxy, Ollama and monitoring
+images with `--no-cache`. Allow for a database restart when the image changes.
 
 For an air-gapped host, regenerate the bundle on a connected machine of the
 same architecture with `bash scripts/package_offline_docker.sh`. Include
-`--with-proxy` for nginx and `--with-llm` for Ollama as needed. Transfer the
+`--with-proxy` for nginx and `--with-llm` for Ollama as needed. To include
+both monitoring images, enable `monitoring` in `COMPOSE_PROFILES` on the
+packaging host and on the target. Use the supplied profile for this bundle.
+Prepare the Grafana password file on the target before starting it. Transfer the
 bundle and the source tree from the same commit, then follow the
 [offline installation steps](../README.md#offline-air-gapped-installation).
 

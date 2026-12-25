@@ -41,10 +41,15 @@ TARGET_PLATFORM = "linux/amd64"
 DEV_PROFILES: frozenset[str] = frozenset({"dev"})
 
 # Keep the upstream repository as the stable category even for a patched build.
-PATCHED_REPOSITORIES = {"postgres": "postgres", "proxy": "nginx", "ollama": "ollama/ollama"}
+PATCHED_REPOSITORIES = {
+    "postgres": "postgres", "proxy": "nginx", "ollama": "ollama/ollama",
+    "prometheus": "prom/prometheus", "grafana": "grafana/grafana",
+}
+# These stages supply files to the final images and are never deployed separately.
+BUILD_REPOSITORIES = {"prombuild": "golang", "grafanaplugins": "grafana/grafana"}
 PATCHED_SERVICES = {
     "postgres": "postgres", "backup": "postgres", "backup-init": "postgres",
-    "proxy": "proxy", "ollama": "ollama",
+    "proxy": "proxy", "ollama": "ollama", "prometheus": "prometheus", "grafana": "grafana",
 }
 
 # (compose relative path, fixed profile if file is a dedicated test bench, default scope)
@@ -234,7 +239,8 @@ def _classify_scope(default_scope: Scope, profiles: tuple[str, ...]) -> Scope:
 
 
 def _patched_bases(repo_root: Path) -> dict[str, ParsedImage]:
-    """Accept only the three independent, digest-pinned FROM stages."""
+    """Validate every digest-pinned stage and return only the deployed bases."""
+    repositories = PATCHED_REPOSITORIES | BUILD_REPOSITORIES
     path = repo_root / "docker/patched/Dockerfile"
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -249,16 +255,23 @@ def _patched_bases(repo_root: Path) -> dict[str, ParsedImage]:
         if not match:
             raise InventoryError(f"Invalid patched image stage: {line!r}")
         ref, stage = match.groups()
-        if stage not in PATCHED_REPOSITORIES or stage in bases:
+        if stage not in repositories or stage in bases:
             raise InventoryError(f"Unexpected or duplicate patched stage: {stage!r}")
         base = parse_pinned_image(ref)
-        if (base.registry != "docker.io" or base.repository != PATCHED_REPOSITORIES[stage]
+        if (base.registry != "docker.io" or base.repository != repositories[stage]
                 or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}", base.tag)):
             raise InventoryError(f"Unexpected base for patched stage {stage}: {ref!r}")
         bases[stage] = base
-    if missing := PATCHED_REPOSITORIES.keys() - bases.keys():
+    if missing := repositories.keys() - bases.keys():
         raise InventoryError(f"Missing patched stages: {sorted(missing)}")
-    return bases
+    plugins = bases["grafanaplugins"]
+    runtime = bases["grafana"]
+    if (not re.fullmatch(r"\d+\.\d+\.\d+-distroless", plugins.tag)
+            or runtime.tag != plugins.tag + "-slim" or runtime.digest == plugins.digest):
+        raise InventoryError("Grafana needs matching distroless and distroless-slim releases")
+    if not re.fullmatch(r"\d+\.\d+\.\d+-bookworm", bases["prombuild"].tag):
+        raise InventoryError("Expected a versioned Go builder on bookworm")
+    return {stage: bases[stage] for stage in PATCHED_REPOSITORIES}
 
 
 def discover_compose_images(

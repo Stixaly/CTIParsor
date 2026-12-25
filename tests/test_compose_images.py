@@ -16,11 +16,13 @@ import yaml
 ROOT = Path(__file__).parents[1]
 COMPOSE = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
 GRAFANA = COMPOSE["services"]["grafana"]
+DOCKERFILE = (ROOT / "docker/patched/Dockerfile").read_text(encoding="utf-8")
 
 
 def test_the_password_file_is_read_by_grafana_itself() -> None:
     env = GRAFANA["environment"]
-    assert "-distroless@sha256:" in GRAFANA["image"]
+    assert GRAFANA["build"] == {"context": "./docker/patched", "target": "grafana"}
+    assert re.search(r"^FROM grafana/grafana:[\d.]+-distroless-slim@sha256:[a-f0-9]{64} AS grafana$", DOCKERFILE, re.M)
     assert not [name for name in env if name.endswith("__FILE")]
     # "$$" is Compose's escape: Grafana receives $__file{...}
     assert env["GF_SECURITY_ADMIN_PASSWORD"] == "$$__file{/run/secrets/grafana_admin_password}"
@@ -29,7 +31,11 @@ def test_the_password_file_is_read_by_grafana_itself() -> None:
 
 def test_the_image_keeps_the_prometheus_data_source() -> None:
     """The `slim` variants ship without it, and every panel of the dashboard uses it."""
-    assert "slim" not in GRAFANA["image"]
+    stage = DOCKERFILE.split(" AS grafana\n", 1)[1].split("\nFROM ", 1)[0]
+    plugin = "/usr/share/grafana/data/plugins-bundled/prometheus/"
+    assert [line for line in stage.splitlines() if line and not line.startswith("#")] == [
+        f"COPY --from=grafanaplugins {plugin} {plugin}"
+    ]
 
 
 def test_setup_https_finds_the_image_of_the_proxy() -> None:

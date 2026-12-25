@@ -602,11 +602,20 @@ queue and oldest queued age, workers by state, failed jobs (level and 1 h
 delta), degraded/failed stages, partial reads by stage, bundle verdicts,
 database, free disk, and the age/result of the last backup. Import it into any
 Grafana 10.2+ (it declares `schemaVersion` 39 and the Prometheus datasource
-uid `prometheus`), or run the ready-made stack:
+uid `prometheus`), or run the ready-made stack on a connected host.
+Create the admin password file once. Keep it private and readable by the
+container's UID 472. For rootful Docker on Linux without user namespace
+remapping, the corresponding host UID is 472. With other mappings, adjust
+the ownership below to match the mapped UID.
 
 ```bash
 mkdir -p .secrets && umask 077
-openssl rand -hex 32 > .secrets/grafana_admin_password   # chmod 600, never committed
+# First start only. Keep an existing password file and data volume.
+if [ ! -f .secrets/grafana_admin_password ]; then
+  openssl rand -hex 32 > .secrets/grafana_admin_password &&
+    sudo chown 472:472 .secrets/grafana_admin_password || exit 1
+fi
+docker compose --profile monitoring build prometheus grafana
 docker compose --profile monitoring up -d
 # Grafana on http://127.0.0.1:3000 (loopback only), admin user + that password
 ```
@@ -614,8 +623,10 @@ docker compose --profile monitoring up -d
 Prometheus shares the app's network namespace and scrapes `GET /metrics` on
 loopback, so it needs no `METRICS_TOKEN` and publishes no port; it loads
 `docs/monitoring/ctiparsor.rules.yml` and evaluates the alerts. Grafana is
-provisioned with the Prometheus datasource and the dashboard. Both images are
-pinned by digest in compose.yaml. **Experimental** (ADR-0122): the profile is
+provisioned with the Prometheus datasource and the dashboard. Compose builds
+both services from [digest-pinned bases](../docker/patched/Dockerfile).
+The first build needs [network access](docker.md#refreshing-service-images)
+and time to compile Prometheus. **Experimental** (ADR-0122): the profile is
 off by default, outside the supported perimeter, and its ports, provisioning
 and digests may change without a migration note.
 
@@ -658,16 +669,47 @@ queries through it (`ctiparsor_database_up`, `sum by (status) (ctiparsor_jobs)`,
 password both got 401, the admin password came only from
 `.secrets/grafana_admin_password`. Note for operators: Grafana applies that file
 at first initialization of its data volume — create the file before the first
-`up`, not after. The images compose.yaml pins today are Prometheus v3.17.0
+`up`, not after. The current builds use Prometheus v3.17.0
 and Grafana 13.4.1; the exercise above ran on the versions pinned when #945
 shipped (Prometheus v3.5.1, Grafana 11.6.6). On Grafana 13.4.1 the provisioned
 datasource and dashboard were loaded again (2026-12-24, #1465); the PromQL
 queries and the alert rules have not been re-run on 13.4.1/v3.17.0.
 
-The image is Grafana's `distroless` variant: no shell and no Alpine packages, so
-`docker compose exec grafana sh` does not work. Its own command does, for instance
+**Grafana plugins.** The supplied dashboard only needs Prometheus. The build
+copies its signed plugin unchanged from Grafana's full `distroless` image
+into `distroless-slim` of the same version. Signature checks stay enabled.
+Grype can still report findings in this plugin. Neither image has a shell.
+Use the Grafana CLI directly, for example
 `docker compose exec grafana grafana cli admin reset-admin-password --password-from-stdin`.
-The smaller `slim` variants do not fit: they lack the Prometheus data source.
+
+**Restoring the full Grafana image on a connected host.** If a custom
+dashboard needs other bundled data sources, such as Loki or MySQL, save
+the following as `grafana-full.yaml` next to `compose.yaml`. Keep the image
+reference in sync with the `grafanaplugins` stage on each upgrade.
+
+```yaml
+services:
+  grafana:
+    build: !reset null
+    image: grafana/grafana:13.4.1-distroless@sha256:f7c88e29d25c4fa73c4fdce494830fa7141a7ade75d1afcb03df277590eddf4c
+    pull_policy: missing
+```
+
+From the same Compose project, use both files on each invocation. If you
+already use other override files, include their `-f` arguments before
+`-f grafana-full.yaml`. Check the merged configuration before starting.
+
+```bash
+docker compose -f compose.yaml -f grafana-full.yaml --profile monitoring config --quiet
+docker compose -f compose.yaml -f grafana-full.yaml --profile monitoring build prometheus
+docker compose -f compose.yaml -f grafana-full.yaml --profile monitoring up -d
+```
+
+The override preserves `grafana-data`, the password file, provisioning and
+the loopback binding. It restores the other plugins and their exposure.
+The project's scan and offline bundle cover the supplied build. To switch
+back, drop `-f grafana-full.yaml`, rebuild both services and run `up -d`
+as above. Keep the same project name and volumes.
 
 ## OpenCTI export (#677, ADR-0118)
 

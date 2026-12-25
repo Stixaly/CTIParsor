@@ -585,10 +585,14 @@ services:
   # no port of its own. It evaluates the versioned alert rules
   # (docs/monitoring/ctiparsor.rules.yml); Grafana serves the versioned dashboard
   # (docs/monitoring/ctiparsor.dashboard.json) and is published on loopback only.
-  # Images are pinned to the multi-arch index digest their tag resolved to on
-  # 2026-12-14 (Docker Hub); move a tag and its digest together.
+  # docker/patched/Dockerfile pins the monitoring bases, rebuilds Prometheus
+  # and includes only the signed Prometheus data source in Grafana.
   prometheus:
-    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    image: localhost/ctiparsor-prometheus:3.17.0-r1
+    pull_policy: never
+    build:
+      context: ./docker/patched
+      target: prometheus
     profiles: [monitoring]
     command:
       - --config.file=/etc/prometheus/prometheus.yml
@@ -630,12 +634,15 @@ services:
         max-file: "3"
     restart: unless-stopped
 
-  # Published on loopback only. The admin password is read from a file, never a
-  # value in this file: ./.secrets/grafana_admin_password (chmod 600, like
-  # .secrets/db_password), created once with `openssl rand -hex 32 > ...` — see
+  # Published on loopback only. Create ./.secrets/grafana_admin_password
+  # once with mode 600 and ensure Grafana (UID 472) can read it. See
   # docs/operations.md. Anonymous access and sign-up stay off.
   grafana:
-    image: grafana/grafana:13.4.1-distroless@sha256:f7c88e29d25c4fa73c4fdce494830fa7141a7ade75d1afcb03df277590eddf4c
+    image: localhost/ctiparsor-grafana:13.4.1-r1
+    pull_policy: never
+    build:
+      context: ./docker/patched
+      target: grafana
     profiles: [monitoring]
     user: "472:472"                      # the image's own `grafana` user
     environment:
@@ -702,7 +709,7 @@ services:
     # Squid 7.2 on Ubuntu 26.04 LTS, the `stable` channel: a chiselled image,
     # without Perl, bash, coreutils or a package manager (#1465).  An LTS on
     # purpose: `latest` has pointed at an end-of-life release (audit B 8.2.6).
-    image: ubuntu/squid:7.2-26.04_stable@sha256:ce85cbfd7261f87b3679b2972e65e275cbf32676219b3bd01ba4039f1fb6fd44
+    image: ubuntu/squid:7.2-26.04_stable@sha256:70dc38bde1704c88ec1d8c1e05a915f88ea0530236468b53b19942aafa264698
     entrypoint: ["/usr/sbin/squid-gnutls", "-NYC", "-f", "/etc/squid/squid.conf"]
     user: "584792:584792"
     read_only: true

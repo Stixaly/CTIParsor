@@ -134,6 +134,51 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends \
         ca-certificates git tini libmagic1 \
     && rm -rf /var/lib/apt/lists/*
 
+# CVE-2026-147483. Backport CPython's 3.14 fix only to the exact 3.14.11
+# file. Remove the download and replacement when the base ships the fix.
+ADD --checksum=sha256:3b84db73b3554288c19dde9d73df2fb92803e68af6b4357e99c70ed4097aa44a https://raw.githubusercontent.com/python/cpython/03cc8bb1ea4d62d069124cebba437e2c7145021c/Lib/http/client.py /tmp/http-client.py
+RUN /usr/local/bin/python -B - <<'PY'
+import hashlib
+import io
+import sys
+import sysconfig
+from pathlib import Path
+
+patch = Path("/tmp/http-client.py")
+if sys.version_info[:3] == (3, 14, 11):
+    client = Path(sysconfig.get_path("stdlib")) / "http" / "client.py"
+    original = "922e97c46c5aa11c8e740b04fa6067a70387e990515f2eede82f9ba4463b8efd"
+    if hashlib.sha256(client.read_bytes()).hexdigest() != original:
+        raise SystemExit("Unexpected CPython 3.14.11 http.client source")
+    client.write_bytes(patch.read_bytes())
+    for cached in (client.parent / "__pycache__").glob("client.*.pyc"):
+        cached.unlink()
+patch.unlink()
+
+# Check the actual runtime on every update, including newer base images.
+from http.client import HTTPException, HTTPResponse
+
+class Socket:
+    def __init__(self, lengths):
+        self.headers = b"".join(b"Content-Length: " + value + b"\r\n" for value in lengths)
+
+    def makefile(self, mode):
+        return io.BytesIO(b"HTTP/1.1 200 OK\r\n" + self.headers + b"\r\nx")
+
+for lengths in [(b"1",), (b"1", b"1"), (b"1, 1",)]:
+    with HTTPResponse(Socket(lengths)) as response:
+        response.begin()
+        if response.length != 1 or response.read() != b"x":
+            raise SystemExit("Valid Content-Length rejected")
+for lengths in [(b"1", b"2"), (b"1, 2",)]:
+    with HTTPResponse(Socket(lengths)) as response:
+        try:
+            response.begin()
+        except HTTPException:
+            continue
+        raise SystemExit("Conflicting Content-Length accepted")
+PY
+
 # The base image's own pip (/usr/local) is never used: the application runs
 # from /opt/venv, which ships without pip.  Left in place it ships the
 # known vulnerabilities of an old pip (six, Grype 2026-10-04).  The system

@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+PATCHED = ("postgres", "proxy", "ollama", "prometheus", "grafana")
 SERVICES = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))["services"]
 
 
@@ -87,7 +88,7 @@ def test_the_offline_scripts_recognise_the_tls_proxy_image() -> None:
 
 def test_bundle_and_candidate_build_patched_services_before_use() -> None:
     package = (ROOT / "scripts/package_offline_docker.sh").read_text(encoding="utf-8")
-    for service in ("postgres", "proxy", "ollama"):
+    for service in PATCHED:
         assert package.index(f"build --no-cache {service}") < package.index("offline_docker_save_images")
         assert f"pull {service}" not in package
     candidate = (ROOT / "scripts/check_opencti_candidate.sh").read_text(encoding="utf-8")
@@ -99,7 +100,7 @@ def test_bundle_and_candidate_build_patched_services_before_use() -> None:
     assert candidate.index('"${CANDIDATE[@]}" pull --quiet --policy missing capture-proxy') < start
 
 
-@pytest.mark.parametrize(("missing", "status"), [("", 0), ("postgres", 1), ("ollama", 1), ("proxy", 1)])
+@pytest.mark.parametrize(("missing", "status"), [("", 0), *((service, 1) for service in PATCHED)])
 def test_offline_load_requires_local_images_without_building(tmp_path: Path, missing: str, status: int) -> None:
     shutil.copy(ROOT / "compose.yaml", tmp_path)
     script = """
@@ -107,22 +108,64 @@ source "$1"
 shift
 docker() {
     echo "$*" >> calls
+    if [[ "$*" == "compose config --services" ]]; then echo postgres; return; fi
     [[ "$1 $2" == "image inspect" && "$3" != "$MISSING" ]]
 }
 offline_write_compose_override "$@"
 """
-    images = [SERVICES[name]["image"] for name in ("postgres", "proxy", "ollama")]
+    images = [SERVICES[name]["image"] for name in PATCHED]
     result = subprocess.run(["bash", "-ec", script, "bash", str(ROOT / "scripts/offline_lib_docker.sh"), *images],
                             cwd=tmp_path, text=True, capture_output=True, timeout=30,
                             env={**os.environ, "MISSING": SERVICES[missing]["image"] if missing else ""})
     assert result.returncode == status, result.stdout + result.stderr
     calls = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
+    assert calls.pop(0) == "compose config --services"
     assert all(call.startswith("image inspect ") for call in calls)
     if not missing:
         assert set(calls) == {f"image inspect {image}" for image in images}
 
 
-@pytest.mark.parametrize("service", ["postgres", "backup", "backup-init", "proxy", "ollama"])
+@pytest.mark.parametrize(("active", "included", "config_rc", "error"), [
+    ("postgres", (), 0, ""),
+    ("postgres", ("prometheus",), 0, "absent from this bundle"),
+    ("postgres", ("grafana",), 0, "absent from this bundle"),
+    ("postgres\nprometheus\ngrafana", (), 0, "absent from this bundle"),
+    ("postgres\nprometheus\ngrafana", ("prometheus", "grafana"), 0, ""),
+    ("postgres", (), 3, "docker compose config --services failed"),
+])
+def test_offline_monitoring_pair_required_when_active_or_bundled(
+    tmp_path: Path, active: str, included: tuple[str, ...], config_rc: int, error: str,
+) -> None:
+    shutil.copy(ROOT / "compose.yaml", tmp_path)
+    script = """
+source "$1"
+shift
+docker() {
+    echo "$*" >> calls
+    case "$*" in
+        "compose config --services") echo "$ACTIVE"; return "$CONFIG_RC" ;;
+        "image inspect "*) return 0 ;;
+        *) return 99 ;;
+    esac
+}
+offline_write_compose_override "$@"
+"""
+    images = [SERVICES[name]["image"] for name in ("postgres", *included)]
+    result = subprocess.run(["bash", "-ec", script, "bash", str(ROOT / "scripts/offline_lib_docker.sh"), *images],
+                            cwd=tmp_path, text=True, capture_output=True, timeout=30,
+                            env={**os.environ, "ACTIVE": active, "CONFIG_RC": str(config_rc)})
+    calls = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
+    assert calls.pop(0) == "compose config --services"
+    assert result.returncode == int(bool(error)), result.stdout + result.stderr
+    if error:
+        assert error in result.stderr
+        if config_rc:
+            assert not calls
+    else:
+        assert set(calls) == {f"image inspect {image}" for image in images}
+
+
+@pytest.mark.parametrize("service", [*PATCHED, "backup", "backup-init"])
 def test_generated_override_cannot_restore_an_unpatched_service(tmp_path: Path, service: str) -> None:
     shutil.copy(ROOT / "compose.yaml", tmp_path)
     override = tmp_path / "compose.override.yaml"
@@ -144,6 +187,7 @@ def test_generated_override_cannot_restore_an_unpatched_service(tmp_path: Path, 
 @pytest.mark.parametrize(("active", "flags", "expected"), [
     ("", "", ["postgres"]),
     ("proxy", "", ["postgres", "proxy"]),
+    ("monitoring", "proxy", ["postgres", "proxy", "prometheus", "grafana"]),
     ("ollama", "proxy", ["postgres", "ollama", "proxy"]),
     ("proxy ollama", "proxy ollama", ["postgres", "ollama", "proxy"]),
 ])
@@ -160,7 +204,8 @@ docker() {
         "compose config --images")
             echo "$POSTGRES"
             if [[ "$ACTIVE" == *proxy* ]]; then echo "$PROXY"; fi
-            if [[ "$ACTIVE" == *ollama* ]]; then echo "$OLLAMA"; fi ;;
+            if [[ "$ACTIVE" == *ollama* ]]; then echo "$OLLAMA"; fi
+            if [[ "$ACTIVE" == *monitoring* ]]; then echo "$PROMETHEUS"; echo "$GRAFANA"; fi ;;
         "compose --profile proxy config --images") echo "$PROXY" ;;
         "compose --profile ollama config --images") echo "$OLLAMA" ;;
     esac
@@ -168,7 +213,7 @@ docker() {
 """ + prepare
     env = {"PATH": os.environ["PATH"], "ACTIVE": active, "WITH_PROXY": str("proxy" in flags).lower(),
            "WITH_LLM": str("ollama" in flags).lower(), "CTI_DB_USER": "test", "CTI_DB_NAME": "test",
-           **{name.upper(): SERVICES[name]["image"] for name in ("postgres", "proxy", "ollama")}}
+           **{name.upper(): SERVICES[name]["image"] for name in PATCHED}}
     result = subprocess.run(["bash", "-euc", script, "bash", str(ROOT / "scripts/offline_lib_docker.sh")],
                             cwd=tmp_path, text=True, capture_output=True, env=env, timeout=30)
     assert result.returncode == 0, result.stderr
