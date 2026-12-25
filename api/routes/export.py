@@ -696,8 +696,19 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
 
     error: str | None = None
     pushed = False
+    client_error: Exception = DestinationError("the client was not built")
     while attempts < max_attempts:
         attempts += 1
+        if client is None:
+            # direct mode: the client is built only now, after the ledger row exists —
+            # a racing duplicate answers 409 without paying a DNS resolution (#1271) —
+            # and before the row is read again, so a report deleted meanwhile is never
+            # pushed (#1139).  Its failure is this attempt's failure, not a 500 that
+            # leaves the row "in progress" (#1550).
+            try:
+                client = OpenCTIClient(dest["url"], token=token)
+            except (DestinationError, TokenError, ResponseError, OSError, httpx.HTTPError) as exc:
+                client_error = exc
         with _lock:
             with get_conn() as conn:
                 with transaction(conn):
@@ -709,14 +720,10 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
                                        "attempt %d failed, no other attempt is made",
                                        one_line(job_id), dest["name"], attempts - 1)
                         raise HTTPException(404, _DELETED_DURING_EXPORT)
-        pushed = True
         try:
             if client is None:
-                # direct mode: the client is built only now, after the ledger row exists —
-                # a racing duplicate answers 409 without paying a DNS resolution (#1271).
-                # Inside the attempt, so a destination that does not resolve is a failed
-                # attempt, not a 500 that leaves the row "in progress" (#1550).
-                client = OpenCTIClient(dest["url"], token=token)
+                raise client_error
+            pushed = True
             payload = client.push_bundle(bundle, draft_id=draft["id"] if draft else None)
         except (DestinationError, TokenError, ResponseError, OSError, httpx.HTTPError) as exc:
             # The message is one log-safe line; it never holds the token (the token
