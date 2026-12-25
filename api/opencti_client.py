@@ -953,6 +953,27 @@ def _mutation_for(obj: dict) -> tuple[str, dict] | None:
     return None
 
 
+def _first_error(answer: dict) -> str:
+    """The first message of a GraphQL answer's `errors`, whatever shape the
+    destination gave it: a malformed list is quoted, never indexed (#1550)."""
+    errors = answer.get("errors")
+    first = errors[0] if isinstance(errors, list) and errors else errors
+    return str(first.get("message") if isinstance(first, dict) and "message" in first else first)
+
+
+def _field(answer: Any, *path: str) -> Any:
+    """The value at `path` in an answer, None when a level is absent or null.
+    Raises ResponseError when a level is not an object (#1550)."""
+    value = answer
+    for key in path:
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise ResponseError(f"the destination's answer is malformed at {key!r}")
+        value = value.get(key)
+    return value
+
+
 class OpenCTIClient:
     """One export destination: `push_bundle` imports the bundle object by object
     (one typed GraphQL mutation per object, upserting by STIX id), with redirects
@@ -1088,25 +1109,29 @@ class OpenCTIClient:
         if not isinstance(answer, dict):
             raise ResponseError("the draft lookup answer is not a GraphQL object")
         if answer.get("errors"):
-            first = answer["errors"][0]
-            msg = first.get("message") if isinstance(first, dict) else str(first)
             # A build without the draft fields answers "Cannot query field ...": same refusal.
-            raise DraftUnsupportedError(f"the destination has no draft workspaces: {str(msg)[:200]}")
-        connection = (answer.get("data") or {}).get("draftWorkspaces") or {}
-        for edge in connection.get("edges") or []:
-            node = (edge or {}).get("node") or {}
-            if node.get("name") == name and isinstance(node.get("id"), str) and node["id"]:
-                return {"id": node["id"], "name": name, "created": False}
+            reason = self._masked(_first_error(answer))[:200]
+            raise DraftUnsupportedError(f"the destination has no draft workspaces: {reason}")
+        edges = _field(answer, "data", "draftWorkspaces", "edges") or []
+        if not isinstance(edges, list):
+            raise ResponseError("the destination's answer is malformed at 'edges'")
+        for edge in edges:
+            found = _field(edge, "node", "id")
+            if _field(edge, "node", "name") == name and isinstance(found, str) and found:
+                return {"id": found, "name": name, "created": False}
         added = self.graphql(_DRAFT_ADD, {"input": {"name": name}})
         if not isinstance(added, dict) or added.get("errors"):
-            first = (added.get("errors") or [{}])[0] if isinstance(added, dict) else {}
-            msg = first.get("message") if isinstance(first, dict) else str(first)
-            raise ResponseError(f"the destination refused the draft creation: {str(msg)[:200]}")
-        node = (added.get("data") or {}).get("draftWorkspaceAdd") or {}
-        draft_id = node.get("id")
+            reason = _first_error(added) if isinstance(added, dict) else "the answer is not a GraphQL object"
+            raise ResponseError(f"the destination refused the draft creation: {self._masked(reason)[:200]}")
+        draft_id = _field(added, "data", "draftWorkspaceAdd", "id")
         if not isinstance(draft_id, str) or not draft_id:
             raise ResponseError("the destination created no draft id")
         return {"id": draft_id, "name": name, "created": True}
+
+    def _masked(self, text: str) -> str:
+        """`text` without the token, in case the destination echoes it.  Applied
+        before any truncation, which could otherwise keep a part of it."""
+        return text.replace(self._token, "[token]")
 
     def draft_url(self, draft_id: str) -> str:
         """The platform UI page of a draft workspace: <base>/dashboard/drafts/<id>."""
@@ -1169,10 +1194,8 @@ class OpenCTIClient:
                 result["refused"].append({"id": obj.get("id"), "type": obj.get("type"),
                                           "error": "the answer is not a GraphQL object"})
             elif answer.get("errors"):
-                first = answer["errors"][0]
-                msg = first.get("message") if isinstance(first, dict) else str(first)
                 result["refused"].append({"id": obj.get("id"), "type": obj.get("type"),
-                                          "error": str(msg)[:300]})
+                                          "error": self._masked(_first_error(answer))[:300]})
             else:
                 # A 200 whose mutation field is null (or carries no id) is a refusal
                 # of the destination, not an import (#1092): it is counted apart, in

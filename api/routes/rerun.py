@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -53,6 +54,8 @@ router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 
 #: The longest `run_label` accepted.
 _MAX_LABEL_CHARS = 200
+# How long a child may stay "uploaded", between its insert and its queueing, and still count as active (#690).
+_CHILD_START_GRACE = timedelta(minutes=2)
 
 
 class RerunRequest(BaseModel):
@@ -184,12 +187,26 @@ def rerun_job(request: Request, job_id: str, body: RerunRequest):
                     # The status is re-read in the same transaction the child is
                     # written in: a worker claiming the parent in between rolls
                     # the insert back with the 409.
-                    again = conn.execute("SELECT status FROM jobs WHERE id=?", (parent_id,)).fetchone()
+                    # The row lock holds until the child is committed (#690): a second
+                    # request, in this process or another, waits here and then sees it.
+                    again = conn.execute("SELECT status FROM jobs WHERE id=? FOR UPDATE", (parent_id,)).fetchone()
                     if again is None:
                         raise HTTPException(404, "Job not found")
                     if again["status"] in FINALIZE_REFUSED_STATUSES:
                         raise HTTPException(409, f"Cannot rerun a job that is {again['status']!r}: its run is "
                                                  "still active — wait for it to finish")
+                    # A child still "uploaded" is only being started: no worker takes that status, so an
+                    # old one never runs (its start failed) and must not refuse every later rerun.
+                    starting_since = (datetime.now(timezone.utc) - _CHILD_START_GRACE).isoformat()
+                    active = conn.execute(
+                        "SELECT id, status FROM jobs WHERE parent_job_id=? "
+                        f"AND status IN ({','.join('?' * len(FINALIZE_REFUSED_STATUSES))}) "
+                        "AND (status <> 'uploaded' OR created_at >= ?) LIMIT 1",
+                        (parent_id, *FINALIZE_REFUSED_STATUSES, starting_since),
+                    ).fetchone()
+                    if active is not None:
+                        raise HTTPException(409, f"This job already has a rerun that is {active['status']!r} "
+                                                 f"(job {active['id']}) — wait for it to finish")
                     # The child takes the administrable settings' active revision as it is now (#1447), not the
                     # parent's: its run reads the settings in force when it was asked for.
                     settings_revision, settings_json = freeze_for_job(conn)

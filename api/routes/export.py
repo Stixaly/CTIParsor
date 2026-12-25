@@ -30,7 +30,9 @@ CTIParsor then creates (or reuses) a draft named `ctiparsor-export-<sha256 of
 the bundle bytes, first 16 hex chars>` and sends every mutation with the
 `opencti-draft-id` header, so nothing enters the base until the draft is
 validated in OpenCTI.  A destination older than OpenCTI 6.6.0 (no draft
-workspaces) gets an explicit 409 refusal — never a silent push to the base.  The
+workspaces) gets an explicit 409 refusal — never a silent push to the base.  A
+destination that cannot be reached while the draft is resolved is a 502 with no
+ledger row, so the export can be asked again (#1550).  The
 ledger row keeps the draft id, name and UI link in its `result.draft`.
 """
 from __future__ import annotations
@@ -601,11 +603,10 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
 
     # The client (and its destination DNS re-check) is built only after the ledger
     # answered: a duplicate push must never pay a network resolution (#1271).  In
-    # draft mode the client is needed earlier, to resolve the draft workspace.
+    # draft mode it is needed earlier than in direct mode, to resolve the draft
+    # workspace.
     token = _read_export_token()
     client: OpenCTIClient | None = None
-    if body.mode == "draft":
-        client = OpenCTIClient(dest["url"], token=token)
     if done is not None and done["status"] == "delivered":
         try:
             prev = json.loads(done["result_json"] or "{}")
@@ -622,10 +623,9 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
         # ADR-0143: the draft is resolved BEFORE any ledger row and any object
         # mutation.  A destination without draft workspaces (OpenCTI < 6.6.0) is an
         # explicit 409 refusal here — never a silent push to the base.
-        if client is None:  # direct mode builds it later, after the ledger row
-            client = OpenCTIClient(dest["url"], token=token)
         draft_name = f"{DRAFT_NAME_PREFIX}{idempotency_key[:16]}"
         try:
+            client = OpenCTIClient(dest["url"], token=token)
             draft = client.ensure_draft(draft_name)
         except DraftUnsupportedError as exc:
             logger.warning("[export] job %s -> %s: draft export refused: %s",
@@ -634,6 +634,18 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
                 "error": "draft_not_supported",
                 "destination": dest["name"],
                 "detail": one_line(str(exc), limit=300),
+            }) from None
+        except (DestinationError, TokenError, ResponseError, OSError, httpx.HTTPError) as exc:
+            # #1550: no ledger row exists yet, so none is written and the export can
+            # be asked again.  The message may quote the destination's answer: the
+            # token is masked in case that answer echoes it.
+            reason = one_line(f"{type(exc).__name__}: {exc}".replace(token, "[token]"), limit=300)
+            logger.warning("[export] job %s -> %s: the draft workspace could not be resolved: %s",
+                           one_line(job_id), dest["name"], reason)
+            raise HTTPException(502, detail={
+                "error": "draft_unavailable",
+                "destination": dest["name"],
+                "detail": reason,
             }) from None
         logger.info("[export] job %s -> %s: draft workspace %s (%s, id %s)",
                     one_line(job_id), dest["name"], draft["name"],
@@ -682,15 +694,21 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
                         ) from exc
                     attempts = 0
 
-    if client is None:
-        # direct mode: the client is built only now, after the ledger row exists —
-        # a racing duplicate answers 409 without paying a DNS resolution (#1271).
-        client = OpenCTIClient(dest["url"], token=token)
-
     error: str | None = None
     pushed = False
+    client_error: Exception = DestinationError("the client was not built")
     while attempts < max_attempts:
         attempts += 1
+        if client is None:
+            # direct mode: the client is built only now, after the ledger row exists —
+            # a racing duplicate answers 409 without paying a DNS resolution (#1271) —
+            # and before the row is read again, so a report deleted meanwhile is never
+            # pushed (#1139).  Its failure is this attempt's failure, not a 500 that
+            # leaves the row "in progress" (#1550).
+            try:
+                client = OpenCTIClient(dest["url"], token=token)
+            except (DestinationError, TokenError, ResponseError, OSError, httpx.HTTPError) as exc:
+                client_error = exc
         with _lock:
             with get_conn() as conn:
                 with transaction(conn):
@@ -702,8 +720,10 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
                                        "attempt %d failed, no other attempt is made",
                                        one_line(job_id), dest["name"], attempts - 1)
                         raise HTTPException(404, _DELETED_DURING_EXPORT)
-        pushed = True
         try:
+            if client is None:
+                raise client_error
+            pushed = True
             payload = client.push_bundle(bundle, draft_id=draft["id"] if draft else None)
         except (DestinationError, TokenError, ResponseError, OSError, httpx.HTTPError) as exc:
             # The message is one log-safe line; it never holds the token (the token

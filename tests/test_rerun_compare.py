@@ -221,6 +221,9 @@ def test_inherited_decisions_are_applied_only_when_asked(db, temp_db_client):
     parent = _parent_with_decisions(db)
 
     plain = temp_db_client.post(f"/api/jobs/{parent}/rerun", json={}).json()["job_id"]
+    with db.get_conn() as conn:                                 # one active rerun at a time (#690)
+        conn.execute("UPDATE jobs SET status='for_review' WHERE id=?", (plain,))
+        conn.commit()
     asked = temp_db_client.post(f"/api/jobs/{parent}/rerun", json={"inherit_decisions": True}).json()["job_id"]
     assert _job_row(db, plain)["inherit_decisions"] == 0
     assert _job_row(db, asked)["inherit_decisions"] == 1
