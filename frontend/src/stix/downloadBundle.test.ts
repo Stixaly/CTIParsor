@@ -66,6 +66,26 @@ describe('downloadBundle — a stored bundle older than the review (#1360)', () 
   })
 })
 
+describe('downloadBundle — the freshness check fails (#1529)', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    api.fetchBundleStatus.mockRejectedValue(new Error('500'))
+  })
+
+  it('says the freshness is unknown, and downloads nothing when the analyst declines', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    expect(await downloadBundle('job-1', 'report.pdf')).toBeNull()
+    expect(confirm.mock.calls[0][0]).toMatch(/Could not check/)
+    expect(confirm.mock.calls[0][0]).not.toMatch(/older than your review/)
+    expect(api.fetchBundleWithVerdict).not.toHaveBeenCalled()
+  })
+
+  it('downloads it when the analyst confirms', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    expect(await downloadBundle('job-1', 'report.pdf')).toBe('validated')
+  })
+})
+
 describe('bundleFilename', () => {
   it('strips the extension and appends the mode suffix', () => {
     expect(bundleFilename('Report.PDF')).toBe('Report_stix.json')

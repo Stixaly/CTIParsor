@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import ComparePanel from './ComparePanel'
 import { compareJobs, fetchJobs } from '../../api/client'
 import type { Job, JobComparison } from '../../types'
@@ -67,6 +67,34 @@ describe('ComparePanel (#687)', () => {
     fireEvent.change(await screen.findByLabelText('Autre rapport (B)'), { target: { value: 'job-b' } })
     fireEvent.click(screen.getByRole('button', { name: /Comparer/ }))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/no bundle yet/))
+  })
+
+  it('says so when the list of reports cannot be loaded (#1535)', async () => {
+    jobsMock.mockRejectedValue(new Error('500: down'))
+    render(<ComparePanel jobId="job-a" open onClose={() => {}} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de charger la liste des rapports : 500: down')
+  })
+
+  it.each(['resolves', 'rejects'])('ignores a comparison of an earlier opening that %s late (#1537)', async how => {
+    let settle = () => {}
+    compareMock.mockReturnValueOnce(new Promise<JobComparison>((resolve, reject) => {
+      settle = () => (how === 'resolves' ? resolve(RESULT) : reject(new Error('late failure')))
+    }))
+    const panel = (open: boolean) => <ComparePanel jobId="job-a" open={open} onClose={() => {}} />
+    const { rerender } = render(panel(true))
+    await screen.findByRole('option', { name: /b\.txt/ })
+    fireEvent.change(screen.getByLabelText('Autre rapport (B)'), { target: { value: 'job-b' } })
+    fireEvent.click(screen.getByRole('button', { name: /Comparer/ }))
+    rerender(panel(false))
+    rerender(panel(true))
+    await screen.findByRole('option', { name: /b\.txt/ })
+    // The new opening is not blocked by the comparison still in flight.
+    fireEvent.change(screen.getByLabelText('Autre rapport (B)'), { target: { value: 'job-b' } })
+    expect(screen.getByRole('button', { name: /Comparer/ })).toBeEnabled()
+
+    await act(async () => { settle() })
+    expect(screen.queryByText(/SUNBURST/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('renders nothing when closed', () => {

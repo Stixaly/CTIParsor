@@ -29,6 +29,7 @@ export function bundleFilename(originalFilename?: string | null, mode?: ExportMo
  * The stored bundle can be older than the review: a rebuild that failed, or an edit
  * made from another page.  It may then still hold a rejected element, so the analyst
  * confirms first (#1360); a declined confirm downloads nothing and returns null.
+ * When the check itself fails, the bundle may be behind: the analyst confirms too (#1529).
  * An export asked for by `mode` is built from the current rows and is never behind.
  *
  * Returns the verdict the served file carries (`X-Bundle-Validation`), so a
@@ -45,10 +46,15 @@ export async function downloadBundle(
   mode?: ExportMode,
 ): Promise<string | null> {
   if (mode === undefined) {
-    const stale = await fetchBundleStatus(jobId).then(s => s.bundle_stale, () => false)
-    if (stale && !window.confirm(
-      'This bundle is older than your review: an element you rejected or corrected may still be in it.\n\n' +
-      'Download it anyway? To rebuild it, open the report and complete the review.',
+    const warning = await fetchBundleStatus(jobId).then(
+      s => s.bundle_stale
+        ? 'This bundle is older than your review: an element you rejected or corrected may still be in it.'
+        : null,
+      () => 'Could not check whether this bundle matches your review: an element you rejected or corrected '
+        + 'may still be in it.',
+    )
+    if (warning && !window.confirm(
+      `${warning}\n\nDownload it anyway? To rebuild it, open the report and complete the review.`,
     )) return null
   }
   const { bundle, validation } = await fetchBundleWithVerdict(jobId, mode)
