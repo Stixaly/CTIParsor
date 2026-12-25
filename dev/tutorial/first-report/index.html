@@ -6499,6 +6499,8 @@
       
         
       
+        
+      
     
     
     
@@ -6699,6 +6701,34 @@
     
   
     Courbe de fiabilité de la confiance (2026-12-17)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/domain-and-file-shapes-1374/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Domain suffixes and bare filenames, before and after (#1374, #1376)
   
 
     
@@ -8960,7 +8990,7 @@ the next: part of them is drawn at random as a control sample.</p>
 <a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="c1"># STIX 2.1 schemas; "invalid" would list the errors.</span>
 </code></pre></div>
 <p>Expected for this sample report, in the shipped no-LLM configuration: the bundle
-of <a href="../expected-bundle.no-llm.json">expected-bundle.no-llm.json</a> — 151 objects:</p>
+of <a href="../expected-bundle.no-llm.json">expected-bundle.no-llm.json</a> — 145 objects:</p>
 <table>
 <thead>
 <tr>
@@ -8974,14 +9004,14 @@ of <a href="../expected-bundle.no-llm.json">expected-bundle.no-llm.json</a> — 
 <tbody>
 <tr>
 <td>indicator</td>
-<td style="text-align: right;">37</td>
+<td style="text-align: right;">35</td>
 <td></td>
 <td>file</td>
 <td style="text-align: right;">30</td>
 </tr>
 <tr>
 <td>relationship</td>
-<td style="text-align: right;">38</td>
+<td style="text-align: right;">36</td>
 <td></td>
 <td>attack-pattern</td>
 <td style="text-align: right;">22</td>
@@ -8997,14 +9027,14 @@ of <a href="../expected-bundle.no-llm.json">expected-bundle.no-llm.json</a> — 
 <td>ipv4-addr</td>
 <td style="text-align: right;">3</td>
 <td></td>
-<td>domain-name</td>
+<td>vulnerability</td>
 <td style="text-align: right;">2</td>
 </tr>
 <tr>
-<td>vulnerability</td>
-<td style="text-align: right;">2</td>
+<td>artifact, identity, malware</td>
+<td style="text-align: right;">1 each</td>
 <td></td>
-<td>artifact, identity, malware, marking-definition, report</td>
+<td>marking-definition, report</td>
 <td style="text-align: right;">1 each</td>
 </tr>
 </tbody>
@@ -9063,7 +9093,7 @@ hashes), ATT&amp;CK technique IDs (T1595.002 and 39 more), and “Figure 1. Over
 of Threat Actor Activity”.</p>
 <h2 id="appendix-b--the-expected-bundle">Appendix B — the expected bundle<a class="headerlink" href="#appendix-b--the-expected-bundle" title="Permanent link">&para;</a></h2>
 <p><a href="../expected-bundle.no-llm.json">expected-bundle.no-llm.json</a> was generated on
-2026-12-23 from this checkout (base <code>origin/main</code> <code>aa7ab4cc</code>, with #1144) by running the
+2026-12-25 from this checkout (base <code>origin/main</code> <code>dd70c47d</code>, with #1374) by running the
 sample report (SHA-256
 <code>49e2dc82b7afc9d7bb1a9343190b78e6376ca757a9e1f3fea930ebdfd9280d33</code>) through the
 pipeline in the shipped degraded mode: <code>SKIP_HEAVY_MODELS=1</code> (as <code>compose.yaml</code>

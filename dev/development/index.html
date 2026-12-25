@@ -6315,6 +6315,8 @@
       
         
       
+        
+      
     
     
     
@@ -6515,6 +6517,34 @@
     
   
     Courbe de fiabilité de la confiance (2026-12-17)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/domain-and-file-shapes-1374/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Domain suffixes and bare filenames, before and after (#1374, #1376)
   
 
     
@@ -9187,259 +9217,260 @@ validate any extraction change before/after.</p>
 <a id="__codelineno-3-97" name="__codelineno-3-97" href="#__codelineno-3-97"></a>│       ├── gazetteer_policy.json  # Decision per gazetteer form (CASE, CONTEXT, RETAIN), built by build_gazetteer_policy.py
 <a id="__codelineno-3-98" name="__codelineno-3-98" href="#__codelineno-3-98"></a>│       ├── gazetteer_context_rules.json # The naming constructions that qualify each CONTEXT form (step 2)
 <a id="__codelineno-3-99" name="__codelineno-3-99" href="#__codelineno-3-99"></a>│       ├── warninglists.json      # MISP warninglists (CC0) behind benign.py: security vendors' blogs, sandboxes, the 10,000 most popular domains
-<a id="__codelineno-3-100" name="__codelineno-3-100" href="#__codelineno-3-100"></a>│       ├── attack_revoked.json    # Revoked ATT&amp;CK ids and what replaced them
-<a id="__codelineno-3-101" name="__codelineno-3-101" href="#__codelineno-3-101"></a>│       ├── attack_relationships.json # 20 015 curated ATT&amp;CK edges (Stage 4b grounding)
-<a id="__codelineno-3-102" name="__codelineno-3-102" href="#__codelineno-3-102"></a>│       ├── attack_manifest.json   # The default track's release (19.2), what was checked against a rebuild, sha256 of its files (ADR-0087)
-<a id="__codelineno-3-103" name="__codelineno-3-103" href="#__codelineno-3-103"></a>│       ├── attack/20.0/           # The v20.0 track: the same index files built from ATT&amp;CK v20.0, with its own attack_manifest.json (ADR-0087)
-<a id="__codelineno-3-104" name="__codelineno-3-104" href="#__codelineno-3-104"></a>│       ├── mitre_embeddings.npy   # Pre-computed TTP embeddings
-<a id="__codelineno-3-105" name="__codelineno-3-105" href="#__codelineno-3-105"></a>│       ├── mitre_embeddings_meta.json
-<a id="__codelineno-3-106" name="__codelineno-3-106" href="#__codelineno-3-106"></a>│       ├── mitre_embeddings_manifest.json # Model + thresholds of the cache (generated, not in git)
-<a id="__codelineno-3-107" name="__codelineno-3-107" href="#__codelineno-3-107"></a>│       └── attack_retrieval_*     # TTP_MODE=select corpus (built by --only retrieval, committed)
-<a id="__codelineno-3-108" name="__codelineno-3-108" href="#__codelineno-3-108"></a>│
-<a id="__codelineno-3-109" name="__codelineno-3-109" href="#__codelineno-3-109"></a>├── scripts/
-<a id="__codelineno-3-110" name="__codelineno-3-110" href="#__codelineno-3-110"></a>│   │  ── build and operate ──
-<a id="__codelineno-3-111" name="__codelineno-3-111" href="#__codelineno-3-111"></a>│   ├── build_indexes.py           # Build the pipeline/data/ indexes (--only retrieval for TTP_MODE=select; --out-dir, --capec-index for a track)
-<a id="__codelineno-3-112" name="__codelineno-3-112" href="#__codelineno-3-112"></a>│   ├── download_attack.py         # Download enterprise-attack.json from mitre/cti master, or with --release X.Y the three bundles of an attack-stix-data release, sha256-checked; `--out DIR` (with `--release`) picks the folder, default `data/attack-stix/v&lt;X.Y&gt;/` (ADR-0087)
-<a id="__codelineno-3-113" name="__codelineno-3-113" href="#__codelineno-3-113"></a>│   ├── build_attack_release.py    # Build the ATT&amp;CK track pipeline/data/attack/&lt;X.Y&gt;/ from those bundles (ADR-0087)
-<a id="__codelineno-3-114" name="__codelineno-3-114" href="#__codelineno-3-114"></a>│   ├── sync_corpora.py            # Clone/pull rule corpora (ambient git auth) + tarball fetch (ET Open)
-<a id="__codelineno-3-115" name="__codelineno-3-115" href="#__codelineno-3-115"></a>│   ├── build_detection_index.py   # Parse clones → detection-rule store
-<a id="__codelineno-3-116" name="__codelineno-3-116" href="#__codelineno-3-116"></a>│   ├── build_rule_atoms.py        # Backfill rule_atoms from stored bodies (ADR-0014)
-<a id="__codelineno-3-117" name="__codelineno-3-117" href="#__codelineno-3-117"></a>│   ├── build_rule_text.py         # tsvector index over rule titles, for brand evidence (ADR-0031/0053)
-<a id="__codelineno-3-118" name="__codelineno-3-118" href="#__codelineno-3-118"></a>│   ├── backfill_rule_bytes.py     # Backfill rule_bytes on an older store (ADR-0022)
-<a id="__codelineno-3-119" name="__codelineno-3-119" href="#__codelineno-3-119"></a>│   ├── calibrate_thresholds.py    # Propose / --apply NER cutoffs from analyst decisions (ADR-0051)
-<a id="__codelineno-3-120" name="__codelineno-3-120" href="#__codelineno-3-120"></a>│   ├── promote_overrides.py       # Propose / --apply deny + promote rules from decisions (ADR-0052)
-<a id="__codelineno-3-121" name="__codelineno-3-121" href="#__codelineno-3-121"></a>│   ├── package_offline_docker.sh  # Build the air-gap bundle (ADR-0054)
-<a id="__codelineno-3-122" name="__codelineno-3-122" href="#__codelineno-3-122"></a>│   ├── check_offline_bundle_docker.sh # Verify an air-gap bundle restores and runs
-<a id="__codelineno-3-123" name="__codelineno-3-123" href="#__codelineno-3-123"></a>│   ├── check_offline_images.sh    # Air-gap bundle images resolve by the names Compose uses after save/load (CI)
-<a id="__codelineno-3-124" name="__codelineno-3-124" href="#__codelineno-3-124"></a>│   ├── offline_lib_docker.sh      # Functions shared by check_offline_bundle_docker.sh and setup.sh --offline
-<a id="__codelineno-3-125" name="__codelineno-3-125" href="#__codelineno-3-125"></a>│   ├── package_offline_corpora.sh # Corpora-only refresh bundle (cti-cache's corpora/) for an air-gapped install
-<a id="__codelineno-3-126" name="__codelineno-3-126" href="#__codelineno-3-126"></a>│   ├── update_offline_corpora.sh  # Install a corpora bundle and rebuild the rule store; the job store is not touched
-<a id="__codelineno-3-127" name="__codelineno-3-127" href="#__codelineno-3-127"></a>│   ├── docker_smoke.sh            # Build, start and verify the container stack (make docker-smoke)
-<a id="__codelineno-3-128" name="__codelineno-3-128" href="#__codelineno-3-128"></a>│   ├── smoke_stage_report.py      # The --job judge of docker_smoke.sh: reads a job's stage report, standard library only (ADR-0054)
-<a id="__codelineno-3-129" name="__codelineno-3-129" href="#__codelineno-3-129"></a>│   ├── release.py                 # Release process: the version, the tag check, the notes, the release PR (ADR-0085, docs/releasing.md)
-<a id="__codelineno-3-130" name="__codelineno-3-130" href="#__codelineno-3-130"></a>│   ├── release_files.sh           # A release's files and notes, from the image main's CI built and attested (ADR-0085)
-<a id="__codelineno-3-131" name="__codelineno-3-131" href="#__codelineno-3-131"></a>│   ├── migrate_jobs_to_postgres.py # One-shot copy of a cti_stix.db job store into PostgreSQL (ADR-0045)
-<a id="__codelineno-3-132" name="__codelineno-3-132" href="#__codelineno-3-132"></a>│   ├── migrate_rules_to_postgres.py # The same for the rule store (ADR-0053)
-<a id="__codelineno-3-133" name="__codelineno-3-133" href="#__codelineno-3-133"></a>│   ├── build_gazetteer_policy.py  # The ordinary-word policy, pipeline/data/gazetteer_policy.json, from docs/gazetteer-ordinary-words.md
-<a id="__codelineno-3-134" name="__codelineno-3-134" href="#__codelineno-3-134"></a>│   ├── make_pdf_table_fixtures.py # Regenerates tests/fixtures/pdf_tables/ with Playwright's Chromium; the PDFs are committed and CI does not run it
-<a id="__codelineno-3-135" name="__codelineno-3-135" href="#__codelineno-3-135"></a>│   ├── db_upgrade.sh              # Moves the stores to the PostgreSQL major compose.yaml names (ADR-0077 part B, make db-upgrade)
-<a id="__codelineno-3-136" name="__codelineno-3-136" href="#__codelineno-3-136"></a>│   ├── lock_pypi_hashes.py        # Gives each PyPI lock pin the sha256 of PyPI's own files (ADR-0080)
-<a id="__codelineno-3-137" name="__codelineno-3-137" href="#__codelineno-3-137"></a>│   │  ── checks and diagnostics ──
-<a id="__codelineno-3-138" name="__codelineno-3-138" href="#__codelineno-3-138"></a>│   ├── check_stages.py            # Diagnostic: which stages are available (make check)
-<a id="__codelineno-3-139" name="__codelineno-3-139" href="#__codelineno-3-139"></a>│   ├── check_doc_claims.py        # Doc drift guard: documented numbers vs source (make check-docs)
-<a id="__codelineno-3-140" name="__codelineno-3-140" href="#__codelineno-3-140"></a>│   ├── check_doc_links.py         # Relative links and heading anchors in the tracked Markdown resolve (make check-docs, CI)
-<a id="__codelineno-3-141" name="__codelineno-3-141" href="#__codelineno-3-141"></a>│   ├── check_coverage.py          # Per-area coverage floors on top of the total one (make coverage)
-<a id="__codelineno-3-142" name="__codelineno-3-142" href="#__codelineno-3-142"></a>│   ├── contract.py                # Record (make contract) or check the stable contract in contract/ (ADR-0094 item 1; five surfaces, formats.json included)
-<a id="__codelineno-3-143" name="__codelineno-3-143" href="#__codelineno-3-143"></a>│   ├── check_backup_restore.py    # A backup restores into an empty install with every row and file (ADR-0094 item 3)
-<a id="__codelineno-3-144" name="__codelineno-3-144" href="#__codelineno-3-144"></a>│   ├── check_clean_install.sh     # The clean install from the published image, as the docs write it (ADR-0094 item 9); a release step, not CI
-<a id="__codelineno-3-145" name="__codelineno-3-145" href="#__codelineno-3-145"></a>│   ├── check_db_upgrade.sh        # make db-upgrade on both PostgreSQL 17 layouts, then the stack starts on it (ADR-0077 part B)
-<a id="__codelineno-3-146" name="__codelineno-3-146" href="#__codelineno-3-146"></a>│   ├── check_failure_recipe.py    # The load and failure recipe on a running Compose stack (ADR-0097 item 23)
-<a id="__codelineno-3-147" name="__codelineno-3-147" href="#__codelineno-3-147"></a>│   ├── check_model_journey.py     # The journey with a PDF, a URL and the real models on a running stack (ADR-0097 item 24)
-<a id="__codelineno-3-148" name="__codelineno-3-148" href="#__codelineno-3-148"></a>│   ├── check_requirement_floors.py # No requirement floor is a version with a known vulnerability (OSV, the scanner Scorecard uses)
-<a id="__codelineno-3-149" name="__codelineno-3-149" href="#__codelineno-3-149"></a>│   ├── check_browser_e2e.sh       # The browser journey: Playwright against the built UI, the API, its worker and PostgreSQL, offline (ADR-0094 item 4, TESTING.md)
-<a id="__codelineno-3-150" name="__codelineno-3-150" href="#__codelineno-3-150"></a>│   ├── browser_e2e_db.py          # Its database: create, seed the refused report, print the stage reports, drop
-<a id="__codelineno-3-151" name="__codelineno-3-151" href="#__codelineno-3-151"></a>│   ├── check_flag_equivalence.py  # env_bool vs the old per-flag parsing, value by value
-<a id="__codelineno-3-152" name="__codelineno-3-152" href="#__codelineno-3-152"></a>│   ├── check_unescape_equivalence.py # A/B of the atom unescape refactor on real corpus data
-<a id="__codelineno-3-153" name="__codelineno-3-153" href="#__codelineno-3-153"></a>│   ├── check_evidence_gate.py     # Validate the coverage evidence gate on the store (ADR-0030)
-<a id="__codelineno-3-154" name="__codelineno-3-154" href="#__codelineno-3-154"></a>│   ├── check_opencti_candidate.sh # The OpenCTI import of a candidate image: its bundles, a throwaway OpenCTI, the report (ADR-0094 item 8, TESTING.md § Measuring baseline reconciliation and the OpenCTI import)
-<a id="__codelineno-3-155" name="__codelineno-3-155" href="#__codelineno-3-155"></a>│   ├── opencti_candidate_bundles.py # Its three bundles, produced through the candidate's API
-<a id="__codelineno-3-156" name="__codelineno-3-156" href="#__codelineno-3-156"></a>│   ├── opencti_import_check.py    # Check A4 (ADR-0090), extended: imports the bundles into OpenCTI and reads back what it kept (pycti venv)
-<a id="__codelineno-3-157" name="__codelineno-3-157" href="#__codelineno-3-157"></a>│   ├── opencti_import_bundle.py  # Imports one bundle into OpenCTI, runs the step 7 checks on what it kept, and re-imports it (ADR-0094 item 10, #708, pycti venv)
-<a id="__codelineno-3-158" name="__codelineno-3-158" href="#__codelineno-3-158"></a>│   ├── opencti_expectations.py    # What that check expects of what OpenCTI kept, and the report: standard library only, tested without OpenCTI
-<a id="__codelineno-3-159" name="__codelineno-3-159" href="#__codelineno-3-159"></a>│   │  ── read-only audits and measurements (the numbers quoted in the ADRs) ──
-<a id="__codelineno-3-160" name="__codelineno-3-160" href="#__codelineno-3-160"></a>│   ├── audit_api_edge_cases.py    # GET-only API edge-case conformance harness
-<a id="__codelineno-3-161" name="__codelineno-3-161" href="#__codelineno-3-161"></a>│   ├── audit_bundle_invariants.py # Invariants over every stored STIX bundle
-<a id="__codelineno-3-162" name="__codelineno-3-162" href="#__codelineno-3-162"></a>│   ├── audit_coverage_formats.py  # Per-format breakdown + drill-down latency
-<a id="__codelineno-3-163" name="__codelineno-3-163" href="#__codelineno-3-163"></a>│   ├── audit_edge_provenance.py   # Share of bundle edges carrying x_evidence_label, by label
-<a id="__codelineno-3-164" name="__codelineno-3-164" href="#__codelineno-3-164"></a>│   ├── audit_graph_completion.py  # Replay Stage 4b over stored bundles (ADR-0013)
-<a id="__codelineno-3-165" name="__codelineno-3-165" href="#__codelineno-3-165"></a>│   ├── audit_store_invariants.py  # Invariants over the rule/entity store
-<a id="__codelineno-3-166" name="__codelineno-3-166" href="#__codelineno-3-166"></a>│   ├── audit_yara_escape_impact.py # Impact of the YARA unescape-order defect (ADR-0015)
-<a id="__codelineno-3-167" name="__codelineno-3-167" href="#__codelineno-3-167"></a>│   ├── audit_yara_parsing.py      # The YARA parser against real corpora (ADR-0015)
-<a id="__codelineno-3-168" name="__codelineno-3-168" href="#__codelineno-3-168"></a>│   ├── baseline_ablation.py       # Recovery and duplicates of the baseline reconciliation, read only (ADR-0090; TESTING.md § Measuring baseline reconciliation and the OpenCTI import)
-<a id="__codelineno-3-169" name="__codelineno-3-169" href="#__codelineno-3-169"></a>│   ├── baseline_round_trip.py     # Round trip of the enriched bundles on the real reports, offline (ADR-0090; TESTING.md § Measuring baseline reconciliation and the OpenCTI import)
-<a id="__codelineno-3-170" name="__codelineno-3-170" href="#__codelineno-3-170"></a>│   ├── measure_advisory_gate.py   # What the TTP advisory gate drops on real reports
-<a id="__codelineno-3-171" name="__codelineno-3-171" href="#__codelineno-3-171"></a>│   ├── measure_cold_start.py      # Import + model-load cost of a worker process
-<a id="__codelineno-3-172" name="__codelineno-3-172" href="#__codelineno-3-172"></a>│   ├── measure_corpus_ingest.py   # Ingest chosen corpora into a scratch DB, report per-format stats
-<a id="__codelineno-3-173" name="__codelineno-3-173" href="#__codelineno-3-173"></a>│   ├── measure_figure_iocs.py     # Are the vision model's `iocs` grounded in its own transcription
-<a id="__codelineno-3-174" name="__codelineno-3-174" href="#__codelineno-3-174"></a>│   ├── measure_gazetteer_policy.py # Stage 2b with and without the ordinary-word policy, on AnnoCTR train and dev (docs/eval/gazetteer-policy-2026-10.md)
-<a id="__codelineno-3-175" name="__codelineno-3-175" href="#__codelineno-3-175"></a>│   ├── measure_graph_links.py     # Bundle connectivity and sentence co-mention candidates
-<a id="__codelineno-3-176" name="__codelineno-3-176" href="#__codelineno-3-176"></a>│   ├── measure_image_surface.py   # How much of a corpus is images, and how many survive triage
-<a id="__codelineno-3-177" name="__codelineno-3-177" href="#__codelineno-3-177"></a>│   ├── measure_negated_atoms.py   # Before/after of the ADR-0034 negation fix on the store
-<a id="__codelineno-3-178" name="__codelineno-3-178" href="#__codelineno-3-178"></a>│   ├── measure_ner_precision.py   # Entity precision filters on AnnoCTR: run, status, replay, compare, gates (ADR-0088, ADR-0089)
-<a id="__codelineno-3-179" name="__codelineno-3-179" href="#__codelineno-3-179"></a>│   ├── measure_normalize_divergence.py # Divergences between the three atom normalizers
-<a id="__codelineno-3-180" name="__codelineno-3-180" href="#__codelineno-3-180"></a>│   ├── measure_pin_allocation.py  # Pin edges under sequential vs fair-share budgets (ADR-0026)
-<a id="__codelineno-3-181" name="__codelineno-3-181" href="#__codelineno-3-181"></a>│   ├── measure_relevance.py       # Proposed-rule relevance on real reports
-<a id="__codelineno-3-182" name="__codelineno-3-182" href="#__codelineno-3-182"></a>│   ├── measure_review_revision_trigger.py # Row vs statement trigger for review_revision, in a throwaway schema (ADR-0086)
-<a id="__codelineno-3-183" name="__codelineno-3-183" href="#__codelineno-3-183"></a>│   ├── measure_stage1f_tradeoffs.py # Stage 1f: markitdown vs pdfplumber text, and figure crop vs whole page (PNG bytes and pixels)
-<a id="__codelineno-3-184" name="__codelineno-3-184" href="#__codelineno-3-184"></a>│   ├── measure_ttp_vs_observable_coverage.py # Technique coverage vs evidence-backed coverage
-<a id="__codelineno-3-185" name="__codelineno-3-185" href="#__codelineno-3-185"></a>│   ├── measure_web_capture.py     # PDF capture and ingestion quality of the URL tab
-<a id="__codelineno-3-186" name="__codelineno-3-186" href="#__codelineno-3-186"></a>│   ├── probe_ttp_recall_caps.py   # Stage 2c's two recall caps on real reports (ADR-0023)
-<a id="__codelineno-3-187" name="__codelineno-3-187" href="#__codelineno-3-187"></a>│   ├── probe_vlm_figures.py       # Compare vision providers on a PDF's figures, no DB write
-<a id="__codelineno-3-188" name="__codelineno-3-188" href="#__codelineno-3-188"></a>│   ├── rebuild_bundle_provenance.py # Rebuild a bundle in memory, audit edge provenance
-<a id="__codelineno-3-189" name="__codelineno-3-189" href="#__codelineno-3-189"></a>│   ├── relation_fp_breakdown.py   # Where the relation false positives of an in-house bundle run come from (read only)
-<a id="__codelineno-3-190" name="__codelineno-3-190" href="#__codelineno-3-190"></a>│   ├── validate_artifact_coverage.py # Validation harness for artifact coverage (ADR-0025)
-<a id="__codelineno-3-191" name="__codelineno-3-191" href="#__codelineno-3-191"></a>│   ├── verify_ate_scorer.py       # Mutation harness for the ATE scorer (ADR-0023)
-<a id="__codelineno-3-192" name="__codelineno-3-192" href="#__codelineno-3-192"></a>│   └── verify_ner_scorer.py       # Mutation harness for the NER scorer
-<a id="__codelineno-3-193" name="__codelineno-3-193" href="#__codelineno-3-193"></a>├── models/
-<a id="__codelineno-3-194" name="__codelineno-3-194" href="#__codelineno-3-194"></a>│   ├── schemas.py                 # Pydantic: RawEntity, EntityType, EvidenceLabel
-<a id="__codelineno-3-195" name="__codelineno-3-195" href="#__codelineno-3-195"></a>│   ├── config.py                  # PipelineConfig (chunk size, model ids, env binding)
-<a id="__codelineno-3-196" name="__codelineno-3-196" href="#__codelineno-3-196"></a>│   └── detection.py               # Pydantic: DetectionRule, Severity
-<a id="__codelineno-3-197" name="__codelineno-3-197" href="#__codelineno-3-197"></a>│
-<a id="__codelineno-3-198" name="__codelineno-3-198" href="#__codelineno-3-198"></a>├── api/
-<a id="__codelineno-3-199" name="__codelineno-3-199" href="#__codelineno-3-199"></a>│   ├── main.py                    # FastAPI app, SPA static serving
-<a id="__codelineno-3-200" name="__codelineno-3-200" href="#__codelineno-3-200"></a>│   ├── body_limit.py              # Request body budgets, per route and 1 MB for the rest, counted as the body arrives (413)
-<a id="__codelineno-3-201" name="__codelineno-3-201" href="#__codelineno-3-201"></a>│   ├── db.py                      # Job store + rule store, both PostgreSQL via DATABASE_URL — ADR-0045, ADR-0053
-<a id="__codelineno-3-202" name="__codelineno-3-202" href="#__codelineno-3-202"></a>│   ├── db_backend.py              # PostgreSQL adapter: `?`→`%s`, sqlite3.Row-like rows, non-closing `with`
-<a id="__codelineno-3-203" name="__codelineno-3-203" href="#__codelineno-3-203"></a>│   ├── migrate.py                 # Bring the database to this code's schema version, under an advisory lock (ADR-0077)
-<a id="__codelineno-3-204" name="__codelineno-3-204" href="#__codelineno-3-204"></a>│   ├── db_identity.py             # Which PostgreSQL cluster each database was on, to tell an empty new major from a fresh install (ADR-0077)
-<a id="__codelineno-3-205" name="__codelineno-3-205" href="#__codelineno-3-205"></a>│   ├── baseline_store.py          # The job store's side of a baseline: job_baselines, logged exclusions, the worker's schema check (ADR-0090)
-<a id="__codelineno-3-206" name="__codelineno-3-206" href="#__codelineno-3-206"></a>│   ├── worker.py                  # The pipeline subprocess: spawn, crash-to-`failed`, SSE emitter
-<a id="__codelineno-3-207" name="__codelineno-3-207" href="#__codelineno-3-207"></a>│   │                              #   └─ re_run_final_stages(): Finalize, Stages 4–5 on the accepted rows,
-<a id="__codelineno-3-208" name="__codelineno-3-208" href="#__codelineno-3-208"></a>│   │                              #      read in one snapshot, published by one conditional UPDATE (ADR-0086)
-<a id="__codelineno-3-209" name="__codelineno-3-209" href="#__codelineno-3-209"></a>│   ├── queue_loop.py              # Claims queued jobs, heartbeats, requeues orphans (ADR-0046)
-<a id="__codelineno-3-210" name="__codelineno-3-210" href="#__codelineno-3-210"></a>│   ├── run_config.py              # Capture a job's execution config so its bundle is reproducible (ADR-0024),
-<a id="__codelineno-3-211" name="__codelineno-3-211" href="#__codelineno-3-211"></a>│   │                              #   and the record of each build, run or finalize (ADR-0086)
-<a id="__codelineno-3-212" name="__codelineno-3-212" href="#__codelineno-3-212"></a>│   ├── storage.py                 # Storage abstraction for pipeline job state
-<a id="__codelineno-3-213" name="__codelineno-3-213" href="#__codelineno-3-213"></a>│   ├── paths.py                   # Where uploads and bundles live (CTIPARSOR_UPLOADS_DIR / _OUTPUT_DIR)
-<a id="__codelineno-3-214" name="__codelineno-3-214" href="#__codelineno-3-214"></a>│   ├── logging_config.py          # Centralized logging configuration
-<a id="__codelineno-3-215" name="__codelineno-3-215" href="#__codelineno-3-215"></a>│   ├── admin.py                   # `python -m api.admin`: local accounts and API tokens from the command line (ADR-0097)
-<a id="__codelineno-3-216" name="__codelineno-3-216" href="#__codelineno-3-216"></a>│   ├── audit.py                   # The audit trail: one record per state-changing request, in audit_events and on stdout (ADR-0097 item 17)
-<a id="__codelineno-3-217" name="__codelineno-3-217" href="#__codelineno-3-217"></a>│   ├── disk_space.py              # Refuses an upload when the disk is nearly full (UPLOAD_MIN_FREE_MB, ADR-0097 item 20)
-<a id="__codelineno-3-218" name="__codelineno-3-218" href="#__codelineno-3-218"></a>│   ├── auth/                      # Authentication: AUTH_MODE off, local, oidc or both (ADR-0097)
-<a id="__codelineno-3-219" name="__codelineno-3-219" href="#__codelineno-3-219"></a>│   │   ├── config.py              # AUTH_MODE, the session lifetime and the start guard
-<a id="__codelineno-3-220" name="__codelineno-3-220" href="#__codelineno-3-220"></a>│   │   ├── deps.py                # current_user: the request's user, the permission table applied per operation
-<a id="__codelineno-3-221" name="__codelineno-3-221" href="#__codelineno-3-221"></a>│   │   ├── middleware.py          # The 401 check before a request body is read
-<a id="__codelineno-3-222" name="__codelineno-3-222" href="#__codelineno-3-222"></a>│   │   ├── oidc.py                # OpenID Connect sign-in: code flow with PKCE, ID token checked against the issuer's JWKS
-<a id="__codelineno-3-223" name="__codelineno-3-223" href="#__codelineno-3-223"></a>│   │   ├── passwords.py           # Argon2id hashes of local passwords
-<a id="__codelineno-3-224" name="__codelineno-3-224" href="#__codelineno-3-224"></a>│   │   ├── permissions.py         # The minimum role of every operation (reader, analyst, admin)
-<a id="__codelineno-3-225" name="__codelineno-3-225" href="#__codelineno-3-225"></a>│   │   └── store.py               # Users, sessions, API tokens and the sign-in lockout (migration 18)
-<a id="__codelineno-3-226" name="__codelineno-3-226" href="#__codelineno-3-226"></a>│   └── routes/
-<a id="__codelineno-3-227" name="__codelineno-3-227" href="#__codelineno-3-227"></a>│       ├── auth.py                # Sign-in, sign-out, "who am I", the caller's own API tokens (ADR-0097)
-<a id="__codelineno-3-228" name="__codelineno-3-228" href="#__codelineno-3-228"></a>│       ├── admin.py               # Users and API tokens, admin only (ADR-0097)
-<a id="__codelineno-3-229" name="__codelineno-3-229" href="#__codelineno-3-229"></a>│       ├── audit.py               # GET /api/audit, admin only (ADR-0097 item 17)
-<a id="__codelineno-3-230" name="__codelineno-3-230" href="#__codelineno-3-230"></a>│       ├── metrics.py             # GET /metrics, outside /api: loopback or METRICS_TOKEN (ADR-0097 item 18)
-<a id="__codelineno-3-231" name="__codelineno-3-231" href="#__codelineno-3-231"></a>│       ├── upload.py              # POST /api/upload (50 MB limit, streamed)
-<a id="__codelineno-3-232" name="__codelineno-3-232" href="#__codelineno-3-232"></a>│       ├── ingest.py              # POST /api/ingest/{text,url} — paste + URL capture
-<a id="__codelineno-3-233" name="__codelineno-3-233" href="#__codelineno-3-233"></a>│       ├── jobs.py                # CRUD /api/jobs + finalize + source + bundle + bundle ledger
-<a id="__codelineno-3-234" name="__codelineno-3-234" href="#__codelineno-3-234"></a>│       ├── entities.py            # CRUD /api/jobs/{id}/entities
-<a id="__codelineno-3-235" name="__codelineno-3-235" href="#__codelineno-3-235"></a>│       ├── relationships.py       # CRUD /api/jobs/{id}/relationships + bulk decisions
-<a id="__codelineno-3-236" name="__codelineno-3-236" href="#__codelineno-3-236"></a>│       ├── progress.py            # GET /api/jobs/{id}/progress (SSE)
-<a id="__codelineno-3-237" name="__codelineno-3-237" href="#__codelineno-3-237"></a>│       ├── coverage.py            # GET /api/jobs/{id}/coverage + detection-corpora
-<a id="__codelineno-3-238" name="__codelineno-3-238" href="#__codelineno-3-238"></a>│       ├── queue.py               # GET /api/queue/status — backlog + worker liveness (ADR-0048)
-<a id="__codelineno-3-239" name="__codelineno-3-239" href="#__codelineno-3-239"></a>│       ├── settings.py            # Corpora management (ADR-0007)
-<a id="__codelineno-3-240" name="__codelineno-3-240" href="#__codelineno-3-240"></a>│       ├── policy.py              # Relationship policy: pinned rules + completion block
-<a id="__codelineno-3-241" name="__codelineno-3-241" href="#__codelineno-3-241"></a>│       ├── thresholds.py          # /api/thresholds — NER cutoffs, recalibration (ADR-0051)
-<a id="__codelineno-3-242" name="__codelineno-3-242" href="#__codelineno-3-242"></a>│       ├── overrides.py           # /api/overrides — deny / promote lists (ADR-0052)
-<a id="__codelineno-3-243" name="__codelineno-3-243" href="#__codelineno-3-243"></a>│       ├── attack.py              # GET /api/attack/index — the selected ATT&amp;CK track's index (ADR-0087)
-<a id="__codelineno-3-244" name="__codelineno-3-244" href="#__codelineno-3-244"></a>│       ├── baselines.py           # GET /api/baselines/status, POST /api/baselines/inspect — the STIX bundle to enrich (ADR-0090)
-<a id="__codelineno-3-245" name="__codelineno-3-245" href="#__codelineno-3-245"></a>│       └── _common.py             # Guards shared by the job-scoped route modules
-<a id="__codelineno-3-246" name="__codelineno-3-246" href="#__codelineno-3-246"></a>│
-<a id="__codelineno-3-247" name="__codelineno-3-247" href="#__codelineno-3-247"></a>├── frontend/                      # React 18 + TypeScript + Vite 6
-<a id="__codelineno-3-248" name="__codelineno-3-248" href="#__codelineno-3-248"></a>│   ├── src/
-<a id="__codelineno-3-249" name="__codelineno-3-249" href="#__codelineno-3-249"></a>│   │   ├── pages/
-<a id="__codelineno-3-250" name="__codelineno-3-250" href="#__codelineno-3-250"></a>│   │   │   ├── Dashboard.tsx      # Kanban, stat ribbon, progress modal
-<a id="__codelineno-3-251" name="__codelineno-3-251" href="#__codelineno-3-251"></a>│   │   │   ├── Review.tsx         # Text / Preview / Source view + marginalia
-<a id="__codelineno-3-252" name="__codelineno-3-252" href="#__codelineno-3-252"></a>│   │   │   ├── Graph.tsx          # d3-force graph + relationship editor
-<a id="__codelineno-3-253" name="__codelineno-3-253" href="#__codelineno-3-253"></a>│   │   │   ├── Coverage.tsx       # Coverage matrix + granular rule selection
-<a id="__codelineno-3-254" name="__codelineno-3-254" href="#__codelineno-3-254"></a>│   │   │   ├── Settings.tsx       # Corpus management panel
-<a id="__codelineno-3-255" name="__codelineno-3-255" href="#__codelineno-3-255"></a>│   │   │   ├── Policy.tsx         # Relationship policy editor (pin / auto rules)
-<a id="__codelineno-3-256" name="__codelineno-3-256" href="#__codelineno-3-256"></a>│   │   │   ├── Login.tsx          # Sign-in page: local account, and the identity provider when it is enabled (ADR-0097)
-<a id="__codelineno-3-257" name="__codelineno-3-257" href="#__codelineno-3-257"></a>│   │   │   ├── Access.tsx         # Users and API tokens, admin only (ADR-0097)
-<a id="__codelineno-3-258" name="__codelineno-3-258" href="#__codelineno-3-258"></a>│   │   │   └── Account.tsx        # The signed-in user's own page: who they are, their API tokens (ADR-0097)
-<a id="__codelineno-3-259" name="__codelineno-3-259" href="#__codelineno-3-259"></a>│   │   ├── components/
-<a id="__codelineno-3-260" name="__codelineno-3-260" href="#__codelineno-3-260"></a>│   │   │   ├── MarkdownPreview.tsx # VS Code-like .md renderer (react-markdown)
-<a id="__codelineno-3-261" name="__codelineno-3-261" href="#__codelineno-3-261"></a>│   │   │   ├── SourceViewer.tsx    # Inline original-file view (PDF/HTML/TXT/MD)
-<a id="__codelineno-3-262" name="__codelineno-3-262" href="#__codelineno-3-262"></a>│   │   │   ├── PdfViewer.tsx       # pdf.js pages + entity-highlight overlay
-<a id="__codelineno-3-263" name="__codelineno-3-263" href="#__codelineno-3-263"></a>│   │   │   ├── ProgressModal.tsx   # 5-stage SSE progress display
-<a id="__codelineno-3-264" name="__codelineno-3-264" href="#__codelineno-3-264"></a>│   │   │   ├── EntityPopover.tsx   # Entity type picker
-<a id="__codelineno-3-265" name="__codelineno-3-265" href="#__codelineno-3-265"></a>│   │   │   ├── RequireAuth.tsx     # Route guards: a signed-in user, and a role (ADR-0097)
-<a id="__codelineno-3-266" name="__codelineno-3-266" href="#__codelineno-3-266"></a>│   │   │   ├── TokenPanel.tsx      # The API token table and its creation form (ADR-0097)
-<a id="__codelineno-3-267" name="__codelineno-3-267" href="#__codelineno-3-267"></a>│   │   │   └── review/
-<a id="__codelineno-3-268" name="__codelineno-3-268" href="#__codelineno-3-268"></a>│   │   │       ├── DocumentReader.tsx  # Annotated text with entity marks
-<a id="__codelineno-3-269" name="__codelineno-3-269" href="#__codelineno-3-269"></a>│   │   │       ├── Marginalia.tsx      # Sidebar entity cards
-<a id="__codelineno-3-270" name="__codelineno-3-270" href="#__codelineno-3-270"></a>│   │   │       ├── RelationshipRail.tsx# Sticky relationships panel
-<a id="__codelineno-3-271" name="__codelineno-3-271" href="#__codelineno-3-271"></a>│   │   │       └── …
-<a id="__codelineno-3-272" name="__codelineno-3-272" href="#__codelineno-3-272"></a>│   │   ├── components/coverage/   # Detection coverage (ADR-0022)
-<a id="__codelineno-3-273" name="__codelineno-3-273" href="#__codelineno-3-273"></a>│   │   │   ├── FormatBoard.tsx    # One card per format: counts, size, per-technique ticks
-<a id="__codelineno-3-274" name="__codelineno-3-274" href="#__codelineno-3-274"></a>│   │   │   ├── DrillInStrip.tsx   # A technique's rules in three format columns
-<a id="__codelineno-3-275" name="__codelineno-3-275" href="#__codelineno-3-275"></a>│   │   │   ├── CoverageExportPanel.tsx # Selection table + live archive preview
-<a id="__codelineno-3-276" name="__codelineno-3-276" href="#__codelineno-3-276"></a>│   │   │   ├── TriCheckbox.tsx    # ✓ / – / empty marker used at every scope
-<a id="__codelineno-3-277" name="__codelineno-3-277" href="#__codelineno-3-277"></a>│   │   │   ├── tactics.ts         # The fifteen tactic columns, checked against every ATT&amp;CK track
-<a id="__codelineno-3-278" name="__codelineno-3-278" href="#__codelineno-3-278"></a>│   │   │   └── model.ts           # TechEntry — the shared per-technique shape
-<a id="__codelineno-3-279" name="__codelineno-3-279" href="#__codelineno-3-279"></a>│   │   ├── components/graph/
-<a id="__codelineno-3-280" name="__codelineno-3-280" href="#__codelineno-3-280"></a>│   │   │   ├── GraphCanvas.tsx    # d3-force SVG renderer, STIX icons
-<a id="__codelineno-3-281" name="__codelineno-3-281" href="#__codelineno-3-281"></a>│   │   │   └── graphLayout.ts     # Tier map, radii, static layouts, icon paths
-<a id="__codelineno-3-282" name="__codelineno-3-282" href="#__codelineno-3-282"></a>│   │   ├── hooks/
-<a id="__codelineno-3-283" name="__codelineno-3-283" href="#__codelineno-3-283"></a>│   │   │   ├── useSSE.ts          # EventSource (5-retry on transient error)
-<a id="__codelineno-3-284" name="__codelineno-3-284" href="#__codelineno-3-284"></a>│   │   │   ├── useAttackIndex.ts  # The ATT&amp;CK index of the release the API runs (ADR-0087)
-<a id="__codelineno-3-285" name="__codelineno-3-285" href="#__codelineno-3-285"></a>│   │   │   ├── useMitreSearch.ts  # Client-side ATT&amp;CK search over that index
-<a id="__codelineno-3-286" name="__codelineno-3-286" href="#__codelineno-3-286"></a>│   │   │   ├── useCoverage.ts     # Coverage data hook (view ↔ source seam)
-<a id="__codelineno-3-287" name="__codelineno-3-287" href="#__codelineno-3-287"></a>│   │   │   ├── useRuleSelection.ts # Rule selection as an exclusion set (ADR-0022)
-<a id="__codelineno-3-288" name="__codelineno-3-288" href="#__codelineno-3-288"></a>│   │   │   ├── usePromotedRules.ts # Rules promoted from the Detections tab into the coverage selection
-<a id="__codelineno-3-289" name="__codelineno-3-289" href="#__codelineno-3-289"></a>│   │   │   ├── usePref.ts         # A UI preference kept in localStorage
-<a id="__codelineno-3-290" name="__codelineno-3-290" href="#__codelineno-3-290"></a>│   │   │   └── sets.ts            # Set&lt;string&gt; load/save helpers shared by the two hooks above
-<a id="__codelineno-3-291" name="__codelineno-3-291" href="#__codelineno-3-291"></a>│   │   ├── api/client.ts          # Typed fetch wrappers
-<a id="__codelineno-3-292" name="__codelineno-3-292" href="#__codelineno-3-292"></a>│   │   ├── context/ThemeContext.tsx # 5 themes × 7 accent palettes
-<a id="__codelineno-3-293" name="__codelineno-3-293" href="#__codelineno-3-293"></a>│   │   └── types/index.ts         # Shared TS types
-<a id="__codelineno-3-294" name="__codelineno-3-294" href="#__codelineno-3-294"></a>│   ├── e2e/                       # The Playwright browser journeys, their helpers and a11y-allowlist.json (scripts/check_browser_e2e.sh)
-<a id="__codelineno-3-295" name="__codelineno-3-295" href="#__codelineno-3-295"></a>│   ├── playwright.config.ts       # Chromium, the API's address (E2E_BASE_URL), traces and videos on failure only
-<a id="__codelineno-3-296" name="__codelineno-3-296" href="#__codelineno-3-296"></a>│   └── public/
-<a id="__codelineno-3-297" name="__codelineno-3-297" href="#__codelineno-3-297"></a>│       ├── stix-icons/            # 27 white STIX 2.1 SVG icons, EclecticIQ's stix-icons (CC BY-SA 4.0)
-<a id="__codelineno-3-298" name="__codelineno-3-298" href="#__codelineno-3-298"></a>│       └── stix-viz/              # OASIS cti-stix-visualization, for the graph view (THIRD_PARTY_NOTICES.md)
-<a id="__codelineno-3-299" name="__codelineno-3-299" href="#__codelineno-3-299"></a>│
-<a id="__codelineno-3-300" name="__codelineno-3-300" href="#__codelineno-3-300"></a>├── tests/                         # test_*.py modules — map and counts in TESTING.md
-<a id="__codelineno-3-301" name="__codelineno-3-301" href="#__codelineno-3-301"></a>│   ├── test_stage1.py             # Ingestion, chunking, overlap, defanging
-<a id="__codelineno-3-302" name="__codelineno-3-302" href="#__codelineno-3-302"></a>│   ├── test_stage2.py             # IoC extraction, refanging, deduplication
-<a id="__codelineno-3-303" name="__codelineno-3-303" href="#__codelineno-3-303"></a>│   ├── test_stage4.py             # STIX mapping
-<a id="__codelineno-3-304" name="__codelineno-3-304" href="#__codelineno-3-304"></a>│   ├── …                          # one module per stage + per ADR feature
-<a id="__codelineno-3-305" name="__codelineno-3-305" href="#__codelineno-3-305"></a>│   ├── eval_pipeline.py           # Offline quality benchmarks (ATE, grounding)
-<a id="__codelineno-3-306" name="__codelineno-3-306" href="#__codelineno-3-306"></a>│   ├── fixtures/sample_report.txt
-<a id="__codelineno-3-307" name="__codelineno-3-307" href="#__codelineno-3-307"></a>│   └── fixtures/baselines/        # Hand-written STIX bundles of the baseline tests (ADR-0090, see the README there)
-<a id="__codelineno-3-308" name="__codelineno-3-308" href="#__codelineno-3-308"></a>│
-<a id="__codelineno-3-309" name="__codelineno-3-309" href="#__codelineno-3-309"></a>├── input/                         # Drop CTI reports here (gitignored)
-<a id="__codelineno-3-310" name="__codelineno-3-310" href="#__codelineno-3-310"></a>├── output/                        # Generated STIX bundles (gitignored)
-<a id="__codelineno-3-311" name="__codelineno-3-311" href="#__codelineno-3-311"></a>├── uploads/                       # Web UI uploads (gitignored)
-<a id="__codelineno-3-312" name="__codelineno-3-312" href="#__codelineno-3-312"></a>│
-<a id="__codelineno-3-313" name="__codelineno-3-313" href="#__codelineno-3-313"></a>├── detection_corpora.yaml         # Public corpus registry — Sigma, YARA, Suricata (committed)
-<a id="__codelineno-3-314" name="__codelineno-3-314" href="#__codelineno-3-314"></a>├── detection_corpora.local.yaml.example  # Private corpus overlay template
-<a id="__codelineno-3-315" name="__codelineno-3-315" href="#__codelineno-3-315"></a>├── docs/
-<a id="__codelineno-3-316" name="__codelineno-3-316" href="#__codelineno-3-316"></a>│   ├── architecture.md            # Deployment architecture: processes, stores, data flow, sizing
-<a id="__codelineno-3-317" name="__codelineno-3-317" href="#__codelineno-3-317"></a>│   ├── docker.md                  # Running the container stack day to day
-<a id="__codelineno-3-318" name="__codelineno-3-318" href="#__codelineno-3-318"></a>│   ├── operations.md              # What to watch on a running install, and what each signal does not say
-<a id="__codelineno-3-319" name="__codelineno-3-319" href="#__codelineno-3-319"></a>│   ├── upgrading.md               # Runbook: moving an existing install to PostgreSQL / workers
-<a id="__codelineno-3-320" name="__codelineno-3-320" href="#__codelineno-3-320"></a>│   ├── deployment.md              # Serving several analysts: bind address, exposure, TLS proxy, systemd
-<a id="__codelineno-3-321" name="__codelineno-3-321" href="#__codelineno-3-321"></a>│   ├── detection-coverage.md      # The coverage matrix, walkthrough
-<a id="__codelineno-3-322" name="__codelineno-3-322" href="#__codelineno-3-322"></a>│   ├── pipeline.md                # Every stage, the quality layers, ATT&amp;CK data, offline support
-<a id="__codelineno-3-323" name="__codelineno-3-323" href="#__codelineno-3-323"></a>│   ├── configuration.md           # The full `.env` reference
-<a id="__codelineno-3-324" name="__codelineno-3-324" href="#__codelineno-3-324"></a>│   ├── web-ui.md                  # The analyst interface, page by page
-<a id="__codelineno-3-325" name="__codelineno-3-325" href="#__codelineno-3-325"></a>│   ├── stix-output.md             # Which STIX object each extracted value becomes
-<a id="__codelineno-3-326" name="__codelineno-3-326" href="#__codelineno-3-326"></a>│   ├── api.md                     # REST API reference
-<a id="__codelineno-3-327" name="__codelineno-3-327" href="#__codelineno-3-327"></a>│   ├── database-schema.md         # Job store + rule store tables
-<a id="__codelineno-3-328" name="__codelineno-3-328" href="#__codelineno-3-328"></a>│   ├── development.md             # This guide
-<a id="__codelineno-3-329" name="__codelineno-3-329" href="#__codelineno-3-329"></a>│   ├── dependencies.md            # Packages, lock files, maintenance routine
-<a id="__codelineno-3-330" name="__codelineno-3-330" href="#__codelineno-3-330"></a>│   ├── openssf-best-practices.md  # The OpenSSF Best Practices self-assessment, criterion by criterion
-<a id="__codelineno-3-331" name="__codelineno-3-331" href="#__codelineno-3-331"></a>│   ├── eval/                      # Evaluation protocol and baselines (ADR-0060)
-<a id="__codelineno-3-332" name="__codelineno-3-332" href="#__codelineno-3-332"></a>│   └── adr/                       # Architecture Decision Records (see docs/adr/README.md)
-<a id="__codelineno-3-333" name="__codelineno-3-333" href="#__codelineno-3-333"></a>├── TESTING.md                     # Test strategy
-<a id="__codelineno-3-334" name="__codelineno-3-334" href="#__codelineno-3-334"></a>├── LICENSE                        # AGPL-3.0-only, CTIParsor's licence
-<a id="__codelineno-3-335" name="__codelineno-3-335" href="#__codelineno-3-335"></a>├── LICENSES/                      # Every licence a file in the repository is under
-<a id="__codelineno-3-336" name="__codelineno-3-336" href="#__codelineno-3-336"></a>├── REUSE.toml                     # Copyright and licence per file, checked by `reuse lint`
-<a id="__codelineno-3-337" name="__codelineno-3-337" href="#__codelineno-3-337"></a>├── THIRD_PARTY_NOTICES.md         # The files copied from other projects, their sources and licences
-<a id="__codelineno-3-338" name="__codelineno-3-338" href="#__codelineno-3-338"></a>├── .env                           # Secrets (gitignored)
-<a id="__codelineno-3-339" name="__codelineno-3-339" href="#__codelineno-3-339"></a>├── .env.example                   # Configuration template
-<a id="__codelineno-3-340" name="__codelineno-3-340" href="#__codelineno-3-340"></a>├── requirements/                  # Python dependencies (README.md: which file is for what)
-<a id="__codelineno-3-341" name="__codelineno-3-341" href="#__codelineno-3-341"></a>│   ├── requirements.txt           # The light runtime: pipeline without ML models, and the API (+ dev = CI)
-<a id="__codelineno-3-342" name="__codelineno-3-342" href="#__codelineno-3-342"></a>│   ├── requirements-full.txt      # -r requirements.txt + ML models, OCR, openai, Playwright: the image
-<a id="__codelineno-3-343" name="__codelineno-3-343" href="#__codelineno-3-343"></a>│   ├── requirements-dev.txt       # ruff, mypy, pytest-cov, reuse, schemathesis, atheris (fuzzing), httpx
-<a id="__codelineno-3-344" name="__codelineno-3-344" href="#__codelineno-3-344"></a>│   ├── requirements-audit.txt     # pip-audit, pinned
-<a id="__codelineno-3-345" name="__codelineno-3-345" href="#__codelineno-3-345"></a>│   ├── requirements-opencti.txt   # pycti, pinned to the OpenCTI of docker/opencti-test: the OpenCTI check's venv
-<a id="__codelineno-3-346" name="__codelineno-3-346" href="#__codelineno-3-346"></a>│   ├── requirements*.lock.txt     # Hashed locks: image (PyPI), torch (PyTorch index), CI, audit, uv, pycti (make lock)
-<a id="__codelineno-3-347" name="__codelineno-3-347" href="#__codelineno-3-347"></a>│   └── osv-scanner.toml           # Scorecard's accepted vulnerabilities for these files (SECURITY.md)
-<a id="__codelineno-3-348" name="__codelineno-3-348" href="#__codelineno-3-348"></a>├── setup.sh                       # Prepares .env + the DB secret, checks Docker; --offline installs a bundle
-<a id="__codelineno-3-349" name="__codelineno-3-349" href="#__codelineno-3-349"></a>├── Dockerfile                     # UI build, venv build, slim runtime, + a `dev` target with the CI tools (ADR-0044, ADR-0054)
-<a id="__codelineno-3-350" name="__codelineno-3-350" href="#__codelineno-3-350"></a>├── compose.yaml                   # app, worker, postgres, capture-proxy + profiles bootstrap / dev / ollama / proxy, hardened
-<a id="__codelineno-3-351" name="__codelineno-3-351" href="#__codelineno-3-351"></a>└── docker/                        # entrypoint, model warm-up, seccomp profile, nginx + squid config
-<a id="__codelineno-3-352" name="__codelineno-3-352" href="#__codelineno-3-352"></a>    └── opencti-test/              # Throwaway OpenCTI stack for scripts/check_opencti_candidate.sh and scripts/opencti_import_check.py; no service of compose.yaml uses it (TESTING.md)
+<a id="__codelineno-3-100" name="__codelineno-3-100" href="#__codelineno-3-100"></a>│       ├── iana_tlds.json         # IANA's top-level domains, which a domain's suffix is checked against (#1374)
+<a id="__codelineno-3-101" name="__codelineno-3-101" href="#__codelineno-3-101"></a>│       ├── attack_revoked.json    # Revoked ATT&amp;CK ids and what replaced them
+<a id="__codelineno-3-102" name="__codelineno-3-102" href="#__codelineno-3-102"></a>│       ├── attack_relationships.json # 20 015 curated ATT&amp;CK edges (Stage 4b grounding)
+<a id="__codelineno-3-103" name="__codelineno-3-103" href="#__codelineno-3-103"></a>│       ├── attack_manifest.json   # The default track's release (19.2), what was checked against a rebuild, sha256 of its files (ADR-0087)
+<a id="__codelineno-3-104" name="__codelineno-3-104" href="#__codelineno-3-104"></a>│       ├── attack/20.0/           # The v20.0 track: the same index files built from ATT&amp;CK v20.0, with its own attack_manifest.json (ADR-0087)
+<a id="__codelineno-3-105" name="__codelineno-3-105" href="#__codelineno-3-105"></a>│       ├── mitre_embeddings.npy   # Pre-computed TTP embeddings
+<a id="__codelineno-3-106" name="__codelineno-3-106" href="#__codelineno-3-106"></a>│       ├── mitre_embeddings_meta.json
+<a id="__codelineno-3-107" name="__codelineno-3-107" href="#__codelineno-3-107"></a>│       ├── mitre_embeddings_manifest.json # Model + thresholds of the cache (generated, not in git)
+<a id="__codelineno-3-108" name="__codelineno-3-108" href="#__codelineno-3-108"></a>│       └── attack_retrieval_*     # TTP_MODE=select corpus (built by --only retrieval, committed)
+<a id="__codelineno-3-109" name="__codelineno-3-109" href="#__codelineno-3-109"></a>│
+<a id="__codelineno-3-110" name="__codelineno-3-110" href="#__codelineno-3-110"></a>├── scripts/
+<a id="__codelineno-3-111" name="__codelineno-3-111" href="#__codelineno-3-111"></a>│   │  ── build and operate ──
+<a id="__codelineno-3-112" name="__codelineno-3-112" href="#__codelineno-3-112"></a>│   ├── build_indexes.py           # Build the pipeline/data/ indexes (--only retrieval for TTP_MODE=select; --out-dir, --capec-index for a track)
+<a id="__codelineno-3-113" name="__codelineno-3-113" href="#__codelineno-3-113"></a>│   ├── download_attack.py         # Download enterprise-attack.json from mitre/cti master, or with --release X.Y the three bundles of an attack-stix-data release, sha256-checked; `--out DIR` (with `--release`) picks the folder, default `data/attack-stix/v&lt;X.Y&gt;/` (ADR-0087)
+<a id="__codelineno-3-114" name="__codelineno-3-114" href="#__codelineno-3-114"></a>│   ├── build_attack_release.py    # Build the ATT&amp;CK track pipeline/data/attack/&lt;X.Y&gt;/ from those bundles (ADR-0087)
+<a id="__codelineno-3-115" name="__codelineno-3-115" href="#__codelineno-3-115"></a>│   ├── sync_corpora.py            # Clone/pull rule corpora (ambient git auth) + tarball fetch (ET Open)
+<a id="__codelineno-3-116" name="__codelineno-3-116" href="#__codelineno-3-116"></a>│   ├── build_detection_index.py   # Parse clones → detection-rule store
+<a id="__codelineno-3-117" name="__codelineno-3-117" href="#__codelineno-3-117"></a>│   ├── build_rule_atoms.py        # Backfill rule_atoms from stored bodies (ADR-0014)
+<a id="__codelineno-3-118" name="__codelineno-3-118" href="#__codelineno-3-118"></a>│   ├── build_rule_text.py         # tsvector index over rule titles, for brand evidence (ADR-0031/0053)
+<a id="__codelineno-3-119" name="__codelineno-3-119" href="#__codelineno-3-119"></a>│   ├── backfill_rule_bytes.py     # Backfill rule_bytes on an older store (ADR-0022)
+<a id="__codelineno-3-120" name="__codelineno-3-120" href="#__codelineno-3-120"></a>│   ├── calibrate_thresholds.py    # Propose / --apply NER cutoffs from analyst decisions (ADR-0051)
+<a id="__codelineno-3-121" name="__codelineno-3-121" href="#__codelineno-3-121"></a>│   ├── promote_overrides.py       # Propose / --apply deny + promote rules from decisions (ADR-0052)
+<a id="__codelineno-3-122" name="__codelineno-3-122" href="#__codelineno-3-122"></a>│   ├── package_offline_docker.sh  # Build the air-gap bundle (ADR-0054)
+<a id="__codelineno-3-123" name="__codelineno-3-123" href="#__codelineno-3-123"></a>│   ├── check_offline_bundle_docker.sh # Verify an air-gap bundle restores and runs
+<a id="__codelineno-3-124" name="__codelineno-3-124" href="#__codelineno-3-124"></a>│   ├── check_offline_images.sh    # Air-gap bundle images resolve by the names Compose uses after save/load (CI)
+<a id="__codelineno-3-125" name="__codelineno-3-125" href="#__codelineno-3-125"></a>│   ├── offline_lib_docker.sh      # Functions shared by check_offline_bundle_docker.sh and setup.sh --offline
+<a id="__codelineno-3-126" name="__codelineno-3-126" href="#__codelineno-3-126"></a>│   ├── package_offline_corpora.sh # Corpora-only refresh bundle (cti-cache's corpora/) for an air-gapped install
+<a id="__codelineno-3-127" name="__codelineno-3-127" href="#__codelineno-3-127"></a>│   ├── update_offline_corpora.sh  # Install a corpora bundle and rebuild the rule store; the job store is not touched
+<a id="__codelineno-3-128" name="__codelineno-3-128" href="#__codelineno-3-128"></a>│   ├── docker_smoke.sh            # Build, start and verify the container stack (make docker-smoke)
+<a id="__codelineno-3-129" name="__codelineno-3-129" href="#__codelineno-3-129"></a>│   ├── smoke_stage_report.py      # The --job judge of docker_smoke.sh: reads a job's stage report, standard library only (ADR-0054)
+<a id="__codelineno-3-130" name="__codelineno-3-130" href="#__codelineno-3-130"></a>│   ├── release.py                 # Release process: the version, the tag check, the notes, the release PR (ADR-0085, docs/releasing.md)
+<a id="__codelineno-3-131" name="__codelineno-3-131" href="#__codelineno-3-131"></a>│   ├── release_files.sh           # A release's files and notes, from the image main's CI built and attested (ADR-0085)
+<a id="__codelineno-3-132" name="__codelineno-3-132" href="#__codelineno-3-132"></a>│   ├── migrate_jobs_to_postgres.py # One-shot copy of a cti_stix.db job store into PostgreSQL (ADR-0045)
+<a id="__codelineno-3-133" name="__codelineno-3-133" href="#__codelineno-3-133"></a>│   ├── migrate_rules_to_postgres.py # The same for the rule store (ADR-0053)
+<a id="__codelineno-3-134" name="__codelineno-3-134" href="#__codelineno-3-134"></a>│   ├── build_gazetteer_policy.py  # The ordinary-word policy, pipeline/data/gazetteer_policy.json, from docs/gazetteer-ordinary-words.md
+<a id="__codelineno-3-135" name="__codelineno-3-135" href="#__codelineno-3-135"></a>│   ├── make_pdf_table_fixtures.py # Regenerates tests/fixtures/pdf_tables/ with Playwright's Chromium; the PDFs are committed and CI does not run it
+<a id="__codelineno-3-136" name="__codelineno-3-136" href="#__codelineno-3-136"></a>│   ├── db_upgrade.sh              # Moves the stores to the PostgreSQL major compose.yaml names (ADR-0077 part B, make db-upgrade)
+<a id="__codelineno-3-137" name="__codelineno-3-137" href="#__codelineno-3-137"></a>│   ├── lock_pypi_hashes.py        # Gives each PyPI lock pin the sha256 of PyPI's own files (ADR-0080)
+<a id="__codelineno-3-138" name="__codelineno-3-138" href="#__codelineno-3-138"></a>│   │  ── checks and diagnostics ──
+<a id="__codelineno-3-139" name="__codelineno-3-139" href="#__codelineno-3-139"></a>│   ├── check_stages.py            # Diagnostic: which stages are available (make check)
+<a id="__codelineno-3-140" name="__codelineno-3-140" href="#__codelineno-3-140"></a>│   ├── check_doc_claims.py        # Doc drift guard: documented numbers vs source (make check-docs)
+<a id="__codelineno-3-141" name="__codelineno-3-141" href="#__codelineno-3-141"></a>│   ├── check_doc_links.py         # Relative links and heading anchors in the tracked Markdown resolve (make check-docs, CI)
+<a id="__codelineno-3-142" name="__codelineno-3-142" href="#__codelineno-3-142"></a>│   ├── check_coverage.py          # Per-area coverage floors on top of the total one (make coverage)
+<a id="__codelineno-3-143" name="__codelineno-3-143" href="#__codelineno-3-143"></a>│   ├── contract.py                # Record (make contract) or check the stable contract in contract/ (ADR-0094 item 1; five surfaces, formats.json included)
+<a id="__codelineno-3-144" name="__codelineno-3-144" href="#__codelineno-3-144"></a>│   ├── check_backup_restore.py    # A backup restores into an empty install with every row and file (ADR-0094 item 3)
+<a id="__codelineno-3-145" name="__codelineno-3-145" href="#__codelineno-3-145"></a>│   ├── check_clean_install.sh     # The clean install from the published image, as the docs write it (ADR-0094 item 9); a release step, not CI
+<a id="__codelineno-3-146" name="__codelineno-3-146" href="#__codelineno-3-146"></a>│   ├── check_db_upgrade.sh        # make db-upgrade on both PostgreSQL 17 layouts, then the stack starts on it (ADR-0077 part B)
+<a id="__codelineno-3-147" name="__codelineno-3-147" href="#__codelineno-3-147"></a>│   ├── check_failure_recipe.py    # The load and failure recipe on a running Compose stack (ADR-0097 item 23)
+<a id="__codelineno-3-148" name="__codelineno-3-148" href="#__codelineno-3-148"></a>│   ├── check_model_journey.py     # The journey with a PDF, a URL and the real models on a running stack (ADR-0097 item 24)
+<a id="__codelineno-3-149" name="__codelineno-3-149" href="#__codelineno-3-149"></a>│   ├── check_requirement_floors.py # No requirement floor is a version with a known vulnerability (OSV, the scanner Scorecard uses)
+<a id="__codelineno-3-150" name="__codelineno-3-150" href="#__codelineno-3-150"></a>│   ├── check_browser_e2e.sh       # The browser journey: Playwright against the built UI, the API, its worker and PostgreSQL, offline (ADR-0094 item 4, TESTING.md)
+<a id="__codelineno-3-151" name="__codelineno-3-151" href="#__codelineno-3-151"></a>│   ├── browser_e2e_db.py          # Its database: create, seed the refused report, print the stage reports, drop
+<a id="__codelineno-3-152" name="__codelineno-3-152" href="#__codelineno-3-152"></a>│   ├── check_flag_equivalence.py  # env_bool vs the old per-flag parsing, value by value
+<a id="__codelineno-3-153" name="__codelineno-3-153" href="#__codelineno-3-153"></a>│   ├── check_unescape_equivalence.py # A/B of the atom unescape refactor on real corpus data
+<a id="__codelineno-3-154" name="__codelineno-3-154" href="#__codelineno-3-154"></a>│   ├── check_evidence_gate.py     # Validate the coverage evidence gate on the store (ADR-0030)
+<a id="__codelineno-3-155" name="__codelineno-3-155" href="#__codelineno-3-155"></a>│   ├── check_opencti_candidate.sh # The OpenCTI import of a candidate image: its bundles, a throwaway OpenCTI, the report (ADR-0094 item 8, TESTING.md § Measuring baseline reconciliation and the OpenCTI import)
+<a id="__codelineno-3-156" name="__codelineno-3-156" href="#__codelineno-3-156"></a>│   ├── opencti_candidate_bundles.py # Its three bundles, produced through the candidate's API
+<a id="__codelineno-3-157" name="__codelineno-3-157" href="#__codelineno-3-157"></a>│   ├── opencti_import_check.py    # Check A4 (ADR-0090), extended: imports the bundles into OpenCTI and reads back what it kept (pycti venv)
+<a id="__codelineno-3-158" name="__codelineno-3-158" href="#__codelineno-3-158"></a>│   ├── opencti_import_bundle.py  # Imports one bundle into OpenCTI, runs the step 7 checks on what it kept, and re-imports it (ADR-0094 item 10, #708, pycti venv)
+<a id="__codelineno-3-159" name="__codelineno-3-159" href="#__codelineno-3-159"></a>│   ├── opencti_expectations.py    # What that check expects of what OpenCTI kept, and the report: standard library only, tested without OpenCTI
+<a id="__codelineno-3-160" name="__codelineno-3-160" href="#__codelineno-3-160"></a>│   │  ── read-only audits and measurements (the numbers quoted in the ADRs) ──
+<a id="__codelineno-3-161" name="__codelineno-3-161" href="#__codelineno-3-161"></a>│   ├── audit_api_edge_cases.py    # GET-only API edge-case conformance harness
+<a id="__codelineno-3-162" name="__codelineno-3-162" href="#__codelineno-3-162"></a>│   ├── audit_bundle_invariants.py # Invariants over every stored STIX bundle
+<a id="__codelineno-3-163" name="__codelineno-3-163" href="#__codelineno-3-163"></a>│   ├── audit_coverage_formats.py  # Per-format breakdown + drill-down latency
+<a id="__codelineno-3-164" name="__codelineno-3-164" href="#__codelineno-3-164"></a>│   ├── audit_edge_provenance.py   # Share of bundle edges carrying x_evidence_label, by label
+<a id="__codelineno-3-165" name="__codelineno-3-165" href="#__codelineno-3-165"></a>│   ├── audit_graph_completion.py  # Replay Stage 4b over stored bundles (ADR-0013)
+<a id="__codelineno-3-166" name="__codelineno-3-166" href="#__codelineno-3-166"></a>│   ├── audit_store_invariants.py  # Invariants over the rule/entity store
+<a id="__codelineno-3-167" name="__codelineno-3-167" href="#__codelineno-3-167"></a>│   ├── audit_yara_escape_impact.py # Impact of the YARA unescape-order defect (ADR-0015)
+<a id="__codelineno-3-168" name="__codelineno-3-168" href="#__codelineno-3-168"></a>│   ├── audit_yara_parsing.py      # The YARA parser against real corpora (ADR-0015)
+<a id="__codelineno-3-169" name="__codelineno-3-169" href="#__codelineno-3-169"></a>│   ├── baseline_ablation.py       # Recovery and duplicates of the baseline reconciliation, read only (ADR-0090; TESTING.md § Measuring baseline reconciliation and the OpenCTI import)
+<a id="__codelineno-3-170" name="__codelineno-3-170" href="#__codelineno-3-170"></a>│   ├── baseline_round_trip.py     # Round trip of the enriched bundles on the real reports, offline (ADR-0090; TESTING.md § Measuring baseline reconciliation and the OpenCTI import)
+<a id="__codelineno-3-171" name="__codelineno-3-171" href="#__codelineno-3-171"></a>│   ├── measure_advisory_gate.py   # What the TTP advisory gate drops on real reports
+<a id="__codelineno-3-172" name="__codelineno-3-172" href="#__codelineno-3-172"></a>│   ├── measure_cold_start.py      # Import + model-load cost of a worker process
+<a id="__codelineno-3-173" name="__codelineno-3-173" href="#__codelineno-3-173"></a>│   ├── measure_corpus_ingest.py   # Ingest chosen corpora into a scratch DB, report per-format stats
+<a id="__codelineno-3-174" name="__codelineno-3-174" href="#__codelineno-3-174"></a>│   ├── measure_figure_iocs.py     # Are the vision model's `iocs` grounded in its own transcription
+<a id="__codelineno-3-175" name="__codelineno-3-175" href="#__codelineno-3-175"></a>│   ├── measure_gazetteer_policy.py # Stage 2b with and without the ordinary-word policy, on AnnoCTR train and dev (docs/eval/gazetteer-policy-2026-10.md)
+<a id="__codelineno-3-176" name="__codelineno-3-176" href="#__codelineno-3-176"></a>│   ├── measure_graph_links.py     # Bundle connectivity and sentence co-mention candidates
+<a id="__codelineno-3-177" name="__codelineno-3-177" href="#__codelineno-3-177"></a>│   ├── measure_image_surface.py   # How much of a corpus is images, and how many survive triage
+<a id="__codelineno-3-178" name="__codelineno-3-178" href="#__codelineno-3-178"></a>│   ├── measure_negated_atoms.py   # Before/after of the ADR-0034 negation fix on the store
+<a id="__codelineno-3-179" name="__codelineno-3-179" href="#__codelineno-3-179"></a>│   ├── measure_ner_precision.py   # Entity precision filters on AnnoCTR: run, status, replay, compare, gates (ADR-0088, ADR-0089)
+<a id="__codelineno-3-180" name="__codelineno-3-180" href="#__codelineno-3-180"></a>│   ├── measure_normalize_divergence.py # Divergences between the three atom normalizers
+<a id="__codelineno-3-181" name="__codelineno-3-181" href="#__codelineno-3-181"></a>│   ├── measure_pin_allocation.py  # Pin edges under sequential vs fair-share budgets (ADR-0026)
+<a id="__codelineno-3-182" name="__codelineno-3-182" href="#__codelineno-3-182"></a>│   ├── measure_relevance.py       # Proposed-rule relevance on real reports
+<a id="__codelineno-3-183" name="__codelineno-3-183" href="#__codelineno-3-183"></a>│   ├── measure_review_revision_trigger.py # Row vs statement trigger for review_revision, in a throwaway schema (ADR-0086)
+<a id="__codelineno-3-184" name="__codelineno-3-184" href="#__codelineno-3-184"></a>│   ├── measure_stage1f_tradeoffs.py # Stage 1f: markitdown vs pdfplumber text, and figure crop vs whole page (PNG bytes and pixels)
+<a id="__codelineno-3-185" name="__codelineno-3-185" href="#__codelineno-3-185"></a>│   ├── measure_ttp_vs_observable_coverage.py # Technique coverage vs evidence-backed coverage
+<a id="__codelineno-3-186" name="__codelineno-3-186" href="#__codelineno-3-186"></a>│   ├── measure_web_capture.py     # PDF capture and ingestion quality of the URL tab
+<a id="__codelineno-3-187" name="__codelineno-3-187" href="#__codelineno-3-187"></a>│   ├── probe_ttp_recall_caps.py   # Stage 2c's two recall caps on real reports (ADR-0023)
+<a id="__codelineno-3-188" name="__codelineno-3-188" href="#__codelineno-3-188"></a>│   ├── probe_vlm_figures.py       # Compare vision providers on a PDF's figures, no DB write
+<a id="__codelineno-3-189" name="__codelineno-3-189" href="#__codelineno-3-189"></a>│   ├── rebuild_bundle_provenance.py # Rebuild a bundle in memory, audit edge provenance
+<a id="__codelineno-3-190" name="__codelineno-3-190" href="#__codelineno-3-190"></a>│   ├── relation_fp_breakdown.py   # Where the relation false positives of an in-house bundle run come from (read only)
+<a id="__codelineno-3-191" name="__codelineno-3-191" href="#__codelineno-3-191"></a>│   ├── validate_artifact_coverage.py # Validation harness for artifact coverage (ADR-0025)
+<a id="__codelineno-3-192" name="__codelineno-3-192" href="#__codelineno-3-192"></a>│   ├── verify_ate_scorer.py       # Mutation harness for the ATE scorer (ADR-0023)
+<a id="__codelineno-3-193" name="__codelineno-3-193" href="#__codelineno-3-193"></a>│   └── verify_ner_scorer.py       # Mutation harness for the NER scorer
+<a id="__codelineno-3-194" name="__codelineno-3-194" href="#__codelineno-3-194"></a>├── models/
+<a id="__codelineno-3-195" name="__codelineno-3-195" href="#__codelineno-3-195"></a>│   ├── schemas.py                 # Pydantic: RawEntity, EntityType, EvidenceLabel
+<a id="__codelineno-3-196" name="__codelineno-3-196" href="#__codelineno-3-196"></a>│   ├── config.py                  # PipelineConfig (chunk size, model ids, env binding)
+<a id="__codelineno-3-197" name="__codelineno-3-197" href="#__codelineno-3-197"></a>│   └── detection.py               # Pydantic: DetectionRule, Severity
+<a id="__codelineno-3-198" name="__codelineno-3-198" href="#__codelineno-3-198"></a>│
+<a id="__codelineno-3-199" name="__codelineno-3-199" href="#__codelineno-3-199"></a>├── api/
+<a id="__codelineno-3-200" name="__codelineno-3-200" href="#__codelineno-3-200"></a>│   ├── main.py                    # FastAPI app, SPA static serving
+<a id="__codelineno-3-201" name="__codelineno-3-201" href="#__codelineno-3-201"></a>│   ├── body_limit.py              # Request body budgets, per route and 1 MB for the rest, counted as the body arrives (413)
+<a id="__codelineno-3-202" name="__codelineno-3-202" href="#__codelineno-3-202"></a>│   ├── db.py                      # Job store + rule store, both PostgreSQL via DATABASE_URL — ADR-0045, ADR-0053
+<a id="__codelineno-3-203" name="__codelineno-3-203" href="#__codelineno-3-203"></a>│   ├── db_backend.py              # PostgreSQL adapter: `?`→`%s`, sqlite3.Row-like rows, non-closing `with`
+<a id="__codelineno-3-204" name="__codelineno-3-204" href="#__codelineno-3-204"></a>│   ├── migrate.py                 # Bring the database to this code's schema version, under an advisory lock (ADR-0077)
+<a id="__codelineno-3-205" name="__codelineno-3-205" href="#__codelineno-3-205"></a>│   ├── db_identity.py             # Which PostgreSQL cluster each database was on, to tell an empty new major from a fresh install (ADR-0077)
+<a id="__codelineno-3-206" name="__codelineno-3-206" href="#__codelineno-3-206"></a>│   ├── baseline_store.py          # The job store's side of a baseline: job_baselines, logged exclusions, the worker's schema check (ADR-0090)
+<a id="__codelineno-3-207" name="__codelineno-3-207" href="#__codelineno-3-207"></a>│   ├── worker.py                  # The pipeline subprocess: spawn, crash-to-`failed`, SSE emitter
+<a id="__codelineno-3-208" name="__codelineno-3-208" href="#__codelineno-3-208"></a>│   │                              #   └─ re_run_final_stages(): Finalize, Stages 4–5 on the accepted rows,
+<a id="__codelineno-3-209" name="__codelineno-3-209" href="#__codelineno-3-209"></a>│   │                              #      read in one snapshot, published by one conditional UPDATE (ADR-0086)
+<a id="__codelineno-3-210" name="__codelineno-3-210" href="#__codelineno-3-210"></a>│   ├── queue_loop.py              # Claims queued jobs, heartbeats, requeues orphans (ADR-0046)
+<a id="__codelineno-3-211" name="__codelineno-3-211" href="#__codelineno-3-211"></a>│   ├── run_config.py              # Capture a job's execution config so its bundle is reproducible (ADR-0024),
+<a id="__codelineno-3-212" name="__codelineno-3-212" href="#__codelineno-3-212"></a>│   │                              #   and the record of each build, run or finalize (ADR-0086)
+<a id="__codelineno-3-213" name="__codelineno-3-213" href="#__codelineno-3-213"></a>│   ├── storage.py                 # Storage abstraction for pipeline job state
+<a id="__codelineno-3-214" name="__codelineno-3-214" href="#__codelineno-3-214"></a>│   ├── paths.py                   # Where uploads and bundles live (CTIPARSOR_UPLOADS_DIR / _OUTPUT_DIR)
+<a id="__codelineno-3-215" name="__codelineno-3-215" href="#__codelineno-3-215"></a>│   ├── logging_config.py          # Centralized logging configuration
+<a id="__codelineno-3-216" name="__codelineno-3-216" href="#__codelineno-3-216"></a>│   ├── admin.py                   # `python -m api.admin`: local accounts and API tokens from the command line (ADR-0097)
+<a id="__codelineno-3-217" name="__codelineno-3-217" href="#__codelineno-3-217"></a>│   ├── audit.py                   # The audit trail: one record per state-changing request, in audit_events and on stdout (ADR-0097 item 17)
+<a id="__codelineno-3-218" name="__codelineno-3-218" href="#__codelineno-3-218"></a>│   ├── disk_space.py              # Refuses an upload when the disk is nearly full (UPLOAD_MIN_FREE_MB, ADR-0097 item 20)
+<a id="__codelineno-3-219" name="__codelineno-3-219" href="#__codelineno-3-219"></a>│   ├── auth/                      # Authentication: AUTH_MODE off, local, oidc or both (ADR-0097)
+<a id="__codelineno-3-220" name="__codelineno-3-220" href="#__codelineno-3-220"></a>│   │   ├── config.py              # AUTH_MODE, the session lifetime and the start guard
+<a id="__codelineno-3-221" name="__codelineno-3-221" href="#__codelineno-3-221"></a>│   │   ├── deps.py                # current_user: the request's user, the permission table applied per operation
+<a id="__codelineno-3-222" name="__codelineno-3-222" href="#__codelineno-3-222"></a>│   │   ├── middleware.py          # The 401 check before a request body is read
+<a id="__codelineno-3-223" name="__codelineno-3-223" href="#__codelineno-3-223"></a>│   │   ├── oidc.py                # OpenID Connect sign-in: code flow with PKCE, ID token checked against the issuer's JWKS
+<a id="__codelineno-3-224" name="__codelineno-3-224" href="#__codelineno-3-224"></a>│   │   ├── passwords.py           # Argon2id hashes of local passwords
+<a id="__codelineno-3-225" name="__codelineno-3-225" href="#__codelineno-3-225"></a>│   │   ├── permissions.py         # The minimum role of every operation (reader, analyst, admin)
+<a id="__codelineno-3-226" name="__codelineno-3-226" href="#__codelineno-3-226"></a>│   │   └── store.py               # Users, sessions, API tokens and the sign-in lockout (migration 18)
+<a id="__codelineno-3-227" name="__codelineno-3-227" href="#__codelineno-3-227"></a>│   └── routes/
+<a id="__codelineno-3-228" name="__codelineno-3-228" href="#__codelineno-3-228"></a>│       ├── auth.py                # Sign-in, sign-out, "who am I", the caller's own API tokens (ADR-0097)
+<a id="__codelineno-3-229" name="__codelineno-3-229" href="#__codelineno-3-229"></a>│       ├── admin.py               # Users and API tokens, admin only (ADR-0097)
+<a id="__codelineno-3-230" name="__codelineno-3-230" href="#__codelineno-3-230"></a>│       ├── audit.py               # GET /api/audit, admin only (ADR-0097 item 17)
+<a id="__codelineno-3-231" name="__codelineno-3-231" href="#__codelineno-3-231"></a>│       ├── metrics.py             # GET /metrics, outside /api: loopback or METRICS_TOKEN (ADR-0097 item 18)
+<a id="__codelineno-3-232" name="__codelineno-3-232" href="#__codelineno-3-232"></a>│       ├── upload.py              # POST /api/upload (50 MB limit, streamed)
+<a id="__codelineno-3-233" name="__codelineno-3-233" href="#__codelineno-3-233"></a>│       ├── ingest.py              # POST /api/ingest/{text,url} — paste + URL capture
+<a id="__codelineno-3-234" name="__codelineno-3-234" href="#__codelineno-3-234"></a>│       ├── jobs.py                # CRUD /api/jobs + finalize + source + bundle + bundle ledger
+<a id="__codelineno-3-235" name="__codelineno-3-235" href="#__codelineno-3-235"></a>│       ├── entities.py            # CRUD /api/jobs/{id}/entities
+<a id="__codelineno-3-236" name="__codelineno-3-236" href="#__codelineno-3-236"></a>│       ├── relationships.py       # CRUD /api/jobs/{id}/relationships + bulk decisions
+<a id="__codelineno-3-237" name="__codelineno-3-237" href="#__codelineno-3-237"></a>│       ├── progress.py            # GET /api/jobs/{id}/progress (SSE)
+<a id="__codelineno-3-238" name="__codelineno-3-238" href="#__codelineno-3-238"></a>│       ├── coverage.py            # GET /api/jobs/{id}/coverage + detection-corpora
+<a id="__codelineno-3-239" name="__codelineno-3-239" href="#__codelineno-3-239"></a>│       ├── queue.py               # GET /api/queue/status — backlog + worker liveness (ADR-0048)
+<a id="__codelineno-3-240" name="__codelineno-3-240" href="#__codelineno-3-240"></a>│       ├── settings.py            # Corpora management (ADR-0007)
+<a id="__codelineno-3-241" name="__codelineno-3-241" href="#__codelineno-3-241"></a>│       ├── policy.py              # Relationship policy: pinned rules + completion block
+<a id="__codelineno-3-242" name="__codelineno-3-242" href="#__codelineno-3-242"></a>│       ├── thresholds.py          # /api/thresholds — NER cutoffs, recalibration (ADR-0051)
+<a id="__codelineno-3-243" name="__codelineno-3-243" href="#__codelineno-3-243"></a>│       ├── overrides.py           # /api/overrides — deny / promote lists (ADR-0052)
+<a id="__codelineno-3-244" name="__codelineno-3-244" href="#__codelineno-3-244"></a>│       ├── attack.py              # GET /api/attack/index — the selected ATT&amp;CK track's index (ADR-0087)
+<a id="__codelineno-3-245" name="__codelineno-3-245" href="#__codelineno-3-245"></a>│       ├── baselines.py           # GET /api/baselines/status, POST /api/baselines/inspect — the STIX bundle to enrich (ADR-0090)
+<a id="__codelineno-3-246" name="__codelineno-3-246" href="#__codelineno-3-246"></a>│       └── _common.py             # Guards shared by the job-scoped route modules
+<a id="__codelineno-3-247" name="__codelineno-3-247" href="#__codelineno-3-247"></a>│
+<a id="__codelineno-3-248" name="__codelineno-3-248" href="#__codelineno-3-248"></a>├── frontend/                      # React 18 + TypeScript + Vite 6
+<a id="__codelineno-3-249" name="__codelineno-3-249" href="#__codelineno-3-249"></a>│   ├── src/
+<a id="__codelineno-3-250" name="__codelineno-3-250" href="#__codelineno-3-250"></a>│   │   ├── pages/
+<a id="__codelineno-3-251" name="__codelineno-3-251" href="#__codelineno-3-251"></a>│   │   │   ├── Dashboard.tsx      # Kanban, stat ribbon, progress modal
+<a id="__codelineno-3-252" name="__codelineno-3-252" href="#__codelineno-3-252"></a>│   │   │   ├── Review.tsx         # Text / Preview / Source view + marginalia
+<a id="__codelineno-3-253" name="__codelineno-3-253" href="#__codelineno-3-253"></a>│   │   │   ├── Graph.tsx          # d3-force graph + relationship editor
+<a id="__codelineno-3-254" name="__codelineno-3-254" href="#__codelineno-3-254"></a>│   │   │   ├── Coverage.tsx       # Coverage matrix + granular rule selection
+<a id="__codelineno-3-255" name="__codelineno-3-255" href="#__codelineno-3-255"></a>│   │   │   ├── Settings.tsx       # Corpus management panel
+<a id="__codelineno-3-256" name="__codelineno-3-256" href="#__codelineno-3-256"></a>│   │   │   ├── Policy.tsx         # Relationship policy editor (pin / auto rules)
+<a id="__codelineno-3-257" name="__codelineno-3-257" href="#__codelineno-3-257"></a>│   │   │   ├── Login.tsx          # Sign-in page: local account, and the identity provider when it is enabled (ADR-0097)
+<a id="__codelineno-3-258" name="__codelineno-3-258" href="#__codelineno-3-258"></a>│   │   │   ├── Access.tsx         # Users and API tokens, admin only (ADR-0097)
+<a id="__codelineno-3-259" name="__codelineno-3-259" href="#__codelineno-3-259"></a>│   │   │   └── Account.tsx        # The signed-in user's own page: who they are, their API tokens (ADR-0097)
+<a id="__codelineno-3-260" name="__codelineno-3-260" href="#__codelineno-3-260"></a>│   │   ├── components/
+<a id="__codelineno-3-261" name="__codelineno-3-261" href="#__codelineno-3-261"></a>│   │   │   ├── MarkdownPreview.tsx # VS Code-like .md renderer (react-markdown)
+<a id="__codelineno-3-262" name="__codelineno-3-262" href="#__codelineno-3-262"></a>│   │   │   ├── SourceViewer.tsx    # Inline original-file view (PDF/HTML/TXT/MD)
+<a id="__codelineno-3-263" name="__codelineno-3-263" href="#__codelineno-3-263"></a>│   │   │   ├── PdfViewer.tsx       # pdf.js pages + entity-highlight overlay
+<a id="__codelineno-3-264" name="__codelineno-3-264" href="#__codelineno-3-264"></a>│   │   │   ├── ProgressModal.tsx   # 5-stage SSE progress display
+<a id="__codelineno-3-265" name="__codelineno-3-265" href="#__codelineno-3-265"></a>│   │   │   ├── EntityPopover.tsx   # Entity type picker
+<a id="__codelineno-3-266" name="__codelineno-3-266" href="#__codelineno-3-266"></a>│   │   │   ├── RequireAuth.tsx     # Route guards: a signed-in user, and a role (ADR-0097)
+<a id="__codelineno-3-267" name="__codelineno-3-267" href="#__codelineno-3-267"></a>│   │   │   ├── TokenPanel.tsx      # The API token table and its creation form (ADR-0097)
+<a id="__codelineno-3-268" name="__codelineno-3-268" href="#__codelineno-3-268"></a>│   │   │   └── review/
+<a id="__codelineno-3-269" name="__codelineno-3-269" href="#__codelineno-3-269"></a>│   │   │       ├── DocumentReader.tsx  # Annotated text with entity marks
+<a id="__codelineno-3-270" name="__codelineno-3-270" href="#__codelineno-3-270"></a>│   │   │       ├── Marginalia.tsx      # Sidebar entity cards
+<a id="__codelineno-3-271" name="__codelineno-3-271" href="#__codelineno-3-271"></a>│   │   │       ├── RelationshipRail.tsx# Sticky relationships panel
+<a id="__codelineno-3-272" name="__codelineno-3-272" href="#__codelineno-3-272"></a>│   │   │       └── …
+<a id="__codelineno-3-273" name="__codelineno-3-273" href="#__codelineno-3-273"></a>│   │   ├── components/coverage/   # Detection coverage (ADR-0022)
+<a id="__codelineno-3-274" name="__codelineno-3-274" href="#__codelineno-3-274"></a>│   │   │   ├── FormatBoard.tsx    # One card per format: counts, size, per-technique ticks
+<a id="__codelineno-3-275" name="__codelineno-3-275" href="#__codelineno-3-275"></a>│   │   │   ├── DrillInStrip.tsx   # A technique's rules in three format columns
+<a id="__codelineno-3-276" name="__codelineno-3-276" href="#__codelineno-3-276"></a>│   │   │   ├── CoverageExportPanel.tsx # Selection table + live archive preview
+<a id="__codelineno-3-277" name="__codelineno-3-277" href="#__codelineno-3-277"></a>│   │   │   ├── TriCheckbox.tsx    # ✓ / – / empty marker used at every scope
+<a id="__codelineno-3-278" name="__codelineno-3-278" href="#__codelineno-3-278"></a>│   │   │   ├── tactics.ts         # The fifteen tactic columns, checked against every ATT&amp;CK track
+<a id="__codelineno-3-279" name="__codelineno-3-279" href="#__codelineno-3-279"></a>│   │   │   └── model.ts           # TechEntry — the shared per-technique shape
+<a id="__codelineno-3-280" name="__codelineno-3-280" href="#__codelineno-3-280"></a>│   │   ├── components/graph/
+<a id="__codelineno-3-281" name="__codelineno-3-281" href="#__codelineno-3-281"></a>│   │   │   ├── GraphCanvas.tsx    # d3-force SVG renderer, STIX icons
+<a id="__codelineno-3-282" name="__codelineno-3-282" href="#__codelineno-3-282"></a>│   │   │   └── graphLayout.ts     # Tier map, radii, static layouts, icon paths
+<a id="__codelineno-3-283" name="__codelineno-3-283" href="#__codelineno-3-283"></a>│   │   ├── hooks/
+<a id="__codelineno-3-284" name="__codelineno-3-284" href="#__codelineno-3-284"></a>│   │   │   ├── useSSE.ts          # EventSource (5-retry on transient error)
+<a id="__codelineno-3-285" name="__codelineno-3-285" href="#__codelineno-3-285"></a>│   │   │   ├── useAttackIndex.ts  # The ATT&amp;CK index of the release the API runs (ADR-0087)
+<a id="__codelineno-3-286" name="__codelineno-3-286" href="#__codelineno-3-286"></a>│   │   │   ├── useMitreSearch.ts  # Client-side ATT&amp;CK search over that index
+<a id="__codelineno-3-287" name="__codelineno-3-287" href="#__codelineno-3-287"></a>│   │   │   ├── useCoverage.ts     # Coverage data hook (view ↔ source seam)
+<a id="__codelineno-3-288" name="__codelineno-3-288" href="#__codelineno-3-288"></a>│   │   │   ├── useRuleSelection.ts # Rule selection as an exclusion set (ADR-0022)
+<a id="__codelineno-3-289" name="__codelineno-3-289" href="#__codelineno-3-289"></a>│   │   │   ├── usePromotedRules.ts # Rules promoted from the Detections tab into the coverage selection
+<a id="__codelineno-3-290" name="__codelineno-3-290" href="#__codelineno-3-290"></a>│   │   │   ├── usePref.ts         # A UI preference kept in localStorage
+<a id="__codelineno-3-291" name="__codelineno-3-291" href="#__codelineno-3-291"></a>│   │   │   └── sets.ts            # Set&lt;string&gt; load/save helpers shared by the two hooks above
+<a id="__codelineno-3-292" name="__codelineno-3-292" href="#__codelineno-3-292"></a>│   │   ├── api/client.ts          # Typed fetch wrappers
+<a id="__codelineno-3-293" name="__codelineno-3-293" href="#__codelineno-3-293"></a>│   │   ├── context/ThemeContext.tsx # 5 themes × 7 accent palettes
+<a id="__codelineno-3-294" name="__codelineno-3-294" href="#__codelineno-3-294"></a>│   │   └── types/index.ts         # Shared TS types
+<a id="__codelineno-3-295" name="__codelineno-3-295" href="#__codelineno-3-295"></a>│   ├── e2e/                       # The Playwright browser journeys, their helpers and a11y-allowlist.json (scripts/check_browser_e2e.sh)
+<a id="__codelineno-3-296" name="__codelineno-3-296" href="#__codelineno-3-296"></a>│   ├── playwright.config.ts       # Chromium, the API's address (E2E_BASE_URL), traces and videos on failure only
+<a id="__codelineno-3-297" name="__codelineno-3-297" href="#__codelineno-3-297"></a>│   └── public/
+<a id="__codelineno-3-298" name="__codelineno-3-298" href="#__codelineno-3-298"></a>│       ├── stix-icons/            # 27 white STIX 2.1 SVG icons, EclecticIQ's stix-icons (CC BY-SA 4.0)
+<a id="__codelineno-3-299" name="__codelineno-3-299" href="#__codelineno-3-299"></a>│       └── stix-viz/              # OASIS cti-stix-visualization, for the graph view (THIRD_PARTY_NOTICES.md)
+<a id="__codelineno-3-300" name="__codelineno-3-300" href="#__codelineno-3-300"></a>│
+<a id="__codelineno-3-301" name="__codelineno-3-301" href="#__codelineno-3-301"></a>├── tests/                         # test_*.py modules — map and counts in TESTING.md
+<a id="__codelineno-3-302" name="__codelineno-3-302" href="#__codelineno-3-302"></a>│   ├── test_stage1.py             # Ingestion, chunking, overlap, defanging
+<a id="__codelineno-3-303" name="__codelineno-3-303" href="#__codelineno-3-303"></a>│   ├── test_stage2.py             # IoC extraction, refanging, deduplication
+<a id="__codelineno-3-304" name="__codelineno-3-304" href="#__codelineno-3-304"></a>│   ├── test_stage4.py             # STIX mapping
+<a id="__codelineno-3-305" name="__codelineno-3-305" href="#__codelineno-3-305"></a>│   ├── …                          # one module per stage + per ADR feature
+<a id="__codelineno-3-306" name="__codelineno-3-306" href="#__codelineno-3-306"></a>│   ├── eval_pipeline.py           # Offline quality benchmarks (ATE, grounding)
+<a id="__codelineno-3-307" name="__codelineno-3-307" href="#__codelineno-3-307"></a>│   ├── fixtures/sample_report.txt
+<a id="__codelineno-3-308" name="__codelineno-3-308" href="#__codelineno-3-308"></a>│   └── fixtures/baselines/        # Hand-written STIX bundles of the baseline tests (ADR-0090, see the README there)
+<a id="__codelineno-3-309" name="__codelineno-3-309" href="#__codelineno-3-309"></a>│
+<a id="__codelineno-3-310" name="__codelineno-3-310" href="#__codelineno-3-310"></a>├── input/                         # Drop CTI reports here (gitignored)
+<a id="__codelineno-3-311" name="__codelineno-3-311" href="#__codelineno-3-311"></a>├── output/                        # Generated STIX bundles (gitignored)
+<a id="__codelineno-3-312" name="__codelineno-3-312" href="#__codelineno-3-312"></a>├── uploads/                       # Web UI uploads (gitignored)
+<a id="__codelineno-3-313" name="__codelineno-3-313" href="#__codelineno-3-313"></a>│
+<a id="__codelineno-3-314" name="__codelineno-3-314" href="#__codelineno-3-314"></a>├── detection_corpora.yaml         # Public corpus registry — Sigma, YARA, Suricata (committed)
+<a id="__codelineno-3-315" name="__codelineno-3-315" href="#__codelineno-3-315"></a>├── detection_corpora.local.yaml.example  # Private corpus overlay template
+<a id="__codelineno-3-316" name="__codelineno-3-316" href="#__codelineno-3-316"></a>├── docs/
+<a id="__codelineno-3-317" name="__codelineno-3-317" href="#__codelineno-3-317"></a>│   ├── architecture.md            # Deployment architecture: processes, stores, data flow, sizing
+<a id="__codelineno-3-318" name="__codelineno-3-318" href="#__codelineno-3-318"></a>│   ├── docker.md                  # Running the container stack day to day
+<a id="__codelineno-3-319" name="__codelineno-3-319" href="#__codelineno-3-319"></a>│   ├── operations.md              # What to watch on a running install, and what each signal does not say
+<a id="__codelineno-3-320" name="__codelineno-3-320" href="#__codelineno-3-320"></a>│   ├── upgrading.md               # Runbook: moving an existing install to PostgreSQL / workers
+<a id="__codelineno-3-321" name="__codelineno-3-321" href="#__codelineno-3-321"></a>│   ├── deployment.md              # Serving several analysts: bind address, exposure, TLS proxy, systemd
+<a id="__codelineno-3-322" name="__codelineno-3-322" href="#__codelineno-3-322"></a>│   ├── detection-coverage.md      # The coverage matrix, walkthrough
+<a id="__codelineno-3-323" name="__codelineno-3-323" href="#__codelineno-3-323"></a>│   ├── pipeline.md                # Every stage, the quality layers, ATT&amp;CK data, offline support
+<a id="__codelineno-3-324" name="__codelineno-3-324" href="#__codelineno-3-324"></a>│   ├── configuration.md           # The full `.env` reference
+<a id="__codelineno-3-325" name="__codelineno-3-325" href="#__codelineno-3-325"></a>│   ├── web-ui.md                  # The analyst interface, page by page
+<a id="__codelineno-3-326" name="__codelineno-3-326" href="#__codelineno-3-326"></a>│   ├── stix-output.md             # Which STIX object each extracted value becomes
+<a id="__codelineno-3-327" name="__codelineno-3-327" href="#__codelineno-3-327"></a>│   ├── api.md                     # REST API reference
+<a id="__codelineno-3-328" name="__codelineno-3-328" href="#__codelineno-3-328"></a>│   ├── database-schema.md         # Job store + rule store tables
+<a id="__codelineno-3-329" name="__codelineno-3-329" href="#__codelineno-3-329"></a>│   ├── development.md             # This guide
+<a id="__codelineno-3-330" name="__codelineno-3-330" href="#__codelineno-3-330"></a>│   ├── dependencies.md            # Packages, lock files, maintenance routine
+<a id="__codelineno-3-331" name="__codelineno-3-331" href="#__codelineno-3-331"></a>│   ├── openssf-best-practices.md  # The OpenSSF Best Practices self-assessment, criterion by criterion
+<a id="__codelineno-3-332" name="__codelineno-3-332" href="#__codelineno-3-332"></a>│   ├── eval/                      # Evaluation protocol and baselines (ADR-0060)
+<a id="__codelineno-3-333" name="__codelineno-3-333" href="#__codelineno-3-333"></a>│   └── adr/                       # Architecture Decision Records (see docs/adr/README.md)
+<a id="__codelineno-3-334" name="__codelineno-3-334" href="#__codelineno-3-334"></a>├── TESTING.md                     # Test strategy
+<a id="__codelineno-3-335" name="__codelineno-3-335" href="#__codelineno-3-335"></a>├── LICENSE                        # AGPL-3.0-only, CTIParsor's licence
+<a id="__codelineno-3-336" name="__codelineno-3-336" href="#__codelineno-3-336"></a>├── LICENSES/                      # Every licence a file in the repository is under
+<a id="__codelineno-3-337" name="__codelineno-3-337" href="#__codelineno-3-337"></a>├── REUSE.toml                     # Copyright and licence per file, checked by `reuse lint`
+<a id="__codelineno-3-338" name="__codelineno-3-338" href="#__codelineno-3-338"></a>├── THIRD_PARTY_NOTICES.md         # The files copied from other projects, their sources and licences
+<a id="__codelineno-3-339" name="__codelineno-3-339" href="#__codelineno-3-339"></a>├── .env                           # Secrets (gitignored)
+<a id="__codelineno-3-340" name="__codelineno-3-340" href="#__codelineno-3-340"></a>├── .env.example                   # Configuration template
+<a id="__codelineno-3-341" name="__codelineno-3-341" href="#__codelineno-3-341"></a>├── requirements/                  # Python dependencies (README.md: which file is for what)
+<a id="__codelineno-3-342" name="__codelineno-3-342" href="#__codelineno-3-342"></a>│   ├── requirements.txt           # The light runtime: pipeline without ML models, and the API (+ dev = CI)
+<a id="__codelineno-3-343" name="__codelineno-3-343" href="#__codelineno-3-343"></a>│   ├── requirements-full.txt      # -r requirements.txt + ML models, OCR, openai, Playwright: the image
+<a id="__codelineno-3-344" name="__codelineno-3-344" href="#__codelineno-3-344"></a>│   ├── requirements-dev.txt       # ruff, mypy, pytest-cov, reuse, schemathesis, atheris (fuzzing), httpx
+<a id="__codelineno-3-345" name="__codelineno-3-345" href="#__codelineno-3-345"></a>│   ├── requirements-audit.txt     # pip-audit, pinned
+<a id="__codelineno-3-346" name="__codelineno-3-346" href="#__codelineno-3-346"></a>│   ├── requirements-opencti.txt   # pycti, pinned to the OpenCTI of docker/opencti-test: the OpenCTI check's venv
+<a id="__codelineno-3-347" name="__codelineno-3-347" href="#__codelineno-3-347"></a>│   ├── requirements*.lock.txt     # Hashed locks: image (PyPI), torch (PyTorch index), CI, audit, uv, pycti (make lock)
+<a id="__codelineno-3-348" name="__codelineno-3-348" href="#__codelineno-3-348"></a>│   └── osv-scanner.toml           # Scorecard's accepted vulnerabilities for these files (SECURITY.md)
+<a id="__codelineno-3-349" name="__codelineno-3-349" href="#__codelineno-3-349"></a>├── setup.sh                       # Prepares .env + the DB secret, checks Docker; --offline installs a bundle
+<a id="__codelineno-3-350" name="__codelineno-3-350" href="#__codelineno-3-350"></a>├── Dockerfile                     # UI build, venv build, slim runtime, + a `dev` target with the CI tools (ADR-0044, ADR-0054)
+<a id="__codelineno-3-351" name="__codelineno-3-351" href="#__codelineno-3-351"></a>├── compose.yaml                   # app, worker, postgres, capture-proxy + profiles bootstrap / dev / ollama / proxy, hardened
+<a id="__codelineno-3-352" name="__codelineno-3-352" href="#__codelineno-3-352"></a>└── docker/                        # entrypoint, model warm-up, seccomp profile, nginx + squid config
+<a id="__codelineno-3-353" name="__codelineno-3-353" href="#__codelineno-3-353"></a>    └── opencti-test/              # Throwaway OpenCTI stack for scripts/check_opencti_candidate.sh and scripts/opencti_import_check.py; no service of compose.yaml uses it (TESTING.md)
 </code></pre></div>
 <h2 id="database-migrations">Database migrations<a class="headerlink" href="#database-migrations" title="Permanent link">&para;</a></h2>
 <p>The schema is versioned (ADR-0077). Every change to a table — a column, an

@@ -6613,6 +6613,8 @@
       
         
       
+        
+      
     
     
     
@@ -6813,6 +6815,34 @@
     
   
     Courbe de fiabilité de la confiance (2026-12-17)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/domain-and-file-shapes-1374/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Domain suffixes and bare filenames, before and after (#1374, #1376)
   
 
     
@@ -9731,7 +9761,14 @@ chunks (#973). The reasons: <code>version_number</code> (an IPv4 address after a
 unless a port follows), <code>technology_name</code> (<code>ASP.NET</code>, <code>Node.js</code>, unless written
 defanged), <code>imphash</code>, <code>ja3</code>, <code>commit_id</code> and <code>non_file_hash</code> (a hex run labelled
 as one of those, not as a file hash), <code>invalid_prefix_length</code> (an IPv6 address
-written with an impossible prefix, <code>/200</code>; the address itself is kept). An IPv4 range (<code>203.0.113.0/24</code>) is one <code>ipv4</code>
+written with an impossible prefix, <code>/200</code>; the address itself is kept), <code>unknown_tld</code>
+(a dotted name whose last label is no top-level domain, <code>agent.pdb</code> or
+<code>net.webclient</code>; the list is IANA's, embedded in <code>pipeline/data/iana_tlds.json</code>, plus
+<code>.onion</code>, <code>.bit</code> and <code>.bazar</code>; a name written defanged, <code>host[.]corp</code>, is kept
+whatever its suffix), <code>partial_filename</code> (<code>Pack.exe</code> in "K-Lite Codec Pack.exe": the
+word before it may belong to the name, and prose does not say where the name starts;
+the whole name is kept between quotes, in Markdown code or in a "File name" cell).
+An IPv4 range (<code>203.0.113.0/24</code>) is one <code>ipv4</code>
 entity with its prefix; SHA-512 is a hash type of its own.</p>
 <h3 id="2-sliding-window-chunk-overlap-stage-1">2. Sliding-window chunk overlap (Stage 1)<a class="headerlink" href="#2-sliding-window-chunk-overlap-stage-1" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>Chunk N:   [...──────── entity ─────]
@@ -10109,6 +10146,12 @@ manifest then lists them under <code>attack.modified_files</code>, and the relea
 <td>2c candidate retrieval (<code>TTP_MODE=select</code>)</td>
 <td>~30 MB</td>
 <td>yes — <code>--only retrieval</code></td>
+</tr>
+<tr>
+<td><code>pipeline/data/iana_tlds.json</code></td>
+<td>2 domain suffixes (IANA list, version in the file)</td>
+<td>~17 KB</td>
+<td>yes — no script writes it</td>
 </tr>
 <tr>
 <td><code>pipeline/data/attack_revoked.json</code></td>
