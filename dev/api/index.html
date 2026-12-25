@@ -6731,6 +6731,8 @@
       
         
       
+        
+      
     
     
     
@@ -6791,6 +6793,34 @@
     
   
     Annotation guide — in-house evaluation set (version 2)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/assisted-vs-manual-1423/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Manual vs Assisted STIX Production Pilot (#1423)
   
 
     
@@ -9891,7 +9921,8 @@ nothing. nginx accepts 72 MB so that it never refuses a request the API takes
 <h3 id="a-bundle-stage-5-refuses-adr-0084">A bundle Stage 5 refuses (ADR-0084)<a class="headerlink" href="#a-bundle-stage-5-refuses-adr-0084" title="Permanent link">&para;</a></h3>
 <p>Stage 5's verdict is stored with the bundle (<code>jobs.bundle_validation</code>,
 <code>jobs.bundle_validation_errors</code>). When it is <code>invalid</code>, these routes answer
-<strong>409</strong> with the same body, and no route completes the job:</p>
+<strong>409</strong> with the same body (the asynchronous finalize, the default, is the
+exception), and no route completes the job:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="p">{</span><span class="w"> </span><span class="nt">"detail"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"validation"</span><span class="p">:</span><span class="w"> </span><span class="s2">"invalid"</span><span class="p">,</span><span class="w"> </span><span class="nt">"errors"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"…"</span><span class="p">,</span><span class="w"> </span><span class="s2">"…"</span><span class="p">]</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span>
 </code></pre></div>
 <p><code>errors</code> are the validator's first 20 messages, each cut to 500 characters. The
@@ -9914,12 +9945,16 @@ validation, with a list as <code>detail</code>.</p>
 <td>409: the consistency check does not run</td>
 </tr>
 <tr>
-<td><code>POST /api/jobs/{id}/finalize</code> (<code>quick</code> or not)</td>
+<td><code>POST /api/jobs/{id}/finalize?sync=1</code> (<code>quick</code> or not)</td>
 <td>409. The rebuilt bundle is stored with its verdict, and the job is not completed: a <code>completed</code> job goes back to <code>for_review</code>, any other status stays</td>
 </tr>
 <tr>
+<td><code>POST /api/jobs/{id}/finalize</code> without <code>sync=1</code> (<code>quick</code> or not)</td>
+<td>202, not 409: the answer is sent before the worker rebuilds. A refused rebuild stores the bundle with its verdict and treats the job's status as above; the rebuild then ends (<code>bundle_ready</code>, it is not retried for the refusal), and <code>GET /api/jobs/{id}/bundle</code> answers 409</td>
+</tr>
+<tr>
 <td><code>PATCH /api/jobs/{id}</code> with <code>{"status": "completed"}</code></td>
-<td>409. Every other status is accepted, unless the job is <code>processing</code>: then every status is refused (#385, see the routes table)</td>
+<td>409. Every other status is accepted, unless the job is <code>processing</code> or <code>cancelled</code>: then every status is refused (#385, #1150, see the routes table)</td>
 </tr>
 </tbody>
 </table>
@@ -10913,7 +10948,7 @@ the docstring of each class says the same. The table is checked against the clas
 <tr>
 <td><code>DestinationError</code> (<code>api/opencti_client.py</code>)</td>
 <td>An export destination URL is refused (scheme, host, resolved address, shape)</td>
-<td>400 with the message when registering the destination; affected preview objects are <code>unverified</code> if the destination address fails re-checking. In the push, a refused destination is retried like a transport failure and the final failure is a 502 with the export row.</td>
+<td>400 with the message when registering the destination; affected preview objects are <code>unverified</code> if the destination address fails re-checking. In the push, a refused destination is retried like a transport failure and the final failure is a 502 with the export row. While a draft workspace is resolved (<code>mode: "draft"</code>), it is a 502 <code>{"error": "draft_unavailable", …}</code> at once, without a row (#1550).</td>
 </tr>
 <tr>
 <td><code>DraftUnsupportedError</code> (<code>api/opencti_client.py</code>)</td>
@@ -10928,7 +10963,7 @@ the docstring of each class says the same. The table is checked against the clas
 <tr>
 <td><code>ResponseError</code> (<code>api/opencti_client.py</code>)</td>
 <td>The OpenCTI end is unreachable or its answer unusable (HTTP error, oversized, not JSON, too deep, too many redirects, or redirect refused (preview only))</td>
-<td>The push answers 502 after bounded retries and stores the error in <code>export_jobs</code>. Affected preview objects are <code>unverified</code>.</td>
+<td>The push answers 502 after bounded retries and stores the error in <code>export_jobs</code>; while a draft workspace is resolved, it is a 502 <code>{"error": "draft_unavailable", …}</code> at once, without a row (#1550). Affected preview objects are <code>unverified</code>.</td>
 </tr>
 <tr>
 <td><code>TaxiiError</code> (<code>api/taxii_client.py</code>)</td>
@@ -10993,12 +11028,12 @@ the docstring of each class says the same. The table is checked against the clas
 <tr>
 <td><code>BundleInvalidError</code> (<code>api/worker.py</code>)</td>
 <td>The rebuilt bundle fails the Stage 5 schemas</td>
-<td>409 on <code>POST</code> finalize with <code>{"validation": "invalid", "errors": [...]}</code>; the job is not completed and <code>GET</code> bundle answers 409</td>
+<td>409 on <code>POST</code> finalize with <code>sync=1</code> (202 without it, the worker rebuilds later) and <code>{"validation": "invalid", "errors": [...]}</code>; the job is not completed and <code>GET</code> bundle answers 409</td>
 </tr>
 <tr>
 <td><code>FinalizeOvertaken</code> (<code>api/worker.py</code>)</td>
 <td>Review decisions changed during every rebuild</td>
-<td>409 on <code>POST</code> finalize; finalize again once the review settles</td>
+<td>409 on <code>POST</code> finalize with <code>sync=1</code>; finalize again once the review settles</td>
 </tr>
 <tr>
 <td><code>FinalizeRefused</code> (<code>api/worker.py</code>)</td>
