@@ -128,6 +128,11 @@ export default function ProgressModal({ jobId, filename, onClose, returnFocusTo 
   // #1150: the cancel route stores its done event as {"status": "cancelled"} — the
   // dialog must say so, never "Pipeline failed", and tick nothing green.
   const cancelled = events.some(e => e.status === 'cancelled')
+  // #1527: the stream can also close before the job ends (its time limit, an expired
+  // session), with a done event that carries the running status and an `error`. Only a
+  // status that says the run succeeded is a success; any other end is an unknown outcome.
+  const succeeded = done && !lost && !failed && !cancelled
+    && events.some(e => e.status === 'for_review' || e.status === 'completed')
   const currentStageN = stageOrder(latest?.stage ?? 0)
 
   // Latest event for a given stage (used for completed detail lines)
@@ -241,10 +246,10 @@ export default function ProgressModal({ jobId, filename, onClose, returnFocusTo 
           {/* Stage list */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, overflowY: 'auto' }}>
             {STAGES.map(stage => {
-              // Finished only on success: the stage a failed, lost or cancelled (#1150)
-              // run was in did not complete, and must not be ticked green (#347, #293).
-              const finished = done && !failed && !cancelled && !lost
-              const isComplete = completedStages.has(stage.n) && (finished || currentStageN > stage.n)
+              // Finished only on success: the stage a failed, lost, cancelled (#1150) or
+              // unknown (#1527) run was in is not known to be complete, and must not be
+              // ticked green (#347, #293).
+              const isComplete = completedStages.has(stage.n) && (succeeded || currentStageN > stage.n)
               const isActive   = !done && currentStageN === stage.n
               const detail = getStageDetail(stage.n)
 
@@ -305,10 +310,15 @@ export default function ProgressModal({ jobId, filename, onClose, returnFocusTo 
                 <AlertCircle size={15} />
                 Lost the connection to the progress stream — the job may still be running; check its status in the reports list
               </div>
-            ) : done ? (
+            ) : succeeded ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--ok)' }}>
                 <CheckCircle2 size={15} />
                 Complete — ready for review
+              </div>
+            ) : done ? (
+              <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--warn)' }}>
+                <AlertCircle size={15} />
+                Progress updates stopped before the result — the job may still be running; check its status in the reports list
               </div>
             ) : (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--ink-3)' }}>
