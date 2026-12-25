@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GitCompareArrows, Loader2, X } from 'lucide-react'
 import { compareJobs, fetchJobs } from '../../api/client'
 import type { Job, JobComparison, CompareDifference } from '../../types'
@@ -46,28 +46,45 @@ export default function ComparePanel({ jobId, open, onClose }: Props) {
   const [result, setResult] = useState<JobComparison | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The page keeps this component mounted while it is closed. Each opening, closing or
+  // change of report starts a new generation: an answer asked for by an earlier one
+  // writes nothing (#1537).
+  const generation = useRef(0)
 
   useEffect(() => {
+    const gen = ++generation.current
     if (!open) return
+    setJobs(null)
     setResult(null)
     setError(null)
     setOther('')
-    fetchJobs().then(list => setJobs(list.filter(j => j.id !== jobId))).catch(() => setJobs([]))
+    setBusy(false)
+    fetchJobs().then(
+      list => { if (gen === generation.current) setJobs(list.filter(j => j.id !== jobId)) },
+      (err: Error) => {
+        if (gen !== generation.current) return
+        setJobs([])
+        setError(`Impossible de charger la liste des rapports : ${err.message}`)
+      },
+    )
   }, [open, jobId])
 
   if (!open) return null
 
   const load = async () => {
     if (!other) return
+    const gen = generation.current
     setBusy(true)
     setError(null)
     try {
-      setResult(await compareJobs(jobId, other))
+      const comparison = await compareJobs(jobId, other)
+      if (gen === generation.current) setResult(comparison)
     } catch (err) {
+      if (gen !== generation.current) return
       setResult(null)
       setError((err as Error).message)
     } finally {
-      setBusy(false)
+      if (gen === generation.current) setBusy(false)
     }
   }
 
