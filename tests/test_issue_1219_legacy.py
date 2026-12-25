@@ -68,17 +68,48 @@ def test_a_legacy_bundle_matching_the_job_bundle_json_is_planned(temp_db, dirs):
     assert legacy.resolve() in planned
 
 
-def test_a_legacy_bundle_claimed_by_no_other_job_is_still_planned(temp_db, dirs):
-    """Fallback: the legacy name is this job's report name and nothing in base
-    attributes the file to another same-named job, so it is still planned
-    (the pre-#1219 best-effort removal, kept when no `bundle_json` claims it)."""
+def test_a_legacy_bundle_that_is_not_the_jobs_stays_and_is_logged(temp_db, dirs, caplog):
+    """No other job claims the file, but nothing says it is j1's either: it is not
+    removed, whether j1 stores another bundle or none."""
+    _, output = dirs
+    legacy = _legacy(output, '{"bundle": "of a job deleted before"}')
+    _add_job(temp_db, "j1", bundle_json='{"bundle": "of j1"}')
+    _add_job(temp_db, "j3", bundle_json=None)
+
+    for job_id in ("j1", "j3"):
+        caplog.clear()
+        assert legacy.resolve() not in jobs_routes._job_file_paths(job_id, "APT report.pdf")
+        assert "APT_report_bundle.json is kept" in caplog.text
+
+    assert jobs_routes._delete_job("j1") is True
+    assert legacy.exists()
+
+
+def test_a_legacy_bundle_that_two_same_named_jobs_store_is_not_planned(temp_db, dirs):
+    _, output = dirs
+    legacy = _legacy(output, '{"bundle": "of both"}')
+    _add_job(temp_db, "j1", bundle_json='{"bundle": "of both"}')
+    _add_job(temp_db, "j2", bundle_json='{"bundle": "of both"}')
+
+    assert legacy.resolve() not in jobs_routes._job_file_paths("j1", "APT report.pdf")
+
+
+def test_a_legacy_bundle_is_kept_when_the_other_jobs_cannot_be_read(temp_db, dirs, monkeypatch):
     _, output = dirs
     legacy = _legacy(output, '{"bundle": "of j1"}')
-    _add_job(temp_db, "j1", bundle_json=None)
+    _add_job(temp_db, "j1", bundle_json='{"bundle": "of j1"}')
+    real_get_conn = jobs_routes.get_conn
+    calls = []
 
-    planned = jobs_routes._job_file_paths("j1", "APT report.pdf")
+    def down_after_the_first_read():
+        calls.append(1)
+        if len(calls) > 1:
+            raise RuntimeError("store unavailable")
+        return real_get_conn()
 
-    assert legacy.resolve() in planned
+    monkeypatch.setattr(jobs_routes, "get_conn", down_after_the_first_read)
+
+    assert legacy.resolve() not in jobs_routes._job_file_paths("j1", "APT report.pdf")
 
 
 def test_a_legacy_bundle_claimed_by_another_job_is_not_planned_even_without_own_bundle(temp_db, dirs):

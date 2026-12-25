@@ -191,6 +191,9 @@ def test_delete_removes_the_rows_and_every_file_of_the_job(temp_db_client, temp_
     keep = [uploads / "j2.pdf", output / "APT_report__v2__j2_bundle.json"]
     for f in files + keep:
         f.write_text("x")
+    with temp_db.get_conn() as conn:        # the legacy file is j1's by its content only (#1219)
+        conn.execute("UPDATE jobs SET bundle_json='x' WHERE id='j1'")
+        conn.commit()
 
     assert temp_db_client.delete("/api/jobs/j1").json() == {"deleted": "j1"}
 

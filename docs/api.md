@@ -281,7 +281,8 @@ nothing. nginx accepts 72 MB so that it never refuses a request the API takes
 
 Stage 5's verdict is stored with the bundle (`jobs.bundle_validation`,
 `jobs.bundle_validation_errors`). When it is `invalid`, these routes answer
-**409** with the same body, and no route completes the job:
+**409** with the same body (the asynchronous finalize, the default, is the
+exception), and no route completes the job:
 
 ```json
 { "detail": { "validation": "invalid", "errors": ["…", "…"] } }
@@ -295,8 +296,9 @@ validation, with a list as `detail`.
 |---|---|
 | `GET /api/jobs/{id}/bundle` | 409: the bundle is not served, by the graph view or the download |
 | `GET /api/jobs/{id}/bundle/lint` | 409: the consistency check does not run |
-| `POST /api/jobs/{id}/finalize` (`quick` or not) | 409. The rebuilt bundle is stored with its verdict, and the job is not completed: a `completed` job goes back to `for_review`, any other status stays |
-| `PATCH /api/jobs/{id}` with `{"status": "completed"}` | 409. Every other status is accepted, unless the job is `processing`: then every status is refused (#385, see the routes table) |
+| `POST /api/jobs/{id}/finalize?sync=1` (`quick` or not) | 409. The rebuilt bundle is stored with its verdict, and the job is not completed: a `completed` job goes back to `for_review`, any other status stays |
+| `POST /api/jobs/{id}/finalize` without `sync=1` (`quick` or not) | 202, not 409: the answer is sent before the worker rebuilds. A refused rebuild stores the bundle with its verdict and treats the job's status as above; the rebuild then ends (`bundle_ready`, it is not retried for the refusal), and `GET /api/jobs/{id}/bundle` answers 409 |
+| `PATCH /api/jobs/{id}` with `{"status": "completed"}` | 409. Every other status is accepted, unless the job is `processing` or `cancelled`: then every status is refused (#385, #1150, see the routes table) |
 
 A finalize never rebuilds a job the worker holds or one that was cancelled: a job that is
 `uploaded`, `queued`, `processing` or `cancelled` answers 409 before any work, and a worker that
@@ -907,10 +909,10 @@ the docstring of each class says the same. The table is checked against the clas
 | `LastAdminError` (`api/auth/store.py`) | A change would leave no enabled admin | 409 with the message (`PATCH /api/admin/users/{user_id}`); the admin CLI prints `refused: <message>` and exits 1 (`disable`) |
 | `AuthConfigError` (`api/auth/config.py`) | An authentication setting is refused | At start-up the process does not start. In the OIDC login and callback, 302 to `/login?error=config` |
 | `OidcError` (`api/auth/oidc.py`) | A sign-in is refused (`state`, `idp`, `token`, `disabled`, `no_role`, `account`, `busy`) | 302 to `/login?error=<code>`; the callback also clears the binding cookie |
-| `DestinationError` (`api/opencti_client.py`) | An export destination URL is refused (scheme, host, resolved address, shape) | 400 with the message when registering the destination; affected preview objects are `unverified` if the destination address fails re-checking. In the push, a refused destination is retried like a transport failure and the final failure is a 502 with the export row. |
+| `DestinationError` (`api/opencti_client.py`) | An export destination URL is refused (scheme, host, resolved address, shape) | 400 with the message when registering the destination; affected preview objects are `unverified` if the destination address fails re-checking. In the push, a refused destination is retried like a transport failure and the final failure is a 502 with the export row. While a draft workspace is resolved (`mode: "draft"`), it is a 502 `{"error": "draft_unavailable", …}` at once, without a row (#1550). |
 | `DraftUnsupportedError` (`api/opencti_client.py`) | The destination runs OpenCTI < 6.6.0: no draft workspaces, so `mode: "draft"` is refused | 409 `{"error": "draft_not_supported", …}` before any ledger row and any mutation — never a silent push to the base (#1146, ADR-0143) |
 | `TokenError` (`api/opencti_client.py`) | `OPENCTI_TOKEN_FILE` is unset, unreadable, not a regular file, group/other accessible, or empty | 503 without the token value, never logged |
-| `ResponseError` (`api/opencti_client.py`) | The OpenCTI end is unreachable or its answer unusable (HTTP error, oversized, not JSON, too deep, too many redirects, or redirect refused (preview only)) | The push answers 502 after bounded retries and stores the error in `export_jobs`. Affected preview objects are `unverified`. |
+| `ResponseError` (`api/opencti_client.py`) | The OpenCTI end is unreachable or its answer unusable (HTTP error, oversized, not JSON, too deep, too many redirects, or redirect refused (preview only)) | The push answers 502 after bounded retries and stores the error in `export_jobs`; while a draft workspace is resolved, it is a 502 `{"error": "draft_unavailable", …}` at once, without a row (#1550). Affected preview objects are `unverified`. |
 | `TaxiiError` (`api/taxii_client.py`) | Base error for TAXII 2.1 client failures | Caught by the CLI (`main.py --push-taxii`) to fail the run cleanly; subclasses map to 409, 502, or 503 on `POST /api/jobs/{job_id}/push/taxii`. |
 | `TaxiiConfigError` (`api/taxii_client.py`) | Missing, invalid, or unsafe `TAXII_*` configuration | 503 with the message (`POST /api/jobs/{job_id}/push/taxii`). |
 | `TaxiiAuthError` (`api/taxii_client.py`) | `TAXII_AUTH_TYPE` or `TAXII_AUTH_FILE` is missing, unreadable, permissive (not chmod 600), symlinked, or malformed | 503 with a static client-facing message (never exposing path, permissions, or secret). |
@@ -923,8 +925,8 @@ the docstring of each class says the same. The table is checked against the clas
 | `TaxiiTlsError` (`api/taxii_client.py`) | TLS handshake, certificate check, or `TAXII_CERT_SHA256` leaf pin verification failed | 502 with the error summary. |
 | `MigrationError` (`api/migrate.py`) | The database cannot be brought to this code's schema version | The process does not start (`api.db.init_db`); `python -m api.migrate up` prints `migration refused: <message>` and exits 1 |
 | `BaselineError` (`pipeline/baseline_stix.py`) | The baseline bundle cannot be used | 400 with the message in the baseline routes and at job intake; the worker marks the finalize failed with the message as the job's error |
-| `BundleInvalidError` (`api/worker.py`) | The rebuilt bundle fails the Stage 5 schemas | 409 on `POST` finalize with `{"validation": "invalid", "errors": [...]}`; the job is not completed and `GET` bundle answers 409 |
-| `FinalizeOvertaken` (`api/worker.py`) | Review decisions changed during every rebuild | 409 on `POST` finalize; finalize again once the review settles |
+| `BundleInvalidError` (`api/worker.py`) | The rebuilt bundle fails the Stage 5 schemas | 409 on `POST` finalize with `sync=1` (202 without it, the worker rebuilds later) and `{"validation": "invalid", "errors": [...]}`; the job is not completed and `GET` bundle answers 409 |
+| `FinalizeOvertaken` (`api/worker.py`) | Review decisions changed during every rebuild | 409 on `POST` finalize with `sync=1`; finalize again once the review settles |
 | `FinalizeRefused` (`api/worker.py`) | The job is `uploaded`, `queued` or `processing` (#757) | 409 on `POST` finalize, `detail` a text naming the status; nothing is rebuilt, published or written |
 | `CaptureError` (`pipeline/web_capture.py`) | A URL is invalid or a page cannot be captured | 400 for a URL refused at intake or in corpus settings; 502 when a capture fails |
 | `CaptureUnavailable` (`pipeline/web_capture.py`) | The browser cannot run on this server | 503 |
