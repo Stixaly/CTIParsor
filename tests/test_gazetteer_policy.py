@@ -151,9 +151,9 @@ def test_shadow_mode_emits_what_no_policy_emits(matcher):
     assert off_trace == []
     assert [e.model_dump() for e in shadow] == [e.model_dump() for e in off]
     assert [e.model_dump() for e in gaz.match_gazetteer(TEXT)] == [e.model_dump() for e in off]
-    # The emitted occurrences the policy would withhold, by reason.
+    # Every occurrence the policy would withhold, by reason: "page" and "Page" are two (#1637).
     assert gp.summary(trace) == {"policy_ambiguous_identity": 1, "policy_case_mismatch": 1,
-                                 "policy_missing_context": 1}
+                                 "policy_missing_context": 2}
 
 
 def test_apply_withholds_an_ordinary_use_and_finds_the_later_name(matcher):

@@ -48,6 +48,7 @@ import KeyboardHelp from '../components/review/KeyboardHelp'
 import TriageTable, { type TriageAction } from '../components/TriageTable'
 import { acceptedUnread, editDecision, heldPending, typeLabel } from '../components/review/tokens'
 import EntityPopover from '../components/EntityPopover'
+import { noIndicatorReasons } from '../components/review/noIndicator'
 import { usePromotedRules } from '../hooks/usePromotedRules'
 import { RowWrites, trackWrite, tallyWriteFailures, type WriteResult } from '../components/review/rowWrites'
 import { ReadOnlyContext } from '../components/review/readOnly'
@@ -567,6 +568,9 @@ export default function Review() {
   const acceptedUnreadCount = useMemo(
     () => localEntities.filter(acceptedUnread).length + localRels.filter(acceptedUnread).length,
     [localEntities, localRels])
+
+  // #958: why an observable has no Indicator, read in the same ledger.
+  const noIndicator = useMemo(() => noIndicatorReasons(bundleLedger), [bundleLedger])
 
   const autoAcceptedCount = localEntities.filter(e => e.autoAccepted && e.accepted === true).length
 
@@ -1830,6 +1834,7 @@ export default function Review() {
             sortMode={margSort}
             setSortMode={setMargSort}
             onClose={() => setDrawer(null)}
+            noIndicator={noIndicator}
           />
 
           {drawer && <div className="drawer-backdrop" onClick={() => setDrawer(null)} />}

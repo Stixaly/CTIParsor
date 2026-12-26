@@ -224,7 +224,7 @@ def match_gazetteer_traced(text: str, policy_mode: str | None = None) -> tuple[l
       0.88 — alias match (non-canonical name)
 
     The trace lists occurrences the policy has an opinion on.  Shadow mode
-    emits exactly what "off" would and traces the emitted occurrences; apply
+    emits exactly what "off" would and traces every occurrence it keeps; apply
     mode withholds every occurrence the policy does not resolve, before it
     claims a span or a canonical name (so a later, qualifying mention of the
     same name is still found), and traces each one it withheld or let through.
@@ -518,22 +518,21 @@ def _match_aho(text: str, automaton, judge: _Judge | None = None, apply: bool = 
             continue          # another entity of a shared name owns this mention (#914)
         if claimed.blocks(start, end, entry["entity_type"]):
             continue
-        # When the policy applies, it judges a repeated occurrence too: a withheld one must
-        # not claim its span or become a mention of a canonical already emitted (#1637).
-        verdict = judge(entry, start, end) if judge and (apply or seen_key not in seen_canonicals) else None
+        # A repeated occurrence is judged too (#1637): when the policy applies, a withheld one
+        # must not claim its span or become a mention of a canonical already emitted, and in
+        # shadow mode the trace counts what the policy would do to each occurrence.
+        verdict = judge(entry, start, end) if judge else None
+        if verdict is not None and (verdict.decision or verdict.withheld) and trace is not None:
+            trace.append(_trace_item(entry, text, start, end, verdict))
         if verdict is not None and verdict.withheld and apply:
-            if trace is not None:
-                trace.append(_trace_item(entry, text, start, end, verdict))
             continue          # claims neither the span nor the name
         if seen_key in seen_canonicals:
             # Already emitted once: still claim the span -- a repeated mention
             # must block shorter aliases of OTHER entries inside it from
-            # matching as false positives -- but trace and emit nothing.
+            # matching as false positives -- but emit nothing.
             claimed.add(start, end, entry["entity_type"])
             mention_spans.setdefault(seen_key, []).append((start, end))
             continue
-        if verdict is not None and (verdict.decision or verdict.withheld) and trace is not None:
-            trace.append(_trace_item(entry, text, start, end, verdict))
 
         claimed.add(start, end, entry["entity_type"])
         seen_canonicals.add(seen_key)
@@ -625,21 +624,19 @@ def _match_regex(text: str, judge: _Judge | None = None, apply: bool = False,
                 continue      # another entity of a shared name owns this mention (#914)
             if claimed.blocks(start, end, etype_str):
                 continue
-            # When the policy applies, it judges a repeated occurrence too (#1637).
-            verdict = judge(entry, start, end) if judge and (apply or seen_key not in seen_canonicals) else None
+            # A repeated occurrence is judged and traced too, in both modes (#1637).
+            verdict = judge(entry, start, end) if judge else None
+            if verdict is not None and (verdict.decision or verdict.withheld) and trace is not None:
+                trace.append(_trace_item(entry, text, start, end, verdict))
             if verdict is not None and verdict.withheld and apply:
-                if trace is not None:
-                    trace.append(_trace_item(entry, text, start, end, verdict))
                 continue      # the next occurrence may qualify
             if seen_key in seen_canonicals:
                 # Already emitted once: still claim the span -- a repeated
                 # mention must block shorter aliases of OTHER entries inside
-                # it -- but trace and emit nothing.
+                # it -- but emit nothing.
                 claimed.add(start, end, etype_str)
                 mention_spans.setdefault(seen_key, []).append((start, end))
                 continue
-            if verdict is not None and (verdict.decision or verdict.withheld) and trace is not None:
-                trace.append(_trace_item(entry, text, start, end, verdict))
             claimed.add(start, end, etype_str)
             seen_canonicals.add(seen_key)
             mention_spans.setdefault(seen_key, []).append((start, end))

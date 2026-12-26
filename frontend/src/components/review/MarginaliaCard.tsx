@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { enrichmentView, isImported, type Entity, type EnrichmentView } from '../../types'
 import { typeDot, typeLabel, typeSoft, typeInk, confPct, heldPending, heldTitle, SOURCE_LABEL, TYPE_GROUPS, ENRICHMENT_BADGE } from './tokens'
 import { useReadOnly } from './readOnly'
+import type { NoIndicator } from './noIndicator'
 
 /** Why an imported row (ADR-0090) cannot be edited here: the server answers 409. */
 export const IMPORTED_TITLE = 'From your STIX bundle: accept or reject it; edit it in the source bundle'
@@ -23,12 +24,14 @@ interface Props {
   selected?: boolean
   /** Called when the user clicks the selection checkbox. */
   onToggleSelect?: () => void
+  /** Why the last bundle has no Indicator for it, when it has none on purpose (#958). */
+  noIndicator?: NoIndicator
 }
 
 export default function MarginaliaCard({
   entity: e, y, flow, collapsed, focused,
   onClick, onToggleCollapse, onAccept, onReject, onReset, onChangeType,
-  selected = false, onToggleSelect,
+  selected = false, onToggleSelect, noIndicator,
 }: Props) {
   // A reader sees the card without its decision, type or selection controls (#707).
   const readOnly = useReadOnly()
@@ -192,6 +195,13 @@ export default function MarginaliaCard({
                       : `“${m.sentence}”`}</div>
                   ))}
                   {e.mentions.length > 3 && <div>+{e.mentions.length - 3} more</div>}
+                </div>
+              )}
+              {/* #958 — the observable is in the bundle, but nothing alerts on it. */}
+              {noIndicator && (
+                <div className="marg-note" title="Read in the last bundle built for this report (ADR-0116)">
+                  <b>No Indicator:</b> {noIndicator.text}.
+                  {noIndicator.passage && <div>“{noIndicator.passage}”</div>}
                 </div>
               )}
               <div className="marg-foot">
