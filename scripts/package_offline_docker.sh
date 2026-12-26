@@ -111,6 +111,12 @@ fi
 if grep -q '^localhost/ctiparsor-nginx:' <<< "$IMAGES_LIST"; then
     docker compose --profile proxy build --no-cache proxy
 fi
+if grep -q '^localhost/ctiparsor-prometheus:' <<< "$IMAGES_LIST"; then
+    docker compose --profile monitoring build --no-cache prometheus
+fi
+if grep -q '^localhost/ctiparsor-grafana:' <<< "$IMAGES_LIST"; then
+    docker compose --profile monitoring build --no-cache grafana
+fi
 
 # The names compose gives postgres, from the shell or .env (#306).
 DB_USER=$(offline_db_setting CTI_DB_USER)

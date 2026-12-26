@@ -11,6 +11,37 @@ RUN apk upgrade --no-cache \
 FROM ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d AS ollama
 RUN apt-get update -o APT::Update::Error-Mode=any \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --only-upgrade \
-        perl-base dpkg passwd login \
+        perl-base dpkg passwd login libc6 libc-bin \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' perl-base)" ge 5.38.2-3.2ubuntu0.9 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.39-0ubuntu8.14 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge 2.39-0ubuntu8.14 \
     && rm -rf /var/lib/apt/lists/*
+
+# Keep the signed data source used by the bundled dashboard intact.
+FROM grafana/grafana:13.4.1-distroless@sha256:f7c88e29d25c4fa73c4fdce494830fa7141a7ade75d1afcb03df277590eddf4c AS grafanaplugins
+FROM grafana/grafana:13.4.1-distroless-slim@sha256:abde81c094a37378d47156f47adf24136474622a7797bf5a18bf4aaf9d1b40c2 AS grafana
+COPY --from=grafanaplugins /usr/share/grafana/data/plugins-bundled/prometheus/ /usr/share/grafana/data/plugins-bundled/prometheus/
+
+# Rebuild both binaries with the fixed Go toolchain and x/net. Keep the
+# matching release UI and the upstream runtime layout and entrypoint.
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS prombuild
+WORKDIR /src
+ENV GOTOOLCHAIN=local CGO_ENABLED=0 GOMAXPROCS=2
+ADD --checksum=sha256:b6bb29827b35b44c6c14114111fc6a956ee9c712d84c40b2cfe7793d4119fb24 https://codeload.github.com/prometheus/prometheus/tar.gz/09044a3c117f4690a75518ae0ef591a9c7181939 /tmp/src.tgz
+ADD --checksum=sha256:7ccce00ce1179e1b9efb28c82b63b6bed11b6503be9a371cb364f6be9cb84d01 https://github.com/prometheus/prometheus/releases/download/v3.17.0/prometheus-web-ui-3.17.0.tar.gz /tmp/ui.tgz
+RUN tar xzf /tmp/src.tgz --strip-components=1 \
+    && tar xzf /tmp/ui.tgz -C web/ui \
+    && bash scripts/compress_assets.sh \
+    && go mod edit -require=golang.org/x/net@v0.64.0 -require=golang.org/x/crypto@v0.60.0 \
+    && printf '%s\n' \
+        'golang.org/x/net v0.64.0 h1:53ifrhEzp+ONK30skBCpjs0ucZyn/eIpWUhqQQjrFNM=' \
+        'golang.org/x/net v0.64.0/go.mod h1:gOcQcV4PHo2QhD63hJ2d6hB5KrznRWNqYXmFsfIVSWc=' \
+        'golang.org/x/crypto v0.60.0 h1:ZZMKc4TJTB73XU6H3cfAlI5bOWTnn47DUwAop52Vv/I=' \
+        'golang.org/x/crypto v0.60.0/go.mod h1:NhOHI5RBk/SM9yMD4GtHS6kNo+dnvAWYDXffMinM6+U=' >> go.sum
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go build -mod=readonly -p 2 -tags netgo,builtinassets -trimpath \
+        -ldflags '-s -w -X github.com/prometheus/common/version.Version=3.17.0 -X github.com/prometheus/common/version.Revision=09044a3c117f4690a75518ae0ef591a9c7181939' \
+        -o /out/ ./cmd/prometheus ./cmd/promtool
+
+FROM prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c AS prometheus
+COPY --from=prombuild /out/ /bin/

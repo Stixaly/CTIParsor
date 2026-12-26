@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -26,6 +27,8 @@ def test_final_images_scanned_under_existing_categories() -> None:
         "postgres": "compose-production-postgres",
         "proxy": "compose-production-nginx",
         "ollama": "compose-production-ollama-ollama",
+        "grafana": "compose-production-grafana-grafana",
+        "prometheus": "compose-production-prom-prometheus",
     }
     targets = sci.discover_compose_images(ROOT)
     assert {t.build_target: t.category for t in targets if t.build_target} == expected
@@ -45,17 +48,65 @@ def test_final_images_scanned_under_existing_categories() -> None:
 
 def test_upgrades_require_fixed_package_versions() -> None:
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
-    postgres, proxy, ollama = dockerfile.split("FROM ")[1:]
+    postgres, proxy, ollama = dockerfile.split("FROM ")[1:4]
     for stage, package in [(postgres, "krb5-libs>=1.22.5-r0"), (proxy, "zlib>=1.4-r0")]:
         assert "apk upgrade --no-cache" in stage
         assert f"&& apk info -e '{package}'" in stage
     assert "apt-get update -o APT::Update::Error-Mode=any" in ollama
-    assert "--only-upgrade" in ollama and "perl-base dpkg passwd login" in ollama
-    assert "dpkg --compare-versions" in ollama and "perl-base)\" ge 5.38.2-3.2ubuntu0.9" in ollama
+    assert "--only-upgrade" in ollama and "perl-base dpkg passwd login libc6 libc-bin" in ollama
+    for package, version in (
+        ("perl-base", "5.38.2-3.2ubuntu0.9"),
+        ("libc6", "2.39-0ubuntu8.14"),
+        ("libc-bin", "2.39-0ubuntu8.14"),
+    ):
+        query = f"dpkg-query -W -f='${{Version}}' {package}"
+        assert f'&& dpkg --compare-versions "$({query})" ge {version}' in ollama
+    services = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
+    assert services["ollama"]["image"] == "localhost/ctiparsor-ollama:0.40.25-r2"
+
+
+def test_runtime_http_client_backport_is_pinned_and_guarded() -> None:
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    runtime = dockerfile.split(" AS runtime-base\n", 1)[1].split("\nFROM ", 1)[0]
+    assert re.search(
+        r"ADD --checksum=sha256:[a-f0-9]{64} https://raw\.githubusercontent\.com/python/cpython/"
+        r"[a-f0-9]{40}/Lib/http/client\.py /tmp/http-client\.py", runtime,
+    )
+    patch = runtime.split("if sys.version_info[:3] == (3, 14, 11):", 1)[1].split("\npatch.unlink()", 1)[0]
+    assert patch.index("hashlib.sha256(client.read_bytes())") < patch.index("client.write_bytes(patch.read_bytes())")
+    assert 'glob("client.*.pyc")' in patch and "cached.unlink()" in patch
+    check = runtime.split("\npatch.unlink()", 1)[1]
+    assert "HTTPResponse(Socket(lengths))" in check and "except HTTPException:" in check
+    assert "Conflicting Content-Length accepted" in check
+
+
+def test_prometheus_build_pins_sources_and_replaces_both_binaries() -> None:
+    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+    builder = dockerfile.split(" AS prombuild\n", 1)[1].split("\nFROM ", 1)[0]
+    version = sci._patched_bases(ROOT)["prometheus"].tag.removeprefix("v")
+    archives = re.findall(r"^ADD --checksum=sha256:[a-f0-9]{64} https://(\S+)", builder, re.M)
+    assert len(archives) == 2
+    project = "github.com/prometheus/prometheus"
+    revision = archives[0].removeprefix(f"codeload.{project}/tar.gz/")
+    assert re.fullmatch(r"[a-f0-9]{40}", revision)
+    assert archives[1] == f"{project}/releases/download/v{version}/prometheus-web-ui-{version}.tar.gz"
+    assert f"version.Version={version} " in builder and f"version.Revision={revision}" in builder
+    assert "GOTOOLCHAIN=local" in builder and "-require=golang.org/x/net@v0.64.0" in builder
+    assert "go build -mod=readonly" in builder and "-tags netgo,builtinassets" in builder
+    assert "-o /out/ ./cmd/prometheus ./cmd/promtool" in builder
+    assert " AS prometheus\nCOPY --from=prombuild /out/ /bin/" in dockerfile
 
 
 @pytest.mark.parametrize(("before", "after"), [
     (" AS postgres", " AS unknown"),
+    (" AS prombuild", " AS postgres"),
+    (" AS grafanaplugins", " AS grafana"),
+    ("FROM golang:", "FROM other/golang:"),
+    ("-bookworm@sha256:", "-bookworm@sha512:"),
+    ("-distroless@sha256:", "-distroless@sha512:"),
+    ("-distroless-slim@sha256:", "0-distroless-slim@sha256:"),
+    ("    target: prometheus", "    target: prombuild"),
+    ("    target: grafana", "    target: grafanaplugins"),
     (" AS proxy", " AS ollama"),
     ("FROM postgres:", "FROM other:"),
     ("@sha256:", "@sha512:"),
@@ -106,6 +157,7 @@ def test_dependabot_tracks_patched_bases_without_postgres_major_upgrade() -> Non
     ("proxy\npostgres\nworker\nbackup\nbackup-init", 0, 0, "postgres proxy", 0),
     ("postgres\nollama\napp", 0, 0, "postgres ollama", 0),
     ("ollama\nproxy\npostgres", 0, 0, "postgres proxy ollama", 0),
+    ("grafana\npostgres\nprometheus", 0, 0, "postgres prometheus grafana", 0),
     ("proxy\npostgres-old", 0, 0, "", 1),
     ("postgres", 3, 0, "", 3),
     ("postgres", 0, 4, "postgres", 4),

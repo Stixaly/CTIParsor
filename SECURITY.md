@@ -274,6 +274,13 @@ With no API key the pipeline still produces valid STIX.
   `container-image-worker` for the worker image). A vulnerability Debian has not
   fixed is not reported there: an image holds several hundred of those, in the
   libraries it needs. Hence the next point.
+- **CPython HTTP client (CVE-2026-147483).** The API and worker share a
+  runtime stage that backports [CPython's fix](https://github.com/python/cpython/commit/03cc8bb1ea4d62d069124cebba437e2c7145021c)
+  to 3.14.11. The build checks both file digests before replacing
+  `http.client` and verifies that conflicting Content-Length values fail
+  while identical ones work. Grype can still flag the interpreter version.
+  No exception was added. Remove the backport once the pinned runtime
+  contains the fix and keep the behaviour check.
 - **Hardened images (ADR-0078).** The last build step (`docker/harden.sh`) removes
   what the application never runs: package manager, Perl, account and mount tools,
   every setuid bit. pip leaves both images, Playwright the worker, the X server the
@@ -285,7 +292,9 @@ With no API key the pipeline still produces valid STIX.
   `docker/oidc-test/compose.yaml` (`oidc-test`) and
   `docker/opencti-test/compose.yaml` (`opencti-test`) for `linux/amd64`
   without starting services. Grype scans the final images that the workflow
-  builds from `docker/patched/Dockerfile` for PostgreSQL, nginx and Ollama.
+  builds from `docker/patched/Dockerfile` for PostgreSQL, nginx, Ollama,
+  Prometheus and Grafana. The signed Prometheus plugin remains in scope.
+  Operators using a custom Grafana image should scan it separately.
   It reads the other images directly from their registries. The workflow runs
   weekly on `main`, on changes to the Compose files, patch directory or scan
   files, and on demand (`workflow_dispatch` with a `scope` input of

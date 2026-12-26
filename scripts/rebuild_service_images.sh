@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Refresh OS packages in the active patched services on a connected upgrade.
+# Rebuild active patched services on a connected upgrade.
 # The API and worker keep the release digests supplied by the operator.
 set -euo pipefail
 
@@ -13,7 +13,7 @@ if ! grep -Fxq postgres <<< "$active"; then
 fi
 
 services=(postgres)
-for service in proxy ollama; do
+for service in proxy ollama prometheus grafana; do
     if grep -Fxq "$service" <<< "$active"; then
         services+=("$service")
     fi
