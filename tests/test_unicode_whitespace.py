@@ -206,6 +206,8 @@ REVIEWED: dict[tuple[str, str | None], str] = {
     ("api.routes.ingest", r"^\s{0,3}([-*+]|[0-9]+\.)\s+\S"): "as above",
     ("api.routes.ingest", r"^\s*```"): "as above",
     ("api.routes.ingest", r"^\s*\|.+\|\s*$"): "as above",
+    ("pipeline.gazetteer_context", None):
+        "compiled by `re`: only the arguments of a command go through the guard (#1621)",
 }
 _LEADING_FLAGS = re.compile(r"^(?:\(\?[aiLmsux]+\))+")      # RE2 takes the flags inline
 
