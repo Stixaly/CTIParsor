@@ -9424,7 +9424,47 @@ consolidates dependency check coverage, freshness SLAs, expiring exceptions,
 and cross-file advisories across the six supply-chain ecosystems introduced in</p>
 <h1 id="14591467-it-uses-only-the-python-312-standard-library-and-pyyaml-runs">1459–#1467. It uses only the Python 3.12+ standard library and PyYAML, runs<a class="headerlink" href="#14591467-it-uses-only-the-python-312-standard-library-and-pyyaml-runs" title="Permanent link">&para;</a></h1>
 <p>fully offline (honoring <code>--offline</code>, <code>CTIPARSOR_OFFLINE</code>, <code>HF_HUB_OFFLINE</code>, and
-<code>TRANSFORMERS_OFFLINE</code>), and makes no network calls.</p>
+<code>TRANSFORMERS_OFFLINE</code>), and makes no network calls. When each check last ran comes from
+a file: <a href="https://github.com/Stixaly/CTIParsor/blob/main/scripts/dependency_snapshot.py"><code>scripts/dependency_snapshot.py</code></a> reads it from
+the GitHub Actions API and writes the JSON that <code>--github-snapshot</code> takes.</p>
+<table>
+<thead>
+<tr>
+<th>Ecosystem</th>
+<th>Check read on <code>main</code></th>
+<th>Fails on findings</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>python</code>, <code>frontend</code></td>
+<td>CI, <em>Dependency audit</em></td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>container-images</code></td>
+<td>Compose Image Scans, <em>Scan …</em> jobs</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>github-actions</code></td>
+<td>CodeQL, <em>CodeQL (actions)</em></td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>nlp-models</code></td>
+<td>NLP Models Provenance, weekly run only (the others may not compare with upstream)</td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>cti-corpora</code></td>
+<td>CTI Corpora Integrity</td>
+<td>on the ATT&amp;CK files only</td>
+</tr>
+</tbody>
+</table>
+<p>The pending updates are the open Dependabot pull requests. Python has none (<code>n/a</code>):
+Dependabot does not manage its locks.</p>
 <h3 id="data-sources-and-refresh-slas">Data sources and refresh SLAs<a class="headerlink" href="#data-sources-and-refresh-slas" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -9470,15 +9510,21 @@ and cross-file advisories across the six supply-chain ecosystems introduced in</
 <p>The read-only <a href="https://github.com/Stixaly/CTIParsor/blob/main/.github/workflows/dependency-dashboard.yml"><code>Dependency Check Dashboard</code></a>
 workflow runs weekly on Mondays (<code>11 7 * * 1</code> UTC) and on changes to the
 dashboard script, workflow, or exception/model manifests. It emits only the
-<code>public</code> summary and uses no repository secrets.</p>
-<h3 id="five-state-status-model">Five-state status model<a class="headerlink" href="#five-state-status-model" title="Permanent link">&para;</a></h3>
+<code>public</code> summary and uses no repository secrets: the workflow's own token, with
+<code>actions: read</code> and <code>pull-requests: read</code>, reads the runs and the open updates. Without a snapshot file, as on a local run,
+every ecosystem reports <code>no_results</code>.</p>
+<h3 id="status-model">Status model<a class="headerlink" href="#status-model" title="Permanent link">&para;</a></h3>
 <p>Each ecosystem reports one explicit status — missing, stale, or failed
 collection is never reported as clean:</p>
 <ul>
 <li><code>passed_clean</code>: fresh snapshot within <code>freshness_sla_days</code>, zero findings, no collection errors.</li>
 <li><code>passed_with_findings</code>: fresh snapshot within <code>freshness_sla_days</code>, one or more findings.</li>
+<li><code>ran_findings_elsewhere</code>: fresh snapshot of a check that does not fail on all it finds.
+  Its findings are in the repository's Security tab (images, actions) or in the run
+  (corpora), and are not counted here.</li>
 <li><code>stale</code>: <code>now - last_success_at</code> exceeds <code>freshness_sla_days</code>.</li>
-<li><code>collection_failed</code>: unreadable file, corrupt or missing snapshot passed on the CLI, or collector error.</li>
+<li><code>collection_failed</code>: unreadable file, corrupt or missing snapshot passed on the CLI, a last run on
+  <code>main</code> that did not pass, or collector error. The cause is under <em>Collection errors</em>.</li>
 <li><code>no_results</code>: no <code>last_success_at</code> snapshot recorded yet.</li>
 </ul>
 <h3 id="cross-file-advisory-deduplication">Cross-file advisory deduplication<a class="headerlink" href="#cross-file-advisory-deduplication" title="Permanent link">&para;</a></h3>
