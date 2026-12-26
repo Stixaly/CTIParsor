@@ -99,10 +99,11 @@ transactions.
 - `3xx` redirects record `redirect_blocked` and dead-letter immediately.
 - `429` retries using a numeric `Retry-After` header capped by
   `max_backoff_seconds`.
-- `5xx`, `TimeoutError`, and `OSError` retry with exponential backoff:
+- `5xx`, `TimeoutError`, `OSError`, and a malformed HTTP answer retry with exponential backoff:
   `min(base_delay_seconds * 2 ** (attempt_number - 1), max_backoff_seconds)`.
 - Other `4xx` responses record `permanent_error` and dead-letter immediately
-  without wasting retries.
+  without wasting retries. So does a request the HTTP client itself refuses
+  (`invalid_request`).
 - Exhausted retries and permanent/redirect failures are appended to
   `dispatcher.dead_letters` as `DeadLetterEntry` records.
 

@@ -19,6 +19,7 @@ DOCUMENTED = {
     "api.auth.oidc": ("OidcError",),
     "api.migrate": ("MigrationError",),
     "pipeline.baseline_stix": ("BaselineError",),
+    "pipeline.inbox_drop": ("InboxLayoutError",),
     "api.worker": ("BundleInvalidError", "FinalizeOvertaken"),
     "pipeline.web_capture": ("CaptureError", "CaptureUnavailable"),
     "api.opencti_client": ("DestinationError", "TokenError", "ResponseError", "DraftUnsupportedError"),

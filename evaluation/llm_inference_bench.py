@@ -28,8 +28,9 @@ import json
 import math
 import os
 import re
+import statistics
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -858,6 +859,25 @@ def _classify_delta(
     return "quality_neutral"
 
 
+def _counts_by_doc(quality: Mapping[str, Any]) -> dict[str, tuple[float, float, float]]:
+    """The mean tp / fp / fn of each document over its scored passes."""
+    passes: dict[str, list[tuple[int, int, int]]] = {}
+    for row in quality["per_doc"]:
+        if row["status"] == "ok" and row["tp"] is not None:
+            passes.setdefault(row["doc_id"], []).append((row["tp"], row["fp"], row["fn"]))
+    return {doc: (statistics.fmean(p[0] for p in rows), statistics.fmean(p[1] for p in rows),
+                  statistics.fmean(p[2] for p in rows)) for doc, rows in passes.items()}
+
+
+def _pooled(by_doc: Mapping[str, tuple[float, float, float]], docs: Collection[str]) -> dict[str, float]:
+    """The pooled scores of `docs`, each document counted once whatever its number of passes."""
+    tp, fp, fn = (sum(by_doc[d][i] for d in docs) for i in range(3))
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    return {"precision": precision, "recall": recall, "f1": f1, "fp": fp, "errors": fp + fn}
+
+
 def _compute_deltas(
     baseline_id: str,
     baseline_quality: Mapping[str, Any],
@@ -868,13 +888,9 @@ def _compute_deltas(
     selectable: bool,
     doc_count: int,
 ) -> dict[str, dict[str, Any]]:
-    base_f1: float | None = baseline_quality["f1"]
-    base_p: float | None = baseline_quality["precision"]
-    base_r: float | None = baseline_quality["recall"]
-    base_fp = _scale_per_corpus(baseline_quality["fp"], int(baseline_quality["scored_passes"]), doc_count)
-    base_err = _scale_per_corpus(
-        baseline_quality["residual_errors"], int(baseline_quality["scored_passes"]), doc_count
-    )
+    """The gaps of each variant to the baseline.  Quality is compared on the documents both
+    scored: a variant that fails on the hard ones would otherwise look better (#1590)."""
+    base_docs = _counts_by_doc(baseline_quality)
     base_spread: float | None = baseline_quality["repeat_f1_spread"]
     base_lat: float | None = baseline_perf["mean_latency_s"]
     base_dur = _scale_per_corpus(
@@ -890,20 +906,20 @@ def _compute_deltas(
         vq = quality_by_id[vid]
         vp = perf_by_id[vid]
 
-        var_f1: float | None = vq["f1"]
-        var_p: float | None = vq["precision"]
-        var_r: float | None = vq["recall"]
-        var_fp = _scale_per_corpus(vq["fp"], int(vq["scored_passes"]), doc_count)
-        var_err = _scale_per_corpus(vq["residual_errors"], int(vq["scored_passes"]), doc_count)
+        var_docs = _counts_by_doc(vq)
+        common = sorted(base_docs.keys() & var_docs.keys())
+        gaps: dict[str, float | None] = dict.fromkeys(("precision", "recall", "f1", "fp", "errors"))
+        if common:
+            base_c, var_c = _pooled(base_docs, common), _pooled(var_docs, common)
+            for key in ("precision", "recall", "f1"):
+                gaps[key] = round(var_c[key] - base_c[key], 4)
+            for key in ("fp", "errors"):        # brought to the size of the corpus, as the tokens are
+                gaps[key] = round((var_c[key] - base_c[key]) * doc_count / len(common), 4)
         var_lat: float | None = vp["mean_latency_s"]
         var_dur = _scale_per_corpus(vp["total_duration_s"], int(vp["expected_passes"]), doc_count)
         var_tok = _scale_per_corpus(vp["total_tokens"], int(vp["expected_passes"]), doc_count)
 
-        f1_delta = round(var_f1 - base_f1, 4) if var_f1 is not None and base_f1 is not None else None
-        p_delta = round(var_p - base_p, 4) if var_p is not None and base_p is not None else None
-        r_delta = round(var_r - base_r, 4) if var_r is not None and base_r is not None else None
-        fp_delta = round(var_fp - base_fp, 4) if var_fp is not None and base_fp is not None else None
-        err_delta = round(var_err - base_err, 4) if var_err is not None and base_err is not None else None
+        f1_delta, fp_delta = gaps["f1"], gaps["fp"]
         lat_delta = round(var_lat - base_lat, 4) if var_lat is not None and base_lat is not None else None
         dur_delta = round(var_dur - base_dur, 4) if var_dur is not None and base_dur is not None else None
         tok_delta = round(var_tok - base_tok, 4) if var_tok is not None and base_tok is not None else None
@@ -916,6 +932,8 @@ def _compute_deltas(
             abs(f1_delta) > base_spread if f1_delta is not None and base_spread is not None else None
         )
         classification = _classify_delta(f1_delta, fp_delta, speed_gain_pct)
+        if len(common) < doc_count and classification != "quality_regression":
+            classification = "insufficient_data"        # nothing is known of the other documents
 
         deltas[vid] = {
             "baseline_id": baseline_id,
@@ -925,10 +943,12 @@ def _compute_deltas(
             "total_duration_delta_s": dur_delta,
             "tokens_delta": tok_delta,
             "f1_delta": f1_delta,
-            "precision_delta": p_delta,
-            "recall_delta": r_delta,
+            "precision_delta": gaps["precision"],
+            "recall_delta": gaps["recall"],
             "fp_delta": fp_delta,
-            "residual_errors_delta": err_delta,
+            "residual_errors_delta": gaps["errors"],
+            "compared_docs": len(common),
+            "corpus_docs": doc_count,
             "exceeds_baseline_repeat_spread": exceeds_repeat_noise,
             "quality_classification": classification,
             "selectable": selectable,
@@ -1391,13 +1411,14 @@ def format_report_markdown(report: Mapping[str, Any]) -> str:
         "## Deltas vs Baseline",
         "",
         "Speed and quality deltas are reported separately; application defaults are not modified.",
+        "Quality deltas cover only the documents that both the baseline and the variant scored.",
         "",
         "| Variant | Changed factors | Speed gain (%) | Latency delta (s) | Tokens delta | "
-        "F1 delta | FP delta | Classification |",
-        "|---|---|---|---|---|---|---|---|",
+        "F1 delta | FP delta | Docs compared | Classification |",
+        "|---|---|---|---|---|---|---|---|---|",
     ])
     if not deltas:
-        lines.append("| (none) | — | — | — | — | — | — | — |")
+        lines.append("| (none) | — | — | — | — | — | — | — | — |")
     else:
         for vid, d in deltas.items():
             factors = ", ".join(d["changed_factors"]) if d["changed_factors"] else "(none)"
@@ -1405,7 +1426,8 @@ def format_report_markdown(report: Mapping[str, Any]) -> str:
             lines.append(
                 f"| `{vid}` | {factors} | {speed_str} | {_fmt_signed(d['latency_delta_s'])} | "
                 f"{_fmt_signed(d['tokens_delta'])} | {_fmt_signed(d['f1_delta'])} | "
-                f"{_fmt_signed(d['fp_delta'])} | `{d['quality_classification']}` |"
+                f"{_fmt_signed(d['fp_delta'])} | {d.get('compared_docs', '?')} / {d.get('corpus_docs', '?')} | "
+                f"`{d['quality_classification']}` |"
             )
 
     return "\n".join(lines) + "\n"

@@ -68,7 +68,7 @@ document (`schema_version`: `"ctiparsor-trust-store/1"`). Each entry is a
 `SigningKeyMetadata` object bound to a single `key_id` and `consumer_id`:
 
 - `key_id`, `algorithm` (`"Ed25519"`), `consumer_id`
-- `status`: `"active"`, `"retired"`, or `"revoked"`
+- `status`: `"active"`, `"retired"` (`not_after` required), or `"revoked"`
 - `created_at`, `not_before`, `not_after` (optional UTC expiry)
 - `revoked_at`, `revocation_reason` (required when `status == "revoked"`)
 - `public_key_pem`, `fingerprint_sha256`
@@ -85,7 +85,8 @@ No function in `pipeline/export_signing.py` or
    an Ed25519 keypair explicitly for a `key_id` and `consumer_id`. When a
    passphrase is provided (or passed via `--passphrase-env`), the PKCS#8 PEM is
    encrypted with `BestAvailableEncryption(passphrase)` for protected backup.
-   The CLI writes private keys with file mode `0o600`.
+   The CLI writes private keys with file mode `0o600`, and prints a warning when the
+   system does not apply it (Windows, some mounted drives).
 2. **Active signing (`sign_export_bytes` / `sign`):** when a `TrustStore` is
    supplied, signing verifies that the key exists, matches `consumer_id`,
    matches the public key derived from the private key, has status `"active"`,

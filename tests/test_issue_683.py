@@ -223,9 +223,9 @@ def test_priority_bounds_and_policy_validation() -> None:
 
     queue = BoundedPriorityQueue(clock_fn=_FakeClock(0.0))
     with pytest.raises(ValueError):
-        queue.enqueue("too-low", priority=-1)
+        queue.enqueue("too-low", priority=-1, actor_role="analyst")
     with pytest.raises(ValueError):
-        queue.enqueue("too-high", priority=4)
+        queue.enqueue("too-high", priority=4, actor_role="analyst")
     queue.enqueue("ok", priority=PRIORITY_NORMAL, actor_id="a1", actor_role="analyst")
     with pytest.raises(ValueError):
         queue.set_priority("ok", 99, actor_id="admin-1", actor_role="admin", reason="bad")

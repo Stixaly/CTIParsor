@@ -54,6 +54,12 @@ _PRIVATE_KEY_MARKER = "PRIVATE KEY"
 _ED25519_SIGNATURE_LEN = 64
 
 
+def _same_text(given: str, expected: str) -> bool:
+    """Constant-time comparison of a text read from a file: `compare_digest` raises on a
+    non-ASCII str, not on bytes (#1623)."""
+    return hmac.compare_digest(given.encode("utf-8", "surrogatepass"), expected.encode("utf-8"))
+
+
 def _utc_now_iso() -> str:
     """Return the current UTC time formatted as ISO-8601 with trailing Z."""
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -193,9 +199,12 @@ class SigningKeyMetadata:
             _parse_iso_timestamp(self.revoked_at, field_name="revoked_at")
         if self.status == KEY_STATUS_REVOKED and (self.revoked_at is None or not self.revocation_reason):
             raise ValueError("Revoked keys must record revoked_at and revocation_reason.")
+        if self.status == KEY_STATUS_RETIRED and self.not_after is None:
+            # Without an end, the key would go on verifying new signatures for ever (#1627).
+            raise ValueError("Retired keys must record not_after.")
         _load_public_key_from_pem(self.public_key_pem)
         expected_fp = _compute_fingerprint_sha256(self.public_key_pem)
-        if not hmac.compare_digest(self.fingerprint_sha256, expected_fp):
+        if not _same_text(self.fingerprint_sha256, expected_fp):
             raise ValueError("fingerprint_sha256 does not match public_key_pem.")
 
     def load_public_key(self) -> Ed25519PublicKey:
@@ -872,7 +881,7 @@ def verify_export_bytes(
             f"of key {envelope.key_id!r}.",
         )
 
-    if envelope.payload_bytes_len != len(payload_bytes) or not hmac.compare_digest(
+    if envelope.payload_bytes_len != len(payload_bytes) or not _same_text(
         envelope.payload_sha256,
         actual_sha256,
     ):

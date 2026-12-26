@@ -12,6 +12,8 @@ import errno
 import fcntl
 import hashlib
 import json
+import logging
+import math
 import os
 import re
 import shutil
@@ -25,6 +27,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 INBOX_SCHEMA_VERSION = "ctiparsor-inbox-drop/1"
 DEFAULT_ALLOWED_EXTENSIONS = frozenset(
@@ -188,6 +192,20 @@ def _remove_file_if_present(path: Path) -> None:
         return
 
 
+def append_json_line(path: Path, record: dict[str, Any]) -> None:
+    """Append one JSON line and fsync it.  A line a crash cut short is ended first, so
+    that it does not swallow this one (#1662)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as handle:
+        if handle.seek(0, os.SEEK_END) > 0:
+            handle.seek(-1, os.SEEK_END)
+            if handle.read(1) != b"\n":
+                handle.write(b"\n")
+        handle.write(json.dumps(record, sort_keys=True).encode("utf-8") + b"\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
 @contextmanager
 def _file_lock(lock_path: Path) -> Iterator[None]:
     """Acquire an exclusive inter-process ``fcntl.flock`` lock on ``lock_path``."""
@@ -198,6 +216,14 @@ def _file_lock(lock_path: Path) -> Iterator[None]:
             yield
         finally:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+# What os.link answers on a filesystem without hard links (EPERM on FAT).
+_NO_HARD_LINK_ERRNOS = frozenset({errno.EPERM, errno.EOPNOTSUPP, errno.ENOTSUP, errno.ENOSYS})
+
+
+class InboxLayoutError(RuntimeError):
+    """The inbox directories cannot be used together (#1668)."""
 
 
 @dataclass(frozen=True)
@@ -241,10 +267,29 @@ class InboxLayout:
         """Lock file guarding concurrent ledger checks, enqueues, and appends."""
         return self.state / "ledger.lock"
 
+    @property
+    def destinations_lock_path(self) -> Path:
+        """Lock file held while a destination name is chosen and taken.  Always the last
+        lock taken: a caller may already hold the ledger's."""
+        return self.state / "destinations.lock"
+
     def ensure_dirs(self) -> None:
         """Create all required inbox subdirectories safely with ``exist_ok=True``."""
         for directory in (self.incoming, self.processing, self.done, self.rejected, self.state):
             directory.mkdir(parents=True, exist_ok=True)
+
+    def check_same_filesystem(self) -> None:
+        """Refuse a layout an atomic rename cannot cross.
+
+        Raises:
+            InboxLayoutError: when a directory is on another filesystem than ``processing/``.
+        """
+        device = os.stat(self.processing).st_dev
+        apart = [d.name for d in (self.incoming, self.done, self.rejected) if os.stat(d).st_dev != device]
+        if apart:
+            raise InboxLayoutError(
+                f"{', '.join(apart)} and processing are on different filesystems: files cannot be "
+                f"moved between them atomically. Keep every directory of {self.root_dir} on one.")
 
     def to_dict(self) -> dict[str, str]:
         """Serialize the resolved directory layout paths to a JSON-friendly dict."""
@@ -257,6 +302,7 @@ class InboxLayout:
             "state": str(self.state),
             "ledger_path": str(self.ledger_path),
             "ledger_lock_path": str(self.ledger_lock_path),
+            "destinations_lock_path": str(self.destinations_lock_path),
         }
 
 
@@ -422,12 +468,18 @@ class InboxDropProcessor:
         if not self.layout.ledger_path.exists():
             return {}
         seen: dict[str, str] = {}
-        with self.layout.ledger_path.open("r", encoding="utf-8") as handle:
-            for line in handle:
+        with self.layout.ledger_path.open("r", encoding="utf-8", errors="replace") as handle:
+            for number, line in enumerate(handle, 1):
                 stripped = line.strip()
                 if not stripped:
                     continue
-                record = json.loads(stripped)
+                try:
+                    record = json.loads(stripped)
+                except ValueError:
+                    # A crash during a write leaves one: its file counts as not seen yet (#1662).
+                    logger.warning("[inbox] ledger line %d is unreadable and ignored: the file it "
+                                   "recorded may be enqueued again", number)
+                    continue
                 if not isinstance(record, dict):
                     continue
                 digest = record.get("sha256")
@@ -437,12 +489,15 @@ class InboxDropProcessor:
         return seen
 
     def _append_ledger(self, record: dict[str, Any]) -> None:
-        self.layout.state.mkdir(parents=True, exist_ok=True)
-        line = json.dumps(record, sort_keys=True) + "\n"
-        with self.layout.ledger_path.open("a", encoding="utf-8") as handle:
-            handle.write(line)
-            handle.flush()
-            os.fsync(handle.fileno())
+        append_json_line(self.layout.ledger_path, record)
+
+    def _move_into(self, source: Path, target_dir: Path, filename: str) -> Path:
+        """Move ``source`` under a name that is free in ``target_dir``, and return its path.
+        Two workers with a file of the same name each get their own (#1658)."""
+        with _file_lock(self.layout.destinations_lock_path):
+            dest = _unique_dest_path(target_dir, filename)
+            os.replace(source, dest)
+            return dest
 
     def _write_reason_sidecar(
         self,
@@ -505,7 +560,14 @@ class InboxDropProcessor:
 
         try:
             if move_entry:
-                os.replace(entry_path, dest_path)
+                try:
+                    dest_path = self._move_into(entry_path, self.layout.rejected, dest_name)
+                except OSError as err:
+                    if err.errno != errno.EXDEV:
+                        raise
+                    # A sub-folder mounted from elsewhere: say why, and leave the file where it is.
+                    move_entry, cleanup_paths = False, ()
+                    detail += "; left in place, it is on another filesystem"
             receipt = self._make_receipt(
                 filename=filename,
                 status=status,
@@ -517,7 +579,12 @@ class InboxDropProcessor:
                 tlp=tlp,
                 job_id=job_id,
             )
-            self._write_reason_sidecar(dest_path, receipt, detail=detail, prior_job_id=prior_job_id)
+            try:
+                self._write_reason_sidecar(dest_path, receipt, detail=detail, prior_job_id=prior_job_id)
+            except OSError as err:
+                if err.errno != errno.ENOSPC or not move_entry:
+                    raise
+                logger.warning("[inbox] disk full: no reason file for %s (%s)", dest_path.name, reason_code)
         except FileNotFoundError:
             return None
         except OSError as err:
@@ -600,10 +667,22 @@ class InboxDropProcessor:
         return self.layout.processing / f"{stem}.{worker_safe}.{token}.claim{suffix}"
 
     def _restore_claim_to_incoming(self, claim_path: Path, original_name: str) -> Path:
-        target = self.layout.incoming / original_name
-        dest = target if not os.path.lexists(target) else _unique_dest_path(self.layout.incoming, original_name)
-        os.replace(claim_path, dest)
-        return dest
+        """Give a claimed file back.  A producer may deposit the same name meanwhile, without
+        our lock: a hard link fails on a name that is taken, where a rename overwrites it."""
+        with _file_lock(self.layout.destinations_lock_path):
+            while True:
+                dest = _unique_dest_path(self.layout.incoming, original_name)
+                try:
+                    os.link(claim_path, dest, follow_symlinks=False)
+                except FileExistsError:
+                    continue
+                except (OSError, NotImplementedError) as err:
+                    if isinstance(err, OSError) and err.errno not in _NO_HARD_LINK_ERRNOS:
+                        raise
+                    os.replace(claim_path, dest)
+                    return dest
+                claim_path.unlink()
+                return dest
 
     def _process_entry(self, entry_path: Path, *, dry_run: bool) -> DepositReceipt | None:
         entry_name = entry_path.name
@@ -828,10 +907,23 @@ class InboxDropProcessor:
                     source_path=entry_path,
                     tlp=tlp_value,
                 )
+            if err.errno == errno.EXDEV:
+                return self._quarantine_entry(
+                    entry_path=entry_path,
+                    filename=entry_name,
+                    status="rejected",
+                    reason_code="cross_filesystem",
+                    detail="The file is on another filesystem than processing/: it cannot be claimed atomically",
+                    tlp=tlp_value,
+                    move_entry=False,
+                )
             raise
 
         claimed_epoch, claimed_iso = self._now()
-        claim_st = os.lstat(claim_path)
+        try:
+            claim_st = os.lstat(claim_path)
+        except FileNotFoundError:       # another worker recovered the claim
+            return None
         if not stat.S_ISREG(claim_st.st_mode) or stat.S_ISLNK(claim_st.st_mode):
             return self._quarantine_entry(
                 entry_path=claim_path,
@@ -843,7 +935,10 @@ class InboxDropProcessor:
                 cleanup_paths=cleanup_sidecars,
             )
 
-        digest = _sha256_file(claim_path)
+        try:
+            digest = _sha256_file(claim_path)
+        except FileNotFoundError:
+            return None
         size_bytes = claim_st.st_size
         meta: dict[str, Any] = {
             "schema_version": INBOX_SCHEMA_VERSION,
@@ -941,38 +1036,49 @@ class InboxDropProcessor:
             meta["enqueued_job_id"] = job_id
             meta["enqueued_at"] = enqueued_iso
             meta["enqueued_at_epoch"] = enqueued_epoch
-            self._append_ledger(
-                {
-                    "schema_version": INBOX_SCHEMA_VERSION,
-                    "sha256": digest,
-                    "job_id": job_id,
-                    "original_name": entry_name,
-                    "size_bytes": size_bytes,
-                    "actor_identity": self.config.actor_identity,
-                    "tlp": tlp_value,
-                    "worker_id": self.config.worker_id,
-                    "enqueued_at": enqueued_iso,
-                }
-            )
-            try:
-                _atomic_write_json(meta_path, meta)
-            except OSError as err:
-                if err.errno == errno.ENOSPC:
-                    return self._make_receipt(
-                        filename=entry_name,
-                        status="deferred_disk_full",
-                        reason_code="enospc",
-                        source_path=entry_path,
-                        sha256=digest,
-                        size_bytes=size_bytes,
-                        tlp=tlp_value,
-                        job_id=job_id,
-                    )
-                raise
+            ledger_entry = {
+                "schema_version": INBOX_SCHEMA_VERSION,
+                "sha256": digest,
+                "job_id": job_id,
+                "original_name": entry_name,
+                "size_bytes": size_bytes,
+                "actor_identity": self.config.actor_identity,
+                "tlp": tlp_value,
+                "worker_id": self.config.worker_id,
+                "enqueued_at": enqueued_iso,
+            }
+            # The job exists: either record is enough for the next run not to enqueue it again.
+            disk_full = False
+            for write_record in (
+                lambda: self._append_ledger(ledger_entry),
+                lambda: _atomic_write_json(meta_path, meta),
+            ):
+                try:
+                    write_record()
+                except OSError as err:
+                    if err.errno != errno.ENOSPC:
+                        raise
+                    disk_full = True
+            if disk_full:
+                return self._make_receipt(
+                    filename=entry_name,
+                    status="deferred_disk_full",
+                    reason_code="enospc",
+                    source_path=entry_path,
+                    sha256=digest,
+                    size_bytes=size_bytes,
+                    tlp=tlp_value,
+                    job_id=job_id,
+                )
 
-        done_path = _unique_dest_path(self.layout.done, entry_name)
+        done_path: Path | None = None
         try:
-            os.replace(claim_path, done_path)
+            done_path = self._move_into(claim_path, self.layout.done, entry_name)
+        except FileNotFoundError:
+            if os.path.lexists(claim_path):         # it is done/ that is gone
+                raise
+            # Another worker recovered the claim: the file is in done/, the job is ours.
+            logger.warning("[inbox] %s was moved by another worker after it was enqueued", claim_path.name)
         except OSError as err:
             if err.errno == errno.ENOSPC:
                 return self._make_receipt(
@@ -1006,6 +1112,7 @@ class InboxDropProcessor:
     def process_once(self, dry_run: bool = False) -> list[DepositReceipt]:
         """Scan ``incoming/`` deterministically and process eligible entries once."""
         self.layout.ensure_dirs()
+        self.layout.check_same_filesystem()
         receipts: list[DepositReceipt] = []
         for entry_path in self._iter_incoming_entries(self.layout.incoming):
             receipt = self._process_entry(entry_path, dry_run=dry_run)
@@ -1013,14 +1120,46 @@ class InboxDropProcessor:
                 receipts.append(receipt)
         return receipts
 
+    def _quarantine_unreadable_claim(self, meta_path: Path) -> DepositReceipt | None:
+        """Quarantine the claim of a ``.meta.json`` that cannot be read."""
+        logger.warning("[inbox] %s is unreadable: its claim is quarantined", meta_path.name)
+        claim_path = meta_path.with_name(meta_path.name[: -len(_META_SUFFIX)])
+        try:
+            if not stat.S_ISREG(os.lstat(claim_path).st_mode):
+                return None
+            digest = _sha256_file(claim_path)
+        except FileNotFoundError:
+            _remove_file_if_present(meta_path)
+            return None
+        with _file_lock(self.layout.ledger_lock_path):
+            job_id = self._load_ledger_map().get(digest)
+        receipt = self._quarantine_entry(
+            entry_path=claim_path,
+            filename=claim_path.name,
+            status="rejected",
+            reason_code="unreadable_claim_metadata",
+            detail="The claim's .meta.json is unreadable: the original name and marking are unknown. "
+                   "Deposit the file again with its marking"
+                   + (f". Its content was already enqueued as job {job_id}" if job_id else ""),
+            sha256=digest,
+            job_id=job_id,
+            prior_job_id=job_id,
+        )
+        if receipt is not None and receipt.status == "rejected":
+            _remove_file_if_present(meta_path)
+        return receipt
+
     def recover_stale_claims(self, now_epoch: float | None = None) -> list[DepositReceipt]:
         """Recover claims in ``processing/`` older than ``claim_stale_seconds``.
 
         Claims with a recorded ``enqueued_job_id`` (in ``.meta.json`` or in the
         deduplication ledger) are moved to ``done/`` without re-enqueuing.
         Unenqueued claims are atomically returned to ``incoming/`` for retry.
+        A claim whose ``.meta.json`` cannot be read is quarantined: its name and its
+        marking are lost with it, and the default marking could be a weaker one (#1662).
         """
         self.layout.ensure_dirs()
+        self.layout.check_same_filesystem()
         current_epoch = float(self.clock_fn()) if now_epoch is None else float(now_epoch)
         receipts: list[DepositReceipt] = []
 
@@ -1037,9 +1176,25 @@ class InboxDropProcessor:
             if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
                 continue
 
-            meta = _read_json_file(meta_path)
-            claimed_epoch = float(meta.get("claimed_at_epoch", 0.0))
+            meta: dict[str, Any] | None
+            try:
+                meta = _read_json_file(meta_path)
+            except FileNotFoundError:
+                continue
+            except ValueError:
+                meta = None
+            try:
+                claimed_epoch = float((meta or {})["claimed_at_epoch"])
+            except (KeyError, TypeError, ValueError):
+                claimed_epoch = math.nan
+            if not math.isfinite(claimed_epoch):
+                claimed_epoch = st.st_mtime
             if (current_epoch - claimed_epoch) < self.config.claim_stale_seconds:
+                continue
+            if meta is None:
+                receipt = self._quarantine_unreadable_claim(meta_path)
+                if receipt is not None:
+                    receipts.append(receipt)
                 continue
 
             claim_filename = str(meta.get("claim_filename") or meta_path.name[: -len(_META_SUFFIX)])
@@ -1060,9 +1215,10 @@ class InboxDropProcessor:
                     enqueued_job_id = self._load_ledger_map().get(digest)
 
             if isinstance(enqueued_job_id, str) and enqueued_job_id:
-                done_path = _unique_dest_path(self.layout.done, original_name)
                 try:
-                    os.replace(claim_path, done_path)
+                    done_path = self._move_into(claim_path, self.layout.done, original_name)
+                except FileNotFoundError:       # another worker recovered it
+                    continue
                 except OSError as err:
                     if err.errno == errno.ENOSPC:
                         receipts.append(
@@ -1102,6 +1258,8 @@ class InboxDropProcessor:
             else:
                 try:
                     restored_path = self._restore_claim_to_incoming(claim_path, original_name)
+                except FileNotFoundError:       # another worker recovered it
+                    continue
                 except OSError as err:
                     if err.errno == errno.ENOSPC:
                         receipts.append(

@@ -355,10 +355,10 @@ def _evaluate_backend(
         "category_accuracy": category_accuracy,
         "local_span_correct": local_correct,
         "local_span_total": local_total,
-        "local_span_accuracy": round(local_correct / local_total, 4) if local_total else 1.0,
+        "local_span_accuracy": round(local_correct / local_total, 4) if local_total else None,
         "offset_checks": offset_checks,
         "offset_passed": offset_passed,
-        "offset_preservation_rate": round(offset_passed / offset_checks, 4) if offset_checks else 1.0,
+        "offset_preservation_rate": round(offset_passed / offset_checks, 4) if offset_checks else None,
         "avg_ms": round(sum(latencies_ms) / len(latencies_ms), 4) if latencies_ms else 0.0,
         "p95_ms": round(_percentile_95(latencies_ms), 4) if latencies_ms else 0.0,
         "chars_per_sec": round(total_chars / total_time_s, 1) if total_time_s > 0.0 else 0.0,
@@ -396,6 +396,11 @@ def run_language_benchmark(
     }
 
 
+def _percent(rate: float | None) -> str:
+    """A rate as a percentage; None is a rate nothing was measured for, not a full score (#1631)."""
+    return "not measured" if rate is None else f"{rate * 100:.1f}%"
+
+
 def render_benchmark_markdown(report: dict[str, Any]) -> str:
     """Render a benchmark report dictionary as a concise Markdown summary."""
     lines: list[str] = [
@@ -412,8 +417,8 @@ def render_benchmark_markdown(report: dict[str, Any]) -> str:
 
     for row in report["backends"]:
         global_pct = f"{row['global_correct']}/{row['fixture_count']} ({row['global_accuracy'] * 100:.1f}%)"
-        local_pct = f"{row['local_span_correct']}/{row['local_span_total']} ({row['local_span_accuracy'] * 100:.1f}%)"
-        offset_pct = f"{row['offset_passed']}/{row['offset_checks']} ({row['offset_preservation_rate'] * 100:.1f}%)"
+        local_pct = f"{row['local_span_correct']}/{row['local_span_total']} ({_percent(row['local_span_accuracy'])})"
+        offset_pct = f"{row['offset_passed']}/{row['offset_checks']} ({_percent(row['offset_preservation_rate'])})"
         lines.append(
             f"| `{row['method']}` | {global_pct} | {local_pct} | {offset_pct} | "
             f"{row['avg_ms']:.4f} | {row['p95_ms']:.4f} | {row['chars_per_sec']:.1f} | {row['peak_memory_kib']:.2f} |"
