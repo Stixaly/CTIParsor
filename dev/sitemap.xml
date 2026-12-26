@@ -873,6 +873,10 @@
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/llm-usage-3doc-1410/</loc>
+         <lastmod>2026-12-26</lastmod>
+    </url>
+    <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/messaging-ingestion-1024/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
@@ -937,6 +941,10 @@
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/relation-fn-reconcile-1724/</loc>
+         <lastmod>2026-12-26</lastmod>
+    </url>
+    <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/relation-fp-taxonomy-2026-12-13/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
@@ -966,6 +974,10 @@
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/settings-recommendation-1458/</loc>
+         <lastmod>2026-12-26</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/shipped-config-manifest-1377/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
