@@ -12,8 +12,10 @@ arguments.
 """
 from __future__ import annotations
 
+import multiprocessing
+
 from api.admin_settings import apply_job_settings
-from api.logging_config import get_logger
+from api.logging_config import get_logger, setup_logging
 from api.run_config_overrides import apply_run_overrides
 
 logger = get_logger(__name__)
@@ -38,6 +40,8 @@ def run_job(job_id: str, file_path: str, original_filename: str, owner_worker_id
     and a passing second try would record a revision the run did not use.
     """
     global settings_error
+    if multiprocessing.parent_process() is not None:
+        setup_logging()          # a fresh process: log to stdout, as the worker that started it
     try:
         apply_job_settings(job_id)
         apply_run_overrides(job_id)
