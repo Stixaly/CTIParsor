@@ -16,8 +16,7 @@ from api import db, worker
 from api.auth import store
 from api.auth.deps import SESSION_COOKIE
 from api.auth.permissions import OPEN, PERMISSIONS
-from api.db_backend import PgConnection
-from api.routes import settings
+from api.routes import entities, settings
 from pipeline import llm_diagnostic, stage3_llm
 
 _WAIT = 60  # Deadlock watchdog only; test ordering is controlled by events and a barrier.
@@ -125,19 +124,18 @@ def test_decisions_are_visible_to_other_accounts(accounts, review):
 @pytest.mark.parametrize("second_row", ["malware", "actor"], ids=["different-rows", "same-row"])
 def test_overlapping_decisions_are_committed(accounts, review, second_row, monkeypatch):
     barrier = Barrier(2, timeout=_WAIT)
-    execute = PgConnection.execute
+    check_origin = entities._check_origin
     backend_pids = []
 
-    def read_before_either_write(conn, sql, params=None):
-        result = execute(conn, sql, params)
-        if sql == "SELECT * FROM entities WHERE id=? AND job_id=?" and len(backend_pids) < 2:
-            backend_pids.append(execute(conn, "SELECT pg_backend_pid() AS pid").fetchone()["pid"])
-            barrier.wait()
-        return result
+    def both_inside_the_handler(origin):
+        check_origin(origin)
+        backend_pids.append(db.get_conn().execute("SELECT pg_backend_pid() AS pid").fetchone()["pid"])
+        barrier.wait()
 
-    # Synchronize the real pre-write reads inside both request handlers. A
-    # barrier at the clients alone would not prove the DB work overlapped.
-    monkeypatch.setattr(PgConnection, "execute", read_before_either_write)
+    # Both request handlers are running before either reads its row. A barrier at the clients
+    # alone would not prove it. From there one waits for the other: a decision is read and
+    # written under one lock (#1568).
+    monkeypatch.setattr(entities, "_check_origin", both_inside_the_handler)
     with ThreadPoolExecutor(max_workers=2) as threads:
         first = threads.submit(_decide, accounts["a"], review, "actor", True)
         second = threads.submit(_decide, accounts["b"], review, second_row, False)
