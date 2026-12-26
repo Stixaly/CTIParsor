@@ -142,8 +142,8 @@ type Filter = 'pending' | 'all' | 'accepted' | 'rejected'
 export const ENDS_BY_NAME_TITLE =
   "Already in the supplied STIX bundle; its ends were matched through the bundle's names, not found in the text"
 
-/** ADR-0119 (#954): the assertion status of the claim — a denied polarity or a
- *  non-certain modality gets a chip.  The founding word and the named party
+/** ADR-0119 (#954): the assertion status of the claim — each of the four dimensions
+ *  gets a chip when it is not the plain one (affirmed, certain, current, the report).  The founding word and the named party
  *  come from the report text: they render as React text nodes, hence escaped. */
 function AssertionBadge({ assertion }: { assertion: AssertionStatus | null | undefined }) {
   if (!assertion) return null
@@ -151,6 +151,10 @@ function AssertionBadge({ assertion }: { assertion: AssertionStatus | null | und
   if (assertion.polarity === 'denied') chips.push('denied')
   if (assertion.modality && assertion.modality !== 'certain') {
     chips.push(assertion.modality_word ? `${assertion.modality} (“${assertion.modality_word}”)` : assertion.modality)
+  }
+  if (assertion.epoch === 'past') chips.push('past')
+  if (assertion.source === 'named_third_party') {
+    chips.push(assertion.source_name ? `according to ${assertion.source_name}` : 'according to a third party')
   }
   if (!chips.length) return null
   const title = [

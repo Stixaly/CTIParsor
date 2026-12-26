@@ -2,7 +2,8 @@
 Why a relationship exists, written as Markdown: the `description` of each SRO
 Stage 4 builds (ADR-0093).
 
-A description is the sentence the report quotes for the link, when there is
+A description is the status of the claim when the report denies, doubts, dates
+or attributes it, the sentence the report quotes for the link, when there is
 one, then why the link exists, then its evidence grade and confidence.  OpenCTI
 shows that text as GitHub-flavoured Markdown, so every value taken from the
 report, the ledger or an object's name goes through `markdown_text` first.
@@ -26,13 +27,18 @@ _REFERENCE_PREFIX = "attack-reference:"
 
 def justify(sro: Mapping[str, Any], origin: Mapping[str, Any] | None,
             names: Mapping[str, str]) -> str:
-    """The description of `sro`: its title, the quoted sentence, why the link
-    exists, then the evidence, as Markdown blocks separated by a blank line.
+    """The description of `sro`: its title, the status of the claim when it is not
+    the plain one, the quoted sentence, why the link exists, then the evidence, as
+    Markdown blocks separated by a blank line.
     `origin` is the ledger entry for `sro`, or None; `names` maps the id of
     every object and relationship to its display name."""
     source = _label(sro["source_ref"], names)
     target = _label(sro["target_ref"], names)
     blocks = [f"**{source}** `{sro['relationship_type']}` **{target}**"]
+
+    claim = _claim(sro)
+    if claim is not None:
+        blocks.append(f"**Claim:** {claim}")
 
     quote = _quote(sro)
     if quote is not None:
@@ -50,6 +56,27 @@ def justify(sro: Mapping[str, Any], origin: Mapping[str, Any] | None,
     if evidence is not None:
         blocks.append(evidence)
     return "\n\n".join(blocks)
+
+
+#: What a status other than the plain one means to a reader (ADR-0119).
+_CLAIM = (
+    ("x_assertion_polarity", "denied", "the report **denies** this link"),
+    ("x_assertion_modality", "probable", "the report gives it as probable, not certain"),
+    ("x_assertion_modality", "hypothetical", "the report gives it as a hypothesis, not a fact"),
+    ("x_assertion_epoch", "past", "the report places it in the past"),
+    ("x_assertion_source", "named_third_party", "the report attributes it to a third party"),
+)
+
+
+def _claim(sro: Mapping[str, Any]) -> str | None:
+    """The assertion status in words, or None for a claim the report itself affirms,
+    as certain and current.  OpenCTI drops the `x_assertion_*` properties at import:
+    without this line a link the report denies reads as an affirmed one (#954)."""
+    said = [words for name, value, words in _CLAIM if sro.get(name) == value]
+    if not said:
+        return None
+    text = "; ".join(said)
+    return f"{text[0].upper()}{text[1:]}."
 
 
 def _kind(sro: Mapping[str, Any], origin: Mapping[str, Any] | None) -> str:
@@ -74,6 +101,8 @@ def _why(kind: str, sro: Mapping[str, Any], info: Mapping[str, Any],
     when the ledger lacks a fact the sentence needs."""
     if kind == "extracted":
         if _quote(sro) is not None:
+            if _claim(sro) is not None:
+                return "The report speaks of this link in the sentence quoted above."
             return "The report states this link in the sentence quoted above."
         return ("A relationship row of this job (extracted from the report or added by an analyst), "
                 "with no supporting sentence quoted.")

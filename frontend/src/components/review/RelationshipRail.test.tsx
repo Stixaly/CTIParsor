@@ -393,6 +393,18 @@ describe('RelationshipRail — assertion status badge (ADR-0119, #954)', () => {
     expect(chip.title).toContain('“may”')
   })
 
+  it('shows a past claim and the third party it comes from', () => {
+    renderRail([rel({ assertion: { polarity: 'affirmed', modality: 'certain', epoch: 'past',
+                                    source: 'named_third_party', source_name: 'Vendor Z' } })])
+    expect(screen.getByText('past · according to Vendor Z')).toBeInTheDocument()
+  })
+
+  it('says a third party when the claim does not name it', () => {
+    renderRail([rel({ assertion: { polarity: 'affirmed', modality: 'certain', epoch: 'current',
+                                    source: 'named_third_party', source_name: null } })])
+    expect(screen.getByText('according to a third party')).toBeInTheDocument()
+  })
+
   it('shows no chip for the explicit default status', () => {
     const { container } = renderRail([rel({ assertion: { polarity: 'affirmed', modality: 'certain',
                                                          epoch: 'current', source: 'report' } })])

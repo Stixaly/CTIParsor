@@ -547,12 +547,29 @@ def test_matches_gives_no_key():
 @pytest.mark.parametrize("pattern", [
     "[ipv4-addr:value NOT = '198.18.0.1']",
     "[ipv4-addr:value IN ('198.18.0.1', '198.18.0.2')]",
-    "[ipv4-addr:value ISSUBSET '198.18.0.0/16']",
+    "[ipv4-addr:value NOT ISSUBSET '198.18.0.0/16']",
+    "[ipv4-addr:value ISSUPERSET '198.18.0.0/16']",
     "[domain-name:value LIKE 'evil%']",
     "[autonomous-system:number > 64500]",
 ])
 def test_an_operator_other_than_equals_gives_no_key(pattern):
     assert bs.pattern_keys(pattern) == (set(), set())
+
+
+@pytest.mark.parametrize(("sco_type", "value"), [("ipv4", "198.18.0.0/16"), ("ipv6", "2A0E:b107:42::/48")])
+def test_a_range_written_with_issubset_has_the_key_of_its_row(sco_type, value):
+    """#1385: what Stage 4 writes for a range must still meet the row and the older `=` form."""
+    strong, weak = bs.pattern_keys(f"[{sco_type}-addr:value ISSUBSET '{value}']")
+    assert (strong, weak) == bs.pattern_keys(f"[{sco_type}-addr:value = '{value}']")
+    assert strong == bs.keys_for_row(sco_type, value)[0]
+
+
+def test_a_range_written_with_equals_does_not_stand_for_the_one_that_matches_its_addresses():
+    """#1385: a bundle built before keeps its `=` pattern; it must not hide the new one."""
+    old = {"pattern": "[ipv4-addr:value = '198.18.0.0/16']"}
+    new = {"pattern": "[ipv4-addr:value ISSUBSET '198.18.0.0/16']"}
+    assert bs._same_indicator(new, new) and bs._same_indicator(old, old)
+    assert not bs._same_indicator(new, old)
 
 
 def test_a_file_name_is_a_weak_key():
@@ -1741,7 +1758,7 @@ def test_an_indicator_of_a_file_name_alone_is_an_entry_with_a_weak_key_only():
 
 def test_an_indicator_without_a_key_is_copied_as_it_is():
     index, _, _ = _read(_indicator(1, "[file:name MATCHES '^evil.*']"),
-                        _indicator(2, "[ipv4-addr:value ISSUBSET '198.18.0.0/16']"),
+                        _indicator(2, "[ipv4-addr:value ISSUPERSET '198.18.0.0/16']"),
                         _indicator(3, "[network-traffic:dst_port = 443]"), _indicator(4, "anything", "pcre"))
     assert index.entries == [] and len(index.passthrough_ids) == 4
 

@@ -123,6 +123,12 @@ persisting `assertion_json` on the worker's INSERT and giving it back to
 Stage 4 on a rebuild. #1047 stays open; its "ne part pas" requirement is
 explicitly not retained by this decision.
 
+*Amendment 2026-12-26 (#954).* The readable Claim line named above was not written
+until this date: `pipeline/edge_justification.py` now puts it under the title of the
+description for any status other than affirmed / certain / current / report, and the
+review badge shows the epoch and the source as well. A relationship that is not
+plainly affirmed still keeps its confidence: a ceiling is the open decision of #1047.
+
 ## Consequences
 
 - The evaluation gold's `negatives` (36 cases, 12 of them relations) must be

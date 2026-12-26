@@ -453,9 +453,10 @@ def pattern_too_complex(pattern: str) -> bool:
 
 
 def pattern_keys(pattern: str) -> tuple[set[Key], set[Key]]:
-    """The keys a STIX 2.1 pattern states with `=`.  A pattern that does not parse,
-    is too complex to be parsed (`pattern_too_complex`), or states nothing but
-    MATCHES, LIKE, IN, NOT = and the like, has none: it is copied without
+    """The keys a STIX 2.1 pattern states with `=`, or with ISSUBSET for an IP range:
+    that is how Stage 4 writes one (#1385), and its key is the range's own.  A pattern
+    that does not parse, is too complex to be parsed (`pattern_too_complex`), or states
+    nothing but MATCHES, LIKE, IN, NOT = and the like, has none: it is copied without
     matching.  Never raises."""
     strong: set[Key] = set()
     weak: set[Key] = set()
@@ -468,7 +469,7 @@ def pattern_keys(pattern: str) -> tuple[set[Key], set[Key]]:
         return strong, weak
     for obj_type, items in comparisons.items():
         for path, op, raw in items:
-            if op != "=":
+            if op != "=" and not (op == "ISSUBSET" and obj_type in ("ipv4-addr", "ipv6-addr")):
                 continue
             props = tuple(path)
             value = _literal(raw)
@@ -488,26 +489,31 @@ def pattern_keys(pattern: str) -> tuple[set[Key], set[Key]]:
     return strong, weak
 
 
-def _single_comparison(pattern: str) -> bool:
-    """True when `pattern` is one comparison, with no observation operator and no
-    qualifier: then its keys are its whole logic.  Never raises."""
+def _single_comparison(pattern: str) -> str | None:
+    """The operator of `pattern` when it is one comparison, with no observation operator
+    and no qualifier: then this and its keys are its whole logic.  Else None.  Never raises."""
     if pattern_too_complex(pattern):
-        return False
+        return None
     try:
         info = Pattern(pattern).inspect()
     except (ParseException, RecursionError):
-        return False
-    count = sum(len(items) for items in info.comparisons.values())
-    return count == 1 and not info.observation_ops and not info.qualifiers
+        return None
+    operators = [op for items in info.comparisons.values() for _, op, _ in items]
+    if len(operators) != 1 or info.observation_ops or info.qualifiers:
+        return None
+    return str(operators[0])
 
 
 def _same_indicator(obj: object, base: object) -> bool:
     """Whether an Indicator may stand for a baseline one: both state the same single
     comparison (#484).  Keys leave out what a pattern compares on another property
-    (a port next to an address), so a compound pattern never matches its simple part."""
+    (a port next to an address), so a compound pattern never matches its simple part, and
+    a range written with `=`, which matches no address, never stands for ISSUBSET (#1385)."""
     pattern = str(field(obj, "pattern") or "")
     other = str(field(base, "pattern") or "")
-    return _single_comparison(pattern) and _single_comparison(other) and pattern_keys(pattern) == pattern_keys(other)
+    operator = _single_comparison(pattern)
+    return (operator is not None and operator == _single_comparison(other)
+            and pattern_keys(pattern) == pattern_keys(other))
 
 
 # ── Resolution ──────────────────────────────────────────────────────────────

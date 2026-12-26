@@ -130,7 +130,14 @@ def test_the_bundle_has_the_range_once_with_its_prefix():
             "Lab hosts used the documentation range 2001:db8:42::/48.\n")
     objects = _bundle(text)
     assert sorted(o["value"] for o in objects if o["type"] == "ipv6-addr") == ["2001:db8:42::/48", _ROUTABLE]
-    assert [o["pattern"] for o in objects if o["type"] == "indicator"] == [f"[ipv6-addr:value = '{_ROUTABLE}']"]
+    assert [o["pattern"] for o in objects if o["type"] == "indicator"] == [
+        f"[ipv6-addr:value ISSUBSET '{_ROUTABLE}']"]
+
+
+def test_an_ipv4_range_matches_the_addresses_in_it_and_an_address_only_itself():
+    objects = _bundle("The malicious C2 range 185.220.101.0/24 and the malicious C2 server 45.77.12.9 were used.")
+    assert sorted(o["pattern"] for o in objects if o["type"] == "indicator") == [
+        "[ipv4-addr:value = '45.77.12.9']", "[ipv4-addr:value ISSUBSET '185.220.101.0/24']"]
 
 
 def test_stage_4_refuses_a_range_no_network_has():
