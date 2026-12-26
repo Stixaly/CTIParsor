@@ -8792,9 +8792,22 @@ decompressed) had to come first, and a parser exception on a corrupt file had to
 <li><strong>Macro VBA refusée</strong> — a member at exactly <code>word/vbaProject.bin</code>,
      <code>xl/vbaProject.bin</code> or <code>ppt/vbaProject.bin</code> refuses the file whole. Nothing is ever
      executed: python-pptx/openpyxl only read XML parts.</li>
-<li><strong>Formules jamais évaluées</strong> — <code>openpyxl</code> loads with <code>data_only=True</code>, so a formula
-     cell yields only its cached value; a workbook that was never calculated yields
-     nothing for it. The formula cells are quarantined, not run.</li>
+<li><strong>Formules jamais évaluées</strong> — a formula cell yields only its cached value
+     (<code>openpyxl</code>, <code>data_only=True</code>); a workbook that was never calculated yields
+     nothing for it.
+     <em>Correction (2026-12-25):</em> this decision said the formula cells were quarantined;
+     the code emitted their cached value. Now the <code>&lt;f&gt;</code> elements of each sheet's XML are
+     also read as text, as a stream (<code>defusedxml</code>), and the cached value of a formula
+     that reads data from outside the workbook is left out and noted as an incomplete
+     read: <code>WEBSERVICE</code>, <code>FILTERXML</code>, <code>IMAGE</code>, <code>RTD</code>, <code>CALL</code>, <code>REGISTER.ID</code>,
+     <code>SQL.REQUEST</code>, a DDE link, a reference to another workbook (array formulas: their
+     whole range). Every other formula keeps its cached value, <code>HYPERLINK</code> included: it
+     calls nothing and often carries an IoC. A defined name that points outside the
+     workbook is not followed.
+     <code>openpyxl</code> with <code>data_only=False</code> is not used for this: it translates a shared
+     formula cell by cell (cost unbounded on a hostile file) and fails on one it cannot
+     translate. A shared formula is tested once and its cells inherit the result. A
+     workbook whose formulas cannot be read this way is read as before, with a note.</li>
 <li><strong>defusedxml</strong> on the one XML part this code parses itself (<code>docProps/core.xml</code>, for
      the reference date — read straight out of the zip, as for DOCX).</li>
 <li>Per-format walk caps: 5 000 slides, 500 000 cells, 200 000 CSV rows, 1 Mo per CSV
