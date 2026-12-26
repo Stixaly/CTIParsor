@@ -448,6 +448,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Every named entity carries its positions in the report (x_ctiparsor_mentions), and a name an extractor "
      "located is no longer refused by the fuzzy check of Stage 3b (#966; entry added on 2026-12-24, #1509)",
      "extraction"),
+    ("320dfec4", "2026-12-26",
+     "A file name with spaces is read under a \"File name\" column heading, a CVE of an impossible year is "
+     "refused, and the quote of a very long value starts with it (#1376, #1661, #1647)",
+     "extraction"),
     ("ba21b5ab", "2026-12-24",
      "A domain the report writes defanged is kept when it reads like a technology name: asp[.]net beside "
      "ASP.NET (#1392)",
