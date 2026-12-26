@@ -926,6 +926,7 @@ the docstring of each class says the same. The table is checked against the clas
 | `TaxiiTlsError` (`api/taxii_client.py`) | TLS handshake, certificate check, or `TAXII_CERT_SHA256` leaf pin verification failed | 502 with the error summary. |
 | `MigrationError` (`api/migrate.py`) | The database cannot be brought to this code's schema version | The process does not start (`api.db.init_db`); `python -m api.migrate up` prints `migration refused: <message>` and exits 1 |
 | `BaselineError` (`pipeline/baseline_stix.py`) | The baseline bundle cannot be used | 400 with the message in the baseline routes and at job intake; the worker marks the finalize failed with the message as the job's error |
+| `InboxLayoutError` (`pipeline/inbox_drop.py`) | The folders of a drop folder are on different filesystems (#1668) | None: no route uses it. `scripts/inbox_drop_worker.py` prints the message and exits 2 |
 | `BundleInvalidError` (`api/worker.py`) | The rebuilt bundle fails the Stage 5 schemas | 409 on `POST` finalize with `sync=1` (202 without it, the worker rebuilds later) and `{"validation": "invalid", "errors": [...]}`; the job is not completed and `GET` bundle answers 409 |
 | `FinalizeOvertaken` (`api/worker.py`) | Review decisions changed during every rebuild | 409 on `POST` finalize with `sync=1`; finalize again once the review settles |
 | `FinalizeRefused` (`api/worker.py`) | The job is `uploaded`, `queued` or `processing` (#757) | 409 on `POST` finalize, `detail` a text naming the status; nothing is rebuilt, published or written |
