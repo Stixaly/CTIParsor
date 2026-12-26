@@ -134,9 +134,13 @@ def tail(text: str, lines: int = 40) -> str:
     return "\n".join(text.strip().splitlines()[-lines:])
 
 
+#: A command that hangs (a stalled server) fails the check instead of the CI job (#1619).
+COMMAND_TIMEOUT = 1800
+
+
 def run(cmd: list[str], cwd: Path, env: dict[str, str],
         ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[str]:
-    done = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+    done = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=COMMAND_TIMEOUT)
     if done.returncode not in ok:
         raise Failed(f"{' '.join(cmd[1:3])} in {cwd} exited {done.returncode}:\n"
                      f"{tail(done.stdout, 10)}\n{tail(done.stderr)}")
@@ -172,6 +176,8 @@ def file_differences(state: Path, before: dict[str, str], recorded: dict[str, An
     after = state_files(state)
     out = [f"{rel}: {'deleted' if rel not in after else 'changed'}"
            for rel, digest in before.items() if rel != IDENTITY_FILE and after.get(rel) != digest]
+    # A file the migration or the first start wrote is a difference too (step 8, #1589).
+    out += [f"{rel}: added" for rel in after if rel not in before and rel != IDENTITY_FILE]
     now = identity(state)
     for address, entry in recorded.items():
         seen = now.get(address)
@@ -215,8 +221,11 @@ def check(ref: str, commit: str, admin_url: str) -> bool:
         problems = [str(exc) if isinstance(exc, Failed) else f"{type(exc).__name__}: {exc}"]
         print(f"  {problems[0]}")
     finally:
-        with psycopg.connect(admin_url, autocommit=True) as admin:
-            admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        try:
+            with psycopg.connect(admin_url, autocommit=True) as admin:
+                admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        except psycopg.Error as exc:  # the verdict stands; the database left behind is named (#1619)
+            print(f"  could not drop {name}: {' '.join(str(exc).split())}")
     seconds = time.monotonic() - started
     if problems:
         print(f"FAIL {label}: {len(problems)} problem(s) ({seconds:.0f} s)")

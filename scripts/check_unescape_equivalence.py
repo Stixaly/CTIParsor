@@ -45,6 +45,7 @@ def main() -> int:
     conn = get_conn()
 
     checked = 0
+    unparsed: list[str] = []
     mismatches: list[tuple[str, str, str, str]] = []
 
     # --- Suricata: every content: option value in the corpus -------------
@@ -78,6 +79,8 @@ def main() -> int:
         try:
             rules = split_rules(raw)
         except Exception:
+            # A rule the parser rejects is literals never compared: not a pass (#1635).
+            unparsed.append(rule_id)
             continue
         for r in rules:
             for _ident, kind, value in r.strings:
@@ -93,9 +96,15 @@ def main() -> int:
     print(f"\nTOTAL: {checked} real literals, {len(mismatches)} mismatches")
     for rule_id, value, old, new in mismatches[:10]:
         print(f"  {rule_id}\n    in : {value!r}\n    old: {old!r}\n    new: {new!r}")
-    if not mismatches:
-        print("OK - the refactor is a no-op on every literal the corpus contains.")
-    return 1 if mismatches else 0
+    if unparsed:
+        print(f"{len(unparsed)} rules not parsed, their literals unchecked: {', '.join(unparsed[:10])}")
+    if checked == 0:
+        print("FAIL - nothing was checked.")
+        return 1
+    if mismatches or unparsed:
+        return 1
+    print("OK - the refactor is a no-op on every literal the corpus contains.")
+    return 0
 
 
 if __name__ == "__main__":

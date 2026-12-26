@@ -22,6 +22,11 @@ DEV_RUN = docker compose run --rm dev
 # as in CI (tests/conftest.py): the dev image has every dependency.
 DEV_RUN_CI = docker compose run --rm -e CTIPARSOR_REQUIRE_TEST_DEPS=1 dev
 
+# The images of the lock and audit targets, pinned by digest: the ones the Dockerfile
+# builds from, read there so that one update moves both (#1587).
+PY_IMAGE := $(shell sed -n 's/^ARG PY_IMAGE="\(.*\)"$$/\1/p' Dockerfile)
+NODE_IMAGE := $(shell sed -n 's/^ARG NODE_IMAGE="\(.*\)"$$/\1/p' Dockerfile)
+
 # ── Setup ────────────────────────────────────────────────────────────────────
 
 ## Prepare .env and the DB-password secret, check Docker is present (runs setup.sh)
@@ -136,12 +141,12 @@ contract: .secrets/db_password
 ## UI's production packages.  Accepted ones are listed in SECURITY.md and
 ## requirements/audit-exceptions.toml.
 audit:
-	docker run --rm -v "$$(pwd)":/audit -w /audit python:3.14-slim \
+	docker run --rm -v "$$(pwd)":/audit -w /audit $(PY_IMAGE) \
 	    sh -c "pip install --quiet --require-hashes -r requirements/requirements-audit.lock.txt \
 	        && python scripts/audit_locks.py"
 	@echo ""
 	@echo "=== npm dependency audit (production) ==="
-	docker run --rm -v "$$(pwd)/frontend":/ui -w /ui node:24-bookworm-slim \
+	docker run --rm -v "$$(pwd)/frontend":/ui -w /ui $(NODE_IMAGE) \
 	    sh -c "npm audit --omit=dev --audit-level=high"
 
 ## Resolve the requirement ranges into the hashed locks the image, CI and the
@@ -156,7 +161,7 @@ audit:
 LOCK_FLAGS ?=
 lock:
 	docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e LOCK_FLAGS="$(LOCK_FLAGS)" \
-	    -v "$$(pwd)":/w -w /w python:3.14-slim sh scripts/lock.sh
+	    -v "$$(pwd)":/w -w /w $(PY_IMAGE) sh scripts/lock.sh
 
 ## Re-resolve to the newest versions the ranges allow, rebuild the images from
 ## the new lock, run the fast test suite.
@@ -169,12 +174,12 @@ update-deps:
 
 ## Show which npm packages have newer versions available
 npm-outdated:
-	docker run --rm -v "$$(pwd)/frontend":/ui -w /ui node:24-bookworm-slim npm outdated || true
+	docker run --rm -v "$$(pwd)/frontend":/ui -w /ui $(NODE_IMAGE) npm outdated || true
 
 ## Upgrade npm packages to the latest version allowed by package.json semver
 ## ranges, then type-check to catch regressions.
 npm-update:
-	docker run --rm -v "$$(pwd)/frontend":/ui -w /ui node:24-bookworm-slim \
+	docker run --rm -v "$$(pwd)/frontend":/ui -w /ui $(NODE_IMAGE) \
 	    sh -c "npm update && node_modules/.bin/tsc --noEmit"
 	@echo "npm packages updated. Review 'git diff frontend/package-lock.json'."
 
@@ -198,7 +203,7 @@ docker-build:
 # bind-mounts into every service at /run/secrets/db_password, so the value
 # never appears in `docker inspect`/`docker compose config` output the way a
 # plain `environment:` entry would. `bash setup.sh` does the same on a fresh
-# checkout; this re-materializes it if .env changed since. The file is 600 and
+# checkout; this re-materializes it if .env changed since. The file is 644 and
 # the directory 700 (#271, #1217): no other local account can traverse
 # .secrets, so none can read the secret. The containers still get it through
 # the root daemon's bind mount -- verified with a real container (docker-ce

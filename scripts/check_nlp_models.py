@@ -870,6 +870,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Exit 1 when any upstream source is unavailable",
     )
+    upd.add_argument(
+        "--fail-on-drift",
+        action="store_true",
+        help="Exit 1 when a pinned revision or a licence changed upstream",
+    )
     upd.add_argument("--timeout", type=int, default=15, help="HTTP timeout in seconds (default: 15)")
 
     return parser
@@ -897,7 +902,10 @@ def main(argv: list[str] | None = None) -> int:
                 timeout=int(args.timeout),
             )
             _emit_report(report, args)
-            return 1 if args.fail_on_error and report["source_errors"] else 0
+            # An unpinned model is always "update_available": there is no approved revision to move from.
+            drift = any(m["status"] == "update_available" and (m["approved_revision"] or m["license_changed"])
+                        for m in report["models"])
+            return 1 if (args.fail_on_error and report["source_errors"]) or (args.fail_on_drift and drift) else 0
     except ManifestError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

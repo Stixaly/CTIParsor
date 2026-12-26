@@ -46,14 +46,9 @@ def _rebuild(conn, *, batch: int, progress) -> dict:
     platform_rows: list[tuple[str, str]] = []
 
     # Sigma only: the body is re-read as Sigma YAML, which a Suricata or YARA
-    # rule is not, so deleting every atom and re-deriving from every body
-    # erased the atoms of those formats (#310).  Their adapters build them at
-    # ingestion (`make corpora` / a corpus rebuild re-derives them).
-    conn.execute(
-        "DELETE FROM rule_atoms WHERE rule_id IN "
-        "(SELECT id FROM detection_rules WHERE COALESCE(NULLIF(format, ''), 'sigma') = 'sigma')"
-    )
-
+    # rule is not, so re-deriving from every body erased the atoms of those
+    # formats (#310).  Their adapters build them at ingestion (`make corpora` /
+    # a corpus rebuild re-derives them).
     cursor = conn.execute(
         "SELECT id, raw FROM detection_rules WHERE COALESCE(NULLIF(format, ''), 'sigma') = 'sigma'"
     )
@@ -66,16 +61,21 @@ def _rebuild(conn, *, batch: int, progress) -> dict:
             try:
                 doc = yaml.safe_load(raw or "")
             except yaml.YAMLError:
+                # Kept as it is: a body safe_load refuses may still be one the ingestion read (#1614).
                 unparsed += 1
-                continue           # a body we can't re-parse simply has no atoms
+                continue
+            # Replace this rule's atoms only once its body is read again, so an
+            # unreadable body keeps the atoms the ingestion gave it (#1614).
+            conn.execute("DELETE FROM rule_atoms WHERE rule_id=?", (rule_id,))
             atoms = extract_atoms(doc)
             if atoms:
                 rules_with_atoms += 1
                 atom_rows.extend((rule_id, cls, value) for cls, value in atoms)
+            # Written even when empty, so a rule that lost its platform does not keep the old one (#1614).
             platform = rule_platform(doc)
             if platform:
                 platformed += 1
-                platform_rows.append((platform, rule_id))
+            platform_rows.append((platform, rule_id))
 
         if len(atom_rows) >= 20_000:
             atoms_written += _flush(conn, atom_rows, platform_rows)

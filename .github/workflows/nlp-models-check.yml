@@ -54,4 +54,8 @@ jobs:
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'check-updates')
         env:
           CHECK_MODE: ${{ inputs.mode }}
-        run: python scripts/check_nlp_models.py check-updates --markdown --summary-out "$GITHUB_STEP_SUMMARY"
+        # Red when a pinned revision or a licence changed upstream, or when a source could not be
+        # read (#1651). A model with no approved revision has nothing to compare: see the summary.
+        run: |
+          python scripts/check_nlp_models.py check-updates --fail-on-drift --fail-on-error \
+            --markdown --summary-out "$GITHUB_STEP_SUMMARY"

@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
@@ -66,8 +67,9 @@ def admin_url() -> str:
 def database(url: str) -> str:
     """The name of a database `create` made; Unusable for any other."""
     name = urlsplit(url).path.lstrip("/")
-    if not name.startswith(PREFIX):
-        raise Unusable(f"not a database this helper made (no {PREFIX} prefix): {name!r}")
+    # The exact shape create() gives: a prefix test alone let a quote through into the DROP (#1599).
+    if not re.fullmatch(rf"{re.escape(PREFIX)}[0-9a-f]{{10}}", name):
+        raise Unusable(f"not a database this helper made (no {PREFIX} prefix and 10 hex digits): {name!r}")
     return name
 
 

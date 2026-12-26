@@ -162,7 +162,7 @@ def check_dedup_cluster_canonical(conn: DBConnection) -> Finding:
         detail = f"zero={zero} multi={multi} e.g. {_sample(examples)}"
         return Finding("dedup.cluster_canonical", "error", count, total, detail[:160], "FAIL")
     except DB_ERRORS as e:
-        return Finding("dedup.cluster_canonical", "error", 0, 0, str(e)[:160], "SKIP")
+        return Finding("dedup.cluster_canonical", "error", 0, 0, str(e)[:160], "FAIL")
 
 
 @dataclass(frozen=True)
@@ -229,7 +229,7 @@ def _check_orphan(conn: DBConnection, name: str) -> Finding:
         detail = f"{spec.fail_label}: {_sample(examples)}"
         return Finding(name, spec.severity, count, total, detail[:160], "FAIL")
     except DB_ERRORS as e:
-        return Finding(name, spec.severity, 0, 0, str(e)[:160], "SKIP")
+        return Finding(name, "error", 0, 0, str(e)[:160], "FAIL")
 
 
 def check_rule_bytes_zero(conn: DBConnection) -> Finding:
@@ -257,7 +257,7 @@ def check_rule_bytes_zero(conn: DBConnection) -> Finding:
         detail = f"zero-byte rule_ids: {_sample(examples)}"
         return Finding("rule_bytes.zero", "warn", count, total, detail[:160], "FAIL")
     except DB_ERRORS as e:
-        return Finding("rule_bytes.zero", "warn", 0, 0, str(e)[:160], "SKIP")
+        return Finding("rule_bytes.zero", "error", 0, 0, str(e)[:160], "FAIL")
 
 
 def check_atom_value_normalised(conn: DBConnection) -> Finding:
@@ -303,7 +303,7 @@ def check_atom_value_normalised(conn: DBConnection) -> Finding:
         detail = f"upper={upper} wildcard={wildcard} untrimmed={untrimmed} empty={empty}"
         return Finding("atoms.value_normalised", "error", count, total, detail[:160], "FAIL")
     except DB_ERRORS as e:
-        return Finding("atoms.value_normalised", "error", 0, 0, str(e)[:160], "SKIP")
+        return Finding("atoms.value_normalised", "error", 0, 0, str(e)[:160], "FAIL")
 
 
 def check_atom_value_too_short(conn: DBConnection) -> Finding:
@@ -321,7 +321,7 @@ def check_atom_value_too_short(conn: DBConnection) -> Finding:
         detail = f"single-char values: {_sample(examples)}"
         return Finding("atoms.value_too_short", "warn", count, total, detail[:160], "FAIL")
     except DB_ERRORS as e:
-        return Finding("atoms.value_too_short", "warn", 0, 0, str(e)[:160], "SKIP")
+        return Finding("atoms.value_too_short", "error", 0, 0, str(e)[:160], "FAIL")
 
 
 def check_dedup_key_absent(conn: DBConnection) -> Finding:
@@ -344,7 +344,7 @@ def check_dedup_key_absent(conn: DBConnection) -> Finding:
         detail = f"missing dedup_key: {_sample(examples)}"
         return Finding("dedup.key_absent", "warn", count, total, detail[:160], "FAIL")
     except DB_ERRORS as e:
-        return Finding("dedup.key_absent", "warn", 0, 0, str(e)[:160], "SKIP")
+        return Finding("dedup.key_absent", "error", 0, 0, str(e)[:160], "FAIL")
 
 
 def check_figure_span_bounds(conn: DBConnection) -> Finding:
@@ -378,7 +378,7 @@ def check_figure_span_bounds(conn: DBConnection) -> Finding:
         detail = f"negative={negative} inverted={inverted} past_end={past_end}"
         return Finding("figure.span_bounds", "error", count, total, detail[:160], "FAIL")
     except DB_ERRORS as e:
-        return Finding("figure.span_bounds", "error", 0, 0, str(e)[:160], "SKIP")
+        return Finding("figure.span_bounds", "error", 0, 0, str(e)[:160], "FAIL")
 
 
 def check_figure_span_overlap(conn: DBConnection) -> Finding:
@@ -402,14 +402,16 @@ def check_figure_span_overlap(conn: DBConnection) -> Finding:
                 count += 1
                 if len(examples) < 3:
                     examples.append(f"{r['job_id']}:{r['char_start']}-{r['char_end']}")
+            # Keep the furthest end: a long span overlaps the short spans nested in it (#1686).
+            if r["job_id"] != prev_job or prev_end is None or r["char_end"] > prev_end:
+                prev_end = r["char_end"]
             prev_job = r["job_id"]
-            prev_end = r["char_end"]
         if count == 0:
             return Finding("figure.span_overlap", "error", 0, total, "no overlaps", "OK")
         detail = f"overlapping spans: {_sample(examples)}"
         return Finding("figure.span_overlap", "error", count, total, detail[:160], "FAIL")
     except DB_ERRORS as e:
-        return Finding("figure.span_overlap", "error", 0, 0, str(e)[:160], "SKIP")
+        return Finding("figure.span_overlap", "error", 0, 0, str(e)[:160], "FAIL")
 
 
 def check_entity_evidence_offset(conn: DBConnection) -> Finding:
@@ -470,7 +472,7 @@ def check_entity_evidence_offset(conn: DBConnection) -> Finding:
         detail = f"invalid spans={count} legacy={legacy} e.g. {_sample(examples)}"
         return Finding("entity.evidence_offset", "error", count, total, detail[:160], "FAIL")
     except DB_ERRORS as e:
-        return Finding("entity.evidence_offset", "error", 0, 0, str(e)[:160], "SKIP")
+        return Finding("entity.evidence_offset", "error", 0, 0, str(e)[:160], "FAIL")
 
 
 def check_json_columns(conn: DBConnection) -> Finding:
@@ -509,7 +511,7 @@ def check_json_columns(conn: DBConnection) -> Finding:
         detail = ", ".join(bad)
         return Finding("json.invalid", "error", count, 0, detail[:160], "FAIL")
     except DB_ERRORS as e:
-        return Finding("json.invalid", "error", 0, 0, str(e)[:160], "SKIP")
+        return Finding("json.invalid", "error", 0, 0, str(e)[:160], "FAIL")
 
 
 def check_bundle_revision(conn: DBConnection) -> Finding:
@@ -544,7 +546,7 @@ def check_bundle_revision(conn: DBConnection) -> Finding:
         detail = f"bundles ahead of their job: {_sample(examples)}"
         return Finding("job.bundle_revision", "error", count, total, detail[:160], "FAIL")
     except DB_ERRORS as e:
-        return Finding("job.bundle_revision", "error", 0, 0, str(e)[:160], "SKIP")
+        return Finding("job.bundle_revision", "error", 0, 0, str(e)[:160], "FAIL")
 
 
 def check_figure_bbox_format(conn: DBConnection) -> Finding:
@@ -578,7 +580,7 @@ def check_figure_bbox_format(conn: DBConnection) -> Finding:
         detail = f"invalid bboxes: {_sample(examples)}"
         return Finding("figure.bbox_format", "error", count, total, detail[:160], "FAIL")
     except DB_ERRORS as e:
-        return Finding("figure.bbox_format", "error", 0, 0, str(e)[:160], "SKIP")
+        return Finding("figure.bbox_format", "error", 0, 0, str(e)[:160], "FAIL")
 
 
 def run_all(conn: DBConnection) -> list[Finding]:

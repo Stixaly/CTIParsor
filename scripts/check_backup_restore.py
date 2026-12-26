@@ -61,7 +61,16 @@ if str(ROOT) not in sys.path:      # run as a script: the repository root is not
     sys.path.insert(0, str(ROOT))
 
 from scripts import migration_compare, migration_seed
-from scripts.check_migration_from import IDENTITY_FILE, Failed, Unusable, environment, identity, run, tail
+from scripts.check_migration_from import (
+    COMMAND_TIMEOUT,
+    IDENTITY_FILE,
+    Failed,
+    Unusable,
+    environment,
+    identity,
+    run,
+    tail,
+)
 
 PREFIX = "ctiparsor_restorecheck_"
 CONTAINER_VARIABLE = "CTIPARSOR_TEST_PG_CONTAINER"
@@ -107,8 +116,8 @@ def tools(admin_url: str, container: str | None, server_major: int) -> Tools:
     for program in ("pg_dump", "pg_restore"):
         probe = [*prefix, program, "--version"]
         try:
-            done = subprocess.run(probe, env=env, capture_output=True, text=True)
-        except OSError as exc:            # no docker on this host
+            done = subprocess.run(probe, env=env, capture_output=True, text=True, timeout=COMMAND_TIMEOUT)
+        except (OSError, subprocess.TimeoutExpired) as exc:            # no docker on this host, or it hangs (#1619)
             raise Unusable(f"{' '.join(probe)}: {exc}") from exc
         if done.returncode:
             raise Unusable(f"{' '.join(probe)} exited {done.returncode}: "
@@ -135,7 +144,7 @@ def tool(cmd: list[str], env: dict[str, str] | None, *, stdin: Path | None = Non
 
     with (stdin.open("rb") if stdin else open(os.devnull, "rb")) as given, \
             (private(stdout) if stdout else tempfile.TemporaryFile()) as taken:
-        done = subprocess.run(cmd, stdin=given, stdout=taken, stderr=subprocess.PIPE, env=env)
+        done = subprocess.run(cmd, stdin=given, stdout=taken, stderr=subprocess.PIPE, env=env, timeout=COMMAND_TIMEOUT)
         taken.seek(0)
         out = "" if stdout else taken.read().decode("utf-8", "replace")
     err = done.stderr.decode("utf-8", "replace")
@@ -380,9 +389,12 @@ def check(admin_url: str, container: str | None) -> bool:
         problems = [str(exc) if isinstance(exc, Failed) else f"{type(exc).__name__}: {exc}"]
         print(f"  {problems[0]}")
     finally:
-        with psycopg.connect(admin_url, autocommit=True) as admin:
-            for name in (source, target):
-                admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        try:
+            with psycopg.connect(admin_url, autocommit=True) as admin:
+                for name in (source, target):
+                    admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        except psycopg.Error as exc:  # the verdict stands; the databases left behind are named (#1619)
+            print(f"  could not drop {source} or {target}: {' '.join(str(exc).split())}")
     seconds = time.monotonic() - started
     if problems:
         print(f"FAIL backup and restore: {len(problems)} problem(s) ({seconds:.0f} s)")

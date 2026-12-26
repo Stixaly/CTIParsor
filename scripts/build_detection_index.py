@@ -8,7 +8,11 @@ Run scripts/sync_corpora.py first to fetch/update the local clones. This script
 is offline — it only reads local files.
 
 Usage:
-    python scripts/build_detection_index.py [--config detection_corpora.yaml]
+    python scripts/build_detection_index.py [--config detection_corpora.yaml] [--strict]
+
+A corpus skipped or a file that cannot be read is printed, and the store is built
+from the rest.  --strict exits 1 in that case, for a caller that needs the whole
+store (#1625).
 """
 from __future__ import annotations
 
@@ -28,6 +32,8 @@ from pipeline.detection.registry import load_corpora  # noqa: E402
 def main() -> int:
     ap = argparse.ArgumentParser(description="Build the detection-rule store from local corpus clones.")
     ap.add_argument("--config", default=str(_ROOT / "detection_corpora.yaml"))
+    ap.add_argument("--strict", action="store_true",
+                    help="Exit 1 when a corpus was skipped or a file could not be read")
     args = ap.parse_args()
 
     init_db()
@@ -62,6 +68,9 @@ def main() -> int:
     for row in summary["counts"]:
         print(f"  {row['corpus']:<28} {row['rules']:>6} rules  ({row['license']})")
     print(f"[build] done — {summary['total']} rules across {len(summary['written'])} corpora.")
+    if args.strict and (summary["skipped"] or any(summary["file_errors"].values())):
+        print("[build] --strict: the store is partial (see the lines above).", file=sys.stderr)
+        return 1
     return 0
 
 

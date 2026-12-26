@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -21,6 +22,8 @@ from urllib.parse import quote
 
 KEEP = {"torch"}            # installed from the PyTorch index, never from PyPI
 PIN = re.compile(r"^([A-Za-z0-9_.-]+)==([^\s;\\]+)")
+# Any line that pins a version, whatever PIN reads: a pin left out of the rewrite would keep no hashes (#1664).
+PIN_LINE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\[\],-]*==")
 # Any algorithm pip accepts; a lock may carry sha512 or upper-case hex (#620).
 HASH = re.compile(r"--hash=(sha256|sha384|sha512):([0-9a-fA-F]+)")
 
@@ -53,6 +56,9 @@ def rewrite(path: str) -> tuple[int, int]:
                 j += 1
             blocks.append((i, j, m.group(1), m.group(2)))
             i = j
+        elif PIN_LINE.match(lines[i]):
+            raise SystemExit(f"{path}: line {i + 1} ({lines[i].strip()!r}) is a pin this script cannot rewrite "
+                             "(a pin needs a plain name, and a backslash ending its line): nothing was changed.")
         else:
             i += 1
     wanted = [(n, v) for _, _, n, v in blocks if n.lower() not in KEEP]
@@ -68,8 +74,11 @@ def rewrite(path: str) -> tuple[int, int]:
         hash_lines = [f"    --hash=sha256:{h} \\" for h in new]
         hash_lines[-1] = hash_lines[-1][:-2]
         lines[start + 1:end] = hash_lines
-    with open(path, "w", encoding="utf-8", newline="\n") as out:
+    # Through a temporary file: a crash mid-write must not leave a truncated lock (#1664).
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as out:
         out.write("\n".join(lines))
+    os.replace(tmp, path)
     return len(wanted), changed
 
 
