@@ -115,7 +115,7 @@ def test_stage4_stix_pattern_for_a_cidr_range():
     sco = s4._entity_to_sco(RawEntity(value="203.0.113.0/24", entity_type=T.IPV4))
     assert sco["value"] == "203.0.113.0/24"
     pattern = s4._build_stix_pattern("203.0.113.0/24", sco)
-    assert pattern == "[ipv4-addr:value = '203.0.113.0/24']"
+    assert pattern == "[ipv4-addr:value ISSUBSET '203.0.113.0/24']"
     Pattern(pattern)
 
 
