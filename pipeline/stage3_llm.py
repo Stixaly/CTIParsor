@@ -1730,7 +1730,7 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
         # Stage 3 checkpoint could resume across a change of TTP_VERIFY_MIN.
         # (stage3f_ttp_verify reads the same env var at import; the default is
         # the same 1.)
-        "verify_ttp_min": env_int("TTP_VERIFY_MIN", default=1),
+        "verify_ttp_min": env_bounded_int("TTP_VERIFY_MIN", default=1),
         # #962: the 3d form variants and the consensus disagreement policy
         # change what Stage 3 returns for the same input — a checkpoint must
         # not resume across a change of any of them.

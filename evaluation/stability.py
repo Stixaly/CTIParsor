@@ -444,6 +444,11 @@ SPACED_FILES = ("Форма заявки.zip", "K-Lite Codec Pack.exe")
 SPACED_PAIRS = frozenset(("file", name) for name in SPACED_FILES)
 QUOTED_FILES = "\n".join(f'The malware dropped "{name}" on the host.' for name in SPACED_FILES)
 
+# A dotted name whose last label is no top-level domain is no domain, however it is laid out (#1374).
+DOTTED_NAMES = ("agent.pdb", "net.webclient", "demo.example.com", "files.example.org")
+DOTTED_TEXT = f"The implant logs {', '.join(DOTTED_NAMES)} at start."
+DOTTED_EXPECTED = frozenset({("domain", "demo.example.com"), ("domain", "files.example.org")})
+
 VARIANTS: tuple[Variant, ...] = (
     Variant("line breaks", "newlines replaced by spaces", PLAIN, PLAIN.replace("\n", " "),
             expected=PLAIN_EXPECTED),
@@ -467,6 +472,11 @@ VARIANTS: tuple[Variant, ...] = (
             expected_variant=frozenset({ASP_PAIR}), allowed_added=frozenset({ASP_PAIR})),
     Variant("observables: hash, IPv6, MAC", "the same observables, one per line", SCO_TEXT,
             SCO_TEXT.replace(" and ", "\n"), expected=SCO_EXPECTED),
+    Variant("#1374 code names and domains, one per line", "commas replaced by line breaks", DOTTED_TEXT,
+            "The implant logs at start:\n" + "\n".join(DOTTED_NAMES), expected=DOTTED_EXPECTED),
+    Variant("#1374 code names and domains in a table", "one row per name", DOTTED_TEXT,
+            "| Value | Note |\n|---|---|\n" + "\n".join(f"| {name} | seen |" for name in DOTTED_NAMES),
+            expected=DOTTED_EXPECTED),
     Variant("#1376 Cyrillic file name", "the name on its own line", f"The archive {CYRILLIC_FILE} was sent.",
             f"The archive\n{CYRILLIC_FILE}\nwas sent.", expected=frozenset({("file", CYRILLIC_FILE)})),
     Variant("#1376 spaced file names in code", "quotes replaced by Markdown code", QUOTED_FILES,
@@ -475,7 +485,7 @@ VARIANTS: tuple[Variant, ...] = (
             "\n".join(f"| File name | {name} |" for name in SPACED_FILES), expected=SPACED_PAIRS),
     Variant("#1376 spaced file names in a table column", "the same names under a \"File name\" heading", QUOTED_FILES,
             "| File name | Note |\n|---|---|\n" + "\n".join(f"| {name} | opened |" for name in SPACED_FILES),
-            expected=SPACED_PAIRS, known_lost=SPACED_PAIRS, known_issue=1376),
+            expected=SPACED_PAIRS),
     # Without bounds the whole name is lost, as decided; a fragment ("Pack.exe") would be an unexpected addition.
     Variant("#1376 spaced file names without bounds", "quotes removed", QUOTED_FILES, QUOTED_FILES.replace('"', ""),
             allowed_lost=SPACED_PAIRS),

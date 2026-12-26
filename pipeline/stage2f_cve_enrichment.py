@@ -19,6 +19,7 @@ import urllib.error
 import urllib.request
 
 from api.db import get_conn, now_iso
+from pipeline.cve_ids import possible_year
 from pipeline.env_flags import env_bool
 from pipeline.regex_safety import compile_pattern
 
@@ -35,7 +36,7 @@ class CirclUnavailable(Exception):
 
 
 def is_valid_cve(cve_id: str) -> bool:
-    """Is this a well-formed CVE id?
+    """Is this a well-formed CVE id, of a year a CVE can have?
 
     Called before the id ever reaches a URL. The ids come from a regex over
     attacker-controlled report text, and this function is public, so nothing
@@ -43,7 +44,8 @@ def is_valid_cve(cve_id: str) -> bool:
     """
     if not isinstance(cve_id, str):
         return False
-    return bool(_CVE_PATTERN.match(cve_id.strip().upper()))
+    cve_id = cve_id.strip().upper()
+    return bool(_CVE_PATTERN.match(cve_id)) and possible_year(cve_id)
 
 
 def enrichment_enabled() -> bool:

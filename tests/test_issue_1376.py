@@ -81,3 +81,40 @@ def test_a_hostile_text_stays_linear(text):
     t0 = time.perf_counter()
     s2._extract_bare_filenames(text)
     assert time.perf_counter() - t0 < 2
+
+
+_TABLE = """| SHA-256 | File name | Note |
+|---|---|---|
+| aa | Форма заявки.zip | opened |
+| bb | **K-Lite Codec Pack.exe** | the archive Setup Tool.exe |
+| cc | run the file update.exe | a command |
+| dd | plain.exe | x |
+
+| Value | Comment |
+|---|---|
+| ee | Other Tool Pack.exe |
+"""
+
+
+def test_a_name_with_spaces_is_read_under_a_file_name_heading():
+    files = [e.value for e in s2._extract_bare_filenames(_TABLE)]
+    assert {"Форма заявки.zip", "K-Lite Codec Pack.exe", "update.exe", "plain.exe"} <= set(files)
+    # Neither a command, nor another column, nor another table.
+    assert not {f for f in files if " " in f} - {"Форма заявки.zip", "K-Lite Codec Pack.exe"}
+
+
+def test_the_heading_is_that_of_the_table_and_the_reading_is_linear():
+    assert [v for _, v in s2._names_under_a_heading("| File name |\n\n| Codec Pack.exe |\n")] == []
+    text = "| File name |\n|---|\n" + "| Codec Pack.exe |\r\n" * 20_000
+    names = list(s2._names_under_a_heading(text))
+    assert len(names) == 20_000 and all(text[at:at + len(n)] == n for at, n in names[:50])
+
+
+def test_a_cell_that_lists_several_files_gives_each_one():
+    text = "| File name | Note |\n|---|---|\n| Setup Tool.exe, Other Tool.exe; Setup Tool.exe | x |\n"
+    assert [text[at:at + len(v)] for at, v in s2._names_under_a_heading(text)] == [
+        "Setup Tool.exe", "Other Tool.exe", "Setup Tool.exe"]
+    assert [e.value for e in s2._extract_bare_filenames(text)] == ["Setup Tool.exe", "Other Tool.exe"]
+    # On a row, where the cell is not split, two files are never one name.
+    assert not [e.value for e in s2._extract_bare_filenames("| File name | Setup Tool.exe, Other Tool.exe |")
+                if "," in e.value]
