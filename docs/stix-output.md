@@ -232,7 +232,10 @@ descriptions Stage 4 writes are Markdown. The code is in
 `pipeline/markdown_text.py` (escaping).
 
 - **Relationships.** A title (the source and target names in bold, the verb in
-  code; no ids, since relationship ids are random), the sentence the report
+  code; no ids, since relationship ids are random), a `**Claim:**` line when the
+  report denies the link, gives it as probable or as a hypothesis, places it in the
+  past or attributes it to a third party (OpenCTI drops the `x_assertion_*`
+  properties at import, #954), the sentence the report
   quotes as a blockquote when it states the link, a `**Why:**` sentence that
   depends on how CTIParsor built the link, then `**Evidence:**` (the grade) and
   `**Confidence:**` (0–100). A policy rule or a targeted location says that it is

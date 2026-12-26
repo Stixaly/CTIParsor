@@ -40,6 +40,32 @@ def test_extracted_with_quote_has_the_full_text():
     )
 
 
+_PLAIN = {"x_assertion_polarity": "affirmed", "x_assertion_modality": "certain",
+          "x_assertion_epoch": "current", "x_assertion_source": "report"}
+
+
+@pytest.mark.parametrize(("status", "claim"), [
+    ({"x_assertion_polarity": "denied"}, "The report **denies** this link."),
+    ({"x_assertion_modality": "probable"}, "The report gives it as probable, not certain."),
+    ({"x_assertion_modality": "hypothetical"}, "The report gives it as a hypothesis, not a fact."),
+    ({"x_assertion_epoch": "past"}, "The report places it in the past."),
+    ({"x_assertion_source": "named_third_party"}, "The report attributes it to a third party."),
+    ({"x_assertion_polarity": "denied", "x_assertion_epoch": "past"},
+     "The report **denies** this link; the report places it in the past."),
+])
+def test_a_claim_the_report_does_not_plainly_affirm_says_so(status, claim):
+    """#954: OpenCTI drops the x_ properties, so the description must carry the status."""
+    text = justify(_sro(**{**_PLAIN, **status}, x_evidence_text="A sentence."), {"origin": "extracted"}, NAMES)
+    assert text.split("\n\n")[1] == f"**Claim:** {claim}"
+    assert _why(text) == "The report speaks of this link in the sentence quoted above."
+
+
+def test_a_plain_claim_keeps_its_description():
+    sro = _sro(confidence=85, x_evidence_text="A sentence.")
+    origin = {"origin": "extracted"}
+    assert justify({**sro, **_PLAIN}, origin, NAMES) == justify(sro, origin, NAMES)
+
+
 def test_policy_pin_cosentence_has_the_full_text():
     sro = _sro(confidence=60, x_evidence_label="assessed",
                x_policy_rule="pin-actor-malware", x_pin_evidence="cosentence")

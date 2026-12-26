@@ -214,7 +214,7 @@ change to these headers should be recorded here with its reason.
 
 ## Offline by default
 No telemetry and no analytics. Each outbound call below is optional or started by an
-operator or an analyst; nothing else leaves the host:
+operator or an analyst; the running service makes no other outbound call:
 - **the LLM provider** named by `LLM_PROVIDER`: `anthropic`, `gemini` and `mistral`
   are hosted, `vllm`, `ollama` and `lmstudio` are local. It serves Stage 3 and, under
   `VISION_PROVIDER=auto` (the default), the figures of Stage 1f. A hosted provider gets
@@ -223,12 +223,28 @@ operator or an analyst; nothing else leaves the host:
   exchange and the JWKS (`api/auth/oidc.py`);
 - **CIRCL** (`cve.circl.lu`), when `CVE_ENRICHMENT` is true; it is off by default
   (`pipeline/stage2f_cve_enrichment.py`);
-- **the detection corpora**: `git` fetches of HTTPS remotes, with the ambient git
-  credentials (`scripts/sync_corpora.py`, `pipeline/detection/sync.py`);
+- **the OpenCTI export**, when an analyst starts it (`POST /api/jobs/{job_id}/export/opencti`):
+  the job's validated bundle, sent with the token of `OPENCTI_TOKEN_FILE` to a destination an
+  administrator registered. Its preview (`.../export/opencti/preview`) sends the names and
+  aliases of the bundle's objects, to look them up. No destination is registered by default,
+  and a report above the destination's `max_tlp` is refused (`api/routes/export.py`,
+  `api/opencti_client.py`);
+- **the TAXII push**, when an analyst starts it (`POST /api/jobs/{job_id}/push/taxii` or
+  `main.py --push-taxii`): the same bundle, to the one collection of `TAXII_SERVER_URL`,
+  which is empty by default. A bundle above `TAXII_MAX_TLP` (GREEN by default) is refused
+  (`api/taxii_client.py`);
+- **the detection corpora**, when an operator or an administrator syncs them: `git` fetches
+  of HTTPS remotes, with the ambient git credentials, and the download of a corpus
+  published as a tarball, with its `.md5` (`scripts/sync_corpora.py`,
+  `pipeline/detection/sync.py`). No report content is sent;
 - **URLs an analyst submits** for capture (`POST /api/ingest/url`): the page, the
   subresources its renderer requests and the redirects they answer with
   (`pipeline/web_capture.py`);
 - **model downloads** from the Hugging Face hub, once, then cached (`docker/entrypoint.sh`).
+
+Installing and maintaining CTIParsor uses the network too: the Python and npm packages, the
+images, and the scripts an operator runs by hand, such as `scripts/download_attack.py` and
+`scripts/audit_cti_corpora.py`. None of these scripts sends report content.
 
 With no API key the pipeline still produces valid STIX.
 

@@ -3769,6 +3769,12 @@ def _set_sco_indicator(sco_id_to_indicator: dict, sco_id: str, indicator, scheme
         sco_id_to_indicator[sco_id] = indicator
 
 
+def _address_operator(value: str) -> str:
+    """The comparison an IP pattern needs: a range (CIDR) matches the addresses in it with
+    ISSUBSET, where `=` would match only an object whose value is the range itself (#1385)."""
+    return "ISSUBSET" if "/" in value else "="
+
+
 def _build_stix_pattern(ioc_value: str, sco) -> str | None:
     """Builds a STIX 2.1 pattern string from a SCO object."""
     sco_type = sco.get("type", "") if hasattr(sco, "get") else ""
@@ -3789,9 +3795,9 @@ def _build_stix_pattern(ioc_value: str, sco) -> str | None:
         # resource still matches); only the path's own wildcards are escaped.
         return f"[url:value LIKE '%://{_escape_stix_like(host.lower() + '/' + path)}%']"
     if sco_type == "ipv4-addr":
-        return f"[ipv4-addr:value = '{esc}']"
+        return f"[ipv4-addr:value {_address_operator(ioc_value)} '{esc}']"
     elif sco_type == "ipv6-addr":
-        return f"[ipv6-addr:value = '{esc}']"
+        return f"[ipv6-addr:value {_address_operator(ioc_value)} '{esc}']"
     elif sco_type == "domain-name":
         return f"[domain-name:value = '{esc}']"
     elif sco_type == "url":
