@@ -32,8 +32,12 @@ quotes, and on the order of the passages when they were equal.
 3. **A denial that nothing contradicts ships, marked `denied`**, as ADR-0119 decided. A statement that the verification
    could not decide does not count as a contradiction: it waits for review with its own reason, and the verified denial ships.
 4. **The pipeline draws no chronology from the two.** It does not turn "used in 2022, not in 2025" into an end date.
-5. **To export the denial, the analyst rejects the statement and accepts the denial.** Accepting both is not
-   covered yet (see below).
+5. **To export the denial, the analyst rejects the statement and accepts the denial.** With both accepted, the statement
+   ships: one bundle carries one relationship for one triple.
+6. **Stage 4, the alias merge (4b) and the merge with a STIX bundle the analyst supplied (ADR-0090) follow the same rule.** Two rows can name one threat differently: a passage states
+   a relationship of APT29 and another denies it of Cozy Bear. Both rows resolve to one object. The denial is then left
+   out, whatever the order of the rows, and gives the statement neither its dates nor its quote. The mapping ledger lists
+   it as `dropped`, reason `opposite_polarity`.
 
 The rule holds whether the two passages carry disjoint dates, the same date or none: a missing date does not say that the
 periods are the same.
@@ -58,10 +62,12 @@ periods are the same.
 
 ## Not covered
 
-- **Stage 4.** It still joins the dates of two rows that give one triple. This happens when the analyst accepts the
-  denial without rejecting the statement, and with two names of one threat. The merge compares names as written. When a passage states a relationship about APT29 and
-  another denies it about Cozy Bear, both rows reach Stage 4, which resolves them to one object. The
-  rule must be applied there too (#1406 stays open for it).
+- **A denial left out in Stage 4 is not put back in review.** The merge of the chunks compares names as written. A
+  denial under another name of the same threat is therefore an ordinary row: only the ledger, and the graph that reads
+  it, say why it is not in the bundle.
+- **A target built from the report's lists.** A country or sector the report lists gives a `targets` relationship with no
+  quote. A denial of it that has a quote still replaces it, as any quoted row does.
+- **Bundles already built** are not reported as out of date: the registry of bundle changes has no line for this one yet.
 - **The other statuses.** Two statements, one certain and one hypothetical, or one made by a named third party, are still
   merged into one, whose status is that of the better quote.
 - **Whether the model reads a polarity correctly.** This rule changes what is done with it, not how it is read.

@@ -68,11 +68,13 @@ from pipeline.report_markdown import opencti_file, report_description
 from pipeline.stage3_llm import LLMEnrichmentResult
 from pipeline.stage4b_graph_completion import (
     HELD_FOR_REVIEW,
+    OPPOSITE_POLARITY,
     REJECTED_BY_ANALYST,
     CompletionStats,
     RefusedRelationship,
     both_directions,
     complete_graph,
+    denies,
     stated_by_the_report,
 )
 from pipeline.stix_access import field as _field
@@ -898,6 +900,12 @@ class _NameIndex:
 def _key(value: str) -> str:
     """Name-index key: stripped and lower-cased, as stix_ids normalises (#784)."""
     return value.strip().lower()
+
+
+def _denied(rel: Any) -> bool:
+    """Whether the row says that the relationship does not hold (ADR-0119)."""
+    polarity = getattr(getattr(rel, "assertion", None), "polarity", None)
+    return str(getattr(polarity, "value", polarity)) == "denied"
 
 
 def _coref_chain_prop(rel: Any) -> list[dict[str, Any]] | None:
@@ -2318,6 +2326,9 @@ def build_stix_bundle(
                 return o.id
         return None
 
+    def _is_denial(stix_id: str) -> bool:
+        return any(denies(o) for o in stix_objects if _field(o, "id") == stix_id)
+
     # A rejected relationship stays rejected, and a held one waits for its
     # analyst (ADR-0013, amendment 2026-10-26): each row that does not ship is
     # resolved as if it did, and none of the builders that have no row of
@@ -2374,7 +2385,9 @@ def build_stix_bundle(
     # --- SROs — semantic relationships (deduplicated, spec-validated) ---
     # Reuses the shared seen_rel_keys set so a semantic edge that duplicates a
     # targets/indicates edge created above is also collapsed.
-    for _row, rel in enumerate(llm_result.relationships):
+    # The denials come last, so the statement of the same triple is already there,
+    # whatever the order of the rows (ADR-0156).
+    for _row, rel in sorted(enumerate(llm_result.relationships), key=lambda item: _denied(item[1])):
         if _row in _held_rows and generic_review is not None:
             _held = _held_rows[_row]
             led.relationship(rel, "dropped", reason=HELD_FOR_REVIEW, detail=generic_review.held[_row],
@@ -2444,8 +2457,6 @@ def build_stix_bundle(
                              source_ref=source.id, target_ref=target.id)
             continue
 
-        if generic_review is not None:
-            generic_review.shipped.add(_row)
         _row_times = list(getattr(rel, "times", None) or [])
         _existing_id = _existing_rel_id(rel_key) if rel_key in seen_rel_keys else None
         if rel_key in seen_rel_keys and _existing_id is None:
@@ -2455,6 +2466,15 @@ def build_stix_bundle(
             # normally below, never "merged" into a null stix_id.
             logger.warning(f"[Stage 4] seen triple {rel_key} has no SRO in the bundle; "
                            f"emitting this row instead of merging into None")
+        if (_existing_id is not None and _denied(rel) and not _is_denial(_existing_id)
+                and led.objects.get(_existing_id, {}).get("origin") != "targeted_location"):
+            # ADR-0156: the bundle states this relationship.  A denial of it is
+            # not a copy: it gives the edge neither its dates nor its quote.
+            led.relationship(rel, "dropped", reason=OPPOSITE_POLARITY, source_ref=source.id,
+                             target_ref=target.id)
+            continue
+        if generic_review is not None:
+            generic_review.shipped.add(_row)
         if _existing_id is not None:
             # A duplicate (source, type, target) triple -- normally just noise
             # (two chunks reporting the same edge), but can also be two DB rows

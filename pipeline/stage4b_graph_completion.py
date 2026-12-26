@@ -568,20 +568,36 @@ def _with_merged_times(kept, dup, mode: str):
         return None
 
 
+#: The ledger's reason for a denial that is not shipped because the bundle states
+#: the same relationship (ADR-0156).
+OPPOSITE_POLARITY = "opposite_polarity"
+
+
+def denies(rel) -> bool:
+    """Whether a relationship object says that the relationship does not hold (ADR-0119)."""
+    return rel.get("x_assertion_polarity") == "denied"
+
+
 def _rewrite_refs(stix_objects: list, remap: dict[str, str],
                   stats: Optional[CompletionStats] = None, mode: str = "faithful") -> None:
     """Point every relationship's source/target at the canonical id; drop the
-    resulting self-loops and exact duplicates.  With `stats`, record each drop
+    resulting self-loops and exact duplicates.  A denial of a relationship that
+    another edge states goes too, with its dates (ADR-0156).  With `stats`, record each drop
     and rewrite (the mapping ledger reports them, ADR-0061)."""
     seen: dict[tuple[str, str, str], str] = {}
     kept_at: dict[tuple[str, str, str], int] = {}      # key -> index in `out`
     out: list = []
+
+    def ends(o) -> tuple[str, str]:
+        return remap.get(o.get("source_ref"), o.get("source_ref")), remap.get(o.get("target_ref"), o.get("target_ref"))
+
+    stated = {(ends(o)[0], o.get("relationship_type"), ends(o)[1])
+              for o in stix_objects if _is_rel(o) and not denies(o)}
     for o in stix_objects:
         if not _is_rel(o):
             out.append(o)
             continue
-        src = remap.get(o.get("source_ref"), o.get("source_ref"))
-        tgt = remap.get(o.get("target_ref"), o.get("target_ref"))
+        src, tgt = ends(o)
         if src == tgt:
             # self-loop created by the merge
             if stats is not None:
@@ -589,6 +605,10 @@ def _rewrite_refs(stix_objects: list, remap: dict[str, str],
                     {"id": _oid(o), "reason": "self_loop_after_alias_merge"})
             continue
         key = (src, o.get("relationship_type"), tgt)
+        if key in stated and denies(o):
+            if stats is not None:
+                stats.removed_relationships.append({"id": _oid(o), "reason": OPPOSITE_POLARITY})
+            continue
         if key in seen:
             # The duplicate's dates are the kept edge's too: "Alpha uses X in
             # 2021" and "Beta uses X in 2024" are one edge with both (#305).

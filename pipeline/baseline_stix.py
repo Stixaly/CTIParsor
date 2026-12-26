@@ -2167,8 +2167,13 @@ def merge_baseline(stix_objects: list, baseline: BaselineBuild) -> MergeResult:
             triple = (field(base, "source_ref"), field(base, "relationship_type"), field(base, "target_ref"))
             seen.setdefault(triple, _str(base, "id"))
 
-    from pipeline.stage4b_graph_completion import stated_by_the_report
+    from pipeline.stage4b_graph_completion import OPPOSITE_POLARITY, denies, stated_by_the_report
 
+    # The triples a relationship states: a denial of one is no copy of it (ADR-0156).
+    states = {(remap.get(_str(o, "source_ref"), _str(o, "source_ref")), field(o, "relationship_type"),
+               remap.get(_str(o, "target_ref"), _str(o, "target_ref")))
+              for o in (*parsed, *(o for o in rest if _str(o, "id") not in gone))
+              if field(o, "type") == "relationship" and not denies(o)}
     out = list(parsed)
     position = {_str(o, "id"): i for i, o in enumerate(out)}
     upserted: dict[str, tuple[dict, tuple[str, ...]]] = {}
@@ -2197,6 +2202,8 @@ def merge_baseline(stix_objects: list, baseline: BaselineBuild) -> MergeResult:
             removed.append({"id": oid, "reason": "baseline_rejected"})
         elif source == target:
             removed.append({"id": oid, "reason": "self_loop_after_baseline_merge"})
+        elif triple in states and denies(new):
+            removed.append({"id": oid, "reason": OPPOSITE_POLARITY})
         elif triple in seen:
             removed.append({"id": oid, "reason": "duplicate_after_baseline_merge", "kept": seen[triple]})
             if seen[triple] in kept and stated_by_the_report(new):

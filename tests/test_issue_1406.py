@@ -83,3 +83,104 @@ def test_the_analyst_sees_the_denial_and_the_rebuilt_bundle_carries_the_statemen
              if o["type"] == "relationship" and o["relationship_type"] == "uses"]
     assert (sro["x_assertion_polarity"], sro["x_evidence_text"]) == ("affirmed", STATED)
     assert "2022" in json.dumps(sro["x_temporal_assertions"]) and "2025" not in json.dumps(sro["x_temporal_assertions"])
+
+
+# ── Stage 4 and the alias merge: two names of one threat ─────────────────────
+
+def _bundle(rels, actors):
+    from pipeline.bundle_ledger import MappingLedger
+    from pipeline.stage4_stix_mapping import build_stix_bundle
+    ledger = MappingLedger()
+    bundle = build_stix_bundle([], LLMEnrichmentResult(threat_actors=list(actors), malware_families=["Nacre"],
+                                                       relationships=rels), "r", ledger=ledger)
+    edges = [json.loads(o.serialize()) for o in bundle.objects if o["type"] == "relationship"]
+    return [e for e in edges if e["relationship_type"] == "uses"], ledger.to_dict()
+
+
+def _named(rel, actor):
+    return rel.model_copy(update={"source_value": actor})
+
+
+def test_stage_4_keeps_the_statement_when_another_name_carries_the_denial():
+    stated = _named(_rel(STATED, year="2022"), "APT29")
+    denied = _named(_rel(DENIED, denied=True, year="2025"), "Cozy Bear")
+    bundles = []
+    for order in permutations((stated, denied, stated)):
+        [sro], ledger = _bundle(list(order), actors=("APT29", "Cozy Bear"))
+        assert (sro["x_assertion_polarity"], sro["x_evidence_text"]) == ("affirmed", STATED)
+        assert "2025" not in json.dumps(sro["x_temporal_assertions"])
+        [left_out] = [r for r in ledger["relationships"] if r["outcome"] == "dropped"]
+        assert (left_out["reason"], left_out["source_value"]) == ("opposite_polarity", "Cozy Bear")
+        bundles.append(sro["x_temporal_assertions"])
+    assert all(b == bundles[0] for b in bundles)
+
+
+def test_stage_4_still_ships_a_denial_alone_with_the_dates_of_its_copies():
+    copies = [_named(_rel("One.", denied=True, year="2022"), "APT29"),
+              _named(_rel("Two.", denied=True, year="2025"), "Cozy Bear")]
+    [sro], ledger = _bundle(copies, actors=("APT29", "Cozy Bear"))
+    assert sro["x_assertion_polarity"] == "denied"
+    assert all(year in json.dumps(sro["x_temporal_assertions"]) for year in ("2022", "2025"))
+    assert [r["outcome"] for r in ledger["relationships"]] == ["emitted", "merged"]
+
+
+@pytest.mark.parametrize("denial_first", [True, False])
+def test_the_alias_merge_leaves_the_denial_out(denial_first):
+    import stix2
+
+    from pipeline.stage4b_graph_completion import CompletionStats, _rewrite_refs
+    kept, absorbed = (stix2.ThreatActor(name=n) for n in ("Orion", "Orion Team"))
+    nacre = stix2.Malware(name="Nacre", is_family=True)
+
+    def edge(source, polarity, year):
+        return stix2.Relationship(source, "uses", nacre, allow_custom=True, x_assertion_polarity=polarity,
+                                  x_temporal_assertions=[{"role": "within", "time_text": year, "value": year,
+                                                          "status": "verified"}])
+
+    stated, denial = edge(kept, "affirmed", "2022"), edge(absorbed, "denied", "2025")
+    objects = [kept, nacre, *((denial, stated) if denial_first else (stated, denial))]
+    stats = CompletionStats()
+    _rewrite_refs(objects, {absorbed.id: kept.id}, stats)
+    [left] = [o for o in objects if o["type"] == "relationship"]
+    assert left["id"] == stated["id"] and "2025" not in left.serialize()
+    assert stats.removed_relationships == [{"id": denial["id"], "reason": "opposite_polarity"}]
+
+
+def test_the_ledger_says_why_the_alias_merge_left_a_denial_out():
+    from pipeline.bundle_ledger import MappingLedger
+    ledger = MappingLedger()
+    ledger.relationship(_rel(DENIED, denied=True), "emitted", stix_id="relationship--1")
+    ledger.apply_alias_merge({}, [{"id": "relationship--1", "reason": "opposite_polarity"}], {})
+    [row] = ledger.to_dict()["relationships"]
+    assert (row["outcome"], row["reason"]) == ("dropped", "opposite_polarity") and "stix_id" not in row
+
+
+def test_a_denial_left_out_is_not_counted_as_shipped():
+    from pipeline.generic_relations import GenericReview
+    from pipeline.stage4_stix_mapping import build_stix_bundle
+    review = GenericReview(decided=frozenset({0, 1}))
+    rels = [_rel(DENIED, denied=True), _rel(STATED)]
+    build_stix_bundle([], LLMEnrichmentResult(threat_actors=["Orion"], malware_families=["Nacre"], relationships=rels),
+                      "r", generic_review=review)
+    assert review.shipped == {1}
+
+
+def test_a_denial_adds_nothing_to_the_relationship_of_a_supplied_bundle():
+    """(ADR-0090) The analyst's bundle states it, or an extracted edge that the match moved does."""
+    import stix2
+
+    from pipeline import baseline_stix as bs
+    actor, nacre = stix2.ThreatActor(name="Orion"), stix2.Malware(name="Nacre", is_family=True)
+    base = stix2.Relationship(actor, "uses", nacre)
+    denial = stix2.Relationship(actor, "uses", nacre, start_time="2025-01-01T00:00:00Z", description=DENIED,
+                                x_assertion_polarity="denied", allow_custom=True)
+    stated = stix2.Relationship(actor, "uses", nacre, x_assertion_polarity="affirmed", allow_custom=True)
+    for given, new, left in (([base], [denial], base), ([], [denial, stated], stated)):
+        index, _, bundle = bs.intake(stix2.Bundle(objects=[actor, nacre, *given]).serialize().encode(), validate=False)
+        assert index is not None
+        objects = list(new)
+        build = bs.BaselineBuild(index=index, objects={o["id"]: o for o in bundle["objects"]})
+        result = bs.merge_baseline(objects, build)
+        [edge] = [o for o in objects if o["type"] == "relationship"]
+        assert edge["id"] == left["id"] and "2025" not in edge.serialize() and result.upserted == {}
+        assert {"id": denial["id"], "reason": "opposite_polarity"} in result.removed_relationships
