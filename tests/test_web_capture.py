@@ -723,94 +723,32 @@ def test_a_nul_byte_is_refused_before_any_resolution(url, monkeypatch):
         web_capture._resolve_all("public.example\x00.internal")
 
 
-# ── #1201: a response body must not be read past the cap in memory ──────────────
-
-class _FakeResponse:
-    """What the capture reads of a Playwright response: headers, status, and a body counted per read."""
-
-    def __init__(self, status=200, headers=None, body=b""):
-        self.status = status
-        self.headers = {name.lower(): value for name, value in (headers or {}).items()}
-        self._body = body
-        self.body_reads = 0
-
-    def body(self):
-        self.body_reads += 1
-        return self._body
-
-
-@pytest.mark.parametrize("encoding", ["gzip", "br", "gzip, br"])
-def test_an_encoded_response_without_content_length_is_refused_unread(encoding):
-    """Content-Encoding with no Content-Length: nothing bounds the decoded body, so the
-    response is refused before body() is ever called (#1201)."""
-    response = _FakeResponse(200, {"Content-Encoding": encoding}, body=b"x" * 10)
-    with pytest.raises(web_capture._ResponseTooLarge, match="content-encoding"):
-        web_capture._refuse_encoded_response(response, max_bytes=1000)
-    with pytest.raises(web_capture._ResponseTooLarge, match="content-encoding"):
-        web_capture._read_bounded_body(response, max_bytes=1000)
-    assert response.body_reads == 0
-
-
-@pytest.mark.parametrize("headers", [
-    {},
-    {"Content-Encoding": "identity"},
-    {"Content-Encoding": "gzip", "Content-Length": "23"},
-])
-def test_an_encoded_response_with_a_declared_length_is_not_refused_by_the_encoding_rule(headers):
-    """A declared Content-Length bounds the bytes on the wire, so the encoding rule lets the
-    response through to the size checks (#1201; the decoded size is the documented residual)."""
-    response = _FakeResponse(200, headers, body=b"x" * 3)
-    web_capture._refuse_encoded_response(response, max_bytes=1000)
-    assert web_capture._read_bounded_body(response, max_bytes=1000) == b"x" * 3
-    assert response.body_reads == 1
-
-
-class _FakeRoute:
-    """A route whose fetch() answers from a table and records the headers of each hop sent."""
-
-    def __init__(self, answers):
-        self.answers = answers
-        self.sent: list[dict] = []
-
-    def fetch(self, **kwargs):
-        self.sent.append(kwargs)
-        return self.answers.get(kwargs["url"], _FakeResponse(200, body=b"ok"))
-
-
-class _FakeRequest:
-    def __init__(self, url, headers):
-        self.url = url
-        self.method = "GET"
-        self.headers = headers
-        self.post_data_buffer = None
-
+# ── #1201: what the capture asks of a server ───────────────────────────────────
 
 def test_every_fetch_asks_for_identity_encoding(monkeypatch):
-    """The fetch sends accept-encoding: identity, overriding whatever the browser offered, so
-    a compliant server sends no compression and a Content-Length means the real size (#1201)."""
+    """The fetch sends accept-encoding: identity, whatever the browser offered (#1201)."""
     monkeypatch.setattr(web_capture, "validate_url", lambda raw_url: raw_url)
-    route = _FakeRoute({"https://a.example/pic.png": _FakeResponse(200, {"Content-Length": "2"}, b"ok")})
+    sent = []
 
-    web_capture._fetch_following_redirects(
-        route, _FakeRequest("https://a.example/pic.png", {"Accept-Encoding": "gzip, deflate, br", "Accept": "*/*"}),
-        timeout_ms=1000, max_bytes=1000,
-    )
+    class _Request:
+        url = "https://a.example/pic.png"
+        method = "GET"
+        headers = {"Accept-Encoding": "gzip, deflate, br", "Accept": "*/*"}
+        post_data_buffer = None
 
-    assert route.sent[0]["headers"]["accept-encoding"] == "identity"
-    assert route.sent[0]["headers"]["Accept"] == "*/*"
+    def send(url, *, method, headers, body):
+        sent.append(headers)
+        return web_capture.FetchedResponse(200, {}, b"ok")
+
+    web_capture._fetch_following_redirects(_Request(), send)
+
+    assert sent == [{"Accept": "*/*", "accept-encoding": "identity"}]
 
 
-def test_an_encoded_hop_without_content_length_is_refused_before_the_redirect_is_followed(monkeypatch):
-    """The rule applies to every hop, not only the final response: a 302 answered gzip-chunked
-    is refused without reading its body and its Location is never followed (#1201)."""
-    monkeypatch.setattr(web_capture, "validate_url", lambda raw_url: raw_url)
-    bomb = _FakeResponse(302, {"Location": "https://a.example/next", "Content-Encoding": "gzip"})
-    route = _FakeRoute({"https://a.example/start": bomb})
-
-    with pytest.raises(web_capture._ResponseTooLarge, match="content-encoding"):
-        web_capture._fetch_following_redirects(
-            route, _FakeRequest("https://a.example/start", {}), timeout_ms=1000, max_bytes=1000,
-        )
-
-    assert bomb.body_reads == 0
-    assert len(route.sent) == 1
+@pytest.mark.parametrize("proxy", ["socks5://capture-proxy:1080", "http://"])
+def test_a_proxy_the_capture_cannot_use_is_refused_not_bypassed(monkeypatch, tmp_path, proxy):
+    """A proxy of another kind stops the capture; going direct instead would skip its filter (#1201)."""
+    monkeypatch.setattr(web_capture, "_PLAYWRIGHT_AVAILABLE", True)
+    monkeypatch.setenv("CTIPARSOR_CAPTURE_PROXY", proxy)
+    with pytest.raises(web_capture.CaptureUnavailable, match="CTIPARSOR_CAPTURE_PROXY cannot be used"):
+        web_capture.capture_url_to_pdf("https://example.com/", tmp_path / "o.pdf")

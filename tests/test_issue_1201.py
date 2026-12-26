@@ -1,14 +1,11 @@
 # tests/test_issue_1201.py
 """
-A response body must not be read past CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES in memory (#1201).
+No process of a capture holds a response body past CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES (#1201).
 
-`route.fetch` cannot stream: `response.body()` decodes and returns the whole body, so on the
-base a gzip answer — chunked, hence without a Content-Length for `_refuse_declared_length`
-to catch — was decompressed into memory before the cap was applied.  A few MiB of gzip can
-decode to GiB.  The fix asks every fetch for `accept-encoding: identity` and refuses a
-response that carries a `Content-Encoding` with no `Content-Length` before its body is read.
-(The rule's exact semantics — what is refused, what still passes — are unit-tested in
-tests/test_web_capture.py, which runs without a browser.)
+Playwright's `route.fetch` receives and decompresses the whole body in its own driver
+process before it returns, so a check made afterwards on the headers or on the body comes
+too late, whatever this process measures of itself.  The memory is therefore measured
+here on the driver.  The client that replaces it is tested in test_capture_fetch.py.
 
 These run a real headless Chromium against a loopback HTTP server, like
 test_web_capture_redirects_801.py: 127.0.0.1 stands for the public host and `validate_url`
@@ -16,15 +13,18 @@ is replaced so that only it is public.  Nothing leaves the machine.
 """
 import gzip
 import logging
-import resource
+import os
 import threading
+import time
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
 
 from pipeline import web_capture
+from pipeline.capture_fetch import PER_HOST
 from pipeline.web_capture import CaptureError, capture_url_to_pdf
 
 _CHROMIUM_PROBLEM = web_capture.check_chromium_installed()
@@ -33,13 +33,12 @@ pytestmark = pytest.mark.skipif(
     reason=f"needs a real Chromium: {_CHROMIUM_PROBLEM}",
 )
 
-# The cap under test, set through the variable the capture reads per run, and the fixed margin
-# the memory measurement allows on top of it.
+# The cap under test, set through the variable the capture reads per run, and the growth
+# allowed on top of it: the driver's own memory varies by tens of MiB during a capture.
 _CAP = 1 * 1024 * 1024
-_MEM_MARGIN = 16 * 1024 * 1024
-# Decoded size of the gzip bomb: above cap + margin, so a body read into memory is caught by the
-# measurement, and small enough to decode quickly on a loaded machine.
-_BOMB_DECODED = 64 * 1024 * 1024
+_MEM_MARGIN = 100 * 1024 * 1024
+# Decoded size of the gzip bomb, far above cap + margin.
+_BOMB_DECODED = 400 * 1024 * 1024
 
 # Long enough that the rendered text clears the capture's minimum (200 characters).
 ARTICLE = "Threat actor campaign analysis with indicators and observables. " * 8
@@ -87,27 +86,23 @@ def _serve_chunked_gzip(handler, payload: bytes) -> None:
     _write_chunked(handler, gzip.compress(payload, compresslevel=6))
 
 
+def _bomb() -> bytes:
+    compressor = zlib.compressobj(6, wbits=31)
+    block = bytes(1024 * 1024)
+    pieces = [compressor.compress(block) for _ in range(_BOMB_DECODED // len(block))]
+    return b"".join(pieces) + compressor.flush()
+
+
 def _serve_gzip_bomb(handler) -> None:
-    """A gzip answer that decodes to _BOMB_DECODED bytes, streamed so this process never holds
-    the decoded size: only the compressed stream passes through here."""
+    """The bomb with its Content-Length, which is under the cap: only decoding shows its size."""
+    body = _bomb()
+    assert len(body) < _CAP
     handler.send_response(200)
     handler.send_header("Content-Type", "text/html; charset=utf-8")
     handler.send_header("Content-Encoding", "gzip")
-    handler.send_header("Transfer-Encoding", "chunked")
+    handler.send_header("Content-Length", str(len(body)))
     handler.end_headers()
-    compressor = zlib.compressobj(6, zlib.DEFLATED, 16 + 15)  # gzip wrapper
-    block = b"A" * (1024 * 1024)
-    remaining = _BOMB_DECODED
-    while remaining > 0:
-        n = min(remaining, len(block))
-        piece = compressor.compress(block[:n])
-        remaining -= n
-        if piece:
-            handler.wfile.write(f"{len(piece):x}\r\n".encode() + piece + b"\r\n")
-    tail = compressor.flush()
-    if tail:
-        handler.wfile.write(f"{len(tail):x}\r\n".encode() + tail + b"\r\n")
-    handler.wfile.write(b"0\r\n\r\n")
+    handler.wfile.write(body)
 
 
 def _serve_plain(handler, text: str) -> None:
@@ -171,74 +166,227 @@ def make_server():
         server.close()
 
 
-def _peak_rss_bytes() -> int:
-    """Peak RSS of this process; ru_maxrss is in KiB on Linux."""
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+class _DriverMemory:
+    """Samples the resident memory of Playwright's driver, a child process, during a capture."""
+
+    def __init__(self):
+        self.sizes: list[int] = []
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._sample, daemon=True)
+
+    @staticmethod
+    def _driver_rss() -> int:
+        for process in Path("/proc").glob("[0-9]*"):
+            try:
+                command = (process / "cmdline").read_bytes()
+                if b"playwright" not in command or b"run-driver" not in command:
+                    continue
+                status = (process / "status").read_text()
+            except OSError:
+                continue    # the process ended while it was read
+            fields = dict(line.split(":", 1) for line in status.splitlines() if ":" in line)
+            if int(fields["PPid"]) == os.getpid() and "VmRSS" in fields:
+                return int(fields["VmRSS"].split()[0]) * 1024
+        return 0
+
+    def _sample(self):
+        while not self._stop.is_set():
+            size = self._driver_rss()
+            if size:
+                self.sizes.append(size)
+            time.sleep(0.02)
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join()
 
 
-def _refused_for_encoding(caplog) -> bool:
-    """Whether the route filter logged a refusal that names the Content-Encoding — a refusal
-    measured after reading the body logs its size instead."""
-    return any("content-encoding" in rec.getMessage() for rec in caplog.records)
-
-
-def test_a_gzip_body_decoding_past_the_cap_is_refused_without_being_read(
+def test_a_compressed_body_past_the_cap_reaches_neither_the_driver_nor_the_page(
     make_server, only_127_0_0_1_is_public, tmp_path, caplog
 ):
-    """A chunked gzip answer that decodes to 64 MiB against a 1 MiB cap is refused, and the
-    process peak RSS grows by less than cap + margin: the body is never decoded into memory
-    (#1201).  On the base the same answer is refused only AFTER being read whole, so the
-    memory assertion fails there."""
-    server = make_server({"/bomb": _serve_gzip_bomb})
+    """400 MiB in a gzip of 400 KiB, against a cap of 1 MiB: the driver does not grow (#1201)."""
+    server = make_server({"/bomb": _serve_gzip_bomb, "/article": lambda h: _serve_plain(h, ARTICLE)})
 
-    before = _peak_rss_bytes()
+    with _DriverMemory() as normal:
+        capture_url_to_pdf(f"{server.url}/article", tmp_path / "ok.pdf", timeout_ms=60_000)
     with caplog.at_level(logging.INFO, logger="pipeline.web_capture"):
-        with pytest.raises(CaptureError):
-            capture_url_to_pdf(f"{server.url}/bomb", tmp_path / "out.pdf", timeout_ms=120_000)
-    growth = _peak_rss_bytes() - before
+        with _DriverMemory() as attacked, pytest.raises(CaptureError):
+            capture_url_to_pdf(f"{server.url}/bomb", tmp_path / "out.pdf", timeout_ms=60_000)
 
-    assert growth <= _CAP + _MEM_MARGIN, (
-        f"peak RSS grew {growth / 2**20:.1f} MiB during the capture, above the "
-        f"{_CAP / 2**20:.0f} MiB cap + {_MEM_MARGIN / 2**20:.0f} MiB margin: the gzip body "
-        "was decoded into memory before the cap was applied"
-    )
-    assert _refused_for_encoding(caplog), (
-        "the refusal must name the Content-Encoding, not a size measured after reading the body"
-    )
+    assert normal.sizes and attacked.sizes, "the driver process was not found: nothing was measured"
+    growth = max(attacked.sizes) - max(normal.sizes)
+    assert growth <= _CAP + _MEM_MARGIN, f"the driver grew by {growth / 2**20:.0f} MiB"
+    assert any("once decompressed" in rec.getMessage() for rec in caplog.records)
 
 
-def test_content_encoding_without_content_length_is_refused(
-    make_server, only_127_0_0_1_is_public, tmp_path, caplog
-):
-    """A small chunked gzip answer — Content-Encoding and no Content-Length — is refused before
-    its body is read, even though decoding it would stay under the cap.  On the base it is read
-    and served, so the capture succeeds and this test fails."""
+def test_a_small_compressed_page_is_captured(make_server, only_127_0_0_1_is_public, tmp_path):
+    """A server that compresses although it was asked for identity still gives a page (#1201)."""
     server = make_server({"/small-gzip": lambda h: _serve_chunked_gzip(h, _html(ARTICLE).encode())})
 
-    with caplog.at_level(logging.INFO, logger="pipeline.web_capture"):
-        with pytest.raises(CaptureError):
-            capture_url_to_pdf(f"{server.url}/small-gzip", tmp_path / "out.pdf", timeout_ms=30_000)
+    result = capture_url_to_pdf(f"{server.url}/small-gzip", tmp_path / "out.pdf", timeout_ms=30_000)
 
-    assert _refused_for_encoding(caplog)
-    assert server.seen_accept_encoding, "the server saw no request"
-    assert all(ae == "identity" for ae in server.seen_accept_encoding), (
-        f"the fetch must ask for identity encoding, saw {server.seen_accept_encoding}"
-    )
+    assert "Threat actor campaign" in result.dom_text
+    assert result.blocked_requests == 0
+    assert set(server.seen_accept_encoding) == {"identity"}
 
 
-def test_an_identity_response_under_the_cap_is_captured_and_fetched_as_identity(
-    make_server, only_127_0_0_1_is_public, tmp_path
-):
-    """The fix does not break the normal path: a plain response under the cap is captured, and
-    the fetch asked the server for identity encoding (#1201)."""
-    server = make_server({"/article": lambda h: _serve_plain(h, ARTICLE)})
+def _serve_slow_image(handler) -> None:
+    time.sleep(0.5)
+    handler.send_response(200)
+    handler.send_header("Content-Type", "image/svg+xml")
+    body = b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
+    handler.send_header("Content-Length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
+def test_the_images_of_a_page_are_fetched_side_by_side(make_server, only_127_0_0_1_is_public, tmp_path):
+    """A fetch that blocked Playwright's loop would load them one after the other (#1201)."""
+    lock = threading.Lock()
+    busy = [0, 0]   # now, most at once
+
+    def image(handler):
+        with lock:
+            busy[0] += 1
+            busy[1] = max(busy)
+        try:
+            _serve_slow_image(handler)
+        finally:
+            with lock:
+                busy[0] -= 1
+
+    tags = "".join(f'<img src="/{n}.svg">' for n in range(12))
+    routes = {f"/{n}.svg": image for n in range(12)}
+    routes["/article"] = lambda h: _serve_plain(h, ARTICLE + tags)
+    server = make_server(routes)
 
     result = capture_url_to_pdf(f"{server.url}/article", tmp_path / "out.pdf", timeout_ms=30_000)
 
-    assert result.bytes_written > 0
     assert result.blocked_requests == 0
+    assert len(server.seen_accept_encoding) == 13
+    assert busy[1] == PER_HOST
+
+
+def test_an_image_that_never_answers_does_not_hold_the_capture(
+    make_server, only_127_0_0_1_is_public, tmp_path
+):
+    """The page is archived without it, and closing the browser does not wait for it (#1201)."""
+    released = threading.Event()
+    server = make_server({
+        "/article": lambda h: _serve_plain(h, ARTICLE + '<img src="/never.png">'),
+        "/never.png": lambda h: released.wait(60),
+    })
+
+    start = time.monotonic()
+    try:
+        result = capture_url_to_pdf(f"{server.url}/article", tmp_path / "out.pdf", timeout_ms=50_000)
+    finally:
+        released.set()
+
     assert "Threat actor campaign" in result.dom_text
-    assert server.seen_accept_encoding, "the server saw no request"
-    assert all(ae == "identity" for ae in server.seen_accept_encoding), (
-        f"the fetch must ask for identity encoding, saw {server.seen_accept_encoding}"
-    )
+    assert time.monotonic() - start < 45
+
+
+@pytest.mark.parametrize("images", [0, 8])
+def test_requests_in_progress_at_the_end_are_let_go(
+    make_server, only_127_0_0_1_is_public, tmp_path, caplog, images
+):
+    """Killed with the browser instead, each left a CancelledError traceback in the log (#1201)."""
+    # check_chromium_installed silences this logger, which is where the traceback goes.
+    caplog.set_level(logging.ERROR, logger="asyncio")
+    released = threading.Event()
+    routes = {f"/{n}.png": lambda h: released.wait(60) for n in range(images)}
+    if images:
+        tags = "".join(f'<img src="/{n}.png">' for n in range(images))
+        routes["/page"] = lambda h: _serve_plain(h, ARTICLE + tags)
+    else:
+        routes["/page"] = lambda h: released.wait(60)
+    server = make_server(routes)
+
+    try:
+        if images:
+            capture_url_to_pdf(f"{server.url}/page", tmp_path / "out.pdf", timeout_ms=50_000)
+        else:
+            with pytest.raises(CaptureError, match="Timeout"):
+                capture_url_to_pdf(f"{server.url}/page", tmp_path / "out.pdf", timeout_ms=2_000)
+    finally:
+        released.set()
+
+    assert not [r for r in caplog.records if r.exc_info and "CancelledError" in repr(r.exc_info[1])]
+
+
+def test_a_silent_host_does_not_hide_the_figures_of_the_page(
+    make_server, only_127_0_0_1_is_public, tmp_path, monkeypatch
+):
+    """Six images that never come, on another host, do not keep the site's own from loading (#1201)."""
+    monkeypatch.setattr(web_capture, "validate_url", lambda raw_url: raw_url)
+    released = threading.Event()
+    served = threading.Event()
+
+    def figure(handler):
+        served.set()
+        _serve_slow_image(handler)
+
+    silent = make_server({f"/{n}.png": lambda h: released.wait(60) for n in range(PER_HOST)})
+    tags = "".join(f'<img src="http://localhost:{silent.port}/{n}.png">' for n in range(PER_HOST))
+    server = make_server({
+        "/article": lambda h: _serve_plain(h, ARTICLE + tags + '<img src="/figure.svg">'),
+        "/figure.svg": figure,
+    })
+
+    try:
+        capture_url_to_pdf(f"{server.url}/article", tmp_path / "out.pdf", timeout_ms=50_000)
+    finally:
+        released.set()
+
+    assert served.is_set()
+
+
+def test_a_page_that_sets_a_cookie_and_redirects_to_itself_is_captured(
+    make_server, only_127_0_0_1_is_public, tmp_path
+):
+    """The cookie of a redirect is sent back, as a browser does; without it this loops (#1201)."""
+    seen = []
+
+    def page(handler):
+        cookie = handler.headers.get("cookie") or ""
+        seen.append(cookie)
+        if "visited=1" in cookie:
+            _serve_plain(handler, ARTICLE)
+            return
+        handler.send_response(302)
+        handler.send_header("Location", "/article")
+        handler.send_header("Set-Cookie", "visited=1; Path=/")
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+
+    server = make_server({"/article": page})
+    result = capture_url_to_pdf(f"{server.url}/article", tmp_path / "out.pdf", timeout_ms=30_000)
+
+    assert "Threat actor campaign" in result.dom_text
+    assert seen == ["", "visited=1"]
+
+
+def test_a_redirect_and_a_cookie_in_raw_utf8_are_followed_as_a_browser_does(
+    make_server, only_127_0_0_1_is_public, tmp_path
+):
+    """Sites write both headers in raw UTF-8; the browser sends the same bytes back (#1201)."""
+    seen = []
+
+    def entry(handler):
+        handler.wfile.write("HTTP/1.1 302 Found\r\nLocation: /café\r\nSet-Cookie: city=Montréal; Path=/\r\n"
+                            "Content-Length: 0\r\n\r\n".encode())
+
+    def article(handler):
+        seen.append(handler.headers.get("cookie").encode("latin-1"))
+        _serve_plain(handler, ARTICLE)
+
+    server = make_server({"/entry": entry, "/caf%C3%A9": article})
+    result = capture_url_to_pdf(f"{server.url}/entry", tmp_path / "out.pdf", timeout_ms=30_000)
+
+    assert "Threat actor campaign" in result.dom_text
+    assert seen == ["city=Montréal".encode()]
