@@ -30,8 +30,15 @@ from tenacity.wait import wait_base
 
 # Initialize logging
 from api.logging_config import get_logger
-from models.schemas import AssertionStatus, EntityType, EvidenceLabel, RawEntity, coerce_assertion
-from pipeline import attack_data
+from models.schemas import (
+    AssertionPolarity,
+    AssertionStatus,
+    EntityType,
+    EvidenceLabel,
+    RawEntity,
+    coerce_assertion,
+)
+from pipeline import attack_data, decisions
 from pipeline.coref import CorefNote, chunk_notes_enabled, coref_enabled, coref_setting
 from pipeline.coref import resolve as resolve_coref
 from pipeline.env_flags import env_bool, env_bounded_int, env_int
@@ -3716,6 +3723,12 @@ def _prefer(incumbent, candidate):
     return incumbent
 
 
+def _claim_key(rel: RelationshipExtracted) -> tuple[str, str, str, bool]:
+    """What makes two relationships copies of one claim: the triple, and whether it is denied."""
+    return (rel.source_value.lower(), rel.relationship_type, rel.target_value.lower(),
+            rel.assertion.polarity == AssertionPolarity.DENIED)
+
+
 def _merge_results(
     results: list[LLMEnrichmentResult],
     gazetteer_entities: list[RawEntity] | None = None,
@@ -3772,10 +3785,13 @@ def _merge_results(
                 if not already_covered:
                     ttp_map[name_key] = _prefer(ttp_map.get(name_key), t)
 
+    # A statement and a denial of one relationship are two claims, not two copies
+    # of one (ADR-0156): each is merged with its own kind only, so neither takes
+    # the quote or the dates of the other.
     rel_map: dict[tuple, RelationshipExtracted] = {}
     for r in results:
         for rel in r.relationships:
-            key = (rel.source_value.lower(), rel.relationship_type, rel.target_value.lower())
+            key = _claim_key(rel)
             # Better-evidenced wins, not last-seen — for the claim.  Its dates
             # are the union of every copy's (ADR-0063 §6): "in 2021" in one
             # chunk and "in 2024" in another are two assertions, and the same
@@ -3815,7 +3831,7 @@ def _merge_results(
     rel_review_map: dict[tuple, RelationshipReview] = {}
     for r in results:
         for held in r.rel_review:
-            key = (held.source_value.lower(), held.relationship_type, held.target_value.lower())
+            key = _claim_key(held)
             incumbent = rel_review_map.get(key)
             if incumbent is None:
                 rel_review_map[key] = held
@@ -3824,6 +3840,20 @@ def _merge_results(
                 # coreference chain the kept one lacks.
                 rel_review_map[key] = incumbent.model_copy(
                     update={"coref_chain": list(held.coref_chain)})
+
+    # The report says both: the statement ships, the denial waits for an analyst
+    # with what it quotes.  Which one has the longer quote, or comes first, does
+    # not matter (ADR-0156).  A denial nothing contradicts ships (ADR-0119).
+    opposed = [key for key in rel_map if key[-1] and (*key[:-1], False) in rel_map]
+    for key in opposed:
+        denial = rel_map.pop(key)
+        undecided = rel_review_map.get(key)
+        if undecided is not None and not denial.coref_chain:        # #951: the chain is kept, as above
+            denial = denial.model_copy(update={"coref_chain": list(undecided.coref_chain)})
+        rel_review_map[key] = RelationshipReview(
+            **denial.model_dump(), reason=decisions.OPPOSITE_ASSERTION_REASON)
+    if opposed:
+        llm_stats.bump("rel_opposite_assertion_held", len(opposed))
 
     all_actors = [a for r in results for a in r.threat_actors]
     all_malware = [m for r in results for m in r.malware_families]
