@@ -7,14 +7,17 @@ for three things only: the kind of object, the text it carries verbatim and the
 directed edges it draws. The prompt forbids prose so that the answers compare
 across models. Backends: ollama (the default, at OLLAMA_BASE_URL, model qwen3.8)
 and anthropic (needs the anthropic SDK and ANTHROPIC_API_KEY, model claude-opus-5).
+The pages are report content: a backend that is not local gets them only when --tlp
+(STIX_TLP by default, AMBER without it) allows it, as in an analysis (ADR-0097).
 The answers are printed; the rendered PNG files are kept under --out.
 
 Usage: python scripts/probe_vlm_figures.py [PATH ...] [--backend ollama|anthropic]
-       [--model M] [--per-pdf N] [--limit N] [--dpi N] [--out DIR] [--render-only]
+       [--tlp LEVEL] [--model M] [--per-pdf N] [--limit N] [--dpi N] [--out DIR] [--render-only]
 
 PATH defaults to the uploads folder (not recursive). --render-only renders the
 pages and skips the model calls. Exit status: 1 when the anthropic SDK is
-missing or no figured page is found, 0 otherwise.
+missing or no figured page is found, 2 when the marking forbids the backend, 0
+otherwise.
 """
 from __future__ import annotations
 
@@ -29,6 +32,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pdfplumber
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from pipeline import egress, vlm  # noqa: E402
 
 try:
     from pdf2image import convert_from_path
@@ -171,7 +178,8 @@ def _ask_ollama(png: Path, model: str, prompt: str) -> tuple[str, float]:
 
     t0 = time.monotonic()
     try:
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_S) as resp:
+        # A redirect is refused: it would take the page to a host the TLP rule did not see.
+        with vlm._OPENER.open(req, timeout=REQUEST_TIMEOUT_S) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         elapsed = time.monotonic() - t0
         return data["response"], elapsed
@@ -227,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", default="out/vlm_probe")
     parser.add_argument("--render-only", action="store_true")
     parser.add_argument("--backend", choices=["ollama", "anthropic"], default="ollama")
+    parser.add_argument("--tlp", default=None, help="marking of the reports (default: STIX_TLP, else AMBER)")
     args = parser.parse_args(argv)
 
     # After parse_args, so --help works without pdf2image (#610).
@@ -238,6 +247,15 @@ def main(argv: list[str] | None = None) -> int:
             args.model = DEFAULT_MODEL
         else:
             args.model = ANTHROPIC_MODEL
+
+    if not args.render_only:
+        try:
+            decision = egress.decide(egress.effective_tlp(args.tlp), args.backend)
+        except ValueError as exc:
+            parser.error(str(exc))
+        if not decision.allowed:
+            print(decision.reason, file=sys.stderr)
+            return 2
 
     if args.backend == "anthropic" and not _ANTHROPIC_AVAILABLE:
         print("anthropic SDK not installed")
