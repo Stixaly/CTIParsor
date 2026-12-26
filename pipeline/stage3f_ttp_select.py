@@ -228,11 +228,12 @@ def ttp_mode() -> str:
 
 # 1.25 x the longest selection answer that ended by itself, 3,167 tokens on
 # AnnoCTR train (prose first, then the JSON), rounded up to a power of two.
-# Reviewed for #1219 and kept at 4,096: no re-measure on the current corpora
-# exists, and raising the ceiling without one would only make a looping answer
-# cost more before `salvage_selection` reads the complete choices it already
-# wrote below it.  Re-measure (longest self-ending answer x 1.25, power of
-# two) before changing this number.
+# Measured again for #1219 (docs/eval/selection-ceiling-2026-12.md): the longest
+# answer of qwen4-35b-a3b takes 856 tokens on the same split.  Not lowered: the
+# model of October wrote genuine answers of 3,167 and 4,011 tokens.  A raised
+# ceiling only makes a looping answer cost more before `salvage_selection`
+# reads the complete choices it already wrote.  Re-measure (longest self-ending
+# answer x 1.25, power of two) before changing this number.
 _SELECT_MAX_OUTPUT_TOKENS = 4096
 
 
