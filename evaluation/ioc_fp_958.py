@@ -323,10 +323,9 @@ def render_markdown(rep: dict) -> str:
     n_role = sum(1 for r in rep["rows"] if r["cause"] == ROLE and r.get("detail") != "malicious")
     n_undet = sum(1 for r in rep["rows"] if r.get("detail") == "undetermined")
     L.append(f"Sur ce run, {n_role} FP sont retenus par les règles de rôle et "
-             f"{n_undet} tombent en `undetermined` (aucune règle ne renvoie ce rôle : "
-             f"les règles ne tranchent que quand elles lisent une tournure sûre). "
-             f"La question LLM ne servirait qu'aux cas `undetermined`. Mesure exécutée avec `SKIP_HEAVY_MODELS=1` "
-             f"(aucun modèle lourd : règles et listes seules).")
+             f"{n_undet} tombent en `undetermined` "
+             "(rôle non tranché). La question LLM ne servirait qu'aux cas `undetermined`. "
+             "Mesure exécutée avec `SKIP_HEAVY_MODELS=1` (aucun modèle lourd : règles et listes seules).")
     L.append("")
     return "\n".join(L)
 

@@ -44,6 +44,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from api.logging_config import get_logger
+from pipeline.regex_safety import compile_pattern
 
 logger = get_logger(__name__)
 
@@ -93,31 +94,46 @@ def _line(text: str, start: int, end: int) -> tuple[int, int]:
     return ls, len(text) if le < 0 else le
 
 
+@functools.lru_cache(maxsize=8)
+def _plain_runs(text: str) -> tuple[list[int], list[int], list[int]]:
+    """The lines of `text`: where each starts, and for each the start and the end of the
+    display-wrapped paragraph (plain, non-blank lines in a row) it belongs to.  A line that is
+    in none gives the line after it for a start and the line before it for an end: it extends
+    neither.  The text is read once, not once per occurrence (#1637)."""
+    begins = [0, *(m.end() for m in re.finditer("\n", text))]
+    ends = [*(i - 1 for i in begins[1:]), len(text)]
+    plain = [bool(line.strip()) and not _STRUCTURAL.match(line)
+             for line in (text[b:e] for b, e in zip(begins, ends, strict=True))]
+    first, last = [e + 1 for e in ends], [b - 1 for b in begins]
+    for i in range(len(begins)):
+        if plain[i]:
+            first[i] = first[i - 1] if i and plain[i - 1] else begins[i]
+    for i in reversed(range(len(begins))):
+        if plain[i]:
+            last[i] = last[i + 1] if i + 1 < len(begins) and plain[i + 1] else ends[i]
+    return begins, first, last
+
+
+@functools.lru_cache(maxsize=64)
+def _sentence_ends(text: str, start: int, end: int) -> tuple[list[int], list[int]]:
+    """Where the sentence ends of text[start:end] begin and end."""
+    spans = [m.span() for m in _SENTENCE_END.finditer(text, start, end)]
+    return [s for s, _ in spans], [e for _, e in spans]
+
+
 def unit(text: str, start: int, end: int) -> tuple[int, int]:
     """Offsets of the sentence around text[start:end]."""
     ls, le = _line(text, start, end)
-    if not _STRUCTURAL.match(text[ls:le]):
-        while ls > 0:               # a display-wrapped paragraph: the plain lines around it
-            prev = text.rfind("\n", 0, ls - 1) + 1
-            line = text[prev:ls - 1]
-            if not line.strip() or _STRUCTURAL.match(line):
-                break
-            ls = prev
-        while le < len(text):
-            nxt = text.find("\n", le + 1)
-            nxt = len(text) if nxt < 0 else nxt
-            line = text[le + 1:nxt]
-            if not line.strip() or _STRUCTURAL.match(line):
-                break
-            le = nxt
-    u0, u1 = ls, le
-    for m in _SENTENCE_END.finditer(text, ls, le):
-        if m.end() <= start:
-            u0 = m.end()
-        elif m.start() >= end:
-            u1 = m.start() + 1
-            break
-    return u0, u1
+    if not _STRUCTURAL.match(text[ls:le]):      # a display-wrapped paragraph: the plain lines around it
+        begins, first, last = _plain_runs(text)
+        i, j = bisect.bisect_right(begins, ls) - 2, bisect.bisect_right(begins, le)
+        if i >= 0:
+            ls = first[i]
+        if j < len(begins):
+            le = last[j]
+    begin_at, end_at = _sentence_ends(text, ls, le)
+    before, after = bisect.bisect_right(end_at, start), bisect.bisect_left(begin_at, end)
+    return (end_at[before - 1] if before else ls), (begin_at[after] + 1 if after < len(begin_at) else le)
 
 
 # ── Not a name, or another sense ──────────────────────────────────────────────
@@ -293,12 +309,23 @@ _RUN_WORDS = frozenset({"run", "runs", "ran", "running", "execute", "executes", 
                         "called", "via"})
 
 
+_MAX_ARGS = 1000         # what is read of a line on each side of a command name
+
+
+@functools.lru_cache(maxsize=64)
+def _args_re(args: str) -> re.Pattern:
+    # The one regex read from the rules file: compiled like every other pattern that
+    # comes from data (ADR-0049, #1621). ASCII: re2's \b and \d are, so both engines agree.
+    return compile_pattern(r"[ \t]+" + args, re.I | re.ASCII)
+
+
 def _command(text: str, start: int, end: int, args: str) -> bool:
     """The form in a command position, followed by the arguments its rule lists."""
-    if not re.compile(r"[ \t]+" + args, re.I).match(text, end):
+    ls, le = _line(text, start, end)
+    # The rest of the line only: re2 converts the whole string it is given, at each call.
+    if not _args_re(args).match(text[end:min(le, end + _MAX_ARGS)]):
         return False
-    ls, _ = _line(text, start, end)
-    prefix = text[ls:start]
+    prefix = text[max(ls, start - _MAX_ARGS):start]
     if re.search(r"\becho\b", prefix[-40:], re.I):
         return False
     p = prefix.rstrip()

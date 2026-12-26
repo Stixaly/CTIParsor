@@ -8,6 +8,7 @@ import { enrichmentView, type Entity } from '../../types'
 import { ENRICH_FILTERS, heldPending, typeDot, typeLabel, type EnrichFilter } from './tokens'
 import { useReadOnly } from './readOnly'
 import MarginaliaCard from './MarginaliaCard'
+import { noIndicatorKey, type NoIndicator } from './noIndicator'
 import { toggleInSet } from '../../hooks/sets'
 
 type SortMode = 'position' | 'type'
@@ -26,12 +27,14 @@ interface Props {
   /** Closes the panel when a narrow window shows it as a drawer; the button
    *  is only displayed there (index.css, RESPONSIVE). */
   onClose?: () => void
+  /** Why the last bundle has no Indicator for an entity, by `noIndicatorKey` (#958). */
+  noIndicator?: Map<string, NoIndicator>
 }
 
 export default function Marginalia({
   entities, focusedId, setFocusedId,
   onAccept, onReject, onReset, onChangeType,
-  sortMode, setSortMode, onClose,
+  sortMode, setSortMode, onClose, noIndicator,
 }: Props) {
   // A reader sees the list without the bulk and selection controls (#707).
   const readOnly = useReadOnly()
@@ -314,6 +317,7 @@ export default function Marginalia({
                 onReset={() => onReset(e.id)}
                 onChangeType={t => onChangeType(e.id, t)}
                 selected={selectedIds.has(e.id)}
+                noIndicator={noIndicator?.get(noIndicatorKey(e))}
                 onToggleSelect={readOnly ? undefined : () => toggleSelect(e.id)}
               />
             ))}

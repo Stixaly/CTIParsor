@@ -14,5 +14,6 @@ def test_the_report_states_no_conclusion_the_run_does_not_support():
         "indicator_before_role": layer, "indicator_after_role": layer,
         "held_by_role": [lost], "gold_lost_by_role": [lost]})
     assert "1 tombent en `undetermined`" in text
+    assert "aucune règle ne renvoie ce rôle" not in text     # the rules do return it
     assert "aucun IoC gold" not in text
     assert "n'est pas justifiée" not in text
