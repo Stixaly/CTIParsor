@@ -460,6 +460,34 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "A dotted name whose suffix is no top-level domain (agent.pdb, net.webclient) is no longer a domain, "
      "a bare filename is read in any script, and a fragment of a longer filename is refused (#1374, #1376)",
      "extraction"),
+    ("38e6f1be", "2026-12-07",
+     "The role the report gives an IoC (victim, reference, seized host, researcher...) is read from its passage, "
+     "and an observable that is not hostile gets no Indicator (#958)",
+     "extraction"),
+    ("c4e64376", "2026-12-26",
+     "\"Us\" opening a sentence is no longer the location United States, and a .txt or .md file in UTF-16 is "
+     "read as text (#1628, #1652)",
+     "extraction"),
+    ("4e6a3d7a", "2026-12-26",
+     "An address of the wrong family is no observable, and a technique named with and without its ATT&CK id is "
+     "one attack-pattern (#1674, #1684)",
+     "mapping"),
+    ("0d4e1fc2", "2026-12-26",
+     "The passage an analyst selected is the first mention of an entity that ships under its ATT&CK name (#1396)",
+     "mapping"),
+    ("d3582b8a", "2026-12-26",
+     "An Indicator of an IP range matches the addresses in it (ISSUBSET), and the description of a relationship "
+     "says when the report denies it, doubts it, places it in the past or attributes it to a third party "
+     "(#1385, #954)",
+     "mapping"),
+    ("b75baa71", "2026-12-26",
+     "A statement and a denial of one relationship are no longer merged: each keeps its own dates, and the "
+     "denial goes to review with its quote (#1406)",
+     "extraction"),
+    ("76425711", "2026-12-26",
+     "The relationship check asks for the context of a claim only when its option is on, and a failure of the "
+     "consensus pass keeps the result of the first model (#1551, #1648)",
+     "extraction"),
 )
 
 
