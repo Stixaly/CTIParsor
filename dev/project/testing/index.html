@@ -11912,7 +11912,7 @@ guard's group. A chain left by a run that was killed stops the next one
 (exit 2) with the commands that remove it. Turning CVE enrichment on
 (Stage 2f, which calls NVD) makes it fail: 2 packets on 2026-10-31.</p>
 <p><strong>Run it locally</strong> (Linux or WSL; Python with <code>requirements/requirements-ci.lock.txt</code>
-or the full one, Node 24 and npm 11, a PostgreSQL server you may create
+or the full one, Node 26 and npm 11, a PostgreSQL server you may create
 databases on):</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="o">(</span><span class="nb">cd</span><span class="w"> </span>frontend<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>ci<span class="o">)</span>
 <a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="nv">CTIPARSOR_TEST_DATABASE_URL</span><span class="o">=</span>postgresql://ctiparsor:ctitest@127.0.0.1:5433/ctiparsor<span class="w"> </span><span class="se">\</span>

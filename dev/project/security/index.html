@@ -9456,17 +9456,12 @@ the capture fetches each response itself, checks the <code>Location</code> of a 
 follows it, and refuses a chain longer than ten hops. A refused request or hop
 is counted in the capture's <code>blocked_requests</code>.</p>
 <p>Response size is capped at <code>CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES</code> (50 MiB by default), and the
-cap is enforced <strong>before</strong> the body is read for everything that declares its size on the wire:
-a <code>Content-Length</code> above the cap is refused unread, every fetch is sent with
-<code>Accept-Encoding: identity</code>, and a response that carries a <code>Content-Encoding</code> with no
-<code>Content-Length</code> is refused before its body is read — <code>route.fetch</code> cannot stream and
-<code>response.body()</code> returns the decoded body whole, so a few MiB of chunked gzip could otherwise
-decode to GiB of memory in the worker (#1201). The real memory bound is therefore the cap for
-every response that declares a length or an encoding without one. Two cases are still read
-whole into memory before the cap is applied: a chunked identity response (no <code>Content-Length</code>,
-no encoding), and an encoded response whose declared <code>Content-Length</code> bounds only its
-compressed bytes — there the capture timeout bounds how long the read can take, not how much
-memory it can hold.</p>
+cap bounds what is received and what it decompresses to, while it is received (#1201). The capture
+sends its own requests (<code>pipeline/capture_fetch.py</code>) and reads each response piece by piece: a
+<code>Content-Length</code> above the cap is refused unread, and any other response is dropped at the
+piece that crosses the cap, chunked or compressed. Gzip and deflate are decompressed in bounded pieces;
+any other <code>Content-Encoding</code> is refused. The cap holds for each response, not for the total of
+the responses of one page: the capture time limit bounds how long a page can keep asking.</p>
 <p>The egress proxy is <strong>required</strong>: <code>CTIPARSOR_CAPTURE_PROXY</code> (set by compose) names a
 Squid filter that resolves and connects in one step, which closes DNS rebinding for
 every request. Without it the capture is refused (HTTP 503) before any lookup or
