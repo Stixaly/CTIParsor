@@ -72,7 +72,7 @@ services:
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?set it in .env}
     restart: unless-stopped
   opencti:
-    image: opencti/platform:7.261215.0@sha256:83ffb14f5485c903c60868ad531d3360789627f86b833a6613fe2abd74a51279
+    image: opencti/platform:7.261223.0@sha256:d6c1aa7d32efbf4f807f738fdfb611cd146f0a202b055a7eac1c90c3998ce5d7
     environment:
       - NODE_OPTIONS=--max-old-space-size=4096
       - APP__PORT=8080
