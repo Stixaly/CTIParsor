@@ -281,7 +281,10 @@ def _fail_job_if_still_processing(job_id: str, error: str) -> bool:
         with get_conn() as conn:
             with transaction(conn):
                 cur = conn.execute(
-                    "UPDATE jobs SET status='failed', updated_at=? WHERE id=? AND status='processing'",
+                    # The lease goes with the status, as on every other exit: a failed row that kept its worker_id
+                    # could be stamped back to processing by a live subprocess of the same worker (#1563).
+                    "UPDATE jobs SET status='failed', worker_id=NULL, heartbeat_at=NULL, updated_at=? "
+                    "WHERE id=? AND status='processing'",
                     (now_iso(), job_id),
                 )
                 if (cur.rowcount or 0) == 1:
@@ -792,7 +795,7 @@ class WorkerLoop:
         # less than heartbeat_s after it must still stamp on its first pass.
         self._last_heartbeat = float("-inf")
         self._stamp_ok = True               # did the last stamp reach the database? (run_once)
-        self._last_sweep = 0.0
+        self._last_sweep = float("-inf")   # -inf for the same reason as _last_heartbeat (#1562)
         # -inf: the first stop_cancelled_if_due of a loop always reads the running jobs' statuses (#1150).
         self._last_stop_check = float("-inf")
         self._spawn = spawn
@@ -1116,6 +1119,10 @@ class WorkerLoop:
             if row is not None and row["status"] != "cancelled" and row["worker_id"] == self.worker_id:
                 continue                       # still ours and still running
             with self._lock:
+                # A None handle is a spawn still in flight (_kick_locked): popping it here would drop the handle
+                # the spawn is about to record, and the process would run uncounted. The next pass stops it (#1561).
+                if job_id in self._handles and self._handles[job_id] is None:
+                    continue
                 handle = self._handles.pop(job_id, None)
             stopped += 1
             if row is None:

@@ -97,7 +97,11 @@ def record(conn: Any, version: int) -> None:
     sid = system_identifier(conn)
     if sid is None:
         return
-    where = address(conn)
+    try:
+        where = address(conn)
+    except Exception as exc:   # a failed query here must not fail a migration that has committed (#1565)
+        logger.warning(f"[db] the database's address is unknown, cluster not recorded: {exc}")
+        return
     data = _load()
     seen = data.get(where)
     if isinstance(seen, dict) and seen.get("system_identifier") not in (None, sid):
