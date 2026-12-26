@@ -216,3 +216,32 @@ def test_the_default_budget_sits_under_the_model_limit_with_a_margin():
     assert 0 < stage2e_gliner._CHUNK_TOKENS < stage2e_gliner._MODEL_TOKEN_LIMIT
     assert 0 < stage2e_gliner._OVERLAP_TOKENS < stage2e_gliner._CHUNK_TOKENS
     assert 0 < stage2e_gliner._UNREAD_WARN_RATIO < 1
+
+
+class _NoTokenizerGLiNER:
+    """A model that exposes no tokenizer."""
+
+    def inference(self, texts, labels, threshold=0.5, **kw):
+        return [[] for _ in texts]
+
+
+@pytest.mark.parametrize("length, unmeasured", [(5000, True), (385, True), (384, False)])
+def test_without_a_tokenizer_the_share_read_is_said_to_be_unmeasured(monkeypatch, length, unmeasured):
+    """A window over 384 chars may hold more than 384 tokens and be cut; with no
+    tokenizer nothing measures it, and the note says so instead of nothing."""
+    monkeypatch.setattr(stage2e_gliner, "_load_gliner", lambda: _NoTokenizerGLiNER())
+    monkeypatch.setattr(stage2e_gliner, "get_threshold", _default_cutoff)
+    monkeypatch.setattr(stage2e_gliner, "_GLINER_LABELS", ["targeted sector"])
+
+    run = stage2e_gliner.run_gliner(_prose_5000()[:length])
+
+    assert run.unread_unmeasured is unmeasured
+    assert ("not measured (no tokenizer)" in run.note()) is unmeasured
+    assert run.failure() == ""
+
+
+def test_with_a_tokenizer_the_share_read_is_measured_even_under_the_kill_switch(_token_model, monkeypatch):
+    monkeypatch.setattr(stage2e_gliner, "_CHUNK_TOKENS", 0)
+    run = stage2e_gliner.run_gliner(_prose_5000())
+    assert run.unread_unmeasured is False
+    assert "not measured" not in run.note()

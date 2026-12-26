@@ -94,12 +94,12 @@ fi
 echo "=== [2/4] Exporting the corpora/ directory of cti-cache ==="
 rm -rf "$STAGE_DIR"
 mkdir -p "$STAGE_DIR"
-docker run --rm -v "ctiparsor_cti-cache:/data:ro" alpine:latest test -d /data/corpora \
+docker run --rm -v "ctiparsor_cti-cache:/data:ro" "$ALPINE_IMAGE" test -d /data/corpora \
     || offline_die "cti-cache has no corpora/ directory — bootstrap this host first: docker compose --profile bootstrap run --rm bootstrap"
 docker run --rm \
     -v "ctiparsor_cti-cache:/data:ro" \
     -v "$(cd "$STAGE_DIR" && pwd):/backup" \
-    alpine:latest tar czf /backup/corpora.tar.gz -C /data corpora
+    "$ALPINE_IMAGE" tar czf /backup/corpora.tar.gz -C /data corpora
 echo "  ✔  corpora.tar.gz ($(du -h "$STAGE_DIR/corpora.tar.gz" | cut -f1))"
 
 echo "=== [3/4] Manifest and checksums ==="

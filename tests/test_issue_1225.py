@@ -218,3 +218,50 @@ def test_the_orchestrator_wires_its_timeout_check_into_the_document_read(monkeyp
         run.ingest()
 
     assert ambient == [hooks.check_timeout]
+
+
+# ── A PDF mixing text and scanned pages ──────────────────────────────────────
+
+def _mixed(monkeypatch, scanned: int, text: int = 2) -> list[int]:
+    """A PDF of `text` text pages then `scanned` scanned ones; returns the pages OCR'd."""
+    pdf = _Pdf(0)
+    pdf.pages = [SimpleNamespace(number=n) for n in range(1, text + scanned + 1)]
+    monkeypatch.setattr(s1, "pdfplumber", SimpleNamespace(open=lambda path: pdf))
+    monkeypatch.setattr(s1, "_page_is_scanned", lambda page: page.number > text)
+    for page in pdf.pages:
+        page.extract_text = lambda n=page.number: f"native p{n}"
+    monkeypatch.setattr(s1, "_read_pdf_text", lambda path, page=None: page.extract_text())
+    monkeypatch.setattr(s1, "_pdf_table_rows_by_page", lambda path, skip: {})
+    read: list[int] = []
+    monkeypatch.setattr(s1, "_ocr_page", lambda path, n: read.append(n) or f"ocr p{n}")
+    return read
+
+
+def test_ocr_max_pages_caps_the_scanned_pages_of_a_mixed_pdf(monkeypatch, tmp_path, ocr):
+    read = _mixed(monkeypatch, scanned=5)
+    monkeypatch.setenv("OCR_MAX_PAGES", "2")
+
+    with s1.ocr_summary() as summary, s1.ingestion_record():
+        text = s1._read_pdf(tmp_path / "mixed.pdf")
+        notes = s1.ingestion_notes()
+
+    assert read == [3, 4]               # the cap counts scanned pages, not text ones
+    assert text.split("\n") == ["native p1", "native p2", "ocr p3", "ocr p4",
+                                "native p5", "native p6", "native p7"]
+    assert summary["pages_failed"] == 3
+    assert summary["pages_total"] == 7
+    assert notes == ["OCR stopped after 2 of 5 scanned pages (OCR_MAX_PAGES=2): "
+                     "3 scanned pages not read"]
+
+
+@pytest.mark.parametrize("cap", ["0", "5"])
+def test_a_mixed_pdf_within_the_cap_has_every_scanned_page_ocrd(monkeypatch, tmp_path, ocr, cap):
+    read = _mixed(monkeypatch, scanned=5)
+    monkeypatch.setenv("OCR_MAX_PAGES", cap)
+
+    with s1.ingestion_record():
+        s1._read_pdf(tmp_path / "mixed.pdf")
+        notes = s1.ingestion_notes()
+
+    assert read == [3, 4, 5, 6, 7]
+    assert notes == []

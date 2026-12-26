@@ -65,9 +65,22 @@ decompressed) had to come first, and a parser exception on a corrupt file had to
    - **Macro VBA refusée** — a member at exactly `word/vbaProject.bin`,
      `xl/vbaProject.bin` or `ppt/vbaProject.bin` refuses the file whole. Nothing is ever
      executed: python-pptx/openpyxl only read XML parts.
-   - **Formules jamais évaluées** — `openpyxl` loads with `data_only=True`, so a formula
-     cell yields only its cached value; a workbook that was never calculated yields
-     nothing for it. The formula cells are quarantined, not run.
+   - **Formules jamais évaluées** — a formula cell yields only its cached value
+     (`openpyxl`, `data_only=True`); a workbook that was never calculated yields
+     nothing for it.
+     *Correction (2026-12-25):* this decision said the formula cells were quarantined;
+     the code emitted their cached value. Now the `<f>` elements of each sheet's XML are
+     also read as text, as a stream (`defusedxml`), and the cached value of a formula
+     that reads data from outside the workbook is left out and noted as an incomplete
+     read: `WEBSERVICE`, `FILTERXML`, `IMAGE`, `RTD`, `CALL`, `REGISTER.ID`,
+     `SQL.REQUEST`, a DDE link, a reference to another workbook (array formulas: their
+     whole range). Every other formula keeps its cached value, `HYPERLINK` included: it
+     calls nothing and often carries an IoC. A defined name that points outside the
+     workbook is not followed.
+     `openpyxl` with `data_only=False` is not used for this: it translates a shared
+     formula cell by cell (cost unbounded on a hostile file) and fails on one it cannot
+     translate. A shared formula is tested once and its cells inherit the result. A
+     workbook whose formulas cannot be read this way is read as before, with a note.
    - **defusedxml** on the one XML part this code parses itself (`docProps/core.xml`, for
      the reference date — read straight out of the zip, as for DOCX).
    - Per-format walk caps: 5 000 slides, 500 000 cells, 200 000 CSV rows, 1 Mo per CSV
