@@ -16,20 +16,26 @@ script attack surface and the beacons with it.  See ADR-0029.
 """
 from __future__ import annotations
 
+import asyncio
+import http.cookiejar
 import ipaddress
 import logging
 import os
 import re
 import socket
 import unicodedata
+import urllib.request
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
+from email.message import Message
 from functools import lru_cache
 from html import escape as _html_escape
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from api.logging_config import get_logger
+from pipeline.capture_fetch import CaptureFetcher, FetchedResponse, ResponseRefused, proxy_url
 from pipeline.env_flags import env_bool, env_int
 
 if TYPE_CHECKING:
@@ -123,8 +129,11 @@ _CROSS_ORIGIN_DROPPED_REQUEST_HEADERS = frozenset({"cookie", "authorization", "p
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 
 # Response headers not copied when the body is handed to the browser: the body is
-# already decoded, so the encoding and length of the original are wrong.
-_REWRITTEN_RESPONSE_HEADERS = frozenset({"content-length", "content-encoding", "transfer-encoding"})
+# already decoded, so the encoding and length of the original are wrong, and the
+# connection they speak of is not the browser's.
+_REWRITTEN_RESPONSE_HEADERS = frozenset({
+    "content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive",
+})
 
 # Resource types Chromium may fetch while rendering.  `script` is added only
 # when JavaScript is explicitly enabled by the caller.
@@ -201,15 +210,12 @@ _DEFAULT_TIMEOUT_MS = 30_000
 _MAX_PDF_BYTES = 50 * 1024 * 1024
 
 # Largest response the capture keeps, in bytes (CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES; 0 or below
-# is unset).  route.fetch cannot stream: a body is read whole into memory, then measured.  The
-# cap is enforced BEFORE the read for everything that declares its size on the wire — a
-# Content-Length above the cap is refused unread, and so is a Content-Encoding with no
-# Content-Length (see _refuse_encoded_response), so a compressed body cannot be decoded past
-# the cap into memory (#1201).  What is still read whole before being measured is a response
-# with neither a declared length nor an encoding (chunked, identity): there the capture
-# timeout bounds how long the read takes, not how much memory it can use.  SECURITY.md §8
-# documents this bound.
+# is unset).  It bounds the bytes received and the decompressed body, while they are received:
+# see pipeline.capture_fetch (#1201).
 _DEFAULT_MAX_RESPONSE_BYTES = 50 * 1024 * 1024
+
+# How long the end of a capture waits for the requests it has just cancelled to be let go.
+_CLOSING_S = 5.0
 
 _VIEWPORT: ViewportSize = {"width": 1280, "height": 1696}
 
@@ -708,9 +714,9 @@ def _dns_pin_arg(host: str) -> str | None:
 
     Residual gap, documented rather than silently assumed away: this pins only
     the hostname passed in *this* call, and only for Chromium's own resolver.
-    Since #801 the request filter fetches every request itself with
-    `route.fetch`, and the Playwright driver resolves the hostname of those
-    fetches, not Chromium. The driver does not read this flag, so the pin does
+    Since #801 the request filter fetches every request itself, now with
+    `pipeline.capture_fetch` (#1201), and the hostname of those fetches is
+    resolved there, not by Chromium. This flag does not reach it, so the pin does
     not bind any request the filter makes, the navigated host included. Each
     request and each redirect hop is still checked by `validate_url` with its
     own lookup, so a nameserver that answers differently to the second lookup
@@ -722,9 +728,8 @@ def _dns_pin_arg(host: str) -> str | None:
     `_ip_is_public` and does its own resolution immediately before connecting.
     Squid resolves and connects in one step rather than two, which gives every
     request the same coupling this function gives the navigated host. The
-    driver's fetches go through it too (checked with a stub proxy, which received
-    CONNECT requests for them). Unset (a host install with no proxy in
-    front), a DNS race between the check and the connection is open for every
+    filter's fetches go through it too, with a CONNECT for each https one. Unset
+    (a host install with no proxy in front), a DNS race between the check and the connection is open for every
     request the capture makes; this module does not close it on its own.
     """
     # A literal IP needs no pin. Otherwise the pin uses the first IPv4 answer of the cached
@@ -797,10 +802,6 @@ class _RedirectRefused(Exception):
     """A redirect hop, or the redirect chain as a whole, was refused by the capture policy."""
 
 
-class _ResponseTooLarge(Exception):
-    """A response is larger than CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES, as declared or as read."""
-
-
 def _origin(url: str) -> tuple[str, str, int | None]:
     """The (scheme, host, port) that make up the origin of `url`, with the default port filled in."""
     parts = urlsplit(url)
@@ -811,86 +812,162 @@ def _origin(url: str) -> tuple[str, str, int | None]:
     return scheme, (parts.hostname or "").lower(), port
 
 
-def _refuse_declared_length(response, max_bytes: int) -> None:
-    """Refuse a response whose Content-Length is above `max_bytes`, without reading its body."""
-    declared = response.headers.get("content-length", "").strip()
-    if declared.isdigit() and int(declared) > max_bytes:
-        raise _ResponseTooLarge(f"declared {declared} bytes, above the {max_bytes}-byte limit")
+def _utf8(header_value: str) -> str:
+    """A header value read as Latin-1, read again as the UTF-8 that sites and browsers use."""
+    return header_value.encode("latin-1", "replace").decode("utf-8", "replace")
 
 
-def _refuse_encoded_response(response, max_bytes: int) -> None:
-    """
-    Refuse a response that carries a Content-Encoding but no Content-Length, before its body
-    is read (#1201).
-
-    Every fetch asks for `accept-encoding: identity` (see _fetch_following_redirects), so a
-    compliant server sends no encoding at all.  One that sends an encoding anyway and declares
-    no length is the decompression bomb: route.fetch cannot stream and `response.body()`
-    returns the DECODED body, read whole into memory — a few MiB of gzip can decode to GiB of
-    RAM, and with no Content-Length nothing bounds even the transfer.  A declared length, by
-    contrast, bounds the compressed bytes on the wire (checked by _refuse_declared_length);
-    what it cannot bound is the decoded size, which SECURITY.md §8 documents as the residual.
-    """
-    encoding = response.headers.get("content-encoding", "").strip().lower()
-    if not encoding or encoding == "identity":
-        return
-    declared = response.headers.get("content-length", "").strip()
-    if declared.isdigit():
-        return
-    raise _ResponseTooLarge(
-        f"content-encoding {encoding!r} with no Content-Length refused: the body is decoded "
-        f"whole on read, so nothing bounds it under the {max_bytes}-byte limit"
-    )
-
-
-def _decoded_body_headers(response) -> dict[str, str]:
-    """The headers to fulfil with a body Playwright has already decoded (see _REWRITTEN_RESPONSE_HEADERS)."""
+def _decoded_body_headers(response: FetchedResponse) -> dict[str, str]:
+    """The headers to fulfil with a body that is already decoded (see _REWRITTEN_RESPONSE_HEADERS)."""
     return {
         name: value for name, value in response.headers.items()
-        if name.lower() not in _REWRITTEN_RESPONSE_HEADERS
+        if name not in _REWRITTEN_RESPONSE_HEADERS
     }
 
 
-def _read_bounded_body(response, max_bytes: int) -> bytes:
-    """The body of `response`, refused when it is above `max_bytes` once read.
+class _ContextCookies:
+    """
+    The browser context's cookies, read and written for the requests the filter makes itself.
 
-    Playwright's route.fetch cannot stream, so `response.body()` reads the whole body into memory
-    first: the limit decides whether the browser gets it, not how much is received.  A response
-    with a Content-Encoding and no Content-Length is refused before that read
-    (_refuse_encoded_response), because it is the decoded body that lands in memory and no
-    header bounds it (#1201)."""
-    _refuse_encoded_response(response, max_bytes)
-    body = response.body()
-    if len(body) > max_bytes:
-        raise _ResponseTooLarge(f"{len(body)} bytes read, above the {max_bytes}-byte limit")
-    return body
+    A page that sets a cookie and redirects to itself would loop without them.  The context
+    keeps the only copy, so a cookie set by page JavaScript counts too.
+    """
+
+    def __init__(self, context: Any):
+        self._context = context
+
+    def header_for(self, url: str) -> str:
+        """The Cookie header the browser would send to `url`, "" when it has none for it."""
+        return "; ".join(f"{c['name']}={c['value']}" for c in self._context.cookies([url]))
+
+    def store(self, url: str, set_cookie: str) -> None:
+        """Keep the cookies of a response of `url`, given one Set-Cookie value per line."""
+        answer = Message()
+        for line in set_cookie.split("\n"):
+            answer["Set-Cookie"] = line
+        # The standard library's jar parses them and refuses a cookie for another domain.
+        host = urlsplit(url).hostname or ""
+        jar = _CookieChanges()
+        request = urllib.request.Request(url)  # noqa: S310 — names the site to the jar, nothing is opened
+        jar.extract_cookies(_CookieAnswer(answer), request)  # type: ignore[arg-type]
+        for domain, path, name in jar.expired:
+            if not domain.startswith("."):
+                domain = host
+            elif not f".{host}".endswith(domain):
+                continue
+            self._context.clear_cookies(name=name, domain=domain, path=path)
+        for cookie in jar:
+            try:
+                self._context.add_cookies([{
+                    "name": cookie.name,
+                    "value": cookie.value or "",
+                    "domain": cookie.domain if cookie.domain_specified else host,
+                    "path": cookie.path,
+                    "expires": cookie.expires if cookie.expires is not None else -1,
+                    "httpOnly": cookie.has_nonstandard_attr("HttpOnly") or cookie.has_nonstandard_attr("httponly"),
+                    "secure": cookie.secure,
+                }])
+            except PlaywrightError as exc:
+                logger.debug(f"[capture] cookie {cookie.name!r} refused by the browser: {exc}")
 
 
-def _fetch_following_redirects(route, request, *, timeout_ms: int, max_bytes: int):
+class _CookieChanges(http.cookiejar.CookieJar):
+    """
+    The cookies one response sets, and in `expired` the (domain, path, name) it deletes: a
+    site deletes a cookie by setting it already expired, which the jar answers with `clear`.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.expired: list[tuple[str, str, str]] = []
+
+    def clear(self, domain: str | None = None, path: str | None = None, name: str | None = None) -> None:
+        if domain and path and name:
+            self.expired.append((domain, path, name))
+
+
+class _CookieAnswer:
+    """The one method http.cookiejar asks of a response."""
+
+    def __init__(self, headers: Message):
+        self._headers = headers
+
+    def info(self) -> Message:
+        return self._headers
+
+
+class _FetchAbandoned(Exception):
+    """The capture ended while a request was still in progress."""
+
+
+def _run_on_playwright_loop(playwright_object: Any, work: Coroutine[Any, Any, Any]) -> Any:
+    """
+    The result of `work`, run on Playwright's event loop, which serves the page meanwhile.
+
+    The synchronous API runs on a loop of its own, in this thread, so waiting the ordinary way
+    in a handler would stop every other request of the page.  `_sync` is how each call of that
+    API waits.  It is not a public name; a fake Playwright has no loop and gets one here.
+    """
+    sync = getattr(playwright_object, "_sync", None)
+    return asyncio.run(work) if sync is None else sync(work)
+
+
+class _RequestsInProgress:
+    """The requests the filter is handling, so that none is left when the browser closes."""
+
+    def __init__(self) -> None:
+        self.ending = False
+        self.handlers = 0
+        self._fetches: set[asyncio.Task[Any]] = set()
+
+    async def fetch(self, work: Coroutine[Any, Any, FetchedResponse]) -> FetchedResponse:
+        """The result of `work`, or _FetchAbandoned when the capture ends first."""
+        task = asyncio.ensure_future(work)
+        self._fetches.add(task)
+        try:
+            return await task
+        except asyncio.CancelledError:
+            raise _FetchAbandoned("the capture ended before the response") from None
+        finally:
+            self._fetches.discard(task)
+
+    async def end(self) -> None:
+        """
+        Cancel what is in progress and wait for its handlers to return.  One that is still
+        running when the browser closes is killed with it and leaves a traceback in the log.
+        """
+        self.ending = True
+        for task in self._fetches:
+            task.cancel()
+        deadline = asyncio.get_running_loop().time() + _CLOSING_S
+        while self.handlers and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0.01)
+
+
+def _fetch_following_redirects(
+    request: Any,
+    send: Callable[..., FetchedResponse],
+    cookies: _ContextCookies | None = None,
+) -> tuple[FetchedResponse, str, int]:
     """
     Fetch the final response to `request`, checking every redirect hop first.
 
     `route.continue_()` hands the request to Chromium, and Chromium follows a
     server-side 3xx by itself without another route event, so a public URL could
-    redirect to an address the policy refuses (#801).  Here the request is
-    fetched with `max_redirects=0` instead.  A 3xx comes back with its `Location`,
-    which is resolved against the URL that answered it and passed through
-    `validate_url` before it is followed.  The fetch runs in the Playwright
-    driver, so the hostnames in it are resolved there (see `_dns_pin_arg`).
+    redirect to an address the policy refuses (#801).  Here each hop is one call of
+    `send(url, method=, headers=, body=)`, which follows nothing.  A 3xx comes back
+    with its `Location`, which is resolved against the URL that answered it and
+    passed through `validate_url` before it is followed.
 
     A hop to another origin (scheme, host or port differing from the URL of the
     hop before it) is sent without Cookie, Authorization and Proxy-Authorization,
     and so is every hop after it: a redirect cannot hand the caller's credentials
     to a host the page never named.  A hop within the same origin keeps them.
-
-    A response whose Content-Length, or whose body once read, is above `max_bytes`
-    raises _ResponseTooLarge, and so does a response carrying a Content-Encoding with
-    no Content-Length: every request is sent with `accept-encoding: identity`, and an
-    undeclared encoded answer is refused before its body is read, because the body is
-    decoded whole into memory on read and nothing bounds the decoded size (#1201).
+    `cookies` adds to each hop the cookies the browser holds for that hop's own URL.
 
     Returns (response, final_url, hops).  Raises _RedirectRefused when a hop fails
-    the policy or the chain is longer than _MAX_REDIRECT_HOPS.
+    the policy or the chain is longer than _MAX_REDIRECT_HOPS, and lets through the
+    ResponseRefused of a response above the size limit.
     """
     url = request.url
     method = request.method
@@ -899,26 +976,26 @@ def _fetch_following_redirects(route, request, *, timeout_ms: int, max_bytes: in
         name: value for name, value in request.headers.items()
         if name.lower() not in _HOP_DROPPED_REQUEST_HEADERS
     }
-    # Ask for the body as it is on the wire.  route.fetch cannot stream and response.body()
-    # decodes what the server sent, so a compressed answer would be expanded whole in memory
-    # before the size cap is applied — a gzip of a few MiB can decode to GiB (#1201).
-    # `identity` is an encoding every server can send, so nothing legitimate is lost.
+    # What the capture can decompress under a limit is less than what the browser offers, so
+    # it asks for none.  A server that compresses anyway is handled by capture_fetch.
     headers = {name: value for name, value in headers.items() if name.lower() != "accept-encoding"}
     headers["accept-encoding"] = "identity"
     hops = 0
     while True:
-        response = route.fetch(
-            url=url, method=method, headers=headers, post_data=post_data,
-            max_redirects=0, timeout=timeout_ms,
-        )
-        _refuse_declared_length(response, max_bytes)
-        _refuse_encoded_response(response, max_bytes)
+        sent = headers
+        if cookies is not None and not any(name.lower() == "cookie" for name in headers):
+            held = cookies.header_for(url)
+            if held:
+                sent = {**headers, "cookie": held}
+        response = send(url, method=method, headers=sent, body=post_data)
+        if cookies is not None and response.headers.get("set-cookie"):
+            cookies.store(url, _utf8(response.headers["set-cookie"]))
         location = response.headers.get("location")
         if response.status not in _REDIRECT_STATUSES or not location:
             return response, url, hops
         if hops >= _MAX_REDIRECT_HOPS:
             raise _RedirectRefused(f"more than {_MAX_REDIRECT_HOPS} redirects from {request.url}")
-        target = urljoin(url, location)
+        target = urljoin(url, _utf8(location))
         try:
             next_url = validate_url(target)
         except CaptureError as exc:
@@ -982,6 +1059,14 @@ def capture_url_to_pdf(
             _ALLOW_DIRECT_ENV, _CAPTURE_PROXY_ENV, url,
         )
 
+    proxy_server = capture_proxy()
+    if proxy_server:
+        try:
+            proxy_url(proxy_server)
+        except ValueError as exc:
+            # Never direct instead: the proxy is what the capture is allowed to run behind.
+            raise CaptureUnavailable(f"{_CAPTURE_PROXY_ENV} cannot be used: {exc}") from exc
+
     safe_url = validate_url(url)
     dest.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1000,8 +1085,24 @@ def capture_url_to_pdf(
     max_response = env_int("CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES", default=_DEFAULT_MAX_RESPONSE_BYTES)
     if max_response <= 0:
         max_response = _DEFAULT_MAX_RESPONSE_BYTES
+    fetcher = CaptureFetcher(timeout_s=timeout_ms / 1000, max_bytes=max_response, proxy=proxy_server)
+    in_progress = _RequestsInProgress()
 
     def _route_filter(route, request):
+        in_progress.handlers += 1
+        try:
+            _answer(route, request)
+        finally:
+            in_progress.handlers -= 1
+
+    def _answer(route, request):
+        def send(hop_url, *, method, headers, body):
+            if in_progress.ending:
+                raise _FetchAbandoned("the capture is over")
+            return _run_on_playwright_loop(route, in_progress.fetch(
+                fetcher.fetch(hop_url, method=method, headers=headers, body=body)
+            ))
+
         try:
             allowed = set(_ALLOWED_RESOURCE_TYPES)
             if enable_js:
@@ -1028,19 +1129,12 @@ def capture_url_to_pdf(
 
             # Every redirect hop is checked too (#801): the response is fetched
             # here, not by Chromium, so Chromium never follows a 3xx unchecked.
-            # The body is read here too, once, so its size is measured before the
-            # browser gets it (CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES).  The fetch asks
-            # for identity encoding and an encoded response with no Content-Length is
-            # refused before the read, so a compressed body cannot be decoded into
-            # memory with nothing bounding it (#1201); an identity body is still read
-            # whole first — an oversized one is refused after the read, not stopped
-            # mid-stream.
+            # The body is bounded while it is received (CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES).
             try:
                 response, final_url, hops = _fetch_following_redirects(
-                    route, request, timeout_ms=timeout_ms, max_bytes=max_response,
+                    request, send, _ContextCookies(context),
                 )
-                body = _read_bounded_body(response, max_response)
-            except (_RedirectRefused, _ResponseTooLarge) as exc:
+            except (_RedirectRefused, ResponseRefused) as exc:
                 blocked[0] += 1
                 logger.info(f"[capture] request refused: {exc}")
                 route.abort("blockedbyclient")
@@ -1057,7 +1151,7 @@ def capture_url_to_pdf(
                 and request.resource_type == "document"
                 and "html" in response.headers.get("content-type", "").lower()
             ):
-                rewritten = _with_base_href(body, final_url)
+                rewritten = _with_base_href(response.body, final_url)
                 if rewritten is not None:
                     route.fulfill(
                         status=response.status,
@@ -1065,13 +1159,10 @@ def capture_url_to_pdf(
                         body=rewritten,
                     )
                     return
-            # With the body passed in, not response=: fulfill(response=) would read the
-            # body a second time from the driver.  The body is decoded, so the encoding
-            # and length headers are dropped here too.
             route.fulfill(
                 status=response.status,
                 headers=_decoded_body_headers(response),
-                body=body,
+                body=response.body,
             )
         except Exception as exc:
             logger.debug(f"[capture] request refused after an error in the route filter: {exc}")
@@ -1102,7 +1193,6 @@ def capture_url_to_pdf(
             chromium_sandbox=sandboxed,
             args=chromium_args,
         )
-        proxy_server = os.environ.get(_CAPTURE_PROXY_ENV, "").strip()
         if proxy_server:
             launch_kwargs["proxy"] = {"server": proxy_server}
         try:
@@ -1185,6 +1275,11 @@ def capture_url_to_pdf(
             except PlaywrightError as exc:
                 raise CaptureError(f"PDF rendering failed: {exc}") from exc
         finally:
+            for ending in (in_progress.end(), fetcher.close()):
+                try:
+                    _run_on_playwright_loop(browser, ending)
+                except Exception as exc:
+                    logger.debug(f"[capture] ending the requests failed: {exc}")
             try:
                 browser.close()
             except Exception as exc:

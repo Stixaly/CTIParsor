@@ -1144,19 +1144,18 @@ Four settings govern the URL-capture tab (ADR-0029):
 # without it (HTTP 503).  compose sets http://capture-proxy:3128, a Squid egress
 # filter that lets the capture reach public addresses only and resolves and
 # connects in one step, closing the DNS-rebinding gap for every request the
-# capture makes, redirect hops included.  Without the proxy, the Playwright
-# driver resolves the requests itself and ignores the Chromium DNS pin.
+# capture makes, redirect hops included.  Without the proxy, the capture resolves
+# the names a second time when it connects.  The proxy is http:// or https://.
 # CTIPARSOR_CAPTURE_PROXY=
 # Development and tests only: capture without the proxy.  The DNS-rebinding gap
 # is then open, and each capture logs a warning saying so.
 # CTIPARSOR_CAPTURE_ALLOW_DIRECT=false
-# Largest response the capture keeps, in bytes (default 52428800, 50 MB).  A
-# response whose Content-Length is above it is refused without its body being
-# read; one that is larger once read is refused too.  Either way the request is
-# blocked and counted, like a filtered resource.  Playwright holds the body in
-# memory before the capture can measure it (route.fetch cannot stream), so an
-# oversized response is read whole and then refused: the limit keeps it from the
-# browser, it does not stop it being received; the 30 s timeout bounds the time.
+# Largest response the capture keeps, in bytes (default 52428800, 50 MB).  It
+# bounds what is received and what it decompresses to, while it is received: a
+# response over it is dropped at that point, blocked and counted like a filtered
+# resource.  At most six bodies over 1 MB are received at once.  gzip and
+# deflate are read;
+# another compression is refused, and the capture asks servers for none.
 # A value of 0 or below is taken as unset.
 # CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES=52428800
 ```
@@ -1167,8 +1166,8 @@ The capture checks each address a host resolves to, then the browser or the
 driver resolves the name again and connects. An attacker's nameserver can answer
 differently the second time (DNS rebinding), so the check alone does not hold.
 The Squid proxy does its own resolution and connection in one step, which closes
-the gap. The redirect checks (#801) fetch each request through the Playwright
-driver, which ignores the Chromium DNS pin, so without the proxy
+the gap. The capture makes each request itself to check its redirects
+(#801), so the Chromium DNS pin does not cover them, and without the proxy
 nothing closes it for any request. That is why `CTIPARSOR_CAPTURE_PROXY` is required
 and `CTIPARSOR_CAPTURE_ALLOW_DIRECT=1` exists only for development and tests.
 
