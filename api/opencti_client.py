@@ -52,7 +52,7 @@ import unicodedata
 from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
-from threading import BoundedSemaphore, Lock, Timer
+from threading import BoundedSemaphore, Event, Lock, Timer
 from time import monotonic as _monotonic
 from typing import Any, Callable, TypeGuard, TypeVar
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -569,6 +569,20 @@ class _PinnedHTTPConnection(http.client.HTTPConnection):
         self.sock = socket.create_connection((self._dial_ip, self.port), timeout=self.timeout)
 
 
+def _cut_after(sock: socket.socket, seconds: float, late: Event) -> Timer:
+    """Shut `sock` down in `seconds` and set `late`, unless the returned timer is cancelled
+    first.  A socket timeout alone starts again at every byte received."""
+    def _cut() -> None:
+        late.set()
+        with suppress(OSError):
+            sock.shutdown(socket.SHUT_RDWR)
+
+    alarm = Timer(seconds, _cut)
+    alarm.daemon = True
+    alarm.start()
+    return alarm
+
+
 class _PinnedTransport(httpx.BaseTransport):
     """httpx transport whose socket dials `ip` (verified by check_url) while the
     request URL keeps the original hostname for Host, SNI and the certificate
@@ -602,6 +616,7 @@ class _PinnedTransport(httpx.BaseTransport):
         else:
             conn = _PinnedHTTPConnection(self._ip, hostname=host, port=port, timeout=connect_t)
         alarm = None
+        late = Event()
         try:
             if self._deadline is not None:
                 # Socket timeouts alone reset on each received fragment. Interrupt
@@ -620,6 +635,10 @@ class _PinnedTransport(httpx.BaseTransport):
                 alarm.start()
             conn.request(request.method, path, body=request.content,
                          headers={k: v for k, v in request.headers.items()})
+            # Kept here: http.client drops conn.sock once it has read "Connection: close".
+            push_sock = conn.sock if self._deadline is None else None
+            if push_sock is not None:
+                alarm = _cut_after(push_sock, read_t, late)
             resp = conn.getresponse()
             if self._deadline is not None:
                 encodings = resp.headers.get_all("Content-Encoding", [])
@@ -627,7 +646,13 @@ class _PinnedTransport(httpx.BaseTransport):
                     raise ResponseError("compressed preview response refused")
             if conn.sock is not None:
                 conn.sock.settimeout(read_t)
+            if push_sock is not None and alarm is not None:
+                alarm.cancel()
+                push_sock.settimeout(read_t)
+                alarm = _cut_after(push_sock, read_t, late)
             body = _read_capped(resp, self._cap)
+            if late.is_set():
+                raise ResponseError(f"the answer did not arrive within {read_t:g} s")
             if self._deadline is not None:
                 # A preview answer shorter than its own Content-Length was cut off in
                 # transit: it is not an empty answer. The push reader is unchanged.
@@ -635,11 +660,19 @@ class _PinnedTransport(httpx.BaseTransport):
                 if declared is not None and (not declared.isdigit() or int(declared) != len(body)):
                     raise ResponseError("the preview answer is shorter than its Content-Length")
             status, headers = resp.status, resp.getheaders()
+        except (OSError, http.client.HTTPException) as exc:
+            # Our own cut, seen by TLS or a chunked body as a broken connection.  The request
+            # was sent and may have been accepted: not an error that may be sent again.
+            if late.is_set():
+                raise ResponseError(f"the answer did not arrive within {read_t:g} s") from exc
+            raise
         finally:
             if alarm is not None:
                 alarm.cancel()
             conn.close()
-        return httpx.Response(status, headers=headers, content=body, request=request)
+        # As bytes: http.client reads the headers as latin-1, httpx would encode them as ASCII.
+        raw_headers = [(k.encode("latin-1"), v.encode("latin-1")) for k, v in headers]
+        return httpx.Response(status, headers=raw_headers, content=body, request=request)
 
 
 # ── Bounded parsing of the answer ────────────────────────────────────────────
@@ -1049,6 +1082,8 @@ class OpenCTIClient:
                     break
                 except (OSError, http.client.HTTPException, ssl.SSLError, httpx.HTTPError) as exc:
                     last_error = exc
+                except (ValueError, httpx.InvalidURL) as exc:
+                    raise ResponseError(f"the destination gave an unusable URL: {type(exc).__name__}") from exc
             if resp is None:
                 raise ResponseError(f"cannot reach the destination: {type(last_error).__name__}") from last_error
             if resp.status_code in _REDIRECT_STATUSES:
@@ -1057,10 +1092,15 @@ class OpenCTIClient:
                 location = resp.headers.get("location")
                 if not location:
                     raise ResponseError(f"HTTP {resp.status_code} without a Location header")
-                new_url = urljoin(url, location)
-                if urlsplit(new_url).fragment:
-                    new_url = urlunsplit(urlsplit(new_url)[:4] + ("",))
-                if _cross_origin(url, new_url):
+                try:
+                    new_url = urljoin(url, location)
+                    if urlsplit(new_url).fragment:
+                        new_url = urlunsplit(urlsplit(new_url)[:4] + ("",))
+                    cross_origin = _cross_origin(url, new_url)
+                except ValueError as exc:
+                    # a hostile Location (bad IPv6 literal, port out of range) is a refusal, not a 500
+                    raise ResponseError("the destination sent a malformed Location header") from exc
+                if cross_origin:
                     headers = {k: v for k, v in headers.items() if k.lower() not in _CROSS_ORIGIN_DROPPED}
                 url = new_url
                 continue
