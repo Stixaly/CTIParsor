@@ -12,6 +12,7 @@ import asyncio
 import json
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -20,6 +21,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from api import capture_process
 from api.auth.deps import importing_user_id
 from api.body_limit import ENVELOPE_BYTES
 from api.disk_space import refuse_if_disk_is_short
@@ -337,8 +339,8 @@ async def ingest_url(request: Request, body: UrlIngestRequest):
         raise HTTPException(500, "Could not store the captured page") from exc
     dest = uploads / f"{job_id}.pdf"
     # Render to a staging name and promote it only on success.  asyncio cannot
-    # cancel a thread: when the deadline below fires, the capture is still
-    # running and will finish writing whatever it was given.  Pointing it at
+    # cancel a thread: when the deadline below fires, the capture may still be
+    # running and finish writing whatever it was given.  Pointing it at
     # `.part` means that straggler cannot land on the name the job will use, so
     # a timed-out capture never leaves a half-rendered PDF where the pipeline
     # would read it.
@@ -349,12 +351,17 @@ async def ingest_url(request: Request, body: UrlIngestRequest):
     # deadline sets the flag and then unlinks; the thread writes and then reads
     # the flag.  Whichever comes last sees the other's effect.
     abandoned = threading.Event()
+    # Counted from here: the thread may first wait for its turn.
+    deadline = time.monotonic() + _CAPTURE_DEADLINE_S
 
     def _capture_then_discard_if_abandoned():
         try:
-            return web_capture.capture_url_to_pdf(
+            # In a process of its own, killed at the deadline: this thread cannot be (#1700).
+            return capture_process.run(
+                web_capture.capture_url_to_pdf,
                 safe_url,
                 staging,
+                deadline_s=max(0.0, deadline - time.monotonic()),
                 enable_js=body.enable_js,
                 timeout_ms=_CAPTURE_TIMEOUT_MS,
             )
