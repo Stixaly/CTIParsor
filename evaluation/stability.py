@@ -438,6 +438,12 @@ SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 SCO_TEXT = f"Dropper hash {SHA256} and host 2001:db8::1 and mac 00:1A:2B:3C:4D:5E."
 SCO_EXPECTED = frozenset({("sha256", SHA256), ("ipv6", "2001:db8::1"), ("mac_addr", "00:1a:2b:3c:4d:5e")})
 
+# File names in another script and with spaces (#1376).  Spaces need sure bounds: quotes, code, a "File name" row.
+CYRILLIC_FILE = "Матеріали_конференції_pdf.exe"
+SPACED_FILES = ("Форма заявки.zip", "K-Lite Codec Pack.exe")
+SPACED_PAIRS = frozenset(("file", name) for name in SPACED_FILES)
+QUOTED_FILES = "\n".join(f'The malware dropped "{name}" on the host.' for name in SPACED_FILES)
+
 VARIANTS: tuple[Variant, ...] = (
     Variant("line breaks", "newlines replaced by spaces", PLAIN, PLAIN.replace("\n", " "),
             expected=PLAIN_EXPECTED),
@@ -461,6 +467,18 @@ VARIANTS: tuple[Variant, ...] = (
             expected_variant=frozenset({ASP_PAIR}), allowed_added=frozenset({ASP_PAIR})),
     Variant("observables: hash, IPv6, MAC", "the same observables, one per line", SCO_TEXT,
             SCO_TEXT.replace(" and ", "\n"), expected=SCO_EXPECTED),
+    Variant("#1376 Cyrillic file name", "the name on its own line", f"The archive {CYRILLIC_FILE} was sent.",
+            f"The archive\n{CYRILLIC_FILE}\nwas sent.", expected=frozenset({("file", CYRILLIC_FILE)})),
+    Variant("#1376 spaced file names in code", "quotes replaced by Markdown code", QUOTED_FILES,
+            QUOTED_FILES.replace('"', "`"), expected=SPACED_PAIRS),
+    Variant("#1376 spaced file names in table rows", "one \"File name\" row per name", QUOTED_FILES,
+            "\n".join(f"| File name | {name} |" for name in SPACED_FILES), expected=SPACED_PAIRS),
+    Variant("#1376 spaced file names in a table column", "the same names under a \"File name\" heading", QUOTED_FILES,
+            "| File name | Note |\n|---|---|\n" + "\n".join(f"| {name} | opened |" for name in SPACED_FILES),
+            expected=SPACED_PAIRS, known_lost=SPACED_PAIRS, known_issue=1376),
+    # Without bounds the whole name is lost, as decided; a fragment ("Pack.exe") would be an unexpected addition.
+    Variant("#1376 spaced file names without bounds", "quotes removed", QUOTED_FILES, QUOTED_FILES.replace('"', ""),
+            allowed_lost=SPACED_PAIRS),
 )
 
 
