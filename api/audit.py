@@ -31,6 +31,7 @@ import getpass
 import json
 import logging
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -181,6 +182,52 @@ def write(record: dict[str, Any], *, row: bool = True) -> None:
         logger.error("[audit] could not apply the retention (%s)", type(exc).__name__)
 
 
+#: JSON lines written per minute, per process, for the anonymous requests the gate refused (#1578).
+ANONYMOUS_LINES_PER_MINUTE = 60
+
+
+class _AnonymousLines:
+    """Bounds the JSON lines of the anonymous refusals: anyone who reaches the port can cause one
+    per request.  Past the budget of a minute they are counted, and one line gives the count."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._start: float | None = None
+        self._written = 0
+        self._left_out = 0
+
+    def allow(self) -> bool:
+        """May this refusal have its line?  A new minute first writes the count of the last one."""
+        now = time.monotonic()
+        with self._lock:
+            left_out = 0
+            if self._start is None or now - self._start >= 60:
+                left_out, self._left_out = self._left_out, 0
+                self._start, self._written = now, 0
+            allowed = self._written < ANONYMOUS_LINES_PER_MINUTE
+            if allowed:
+                self._written += 1
+            else:
+                self._left_out += 1
+        self._say(left_out)
+        return allowed
+
+    def flush(self) -> None:
+        """Write the count that no later refusal wrote (at shutdown)."""
+        with self._lock:
+            left_out, self._left_out = self._left_out, 0
+        self._say(left_out)
+
+    @staticmethod
+    def _say(left_out: int) -> None:
+        if left_out:
+            _audit_logger.info(json.dumps({"audit": True, "at": timestamp(_now()), "outcome": "refused",
+                                           "status": 401, "anonymous_refusals_not_written": left_out}))
+
+
+anonymous_lines = _AnonymousLines()
+
+
 def record_cli(command: str, target: dict[str, Any]) -> None:
     """A change made by `python -m api.admin`: the OS user who ran it, no request, no client."""
     try:
@@ -236,7 +283,8 @@ _SIGN_IN = "/api/auth/login"
 
 def _keeps_row(record: dict[str, Any]) -> bool:
     """An anonymous request the gate refused (401, no user) is a JSON line only, not a row: an
-    unauthenticated client must not be able to fill the table.  A failed sign-in is kept."""
+    unauthenticated client must not be able to fill the table, nor the log (`_AnonymousLines`).
+    A failed sign-in is kept."""
     return not (record["user_id"] is None and record["status"] == 401 and record["route"] != _SIGN_IN)
 
 
@@ -305,7 +353,9 @@ class AuditMiddleware:
         finally:
             # An unhandled error sends no answer from the app: the server answers 500, so 500 is recorded.
             record = _record(scope, answer.get("status", 500))
-            await asyncio.to_thread(write, record, row=_keeps_row(record))
+            keeps_row = _keeps_row(record)
+            if keeps_row or anonymous_lines.allow():
+                await asyncio.to_thread(write, record, row=keeps_row)
 
 
 # ---------------------------------------------------------------------------

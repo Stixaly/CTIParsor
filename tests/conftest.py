@@ -460,6 +460,7 @@ def auth_client(temp_db, monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "local")
     monkeypatch.setenv("LOGIN_RATE_LIMIT", "1000/minute")        # the many sign-ins of a test come from one address
     api.main.limiter.reset()
+    monkeypatch.setattr("api.audit.anonymous_lines", api.audit._AnonymousLines())     # a new budget (#1578)
     with patch("api.main.init_db"), patch("api.queue_loop.start_embedded"):
         with TestClient(api.main.app, base_url="https://testserver") as client:
             yield client
