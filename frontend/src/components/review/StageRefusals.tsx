@@ -72,3 +72,19 @@ export function SkippedStages({ stages }: Props) {
     </section>
   )
 }
+
+/** The stages that ran and have something to say: what they left out, or could not use. */
+export const stagesWithNotes = (stages: StageRecord[] | undefined): StageRecord[] =>
+  (stages ?? []).filter(s => s.status === 'ran' && !!s.reason)
+
+/** What the stages that ran left out (#1241), a section of "Run details". */
+export function StageNotes({ stages }: Props) {
+  const noted = stagesWithNotes(stages)
+  if (noted.length === 0) return null
+  return (
+    <section aria-label="Stage notes">
+      <div className="run-details-title">Stage notes</div>
+      <ul style={LIST}>{noted.map(s => <StageLine key={s.stage} s={s} />)}</ul>
+    </section>
+  )
+}

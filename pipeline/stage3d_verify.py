@@ -216,10 +216,10 @@ class _BlindItem(BaseModel):
 
 
 def verify_response_schema(count: int, *, blind: bool = False, cite_first: bool = False,
-                           multiclass: bool = False) -> dict:
+                           multiclass: bool = False, context: bool = False) -> dict:
     """The JSON schema of one 3d batch answer (issue #955): an array of
-    numbered verdicts, `n` bounded to this batch, `context` from the closed
-    list, `assertion` the ADR-0119 status object.
+    numbered verdicts, `n` bounded to this batch, `assertion` the ADR-0119 status
+    object, and `context` from the closed list when the caller reads it (#1551).
 
     Issue #962 form variants, all opt-in: `blind` swaps the item for
     {q, target, quote} rows (one per actor/tool pair the passage states);
@@ -232,12 +232,18 @@ def verify_response_schema(count: int, *, blind: bool = False, cite_first: bool 
         schema["items"]["properties"]["q"] = {"type": "integer", "enum": list(range(1, count + 1))}
         # Issue #1269: a blind row may carry the closed-list `context` (#670) so
         # the hold_non_statement decision can be taken on it when present.
-        schema["items"]["properties"]["context"] = {"type": "string", "enum": list(VERIFY_CONTEXTS)}
+        if context:
+            schema["items"]["properties"]["context"] = {"type": "string", "enum": list(VERIFY_CONTEXTS)}
+        else:
+            del schema["items"]["properties"]["context"]
         return schema
     schema = model_response_schema(_VerifyItem, name="verify_relationships", root_array=True)
     item = schema["items"]
     item["properties"]["n"] = {"type": "integer", "enum": list(range(1, count + 1))}
-    item["properties"]["context"] = {"type": "string", "enum": list(VERIFY_CONTEXTS)}
+    if context:
+        item["properties"]["context"] = {"type": "string", "enum": list(VERIFY_CONTEXTS)}
+    else:
+        del item["properties"]["context"]
     props = item["properties"]
     if multiclass:
         del props["verified"]
@@ -249,7 +255,7 @@ def verify_response_schema(count: int, *, blind: bool = False, cite_first: bool 
         # Quote and justification come first, so the verdict the model renders
         # last is conditioned by what it just cited.
         order = ["n", "quote", "justification"]
-        tail = ["context", "assertion"] + (["verdict"] if multiclass else ["verified"])
+        tail = [*(["context"] if context else []), "assertion"] + (["verdict"] if multiclass else ["verified"])
         item["properties"] = {k: props[k] for k in [*order, *tail]}
     return schema
 
@@ -262,6 +268,17 @@ def verify_enabled() -> bool:
 # ---------------------------------------------------------------------------
 # Prompts
 # ---------------------------------------------------------------------------
+
+# The prompts are written in full.  What they ask in `context` (#670) is read only with
+# hold_non_statement on; with the rule off, prompt_form() takes it out (#1551).
+
+def prompt_form(prompt: str, *, context: bool) -> str:
+    """`prompt` as it is sent: with what it says of `context`, or without."""
+    if context:
+        return prompt
+    prompt = re.sub(r"- Also return what the quoted .*?(?=- Return ONLY)", "", prompt, flags=re.DOTALL)
+    return re.sub(r' "context": "\w+",', "", prompt)
+
 
 _VERIFY_SYSTEM = """\
 You are a strict CTI fact-checker.
@@ -522,9 +539,9 @@ excerpt states, and quote a sentence of the excerpt."""
 # _VERIFY_USER_TEMPLATE — changes with it and a Stage 3 checkpoint never
 # resumes across a change of form.  The paragraph-first form changes no
 # constant on its own, so it is stated in the system prompt too (below).
-# With every flag off the names keep the pre-#962 constants, byte for byte.
-# The _*_BASE copies stay pristine for callers that select a form per call
-# (the bench, tests) via kwargs.
+# With every flag off the names are the prompts from before #670 and #962, with
+# the assertion status of ADR-0119.  The _*_BASE copies are the full texts, for
+# callers that select a form per call (the bench, tests) via kwargs.
 _VERIFY_SYSTEM_BASE = _VERIFY_SYSTEM
 _VERIFY_SYSTEM_DOCUMENT_BASE = _VERIFY_SYSTEM_DOCUMENT
 _VERIFY_USER_TEMPLATE_BASE = _VERIFY_USER_TEMPLATE
@@ -551,6 +568,9 @@ if _VERIFY_PARAGRAPH_FIRST:
     # checkpoint never resumes across a change of form.
     _VERIFY_SYSTEM = _VERIFY_SYSTEM + "\n\n" + _PARAGRAPH_FIRST_RULE
     _VERIFY_SYSTEM_DOCUMENT = _VERIFY_SYSTEM_DOCUMENT + "\n\n" + _PARAGRAPH_FIRST_RULE
+_VERIFY_SYSTEM = prompt_form(_VERIFY_SYSTEM, context=_VERIFY_HOLD_NON_STATEMENT)
+_VERIFY_SYSTEM_DOCUMENT = prompt_form(_VERIFY_SYSTEM_DOCUMENT, context=_VERIFY_HOLD_NON_STATEMENT)
+_VERIFY_USER_TEMPLATE = prompt_form(_VERIFY_USER_TEMPLATE, context=_VERIFY_HOLD_NON_STATEMENT)
 
 
 # ---------------------------------------------------------------------------
@@ -701,6 +721,7 @@ def verify_relationships(
                        "per-claim context): running the blind pass WITHOUT "
                        "hold_non_statement (#1269)")
         hold_ns = False
+    system = prompt_form(system, context=hold_ns)
     # The words of the text are computed once and used to find each quote in the text.
     text_words = words(text)
     verified_rels: list = []
@@ -885,7 +906,8 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
         questions_str = "\n".join(f'{i + 1}. "{q}"' for i, q in enumerate(questions))
         prompt, spotlight = fit_report(_VERIFY_BLIND_USER_TEMPLATE, text, max_prompt_chars,
                                        questions=questions_str)
-        token = response_schema_ctx.set(verify_response_schema(len(questions), blind=True))
+        token = response_schema_ctx.set(verify_response_schema(
+            len(questions), blind=True, context=hold_non_statement))
     else:
         # Build numbered claims list  (compact — saves tokens)
         claims_str = "\n".join(
@@ -899,9 +921,10 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
             template = _VERIFY_USER_TEMPLATE_CITE_FIRST
         elif multiclass:
             template = _VERIFY_USER_TEMPLATE_MULTICLASS
-        prompt, spotlight = fit_report(template, text, max_prompt_chars, claims=claims_str)
+        prompt, spotlight = fit_report(prompt_form(template, context=hold_non_statement), text,
+                                       max_prompt_chars, claims=claims_str)
         token = response_schema_ctx.set(verify_response_schema(
-            len(rels), cite_first=cite_first, multiclass=multiclass))
+            len(rels), cite_first=cite_first, multiclass=multiclass, context=hold_non_statement))
     try:
         raw = llm_fn(f"{system}\n\n{spotlight}", prompt)
     finally:

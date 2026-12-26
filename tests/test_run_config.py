@@ -174,3 +174,29 @@ def test_cyner_is_recorded_off_when_unset(monkeypatch):
     assert run_config.captured_env()["CYNER_ENABLED"] == "false"
     monkeypatch.setenv("CYNER_ENABLED", "true")
     assert run_config.captured_env()["CYNER_ENABLED"] == "true"
+
+
+# ── The versions of the data an analysis had (#1467) ─────────────────────────
+
+def test_a_run_records_the_attack_release_and_the_corpora():
+    versions = run_config.build_run_config()["data_versions"]
+    assert versions["status"] == "recorded"
+    assert versions["attack_release"] and versions["attack_file_hashes"]
+    assert versions["corpora"]
+    for corpus in versions["corpora"]:
+        assert corpus["revision_or_hash"]                 # a revision, or "unknown", never an empty value
+        assert corpus["rules_indexed"] == "unknown" or corpus["rules_indexed"] >= 0
+
+
+def test_what_cannot_be_read_is_unknown(monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("postgresql://user:secret@db")
+    monkeypatch.setattr("api.db.get_rule_conn", broken)
+    assert {c["rules_indexed"] for c in run_config.data_versions()["corpora"]} == {"unknown"}
+    monkeypatch.setattr("pipeline.detection.provenance.build_analysis_provenance_link", broken)
+    assert run_config.data_versions() == {"status": "unknown", "error": "RuntimeError"}
+
+
+def test_an_attack_release_that_is_not_there_is_unknown(monkeypatch):
+    monkeypatch.setattr("pipeline.detection.provenance.audit_attack_tracks", lambda root: [])
+    assert run_config.data_versions()["attack_release"] == "unknown"
