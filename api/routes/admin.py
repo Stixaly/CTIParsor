@@ -57,6 +57,11 @@ class NewPassword(BaseModel):
     password: str
 
 
+class Unlocked(BaseModel):
+    """Whether the account was locked when the unlock was asked (#1216)."""
+    unlocked: bool
+
+
 class NewToken(BaseModel):
     user_id: str
     name: str
@@ -177,6 +182,21 @@ def set_user_password(user_id: str, body: NewPassword, user: store.User | None =
         raise _bad(exc) from None
     logger.info("[admin] %s set the password of %s", _actor(user).username, target["username"])
     return {"id": user_id, "username": target["username"], "sessions_ended": True}
+
+
+@router.post("/admin/users/{user_id}/unlock", response_model=Unlocked, response_model_exclude_unset=True,
+             responses={**_OFF, 404: {"description": "No such user, or authentication is off."}})
+def unlock_user(user_id: str, request: Request, user: store.User | None = Depends(current_user)):
+    """Lift a user's sign-in lock, from every address.  The password, the sessions and the tokens are
+    left as they are.  Answers `unlocked: false` when the account was not locked (idempotent)."""
+    _on()
+    actor = _actor(user)
+    target = _user(user_id)
+    was_locked = store.locked_until(target["username"]) is not None
+    store.clear_failures(target["username"])
+    request.state.audit_detail = {"username": target["username"], "unlocked": was_locked}
+    logger.info("[admin] %s unlocked the sign-in of %s (locked: %s)", actor.username, target["username"], was_locked)
+    return {"unlocked": was_locked}
 
 
 # ── Tokens (admin) ───────────────────────────────────────────────────────────

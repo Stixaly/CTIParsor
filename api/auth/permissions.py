@@ -34,6 +34,7 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("POST", "/api/admin/users"): "admin",
     ("PATCH", "/api/admin/users/{user_id}"): "admin",
     ("POST", "/api/admin/users/{user_id}/password"): "admin",
+    ("POST", "/api/admin/users/{user_id}/unlock"): "admin",
     ("GET", "/api/admin/tokens"): "admin",
     ("POST", "/api/admin/tokens"): "admin",
     ("DELETE", "/api/admin/tokens/{token_id}"): "admin",

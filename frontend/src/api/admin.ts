@@ -39,6 +39,8 @@ export const patchUser = (id: string, body: { role?: Role; disabled?: boolean; d
 export const setUserPassword = (id: string, password: string) =>
   req<{ id: string; username: string; sessions_ended: boolean }>(
     `/admin/users/${encodeURIComponent(id)}/password`, { method: 'POST', body: json({ password }) })
+export const unlockUser = (id: string) =>
+  req<{ unlocked: boolean }>(`/admin/users/${encodeURIComponent(id)}/unlock`, { method: 'POST' })
 
 export const listAdminTokens = () => req<TokenRecord[]>('/admin/tokens')
 export const createAdminToken = (body: { user_id: string; name: string; days?: number }) =>

@@ -12,7 +12,7 @@ import { roleAtLeast, type Me, type Role } from '../api/auth'
 import type { TokenRecord, UserRecord } from '../api/admin'
 
 const api = vi.hoisted(() => ({
-  listUsers: vi.fn(), createUser: vi.fn(), patchUser: vi.fn(), setUserPassword: vi.fn(),
+  listUsers: vi.fn(), createUser: vi.fn(), patchUser: vi.fn(), setUserPassword: vi.fn(), unlockUser: vi.fn(),
   listAdminTokens: vi.fn(), createAdminToken: vi.fn(), revokeAdminToken: vi.fn(),
   listOwnTokens: vi.fn(), createOwnToken: vi.fn(), revokeOwnToken: vi.fn(),
 }))
@@ -157,6 +157,19 @@ describe('Access page', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Save password' }))
     await waitFor(() => expect(api.setUserPassword).toHaveBeenCalledWith('u-bob', 'brand new password'))
     expect(await screen.findByText(/Password of bob saved/)).toBeInTheDocument()
+  })
+
+  it('lifts the sign-in lock of a local user and says whether there was one', async () => {
+    api.unlockUser.mockResolvedValueOnce({ unlocked: true }).mockResolvedValueOnce({ unlocked: false })
+    renderAt('/access')
+    const sso = await userRow('sso')
+    expect(within(sso).queryByRole('button', { name: 'Unlock sign-in' })).not.toBeInTheDocument()
+    const row = await userRow('bob')
+    fireEvent.click(within(row).getByRole('button', { name: 'Unlock sign-in' }))
+    await waitFor(() => expect(api.unlockUser).toHaveBeenCalledWith('u-bob'))
+    expect(await screen.findByText('bob can sign in again.')).toBeInTheDocument()
+    fireEvent.click(within(row).getByRole('button', { name: 'Unlock sign-in' }))
+    expect(await screen.findByText('bob was not locked.')).toBeInTheDocument()
   })
 
   it('shows a created token once, with a copy button and the warning, and never again', async () => {
