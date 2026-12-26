@@ -11,6 +11,34 @@ python -m evaluation calibration --inhouse inhouse-bundle-candidate   # run du 0
 
 Rapports JSON : `data/eval/calibration-<run>.json` (git-ignoré) ; table isotonique apprise sur AnnoCTR train+dev puis mesurée sur le jeu interne : `data/eval/calibration-isotonic-934.json`.
 
+> **Correction du 2026-12-26 (#1580, #1581).** Les couches `iocs`, `malware` et `threat_actor`, et tous les totaux d'auto-accept de cette page, sont trop hauts. L'outil comptait comme correct tout IoC absent du gold, et chaque répétition d'une entité déjà trouvée. Les runs sont les mêmes ; seul l'étiquetage change, et il suit maintenant `inhouse.score` et `metrics.score_entities`. Les tableaux plus bas gardent les valeurs du 2026-12-17.
+>
+> | run | couche | précision publiée | précision corrigée | ECE corrigée |
+> |---|---|---:|---:|---:|
+> | qualified-vllm-inhouse-1 | iocs | 427/435 (0,982) | 169/427 (0,396) | 0,604 |
+> | qualified-vllm-inhouse-1 | malware | 115/428 (0,269) | 96/428 (0,224) | 0,598 |
+> | qualified-vllm-inhouse-1 | threat_actor | 29/77 (0,377) | 19/77 (0,247) | 0,602 |
+> | inhouse-bundle-candidate | iocs | 320/328 (0,976) | 160/320 (0,500) | 0,500 |
+> | inhouse-bundle-candidate | malware | 117/417 (0,281) | 98/417 (0,235) | 0,597 |
+> | inhouse-bundle-candidate | threat_actor | 29/78 (0,372) | 20/78 (0,256) | 0,596 |
+> | inhouse-bundle-candidate | tool | 65/95 (0,684) | 63/95 (0,663) | 0,280 |
+> | AnnoCTR dev | malware | 36/93 (0,387) | 34/93 (0,366) | 0,441 |
+> | AnnoCTR dev | threat_actor | 15/31 (0,484) | 14/31 (0,452) | 0,436 |
+> | AnnoCTR train | malware | 175/718 (0,244) | 153/718 (0,213) | 0,633 |
+> | AnnoCTR train | threat_actor | 85/476 (0,179) | 63/476 (0,132) | 0,730 |
+>
+> | auto-accept à 0,90, après plafonds | publié | corrigé |
+> |---|---|---|
+> | AnnoCTR dev | 47/83 (0,566) | 44/83 (0,530) |
+> | AnnoCTR train | 365/759 (0,481) | 343/759 (0,452) |
+> | qualified-vllm-inhouse-1 | 640/936 (0,684) | 372/928 (0,401) |
+> | inhouse-bundle-candidate | 540/823 (0,656) | 370/815 (0,454) |
+> | qualified-vllm-inhouse-1, avec tables isotoniques | 513/706 (0,727) | 255/698 (0,365) |
+>
+> **Ce qui ne tient plus.** La couche IoC n'est pas calibrée : 0,40 à 0,50 de précision pour une confiance de 1,0. Les tables isotoniques ne font plus monter la précision du palier 0,90 ; elles la font baisser de 0,401 à 0,365, parce qu'elles sortent des entités et gardent tous les IoC.
+>
+> **Ce qui tient.** Les couches `relations`, `techniques`, `identity`, `location` et `campaign` ne changent pas, donc le plafond par mode de production (ADR-0134), mesuré sur les relations, non plus.
+
 **Unité.** Un élément = une entité du run (avec sa source de production et sa confiance), une technique prédite, ou une relation distincte du bundle exporté (attributs de la première occurrence, dans l'ordre du bundle). **Correct** : entité partageant une forme normalisée avec une entité gold de même type (paire stricte de `metrics.score_entities`) ; IoC refangé/normalisé présent dans le gold `iocs` (moins les `observables` gold) ; technique dont le parent canonique est une technique gold ; relation dont le triplet normalisé (extrémités résolues aux noms gold, comme `inhouse.score_bundle`) est un triplet gold *stated*. **Tranches** de confiance 0-100 par dizaines, `90-100` au-dessus de 0,90, `none` sans score. **ECE** = Σ (n/N)·|précision − conf moy/100| sur les éléments scorés.
 
 **Disponibilité.** Les runs AnnoCTR n'écrivent pas de bundle : la couche relations n'y a pas de confiance enregistrée (mesurée sur les runs internes à bundles uniquement). AnnoCTR n'annote pas de couche IoC : la couche iocs n'est mesurée que sur le jeu interne. Les techniques LLM (lignes `ttps`) n'ont pas de confiance enregistrée dans les runs (`none`) ; seules les techniques avec une ligne entité (source `ioc`, confiance 1,0) ont un score.

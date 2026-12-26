@@ -15,8 +15,8 @@ out, before and after the score policy of `pipeline.calibration` (the cap by
 production mode) is applied to the recorded scores.
 
 Correctness rules, kept identical to the scorers: an entity is correct when it
-shares a normalised surface form with a gold entity of its type (the strict
-pair of `metrics.score_entities`); an IoC when its refanged, normalised
+is an exact, one-to-one pair with a gold entity of its type (the strict pair of
+`metrics.score_entities`); an IoC when its refanged, normalised
 (type, value) is in the gold `iocs` (minus the gold `observables`, as
 `evaluation.inhouse.score` does); a technique when the canonical parent of its
 id is a gold technique (the parent level of `metrics.score_ttps`); a relation
@@ -232,6 +232,8 @@ def relation_mode(rel: dict) -> str:
 
 
 # ── run reading (no extraction) ──────────────────────────────────────────────
+# The bound of evaluation.__main__.MAX_SCORE_BYTES, repeated here: __main__ imports this module.
+MAX_BUNDLE_BYTES = 50 * 1024 * 1024
 
 _RUN_NAME = re.compile(r"[\w.-]+")
 
@@ -293,7 +295,8 @@ def _entity_items(pred: dict, correct, doc_id: str,
             continue
         if types is not None and t not in types:
             continue
-        key = (t, next(iter(metrics.norm_forms([v]))))
+        # An IoC is the same one under the rule of inhouse.score, which refangs and keeps the case of a path.
+        key = inhouse._ioc_norm(t, v) if t in inhouse.IOC_TYPES else (t, next(iter(metrics.norm_forms([v]))))
         if key in seen:
             continue
         seen.add(key)
@@ -301,6 +304,14 @@ def _entity_items(pred: dict, correct, doc_id: str,
                         confidence=normalize_confidence(e.get("confidence")),
                         correct=bool(correct(t, v)), doc_id=doc_id, key=f"{t}|{key[1]}"))
     return out
+
+
+def _matched_entities(pred: dict, types: set[str], gold_entities: list) -> set[tuple[str, str]]:
+    """The predicted entities of `types` that `metrics.score_entities` pairs with
+    a gold entity, one-to-one (#1581): a second prediction of the same entity is wrong."""
+    preds = [(e["type"], e["value"]) for e in pred.get("entities", [])
+             if e.get("type") in types and e.get("value") and e.get("type") != "ttp"]
+    return metrics.exact_entity_predictions(preds, gold_entities)
 
 
 def _technique_items(pred: dict, canonical, gold_parents: set[str], doc_id: str) -> list[Item]:
@@ -342,14 +353,11 @@ def annoctr_items(run_dir: Path, name: str) -> tuple[list[Item], list[str]]:
             continue
         scored_docs += 1
         types = set(d.evaluable()["entity_types"])
-        gold_forms: dict[str, set[str]] = {}
-        for ge in d.entities.values():
-            if ge.etype in types:
-                gold_forms.setdefault(ge.etype, set()).update(
-                    metrics.norm_forms({ge.label} | ge.surfaces))
+        gold_entities = [(ge.etype, ge.label, ge.surfaces) for ge in d.entities.values() if ge.etype in types]
+        matched = _matched_entities(pred, types, gold_entities)
 
-        def correct(t, v, _gf=gold_forms):
-            return bool(metrics.norm_forms([v]) & _gf.get(t, set()))
+        def correct(t, v, _m=matched):
+            return (t, next(iter(metrics.norm_forms([v])))) in _m
 
         items += _entity_items(pred, correct, p.stem, types=types)
         gold_parents = {c.split(".", 1)[0] for t in d.technique_kinds() if (c := canonical(t))}
@@ -378,7 +386,12 @@ def _relation_items(run_dir: Path, pred: dict, doc, doc_id: str) -> tuple[list[I
     path = (root / bf).resolve()
     if not path.is_relative_to(root) or not path.is_file():
         return [], f"bundle refused, outside the run folder: {bf}"
-    raw = path.read_bytes()
+    # read bounded, as a score report (#1659): the size is checked before the read
+    if path.stat().st_size > MAX_BUNDLE_BYTES:
+        return [], "bundle too large"
+    raw = path.read_bytes()[: MAX_BUNDLE_BYTES + 1]
+    if len(raw) > MAX_BUNDLE_BYTES:
+        return [], "bundle too large"
     expected = pred.get("bundle_sha256")
     if isinstance(expected, str) and expected and hashlib.sha256(raw).hexdigest() != expected:
         return [], "bundle changed since the run (sha256)"
@@ -450,22 +463,31 @@ def inhouse_items(run_dir: Path, name: str) -> tuple[list[Item], list[str]]:
             continue
         scored_docs += 1
         g = doc.gold
-        gold_forms: dict[str, set[str]] = {}
-        for e in g.get("entities", []):
-            gold_forms.setdefault(e["type"], set()).update(
-                metrics.norm_forms([e["value"], *e.get("aliases", [])]))
+        gold_entities = [(e["type"], e["value"], set(e.get("aliases", [])) | {e["value"]})
+                         for e in g.get("entities", [])]
         gold_iocs = {inhouse._ioc_norm(i["type"], i["value"]) for i in g.get("iocs", [])}
         observable = {inhouse._obs_key(o["type"], o["value"]) for o in g.get("observables", [])}
 
-        def correct(t, v, _gf=gold_forms, _gi=gold_iocs, _obs=observable):
-            if t in inhouse.IOC_TYPES:
-                pair = inhouse._ioc_norm(t, v)
-                # a gold observable the pipeline extracted is neither hit nor FP
-                return pair in _gi or inhouse._obs_key(*pair) not in _obs
-            return bool(metrics.norm_forms([v]) & _gf.get(t, set()))
+        def neither(e, _gi=gold_iocs, _obs=observable) -> bool:
+            # a gold observable the pipeline extracted is neither a hit nor a FP (inhouse.score)
+            t, v = e.get("type"), e.get("value")
+            if t not in inhouse.IOC_TYPES or not v:
+                return False
+            pair = inhouse._ioc_norm(t, v)
+            return pair not in _gi and inhouse._obs_key(*pair) in _obs
 
-        scored_types = inhouse.IOC_TYPES | inhouse.ENTITY_LAYER_TYPES
-        items += _entity_items(pred, correct, p.stem, types=scored_types)
+        kept = {**pred, "entities": [e for e in pred.get("entities", []) if not neither(e)]}
+        matched = _matched_entities(kept, inhouse.ENTITY_LAYER_TYPES, gold_entities)
+
+        def correct(t, v, _gi=gold_iocs, _m=matched):
+            if t in inhouse.IOC_TYPES:
+                return inhouse._ioc_norm(t, v) in _gi
+            return (t, next(iter(metrics.norm_forms([v])))) in _m
+
+        # the types inhouse.score scores: the IoC types minus the host artifacts the gold does not annotate
+        scored_types = ((inhouse.IOC_TYPES - inhouse.HOST_ARTIFACT_IOC_TYPES)
+                        | {t for t, _ in gold_iocs} | inhouse.ENTITY_LAYER_TYPES)
+        items += _entity_items(kept, correct, p.stem, types=scored_types)
         gold_parents = {c.split(".", 1)[0] for t in g.get("techniques", [])
                         if (c := canonical(str(t.get("id", "")).upper()))}
         items += _technique_items(pred, canonical, gold_parents, p.stem)

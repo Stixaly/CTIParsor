@@ -33,9 +33,15 @@ def near_duplicates(docs: dict[str, tuple[str, str]], threshold: float = 0.5) ->
     Every pair whose Jaccard or containment reaches `threshold`, most similar
     first; `cross` says whether the two sit in different groups."""
     sh = {d: shingles(t) for d, (_, t) in docs.items()}
+    words = {d: tuple(_WORD.findall(t.lower())) for d, (_, t) in docs.items()}
     out = []
     for a, b in combinations(sorted(docs), 2):
-        jac, cont = similarity(sh[a], sh[b])
+        if not sh[a] or not sh[b]:
+            # shorter than one shingle: equal normalised text is the only evidence there is (#1626)
+            same = bool(words[a]) and words[a] == words[b]
+            jac = cont = 1.0 if same else 0.0
+        else:
+            jac, cont = similarity(sh[a], sh[b])
         if max(jac, cont) >= threshold:
             out.append({"a": a, "b": b, "group_a": docs[a][0], "group_b": docs[b][0],
                         "cross": docs[a][0] != docs[b][0],

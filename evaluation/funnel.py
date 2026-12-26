@@ -248,7 +248,10 @@ def _pertes_entities(doc_id: str, golds: list[dict], preds: list[dict], pred: di
                      ledger_idx: dict) -> tuple[list[dict], list[dict]]:
     pertes, bruit = [], []
     dropped_3b = {_norm(d.get("value", "")) for d in _dropped_by_3b(pred) if d.get("kind") == "name"}
-    gold_keys = {g["key"] for g in golds}
+    # What the score counts as found, one prediction per gold entity (#1582): a second
+    # name of an entity already found is a false positive there, so it is noise here.
+    found = metrics.exact_entity_predictions([(p["type"], p["norm"]) for p in preds],
+                                             [(g["type"], g["key"][1], set(g["forms"])) for g in golds])
     for g in golds:
         exact = [p for p in preds if p["type"] == g["type"] and p["norm"] in g["forms"]]
         partial = [p for p in preds if p["type"] == g["type"] and not exact
@@ -281,9 +284,11 @@ def _pertes_entities(doc_id: str, golds: list[dict], preds: list[dict], pred: di
                        "reason": "aucune étape ne l'a proposé",
                        "trace": _trace_entity(g, None, ledger_idx, dropped_3b)})
     for p in preds:
-        if (p["type"], p["norm"]) in gold_keys:
+        if (p["type"], p["norm"]) in found:
             continue
-        if any(p["type"] == g["type"] and any(p["norm"] in f or f in p["norm"] for f in g["forms"])
+        if any(p["type"] == g["type"] and p["norm"] in g["forms"] for g in golds):
+            barrier = "doublon d'une entité gold"
+        elif any(p["type"] == g["type"] and any(p["norm"] in f or f in p["norm"] for f in g["forms"])
                for g in golds):
             barrier = "correspondance partielle au gold"
         else:

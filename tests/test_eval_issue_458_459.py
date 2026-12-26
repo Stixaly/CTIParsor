@@ -31,6 +31,8 @@ def _mini_annoctr(root):
     for split, doc_id in cyber.items():
         _write(root / "text" / split / f"{doc_id}.txt", f"Report of {split}.")
         _write(root / "all" / "text" / f"{doc_id}.txt", f"Report of {split}.")
+        _write(root / "linking_mitre_only" / f"{split}.jsonl", "")
+        _write(root / "ner_json" / f"{split}.json", "")
     for doc_id in general:
         _write(root / "all" / "text" / f"{doc_id}.txt", "A general report.")
     return cyber, general

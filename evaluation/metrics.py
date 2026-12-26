@@ -52,7 +52,10 @@ def micro(per_doc: Iterable[Counts]) -> Counts:
 
 def macro(per_doc: list[Counts]) -> dict:
     """Mean of per-document P/R/F1.  A document with no gold and no prediction
-    is left out (it has nothing to average)."""
+    is left out (it has nothing to average).  One with gold and no prediction
+    counts precision 0, and one with predictions and no gold counts recall 0:
+    leaving them out would raise the mean of a run that finds nothing
+    (docs/eval/README.md, #1612)."""
     rows = [c for c in per_doc if c.tp + c.fp + c.fn]
     if not rows:
         return {"precision": 0.0, "recall": 0.0, "f1": 0.0, "documents": 0}
@@ -270,6 +273,23 @@ def score_entities(pred: list[tuple[str, str]], gold: list[tuple[str, str, set[s
     pred = list(dict.fromkeys((t, _norm(v)) for t, v in pred))
     gold_sets = [(t, {_norm(label)} | {_norm(s) for s in surfaces}) for t, label, surfaces in gold]
     return score_entity_forms([(t, {v}) for t, v in pred], gold_sets, lenient)
+
+
+def exact_entity_predictions(pred: list[tuple[str, str]],
+                             gold: list[tuple[str, str, set[str]]]) -> set[tuple[str, str]]:
+    """The (etype, normalised value) predictions `score_entities` pairs exactly,
+    with the same one-to-one matching.  Calibration labels its items with it, so
+    a second prediction of an entity already paired is wrong, as in the score."""
+    pred = list(dict.fromkeys((t, _norm(v)) for t, v in pred))
+    gold_sets = [(t, {_norm(label)} | {_norm(s) for s in surfaces}) for t, label, surfaces in gold]
+    out: set[tuple[str, str]] = set()
+    for etype in sorted({t for t, _ in pred}):
+        vs = [v for t, v in pred if t == etype]
+        gs = [f for t, f in gold_sets if t == etype]
+        big = len(vs) + len(gs) + 1
+        weight = [[_pair_weight({v}, g, big) for g in gs] for v in vs]
+        out |= {(etype, vs[pi]) for pi, _gi, w in _best_pairs(weight) if w == big}
+    return out
 
 
 # ── Relationships (in-house set) ─────────────────────────────────────────────

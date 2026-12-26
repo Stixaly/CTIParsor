@@ -135,13 +135,30 @@ python -m evaluation agreement <gold_a.json> <gold_b.json>   # per-layer F1 + th
 `relations.stated` against the stated relations — the **primary** metric —
 and `relations.with_enrichment` against the whole gold (enrichments included),
 each with tp/fp/fn and precision/recall/f1 in micro AND macro, per document
-AND per STIX type of the triple; the report is format `inhouse-score/3` when
+AND per STIX type of the triple (how a macro average counts an empty document:
+[below](#macro-averages)); the report is format `inhouse-score/3` when
 both exist. `inhouse-compare` accepts `/3` vs `/3` (and the historical `/2` vs
 `/2`), refuses `/2` vs `/3` with exit 2. By default it still refuses two
 reports whose gold hashes differ (exit 2); `--allow-gold-change` compares them
 anyway and publishes the change: `gold_changed`, `documents_added` /
 `documents_removed` / `documents_unchanged`, per-document `gold_sha256_a/b` and
 `guide_version_a/b`, `layer_counts_a/b` and their delta, plus the metric deltas.
+
+### Macro averages
+
+A macro average is the mean of the per-document scores (`metrics.macro`, also
+`technique_per_document` in `score.json`). When a document has nothing to divide by:
+
+| Document | Precision | Recall |
+|---|---|---|
+| gold, no prediction | 0 | 0 |
+| predictions, no gold | 0 | 0 |
+| neither | left out of the mean | left out of the mean |
+
+This is a choice, not a measured value (#1612): precision has no value without a prediction. It is
+counted as 0 because leaving the document out would raise the average of a run that finds nothing.
+With one document missed and one perfect, macro precision is 0.5, not 1.0. The macro figures are
+therefore a lower bound; the micro figures do not depend on this choice.
 
 Three comparisons `inhouse-compare` answers, and what each measures:
 

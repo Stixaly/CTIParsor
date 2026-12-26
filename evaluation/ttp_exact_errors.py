@@ -143,7 +143,10 @@ def classify_run(name: str, split: str, release: str | None = None) -> dict:
     tallies: Counter = Counter()
     pred_for: Counter = Counter()
     fp_tallies: Counter = Counter()
-    indiscernable: Counter = Counter()  # (gold sub, what was predicted instead) -> 180 chars cannot tell
+    # Both sides of the 180-char ratio count one unit (#1634): a pair (gold id, wrong prediction
+    # of the same parent), once per document.
+    wrong_sub_pairs = 0
+    indiscernable: Counter = Counter()  # those whose two definitions read the same in 180 chars
     examples: dict[str, list[str]] = {k: [] for k in (
         PARENT_FOUND_SUB_NOT_SELECTED, PARENT_FOUND_SUB_NEVER_RETRIEVED,
         PARENT_NOT_SELECTED, PARENT_NEVER_RETRIEVED,
@@ -190,12 +193,6 @@ def classify_run(name: str, split: str, release: str | None = None) -> dict:
                 for x in preds_for_p:
                     if x != p_g:
                         pred_for[PRED_SIBLING_SUB] += 1
-                        if clip180(g) == clip180(x):
-                            indiscernable[f"{g} vs {x}"] += 1
-                # The gold sub was given as the parent only: the 180 chars of the
-                # sub vs the parent's tell nothing apart either.
-                if p_g in preds_for_p and clip180(g) == clip180(p_g):
-                    indiscernable[f"{g} vs parent {p_g}"] += 1
                 if in_cands:
                     cat_key = PARENT_FOUND_SUB_NOT_SELECTED
                     if in_review:
@@ -223,8 +220,9 @@ def classify_run(name: str, split: str, release: str | None = None) -> dict:
                 if gold_subs_of_p:
                     fp_tallies[FP_WRONG_SIBLING_SUB] += 1
                     for g in gold_subs_of_p:
+                        wrong_sub_pairs += 1
                         if clip180(g) == clip180(f):
-                            indiscernable[f"gold {g} vs fp {f}"] += 1
+                            indiscernable[f"{g} vs {f}"] += 1
                     if len(examples[FP_WRONG_SIBLING_SUB]) < 12:
                         examples[FP_WRONG_SIBLING_SUB].append(f"{doc_id}: {f} (gold {gold_subs_of_p})")
                 else:
@@ -258,12 +256,7 @@ def classify_run(name: str, split: str, release: str | None = None) -> dict:
         "fp_tallies": dict(fp_tallies),
         "indiscernable_180": {"pairs": dict(indiscernable),
                               "n_pairs": sum(indiscernable.values()),
-                              # Every wrong-sub prediction the pairs come from: a sibling
-                              # sub emitted for a found parent, the bare parent emitted
-                              # for a gold sub, and an exact-level FP sibling sub.  Those
-                              # live in pred_for/fp_tallies, not in tallies.
-                              "n_wrong_sub_pairs": (pred_for[PRED_SIBLING_SUB] + pred_for[PRED_PARENT_ONLY]
-                                                    + fp_tallies[FP_WRONG_SIBLING_SUB])},
+                              "n_wrong_sub_pairs": wrong_sub_pairs},
         "gold_annotation_levels": dict(gold_levels),
         "examples": examples,
         "per_document": per_doc,
@@ -462,7 +455,7 @@ def main() -> None:
         print(f"  {k:<44} {v:>3}")
     ind = report["indiscernable_180"]
     print(f"wrong-sub pairs whose 180 first definition chars are identical: "
-          f"{ind['n_pairs']} over {ind['n_wrong_sub_pairs']} wrong-sub predictions")
+          f"{ind['n_pairs']} over {ind['n_wrong_sub_pairs']} (gold id, wrong prediction) pairs")
     for pair, n in sorted(ind["pairs"].items(), key=lambda kv: -kv[1])[:12]:
         print(f"    {n}x {pair}")
     for k, ex in report["examples"].items():

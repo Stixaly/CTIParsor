@@ -59,6 +59,9 @@ Au niveau parent, le même run : 84 trouvés, 39 retrouvés non sélectionnés,
 | … dont les 180 premiers caractères de définition sont **identiques** | **0** |
 | Sous-techniques sélectionnées par le run et présentes dans l'offert | 249 |
 | … dont un frère indiscernable à 180 car. était aussi offert | **0** |
+| Erreurs du run : paires (id gold, prédiction fausse du même parent) dont les 180 premiers caractères sont identiques | **0 sur 65** |
+
+> Ajout du 2026-12-26 (#1634) : la dernière ligne vient de `classify_run` sur `sel-dev-dcd685e`. L'outil divisait auparavant par 129, en mélangeant paires et prédictions. Le numérateur était déjà 0, donc la conclusion ne change pas.
 
 **L'hypothèse « 180 caractères = première phrase, frères indiscernables » n'est
 pas confirmée sur AnnoCTR dev** : les définitions de sous-techniques diffèrent

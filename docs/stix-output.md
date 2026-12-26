@@ -485,7 +485,7 @@ probability that the link is true. Measured curves, with denominators and ECE, a
 [docs/eval/confidence-calibration-2026-12-17.md](eval/confidence-calibration-2026-12-17.md) and reproducible
 from an existing run with `python -m evaluation calibration`. On the in-house jeu the 90-100 tranche of
 relations measures a precision of 0.347 (268 found, 93 correct); the auto-accept tier at 0.90 measures
-0.65-0.68 there, 0.57 on AnnoCTR dev — never 0.90. No precision threshold is promised for any score
+0.40-0.45 there, 0.53 on AnnoCTR dev — never 0.90. No precision threshold is promised for any score
 (ADR-0094).
 
 What the score does decide:

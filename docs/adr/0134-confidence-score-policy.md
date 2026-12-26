@@ -39,6 +39,13 @@ and the auto-accept count at 0.90. Published with denominators in
   0.98 at confidence 1.0). The auto-accept tier at 0.90 measures 0.57 precision on dev, 0.48 on train,
   0.65-0.68 on the in-house jeu — never 0.90.
 
+> **Corrected 2026-12-26 (#1580, #1581).** The tool counted every IoC that is not in the gold, and every
+> repeat of an entity already found, as correct. The IoC layer is **not** calibrated: its precision at
+> confidence 1.0 is 0.40 (169/427) and 0.50 (160/320), not 0.98. The auto-accept tier at 0.90 measures 0.53
+> on dev, 0.45 on train and 0.40-0.45 on the in-house jeu, and the isotonic tables of decision 3 lower it
+> (0.401 to 0.365) instead of raising it. The relation figures do not change, so the decision stands: the
+> caps act on relations, and the tables are still not wired in. Corrected tables are in the eval page.
+
 ## Decision
 
 1. **A confidence is the producer's score, not a calibrated probability.** It is documented as such in
