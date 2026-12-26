@@ -48,7 +48,7 @@ from pydantic import BaseModel, Field
 
 from api.logging_config import get_logger
 from pipeline import attack_data
-from pipeline.env_flags import env_bool, env_int
+from pipeline.env_flags import env_bool, env_bounded_int
 from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.regex_safety import PY_WHITESPACE, compile_pattern
 
@@ -604,8 +604,8 @@ def retrieval_settings() -> dict:
         # Measured on AnnoCTR dev (ADR-0072): 10 per passage, 40 per chunk
         # finds 86% of the gold techniques in the list of a chunk carrying
         # their mention, with 21 candidates per chunk on average.
-        "k_per_passage": env_int("TTP_CANDIDATES_PER_PASSAGE", default=10),
-        "max_per_chunk": env_int("TTP_CANDIDATES_PER_CHUNK", default=40),
+        "k_per_passage": env_bounded_int("TTP_CANDIDATES_PER_PASSAGE", default=10),
+        "max_per_chunk": env_bounded_int("TTP_CANDIDATES_PER_CHUNK", default=40),
         # The keyword allow-list drops the passage of 36% of the annotated
         # mentions, yet under the per-chunk cap it is as good or better: the
         # cap's budget goes to behaviour sentences (ADR-0072).  Its own switch,

@@ -103,7 +103,7 @@ from models.schemas import (
     coerce_assertion,
 )
 from pipeline import decisions
-from pipeline.env_flags import env_bool, env_int
+from pipeline.env_flags import env_bool, env_bounded_int
 from pipeline.evidence_span import stated_in, words
 from pipeline.llm_parse import (
     fit_report,
@@ -120,11 +120,11 @@ logger = get_logger(__name__)
 # ---------------------------------------------------------------------------
 
 _VERIFY_ENABLED = env_bool("ENABLE_STIX_VERIFICATION", default=True)
-_VERIFY_MIN_RELS = env_int("STIX_VERIFY_MIN_RELS", default=1)
+_VERIFY_MIN_RELS = env_bounded_int("STIX_VERIFY_MIN_RELS", default=1)
 # Claims per verification call.  Each answer carries a quote, so a document-
 # level pass with 100+ claims would outgrow the output-token ceiling in one
 # call — and a truncated answer keeps every claim unverified.
-_VERIFY_BATCH = env_int("STIX_VERIFY_BATCH_SIZE", default=40)
+_VERIFY_BATCH = env_bounded_int("STIX_VERIFY_BATCH_SIZE", default=40)
 # Issue #670 — cas négatifs.  Quand actif, une claim vérifiée par une sentence
 # qui n'est PAS un énoncé factuel du sujet (recommandation / CourseOfAction,
 # exemple générique, citation non portée par un tiers nommé, négation
@@ -148,7 +148,7 @@ def min_rels() -> int:
     fingerprint reads the environment dynamically, so the execution must read
     the same value the same way — otherwise a flag set after import is ignored
     by the pass while the fingerprint records it (or the reverse)."""
-    return env_int("STIX_VERIFY_MIN_RELS", default=_VERIFY_MIN_RELS)
+    return env_bounded_int("STIX_VERIFY_MIN_RELS", default=_VERIFY_MIN_RELS)
 
 
 def hold_non_statement_enabled() -> bool:
@@ -665,7 +665,7 @@ def verify_relationships(
 
     # The quote cap bounds the quote the model may return: longer for a whole-report pass.
     quote_cap = 1_000 if document else 500
-    bs = max(1, (env_int("STIX_VERIFY_BATCH_SIZE", default=_VERIFY_BATCH)
+    bs = max(1, (env_bounded_int("STIX_VERIFY_BATCH_SIZE", default=_VERIFY_BATCH)
                  if batch_size is None else batch_size))
     hold_ns = hold_non_statement_enabled() if hold_non_statement is None else hold_non_statement
     pf = (env_bool("STIX_VERIFY_PARAGRAPH_FIRST", default=_VERIFY_PARAGRAPH_FIRST)

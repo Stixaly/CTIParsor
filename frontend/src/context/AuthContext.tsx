@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { canWrite, fetchMe, roleAtLeast, signOut as apiSignOut, type Me, type Role } from '../api/auth'
-import { setCsrfToken } from '../api/session'
+import { sessionConfirmed, setCsrfToken } from '../api/session'
 
 /** loading: /me not answered yet · off: AUTH_MODE=off, no sign-in at all ·
  *  anonymous: authentication is on and nobody is signed in · signed-in. */
@@ -36,12 +36,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // so a /me sent before a sign-in cannot sign the user out after it (#820).
   const generation = useRef(0)
 
+  // The last /me gave no identity (#1591).
+  const lost = useRef(false)
+
   const refresh = useCallback(async () => {
     const mine = ++generation.current
     try {
       const found = await fetchMe()
       if (mine !== generation.current) return
       setCsrfToken(found?.csrf_token ?? null)
+      // Only after a lost identity: a 401 that comes while /me still answers would otherwise
+      // send to /login and back without end.
+      if (found && lost.current) sessionConfirmed()
+      lost.current = found === null
       if (found === null) {
         setMeState(null)
         setStatus('anonymous')

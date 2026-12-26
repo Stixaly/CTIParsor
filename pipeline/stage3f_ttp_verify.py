@@ -39,7 +39,7 @@ from __future__ import annotations
 from typing import Callable
 
 from api.logging_config import get_logger
-from pipeline.env_flags import env_bool, env_int
+from pipeline.env_flags import env_bool, env_bounded_int
 from pipeline.evidence_span import stated_in, words
 from pipeline.llm_parse import fit_report, parse_numbered_claims
 
@@ -50,7 +50,7 @@ logger = get_logger(__name__)
 # ---------------------------------------------------------------------------
 
 _VERIFY_ENABLED = env_bool("ENABLE_TTP_VERIFICATION", default=True)
-_VERIFY_MIN = env_int("TTP_VERIFY_MIN", default=1)
+_VERIFY_MIN = env_bounded_int("TTP_VERIFY_MIN", default=1)
 
 
 def verify_enabled() -> bool:
