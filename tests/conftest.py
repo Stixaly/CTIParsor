@@ -430,6 +430,16 @@ def _egress_open(monkeypatch):
                                                                   allowed=True, reason=""))
 
 
+@pytest.fixture(autouse=True)
+def _capture_in_this_process(monkeypatch):
+    """The capture route starts a process (#1700), where a test's fake capture would not exist: call it
+    here instead.  tests/test_capture_process.py tests the process itself."""
+    from api import capture_process
+
+    monkeypatch.setattr(capture_process, "run",
+                        lambda capture, url, dest, *, deadline_s, **options: capture(url, dest, **options))
+
+
 # ── Authentication ──────────────────────────────────────────────────────────────
 
 AUTH_TEST_PASSWORD = "correct horse battery staple"
