@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -14,8 +15,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
+from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.types import Receive, Scope, Send
 
 # Initialize logging before importing other modules
 from api.logging_config import (
@@ -295,6 +298,23 @@ def _host_allowed(hostname: str | None) -> bool:
     return False
 
 
+# An IPv6 address in a Host header: in brackets, then the port if there is one.
+_IPV6_HOST_RE = re.compile(r"(\[[0-9A-Fa-f:.]+\])(?::[0-9]+)?")
+
+
+class HostGuard(TrustedHostMiddleware):
+    """TrustedHostMiddleware cuts the Host header at its first ":", so an IPv6 address never
+    matched, not even the [::1] of the default API_ALLOWED_HOSTS (#1567)."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in ("http", "websocket"):
+            host = _IPV6_HOST_RE.fullmatch(Headers(scope=scope).get("host", ""))
+            if host and host.group(1).lower() in self.allowed_hosts:
+                await self.app(scope, receive, send)
+                return
+        await super().__call__(scope, receive, send)
+
+
 @app.middleware("http")
 async def refuse_cross_site_writes(request: Request, call_next):
     """A browser on another origin can still SEND a request (no CORS needed
@@ -410,7 +430,7 @@ app.add_middleware(AuditMiddleware)
 
 # Added last, so it runs first: an unknown Host is answered 400 before the
 # request-id middleware or the write guard see it.
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=_ALLOWED_HOSTS, www_redirect=False)
+app.add_middleware(HostGuard, allowed_hosts=_ALLOWED_HOSTS, www_redirect=False)
 
 # No CORSMiddleware: one uvicorn process serves both the API and the built
 # React UI (see the SPA mount below), so the browser only ever calls this API

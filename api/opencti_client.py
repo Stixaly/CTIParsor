@@ -72,6 +72,7 @@ MAX_JSON_DEPTH = 32
 _READ_CHUNK = 65536
 
 PREVIEW_TIMEOUT_S = 20.0          # Whole lookup budget from #1142.
+_PREVIEW_DIAL_S = 5.0             # To connect, then for TLS: each address but the last one (#1557).
 PREVIEW_MAX_REQUESTS = 20         # Bound total read work per call, even on a fast destination.
 PREVIEW_NAMES_PER_REQUEST = 50   # Limit the size of each pair of OR filters.
 PREVIEW_PAGE_SIZE = 50           # A page is sized like a name batch to limit returned data.
@@ -279,6 +280,10 @@ class _PreviewBudgetExceeded(ResponseError):
 
 class _PreviewHostBusy(Exception):
     """The destination already has a blocking operation still in progress."""
+
+
+class _PreviewUnreachable(OSError):
+    """No connection to this address of the destination: nothing was sent to it."""
 
 
 class _PreviewUnattributable(ResponseError):
@@ -621,7 +626,10 @@ class _PinnedTransport(httpx.BaseTransport):
             if self._deadline is not None:
                 # Socket timeouts alone reset on each received fragment. Interrupt
                 # the socket at the preview deadline even during header parsing.
-                conn.connect()
+                try:
+                    conn.connect()
+                except OSError as exc:
+                    raise _PreviewUnreachable(f"{type(exc).__name__}: {exc}") from exc
                 sock = conn.sock
                 if sock is None:
                     raise ResponseError("the connection has no socket")
@@ -1026,9 +1034,11 @@ class OpenCTIClient:
         self._max_redirects = max_redirects if max_redirects is not None \
             else env_int("OPENCTI_MAX_REDIRECTS", default=DEFAULT_MAX_REDIRECTS)
         self._ssl_context = ssl.create_default_context()
+        # The address that answered the preview: its next requests start with it.
+        self._preview_ip: str | None = None
 
     def _post(self, dest: Destination, ip: str, path: str, body: bytes, headers: dict[str, str],
-              *, deadline: float | None = None) -> httpx.Response:
+              *, deadline: float | None = None, dial_s: float = 10.0) -> httpx.Response:
         """One HTTP attempt to the verified `ip` of `dest`.  The request URL keeps
         the hostname, so Host, SNI and the certificate check use it; only the dial
         address is the pinned ip."""
@@ -1037,7 +1047,7 @@ class OpenCTIClient:
                                      deadline=deadline)
         url = urlunsplit((dest.scheme, _netloc(dest), path, "", ""))
         window = self._timeout_s if deadline is None else min(self._timeout_s, _preview_remaining(deadline))
-        timeout = httpx.Timeout(window, connect=min(10.0, window))
+        timeout = httpx.Timeout(window, connect=min(dial_s, window))
         with httpx.Client(transport=transport, follow_redirects=False, timeout=timeout) as client:
             return client.post(url, content=body, headers=headers)
 
@@ -1049,7 +1059,8 @@ class OpenCTIClient:
         dropped on a cross-origin hop.  `extra_headers` (e.g. the draft id) rides
         on the same-origin hops only.  Returns the bounded, parsed answer; raises
         ResponseError when the call could not be made or the answer is unusable.
-        For a preview (deadline set), do one direct attempt and refuse all redirects."""
+        For a preview (deadline set), send the request once, to the first address that
+        accepts a connection, and refuse all redirects."""
         body = json.dumps({"query": query, "variables": variables}).encode("utf-8")
         headers = {
             "Authorization": f"Bearer {self._token}",
@@ -1074,10 +1085,15 @@ class OpenCTIClient:
             path = (target.path or "/") + (f"?{target.query}" if target.query else "")
             resp: httpx.Response | None = None
             last_error: Exception | None = None
-            ips = dest.ips if deadline is None else dest.ips[:1]
-            for ip in ips:
+            ips = sorted(dest.ips, key=lambda ip: ip != self._preview_ip)
+            for tried, ip in enumerate(ips, start=1):
+                if deadline is not None and last_error and not isinstance(last_error, _PreviewUnreachable):
+                    break  # the preview does not send a request twice
+                dial_s = _PREVIEW_DIAL_S if deadline is not None and tried < len(ips) else 10.0
                 try:
-                    resp = self._post(dest, ip, path, body, headers, deadline=deadline)
+                    resp = self._post(dest, ip, path, body, headers, deadline=deadline, dial_s=dial_s)
+                    if deadline is not None:
+                        self._preview_ip = ip
                     last_error = None
                     break
                 except (OSError, http.client.HTTPException, ssl.SSLError, httpx.HTTPError) as exc:
@@ -1085,7 +1101,8 @@ class OpenCTIClient:
                 except (ValueError, httpx.InvalidURL) as exc:
                     raise ResponseError(f"the destination gave an unusable URL: {type(exc).__name__}") from exc
             if resp is None:
-                raise ResponseError(f"cannot reach the destination: {type(last_error).__name__}") from last_error
+                cause = last_error.__cause__ if isinstance(last_error, _PreviewUnreachable) else last_error
+                raise ResponseError(f"cannot reach the destination: {type(cause).__name__}") from last_error
             if resp.status_code in _REDIRECT_STATUSES:
                 if deadline is not None:
                     raise ResponseError("redirect refused")

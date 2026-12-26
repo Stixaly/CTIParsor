@@ -39,7 +39,9 @@ The destination address is verified once when the preview starts (`check_url`
 at entry, every resolved address checked as public). All subsequent requests
 dial one of those verified IPs directly (the socket is wrapped against the
 original hostname for SNI and the certificate check): there is no re-resolution
-and therefore no DNS rebinding during the preview.
+and therefore no DNS rebinding during the preview. When an address accepts no
+connection, the next one is tried within the same total time (#1557); a request
+that was sent is never sent again.
 
 At most one blocking operation per destination host runs at a time, and only
 for the non-interruptible DNS resolution (`check_url` / `_resolve_all`).
