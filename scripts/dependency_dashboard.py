@@ -38,6 +38,7 @@ Audience = Literal["public", "maintainer"]
 EcosystemStatus = Literal[
     "passed_clean",
     "passed_with_findings",
+    "ran_findings_elsewhere",
     "stale",
     "collection_failed",
     "no_results",
@@ -45,6 +46,8 @@ EcosystemStatus = Literal[
 
 STATUS_PASSED_CLEAN: EcosystemStatus = "passed_clean"
 STATUS_PASSED_WITH_FINDINGS: EcosystemStatus = "passed_with_findings"
+# The check ran and does not fail on all it finds: its findings are read on its own page.
+STATUS_RAN: EcosystemStatus = "ran_findings_elsewhere"
 STATUS_STALE: EcosystemStatus = "stale"
 STATUS_COLLECTION_FAILED: EcosystemStatus = "collection_failed"
 STATUS_NO_RESULTS: EcosystemStatus = "no_results"
@@ -104,6 +107,7 @@ MAINTAINER_ONLY_KEYS = frozenset(
     }
 )
 
+RUN_URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/\d+")
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 SHA256_IMAGE_RE = re.compile(r"@sha256:[0-9a-f]{64}$")
 REVIEWED_DATE_RE = re.compile(r"\breviewed\s+(\d{4}-\d{2}-\d{2})\b", re.IGNORECASE)
@@ -165,6 +169,7 @@ class EcosystemSummary:
     sources: list[str]
     collection_errors: list[str]
     secondary_sla_days: int | None = None
+    run_url: str | None = None
     maintainer_details: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -622,7 +627,7 @@ def _compute_ecosystem_status(
         return STATUS_STALE
     if findings_count is not None and findings_count > 0:
         return STATUS_PASSED_WITH_FINDINGS
-    return STATUS_PASSED_CLEAN
+    return STATUS_PASSED_CLEAN if findings_count is not None else STATUS_RAN
 
 
 def _inspect_dependabot(repo_root: Path) -> tuple[list[dict[str, Any]], str | None]:
@@ -1088,6 +1093,9 @@ def build_dashboard(
         rev_raw = snap_entry.get("analyzed_revision")
         analyzed_revision = str(rev_raw).strip() if isinstance(rev_raw, str) and rev_raw.strip() else None
 
+        raw_url = snap_entry.get("run_url")
+        run_url = raw_url if isinstance(raw_url, str) and RUN_URL_RE.fullmatch(raw_url) else None
+
         matched_advs = [a for a in dedup_advisories if eco in a["ecosystems"]]
         explicit_findings = snap_entry.get("findings_count")
         findings_count: int | None
@@ -1095,7 +1103,7 @@ def build_dashboard(
             findings_count = max(explicit_findings, len(matched_advs))
         elif matched_advs:
             findings_count = len(matched_advs)
-        elif last_success_at:
+        elif last_success_at and snap_entry.get("findings_reported") is not False:
             findings_count = 0
         else:
             findings_count = None
@@ -1141,6 +1149,7 @@ def build_dashboard(
                 sources=sources,
                 collection_errors=eco_errors,
                 secondary_sla_days=secondary_sla,
+                run_url=run_url,
                 maintainer_details=maintainer_details,
             )
         )
@@ -1154,6 +1163,7 @@ def build_dashboard(
     status_counts: dict[str, int] = {
         STATUS_PASSED_CLEAN: 0,
         STATUS_PASSED_WITH_FINDINGS: 0,
+        STATUS_RAN: 0,
         STATUS_STALE: 0,
         STATUS_COLLECTION_FAILED: 0,
         STATUS_NO_RESULTS: 0,
@@ -1207,6 +1217,7 @@ def format_markdown(dashboard: dict[str, Any]) -> str:
             for state in (
                 STATUS_PASSED_CLEAN,
                 STATUS_PASSED_WITH_FINDINGS,
+                STATUS_RAN,
                 STATUS_STALE,
                 STATUS_COLLECTION_FAILED,
                 STATUS_NO_RESULTS,
@@ -1216,18 +1227,21 @@ def format_markdown(dashboard: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "| Ecosystem | Status | Last success | SLA (d) | Findings | Pending updates | Expiring exc. | Gaps |",
-            "|---|---|---|---:|---:|---:|---:|---:|",
+            "| Ecosystem | Status | Last success | Revision | Check | SLA (d) | Findings | Pending updates "
+            "| Expiring exc. | Gaps |",
+            "|---|---|---|---|---|---:|---:|---:|---:|---:|",
         ]
     )
     for eco in dashboard.get("ecosystems", []):
         last_ok = f"`{eco['last_success_at']}`" if eco.get("last_success_at") else "none"
         findings = str(eco["findings_count"]) if eco.get("findings_count") is not None else "n/a"
+        revision = f"`{eco['analyzed_revision'][:12]}`" if eco.get("analyzed_revision") else "none"
+        check = f"[run]({eco['run_url']})" if eco.get("run_url") else "none"
         pending = str(eco["pending_updates"]) if eco.get("pending_updates") is not None else "n/a"
         exp_cnt = len(eco.get("expiring_exceptions", []))
         gap_cnt = len(eco.get("coverage_gaps", []))
         lines.append(
-            f"| `{eco['ecosystem']}` | `{eco['status']}` | {last_ok} | "
+            f"| `{eco['ecosystem']}` | `{eco['status']}` | {last_ok} | {revision} | {check} | "
             f"{eco['freshness_sla_days']} | {findings} | {pending} | {exp_cnt} | {gap_cnt} |"
         )
 
@@ -1286,7 +1300,10 @@ def format_markdown(dashboard: dict[str, Any]) -> str:
     if not any_gap:
         lines.append("None detected.")
 
-    col_errors = dashboard.get("collection_errors", [])
+    col_errors = list(dashboard.get("collection_errors", []))
+    for eco in dashboard.get("ecosystems", []):
+        col_errors += [f"`{eco['ecosystem']}`: {err}" for err in eco.get("collection_errors", [])
+                       if err not in col_errors]
     if col_errors:
         lines.extend(["", "### Collection errors", ""])
         for err in col_errors:

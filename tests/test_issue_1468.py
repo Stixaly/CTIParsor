@@ -358,7 +358,12 @@ def test_workflow_is_hardened_and_public_only() -> None:
     assert "scripts/dependency_dashboard.py" in triggers["push"]["paths"]
 
     job = wf["jobs"]["dashboard"]
-    assert job["permissions"] == {"contents": "read"}
+    assert job["permissions"] == {"contents": "read", "actions": "read", "pull-requests": "read"}
+    # The dashboard says nothing without the snapshot of the runs, so the step order matters.
+    commands = [step.get("run", "") for step in job["steps"]]
+    snapshot = next(i for i, run in enumerate(commands) if "dependency_snapshot.py" in run)
+    build = next(i for i, run in enumerate(commands) if "--github-snapshot" in run)
+    assert snapshot < build
     assert job["timeout-minutes"] == 10
     for step in job["steps"]:
         uses = step.get("uses")

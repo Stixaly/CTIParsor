@@ -181,7 +181,20 @@ consolidates dependency check coverage, freshness SLAs, expiring exceptions,
 and cross-file advisories across the six supply-chain ecosystems introduced in
 #1459–#1467. It uses only the Python 3.12+ standard library and PyYAML, runs
 fully offline (honoring `--offline`, `CTIPARSOR_OFFLINE`, `HF_HUB_OFFLINE`, and
-`TRANSFORMERS_OFFLINE`), and makes no network calls.
+`TRANSFORMERS_OFFLINE`), and makes no network calls. When each check last ran comes from
+a file: [`scripts/dependency_snapshot.py`](../scripts/dependency_snapshot.py) reads it from
+the GitHub Actions API and writes the JSON that `--github-snapshot` takes.
+
+| Ecosystem | Check read on `main` | Fails on findings |
+|---|---|---|
+| `python`, `frontend` | CI, *Dependency audit* | yes |
+| `container-images` | Compose Image Scans, *Scan …* jobs | no |
+| `github-actions` | CodeQL, *CodeQL (actions)* | no |
+| `nlp-models` | NLP Models Provenance, weekly run only (the others may not compare with upstream) | yes |
+| `cti-corpora` | CTI Corpora Integrity | on the ATT&CK files only |
+
+The pending updates are the open Dependabot pull requests. Python has none (`n/a`):
+Dependabot does not manage its locks.
 
 ### Data sources and refresh SLAs
 
@@ -197,17 +210,23 @@ fully offline (honoring `--offline`, `CTIPARSOR_OFFLINE`, `HF_HUB_OFFLINE`, and
 The read-only [`Dependency Check Dashboard`](../.github/workflows/dependency-dashboard.yml)
 workflow runs weekly on Mondays (`11 7 * * 1` UTC) and on changes to the
 dashboard script, workflow, or exception/model manifests. It emits only the
-`public` summary and uses no repository secrets.
+`public` summary and uses no repository secrets: the workflow's own token, with
+`actions: read` and `pull-requests: read`, reads the runs and the open updates. Without a snapshot file, as on a local run,
+every ecosystem reports `no_results`.
 
-### Five-state status model
+### Status model
 
 Each ecosystem reports one explicit status — missing, stale, or failed
 collection is never reported as clean:
 
 - `passed_clean`: fresh snapshot within `freshness_sla_days`, zero findings, no collection errors.
 - `passed_with_findings`: fresh snapshot within `freshness_sla_days`, one or more findings.
+- `ran_findings_elsewhere`: fresh snapshot of a check that does not fail on all it finds.
+  Its findings are in the repository's Security tab (images, actions) or in the run
+  (corpora), and are not counted here.
 - `stale`: `now - last_success_at` exceeds `freshness_sla_days`.
-- `collection_failed`: unreadable file, corrupt or missing snapshot passed on the CLI, or collector error.
+- `collection_failed`: unreadable file, corrupt or missing snapshot passed on the CLI, a last run on
+  `main` that did not pass, or collector error. The cause is under *Collection errors*.
 - `no_results`: no `last_success_at` snapshot recorded yet.
 
 ### Cross-file advisory deduplication
