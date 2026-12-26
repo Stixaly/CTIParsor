@@ -22,27 +22,28 @@ import urllib.request
 from pathlib import Path
 
 OSV = "https://api.osv.dev/v1"
-LISTS = (
-    "requirements.txt",
-    "requirements-full.txt",
-    "requirements-dev.txt",
-    "requirements-audit.txt",
-    "requirements-docs.txt",
-)
 
 
 def floors(directory: Path) -> dict[str, tuple[str, str]]:
     """{package: (floor version, file)} for every requirement that has a floor."""
-    out = {}
-    for name in LISTS:
-        for raw in (directory / name).read_text(encoding="utf-8").splitlines():
+    out: dict[str, tuple[str, str]] = {}
+    # Every non-lock file: a list of names missed the OpenCTI and API files (#1630).
+    for path in sorted(directory.glob("requirements*.txt")):
+        if path.name.endswith(".lock.txt"):
+            continue
+        for raw in path.read_text(encoding="utf-8").splitlines():
             line = raw.split("#")[0].strip()
             if not line or line.startswith("-"):
                 continue
             m = re.match(r"^([A-Za-z0-9_.\-]+)(?:\[[^\]]*\])?\s*(.*)$", line)
             floor = re.search(r"(?:>=|==|~=)\s*([0-9][^,;\s]*)", m.group(2))
             if floor:
-                out[m.group(1)] = (floor.group(1), name)
+                # One package, two floors: refuse, rather than check only the last one (#1676).
+                if m.group(1) in out and out[m.group(1)][0] != floor.group(1):
+                    raise SystemExit(f"{m.group(1)} has floor {out[m.group(1)][0]} in "
+                                     f"{out[m.group(1)][1]} and {floor.group(1)} in {path.name}: "
+                                     f"keep one floor per package.")
+                out[m.group(1)] = (floor.group(1), path.name)
     return out
 
 

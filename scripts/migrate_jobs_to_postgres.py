@@ -115,6 +115,42 @@ def target_columns(pg_cur, table: str) -> list[str]:
     return [row[0] for row in cur.fetchall()]
 
 
+def source_filter(table: str, src_cols: list[str]) -> str:
+    """The WHERE clause that leaves out a row whose parent the source does not hold."""
+    if table in JOB_CHILD_TABLES and "job_id" in src_cols:
+        return " WHERE job_id IN (SELECT id FROM jobs)"
+    return ""
+
+
+def missing_rows(src: sqlite3.Connection, pg_cur, table: str, where: str, *, batch: int) -> int:
+    """How many source rows have no row with their primary key in the target: `ON CONFLICT
+    DO NOTHING` also drops a row that conflicts on another unique constraint (#1691).
+    The job is compared too: progress_events numbers its rows, so the same id may be
+    another job's event.  0 when the source lacks a column of that key; the counts are then the only check."""
+    pg_cur.execute(
+        "SELECT a.attname, a.atttypid::regtype::text FROM pg_index i JOIN pg_attribute a "
+        "ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) "
+        "WHERE i.indisprimary AND i.indrelid = %s::regclass ORDER BY a.attnum",
+        (table,),
+    )
+    columns = pg_cur.fetchall()
+    key = [row[0] for row in columns]
+    if not key or not set(key) <= set(source_columns(src, table)):
+        return 0
+    if "job_id" in source_columns(src, table) and "job_id" not in key:
+        key.append("job_id")
+    cols = ",".join(key)
+    rows = src.execute(f"SELECT {cols} FROM {table}{where}")
+    missing = 0
+    while chunk := rows.fetchmany(batch):
+        # As text: SQLite may hold a number where the target column is text.
+        wanted = {tuple(map(str, row)) for row in chunk}
+        pg_cur.execute(f"SELECT {cols} FROM {table} WHERE {key[0]} = ANY(%s::text[]::{columns[0][1]}[])",
+                       ([k[0] for k in wanted],))
+        missing += len(wanted - {tuple(map(str, row)) for row in pg_cur.fetchall()})
+    return missing
+
+
 def copy_table(src: sqlite3.Connection, pg_cur, table: str, *, batch: int) -> tuple[int, int]:
     src_cols = source_columns(src, table)
     tgt_cols = target_columns(pg_cur, table)
@@ -128,15 +164,14 @@ def copy_table(src: sqlite3.Connection, pg_cur, table: str, *, batch: int) -> tu
     placeholders = ",".join(["%s"] * len(common_cols))
     insert_sql = f"INSERT INTO {table} ({cols_str}) VALUES ({placeholders}) ON CONFLICT DO NOTHING"
 
-    where = ""
-    if table in JOB_CHILD_TABLES and "job_id" in src_cols:
+    where = source_filter(table, src_cols)
+    if where:
         orphans = src.execute(
             f"SELECT COUNT(*) FROM {table} WHERE job_id IS NULL OR job_id NOT IN (SELECT id FROM jobs)"
         ).fetchone()[0]
         if orphans:
             print(f"[migrate] {table}: {orphans} row(s) whose job is absent from the source - skipped",
                   file=sys.stderr)
-        where = " WHERE job_id IN (SELECT id FROM jobs)"
 
     cur = src.execute(f"SELECT {cols_str} FROM {table}{where}")
     source_rows = 0
@@ -243,7 +278,13 @@ def main(argv: list[str] | None = None) -> int:
             total_source += source_rows
             total_inserted += inserted
             total_target += target_count
-            if target_count < source_rows:
+            # The counts alone hide a lost row behind the rows the target already held (#1691).
+            missing = missing_rows(src, cur, table, source_filter(table, source_columns(src, table)),
+                                   batch=args.batch)
+            if missing:
+                print(f"[migrate] {table}: {missing} source row(s) absent from the target - they conflict "
+                      "with a row it already holds", file=sys.stderr)
+            if missing or target_count < source_rows:
                 ok = False
 
         print("-" * 52)
@@ -258,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if not ok:
             print(
-                "[migrate] WARNING: some target counts are below the source - "
+                "[migrate] WARNING: some source rows are not in the target - "
                 "inspect before deleting the SQLite job rows",
                 file=sys.stderr,
             )

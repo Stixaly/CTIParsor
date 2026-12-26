@@ -577,4 +577,5 @@ def test_docs_lock_is_hashed_and_wired_into_lock_and_floor_scripts() -> None:
     assert re.search(r"^\$HASHES .*requirements-docs\.lock\.txt$", lock_sh, re.MULTILINE)
     assert re.search(r"^for f in .*requirements-docs\.lock\.txt;", lock_sh, re.MULTILINE)
 
-    assert "requirements-docs.txt" in check_requirement_floors.LISTS
+    assert "requirements-docs.txt" in {
+        name for _, name in check_requirement_floors.floors(LOCK_SH.parents[1] / "requirements").values()}

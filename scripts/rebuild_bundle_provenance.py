@@ -239,7 +239,7 @@ def _parse_pin(spec: str) -> dict:
     }
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(
         description="Rebuild a STIX bundle in memory and audit edge provenance."
     )
@@ -302,12 +302,14 @@ def main() -> None:
     print(f"cap respected                : {'YES' if cap_ok else 'NO'}")
     print()
 
+    # The exit status is the verdict printed above: a missing label or a cap exceeded fails (#1690).
     unlabelled = census.get("(unlabelled)", 0)
     if unlabelled == 0:
         print("Every shipped edge carries provenance.")
     else:
         print(f"{unlabelled} edge(s) still carry no x_evidence_label.")
+    return 0 if unlabelled == 0 and cap_ok else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -61,4 +61,5 @@ def test_without_a_manifest_nothing_is_checked(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
     (out / "attack_manifest.json").write_text("{not json", encoding="utf-8")
-    bi.check_bundle_sha(bundle, out)                            # unreadable manifest: treated as absent
+    with pytest.raises(SystemExit, match="cannot read"):        # a damaged manifest is not an absent one (#1594)
+        bi.check_bundle_sha(bundle, out)

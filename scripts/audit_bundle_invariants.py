@@ -131,7 +131,7 @@ def check_object_id_unique(bundles: list[tuple[str, dict]]) -> Finding:
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_object_id_unique", "error", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_object_id_unique", "error", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_object_id_unique", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 def check_object_id_format(bundles: list[tuple[str, dict]]) -> Finding:
@@ -169,7 +169,7 @@ def check_object_id_format(bundles: list[tuple[str, dict]]) -> Finding:
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_object_id_format", "error", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_object_id_format", "error", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_object_id_format", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 def check_relationship_refs_resolve(bundles: list[tuple[str, dict]]) -> Finding:
@@ -204,7 +204,7 @@ def check_relationship_refs_resolve(bundles: list[tuple[str, dict]]) -> Finding:
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_relationship_refs_resolve", "error", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_relationship_refs_resolve", "error", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_relationship_refs_resolve", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 def check_relationship_no_self_loop(bundles: list[tuple[str, dict]]) -> Finding:
@@ -229,7 +229,7 @@ def check_relationship_no_self_loop(bundles: list[tuple[str, dict]]) -> Finding:
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_relationship_no_self_loop", "error", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_relationship_no_self_loop", "error", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_relationship_no_self_loop", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 def check_relationship_no_duplicates(bundles: list[tuple[str, dict]]) -> Finding:
@@ -258,7 +258,7 @@ def check_relationship_no_duplicates(bundles: list[tuple[str, dict]]) -> Finding
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_relationship_no_duplicates", "warn", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_relationship_no_duplicates", "warn", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_relationship_no_duplicates", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 def check_created_by_ref_resolves(bundles: list[tuple[str, dict]]) -> Finding:
@@ -285,7 +285,7 @@ def check_created_by_ref_resolves(bundles: list[tuple[str, dict]]) -> Finding:
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_created_by_ref_resolves", "error", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_created_by_ref_resolves", "error", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_created_by_ref_resolves", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 def check_marking_refs_resolve(bundles: list[tuple[str, dict]]) -> Finding:
@@ -315,7 +315,7 @@ def check_marking_refs_resolve(bundles: list[tuple[str, dict]]) -> Finding:
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_marking_refs_resolve", "error", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_marking_refs_resolve", "error", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_marking_refs_resolve", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 def check_report_object_refs_resolve(bundles: list[tuple[str, dict]]) -> Finding:
@@ -345,7 +345,7 @@ def check_report_object_refs_resolve(bundles: list[tuple[str, dict]]) -> Finding
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_report_object_refs_resolve", "error", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_report_object_refs_resolve", "error", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_report_object_refs_resolve", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 # STIX 2.1 pattern-type-ov.  Only a `stix` pattern has the bracketed STIX
@@ -446,7 +446,7 @@ def check_indicator_pattern_wellformed(bundles: list[tuple[str, dict]]) -> Findi
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_indicator_pattern_wellformed", "error", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_indicator_pattern_wellformed", "error", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_indicator_pattern_wellformed", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 def check_indicator_required_fields(bundles: list[tuple[str, dict]]) -> Finding:
@@ -478,7 +478,7 @@ def check_indicator_required_fields(bundles: list[tuple[str, dict]]) -> Finding:
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_indicator_required_fields", "warn", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_indicator_required_fields", "warn", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_indicator_required_fields", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 def check_timestamps_parse(bundles: list[tuple[str, dict]]) -> Finding:
@@ -516,7 +516,7 @@ def check_timestamps_parse(bundles: list[tuple[str, dict]]) -> Finding:
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_timestamps_parse", "error", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_timestamps_parse", "error", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_timestamps_parse", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 def check_modified_not_before_created(bundles: list[tuple[str, dict]]) -> Finding:
@@ -548,7 +548,7 @@ def check_modified_not_before_created(bundles: list[tuple[str, dict]]) -> Findin
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_modified_not_before_created", "warn", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_modified_not_before_created", "warn", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_modified_not_before_created", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 def check_confidence_range(bundles: list[tuple[str, dict]]) -> Finding:
@@ -574,7 +574,7 @@ def check_confidence_range(bundles: list[tuple[str, dict]]) -> Finding:
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_confidence_range", "error", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_confidence_range", "error", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_confidence_range", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 def check_orphan_objects(bundles: list[tuple[str, dict]]) -> Finding:
@@ -617,7 +617,7 @@ def check_orphan_objects(bundles: list[tuple[str, dict]]) -> Finding:
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_orphan_objects", "warn", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_orphan_objects", "warn", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_orphan_objects", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 def check_relationship_type_known(bundles: list[tuple[str, dict]]) -> Finding:
@@ -644,7 +644,7 @@ def check_relationship_type_known(bundles: list[tuple[str, dict]]) -> Finding:
         status = "FAIL" if count > 0 else "OK"
         return Finding("check_relationship_type_known", "info", count, total, len(faulty), detail[:200], status)
     except Exception as e:
-        return Finding("check_relationship_type_known", "info", 0, 0, 0, str(e)[:200], "SKIP")
+        return Finding("check_relationship_type_known", "error", 0, 0, 0, str(e)[:200], "FAIL")
 
 
 def run_all(bundles: list[tuple[str, dict]]) -> list[Finding]:

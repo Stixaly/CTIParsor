@@ -39,6 +39,7 @@ if str(_ROOT) not in sys.path:
 
 from api.db import _RULE_STORE_DDL_POSTGRES  # noqa: E402
 from pipeline.regex_safety import compile_pattern
+from scripts.migrate_jobs_to_postgres import missing_rows  # noqa: E402
 
 # api.db no longer knows about SQLite (ADR-0053) -- this is the legacy,
 # pre-migration single-file layout's historical location, used only as this
@@ -110,6 +111,13 @@ def target_columns(pg_cur, table: str) -> list[str]:
     return [row[0] for row in cur.fetchall()]
 
 
+def source_filter(table: str, src_cols: list[str]) -> str:
+    """The WHERE clause that leaves out a row whose parent the source does not hold."""
+    if table in RULE_CHILD_TABLES and "rule_id" in src_cols:
+        return " WHERE rule_id IN (SELECT id FROM detection_rules)"
+    return ""
+
+
 def copy_table(src: sqlite3.Connection, pg_cur, table: str, *, batch: int) -> tuple[int, int]:
     src_cols = source_columns(src, table)
     tgt_cols = target_columns(pg_cur, table)
@@ -123,15 +131,14 @@ def copy_table(src: sqlite3.Connection, pg_cur, table: str, *, batch: int) -> tu
     placeholders = ",".join(["%s"] * len(common_cols))
     insert_sql = f"INSERT INTO {table} ({cols_str}) VALUES ({placeholders}) ON CONFLICT DO NOTHING"
 
-    where = ""
-    if table in RULE_CHILD_TABLES and "rule_id" in src_cols:
+    where = source_filter(table, src_cols)
+    if where:
         orphans = src.execute(
             f"SELECT COUNT(*) FROM {table} WHERE rule_id IS NULL OR rule_id NOT IN (SELECT id FROM detection_rules)"
         ).fetchone()[0]
         if orphans:
             print(f"[migrate] {table}: {orphans} row(s) whose rule is absent from the source - skipped",
                   file=sys.stderr)
-        where = " WHERE rule_id IN (SELECT id FROM detection_rules)"
 
     cur = src.execute(f"SELECT {cols_str} FROM {table}{where}")
     source_rows = 0
@@ -213,7 +220,13 @@ def main(argv: list[str] | None = None) -> int:
             total_source += source_rows
             total_inserted += inserted
             total_target += target_count
-            if target_count < source_rows:
+            # The counts alone hide a lost row behind the rows the target already held (#1691).
+            missing = missing_rows(src, cur, table, source_filter(table, source_columns(src, table)),
+                                   batch=args.batch)
+            if missing:
+                print(f"[migrate] {table}: {missing} source row(s) absent from the target - they conflict "
+                      "with a row it already holds", file=sys.stderr)
+            if missing or target_count < source_rows:
                 ok = False
 
         print("-" * 52)
@@ -228,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if not ok:
             print(
-                "[migrate] WARNING: some target counts are below the source - "
+                "[migrate] WARNING: some source rows are not in the target - "
                 "inspect before deleting the SQLite rule store",
                 file=sys.stderr,
             )

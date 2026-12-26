@@ -306,10 +306,21 @@ def _fragment_key(path: Path) -> tuple[int, str]:
 def changelog_fragments(root: Path) -> dict[str, str]:
     """The entries of ``changelog.d/*.md`` (README.md aside), by path relative to ``root``.
 
-    Raises on a file that would not read as entries once inside ``## [Unreleased]``.
+    Raises on a file that would not read as entries once inside ``## [Unreleased]``, or that is not a ``.md`` file.
     """
     found, problems = {}, []
-    paths = [p for p in (root / FRAGMENTS_DIR).glob("*.md") if p.name != "README.md"]
+    folder = root / FRAGMENTS_DIR
+    paths = []
+    for path in (folder.iterdir() if folder.is_dir() else []):
+        # A hidden file is an editor's or the system's, never an entry.
+        if path.name == "README.md" or path.name.startswith("."):
+            continue
+        # An entry the glob would skip (wrong case, a folder, another suffix) would never ship: refused (#1689).
+        if path.suffix != ".md" or path.is_dir():
+            problems.append(f"{FRAGMENTS_DIR}/{path.name}: not a .md entry, so it would not ship; "
+                            "rename it to <issue>.md or remove it")
+            continue
+        paths.append(path)
     for path in sorted(paths, key=_fragment_key):
         rel = f"{FRAGMENTS_DIR}/{path.name}"
         text = "\n".join(line.rstrip("\r") for line in _read(root, rel).split("\n")).strip("\n")
@@ -493,10 +504,26 @@ def prepare(root: Path, version: str, date: datetime.date) -> list[str]:
         for keys in paths:
             _json_set(data, keys, version, rel)
         written[rel] = _dump_json(data)
-    for rel, text in written.items():
-        _write(root, rel, text)
-    for rel in fragments:
-        (root / rel).unlink()
+    # A write that fails part-way puts back what was there: a fragment left behind would be
+    # inlined a second time by the next prepare (#1688).
+    before: dict[str, str] = {}
+    try:
+        for rel, text in written.items():
+            before[rel] = _read(root, rel)
+            _write(root, rel, text)
+        for rel in fragments:
+            before[rel] = _read(root, rel)
+            (root / rel).unlink()
+    except OSError as exc:
+        lost = []
+        for rel, text in before.items():
+            try:
+                _write(root, rel, text)
+            except OSError:
+                if not (root / rel).is_file() or _read(root, rel) != text:
+                    lost.append(rel)
+        state = f"could not put back {', '.join(lost)}" if lost else "put the files back"
+        raise ReleaseError(f"prepare stopped and {state}: {exc}") from exc
     return [*written, *fragments]
 
 

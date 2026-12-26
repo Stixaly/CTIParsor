@@ -125,10 +125,15 @@ def check_bundle_sha(path: Path, out_dir: Path) -> None:
     """
     try:
         manifest = json.loads((out_dir / _MANIFEST).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return
+    except (OSError, ValueError) as exc:
+        # A damaged manifest must not switch the check off (#1594).
+        raise SystemExit(f"ERROR: cannot read {out_dir / _MANIFEST} ({exc}): refusing to build "
+                         f"from {path} without its sha256 pins.") from exc
     if not isinstance(manifest, dict):
-        return
+        raise SystemExit(f"ERROR: {out_dir / _MANIFEST} is not a JSON object: refusing to build "
+                         f"from {path} without its sha256 pins.")
     sources = manifest.get("sources")
     by_file = {str(s.get("file", "")).rsplit("/", 1)[-1]: s.get("sha256")
                for s in sources if isinstance(s, dict)} if isinstance(sources, list) else {}
@@ -159,17 +164,10 @@ def _load_bundle(path: Path) -> list[dict]:
     return data.get("objects", [])
 
 
-def _domain_from_path(path: Path) -> str:
-    name = path.stem.lower()
-    if "enterprise" in name:
-        return "enterprise-attack"
-    if "mobile" in name:
-        return "mobile-attack"
-    if "ics" in name:
-        return "ics-attack"
-    if "capec" in name:
-        return "capec"
-    return "unknown"
+def _domain_of_key(key: str) -> str:
+    """The domain of a bundle, from the option it came in by: a file name is not read (#1604)."""
+    return {"enterprise": "enterprise-attack", "mobile": "mobile-attack",
+            "ics": "ics-attack", "capec": "capec"}.get(key, "unknown")
 
 
 def build_mitre_index(bundles: dict[str, Path | None], out_dir: Path | None = None,
@@ -192,7 +190,7 @@ def build_mitre_index(bundles: dict[str, Path | None], out_dir: Path | None = No
             print(f"  WARN  {key} bundle not found — skipping")
             continue
 
-        domain = _domain_from_path(path)
+        domain = _domain_of_key(key)
         objects = _load_bundle(path)
 
         # Tactics
@@ -306,7 +304,7 @@ def build_gazetteer(bundles: dict[str, Path | None], out_dir: Path | None = None
         if key == "capec":
             continue   # CAPEC has attack patterns, not named groups/malware
 
-        domain = _domain_from_path(path)
+        domain = _domain_of_key(key)
         objects = _load_bundle(path)
 
         for obj in objects:
@@ -406,7 +404,7 @@ def build_attack_relationships(bundles: dict[str, Path | None], out_dir: Path | 
     for key, path in bundles.items():
         if path is None or key == "capec":
             continue
-        domains.append(_domain_from_path(path))
+        domains.append(_domain_of_key(key))
         for obj in _load_bundle(path):
             if obj.get("revoked") or obj.get("x_mitre_deprecated"):
                 continue
@@ -623,7 +621,7 @@ def build_retrieval(bundles: dict[str, Path | None], *, neutralise: bool = True,
                            if o.get("type") == "x-mitre-collection"} - {""})
         sources.append({"bundle": path.name, "sha256": hashlib.sha256(raw).hexdigest(),
                         "attack_version": versions[-1] if versions else None})
-        entries += build_corpus_entries(objects, _domain_from_path(path), neutralise=neutralise)
+        entries += build_corpus_entries(objects, _domain_of_key(key), neutralise=neutralise)
     if not entries:
         print("  SKIP  no ATT&CK bundle — nothing to build")
         return

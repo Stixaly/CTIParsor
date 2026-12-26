@@ -56,7 +56,8 @@ ROOT_ONLY_SKIP_DIRS = {"data"}
 
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 INLINE_CODE_RE = re.compile(r"(`+).+?\1")
-LINK_RE = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]*)>?(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
+# A destination is `<...>` (it may hold spaces) or a run without spaces (#1611).
+LINK_RE = re.compile(r"!?\[[^\]]*\]\(\s*(?:<([^>]*)>|([^)\s]*))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
 SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 HEADING_RE = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
 ANCHOR_TAG_RE = re.compile(r"""<a\s[^>]*?\b(?:id|name)\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
@@ -167,7 +168,7 @@ def check_text(source: str, text: str, tracked: set[str], root: Path,
 
     for number, line in _outside_code(text):
         for match in LINK_RE.finditer(line):
-            target = match.group(1)
+            target = match.group(1) or match.group(2) or ""
             if not target or SCHEME_RE.match(target):
                 continue
             links += 1
