@@ -1,0 +1,77 @@
+{
+  "description": "Synthetic reports written for this example: every actor, malware and vendor is invented. Tools and techniques are real.",
+  "docs": [
+    {
+      "doc_id": "synthetic-loader",
+      "modality": "text",
+      "split": "dev",
+      "tlp": "CLEAR",
+      "text": "In early March, analysts at a fictional vendor investigated an intrusion at a logistics company. The threat actor Copper Heron sent spearphishing emails with a malicious attachment. When the document was opened, a macro started PowerShell, which downloaded the QuartzLoader malware from a remote server.\n\nQuartzLoader created a scheduled task to survive a reboot, then injected its code into explorer.exe. The operators later ran Mimikatz to dump credentials from LSASS memory. Copper Heron uses QuartzLoader in every campaign the vendor has observed.\n",
+      "gold_layers": {
+        "threat_actors": [
+          "Copper Heron"
+        ],
+        "malware": [
+          "QuartzLoader"
+        ],
+        "tools": [
+          "Mimikatz"
+        ],
+        "ttps": [
+          "T1566.001",
+          "T1059.001",
+          "T1105",
+          "T1053.005",
+          "T1055",
+          "T1003.001"
+        ],
+        "relationships": [
+          "Copper Heron uses QuartzLoader"
+        ]
+      }
+    },
+    {
+      "doc_id": "synthetic-ransomware",
+      "modality": "text",
+      "split": "dev",
+      "tlp": "CLEAR",
+      "text": "The fictional ransomware TidalLock encrypted the file servers of a regional hospital in under two hours. Its operators, tracked as Slate Magpie, had entered through an exposed VPN portal with valid accounts bought from a broker.\n\nThey moved laterally over RDP, archived patient records with Rclone and sent them to cloud storage before the encryption. TidalLock deletes the volume shadow copies so that the victim cannot restore its files. No link with the QuartzLoader malware was found.\n",
+      "gold_layers": {
+        "threat_actors": [
+          "Slate Magpie"
+        ],
+        "malware": [
+          "TidalLock",
+          "QuartzLoader"
+        ],
+        "tools": [
+          "Rclone"
+        ],
+        "ttps": [
+          "T1486",
+          "T1078",
+          "T1021.001",
+          "T1567.002",
+          "T1490"
+        ],
+        "relationships": [
+          "Slate Magpie uses TidalLock"
+        ]
+      }
+    },
+    {
+      "doc_id": "synthetic-no-threat",
+      "modality": "text",
+      "split": "dev",
+      "tlp": "CLEAR",
+      "text": "The fictional vendor published its yearly summary of the patches it released. Administrators should install the update before the end of the month and restart the service. The release also improves the search page and corrects two spelling mistakes in the French interface. No exploitation was reported.\n",
+      "gold_layers": {
+        "threat_actors": [],
+        "malware": [],
+        "tools": [],
+        "ttps": [],
+        "relationships": []
+      }
+    }
+  ]
+}

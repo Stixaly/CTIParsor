@@ -7,8 +7,10 @@ budget caps without contacting any provider:
     python scripts/compare_llm_inference.py \\
         --matrix matrix.json --corpus corpus.json --dry-run --markdown
 
-Live provider calls are intentionally not hardcoded here; callers inject a
-``provider_fn`` through ``evaluation.llm_inference_bench.run_comparison``.
+Without ``--dry-run`` the same matrix runs against a local server (vllm, ollama or
+lmstudio on a private host), through the extraction of Stage 3
+(``evaluation.llm_inference_live``).  ``--out-dir`` is then required.  Exit code: 0 when
+every pass was scored, 3 when some were not, 1 on a refusal, 2 on a usage error.
 """
 from __future__ import annotations
 
@@ -25,11 +27,16 @@ if str(REPO_ROOT) not in sys.path:
 from evaluation.llm_inference_bench import (
     BenchError,
     BudgetCaps,
+    CorpusDoc,
+    MatrixSpec,
     format_plan_markdown,
+    format_report_markdown,
     load_corpus_docs,
     load_matrix_spec,
     plan_matrix,
+    run_comparison,
 )
+from evaluation.llm_inference_live import LocalStage3, format_per_document, format_settings, with_texts
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -41,7 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--out-dir",
         default=None,
-        help="Optional output directory (in --dry-run, writes plan.json / plan.md when set).",
+        help="Output directory: the plan in --dry-run (optional), the results of a live run (required).",
     )
     parser.add_argument(
         "--dry-run",
@@ -70,16 +77,37 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def run_live(spec: MatrixSpec, docs: Sequence[CorpusDoc], caps: BudgetCaps, args: argparse.Namespace) -> int:
+    """Run the matrix, write report.json, report.md and one result per variant, print the report."""
+    out = Path(args.out_dir)
+    if out.exists() and any(out.iterdir()):
+        raise BenchError(f"{out} is not empty: the results of two runs would mix")
+    stage3 = LocalStage3(spec, docs)
+    stage3.warm_up(docs[0], spec)
+    report = run_comparison(spec, docs, stage3, out, caps,
+                            allow_diagnostic_only=bool(args.allow_diagnostic_only))
+    results = {vid: json.loads((out / vid / "result.json").read_text(encoding="utf-8")) for vid in report["quality"]}
+    report["provenance"]["settings"] = stage3.settings
+    (out / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    parts = [format_report_markdown(report), format_per_document(results), format_settings(stage3.settings)]
+    markdown = "\n".join(parts)
+    (out / "report.md").write_text(markdown, encoding="utf-8")
+    if args.json:
+        sys.stdout.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    if args.markdown or not args.json:
+        sys.stdout.write(markdown)
+    failed = sum(p["failure_count"] for p in report["performance"].values())
+    if failed:
+        sys.stderr.write(f"{failed} passes were not scored: see their status in the report.\n")
+    return 3 if failed else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if not args.dry_run:
-        sys.stderr.write(
-            "Refusing to run without --dry-run: no live provider adapter is configured in this CLI.\n"
-            "Pass --dry-run to validate and inspect the plan, or call "
-            "evaluation.llm_inference_bench.run_comparison(spec, docs, provider_fn, ...) from Python.\n"
-        )
+    if not args.dry_run and not args.out_dir:
+        sys.stderr.write("A live run needs --out-dir for its results (or pass --dry-run to inspect the plan).\n")
         return 2
 
     try:
@@ -97,6 +125,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             caps=caps,
             allow_diagnostic_only=bool(args.allow_diagnostic_only),
         )
+        if not args.dry_run:
+            return run_live(spec, with_texts(docs, Path(args.corpus).parent), caps, args)
     except (BenchError, OSError, json.JSONDecodeError) as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 1
