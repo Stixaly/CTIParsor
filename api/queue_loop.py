@@ -45,7 +45,7 @@ from api.db import (
     transaction,
 )
 from api.db_backend import backend_from_url
-from api.logging_config import get_logger, one_line, setup_logging
+from api.logging_config import error_text, get_logger, one_line, setup_logging
 from pipeline import __version__
 from pipeline.env_flags import env_float, env_int
 
@@ -201,7 +201,12 @@ def _redact_secrets(text: str, *urls: str | None) -> str:
 
 
 def _safe_error(exc: BaseException, *, url: str | None = None) -> str:
-    """Format *exc* as a single, bounded log string with DB URLs and credentials redacted."""
+    """Format *exc* as a single, bounded log string with DB URLs and credentials redacted.
+
+    An error PostgreSQL sent is given without its text, which can quote the row (#1576).
+    """
+    if getattr(exc, "sqlstate", None):
+        return error_text(exc)
     return one_line(_redact_secrets(f"{type(exc).__name__}: {exc}", url))
 
 
@@ -976,7 +981,7 @@ class WorkerLoop:
                 try:
                     self.kick()
                 except Exception as exc:
-                    logger.error(f"Exception in _rebuild_worker kick: {exc}")
+                    logger.error(f"Exception in _rebuild_worker kick: {error_text(exc)}")
 
     def _on_exit(self, job_id: str) -> None:
         with self._lock:
@@ -985,7 +990,7 @@ class WorkerLoop:
             try:
                 self.kick()
             except Exception as exc:
-                logger.error(f"Exception in _on_exit kick: {exc}")
+                logger.error(f"Exception in _on_exit kick: {error_text(exc)}")
 
     def stamp(self) -> bool:
         """Write this loop's worker_heartbeats row (stamp_worker)."""
@@ -1133,7 +1138,8 @@ class WorkerLoop:
                         logger.warning(f"[cancel] job {one_line(job_id)} ignored SIGTERM; killing it")
                         handle.kill()
                 except Exception as exc:
-                    logger.error(f"[cancel] could not terminate the subprocess of {one_line(job_id)}: {exc}")
+                    logger.error(f"[cancel] could not terminate the subprocess of {one_line(job_id)}: "
+                                 f"{error_text(exc)}")
             self._on_exit(job_id)
         return stopped
 
@@ -1229,7 +1235,7 @@ class WorkerLoop:
         try:
             touch_alive()
         except Exception as exc:
-            logger.error(f"Exception in run_once touch_alive: {exc}")
+            logger.error(f"Exception in run_once touch_alive: {error_text(exc)}")
         return n
 
     def _ensure_wake_pipe(self) -> tuple[int, int]:
@@ -1467,7 +1473,7 @@ class WorkerLoop:
                     wait = 5 if deadline is None else max(0.0, min(5.0, deadline - time.monotonic()))
                     handle.join(timeout=wait)
                 except Exception as exc:
-                    logger.error(f"Failed to terminate handle for {job_id}: {exc}")
+                    logger.error(f"Failed to terminate handle for {job_id}: {error_text(exc)}")
         if count > 0:
             logger.info(f"Terminated and requeued {count} job(s)")
         return count

@@ -7,6 +7,7 @@ rerun route do.  The error below carries a report excerpt on a second line.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -83,3 +84,23 @@ def test_a_connection_error_keeps_its_reason():
 def test_an_error_that_is_not_the_database_keeps_its_text_on_one_line():
     assert error_text(OSError("no space\nleft")) == "OSError: no space\\nleft"
     assert SECRET not in error_text(FakeServerError())
+
+
+def test_the_queue_gives_no_text_of_a_database_error():
+    from api.queue_loop import _safe_error
+
+    refused = psycopg.errors.UniqueViolation("Key (value)=(secret finding) already exists")
+    assert _safe_error(refused) == "UniqueViolation (SQLSTATE 23505)"
+    url = "postgresql://u:hunter22@db/x"
+    assert _safe_error(psycopg.OperationalError(f"cannot reach {url}"), url=url) == (
+        "OperationalError: cannot reach <redacted DATABASE_URL>")
+
+
+@pytest.mark.parametrize("module", ["queue_loop.py", "db_identity.py", "routes/policy.py", "main.py"])
+def test_a_module_that_uses_the_database_logs_no_raw_exception(module):
+    """The errors listed are our own: their text quotes no report."""
+    ours = ("Launch abandoned for job", '"[startup] %s", exc')
+    source = (Path(__file__).parents[1] / "api" / module).read_text(encoding="utf-8")
+    raw = [line.strip() for line in source.splitlines()
+           if "logger." in line and ("{exc}" in line or line.rstrip().endswith(", exc)"))]
+    assert [line for line in raw if not any(known in line for known in ours)] == []

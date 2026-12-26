@@ -21,6 +21,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from api.logging_config import (
     REQUEST_ID_SCOPE_KEY,
     clear_request_id,
+    error_text,
     get_logger,
     one_line,
     request_id_for,
@@ -450,7 +451,7 @@ def health():
         with get_conn() as conn:
             conn.execute("SELECT 1")
     except Exception as exc:
-        logger.error(f"[health] job store unreachable: {exc}")
+        logger.error(f"[health] job store unreachable: {error_text(exc)}")
         return JSONResponse({"status": "degraded", "detail": "job store unreachable"}, status_code=503)
     return {"status": "ok"}
 

@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from api.logging_config import get_logger
+from api.logging_config import error_text, get_logger
 from api.paths import state_dir
 
 logger = get_logger(__name__)
@@ -45,7 +45,7 @@ def address(conn: Any) -> str:
             info = conninfo_to_dict(url)
             host, port = str(info.get("host") or ""), str(info.get("port") or "5432")
         except Exception as exc:   # an address we cannot parse still has a database and schema
-            logger.debug(f"[db] DATABASE_URL not parsed for its host: {exc}")
+            logger.debug(f"[db] DATABASE_URL not parsed for its host: {type(exc).__name__}")
     row = conn.execute("SELECT current_database() AS db, current_schema() AS schema").fetchone()
     return f"{host}:{port}/{row['db']}/{row['schema']}"
 
@@ -56,7 +56,7 @@ def system_identifier(conn: Any) -> str | None:
         row = conn.execute("SELECT system_identifier::text AS sid FROM pg_control_system()").fetchone()
         return row["sid"] if row else None
     except Exception as exc:   # a server that does not let this role read it
-        logger.debug(f"[db] cluster identifier unavailable: {exc}")
+        logger.debug(f"[db] cluster identifier unavailable: {error_text(exc)}")
         return None
 
 
@@ -67,7 +67,7 @@ def _load() -> dict:
     except FileNotFoundError:
         return {}
     except Exception as exc:
-        logger.warning(f"[db] {_path()} unreadable, ignored: {exc}")
+        logger.warning(f"[db] {_path()} unreadable, ignored: {error_text(exc)}")
         return {}
 
 
@@ -112,4 +112,4 @@ def record(conn: Any, version: int) -> None:
         tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         os.replace(tmp, path)     # one writer at a time is the migration lock's job
     except OSError as exc:
-        logger.warning(f"[db] could not record the database's cluster in {path}: {exc}")
+        logger.warning(f"[db] could not record the database's cluster in {path}: {error_text(exc)}")
