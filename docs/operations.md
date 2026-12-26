@@ -737,13 +737,16 @@ throwaway instance; the in-app flow is the route below.
 
    ```
    POST /api/export/destinations
-   {"name": "prod", "url": "https://opencti.example.org", "max_tlp": "AMBER"}
+   {"name": "prod", "url": "https://opencti.example.org", "max_tlp": "AMBER", "max_pap": "AMBER"}
    ```
 
    The URL must be `https` (plain http only for a dev-allowlisted loopback host —
    see below) and every address its name resolves to must be public; the same check
-   runs again at each export and each redirect. `max_tlp` is the ceiling: a job more
-   restrictive than it is refused (409, fail-closed). `GET`/`DELETE
+   runs again at each export and each redirect. `max_tlp` and `max_pap` are the ceilings: a job more
+   restrictive than one of them is refused (409, fail-closed). `max_pap` is `AMBER` when
+   absent, and for a destination registered before it existed: to accept PAP:RED reports,
+   delete the destination and register it again with `"max_pap": "RED"`. A report without a
+   PAP is not refused for it. `GET`/`DELETE
    /api/export/destinations[/{name}]` list and remove them.
 
 ### Export (analyst)
@@ -753,7 +756,8 @@ POST /api/jobs/{job_id}/export/opencti   {"destination": "prod"}
 ```
 
 - 409 when the job has no bundle yet or Stage 5's schemas refused it (ADR-0084), or
-  the job's TLP is above the destination's `max_tlp`.
+  the job's TLP is above the destination's `max_tlp`, or its PAP above `max_pap`. The markings
+  written in the bundle count too.
 - 503 when `OPENCTI_TOKEN_FILE` is unset, unreadable, group/other-readable, or empty.
 - The answer is the ledger row: `status` (`delivered`), `idempotency_key` (sha256 of
   the bundle bytes pushed), `attempts`, `result` (the per-object import result:

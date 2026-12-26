@@ -999,6 +999,12 @@
         "integer"
       ]
     },
+    "GET /api/export/destinations response:200[].max_pap": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
     "GET /api/export/destinations response:200[].max_tlp": {
       "required": true,
       "types": [
@@ -1038,6 +1044,12 @@
       "required": true,
       "types": [
         "object"
+      ]
+    },
+    "GET /api/export/opencti-destinations response:200[].max_pap": {
+      "required": true,
+      "types": [
+        "string"
       ]
     },
     "GET /api/export/opencti-destinations response:200[].max_tlp": {
@@ -9041,6 +9053,13 @@
         "object"
       ]
     },
+    "POST /api/export/destinations body.max_pap": {
+      "default": "AMBER",
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
     "POST /api/export/destinations body.max_tlp": {
       "required": true,
       "types": [
@@ -9081,6 +9100,12 @@
       "required": true,
       "types": [
         "integer"
+      ]
+    },
+    "POST /api/export/destinations response:200.max_pap": {
+      "required": true,
+      "types": [
+        "string"
       ]
     },
     "POST /api/export/destinations response:200.max_tlp": {

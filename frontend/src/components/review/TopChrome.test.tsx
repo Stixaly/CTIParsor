@@ -27,8 +27,8 @@ import TopChrome from './TopChrome'
 import type { BundleValidation, DestinationChoice, ExportPreview, ExportResult } from '../../types'
 
 const DESTINATIONS: DestinationChoice[] = [
-  { name: 'opencti', max_tlp: 'RED' },
-  { name: 'other', max_tlp: 'AMBER' },
+  { name: 'opencti', max_tlp: 'RED', max_pap: 'AMBER' },
+  { name: 'other', max_tlp: 'AMBER', max_pap: 'AMBER' },
 ]
 
 const previewFor = (destination: string, fresh: number): ExportPreview => ({
@@ -205,6 +205,22 @@ describe('TopChrome — the OpenCTI export wiring (#1142)', () => {
     // Not the bundle-changed 409: the preview stays, the export stays available.
     expect(screen.getByText(COUNTER(1))).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Export$/ })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['RED', 'Refused: the report is PAP:RED, above the PAP:AMBER this destination accepts.'],
+    ['<b>x</b>', 'The export was refused (HTTP 409).'],
+  ])('says why a PAP above the ceiling is refused (%s)', async (level, message) => {
+    api.previewOpenCtiExport.mockResolvedValue(previewFor('opencti', 1))
+    api.exportToOpenCti.mockRejectedValue(new Error('409: ' + JSON.stringify({
+      detail: { error: 'pap_too_high', job_pap_level: level, destination_max_pap: 'AMBER', detail: 'server text' } })))
+    const { container } = renderTopChrome()
+    await openDialog()
+    await previewChosen('opencti')
+    await screen.findByText(COUNTER(1))
+    fireEvent.click(screen.getByRole('button', { name: /^Export$/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(container.textContent).not.toContain('server text')
   })
 
   // ── Tour 3 (security review): push/preview errors show fixed messages, never

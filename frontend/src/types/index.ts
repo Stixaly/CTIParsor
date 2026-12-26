@@ -1300,6 +1300,7 @@ export interface SearchPage {
 export interface DestinationChoice {
   name: string
   max_tlp: string
+  max_pap: string
 }
 
 export type PreviewState = 'new' | 'joins' | 'ambiguous' | 'unverified'

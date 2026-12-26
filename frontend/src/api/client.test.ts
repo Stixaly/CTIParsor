@@ -537,13 +537,13 @@ describe('openCti destinations and export', () => {
   it('lists destinations with GET, no body, no CSRF', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
       ok: true, status: 200,
-      json: () => Promise.resolve([{ name: 'opencti', max_tlp: 'RED' }]),
+      json: () => Promise.resolve([{ name: 'opencti', max_tlp: 'RED', max_pap: 'AMBER' }]),
     })))
     const list = await listOpenCtiDestinations()
     const [url, init] = vi.mocked(fetch).mock.calls[0]
     expect(url).toBe('/api/export/opencti-destinations')
     expect(init?.method).toBeUndefined()
-    expect(list).toEqual([{ name: 'opencti', max_tlp: 'RED' }])
+    expect(list).toEqual([{ name: 'opencti', max_tlp: 'RED', max_pap: 'AMBER' }])
   })
 
   it('posts the preview with the destination and a CSRF token on a write', async () => {

@@ -20,7 +20,7 @@ gives the promise in short; this page gives what is needed to check it.
 |---|---|---|---|---|---|---|---|
 | Text model: Stage 3, its checks, and the search for distant relations (Stage 4c, off by default) | `LLM_PROVIDER=anthropic`; without a key nothing is sent | an analysis | the provider | passages of the report, names already found | TLP rule, before any call; the second provider of a consensus is checked on its own | the stage is skipped, its report says why | the report says how many passages were not analysed; Stage 3 fails when no answer could be used |
 | Figures, Stage 1f | `VISION_PROVIDER=auto`: the provider of the text | an analysis of a PDF with figures | the provider | images of the figures, each with up to 1,200 characters of its page and the first 600 of the report | TLP rule, before any call | the stage is skipped, its report says why | the stage is skipped when the model does not answer the first check; later, the figure is kept with its error |
-| OpenCTI export | off: no destination registered | an analyst | a destination an administrator registered | the validated bundle; for a draft, a request that creates the draft first | `max_tlp` of the destination, against the marking of the report and the one written in the bundle | 409 `tlp_too_high`, nothing sent | tried again, then the export is marked failed |
+| OpenCTI export | off: no destination registered | an analyst | a destination an administrator registered | the validated bundle; for a draft, a request that creates the draft first | `max_tlp` and `max_pap` of the destination, against the markings of the report and those written in the bundle | 409 `tlp_too_high` or `pap_too_high`, nothing sent | tried again, then the export is marked failed |
 | OpenCTI preview | as the export | an analyst | the same destination | names and aliases of the objects | the same | the same | the preview answers `unverified` |
 | TAXII push | off: `TAXII_SERVER_URL` is empty | an analyst, or `main.py --push-taxii` | one collection | the validated bundle | `TAXII_MAX_TLP`, GREEN by default, against the same two markings; an unknown one is refused | 409, nothing sent | 502 |
 | `scripts/probe_vlm_figures.py` | run by hand | an operator | Ollama, or Anthropic with `--backend anthropic` | whole pages of a PDF, as images | TLP rule, with `--tlp` or `STIX_TLP` | exit code 2, nothing sent | the error is printed for the page |
@@ -81,7 +81,7 @@ The test of a model follows the TLP rule too, with the default marking.
 |---|---|
 | No text above GREEN to a hosted provider | `tests/test_egress.py` |
 | No figure either | `tests/test_egress.py` |
-| An OpenCTI export above `max_tlp` is refused, and its preview before any call | `tests/test_opencti_export.py`, `tests/test_opencti_preview_issue_1142.py` |
+| An OpenCTI export above `max_tlp` or `max_pap` is refused, and its preview before any call | `tests/test_opencti_export.py`, `tests/test_issue_677_pap.py`, `tests/test_opencti_preview_issue_1142.py` |
 | A TAXII push above its limit, or with an unknown marking, is refused | `tests/test_taxii_client.py`, `tests/test_taxii_api_and_cli.py` |
 | The test of a model follows the TLP rule | `tests/test_issue_1445.py` |
 | CIRCL is not called by default | `tests/test_cve_enrichment.py` |

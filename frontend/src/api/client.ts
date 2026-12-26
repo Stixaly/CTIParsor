@@ -803,7 +803,7 @@ export const lookupRules = (ruleIds: string[], includeBody = false) =>
 // from.  The preview and the push of POST /api/jobs/{id}/export/opencti both
 // take the body { destination } (the push may add bundle_sha256).
 
-/** The administered destinations an analyst may export to: name and max_tlp,
+/** The administered destinations an analyst may export to: name, max_tlp and max_pap,
  *  sorted by name (analyst, open). */
 export const listOpenCtiDestinations = () =>
   req<DestinationChoice[]>('/export/opencti-destinations')
