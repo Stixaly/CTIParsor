@@ -1,0 +1,36 @@
+{
+  "name": "extraction-settings-example",
+  "modality": "text",
+  "split": "dev",
+  "provider": "vllm",
+  "endpoint": "http://127.0.0.1:8000",
+  "model": "set-me",
+  "tlp": "CLEAR",
+  "baseline_repeats": 2,
+  "baseline_params": {
+    "temperature": 0,
+    "seed": 13,
+    "max_output_tokens": 8192,
+    "concurrency": 1
+  },
+  "variants": [
+    {
+      "variant_id": "temp-0.7",
+      "params": {
+        "temperature": 0.7
+      }
+    },
+    {
+      "variant_id": "max-tok-256",
+      "params": {
+        "max_output_tokens": 256
+      }
+    },
+    {
+      "variant_id": "chunk-300",
+      "params": {
+        "max_chars": 300
+      }
+    }
+  ]
+}

@@ -115,9 +115,19 @@ omitted), `--out-dir <dir>` to save `plan.json` / `plan.md`, and
 `--allow-diagnostic-only` when inspecting `test` or `inhouse` without
 parameter selection.
 
-The CLI intentionally refuses to run without `--dry-run` because no live
-provider adapter is hardcoded in the script. To execute a comparison against a
-local adapter or a simulated provider in tests, call the Python API:
+Without `--dry-run`, the command runs the comparison and `--out-dir` is
+required. It calls the server of the matrix's `endpoint` through the
+application's own Stage 3 extraction (`evaluation/llm_inference_live.py`), for
+the providers that serve a local model. Before any scored call it checks every
+value, asks `/v1/models` whether the server has the model, and makes one
+warm-up extraction, which neither the tables nor the budget caps count. The
+wall-time cap is checked between two documents, so a run can
+exceed it by the length of one. Exit code: 0 when every pass succeeded, 3 when one
+failed, 1 when the run is refused. A real run:
+[llm-inference-live-2026-12.md](llm-inference-live-2026-12.md).
+
+To execute a comparison against another adapter or a simulated provider in
+tests, call the Python API:
 
 ```python
 from evaluation.llm_inference_bench import (
