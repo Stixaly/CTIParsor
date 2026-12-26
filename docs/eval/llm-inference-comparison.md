@@ -156,7 +156,11 @@ When `out_dir` is provided, each variant is isolated in its own directory:
      `tokens_delta` reported separately from `f1_delta`, `fp_delta`,
      `residual_errors_delta`, and `quality_classification`
      (`quality_gain`, `quality_regression`, `quality_neutral`, `speed_only`, or
-     `insufficient_data`), plus `defaults_modified: false`.
+     `insufficient_data`), plus `defaults_modified: false`. The quality deltas
+     cover only the documents that both the baseline and the variant scored
+     (`compared_docs` out of `corpus_docs`), each counted once. When some are
+     missing, the classification is `insufficient_data`, unless it is a
+     regression.
 
 ## Failure and unavailable-metric handling
 

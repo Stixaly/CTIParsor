@@ -26,6 +26,7 @@ from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from http.client import HTTPException, InvalidURL
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -314,7 +315,7 @@ def validate_destination_url(
     resolver_fn: Callable[[str], Sequence[str]] | None = None,
 ) -> tuple[bool, str]:
     """Validate a webhook destination URL against scheme, credential, and SSRF rules."""
-    if not url or not url.strip() or any(ord(ch) < 32 or ord(ch) == 127 for ch in url):
+    if not url or not url.strip() or any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in url):
         return (False, "invalid_url")
 
     try:
@@ -631,6 +632,8 @@ class WebhookDispatcher:
 
             status_code: int | None = None
             retry_after: float | None = None
+            error_code: str | None = None
+            permanent = False
             try:
                 status_code, response_headers = transport_fn(
                     destination.url,
@@ -639,36 +642,40 @@ class WebhookDispatcher:
                     destination.timeout_seconds,
                 )
             except TimeoutError:
-                elapsed_ms = max((now_fn() - started_epoch) * 1000.0, 0.0)
-                last_error_code = "timeout"
+                error_code = "timeout"
+            except (InvalidURL, UnicodeError):
+                # The client refuses the request itself: a retry sends the same one (#1616).
+                error_code, permanent = "invalid_request", True
+            except (OSError, HTTPException):       # a certificate error is an OSError and a ValueError
+                error_code = "network_error"
+            except ValueError:
+                error_code, permanent = "invalid_request", True
+
+            if error_code is not None:
+                last_error_code = error_code
                 last_status_code = None
                 attempts.append(
                     DeliveryAttempt(
                         attempt_number=attempt_number,
                         attempted_at=attempted_at,
                         status_code=None,
-                        outcome="retryable_error",
-                        error_code=last_error_code,
+                        outcome="permanent_error" if permanent else "retryable_error",
+                        error_code=error_code,
                         retry_after_seconds=None,
-                        elapsed_ms=elapsed_ms,
+                        elapsed_ms=max((now_fn() - started_epoch) * 1000.0, 0.0),
                     )
                 )
-            except OSError:
-                elapsed_ms = max((now_fn() - started_epoch) * 1000.0, 0.0)
-                last_error_code = "network_error"
-                last_status_code = None
-                attempts.append(
-                    DeliveryAttempt(
-                        attempt_number=attempt_number,
-                        attempted_at=attempted_at,
-                        status_code=None,
-                        outcome="retryable_error",
-                        error_code=last_error_code,
-                        retry_after_seconds=None,
-                        elapsed_ms=elapsed_ms,
+                if permanent:
+                    return self._record_dead_letter(
+                        event=event,
+                        destination=destination,
+                        attempts=attempts,
+                        final_error_code=error_code,
+                        final_status_code=None,
+                        failed_at=attempted_at,
+                        payload_json=payload_json,
                     )
-                )
-            else:
+            elif status_code is not None:
                 elapsed_ms = max((now_fn() - started_epoch) * 1000.0, 0.0)
                 last_status_code = status_code
 

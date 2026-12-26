@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import stat
 import sys
 from pathlib import Path
 
@@ -36,15 +37,23 @@ def _read_passphrase_from_env(var_name: str | None) -> bytes | None:
 
 
 def _write_private_key_file(path: Path, private_pem: bytes) -> None:
-    """Write a private key file with strict 0o600 permissions."""
+    """Write a private key file with strict 0o600 permissions, and say so when the system
+    does not apply them (Windows, or a mounted drive that keeps no mode) (#1692)."""
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
     fd = os.open(str(path), flags, 0o600)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(private_pem)
-    finally:
+    with os.fdopen(fd, "wb") as handle:
         if os.name == "posix":
-            os.chmod(path, 0o600)
+            os.chmod(path, 0o600)       # a file that was already there keeps its mode: before the key is in it
+        handle.write(private_pem)
+    if not _is_private(path):
+        print(f"warning: {path} may be readable by other users: this system did not apply the 0600 mode. "
+              "Restrict it by hand (on Windows: icacls <file> /inheritance:r /grant:r <your user>:F).",
+              file=sys.stderr)
+
+
+def _is_private(path: Path) -> bool:
+    """Whether only the owner can read the file, as far as its mode tells."""
+    return os.name == "posix" and stat.S_IMODE(path.stat().st_mode) & 0o077 == 0
 
 
 def _load_envelope_json(path: Path) -> SignedExportEnvelope:

@@ -134,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     assessment = assess_taxii_deployment_option()
     passed = sum(1 for item in results if item.passed)
     total = len(results)
-    all_passed = passed == total
+    all_passed = total > 0 and passed == total      # an empty suite checked nothing (#1667)
 
     report = {
         "total": total,

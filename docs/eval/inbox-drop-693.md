@@ -33,7 +33,7 @@ explicit completion signal from the producer.
 | `processing/` | Worker-claimed files and atomic `<claim>.meta.json` journals |
 | `done/` | Files moved after durable enqueue handoff succeeds |
 | `rejected/` | Quarantined files and `<name>.reason.json` metadata sidecars |
-| `state/` | `ledger.jsonl` (append-only SHA-256 -> `job_id`) and `ledger.lock` |
+| `state/` | `ledger.jsonl` (append-only SHA-256 -> `job_id`), `ledger.lock`, and `destinations.lock` (held while a file takes its name in `done/`, `rejected/` or `incoming/`) |
 
 ## Deposit protocols
 
@@ -106,6 +106,16 @@ for `.meta.json` journals older than `claim_stale_seconds`:
   (using a non-clobbering name if the original path already exists), removes the
   stale `.meta.json`, preserves sidecars, and returns `status="recovered"` with
   `reason_code="returned_to_incoming"`.
+  A file deposited under the same name meanwhile is never overwritten, except on a
+  filesystem without hard links (FAT), where a deposit made between the check and the
+  rename still can be.
+- **Unreadable journal** (a `.meta.json` a crash cut short): quarantines the claim
+  with `reason_code="unreadable_claim_metadata"`. Its original name and marking are
+  lost, so it is not returned under the default marking.
+
+A `ledger.jsonl` line that cannot be read is ignored with a warning: the file it
+recorded counts as not seen yet. A claim that another worker has already moved is
+skipped.
 
 No source file is deleted prematurely in any branch.
 
@@ -161,6 +171,12 @@ python scripts/inbox_drop_worker.py \
 Use `--dry-run` to inspect validation decisions without moving files or calling
 the enqueue handler. The default CLI enqueue handler records deterministic
 local IDs (`local-<sha256[:12]>`) in `<root>/state/enqueued.jsonl`.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Every deposit was dealt with, rejected, duplicate and partial ones included |
+| 1 | At least one deposit waits for disk space, or is on another filesystem than `processing/` |
+| 2 | The configuration is refused, or `incoming/`, `processing/`, `done/` and `rejected/` are not on one filesystem |
 
 ## Scope limits
 

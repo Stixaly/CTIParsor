@@ -22,10 +22,12 @@ from __future__ import annotations
 import math
 import threading
 import time
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from typing import Any
 
+DEFAULT_HISTORY_LIMIT = 10_000
 PRIORITY_LOW = 0
 PRIORITY_NORMAL = 1
 PRIORITY_HIGH = 2
@@ -65,7 +67,7 @@ def _is_finite_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value))
 
 
-def _p95(samples: list[float]) -> float:
+def _p95(samples: Collection[float]) -> float:
     """Compute the nearest-rank 95th percentile of a non-empty sample list."""
     ordered = sorted(samples)
     index = min(len(ordered) - 1, math.ceil(0.95 * len(ordered)) - 1)
@@ -223,15 +225,21 @@ class BoundedPriorityQueue:
         policy: PriorityPolicy | None = None,
         *,
         clock_fn: Callable[[], float] = time.monotonic,
+        history_limit: int = DEFAULT_HISTORY_LIMIT,
     ) -> None:
-        """Initialize the queue with an optional policy and monotonic clock source."""
+        """Initialize the queue with an optional policy and monotonic clock source.
+        `history_limit` is how many audit events, and how many wait samples per class, are
+        kept: past it the oldest go (#1673)."""
+        if not _is_int(history_limit) or history_limit < 1:
+            raise ValueError("history_limit must be a positive integer")
         self.policy = policy if policy is not None else PriorityPolicy()
         self._clock_fn = clock_fn
         self._lock = threading.RLock()
         self._jobs: dict[str, QueueJob] = {}
-        self._audit_events: list[PriorityAuditEvent] = []
-        self._wait_samples: dict[int, list[float]] = {
-            priority: [] for priority in range(self.policy.min_priority, self.policy.max_priority + 1)
+        self._audit_events: deque[PriorityAuditEvent] = deque(maxlen=history_limit)
+        self._wait_samples: dict[int, deque[float]] = {
+            priority: deque(maxlen=history_limit)
+            for priority in range(self.policy.min_priority, self.policy.max_priority + 1)
         }
         self._next_sequence_no = 0
         self._next_event_no = 0
@@ -270,7 +278,7 @@ class BoundedPriorityQueue:
         *,
         priority: int = DEFAULT_PRIORITY,
         actor_id: str = "system",
-        actor_role: str = "admin",
+        actor_role: str,
     ) -> QueueJob:
         """Enqueue a unique metadata-only job after validating bounds and caller role."""
         if not isinstance(job_id, str) or not job_id.strip():
@@ -444,7 +452,7 @@ class BoundedPriorityQueue:
 
             chosen = min(queued, key=lambda job: self.effective_priority(job, now))
             wait_seconds = max(0.0, now - chosen.enqueued_at)
-            self._wait_samples.setdefault(chosen.base_priority, []).append(wait_seconds)
+            self._wait_samples[chosen.base_priority].append(wait_seconds)
 
             claimed = replace(
                 chosen,
@@ -529,7 +537,7 @@ class BoundedPriorityQueue:
             metrics: dict[str, ClassWaitMetrics] = {}
             for priority_class in range(self.policy.min_priority, self.policy.max_priority + 1):
                 class_jobs = [job for job in self._jobs.values() if job.base_priority == priority_class]
-                samples = self._wait_samples.get(priority_class, [])
+                samples = self._wait_samples[priority_class]
                 avg_wait = sum(samples) / len(samples) if samples else 0.0
                 p95_wait = _p95(samples) if samples else 0.0
                 max_wait = max(samples) if samples else 0.0
@@ -547,6 +555,6 @@ class BoundedPriorityQueue:
             return metrics
 
     def audit_log(self) -> tuple[PriorityAuditEvent, ...]:
-        """Return an immutable snapshot of all recorded priority audit events."""
+        """Return an immutable snapshot of the priority audit events kept, oldest first."""
         with self._lock:
             return tuple(self._audit_events)

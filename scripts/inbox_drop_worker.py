@@ -10,8 +10,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +28,17 @@ from pipeline.inbox_drop import (  # noqa: E402
     DepositReceipt,
     InboxConfig,
     InboxDropProcessor,
+    InboxLayoutError,
+    append_json_line,
 )
+
+# A deposit that stays where it is until someone acts on the machine, not on the file (#1672).
+_BLOCKED_REASONS = frozenset({"cross_filesystem"})
+
+
+def exit_code(receipts: Iterable[DepositReceipt]) -> int:
+    """1 when a deposit could not be dealt with because of the machine, 0 otherwise."""
+    return int(any(r.status == "deferred_disk_full" or r.reason_code in _BLOCKED_REASONS for r in receipts))
 
 
 def _sha256_file(path: Path) -> str:
@@ -64,11 +74,7 @@ def _make_local_enqueue_handler(root_dir: Path):
             "claimed_at": metadata.get("claimed_at"),
             "claim_path": str(claim_path),
         }
-        manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        with manifest_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, sort_keys=True) + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
+        append_json_line(manifest_path, record)
         return job_id
 
     return enqueue
@@ -85,6 +91,9 @@ def build_parser() -> argparse.ArgumentParser:
     """Build the command-line argument parser for the drop-folder worker."""
     parser = argparse.ArgumentParser(
         description="Process an atomic CTIParsor drop-folder inbox once (local manifest enqueue).",
+        epilog="Exit code: 0 when every deposit was dealt with (a rejected or a partial one included), "
+               "1 when at least one waits for disk space or is on another filesystem, "
+               "2 when the configuration or the layout is refused.",
     )
     parser.add_argument("--root", type=Path, required=True, help="Root directory of the drop-folder inbox.")
     parser.add_argument("--worker-id", default="worker-1", help="Unique worker identifier (default: worker-1).")
@@ -163,9 +172,13 @@ def main(argv: list[str] | None = None) -> int:
 
     processor = InboxDropProcessor(config, _make_local_enqueue_handler(config.root_dir))
     recovered: list[DepositReceipt] = []
-    if args.recover_stale and not args.dry_run:
-        recovered = processor.recover_stale_claims()
-    receipts = processor.process_once(dry_run=args.dry_run)
+    try:
+        if args.recover_stale and not args.dry_run:
+            recovered = processor.recover_stale_claims()
+        receipts = processor.process_once(dry_run=args.dry_run)
+    except InboxLayoutError as err:
+        print(f"Configuration error: {err}", file=sys.stderr)
+        return 2
 
     if args.json:
         payload = {
@@ -180,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         for receipt in (*recovered, *receipts):
             print(_format_receipt(receipt))
-    return 0
+    return exit_code((*recovered, *receipts))
 
 
 if __name__ == "__main__":
