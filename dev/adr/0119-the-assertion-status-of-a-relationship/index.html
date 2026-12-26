@@ -9180,6 +9180,11 @@ bundle, and the relationships API reads and writes <code>assertion_json</code>
 persisting <code>assertion_json</code> on the worker's INSERT and giving it back to
 Stage 4 on a rebuild. #1047 stays open; its "ne part pas" requirement is
 explicitly not retained by this decision.</p>
+<p><em>Amendment 2026-12-26 (#954).</em> The readable Claim line named above was not written
+until this date: <code>pipeline/edge_justification.py</code> now puts it under the title of the
+description for any status other than affirmed / certain / current / report, and the
+review badge shows the epoch and the source as well. A relationship that is not
+plainly affirmed still keeps its confidence: a ceiling is the open decision of #1047.</p>
 <h2 id="consequences">Consequences<a class="headerlink" href="#consequences" title="Permanent link">&para;</a></h2>
 <ul>
 <li>The evaluation gold's <code>negatives</code> (36 cases, 12 of them relations) must be
