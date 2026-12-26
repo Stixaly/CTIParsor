@@ -9200,11 +9200,12 @@ decisions behind the containerization itself.</p>
 <li><code>pg-data-18</code>: the PostgreSQL 18 job store AND rule store (jobs, entities, relationships, progress, policy, figure and CVE caches, plus the detection-rule corpus since ADR-0053) — back it up together with <code>cti-state</code> (<a href="#data-and-backups">Data and backups</a>).</li>
 <li><code>cti-cache</code>: HuggingFace models, Sigma/YARA/Suricata corpora — rebuildable with <code>bootstrap</code>.</li>
 <li><code>ollama-models</code>: (Only if using the <code>ollama</code> profile).</li>
-<li><strong>Services</strong>: <code>app</code>, <code>worker</code>, <code>postgres</code> and <code>capture-proxy</code> always run. <code>app</code> runs the <code>api</code> image and only accepts and queues reports (<code>CTIPARSOR_ROLE=api</code>) and never loads a model; <code>worker</code> runs the <code>worker</code> image, claims queued reports from the job store and runs each in an isolated subprocess, heartbeating the rows it owns so several workers can share the queue (ADR-0046) — scale it with <code>docker compose up -d --scale worker=2</code>; <code>postgres</code> is both stores (ADR-0045, ADR-0053: PostgreSQL 18, on the internal network only, running as the image's <code>postgres</code> user with every capability dropped and a read-only root; <code>CTI_DB_PASSWORD</code> in <code>.env</code> is required). <code>capture-proxy</code> is a Squid egress filter the URL-capture tab's Chromium goes through, so it can reach public addresses only (see <em>Security model</em>). Four optional profiles:</li>
+<li><strong>Services</strong>: <code>app</code>, <code>worker</code>, <code>postgres</code> and <code>capture-proxy</code> always run. <code>app</code> runs the <code>api</code> image and only accepts and queues reports (<code>CTIPARSOR_ROLE=api</code>) and never loads a model; <code>worker</code> runs the <code>worker</code> image, claims queued reports from the job store and runs each in an isolated subprocess, heartbeating the rows it owns so several workers can share the queue (ADR-0046) — scale it with <code>docker compose up -d --scale worker=2</code>; <code>postgres</code> is both stores (ADR-0045, ADR-0053: PostgreSQL 18, on the internal network only, running as the image's <code>postgres</code> user with every capability dropped and a read-only root; <code>CTI_DB_PASSWORD</code> in <code>.env</code> is required). <code>capture-proxy</code> is a Squid egress filter the URL-capture tab's Chromium goes through, so it can reach public addresses only (see <em>Security model</em>). You can enable these additional services.</li>
 <li><code>backup</code>: scheduled backups of the database and <code>cti-state</code> (see <em>Data and backups</em>). Its one-shot <code>backup-init</code> runs first and gives the status volume to uid 70.</li>
 <li><code>bootstrap</code>: one-shot initialisation (models, corpora, rule store), the <code>worker</code> image and the same hardening.</li>
 <li><code>ollama</code>: a local LLM with no published port, reachable by <code>app</code> at <code>http://ollama:11434</code>.</li>
 <li><code>proxy</code>: TLS + password (nginx, unprivileged) in front of <code>app</code>; the only thing worth publishing on a network.</li>
+<li><code>monitoring</code> adds Prometheus and Grafana. Follow the <a href="../operations/#grafana-dashboard-and-monitoring-profile-945">monitoring instructions</a> to set the admin password or restore the full Grafana image.</li>
 <li><strong>Not in the images</strong>: the models (2.6 GB) and corpora (0.2 GB) are downloaded once into <code>cti-cache</code> by <code>bootstrap</code>, so a code change rebuilds in minutes. <code>docs/</code>, <code>tests/</code>, <code>evaluation/</code>, <code>fuzz/</code> are left out too (<code>.dockerignore</code>, and the Dockerfile copies explicit paths, not <code>COPY . /app/</code>).</li>
 </ul>
 <p>Known limits: no GPU (torch is the CPU build); <code>git</code> has no repository inside the container, so bundle-staleness checks (ADR-0035) answer "undecidable" and the revision recorded in each bundle comes from the <code>GIT_REV</code> build argument (<code>make docker-build</code> sets it, a bare <code>docker compose build</code> records nothing). Docker Desktop on Windows and docker-ce inside WSL2 both work; the repository may live on the Windows drive, the named volumes live in the Linux VM.</p>
@@ -9286,22 +9287,33 @@ decisions behind the containerization itself.</p>
 <p>When the worker hits its limit the kernel's OOM killer takes the largest process in the container, the pipeline subprocess, and the report is marked <code>failed</code>; the supervisor and the API are unaffected.</p>
 <h2 id="refreshing-service-images">Refreshing service images<a class="headerlink" href="#refreshing-service-images" title="Permanent link">&para;</a></h2>
 <p>On first start, Compose builds missing local images for PostgreSQL and,
-when enabled, nginx (<code>proxy</code>) and Ollama (<code>ollama</code>). The build needs access
+when enabled, nginx (<code>proxy</code>), Ollama (<code>ollama</code>), Prometheus and Grafana
+(<code>monitoring</code>). The build needs access
 to Docker Hub and the Alpine package repositories, plus Ubuntu repositories
 for Ollama. <a href="https://github.com/Stixaly/CTIParsor/blob/main/docker/patched/Dockerfile">The Dockerfile</a> pins the base
 images by digest and checks the minimum versions of <code>krb5-libs</code> in PostgreSQL,
-<code>zlib</code> in nginx and <code>perl-base</code> in Ollama. The backup services share the
-PostgreSQL image.</p>
+<code>zlib</code> in nginx and <code>perl-base</code>, <code>libc6</code> and <code>libc-bin</code> in Ollama. The backup
+services share the PostgreSQL image.</p>
+<p>Allow extra time on the first <code>monitoring</code> build. It compiles <code>prometheus</code>
+and <code>promtool</code> with Go 1.27.5 and <code>golang.org/x/net</code> v0.64.0, using the
+release's web UI. The build downloads both archives from GitHub by SHA-256
+and needs access to the Go module proxy and checksum database. The Grafana
+build copies the signed Prometheus plugin from the full image into the slim
+image of the same version. Building the API or worker from source also
+requires access to <code>raw.githubusercontent.com</code> for the pinned CPython fix.</p>
 <p><code>docker compose pull</code> leaves these local images unchanged. To refresh them on
 a connected host, set <code>COMPOSE_PROFILES</code> to the profiles you use in <code>.env</code>
 (for example <code>COMPOSE_PROFILES=proxy,ollama</code>). From the release directory run</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>bash<span class="w"> </span>scripts/rebuild_service_images.sh<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
 </code></pre></div>
-<p>The script rebuilds PostgreSQL and the enabled proxy and Ollama images
-without the build cache. Allow for a database restart when the image changes.</p>
+<p>The script rebuilds PostgreSQL and the enabled proxy, Ollama and monitoring
+images with <code>--no-cache</code>. Allow for a database restart when the image changes.</p>
 <p>For an air-gapped host, regenerate the bundle on a connected machine of the
 same architecture with <code>bash scripts/package_offline_docker.sh</code>. Include
-<code>--with-proxy</code> for nginx and <code>--with-llm</code> for Ollama as needed. Transfer the
+<code>--with-proxy</code> for nginx and <code>--with-llm</code> for Ollama as needed. To include
+both monitoring images, enable <code>monitoring</code> in <code>COMPOSE_PROFILES</code> on the
+packaging host and on the target. Use the supplied profile for this bundle.
+Prepare the Grafana password file on the target before starting it. Transfer the
 bundle and the source tree from the same commit, then follow the
 <a href="https://github.com/Stixaly/CTIParsor/blob/main/README.md#offline-air-gapped-installation">offline installation steps</a>.</p>
 <h2 id="pulling-a-pre-built-image-adr-0047">Pulling a pre-built image (ADR-0047)<a class="headerlink" href="#pulling-a-pre-built-image-adr-0047" title="Permanent link">&para;</a></h2>
