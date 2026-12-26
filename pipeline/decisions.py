@@ -97,6 +97,12 @@ TYPE_HELD_REASONS: tuple[str, ...] = (
 # (pipeline/entity_negation.py): held with that sentence, never deleted.
 DENIED_PRESENCE_REASON = "the report says it was not observed"
 
+# ── held_reason of a denial the report also contradicts (ADR-0156) ───────────
+# One passage states the relationship, another denies it: the statement ships
+# with its own dates, the denial waits here with its quote and its dates.  Set by
+# the merge of the chunks, so it is not in Stage 3d's own REL_HELD_REASONS.
+OPPOSITE_ASSERTION_REASON = "another passage states this relationship"
+
 # ── held_reason vocabulary of Stage 3d, relationship verification (#670) ────────
 # Same rule as TYPE_HELD_REASONS above: one vocabulary shared by the producer
 # (pipeline/stage3d_verify.py, which refuses any reason outside it) and the

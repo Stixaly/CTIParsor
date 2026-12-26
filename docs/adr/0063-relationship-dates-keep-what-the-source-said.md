@@ -247,6 +247,8 @@ gain.
 - Distinct values for one role are all kept. When their windows are
   incompatible, they are marked `conflict`. They are never merged by
   min/max, which would fabricate continuity.
+- Amended by [ADR-0156](0156-opposite-assertions-are-not-merged.md) (2026-12-26): a statement and a denial are not
+  duplicates, and their dates are not joined.
 - Stage 4's duplicate handling takes the same union instead of "prefer the
   copy with dates".
 - Stage 4b inferred edges carry no temporal assertion. This is already true
