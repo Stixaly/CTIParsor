@@ -1642,6 +1642,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#post-apiadminusersunlock" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        POST /api/admin/users/{}/unlock
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#get-apiattackindex" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -10724,6 +10735,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#post-apiadminusersunlock" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        POST /api/admin/users/{}/unlock
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#get-apiattackindex" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -11892,7 +11914,7 @@
 <h1 id="openapi-contract-reference">OpenAPI Contract Reference<a class="headerlink" href="#openapi-contract-reference" title="Permanent link">&para;</a></h1>
 <p>This reference is generated directly from <code>contract/openapi.json</code> (surface: <code>openapi</code>, generator: <code>scripts/contract.py</code>): the recorded API contract snapshot verified on every pull request by <code>scripts/contract.py check</code>.</p>
 <ul>
-<li><strong>Operations recorded:</strong> 111 (2328 contract entries)</li>
+<li><strong>Operations recorded:</strong> 112 (2333 contract entries)</li>
 <li><strong>Human guide:</strong> <a href="../api/">REST API Guide</a> · <strong>Contract rules:</strong> <a href="../contracts/">Recorded Contracts</a></li>
 <li><strong>Download snapshot:</strong> <a href="../openapi.json">openapi.json</a></li>
 </ul>
@@ -11949,6 +11971,12 @@
 <td><code>/api/admin/users/{}/password</code></td>
 <td>active</td>
 <td><code>200</code>, <code>400</code>, <code>404</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/admin/users/{}/unlock</code></td>
+<td>active</td>
+<td><code>200</code>, <code>404</code></td>
 </tr>
 </tbody>
 </table>
@@ -13487,6 +13515,56 @@
 <td></td>
 <td></td>
 <td></td>
+</tr>
+<tr>
+<td>- <strong>HTTP <code>404</code></strong> — Media: — · Types: —</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h3 id="post-apiadminusersunlock">POST <code>/api/admin/users/{}/unlock</code><a class="headerlink" href="#post-apiadminusersunlock" title="Permanent link">&para;</a></h3>
+<p><strong>Parameters</strong></p>
+<table>
+<thead>
+<tr>
+<th>In</th>
+<th>Name</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>path</code></td>
+<td><code>0</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Responses</strong></p>
+<ul>
+<li><strong>HTTP <code>200</code></strong> — Media: <code>application/json</code> · Types: object</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>unlocked</code></td>
+<td>yes</td>
+<td>boolean</td>
+<td>—</td>
 </tr>
 <tr>
 <td>- <strong>HTTP <code>404</code></strong> — Media: — · Types: —</td>

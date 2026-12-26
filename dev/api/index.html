@@ -9712,6 +9712,11 @@ own rule whatever the mode: loopback clients, or the <code>METRICS_TOKEN</code> 
 <td><code>{ password }</code>: set a local user's password. It ends that user's sessions and clears their sign-in lock. 400 for a weak password and for an OIDC user</td>
 </tr>
 <tr>
+<td><code>POST</code></td>
+<td><code>/api/admin/users/{id}/unlock</code></td>
+<td>No body. Lifts the user's sign-in lock from every address, without changing the password, the sessions or the tokens. Answers <code>{ unlocked }</code>: <code>true</code> when the account was locked, <code>false</code> when it was not (idempotent). 404 for an unknown user</td>
+</tr>
+<tr>
 <td><code>GET</code></td>
 <td><code>/api/admin/tokens</code></td>
 <td>Every token: <code>id</code>, <code>name</code>, <code>user_id</code>, <code>username</code>, <code>created_at</code>, <code>expires_at</code>, <code>revoked_at</code>, <code>last_used_at</code>. Never the secret or its hash</td>

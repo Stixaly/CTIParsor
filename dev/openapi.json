@@ -8672,6 +8672,32 @@
     "POST /api/admin/users/{}/password response:404": {
       "media": []
     },
+    "POST /api/admin/users/{}/unlock": {
+      "deprecated": false
+    },
+    "POST /api/admin/users/{}/unlock param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "POST /api/admin/users/{}/unlock response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "POST /api/admin/users/{}/unlock response:200.unlocked": {
+      "required": true,
+      "types": [
+        "boolean"
+      ]
+    },
+    "POST /api/admin/users/{}/unlock response:404": {
+      "media": []
+    },
     "POST /api/auth/login": {
       "deprecated": false
     },
