@@ -9446,7 +9446,7 @@ secret (<code>.dockerignore</code>).</p>
 <tr>
 <td><code>app</code></td>
 <td>the application image, command <code>serve</code></td>
-<td><code>run_api.py</code>: the API (<code>api/main.py</code>, <code>api/routes/</code>) and the built UI; URL capture in Chromium (<code>pipeline/web_capture.py</code>); the corpus sync and the rule-store rebuild from the Settings page (<code>pipeline/detection/</code>); async finalize (<code>POST /api/jobs/{id}/finalize</code>) enqueues into <code>rebuild_jobs</code> and emits <code>pg_notify</code>, while <code>sync=1</code> or on-demand exports (<code>GET /bundle?mode=...</code>) run Stages 4–5 in-process (<code>api/worker.py::re_run_final_stages</code>) using one snapshot and conditional publication (ADR-0086). It loads no model (<code>CTIPARSOR_ROLE=api</code>).</td>
+<td><code>run_api.py</code>: the API (<code>api/main.py</code>, <code>api/routes/</code>) and the built UI; URL capture in Chromium (<code>pipeline/web_capture.py</code>), in a process of its own that is killed after 45 s (<code>api/capture_process.py</code>); the corpus sync and the rule-store rebuild from the Settings page (<code>pipeline/detection/</code>); async finalize (<code>POST /api/jobs/{id}/finalize</code>) enqueues into <code>rebuild_jobs</code> and emits <code>pg_notify</code>, while <code>sync=1</code> or on-demand exports (<code>GET /bundle?mode=...</code>) run Stages 4–5 in-process (<code>api/worker.py::re_run_final_stages</code>) using one snapshot and conditional publication (ADR-0086). It loads no model (<code>CTIPARSOR_ROLE=api</code>).</td>
 <td>8000/tcp, HTTP</td>
 </tr>
 <tr>

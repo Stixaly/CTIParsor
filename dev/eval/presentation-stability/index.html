@@ -9212,6 +9212,31 @@ error.</p>
 <td>defanged domain added next to <code>asp.net</code> in prose</td>
 <td>conforming (fixed by #1392)</td>
 </tr>
+<tr>
+<td>#1376 Cyrillic file name</td>
+<td><code>Матеріали_конференції_pdf.exe</code> in a sentence, then on its own line</td>
+<td>conforming</td>
+</tr>
+<tr>
+<td>#1376 spaced file names in code</td>
+<td><code>Форма заявки.zip</code> and <code>K-Lite Codec Pack.exe</code>, quotes replaced by Markdown code</td>
+<td>conforming</td>
+</tr>
+<tr>
+<td>#1376 spaced file names in table rows</td>
+<td>one <code>File name \| name</code> row per name</td>
+<td>conforming</td>
+</tr>
+<tr>
+<td>#1376 spaced file names in a table column</td>
+<td>the same names under a "File name" heading</td>
+<td>known defect</td>
+</tr>
+<tr>
+<td>#1376 spaced file names without bounds</td>
+<td>quotes removed: the names are lost, as decided in #1376, and no fragment such as <code>Pack.exe</code> is given</td>
+<td>conforming</td>
+</tr>
 </tbody>
 </table>
 <p>Negation is a witness, not a variant: "We observed Emotet" and "We did not observe
@@ -9235,7 +9260,8 @@ is neither allowed nor known).</p>
 <a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>  absent  in the variant: url https://demo.example.com/a, first absent at extraction  [known]
 </code></pre></div>
 <h2 id="known-defects">Known defects<a class="headerlink" href="#known-defects" title="Permanent link">&para;</a></h2>
-<p>None is marked now. A marked variant is checked two ways: it must still give
+<p>One is marked now: a file name with spaces is not read under a "File name" column
+heading (#1376); it is read in a row that starts with "File name". A marked variant is checked two ways: it must still give
 <code>known defect</code>, and it must not be <code>conforming</code> without its mark. Once the defect
 is fixed, both fail: remove the mark.</p>
 <ul>
