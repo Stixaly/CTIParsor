@@ -23,7 +23,7 @@ import os
 import sys
 from contextvars import ContextVar
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, TextIO
 
 from pipeline.env_flags import env_int
 from pipeline.regex_safety import compile_pattern
@@ -180,9 +180,9 @@ class TextFormatter(logging.Formatter):
 # Logger Setup
 # ---------------------------------------------------------------------------
 
-def setup_logging() -> None:
+def setup_logging(stream: Optional[TextIO] = None) -> None:
     """
-    Configure the root logger with handlers.
+    Configure the root logger with handlers, the console one on `stream` (stdout by default).
 
     This should be called once at application startup.
     """
@@ -208,7 +208,7 @@ def setup_logging() -> None:
         )
 
     # Console handler
-    console_handler = logging.StreamHandler(sys.stdout)
+    console_handler = logging.StreamHandler(sys.stdout if stream is None else stream)
     console_handler.setLevel(level)
     console_handler.setFormatter(formatter)
     root_logger.addHandler(console_handler)
@@ -274,10 +274,13 @@ def log_warning(logger: logging.Logger, message: str, **extra) -> None:
 # Initialize logging on module import
 # ---------------------------------------------------------------------------
 
+# On stderr: this import happens in every script, and stdout is where a script prints its
+# result (#1698).  The server, the worker and the command lines of api/ then call
+# setup_logging() themselves, and log to stdout.
 # Only setup logging once
 _setup_done = False
 if not _setup_done:
-    setup_logging()
+    setup_logging(sys.stderr)
     _setup_done = True
 
 
