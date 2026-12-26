@@ -9275,7 +9275,7 @@ explicit completion signal from the producer.</p>
 </tr>
 <tr>
 <td><code>state/</code></td>
-<td><code>ledger.jsonl</code> (append-only SHA-256 -&gt; <code>job_id</code>) and <code>ledger.lock</code></td>
+<td><code>ledger.jsonl</code> (append-only SHA-256 -&gt; <code>job_id</code>), <code>ledger.lock</code>, and <code>destinations.lock</code> (held while a file takes its name in <code>done/</code>, <code>rejected/</code> or <code>incoming/</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -9339,8 +9339,17 @@ for <code>.meta.json</code> journals older than <code>claim_stale_seconds</code>
   <code>state/ledger.jsonl</code>): atomically returns the claimed file to <code>incoming/</code>
   (using a non-clobbering name if the original path already exists), removes the
   stale <code>.meta.json</code>, preserves sidecars, and returns <code>status="recovered"</code> with
-  <code>reason_code="returned_to_incoming"</code>.</li>
+  <code>reason_code="returned_to_incoming"</code>.
+  A file deposited under the same name meanwhile is never overwritten, except on a
+  filesystem without hard links (FAT), where a deposit made between the check and the
+  rename still can be.</li>
+<li><strong>Unreadable journal</strong> (a <code>.meta.json</code> a crash cut short): quarantines the claim
+  with <code>reason_code="unreadable_claim_metadata"</code>. Its original name and marking are
+  lost, so it is not returned under the default marking.</li>
 </ul>
+<p>A <code>ledger.jsonl</code> line that cannot be read is ignored with a warning: the file it
+recorded counts as not seen yet. A claim that another worker has already moved is
+skipped.</p>
 <p>No source file is deleted prematurely in any branch.</p>
 <h2 id="hostile-file-path-and-disk-full-defenses">Hostile-file, path, and disk-full defenses<a class="headerlink" href="#hostile-file-path-and-disk-full-defenses" title="Permanent link">&para;</a></h2>
 <ul>
@@ -9389,6 +9398,28 @@ rather than silently downgrading TLP.</p>
 <p>Use <code>--dry-run</code> to inspect validation decisions without moving files or calling
 the enqueue handler. The default CLI enqueue handler records deterministic
 local IDs (<code>local-&lt;sha256[:12]&gt;</code>) in <code>&lt;root&gt;/state/enqueued.jsonl</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Exit code</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>Every deposit was dealt with, rejected, duplicate and partial ones included</td>
+</tr>
+<tr>
+<td>1</td>
+<td>At least one deposit waits for disk space, or is on another filesystem than <code>processing/</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>The configuration is refused, or <code>incoming/</code>, <code>processing/</code>, <code>done/</code> and <code>rejected/</code> are not on one filesystem</td>
+</tr>
+</tbody>
+</table>
 <h2 id="scope-limits">Scope limits<a class="headerlink" href="#scope-limits" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Non-recursive by default (<code>recursive=False</code>).</li>

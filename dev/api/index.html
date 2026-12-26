@@ -11211,6 +11211,11 @@ the docstring of each class says the same. The table is checked against the clas
 <td>400 with the message in the baseline routes and at job intake; the worker marks the finalize failed with the message as the job's error</td>
 </tr>
 <tr>
+<td><code>InboxLayoutError</code> (<code>pipeline/inbox_drop.py</code>)</td>
+<td>The folders of a drop folder are on different filesystems (#1668)</td>
+<td>None: no route uses it. <code>scripts/inbox_drop_worker.py</code> prints the message and exits 2</td>
+</tr>
+<tr>
 <td><code>BundleInvalidError</code> (<code>api/worker.py</code>)</td>
 <td>The rebuilt bundle fails the Stage 5 schemas</td>
 <td>409 on <code>POST</code> finalize with <code>sync=1</code> (202 without it, the worker rebuilds later) and <code>{"validation": "invalid", "errors": [...]}</code>; the job is not completed and <code>GET</code> bundle answers 409</td>

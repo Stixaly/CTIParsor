@@ -9199,7 +9199,11 @@ local adapter or a simulated provider in tests, call the Python API:</p>
      <code>tokens_delta</code> reported separately from <code>f1_delta</code>, <code>fp_delta</code>,
      <code>residual_errors_delta</code>, and <code>quality_classification</code>
      (<code>quality_gain</code>, <code>quality_regression</code>, <code>quality_neutral</code>, <code>speed_only</code>, or
-     <code>insufficient_data</code>), plus <code>defaults_modified: false</code>.</li>
+     <code>insufficient_data</code>), plus <code>defaults_modified: false</code>. The quality deltas
+     cover only the documents that both the baseline and the variant scored
+     (<code>compared_docs</code> out of <code>corpus_docs</code>), each counted once. When some are
+     missing, the classification is <code>insufficient_data</code>, unless it is a
+     regression.</li>
 </ul>
 <h2 id="failure-and-unavailable-metric-handling">Failure and unavailable-metric handling<a class="headerlink" href="#failure-and-unavailable-metric-handling" title="Permanent link">&para;</a></h2>
 <ul>

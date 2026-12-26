@@ -9194,10 +9194,11 @@ transactions.</p>
 <li><code>3xx</code> redirects record <code>redirect_blocked</code> and dead-letter immediately.</li>
 <li><code>429</code> retries using a numeric <code>Retry-After</code> header capped by
   <code>max_backoff_seconds</code>.</li>
-<li><code>5xx</code>, <code>TimeoutError</code>, and <code>OSError</code> retry with exponential backoff:
+<li><code>5xx</code>, <code>TimeoutError</code>, <code>OSError</code>, and a malformed HTTP answer retry with exponential backoff:
   <code>min(base_delay_seconds * 2 ** (attempt_number - 1), max_backoff_seconds)</code>.</li>
 <li>Other <code>4xx</code> responses record <code>permanent_error</code> and dead-letter immediately
-  without wasting retries.</li>
+  without wasting retries. So does a request the HTTP client itself refuses
+  (<code>invalid_request</code>).</li>
 <li>Exhausted retries and permanent/redirect failures are appended to
   <code>dispatcher.dead_letters</code> as <code>DeadLetterEntry</code> records.</li>
 </ul>

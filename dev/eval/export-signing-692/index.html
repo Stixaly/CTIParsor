@@ -9207,7 +9207,7 @@ document (<code>schema_version</code>: <code>"ctiparsor-trust-store/1"</code>). 
 <code>SigningKeyMetadata</code> object bound to a single <code>key_id</code> and <code>consumer_id</code>:</p>
 <ul>
 <li><code>key_id</code>, <code>algorithm</code> (<code>"Ed25519"</code>), <code>consumer_id</code></li>
-<li><code>status</code>: <code>"active"</code>, <code>"retired"</code>, or <code>"revoked"</code></li>
+<li><code>status</code>: <code>"active"</code>, <code>"retired"</code> (<code>not_after</code> required), or <code>"revoked"</code></li>
 <li><code>created_at</code>, <code>not_before</code>, <code>not_after</code> (optional UTC expiry)</li>
 <li><code>revoked_at</code>, <code>revocation_reason</code> (required when <code>status == "revoked"</code>)</li>
 <li><code>public_key_pem</code>, <code>fingerprint_sha256</code></li>
@@ -9222,7 +9222,8 @@ document (<code>schema_version</code>: <code>"ctiparsor-trust-store/1"</code>). 
    an Ed25519 keypair explicitly for a <code>key_id</code> and <code>consumer_id</code>. When a
    passphrase is provided (or passed via <code>--passphrase-env</code>), the PKCS#8 PEM is
    encrypted with <code>BestAvailableEncryption(passphrase)</code> for protected backup.
-   The CLI writes private keys with file mode <code>0o600</code>.</li>
+   The CLI writes private keys with file mode <code>0o600</code>, and prints a warning when the
+   system does not apply it (Windows, some mounted drives).</li>
 <li><strong>Active signing (<code>sign_export_bytes</code> / <code>sign</code>):</strong> when a <code>TrustStore</code> is
    supplied, signing verifies that the key exists, matches <code>consumer_id</code>,
    matches the public key derived from the private key, has status <code>"active"</code>,

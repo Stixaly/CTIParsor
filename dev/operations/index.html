@@ -9439,6 +9439,13 @@ default <code>LOG_LEVEL=INFO</code>.</p>
 <td>A <code>failed</code> after the 3rd attempt: the <code>export_jobs</code> row keeps the error and <code>/api/jobs/&lt;id&gt;/export/status</code> shows it.</td>
 </tr>
 <tr>
+<td><code>[inbox]</code></td>
+<td><code>pipeline/inbox_drop.py</code></td>
+<td>The drop folder (#693), when it goes on without something: an unreadable ledger line or claim journal, a file another worker moved, a reason file with no room on the disk.</td>
+<td><code>[inbox] &lt;claim&gt;.meta.json is unreadable: its claim is quarantined</code></td>
+<td>Each line names a file to look at in the drop folder: a quarantined claim must be deposited again with its marking.</td>
+</tr>
+<tr>
 <td><code>[taxii]</code></td>
 <td><code>api/routes/export.py</code>, <code>api/taxii_client.py</code></td>
 <td>A TAXII 2.1 bundle push (#1023, ADR-0137): configuration/credentials/SSRF checks, TLS verification opt-out warning, delivered batch summary, and upstream/transport failures.</td>
