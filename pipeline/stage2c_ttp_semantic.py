@@ -556,6 +556,17 @@ def _active_model_name() -> str:
     return _active_model or _TTP_EMBEDDING_MODEL
 
 
+def _open_model(model_id: str):
+    """The sentence-transformer model `model_id`: from the local cache without a request to
+    the Hub (as Stages 2d and 2e do), downloaded only when it is not there (#713)."""
+    from sentence_transformers import SentenceTransformer
+    try:
+        return SentenceTransformer(model_id, local_files_only=True)
+    except Exception as exc:
+        logger.debug(f"{model_id} not loadable from local cache ({type(exc).__name__}: {exc})")
+        return SentenceTransformer(model_id)
+
+
 @functools.lru_cache(maxsize=1)
 def _load_model():
     """
@@ -578,8 +589,7 @@ def _load_model():
         pass
 
     try:
-        from sentence_transformers import SentenceTransformer
-        model = SentenceTransformer(_TTP_EMBEDDING_MODEL)
+        model = _open_model(_TTP_EMBEDDING_MODEL)
         _active_model = _TTP_EMBEDDING_MODEL
         logger.info(f"Loaded embedding model: {_TTP_EMBEDDING_MODEL}")
         return model
@@ -588,8 +598,7 @@ def _load_model():
             logger.warning(f"Primary model '{_TTP_EMBEDDING_MODEL}' unavailable: {e}")
             logger.info(f"Falling back to {_LEGACY_MODEL}")
             try:
-                from sentence_transformers import SentenceTransformer
-                model = SentenceTransformer(_LEGACY_MODEL)
+                model = _open_model(_LEGACY_MODEL)
                 _active_model = _LEGACY_MODEL
                 return model
             except Exception as e2:
