@@ -85,14 +85,20 @@ export default function RelationshipOverlay({ rels, entities, show, focusedRelId
     compute()
     const docEl = document.querySelector('.doc')
     if (!docEl) return
+    // A scroll fires many times per frame: recompute once per animation frame (#1629).
+    let frame = 0
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; compute() })
+    }
     const ro = new ResizeObserver(compute)
     ro.observe(docEl)
-    window.addEventListener('scroll', compute, true)
-    window.addEventListener('resize', compute)
+    window.addEventListener('scroll', schedule, true)
+    window.addEventListener('resize', schedule)
     return () => {
       ro.disconnect()
-      window.removeEventListener('scroll', compute, true)
-      window.removeEventListener('resize', compute)
+      window.removeEventListener('scroll', schedule, true)
+      window.removeEventListener('resize', schedule)
+      if (frame) cancelAnimationFrame(frame)
     }
   }, [rels, entities, show, focusedRelId])
 

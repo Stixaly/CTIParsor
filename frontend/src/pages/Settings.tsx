@@ -9,6 +9,7 @@ import { fetchCorpora, fetchFormats, addCorpus, setCorpusEnabled, removeCorpus, 
 import type { CorpusConfig, CorpusFileError, CorpusRebuildSummary, FormatInfo } from '../types'
 import SettingsEditor from '../components/settings/SettingsEditor'
 import SettingsHistory from '../components/settings/SettingsHistory'
+import { useInFlight } from '../hooks/useInFlight'
 
 const inp: React.CSSProperties = {
   padding: '6px 8px',
@@ -70,10 +71,12 @@ export default function Settings() {
     onSuccess: invalidate,
   })
   // Remove and enable/disable report on their own corpus row, like Redownload (#446).
+  const removing = useInFlight()
   const remove = useMutation({
     mutationFn: (name: string) => removeCorpus(name),
     onMutate: () => setMsg(''),
     onSuccess: invalidate,
+    onSettled: (_data, _error, name) => removing.end(name),
   })
   const sync = useMutation({
     mutationFn: (name: string) => syncCorpus(name),
@@ -279,11 +282,16 @@ export default function Settings() {
                 )}
                 {/* Private corpora are CLI-managed (ADR-0006): no Remove here, like
                     Redownload above — the server refuses the DELETE as well (#1209). */}
+                {/* A second click while the DELETE is in flight would send it twice and show a false 404 (#1649). */}
                 {!c.private && (
                   <button
                     type="button"
                     style={{ ...btn, color: 'var(--no)', borderColor: 'var(--no)' }}
-                    onClick={() => remove.mutate(c.name)}
+                    disabled={removing.keys.has(c.name)}
+                    onClick={() => {
+                      if (!window.confirm(`Remove the corpus ${c.name} from the configuration?`)) return
+                      if (removing.begin(c.name)) remove.mutate(c.name)
+                    }}
                   >
                     Remove
                   </button>

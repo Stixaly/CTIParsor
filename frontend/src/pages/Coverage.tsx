@@ -22,6 +22,7 @@ import {
   formatLine,
   formatSoft,
 } from '../components/review/tokens'
+import { isRecord } from '../components/graph/buildGraphData'
 import { useAttackIndex } from '../hooks/useAttackIndex'
 import { useCoverage } from '../hooks/useCoverage'
 import { useRuleSelection } from '../hooks/useRuleSelection'
@@ -87,8 +88,9 @@ export default function Coverage() {
     // The report's own attack-patterns first (its release); the running index fills
     // the gaps, and is the only source when it is the report's release.
     if (bundle) {
-      for (const o of bundle.objects) {
-        if (o.type !== 'attack-pattern') continue
+      // A malformed entry (null, a string, no objects array) is skipped, not read (#1641).
+      for (const o of Array.isArray(bundle.objects) ? bundle.objects : []) {
+        if (!isRecord(o) || o.type !== 'attack-pattern') continue
         const id = typeof o.x_mitre_id === 'string' ? o.x_mitre_id.toUpperCase() : null
         if (!id) continue
         const phases = Array.isArray(o.kill_chain_phases) ? o.kill_chain_phases as unknown[] : []

@@ -11,7 +11,7 @@ import type { DuplicateImportDetail, OnDuplicate } from '../api/client'
 import { TLP_LEVELS, PAP_LEVELS, BASELINE_REASON_LABEL } from '../types'
 import type { MarkingLevel, TlpLevel, PapLevel, PipelineMode, BaselineIntake } from '../types'
 import DuplicateImportDialog from './DuplicateImportDialog'
-import { splitDrop } from './dropFiles'
+import { REPORT_ACCEPT, splitDrop } from './dropFiles'
 import type { IgnoredFile } from './dropFiles'
 
 const MONO  = "'JetBrains Mono', ui-monospace, monospace"
@@ -633,7 +633,7 @@ export default function NewReportModal({ open, initialFile, initialBundle, initi
               type="file"
               ref={fileRef}
               style={{ display: 'none' }}
-              accept=".pdf,.docx,.pptx,.xlsx,.csv,.html,.htm,.txt,.md"
+              accept={REPORT_ACCEPT}
               onChange={handleFileInput}
             />
           </div>
@@ -647,7 +647,11 @@ export default function NewReportModal({ open, initialFile, initialBundle, initi
           )}
           {notUsed.map(({ file: f, why }, i) => (
             <div key={i} style={{ fontSize: 11.5, color: 'var(--ink-3)', flexShrink: 0 }}>
-              {why === 'second_bundle'
+              {why === 'unsupported'
+                ? `${f.name}: this format is not supported, not used`
+                : why === 'second_report'
+                ? `${f.name}: only one report per job, not used`
+                : why === 'second_bundle'
                 ? `${f.name}: only one STIX bundle per job, not used`
                 : `${f.name} is not a STIX 2.1 bundle: not used`}
             </div>

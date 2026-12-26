@@ -82,6 +82,18 @@ export function useRuleSelection(
     commit(loadStringSet(`coverage.selection.${jobId}`))
   }, [jobId, commit])
 
+  // Another tab changed this job's exclusions: take them over. Only read here, never
+  // written back, so the two tabs cannot keep overwriting each other (#1671).
+  useEffect(() => {
+    if (jobId === undefined) return
+    const key = `coverage.selection.${jobId}`
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === key || e.key === null) commit(loadStringSet(key))
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [jobId, commit])
+
   // The job the current `rules` were received for. After a job switch the caller
   // still holds the previous job's rules until the new inventory arrives, so the
   // prune below must wait for the rules to change (#823). Effects run in

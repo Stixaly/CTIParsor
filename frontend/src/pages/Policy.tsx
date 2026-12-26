@@ -1128,6 +1128,8 @@ export default function Policy() {
   const paused   = globalMode === 'auto'
 
   const resetDefaults = () => {
+    // The save replaces the whole stored policy and cannot be undone: ask first (#1655).
+    if (!window.confirm('Replace the whole policy with the default model? Your custom rules will be lost.')) return
     const fresh = DEFAULT_RULES.map(r => ({ ...r, id: 'rule-' + Math.random().toString(36).slice(2) }))
     setRulesRaw(fresh)
     setGlobalMode('enforce')

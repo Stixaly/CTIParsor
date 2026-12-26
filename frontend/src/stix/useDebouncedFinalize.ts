@@ -39,7 +39,6 @@ export function useDebouncedFinalize(jobId: string | undefined) {
     entry = { jobId, controller: new AbortController() }
     abortRef.current = entry
   }
-  const pollAbort = entry.controller
   /** True from the first edit until a rebuild succeeds. */
   const [pending, setPending] = useState(false)
   const [running, setRunning] = useState(false)
@@ -58,6 +57,9 @@ export function useDebouncedFinalize(jobId: string | undefined) {
     // One rebuild at a time: the next one starts from the edits after the last.
     while (inFlight.current) await inFlight.current
     const seq = edits.current
+    // Taken before the request: a page left, or a job changed, during it must find it aborted (#1231).
+    const entry = abortRef.current
+    const signal = entry?.jobId === jobId ? entry.controller.signal : AbortSignal.abort()
     const attempt = (async () => {
       setRunning(true)
       try {
@@ -67,10 +69,10 @@ export function useDebouncedFinalize(jobId: string | undefined) {
         // #1256: the answer is checked, not swallowed — a timeout (false) or a
         // failed poll keeps the bundle pending and flags the failure.
         // Aborted on unmount (#1231): leaving the page stops the poll.
-        const cur = await waitForBundleCurrent(jobId, { signal: pollAbort.signal }).catch(() => false)
+        const cur = await waitForBundleCurrent(jobId, { signal }).catch(() => false)
         // An aborted wait (#1231: the page or the job changed) is no failure of
         // this rebuild: it is read as main did before #1256, as a current bundle.
-        const outcome = rebuildOutcome(cur || pollAbort.signal.aborted, edits.current, seq)
+        const outcome = rebuildOutcome(cur || signal.aborted, edits.current, seq)
         setPending(outcome.pending)
         setFailed(outcome.failed)
         qc.invalidateQueries({ queryKey: ['bundle', jobId] })
@@ -91,7 +93,7 @@ export function useDebouncedFinalize(jobId: string | undefined) {
     })()
     inFlight.current = attempt
     try { await attempt } finally { if (inFlight.current === attempt) inFlight.current = null }
-  }, [jobId, qc, pollAbort])
+  }, [jobId, qc])
 
   const markDirty = useCallback(() => {
     edits.current += 1
@@ -109,10 +111,17 @@ export function useDebouncedFinalize(jobId: string | undefined) {
   // Leaving the page must not drop a pending rebuild: run it on the way out —
   // and stop polling /bundle/status for it (#1231).  The timer ref is nulled
   // too, so a stale id is never cleared or awaited (#1275).
-  useEffect(() => () => {
-    pollAbort.abort()
-    if (timer.current) { clearTimeout(timer.current); timer.current = null; if (jobId) void finalizeJobQuick(jobId).catch(() => {}) }
-  }, [jobId, pollAbort])
+  useEffect(() => {
+    // The simulated unmount of StrictMode aborts this job's controller: the mount that follows needs a live one (#1675).
+    const current = abortRef.current
+    if (current && current.jobId === jobId && current.controller.signal.aborted) current.controller = new AbortController()
+    return () => {
+      // On a job change the render has already aborted this job's controller and moved abortRef on.
+      const cur = abortRef.current
+      if (cur && cur.jobId === jobId) cur.controller.abort()
+      if (timer.current) { clearTimeout(timer.current); timer.current = null; if (jobId) void finalizeJobQuick(jobId).catch(() => {}) }
+    }
+  }, [jobId])
 
   return { markDirty, flush, rebuild: run, pending, running, failed }
 }

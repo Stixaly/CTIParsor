@@ -48,10 +48,18 @@ describe('splitDrop — a report and a bundle dropped together', () => {
       report: null, bundle: first, ignored: [{ file: json, why: 'not_a_bundle' }] })
   })
 
-  it('takes the first non-JSON file as the report, as before', async () => {
+  it('takes the first non-JSON file as the report and names the others (#1615)', async () => {
     const first = new File(['# one'], 'one.md', { type: 'text/markdown' })
     const second = new File(['# two'], 'two.md', { type: 'text/markdown' })
-    expect(await splitDrop([first, second])).toEqual({ report: first, bundle: null, ignored: [] })
+    expect(await splitDrop([first, second])).toEqual({
+      report: first, bundle: null, ignored: [{ file: second, why: 'second_report' }] })
+  })
+
+  it('names a file no report format covers, and takes the report after it (#1615)', async () => {
+    const tool = new File(['MZ'], 'setup.exe', { type: 'application/octet-stream' })
+    const report = new File(['# one'], 'ONE.MD', { type: '' })
+    expect(await splitDrop([tool, report])).toEqual({
+      report, bundle: null, ignored: [{ file: tool, why: 'unsupported' }] })
   })
 
   it('takes a .json whose marker says bundle as the bundle without parsing it: the server reports the error', async () => {
