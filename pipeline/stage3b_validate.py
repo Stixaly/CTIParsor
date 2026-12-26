@@ -295,6 +295,10 @@ def validate_llm_result(
         ]
         search_corpus = chunk_text + " " + (doc_context or "")
         if keywords and any(_name_in_text(kw, search_corpus) for kw in keywords):
+            # Counted: one shared word can carry an invented name through, and the
+            # run's stats should show how often it happened (#1610).
+            from pipeline import llm_stats
+            llm_stats.bump("campaign_keyword_fallback")
             return True
         logger.debug(f"Dropped campaign (no keyword match): '{name}'")
         return False
@@ -577,18 +581,27 @@ def verify_entity_types(
     return out
 
 
-def _parse_type_answers(raw: str, batch: list[TypeCandidate]) -> dict[int, dict] | None:
-    """The batch's answers as {1-based n -> object}.  Primary key is the
-    number `{"n": 1, ...}` (parse_numbered_claims, as 3d reads its answers).
-    Measured on the LAN vLLM 2026-12-14: the model also echoes the entity's
-    NAME (`{"name": "APT44", ...}`), sometimes mixing both forms in one array —
-    so the scan merges them: `n` wins, a `name` fills the candidates `n` did
-    not answer.  A name matches within THIS batch only (whole, case-
-    insensitive), never across batches, so an echoed name cannot answer
-    another candidate."""
+def _parse_type_answers(raw: str, batch: list[TypeCandidate]) -> dict[int, list[dict]] | None:
+    """The batch's answers as {1-based n -> the distinct objects given for it, in order}.
+    Primary key is the number `{"n": 1, ...}` (parse_numbered_claims, as 3d reads its
+    answers).  Measured on the LAN vLLM 2026-12-14: the model also echoes the entity's
+    NAME (`{"name": "APT44", ...}`), sometimes mixing both forms in one array — so the
+    scan merges them, those by number first.  A name matches within THIS batch only
+    (whole, case-insensitive), never across batches, so an echoed name cannot answer
+    another candidate.  Every answer for a candidate is kept (#1588): the caller decides
+    what several of them mean."""
     import math
 
-    answers = parse_numbered_claims(raw, len(batch)) or {}
+    answers: dict[int, list[dict]] = {}
+    named: list[tuple[int, dict]] = []
+
+    def add(n: int, item: dict) -> None:
+        given = answers.setdefault(n, [])
+        if item not in given:        # an identical repeat is one answer
+            given.append(item)
+
+    for claim, item in (parse_numbered_claims(raw, len(batch)) or {}).items():
+        add(claim, item)
     by_name = {c.name.strip().lower(): i for i, c in enumerate(batch)}
     scan = JsonScan(raw)
     for i, ch in enumerate(raw):
@@ -608,14 +621,43 @@ def _parse_type_answers(raw: str, batch: list[TypeCandidate]) -> dict[int, dict]
             n = item.get("n")
             if (isinstance(n, (int, float)) and not isinstance(n, bool)
                     and math.isfinite(n) and n == int(n) and 1 <= int(n) <= len(batch)):
-                answers[int(n)] = item
+                add(int(n), item)
                 continue
             nm = item.get("name")
             if isinstance(nm, str):
                 idx = by_name.get(nm.strip().lower())
-                if idx is not None and idx + 1 not in answers:
-                    answers[idx + 1] = item
+                if idx is not None:
+                    named.append((idx + 1, item))
+    for claim, item in named:
+        add(claim, item)
     return answers or None
+
+
+def _answer_type(item: dict) -> str | None:
+    raw_type = item.get("type")
+    return raw_type.strip().lower() if isinstance(raw_type, str) and raw_type.strip() else None
+
+
+def _judge_type_answer(c: TypeCandidate, v: dict, text_words: str) -> tuple[str | None, str | None, str | None]:
+    """The checks one answer must pass: (held reason or None, the type, the quote to show)."""
+    vtype = _answer_type(v)
+    if vtype is None:
+        return "type verification gave no type", None, None
+    quote = v.get("quote")
+    quote = quote.strip() if isinstance(quote, str) else ""
+    if vtype == TYPE_NONE:
+        # The report establishes no type of the closed list for this name:
+        # held, never silently removed.
+        return "no type established for this name", None, quote or None
+    if vtype not in ENTITY_TYPE_CHOICES:
+        return "type outside the closed list", None, None
+    if not quote:
+        return "type given without a quote", None, None
+    if not stated_in(quote, text_words):
+        return "quote not found in the text", None, quote
+    if not _name_whole_word_in(c.name, quote):
+        return "quote does not name the entity", None, quote
+    return None, vtype, quote
 
 
 def _verify_type_batch(text: str, text_words: str, batch: list[TypeCandidate], llm_fn,
@@ -653,36 +695,22 @@ def _verify_type_batch(text: str, text_words: str, batch: list[TypeCandidate], l
     llm_stats.bump("type_verification_ok")
 
     for i, c in enumerate(batch):
-        v = answers.get(i + 1)
-        if v is None:
+        options = answers.get(i + 1)
+        if not options:
             hold(c, "type verification answer silent on this entity")
             continue
-        raw_type = v.get("type")
-        if not isinstance(raw_type, str) or not raw_type.strip():
-            hold(c, "type verification gave no type")
+        if len({_answer_type(v) for v in options}) > 1:
+            # Two answers give two types: neither is trusted, the entity is kept for review (#1588).
+            hold(c, "type verification answers conflict")
             continue
-        vtype = raw_type.strip().lower()
-        if vtype == TYPE_NONE:
-            # The report establishes no type of the closed list for this name:
-            # held, never silently removed.
-            quote = v.get("quote")
-            hold(c, "no type established for this name",
-                 quote.strip() if isinstance(quote, str) else None)
+        # One type, possibly several citations: the first one the code can verify decides.
+        checked = [_judge_type_answer(c, v, text_words) for v in options]
+        ok = next((r for r in checked if r[0] is None), None)
+        if ok is None:
+            held_reason, _, quote = checked[0]
+            hold(c, held_reason or "", quote)     # every option failed: a reason is set
             continue
-        if vtype not in ENTITY_TYPE_CHOICES:
-            hold(c, "type outside the closed list")
-            continue
-        quote = v.get("quote")
-        quote = quote.strip() if isinstance(quote, str) else ""
-        if not quote:
-            hold(c, "type given without a quote")
-            continue
-        if not stated_in(quote, text_words):
-            hold(c, "quote not found in the text", quote)
-            continue
-        if not _name_whole_word_in(c.name, quote):
-            hold(c, "quote does not name the entity", quote)
-            continue
+        _, vtype, _ = ok
         if vtype != c.entity_type:
             out.retyped += 1
             llm_stats.bump("type_verification_retyped")

@@ -321,6 +321,14 @@ def lint_bundle(bundle: object, ledger: object) -> LintResult:
                     referenced.add(ref)
                 if field in _L01_REFS and ref not in _TLP_IDS:
                     references.append((oid, field, ref))
+        # A granular marking is a reference too, as bundle_export and baseline_stix read it (#1618).
+        granular = obj.get("granular_markings")
+        marked: set[str] = set()
+        for entry in granular if isinstance(granular, list) else ():
+            marking = entry.get("marking_ref") if isinstance(entry, dict) else None
+            if isinstance(marking, str) and marking and marking not in _TLP_IDS:
+                marked.add(marking)
+        references += [(oid, "granular_markings", ref) for ref in sorted(marked)]
         referenced.update(ref for ref in _nested_sco_references(obj, kind) if ref != oid)
 
         if kind == "relationship":

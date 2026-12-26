@@ -518,6 +518,13 @@ def _match_aho(text: str, automaton, judge: _Judge | None = None, apply: bool = 
             continue          # another entity of a shared name owns this mention (#914)
         if claimed.blocks(start, end, entry["entity_type"]):
             continue
+        # When the policy applies, it judges a repeated occurrence too: a withheld one must
+        # not claim its span or become a mention of a canonical already emitted (#1637).
+        verdict = judge(entry, start, end) if judge and (apply or seen_key not in seen_canonicals) else None
+        if verdict is not None and verdict.withheld and apply:
+            if trace is not None:
+                trace.append(_trace_item(entry, text, start, end, verdict))
+            continue          # claims neither the span nor the name
         if seen_key in seen_canonicals:
             # Already emitted once: still claim the span -- a repeated mention
             # must block shorter aliases of OTHER entries inside it from
@@ -525,11 +532,6 @@ def _match_aho(text: str, automaton, judge: _Judge | None = None, apply: bool = 
             claimed.add(start, end, entry["entity_type"])
             mention_spans.setdefault(seen_key, []).append((start, end))
             continue
-        verdict = judge(entry, start, end) if judge else None
-        if verdict is not None and verdict.withheld and apply:
-            if trace is not None:
-                trace.append(_trace_item(entry, text, start, end, verdict))
-            continue          # claims neither the span nor the name
         if verdict is not None and (verdict.decision or verdict.withheld) and trace is not None:
             trace.append(_trace_item(entry, text, start, end, verdict))
 
@@ -623,6 +625,12 @@ def _match_regex(text: str, judge: _Judge | None = None, apply: bool = False,
                 continue      # another entity of a shared name owns this mention (#914)
             if claimed.blocks(start, end, etype_str):
                 continue
+            # When the policy applies, it judges a repeated occurrence too (#1637).
+            verdict = judge(entry, start, end) if judge and (apply or seen_key not in seen_canonicals) else None
+            if verdict is not None and verdict.withheld and apply:
+                if trace is not None:
+                    trace.append(_trace_item(entry, text, start, end, verdict))
+                continue      # the next occurrence may qualify
             if seen_key in seen_canonicals:
                 # Already emitted once: still claim the span -- a repeated
                 # mention must block shorter aliases of OTHER entries inside
@@ -630,11 +638,6 @@ def _match_regex(text: str, judge: _Judge | None = None, apply: bool = False,
                 claimed.add(start, end, etype_str)
                 mention_spans.setdefault(seen_key, []).append((start, end))
                 continue
-            verdict = judge(entry, start, end) if judge else None
-            if verdict is not None and verdict.withheld and apply:
-                if trace is not None:
-                    trace.append(_trace_item(entry, text, start, end, verdict))
-                continue      # the next occurrence may qualify
             if verdict is not None and (verdict.decision or verdict.withheld) and trace is not None:
                 trace.append(_trace_item(entry, text, start, end, verdict))
             claimed.add(start, end, etype_str)
