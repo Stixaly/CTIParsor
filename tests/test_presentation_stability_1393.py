@@ -2,8 +2,8 @@
 
 Each variant must give the same bundle in both presentations.  A variant marked with
 a known defect must still reproduce it, and must not conform without its mark: once
-fixed, the mark goes.  None is marked now: #1390 and #1391 were fixed by #1428, #1392
-after them, and `test_presentation_gives_the_same_bundle` covers their variants.
+fixed, the mark goes.  One is marked now, the table column of #1376: #1390 and #1391 were
+fixed by #1428, #1392 after them, and `test_presentation_gives_the_same_bundle` covers them.
 """
 from __future__ import annotations
 
@@ -273,3 +273,18 @@ def test_main_cuts_the_pipeline_logs_and_restores_the_level(capsys):
     assert "[INFO" not in out and "[WARNING" not in out
     assert "negation witness" in out
     assert logging.root.manager.disable == before
+
+
+def test_1376_a_spaced_name_without_bounds_gives_no_fragment():
+    diagnosis = st.compare(_variant("#1376 spaced file names without bounds"))
+    assert st.SPACED_PAIRS <= diagnosis.base.export
+    assert not [pair for pair in diagnosis.var.export if pair[0] == "file"]
+
+
+def test_1376_a_fragment_of_a_name_is_an_unexpected_difference():
+    variant = _variant("#1376 spaced file names without bounds")
+    var = st.snapshot(variant.variant)
+    fragment = frozenset({("file", "Pack.exe")})
+    var = dataclasses.replace(var, extraction=var.extraction | fragment, merge=var.merge | fragment,
+                              export=var.export | fragment)
+    assert st.diagnose(variant, st.snapshot(variant.base), var).status == "unexpected difference"
