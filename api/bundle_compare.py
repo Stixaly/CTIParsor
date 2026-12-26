@@ -53,8 +53,8 @@ _MAX_VALUE_CHARS = 500
 
 def _normalize_string(key: str, value: str) -> str:
     text = " ".join(value.split())
-    lowered = key in _LOWERCASE_KEYS or _HEX_RE.match(text) or "@" in text and " " not in text \
-        or text.lower().startswith(("http://", "https://")) or ("." in text and " " not in text)
+    # Only what is case-insensitive in substance: a name such as `Emotet.V2` keeps its case (#1559).
+    lowered = key in _LOWERCASE_KEYS or _HEX_RE.match(text) or text.lower().startswith(("http://", "https://"))
     return text.lower() if lowered else text
 
 

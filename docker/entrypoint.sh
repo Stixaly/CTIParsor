@@ -74,9 +74,11 @@ EOF
 }
 
 banner() {
-    # DATABASE_URL carries no password (PGPASSWORD delivers that separately,
-    # see compose.yaml), so it is safe to print as-is.
-    echo "CTIParsor container - uid $(id -u) - state=$STATE_DIR - cache=$CACHE_DIR - db=${DATABASE_URL:-UNSET} - rev=${CTIPARSOR_GIT_REV:-unknown}"
+    # Not the value of DATABASE_URL: the one of compose.yaml has no password, but an
+    # operator's own may (#1558).  run_api.py shows its host and database.
+    local db=UNSET
+    [ -z "${DATABASE_URL:-}" ] || db=set
+    echo "CTIParsor container - uid $(id -u) - state=$STATE_DIR - cache=$CACHE_DIR - db=$db - rev=${CTIPARSOR_GIT_REV:-unknown}"
 }
 
 warn_env() {

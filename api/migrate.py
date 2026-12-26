@@ -171,6 +171,19 @@ def _apply(
     logger.info(f"[db] schema version {mg.version} applied: {mg.name} ({int((time.monotonic() - t0) * 1000)} ms)")
 
 
+def _clean_up(conn: Any, sql: str) -> None:
+    """Run `sql` in a `finally`.  On a dead connection it fails too, and must not replace the
+    error that the `finally` runs under (#1566).  Alone, its error is raised: a lock that is
+    still held stops every other process."""
+    failing = sys.exception() is not None
+    try:
+        conn.execute(sql)
+    except Exception as exc:
+        if not failing:
+            raise
+        logger.warning(f"[db] {sql!r} failed after the error: {one_line(exc)}")
+
+
 def upgrade(conn: Any = None) -> Report:
     """Apply every migration this database lacks.  Raises MigrationError when
     it cannot be brought to this code's version."""
@@ -242,7 +255,7 @@ def upgrade(conn: Any = None) -> Report:
                 db_identity.record(conn, report.after)
                 phase = "advisory unlock"
             finally:
-                conn.execute(f"SELECT pg_advisory_unlock({_LOCK_KEY})")
+                _clean_up(conn, f"SELECT pg_advisory_unlock({_LOCK_KEY})")
         except Exception as exc:
             logger.error(
                 f"[db] migration failed during {one_line(phase)} (timeout {timeout_s}s): "
@@ -250,7 +263,7 @@ def upgrade(conn: Any = None) -> Report:
             )
             raise
     finally:
-        conn.execute("RESET lock_timeout")
+        _clean_up(conn, "RESET lock_timeout")
     if report.recognised:
         logger.info(f"[db] database from before versioned migrations: recognised versions "
                     f"{_span(report.recognised)}")

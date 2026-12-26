@@ -39,7 +39,8 @@ def check(values: Mapping[Any, Any]) -> tuple[dict[str, str], dict[str, str]]:
     languages = value.split("+")
     if not _LANGUAGES.fullmatch(value) or AUTO in (lang.lower() for lang in languages):
         return {}, {KEY: "must be auto, or Tesseract language codes joined by + (eng, or eng+fra), ten at most"}
-    if len(set(languages)) != len(languages):
+    # Tesseract's codes are lowercase: `eng+ENG` names one language twice (#1560).
+    if len({lang.lower() for lang in languages}) != len(languages):
         return {}, {KEY: "names a language twice"}
     return {KEY: value}, {}
 

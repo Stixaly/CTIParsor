@@ -53,7 +53,8 @@ def backend_from_url(url: str | None) -> str:
     stripped = url.strip()
     if stripped.startswith("postgresql://") or stripped.startswith("postgres://"):
         return "postgresql"
-    raise ValueError(f"Unsupported DATABASE_URL scheme: {url!r} (expected postgresql://...)")
+    # Without the URL: it may hold the password, and this message ends in the log (#1558).
+    raise ValueError("Unsupported DATABASE_URL scheme (expected postgresql://...)")
 
 
 # One alternative per SQL lexical region that can hold a literal '?': the scan
@@ -168,7 +169,12 @@ class PgConnection:
                                   "application_name": self.application_name}
         if self.schema:
             kwargs["options"] = f"-c search_path={self.schema}"
-        self._conn = psycopg.connect(self.url, **kwargs)
+        try:
+            self._conn = psycopg.connect(self.url, **kwargs)
+        except psycopg.ProgrammingError:
+            # libpq quotes the part it cannot read, which may be the password (#1558).
+            raise psycopg.ProgrammingError("DATABASE_URL is not a valid connection URL: a special character "
+                                           "of the user name or password must be percent-encoded") from None
 
     def _ensure(self):
         if self._conn is None or self._conn.closed or self._conn.broken:

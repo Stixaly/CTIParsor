@@ -21,6 +21,7 @@ import uvicorn
 from dotenv import load_dotenv
 
 from api.auth import config as auth_config
+from api.db_backend import backend_from_url
 from pipeline.env_flags import env_bool
 
 DEFAULT_HOST = "127.0.0.1"
@@ -137,6 +138,27 @@ def exposure_warning(host: str, port: int) -> list[str]:
     ]
 
 
+def _store_address(url: str) -> str:
+    """host:port/database of DATABASE_URL, or "" when it does not parse (#1558).
+
+    The password is never read out of the URL: libpq accepts it in the user part, as `%40`,
+    in `?password=`, or as `password=` in the key=value form, so only the parsed host, port
+    and database are shown, and a URL that fails to parse shows nothing at all.
+    """
+    from psycopg import ProgrammingError
+    from psycopg.conninfo import conninfo_to_dict
+
+    try:
+        info = conninfo_to_dict(url)
+    except ProgrammingError:
+        return ""
+    host, port, dbname = str(info.get("host", "")), str(info.get("port", "")), str(info.get("dbname", ""))
+    # A password with an unescaped / or @ is parsed as a port, a host or a database name.
+    if not (host or port or dbname) or (port and not port.isdigit()) or "@" in host + dbname:
+        return ""
+    return f"{host}{':' + port if port else ''}/{dbname}"
+
+
 def role_banner() -> list[str]:
     """Who runs the pipeline and where reports are stored (ADR-0044/0045/0046).
 
@@ -149,7 +171,8 @@ def role_banner() -> list[str]:
     from api.db import DATABASE_URL, backend
 
     role = queue_loop.role()
-    store = f"{backend()} ({DATABASE_URL.split('@')[-1]})"  # type: ignore[union-attr]
+    address = _store_address(DATABASE_URL or "")
+    store = f"{backend()} ({address})" if address else backend()
     line = f"  role={role}  job store={store}"
     if role == "api":
         line += "  — reports are queued here but run by a separate `worker` process"
@@ -164,6 +187,8 @@ def _require_database_url() -> None:
     lazily on first connection, deep inside the app — checking it here, before
     role_banner() or uvicorn ever start, keeps the failure at the same place
     every other misconfiguration (bad API_PORT, bad API_WORKERS) is reported.
+    A malformed scheme is refused here too (#1607); its message leaves the URL out,
+    since the URL may carry the password.
     """
     if not (os.getenv("DATABASE_URL") or "").strip():
         raise SystemExit(
@@ -171,6 +196,13 @@ def _require_database_url() -> None:
             "postgresql://user@host:5432/dbname — see ADR-0053; SQLite is no "
             "longer supported."
         )
+    try:
+        backend_from_url(os.getenv("DATABASE_URL"))
+    except ValueError:
+        raise SystemExit(
+            "DATABASE_URL must start with postgresql:// (or postgres://) — see ADR-0053; "
+            "SQLite is no longer supported."
+        ) from None
 
 
 def _worker_warning(workers: int) -> list[str]:

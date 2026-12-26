@@ -131,15 +131,22 @@ def transaction(conn: DBConnection, *, snapshot: bool = False) -> Iterator[DBCon
     READ ONLY at REPEATABLE READ, so every statement sees the database as it
     stood at the first one, whatever commits meanwhile.
     """
+    pg = conn if isinstance(conn, PgConnection) else None
+    # A nested COMMIT would commit the outer block's work, which a later rollback could not undo (#1564).
+    if pg is not None and pg._tx_depth:
+        raise RuntimeError("transaction() cannot be nested on one connection: the inner COMMIT would commit "
+                           "the outer block")
     conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" if snapshot else "BEGIN")
     # The depth tells PgConnection.__exit__ that a transaction is open (#750).
-    pg = conn if isinstance(conn, PgConnection) else None
     if pg is not None:
         pg._tx_depth += 1
     try:
         yield conn
     except BaseException:
-        conn.rollback()
+        try:
+            conn.rollback()
+        except Exception as exc:   # the error that started the rollback is the one to report (#1564)
+            logger.warning(f"[db] rollback failed after an error in a transaction: {exc}")
         raise
     finally:
         if pg is not None:
