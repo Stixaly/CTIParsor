@@ -21,7 +21,7 @@ from api.auth.deps import current_user
 from api.auth.store import User
 from api.baseline_store import EXCLUDED_LISTED
 from api.db import EVENT_DONE, EVENT_STAGE, _insert_progress_event, _lock, get_conn, now_iso, transaction
-from api.logging_config import get_logger, one_line
+from api.logging_config import error_text, get_logger, one_line
 from api.paths import output_dir, uploads_dir
 from api.rate_limit import limiter
 from api.response_models.jobs import (
@@ -85,7 +85,8 @@ def _job_bundle_json(job_id: str) -> str | None:
         with get_conn() as conn:
             row = conn.execute("SELECT bundle_json FROM jobs WHERE id=?", (job_id,)).fetchone()
     except Exception as exc:
-        logger.error(f"[cleanup] could not read the bundle of job {job_id}: {exc}")
+        logger.error(f"[cleanup] could not read the bundle of job {one_line(job_id)}: "
+                     f"{error_text(exc)}")
         return None
     return row["bundle_json"] if row is not None else None
 
@@ -113,7 +114,8 @@ def _legacy_bundle_claimed_by_another_job(report_name: str, job_id: str, content
                 (job_id,),
             ).fetchall()
     except Exception as exc:
-        logger.error(f"[cleanup] could not read the other jobs' bundles: {exc}")
+        logger.error(f"[cleanup] could not read the other jobs' bundles: "
+                     f"{error_text(exc)}")
         return True
     for row in rows:
         if _report_name(row["original_filename"] or "") == report_name and row["bundle_json"] == content:
@@ -243,7 +245,7 @@ def _run_file_cleanups(job_id: str | None = None) -> None:
             with get_conn() as conn:
                 conn.execute("DELETE FROM job_file_cleanups WHERE id=?", (row["id"],))
     except Exception as exc:
-        logger.error(f"[cleanup] pass stopped: {exc}")
+        logger.error(f"[cleanup] pass stopped: {error_text(exc)}")
 
 
 def _pending_file_count(job_id: str | None = None) -> int:
@@ -266,7 +268,8 @@ def retry_pending_cleanups() -> int:
     try:
         remaining = _pending_file_count()
     except Exception as exc:
-        logger.error(f"[cleanup] could not count pending file cleanups: {exc}")
+        logger.error(f"[cleanup] could not count pending file cleanups: "
+                     f"{error_text(exc)}")
         return 0
     if remaining:
         logger.warning(f"[cleanup] {remaining} file(s) of deleted jobs are still on disk; "
@@ -790,6 +793,11 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
                 ).fetchone()
                 if locked is None:
                     raise HTTPException(404, "Job not found")
+                # The status and revision are those of the lock, not of the read above it: a claim
+                # or a review write may have committed in between (#1574).
+                if locked["status"] in FINALIZE_REFUSED_STATUSES:
+                    raise HTTPException(409, f"Cannot finalize a job that is {locked['status']!r}: wait until its run "
+                                             "has finished")
                 conn.execute(
                     "INSERT INTO rebuild_jobs (job_id, requested_revision, status, worker_id, heartbeat_at, "
                     "attempts, created_at, quick, mode, result) "
@@ -810,7 +818,7 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
                     "                     ELSE rebuild_jobs.heartbeat_at END, "
                     " result = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN NULL "
                     "               ELSE rebuild_jobs.result END",
-                    (job_id, row["review_revision"], now_iso(), 1 if quick else 0, mode),
+                    (job_id, locked["review_revision"], now_iso(), 1 if quick else 0, mode),
                 )
                 fresh = conn.execute(
                     "SELECT status, review_revision, bundle_review_revision FROM jobs WHERE id=?", (job_id,)
@@ -828,7 +836,7 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
             queue_loop.start_embedded().kick()
         except Exception as exc:
             logger.error("Could not kick the queue loop after queueing a rebuild of %s: %s",
-                         one_line(job_id), one_line(exc))
+                         one_line(job_id), error_text(exc))
     return JSONResponse(status_code=202, content={
         "status": fresh["status"],
         "review_revision": fresh["review_revision"],
@@ -1090,7 +1098,8 @@ def sweep_expired_jobs(retention_days: int | None = None) -> int:
                 ).fetchall()
             ]
     except Exception as exc:
-        logger.error(f"[retention] failed to list expired jobs: {exc}")
+        logger.error(f"[retention] failed to list expired jobs: "
+                     f"{error_text(exc)}")
         return 0
 
     deleted = 0
@@ -1101,7 +1110,8 @@ def sweep_expired_jobs(retention_days: int | None = None) -> int:
                 if _delete_job(job_id):
                     deleted += 1
             except Exception as exc:
-                logger.error(f"[retention] failed to delete job {job_id}: {exc}")
+                logger.error(f"[retention] failed to delete job {one_line(job_id)}: "
+                             f"{error_text(exc)}")
     finally:
         _sweep_cutoff.reset(token)
 

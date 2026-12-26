@@ -43,7 +43,7 @@ import json
 from fastapi import APIRouter, HTTPException, Request
 
 from api.db import _lock, get_conn
-from api.logging_config import get_logger
+from api.logging_config import error_text, get_logger
 from api.response_models.policy import LastRun, RelationshipPolicy
 from models.schemas import STIX_RELATIONSHIP_TYPES
 from pipeline.stage4_stix_mapping import verb_ships_as_written
@@ -87,7 +87,7 @@ def _extract_synthesis_stats(bundle_json: str | None) -> dict | None:
     try:
         parsed = json.loads(bundle_json)
     except ValueError as exc:   # JSONDecodeError, or text that is not UTF-8
-        logger.warning(f"[policy] the last stored bundle does not parse, no synthesis stats: {exc}")
+        logger.warning(f"[policy] the last stored bundle does not parse, no synthesis stats: {error_text(exc)}")
         return None
     if not isinstance(parsed, dict):
         return None
@@ -126,7 +126,7 @@ def get_last_run() -> dict:
             ).fetchone()
     except Exception as exc:
         # The page shows "no run yet" either way; the log says it was the store.
-        logger.warning(f"[policy] last run not read from the job store: {type(exc).__name__}: {exc}")
+        logger.warning(f"[policy] last run not read from the job store: {error_text(exc)}")
         return dict(_EMPTY_LAST_RUN)
 
     if row is None:

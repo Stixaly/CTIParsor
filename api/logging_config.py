@@ -289,3 +289,14 @@ def one_line(value: object, limit: int = 200) -> str:
     characters are written out, so it cannot forge a second line, and it is cut to `limit`."""
     text = str(value)[:limit].replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n")
     return "".join(ch if ch.isprintable() else f"\\x{ord(ch):02x}" for ch in text)
+
+
+def error_text(exc: BaseException) -> str:
+    """An exception for a log line.  The text of a database error can quote the row, so the
+    report: only its class and SQLSTATE are given (#1576).  An error the server did not send
+    (no SQLSTATE) keeps its text when it is about the connection, which says why it failed."""
+    import psycopg
+
+    if hasattr(exc, "sqlstate") and not (exc.sqlstate is None and isinstance(exc, psycopg.OperationalError)):
+        return f"{type(exc).__name__} (SQLSTATE {exc.sqlstate})"
+    return f"{type(exc).__name__}: {one_line(exc)}"

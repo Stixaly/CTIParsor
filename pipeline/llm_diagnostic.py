@@ -566,6 +566,12 @@ def diagnostic(fresh: bool = False) -> dict[str, Any]:
     if not fresh and hit is not None and now - hit[0] < _CACHE_TTL_S:
         return hit[1]
     result = _build()
+    # The keys come from the settings, so an answer past its TTL is dropped here, or the cache only grows
+    # in a long-lived API process (#1606).
+    # Over a copy, and with pop: two threads may answer at once.
+    for old, (at, _) in list(_CACHE.items()):
+        if now - at >= _CACHE_TTL_S:
+            _CACHE.pop(old, None)
     _CACHE[key] = (now, result)
     return result
 

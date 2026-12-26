@@ -122,6 +122,9 @@ def _copy_source_files(parent_id: str, child_id: str) -> list[Path]:
 def _discard_child(conn, child_id: str, files: list[Path]) -> None:
     """Roll a failed rerun back: the child's rows and its copied files go, the parent stays."""
     with transaction(conn):
+        # The queue may already have written the child's events (a refused queue writes `done`):
+        # progress_events has no foreign key, so they are deleted here, as _delete_job does (#1575).
+        conn.execute("DELETE FROM progress_events WHERE job_id=?", (child_id,))
         conn.execute("DELETE FROM job_baselines WHERE job_id=?", (child_id,))
         conn.execute("DELETE FROM jobs WHERE id=?", (child_id,))
     for path in files:

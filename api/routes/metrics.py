@@ -32,7 +32,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from api.db import get_conn
-from api.logging_config import get_logger
+from api.logging_config import error_text, get_logger
 from api.paths import state_dir
 from api.response_models.jobs import JobStatus
 from api.routes.queue import _seconds_since, load_workers
@@ -319,7 +319,8 @@ def _collect() -> list[Family]:
         database.add(1)
         families.extend(job_families)
     except Exception as exc:  # the endpoint still answers: that is the point of it
-        logger.warning(f"[metrics] job store unreachable: {exc}")
+        logger.warning(f"[metrics] job store unreachable: "
+                       f"{error_text(exc)}")
         database.add(0)
     families.insert(0, database)
     families.extend(_overrides_families())

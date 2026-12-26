@@ -199,6 +199,8 @@ def place_name(value: str) -> str:
         return ""
     if not value[0].isupper():          # "beirut" in a URL, "netflix", "us" (the pronoun), "russia"
         return ""
+    if value.lower() == "us" and value != "US":
+        return ""                       # "Us, the researchers, observed": the pronoun opening a sentence (#1628)
     if _is_country(value):
         return value
     if not all(c.isalpha() or c in _PLACE_PUNCTUATION for c in value):

@@ -30,6 +30,7 @@ list is not, and the summary says so.
 from __future__ import annotations
 
 import html
+import math
 import re
 import unicodedata
 from collections import Counter
@@ -137,9 +138,13 @@ def _cap(text: Any, limit: int = MAX_FIELD_CHARS) -> str:
 
 def _confidence(value: Any) -> str:
     try:
-        return f"{round(float(value) * 100)}%"
+        percent = float(value) * 100
     except (TypeError, ValueError):
         return "—"
+    # round() raises on infinity, and a NaN has no percentage: both are "—" (#1632).
+    if not math.isfinite(percent):
+        return "—"
+    return f"{round(percent)}%"
 
 
 def _entity_row(row) -> dict[str, Any]:
