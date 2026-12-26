@@ -89,6 +89,7 @@ TYPE_HELD_REASONS: tuple[str, ...] = (
     "quote not found in the text",
     "quote does not name the entity",
     "no type established for this name",
+    "type verification answers conflict",
 )
 
 # ── held_reason of a name the report denies ─────────────────────────────────

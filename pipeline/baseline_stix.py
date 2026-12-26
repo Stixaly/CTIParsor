@@ -2002,10 +2002,32 @@ def _remap_target(obj: object, entry: Entry, kept: AbstractSet[str], baseline: B
     return target if target in kept else None
 
 
+def _read_through(node: Any, remap: Mapping[str, str]) -> Any:
+    """`node` (plain JSON) with every _ref / _refs string at any depth read through `remap`;
+    the node itself when none moves.  Nested ones count: a granular marking's marking_ref
+    names an object too (#1638)."""
+    if isinstance(node, dict):
+        out: dict[str, Any] = {}
+        for key, value in node.items():
+            if isinstance(key, str) and key.endswith("_ref") and isinstance(value, str) and value in remap:
+                out[key] = remap[value]
+            elif isinstance(key, str) and key.endswith("_refs") and isinstance(value, list):
+                out[key] = [remap.get(v, v) if isinstance(v, str) else v for v in value]
+            else:
+                out[key] = _read_through(value, remap)
+        return out if out != node else node
+    if isinstance(node, list):
+        out_list = [_read_through(v, remap) for v in node]
+        return out_list if out_list != node else node
+    return node
+
+
 def _rewrite_ends(obj: Any, remap: Mapping[str, str]) -> Any:
-    """`obj` with its top-level _ref / _refs properties, and its x_inferred_from (the
+    """`obj` with its _ref / _refs properties, at any depth, and its x_inferred_from (the
     premises of an inferred edge, stage4b), read through `remap`; the object itself when
     none of them moves.  Rebuilt through its JSON, as stage4b's _clone_with."""
+    if not remap:
+        return obj
     changes: dict[str, Any] = {}
     for key, value in obj.items():
         if key.endswith("_ref") and isinstance(value, str) and value in remap:
@@ -2016,9 +2038,14 @@ def _rewrite_ends(obj: Any, remap: Mapping[str, str]) -> Any:
         elif key == "x_inferred_from" and isinstance(value, list):
             if any(isinstance(v, str) and v in remap for v in value):
                 changes[key] = [remap.get(v, v) if isinstance(v, str) else v for v in value]
+    d = json.loads(obj.serialize())
+    for key, value in d.items():
+        if key not in changes and isinstance(value, (dict, list)):
+            moved = _read_through(value, remap)
+            if moved is not value:
+                changes[key] = moved
     if not changes:
         return obj
-    d = json.loads(obj.serialize())
     d.update(changes)
     return stix2.parse(d, allow_custom=True)
 

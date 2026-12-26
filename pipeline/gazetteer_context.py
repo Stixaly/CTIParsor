@@ -33,8 +33,10 @@ pipeline/data/gazetteer_context_rules.json.
 """
 from __future__ import annotations
 
+import bisect
 import functools
 import hashlib
+import itertools
 import json
 import re
 from collections.abc import Callable, Mapping
@@ -128,27 +130,41 @@ def _is_executable(text: str, end: int) -> bool:
     return text[end:end + 4].lower() == ".exe" and not _char(text, end + 4).isalnum()
 
 
-# A URL starts at its scheme ("://") or at "www." (issue #407).
-_URL_START = re.compile(r"://|(?<![\w.])www\.", re.I)
-_URL_QUOTE = "\"«»“”—–"
+# What the reading of URLs stops at (issue #407).  A URL starts at its scheme ("://") or at
+# "www."; it ends at a blank, a quote or a dash, or at a closing bracket it does not open:
+# "(see https://x.com)" ends before the ")", "https://x.com/a(b)/c" does not.
+_URL_MARK = re.compile(r"(?P<start>://|(?<![\w.])www\.)|(?P<open>[(\[<])|(?P<close>[)\]>])|(?P<end>[\s\"«»“”—–])",
+                       re.I)
 
 
-def _url_end(text: str, i: int) -> int:
-    """Where the URL whose scheme or "www." begins at text[i] ends: at a blank, a quote
-    or a dash, or at a closing bracket the URL does not open ("(see https://x.com)" ends
-    before the ")", "https://x.com/a(b)/c" does not)."""
+@functools.lru_cache(maxsize=8)
+def _url_spans(text: str) -> tuple[list[int], list[int]]:
+    """Where a name lies in a URL of `text`: the positions from which one does, in order, and
+    for each the furthest end of the URLs read so far.  The whole text is read once, not once
+    per name and per URL (#1642)."""
+    spans: list[tuple[int, int]] = []
+    unfinished: list[tuple[int, int]] = []     # (position after the start mark, brackets open there)
     depth = 0
-    for j in range(i, len(text)):
-        c = text[j]
-        if c.isspace() or c in _URL_QUOTE:
-            return j
-        if c in "([<":
+    for mark in _URL_MARK.finditer(text):
+        if mark["start"]:
+            unfinished.append((mark.end(), depth))
+        elif mark["open"]:
             depth += 1
-        elif c in ")]>":
-            if not depth:
-                return j
-            depth -= 1
-    return len(text)
+        else:
+            # A closing bracket ends the URLs begun at this depth, which are the last ones.
+            while unfinished and (mark["end"] or unfinished[-1][1] == depth):
+                spans.append((unfinished.pop()[0], mark.start()))
+            if mark["close"]:
+                depth -= 1
+    spans += [(begin, len(text)) for begin, _ in unfinished]
+    spans.sort()
+    return [begin for begin, _ in spans], list(itertools.accumulate((end for _, end in spans), max))
+
+
+def _in_url(text: str, start: int) -> bool:
+    begins, ends = _url_spans(text)
+    i = bisect.bisect_right(begins, start) - 1
+    return i >= 0 and start < ends[i]
 
 
 def embedded(text: str, start: int, end: int) -> bool:
@@ -163,8 +179,7 @@ def embedded(text: str, start: int, end: int) -> bool:
         return True
     if before == "[" and text.startswith("](", end):
         return False
-    ts = max(text.rfind(c, 0, start) for c in " \t\r\n") + 1
-    return any(start < _url_end(text, m.start()) for m in _URL_START.finditer(text, ts, start))
+    return _in_url(text, start)
 
 
 @functools.lru_cache(maxsize=256)
