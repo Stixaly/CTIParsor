@@ -412,7 +412,10 @@ def test_a_patch_entity_is_fast_while_a_rebuild_runs(db, temp_db_client, monkeyp
     elapsed = time.perf_counter() - t0
 
     assert resp.status_code == 200
-    assert elapsed < 0.2, f"the PATCH took {elapsed:.3f}s while a rebuild was running"
+    # The rebuild is held until `release`: a PATCH that waited for it would answer after the 60 s
+    # of `held`.  The bound is far below that, and far above what a loaded runner adds (0.5 s seen).
+    assert t.is_alive()
+    assert elapsed < 10, f"the PATCH took {elapsed:.3f}s while a rebuild was running"
     release.set()
     t.join(60)
     assert not t.is_alive()
