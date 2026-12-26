@@ -108,8 +108,21 @@ def test_indicators_a_stix_pattern_gives_iocs_and_indicated_rules_and_bad_patter
     assert by_id[_id("indicator", 4)]["reason"] == "rule pattern, not scored as an IoC"
     assert by_id[_id("indicator", 4)]["pattern_type"] == "yara"
     assert "does not parse" in by_id[_id("indicator", 5)]["reason"]
-    assert by_id[_id("indicator", 6)]["reason"] == "no equality comparison"
+    assert by_id[_id("indicator", 6)]["reason"] == "no equality comparison nor IP range"
     assert p["problems"] == []
+
+
+@pytest.mark.parametrize("pattern, expected", [
+    ("[ipv4-addr:value ISSUBSET '10.1.0.0/16']", ("ipv4", "10.1.0.0/16")),
+    ("[ipv6-addr:value ISSUBSET '2a0e:b107:42::/48']", ("ipv6", "2a0e:b107:42::/48")),
+    ("[ipv4-addr:value NOT ISSUBSET '10.1.0.0/16']", None),
+    ("[ipv4-addr:value ISSUPERSET '10.1.0.0/16']", None),
+])
+def test_an_ip_range_is_an_ioc_whatever_the_operator_that_writes_it(pattern, expected):
+    """#1385: Stage 4 writes a range with ISSUBSET, and the scorer read only `=`."""
+    iocs, indicated, reason = bundle._pattern_values(pattern, "stix")
+    assert iocs == indicated == ([expected] if expected else [])
+    assert bool(reason) is (expected is None)
 
 
 def test_relation_ends_are_forms_and_a_missing_reference_is_a_problem():
