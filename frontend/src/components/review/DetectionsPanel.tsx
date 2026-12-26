@@ -19,6 +19,15 @@ import { typeInk, typeSoft, FORMAT_STYLE, formatDot, formatInk, OBS_TYPE } from 
  *  stay in step or the columns drift apart. */
 const GRID = '26px 44px 84px 1fr 180px 140px'
 
+/** How a rule's format is shown.  The rule store takes any text as a format, so one this
+ *  page does not know gets its own name, no colour and no extension (#1596). */
+function formatLook(format: string): { label: string; ext: string; ink: string; dot: string } {
+  const known = DETECTION_FORMATS.find(f => f === format)
+  return known
+    ? { label: FORMAT_STYLE[known].label, ext: FORMAT_STYLE[known].ext, ink: formatInk(known), dot: formatDot(known) }
+    : { label: format || 'Unknown', ext: '', ink: 'var(--ink-3)', dot: 'var(--ink-4)' }
+}
+
 /** Detection rules ranked by what this report actually contains — hashes,
  *  domains, binaries, paths, registry keys, CVEs — and by platform, not by
  *  ATT&CK tag alone (ADR-0014). Read-only and metadata-only: it shows detection
@@ -190,16 +199,16 @@ export default function DetectionsPanel({ jobId }: { jobId: string }) {
                 gap: 5,
                 fontSize: 11.5,
                 fontWeight: 600,
-                color: formatInk(p.format),
+                color: formatLook(p.format).ink,
               }}>
                 <span style={{
                   width: 6,
                   height: 6,
                   borderRadius: '50%',
-                  background: formatDot(p.format),
+                  background: formatLook(p.format).dot,
                   flexShrink: 0,
                 }} />
-                {FORMAT_STYLE[p.format].label}
+                {formatLook(p.format).label}
               </span>
               <div style={{ minWidth: 0 }}>
                 <button
@@ -234,7 +243,7 @@ export default function DetectionsPanel({ jobId }: { jobId: string }) {
                   )}
                   <span style={{ fontSize: 10.5, color: 'var(--ink-4)' }}>{p.tier}</span>
                   <span style={{ fontSize: 10.5, fontFamily: 'monospace', color: 'var(--ink-4)' }}>
-                    {FORMAT_STYLE[p.format].ext}
+                    {formatLook(p.format).ext}
                   </span>
                   {p.source_ref && /^https?:\/\//.test(p.source_ref) && (
                     <a
