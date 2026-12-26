@@ -301,7 +301,8 @@ input that skips pushing and calling the GitHub API).
   It never enables auto-merge, refuses to compete with another open PR that touches
   Python locks or requirement manifests, skips pushing when the existing maintenance
   PR already holds the same lock bytes, and refuses to overwrite manual edits on
-  that branch.
+  that branch, with or without an open PR: it pushes only when the last commit of
+  the branch is its own.
 - **Major bumps stay separate.** Because the workflow never edits
   `requirements/*.txt`, upper bounds remain intact; bumping a capped major version
   follows [Bumping a capped major version](#bumping-a-capped-major-version).
@@ -330,7 +331,8 @@ When the automated run fails or skips opening a pull request, take over locally:
    otherwise review the finding and update `SECURITY.md`,
    `requirements/audit-exceptions.toml`, and `requirements/osv-scanner.toml` together.
 4. **Open PR conflict or manual edits.** Merge or close the competing pull request
-   (or finish the manual edits on `chore/quarterly-python-locks`), then re-run
+   (or finish the manual edits on `chore/quarterly-python-locks`, merge them and delete
+   the branch), then re-run
    `python scripts/maintain_python_locks.py prepare --report-out /tmp/lock.json`
    locally or trigger `.github/workflows/python-locks-maintenance.yml` manually from `main`.
 5. **Finish the PR.** Commit all eight lock files together (never a subset), verify

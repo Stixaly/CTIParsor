@@ -780,7 +780,11 @@ def _objective_score(
         return -duration_s
     if objective == "minimize_tokens":
         return -float(total_tokens)
-    q_gain = quality_f1 - base_f1
+    # Three relative gains, so a weight means the same for each (#1663).
+    if base_f1 > 0.0:
+        q_gain = (quality_f1 - base_f1) / base_f1
+    else:
+        q_gain = 0.0 if quality_f1 == 0.0 else 1.0
     if base_duration_s > 0.0:
         d_gain = (base_duration_s - duration_s) / base_duration_s
     else:

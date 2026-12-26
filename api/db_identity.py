@@ -100,7 +100,7 @@ def record(conn: Any, version: int) -> None:
     try:
         where = address(conn)
     except Exception as exc:   # a failed query here must not fail a migration that has committed (#1565)
-        logger.warning(f"[db] the database's address is unknown, cluster not recorded: {exc}")
+        logger.warning(f"[db] the database's address is unknown, cluster not recorded: {error_text(exc)}")
         return
     data = _load()
     seen = data.get(where)

@@ -1270,7 +1270,7 @@ guard's group. A chain left by a run that was killed stops the next one
 (Stage 2f, which calls NVD) makes it fail: 2 packets on 2026-10-31.
 
 **Run it locally** (Linux or WSL; Python with `requirements/requirements-ci.lock.txt`
-or the full one, Node 24 and npm 11, a PostgreSQL server you may create
+or the full one, Node 26 and npm 11, a PostgreSQL server you may create
 databases on):
 
 ```bash
