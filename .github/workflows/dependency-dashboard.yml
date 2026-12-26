@@ -1,5 +1,6 @@
 # Consolidate dependency check coverage, freshness, exceptions, and coverage gaps
-# into a public-only summary (#1468). Runs fully offline with read-only permissions.
+# into a public-only summary (#1468). One step reads when each check last ran, from the
+# Actions API with a read-only token; the summary itself is built offline from that file.
 
 name: Dependency Check Dashboard
 
@@ -11,6 +12,7 @@ on:
     branches: [main]
     paths:
       - scripts/dependency_dashboard.py
+      - scripts/dependency_snapshot.py
       - .github/workflows/dependency-dashboard.yml
       - requirements/audit-exceptions.toml
       - requirements/osv-scanner.toml
@@ -20,6 +22,7 @@ on:
   pull_request:
     paths:
       - scripts/dependency_dashboard.py
+      - scripts/dependency_snapshot.py
       - .github/workflows/dependency-dashboard.yml
       - requirements/audit-exceptions.toml
       - requirements/osv-scanner.toml
@@ -42,6 +45,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read            # when each dependency check last ran on main
+      pull-requests: read      # how many Dependabot updates are open
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,10 +61,16 @@ jobs:
       - name: Install PyYAML from hashed lock
         run: pip install --require-hashes --no-deps -r requirements/requirements-docs.lock.txt
 
+      - name: Read the last run of each dependency check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/dependency_snapshot.py --out "$RUNNER_TEMP/github-snapshot.json"
+
       - name: Build offline public dependency dashboard summary
         run: |
           python scripts/dependency_dashboard.py build \
             --offline \
+            --github-snapshot "$RUNNER_TEMP/github-snapshot.json" \
             --audience public \
             --markdown \
             --summary-out "$GITHUB_STEP_SUMMARY"
