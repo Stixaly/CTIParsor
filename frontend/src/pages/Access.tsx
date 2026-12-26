@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorDetail } from '../api/client'
 import {
   createAdminToken, createUser, listAdminTokens, listUsers, patchUser, revokeAdminToken, setUserPassword,
-  type UserRecord,
+  unlockUser, type UserRecord,
 } from '../api/admin'
 import type { Role } from '../api/auth'
 import { useAuth } from '../context/AuthContext'
@@ -83,6 +83,14 @@ function UsersTable({ users, selfId, onError }: {
     onSuccess: () => { onError(null); void qc.invalidateQueries({ queryKey: ['admin', 'users'] }) },
     onError: err => onError(errorDetail(err)),
   })
+  const unlock = useMutation({
+    mutationFn: (u: UserRecord) => unlockUser(u.id),
+    onSuccess: (result, u) => {
+      onError(null)
+      setNotice(result.unlocked ? `${u.username} can sign in again.` : `${u.username} was not locked.`)
+    },
+    onError: err => onError(errorDetail(err)),
+  })
   const own = (u: UserRecord) => u.id === selfId
   return (
     <>
@@ -124,6 +132,10 @@ function UsersTable({ users, selfId, onError }: {
                 ) : (
                   <button type="button" style={buttonStyle} onClick={() => { setNotice(null); setPasswordFor(u.id) }}>Set password</button>
                 ))}
+                {u.auth_source === 'local' && (
+                  <button type="button" style={buttonStyle} disabled={unlock.isPending}
+                    onClick={() => unlock.mutate(u)}>Unlock sign-in</button>
+                )}
               </td>
             </tr>
           ))}
