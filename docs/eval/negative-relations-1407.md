@@ -14,7 +14,7 @@ Per [ADR-0119](../adr/0119-the-assertion-status-of-a-relationship.md), an explic
 
 ## Polarity propagation and alias merging
 
-`evaluation.bundle.project()` normalizes `x_assertion_polarity` (strip + lowercase) into `"affirmed"`, `"denied"`, `"hypothetical"`, `"uncertain"`, or `None` when absent or unrecognized. The raw lowercased value is preserved in `raw_polarity` for diagnostics. The other fields are propagated as trimmed strings or `None`:
+`evaluation.bundle.project()` normalizes `x_assertion_polarity` (strip + lowercase) into `"affirmed"`, `"denied"`, `"hypothetical"`, `"uncertain"`, or `None` when absent or unrecognized. The raw lowercased value is preserved in `raw_polarity` for diagnostics. The other fields are propagated trimmed (and in lowercase, dates aside), or as `None`:
 
 | Property of the relationship | Values Stage 4 writes | Use in the score |
 |---|---|---|
@@ -24,7 +24,7 @@ Per [ADR-0119](../adr/0119-the-assertion-status-of-a-relationship.md), an explic
 | `x_assertion_epoch` | `current`, `past` | None: reported in `unscored` |
 | `x_assertion_source` | `report`, `named_third_party` | None: reported in `unscored` |
 
-An affirmed claim counts as a violation even when its modality is `hypothetical`: whether it should is the policy decision of #1047. Stage 4 never writes the polarities `hypothetical` and `uncertain`, which the score accepts from other bundles. A bundle from before ADR-0119 carries none of these properties, and its relations are `unknown_status`.
+An affirmed claim counts as a violation even when its modality is `hypothetical`: whether it should is the policy decision of #1047. Stage 4 never writes the polarities `hypothetical` and `uncertain`, which the score accepts from other bundles. A bundle from before ADR-0119 carries none of these properties: a negative case that one of its relations matches is `unknown_status`, a violation in v1 and not in v2.
 
 In `evaluation.inhouse`, assertions are grouped as a list/multiset per normalized `(source, type, target)` triple *after* alias resolution (`end(source)`, `type`, `end(target)`). Multiple assertions on the same triple are never overwritten, whether they originate from the same entity name or from distinct aliases.
 
@@ -44,7 +44,7 @@ For each negative relation case:
 | `absent` | Normalized triple is not present in predictions (or the gold entry has an incomplete triple). | No |
 | `affirmed_violation` | Triple is present with `"affirmed"` polarity (and no `"denied"` assertion). | Yes |
 | `properly_denied` | Triple is present with `"denied"` polarity (and no `"affirmed"` assertion), matching ADR-0119. | No |
-| `temporal_split` | Both `"affirmed"` and `"denied"` assertions exist, all with non-empty `(start_time, stop_time)` windows and disjoint periods between affirmed and denied assertions. | No |
+| `temporal_split` | Both `"affirmed"` and `"denied"` assertions exist, each with a `start_time`, a `stop_time` or both, and different periods between affirmed and denied assertions. | No |
 | `contradictory_same_period` | Both `"affirmed"` and `"denied"` assertions exist for the same, overlapping, or unseparated (missing-period) time window. | Yes |
 | `unknown_status` | Triple is present, with neither `"affirmed"` nor `"denied"` polarity (for example `None`, unrecognized raw value, or only `"hypothetical"`/`"uncertain"`). Raw values are preserved in `raw_statuses`. | No |
 

@@ -4,8 +4,11 @@
 """
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
+
+import pytest
 
 from evaluation import __main__ as cli
 from evaluation import bundle, inhouse
@@ -602,6 +605,23 @@ def test_only_the_polarity_moves_a_verdict() -> None:
         assert scored["negatives_v2"]["details"][0]["outcome"] == "affirmed_violation", extra
 
 
+def test_a_doubtful_denial_is_still_a_denial() -> None:
+    written = _pipeline_bundle(polarity="denied", modality="hypothetical", modality_word="may")
+    scored = inhouse.score_bundle(_doc(GOLD_NIGHTBELL), bundle.project(written), lambda t: t)
+    assert scored["negatives_v2"]["details"][0]["outcome"] == "properly_denied"
+
+
+@pytest.mark.parametrize(("name", "message"), [("..", "invalid run name"), ("a/b", "invalid run name"),
+                                              ("empty", "no bundle of empty has a gold file")])
+def test_the_replay_command_refuses_a_run_it_cannot_replay(tmp_path, monkeypatch, name, message) -> None:
+    (tmp_path / "inhouse-runs" / "empty").mkdir(parents=True)
+    (tmp_path / "inhouse-runs" / "empty" / "run.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    monkeypatch.setattr(cli, "_canonical_fn", lambda _release: (lambda t: t, None))
+    with pytest.raises(SystemExit, match=message):
+        cli.cmd_inhouse_negatives(argparse.Namespace(name=name))
+
+
 def test_the_replay_command_names_no_report(tmp_path, monkeypatch, capsys) -> None:
     run = tmp_path / "inhouse-runs" / "r1"
     _write_archive_pair(run / "bundles", tmp_path / "inhouse", "secret-report", _pipeline_bundle(polarity="denied"),
@@ -610,8 +630,7 @@ def test_the_replay_command_names_no_report(tmp_path, monkeypatch, capsys) -> No
     monkeypatch.setattr(cli, "OUT", tmp_path)
     monkeypatch.setattr(inhouse, "ROOT", tmp_path / "inhouse")
     monkeypatch.setattr(cli, "_canonical_fn", lambda _release: (lambda t: t, None))
-    monkeypatch.setattr("sys.argv", ["evaluation", "inhouse-negatives", "r1"])
-    cli.main()
+    cli.cmd_inhouse_negatives(argparse.Namespace(name="r1"))
     out = capsys.readouterr().out
     assert "| 1.1 | relation | violated | ok | properly_denied |" in out
     assert "secret-report" not in out and "Nightbell" not in out
