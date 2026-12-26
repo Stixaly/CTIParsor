@@ -956,6 +956,9 @@ class TaxiiClient:
                     raise TaxiiResponseError(str(exc)) from None
                 except (OSError, http.client.HTTPException, httpx.HTTPError) as exc:
                     last_error = exc
+                except (ValueError, httpx.InvalidURL) as exc:
+                    raise TaxiiResponseError(
+                        f"the TAXII server gave an unusable URL: {type(exc).__name__}") from None
 
             if resp is None:
                 raise _TaxiiTransientRetry(
@@ -968,10 +971,15 @@ class TaxiiClient:
                 location = resp.headers.get("location")
                 if not location:
                     raise TaxiiResponseError(f"HTTP {resp.status_code} without a Location header")
-                new_url = urljoin(current_url, location)
-                if urlsplit(new_url).fragment:
-                    new_url = urlunsplit(urlsplit(new_url)[:4] + ("",))
-                if _cross_origin(current_url, new_url):
+                try:
+                    new_url = urljoin(current_url, location)
+                    if urlsplit(new_url).fragment:
+                        new_url = urlunsplit(urlsplit(new_url)[:4] + ("",))
+                    cross_origin = _cross_origin(current_url, new_url)
+                except ValueError:
+                    # a hostile Location (bad IPv6 literal, port out of range) is a refusal, not a 500
+                    raise TaxiiResponseError(f"HTTP {resp.status_code} with a malformed Location header") from None
+                if cross_origin:
                     headers = {k: v for k, v in headers.items() if k.lower() not in _SENSITIVE_HEADERS}
                 current_url = new_url
                 continue
@@ -1040,15 +1048,15 @@ class TaxiiClient:
         raw_root = discovery.default or (discovery.api_roots[0] if discovery.api_roots else None)
         if not raw_root:
             raise TaxiiResponseError("TAXII discovery returned no default or api_roots")
-        resolved = urljoin(self._base_url_slash, raw_root)
         try:
+            resolved = urljoin(self._base_url_slash, raw_root)
             root_dest = check_taxii_url(
                 resolved,
                 base=True,
                 allowed_hosts=self._config.allowed_hosts,
                 dev_allowlist=self._config.dev_allowlist,
             )
-        except TaxiiDestinationError as exc:
+        except (TaxiiDestinationError, ValueError) as exc:
             raise TaxiiResponseError(f"discovered API root refused: {exc}") from None
         root_url = urlunsplit((
             root_dest.scheme,
@@ -1108,7 +1116,10 @@ class TaxiiClient:
                 return objects
             if not nxt:
                 raise TaxiiResponseError("objects response: 'more' is true without a 'next' cursor")
-            url = f"{base_url}?next={quote(nxt, safe='')}"
+            try:
+                url = f"{base_url}?next={quote(nxt, safe='')}"
+            except UnicodeEncodeError:
+                raise TaxiiResponseError("objects response: 'next' is not valid Unicode text") from None
         raise TaxiiResponseError(f"objects pagination exceeded {max_pages} pages")
 
     def push_bundle(self, bundle: dict[str, Any] | bytes) -> TaxiiPushResult:

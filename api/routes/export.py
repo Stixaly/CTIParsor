@@ -375,7 +375,7 @@ def _refuse_stale(stale: bool) -> None:
                                  "since may still be in it. Finalize the job again, then retry")
 
 
-def _export_input(job_id: str, destination: str, *, preview: bool = False) -> tuple[dict, bytes]:
+def _export_input(job_id: str, destination: str) -> tuple[dict, bytes]:
     if "://" in destination:
         raise HTTPException(400, "destination is the name of an administered destination, not a URL — "
                                 "administer it first (POST /api/export/destinations)")
@@ -412,7 +412,8 @@ def _export_input(job_id: str, destination: str, *, preview: bool = False) -> tu
         })
     _refuse_stale(stale)
     job_tlp = job["tlp_level"] or tlp_default()
-    if preview and (job_tlp not in TLP_LEVELS or dest["max_tlp"] not in TLP_LEVELS):
+    # the push too: a stored TLP outside the vocabulary is a 409, not a ValueError in tlp_at_least (#1570)
+    if job_tlp not in TLP_LEVELS or dest["max_tlp"] not in TLP_LEVELS:
         raise HTTPException(409, "the job or destination TLP is unrecognized")
     # fail-closed: the job's TLP must be at most as restrictive as the destination's max
     if not tlp_at_least(dest["max_tlp"], job_tlp):
@@ -486,7 +487,7 @@ def _preview_outcome(
 @limiter.limit("10/minute")
 def preview_opencti(request: Request, job_id: str, body: ExportRequest) -> ExportPreview:
     """Read candidate OpenCTI matches for the named objects of a validated bundle."""
-    dest, bundle = _export_input(job_id, body.destination, preview=True)
+    dest, bundle = _export_input(job_id, body.destination)
     try:
         parsed = parse_json_bounded(bundle)
     except ResponseError:
