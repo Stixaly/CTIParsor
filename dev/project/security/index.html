@@ -637,6 +637,8 @@
       
         
       
+        
+      
     
     
     
@@ -1142,6 +1144,34 @@
     
   
     Security Notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../network-egress/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Network Egress
   
 
     
@@ -9736,10 +9766,23 @@ operator or an analyst; the running service makes no other outbound call:
 - <strong>URLs an analyst submits</strong> for capture (<code>POST /api/ingest/url</code>): the page, the
   subresources its renderer requests and the redirects they answer with
   (<code>pipeline/web_capture.py</code>);
-- <strong>model downloads</strong> from the Hugging Face hub, once, then cached (<code>docker/entrypoint.sh</code>).</p>
+- <strong>model downloads</strong> from the Hugging Face hub: at the bootstrap (<code>docker/entrypoint.sh</code>), or
+  at the first analysis that needs a model absent from the cache. A cached model is read
+  without a request. The name of the model is sent, and
+  <code>HF_TOKEN</code> when it is set.</p>
+<p><a href="../../network-egress/">docs/network-egress.md</a> describes each of these flows: what is sent,
+the rule that applies, and what happens on a refusal or an outage.</p>
 <p>Installing and maintaining CTIParsor uses the network too: the Python and npm packages, the
 images, and the scripts an operator runs by hand, such as <code>scripts/download_attack.py</code> and
-<code>scripts/audit_cti_corpora.py</code>. None of these scripts sends report content.</p>
+<code>scripts/audit_cti_corpora.py</code>. These send no report
+content. Two other kinds do, when an operator runs them:</p>
+<ul>
+<li><code>scripts/probe_vlm_figures.py</code> sends pages of the PDF files it is given to a vision model,
+  under the same TLP rule as an analysis;</li>
+<li>the evaluation tools (<code>python -m evaluation</code>, and the measuring scripts of <code>scripts/</code>) send
+  the documents of an evaluation set to the configured model. Not all of them apply the TLP
+  rule: run them only on documents that this provider may receive.</li>
+</ul>
 <p>With no API key the pipeline still produces valid STIX.</p>
 <h2 id="what-this-is-not">What this is NOT<a class="headerlink" href="#what-this-is-not" title="Permanent link">&para;</a></h2>
 <ul>
