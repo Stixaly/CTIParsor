@@ -1963,6 +1963,8 @@
       
         
       
+        
+      
     
     
     
@@ -6161,6 +6163,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0156-opposite-assertions-are-not-merged/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0156: A statement and a denial of one relationship are not merged
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -9170,7 +9200,7 @@ kept, and the merge still meets because both types are the <code>actor</code> fa
 </tr>
 <tr>
 <td>Relationship assertion status (ADR-0119, #954)</td>
-<td>four custom properties on each extracted <code>relationship</code>: <code>x_assertion_polarity</code> (<code>affirmed</code> / <code>denied</code> — a relation the text denies stays in the bundle, marked, never silently dropped), <code>x_assertion_modality</code> (<code>certain</code> / <code>probable</code> / <code>hypothetical</code>), <code>x_assertion_epoch</code> (<code>current</code> / <code>past</code>), <code>x_assertion_source</code> (<code>report</code> / <code>named_third_party</code>). The founding word and the named party stay in <code>x_evidence_text</code> and in the row's <code>assertion_json</code>, capped at 200 characters</td>
+<td>four custom properties on each extracted <code>relationship</code>: <code>x_assertion_polarity</code> (<code>affirmed</code> / <code>denied</code> — a relation the text denies stays in the bundle, marked, never silently dropped), <code>x_assertion_modality</code> (<code>certain</code> / <code>probable</code> / <code>hypothetical</code>), <code>x_assertion_epoch</code> (<code>current</code> / <code>past</code>), <code>x_assertion_source</code> (<code>report</code> / <code>named_third_party</code>). The founding word and the named party stay in <code>x_evidence_text</code> and in the row's <code>assertion_json</code>, capped at 200 characters. When one passage states a relationship and another denies it, the bundle carries the statement, and no denial of it; the mapping ledger lists the denial as <code>dropped</code>, reason <code>opposite_polarity</code> (ADR-0156)</td>
 </tr>
 <tr>
 <td>Any SDO built from a review row</td>
