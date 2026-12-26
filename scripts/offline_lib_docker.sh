@@ -301,7 +301,8 @@ offline_docker_restore_volume() {
     local alpine_ref="$ALPINE_IMAGE"
     docker image inspect "$alpine_ref" >/dev/null 2>&1 || alpine_ref="${ALPINE_IMAGE%%@*}"
     echo "  → restoring $volume_name from $archive_name…"
-    docker run --rm \
+    # Never a pull, nor a network: this runs on the air-gapped host (#1217).
+    docker run --rm --pull never --network none \
         -v "${volume_name}:/data" \
         -v "$(cd "$dir" && pwd):/backup:ro" \
         "$alpine_ref" tar xzf "/backup/$archive_name" -C /data \
