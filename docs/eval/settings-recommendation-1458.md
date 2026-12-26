@@ -97,8 +97,9 @@ Pass `--json` to print JSON to stdout instead of Markdown.
 - `maximize_quality`: selects highest `quality_f1`.
 - `minimize_duration`: selects lowest `duration_s`.
 - `minimize_tokens`: selects lowest `total_tokens`.
-- `balanced`: combines quality F1 delta (weight `0.50`), relative duration
-  savings (weight `0.25`), and relative token savings (weight `0.25`).
+- `balanced`: combines three gains, each relative to the baseline: quality F1
+  (weight `0.50`), duration (weight `0.25`) and tokens (weight `0.25`). Losing 1 %
+  of the baseline F1 therefore costs as much as saving 2 % of its duration brings.
 
 ## Scope limits
 

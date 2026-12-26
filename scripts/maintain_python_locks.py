@@ -674,6 +674,12 @@ class GitClient:
                 return False
         return True
 
+    def branch_tip_is_bots(self, branch: str, sha: str) -> bool:
+        """Whether `branch` still ends, at `sha`, with a commit this script wrote: nobody pushed after it."""
+        self._run(["fetch", "--no-tags", "--depth=1", "origin", f"refs/heads/{branch}"], auth=True)
+        tip = self._run(["log", "-1", "--format=%H %ae %ce", "FETCH_HEAD"]).stdout.split()
+        return tip == [sha, BOT_EMAIL, BOT_EMAIL]
+
     def commit_and_push_locks(
         self,
         branch: str,
@@ -689,6 +695,19 @@ class GitClient:
         self._run(["commit", "-m", message])
         lease = f"--force-with-lease=refs/heads/{branch}:{expected_remote_sha or ''}"
         self._run(["push", lease, "origin", f"HEAD:refs/heads/{branch}"], auth=True)
+
+
+def _may_overwrite(git: GitClient, remote_sha: str | None) -> bool:
+    """False, with the reason printed, when the maintenance branch holds a commit someone else pushed (#1640)."""
+    if remote_sha is None or git.branch_tip_is_bots(MAINTENANCE_BRANCH, remote_sha):
+        return True
+    msg = (
+        f"Skipped pushing the regenerated locks because `{MAINTENANCE_BRANCH}` ends with a commit this workflow "
+        "did not write. Merge those edits, or delete the branch, then run the workflow again."
+    )
+    print(msg)
+    _write_summary(f"### Python lock maintenance skipped\n\n{msg}")
+    return False
 
 
 def publish(
@@ -763,6 +782,8 @@ def publish(
             _write_summary(f"### Python lock maintenance\n\n{msg}")
             return audit_code
         expected_sha = str(existing.get("head", {}).get("sha") or "") or None
+        if not _may_overwrite(git, expected_sha):
+            return 0
         git.commit_and_push_locks(MAINTENANCE_BRANCH, title, LOCK_PATHS, expected_sha)
         github.update_pr(number, title, body)
         msg = f"Updated existing maintenance PR #{number} on `{MAINTENANCE_BRANCH}`."
@@ -771,6 +792,8 @@ def publish(
         return audit_code
 
     remote_sha = git.remote_branch_sha(MAINTENANCE_BRANCH)
+    if not _may_overwrite(git, remote_sha):
+        return 0
     git.commit_and_push_locks(MAINTENANCE_BRANCH, title, LOCK_PATHS, remote_sha)
     created = github.create_pr(title, body, MAINTENANCE_BRANCH, BASE_BRANCH)
     msg = f"Opened maintenance PR #{created['number']} on `{MAINTENANCE_BRANCH}` (no auto-merge)."

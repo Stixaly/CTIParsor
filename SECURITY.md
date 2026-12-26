@@ -132,17 +132,12 @@ follows it, and refuses a chain longer than ten hops. A refused request or hop
 is counted in the capture's `blocked_requests`.
 
 Response size is capped at `CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES` (50 MiB by default), and the
-cap is enforced **before** the body is read for everything that declares its size on the wire:
-a `Content-Length` above the cap is refused unread, every fetch is sent with
-`Accept-Encoding: identity`, and a response that carries a `Content-Encoding` with no
-`Content-Length` is refused before its body is read — `route.fetch` cannot stream and
-`response.body()` returns the decoded body whole, so a few MiB of chunked gzip could otherwise
-decode to GiB of memory in the worker (#1201). The real memory bound is therefore the cap for
-every response that declares a length or an encoding without one. Two cases are still read
-whole into memory before the cap is applied: a chunked identity response (no `Content-Length`,
-no encoding), and an encoded response whose declared `Content-Length` bounds only its
-compressed bytes — there the capture timeout bounds how long the read can take, not how much
-memory it can hold.
+cap bounds what is received and what it decompresses to, while it is received (#1201). The capture
+sends its own requests (`pipeline/capture_fetch.py`) and reads each response piece by piece: a
+`Content-Length` above the cap is refused unread, and any other response is dropped at the
+piece that crosses the cap, chunked or compressed. Gzip and deflate are decompressed in bounded pieces;
+any other `Content-Encoding` is refused. The cap holds for each response, not for the total of
+the responses of one page: the capture time limit bounds how long a page can keep asking.
 
 The egress proxy is **required**: `CTIPARSOR_CAPTURE_PROXY` (set by compose) names a
 Squid filter that resolves and connects in one step, which closes DNS rebinding for

@@ -115,6 +115,9 @@ class FakeGit:
         assert list(lock_paths) == list(mpl.LOCK_PATHS)
         return self.locks_match
 
+    def branch_tip_is_bots(self, branch: str, sha: str) -> bool:
+        return True
+
     def commit_and_push_locks(self, branch: str, message: str, lock_paths: Any,
                               expected_remote_sha: str | None) -> None:
         self.pushes.append((branch, message, list(lock_paths), expected_remote_sha))
