@@ -7644,6 +7644,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Offline archived bundle replay">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#replay-of-three-archived-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Replay of three archived runs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#not-settled" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Not settled
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -9060,6 +9088,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Offline archived bundle replay">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#replay-of-three-archived-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Replay of three archived runs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#not-settled" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Not settled
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -9087,14 +9143,51 @@
 <p>Per <a href="../../adr/0119-the-assertion-status-of-a-relationship/">ADR-0119</a>, an explicitly denied relationship stays in the exported STIX bundle with <code>x_assertion_polarity="denied"</code> rather than being dropped. Legacy v1 negative scoring treated <em>any</em> presence of a gold negative triple as a violation, so a properly denied claim was penalized identically to an erroneous affirmation.</p>
 <h2 id="backward-compatibility">Backward compatibility<a class="headerlink" href="#backward-compatibility" title="Permanent link">&para;</a></h2>
 <ul>
-<li><code>evaluation.bundle.project()</code> keeps <code>relations</code> in its historical <code>{source, type, target}</code> shape and adds a parallel <code>relation_assertions</code> list (same index order) carrying <code>polarity</code>, <code>raw_polarity</code>, <code>assertion_status</code>, <code>assertion_attribution</code>, <code>start_time</code>, and <code>stop_time</code>.</li>
+<li><code>evaluation.bundle.project()</code> keeps <code>relations</code> in its historical <code>{source, type, target}</code> shape and adds a parallel <code>relation_assertions</code> list (same index order) carrying <code>polarity</code>, <code>raw_polarity</code>, <code>modality</code>, <code>epoch</code>, <code>assertion_source</code>, <code>start_time</code>, and <code>stop_time</code>.</li>
 <li><code>evaluation.inhouse.score()</code> and <code>evaluation.inhouse.score_bundle()</code> keep <code>out["negatives"]</code> and <code>out["relations"]</code> unchanged (legacy v1 semantics).</li>
 <li>New fields emitted alongside the legacy ones:</li>
 <li><code>out["negatives_v2"]</code>: polarity-aware negative scoring (<code>version</code>, <code>cases</code>, <code>violated</code>, <code>properly_denied</code>, <code>absent</code>, <code>unknown_status</code>, <code>contradictory</code>, <code>temporal_split</code>, <code>details</code>).</li>
 <li><code>out["relations_polarity"]</code> (when <code>"relations"</code> is in <code>doc.layers</code>): positive relation scores excluding triples whose assertions are solely <code>"denied"</code>, plus <code>excluded_denied</code> and <code>delta_vs_legacy</code> (<code>tp</code>, <code>fp</code>, <code>fn</code> deltas relative to <code>out["relations"]</code>).</li>
 </ul>
 <h2 id="polarity-propagation-and-alias-merging">Polarity propagation and alias merging<a class="headerlink" href="#polarity-propagation-and-alias-merging" title="Permanent link">&para;</a></h2>
-<p><code>evaluation.bundle.project()</code> normalizes <code>x_assertion_polarity</code> (strip + lowercase) into <code>"affirmed"</code>, <code>"denied"</code>, <code>"hypothetical"</code>, <code>"uncertain"</code>, or <code>None</code> when absent or unrecognized. The raw lowercased value is preserved in <code>raw_polarity</code> for diagnostics. <code>x_assertion_status</code>, <code>x_assertion_attribution</code>, <code>start_time</code>, and <code>stop_time</code> are propagated as trimmed strings or <code>None</code>.</p>
+<p><code>evaluation.bundle.project()</code> normalizes <code>x_assertion_polarity</code> (strip + lowercase) into <code>"affirmed"</code>, <code>"denied"</code>, <code>"hypothetical"</code>, <code>"uncertain"</code>, or <code>None</code> when absent or unrecognized. The raw lowercased value is preserved in <code>raw_polarity</code> for diagnostics. The other fields are propagated trimmed (and in lowercase, dates aside), or as <code>None</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Property of the relationship</th>
+<th>Values Stage 4 writes</th>
+<th>Use in the score</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>x_assertion_polarity</code></td>
+<td><code>affirmed</code>, <code>denied</code></td>
+<td>Decides the outcome</td>
+</tr>
+<tr>
+<td><code>start_time</code>, <code>stop_time</code></td>
+<td>Dates</td>
+<td>Separate two opposite polarities (<code>temporal_split</code>)</td>
+</tr>
+<tr>
+<td><code>x_assertion_modality</code></td>
+<td><code>certain</code>, <code>probable</code>, <code>hypothetical</code></td>
+<td>None: reported in <code>unscored</code></td>
+</tr>
+<tr>
+<td><code>x_assertion_epoch</code></td>
+<td><code>current</code>, <code>past</code></td>
+<td>None: reported in <code>unscored</code></td>
+</tr>
+<tr>
+<td><code>x_assertion_source</code></td>
+<td><code>report</code>, <code>named_third_party</code></td>
+<td>None: reported in <code>unscored</code></td>
+</tr>
+</tbody>
+</table>
+<p>An affirmed claim counts as a violation even when its modality is <code>hypothetical</code>: whether it should is the policy decision of #1047. Stage 4 never writes the polarities <code>hypothetical</code> and <code>uncertain</code>, which the score accepts from other bundles. A bundle from before ADR-0119 carries none of these properties: a negative case that one of its relations matches is <code>unknown_status</code>, a violation in v1 and not in v2.</p>
 <p>In <code>evaluation.inhouse</code>, assertions are grouped as a list/multiset per normalized <code>(source, type, target)</code> triple <em>after</em> alias resolution (<code>end(source)</code>, <code>type</code>, <code>end(target)</code>). Multiple assertions on the same triple are never overwritten, whether they originate from the same entity name or from distinct aliases.</p>
 <h2 id="negative-case-taxonomy-case_kind">Negative case taxonomy (<code>case_kind</code>)<a class="headerlink" href="#negative-case-taxonomy-case_kind" title="Permanent link">&para;</a></h2>
 <p>Each entry in <code>gold["negatives"]</code> is tagged with:</p>
@@ -9130,7 +9223,7 @@
 </tr>
 <tr>
 <td><code>temporal_split</code></td>
-<td>Both <code>"affirmed"</code> and <code>"denied"</code> assertions exist, all with non-empty <code>(start_time, stop_time)</code> windows and disjoint periods between affirmed and denied assertions.</td>
+<td>Both <code>"affirmed"</code> and <code>"denied"</code> assertions exist, each with a <code>start_time</code>, a <code>stop_time</code> or both, and different periods between affirmed and denied assertions.</td>
 <td>No</td>
 </tr>
 <tr>
@@ -9153,19 +9246,350 @@
 <p>When <code>"relations"</code> is in <code>doc.layers</code>, <code>relations_polarity</code> excludes a normalized predicted triple if and only if <strong>every</strong> assertion grouped on that triple has <code>polarity == "denied"</code>. Triples with mixed polarities or unknown/<code>None</code> polarity remain in the positive set. <code>delta_vs_legacy</code> reports <code>current - legacy</code> for <code>tp</code>, <code>fp</code>, and <code>fn</code> on both <code>stated</code> and <code>with_enrichment</code> strict counts, and <code>excluded_denied</code> reports how many unique normalized triples were excluded.</p>
 <h2 id="offline-archived-bundle-replay">Offline archived bundle replay<a class="headerlink" href="#offline-archived-bundle-replay" title="Permanent link">&para;</a></h2>
 <p><code>evaluation.inhouse.compare_archived_bundles_v1_v2(bundle_dir, gold_dir, canonical)</code> replays archived STIX bundles against gold files offline (zero LLM calls) and returns <code>version</code>, <code>documents</code>, <code>document_ids</code>, <code>summary</code> (<code>v1</code>, <code>v2</code>, <code>delta</code>, <code>changed_case_count</code>, <code>no_diff</code>), <code>changed_cases</code>, <code>per_case</code>, and <code>unmatched_bundles</code>. It supports both <code>&lt;gold_dir&gt;/&lt;doc_id&gt;/gold.json</code> and flat <code>&lt;gold_dir&gt;/&lt;doc_id&gt;.json</code> layouts. When no negative verdict changes and no denied triple is excluded, <code>summary.no_diff</code> is <code>True</code> and <code>changed_cases</code> is empty.</p>
-<p>Archived bundle replay was <strong>not</strong> run in this checkout because <code>data/eval/inhouse</code> is not present in the worktree. To run it locally where the gold and archived bundles exist:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s1">'</span>
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="s1">import json</span>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="s1">from pathlib import Path</span>
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="s1">from evaluation import inhouse</span>
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="s1">report = inhouse.compare_archived_bundles_v1_v2(</span>
-<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="s1">    Path("data/eval/inhouse-runs/&lt;run&gt;/bundles"),</span>
-<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="s1">    Path("data/eval/inhouse"),</span>
-<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="s1">    lambda t: t,</span>
-<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="s1">)</span>
-<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="s1">print(json.dumps(report["summary"], indent=2))</span>
-<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="s1">'</span>
-</code></pre></div>
+<p><code>python -m evaluation inhouse-negatives &lt;run&gt;</code> runs it on <code>data/eval/inhouse-runs/&lt;run&gt;/bundles</code>, with the ATT&amp;CK release of the run. It prints the totals, then one line per case. A case is named by the position of its report and its own position, so that the table names neither the report nor the claim.</p>
+<h3 id="replay-of-three-archived-runs">Replay of three archived runs<a class="headerlink" href="#replay-of-three-archived-runs" title="Permanent link">&para;</a></h3>
+<p>Run on 2026-12-26, with no model call, on the eight reports of the in-house gold (36 negative cases: 24 techniques, 12 relations). The gold and the bundles are not in the repository: the figures can be reproduced only where these archives exist.
+Gold: <code>b056074a6a9e1c42</code>. Bundles: <code>72383ccd29304d48</code> (1.1.0), <code>86e84cc7ecf53822</code> (schema off), <code>ba65d12c8b6caa8e</code> (schema on). Each is the start of the SHA-256 of the list of the SHA-256 of its eight files, one per line, in the order of the file names. Model of the three runs: <code>qwen4-35b-a3b</code>, ATT&amp;CK 19.2.</p>
+<table>
+<thead>
+<tr>
+<th>Run</th>
+<th style="text-align: right;">Violations, v1 → v2</th>
+<th style="text-align: right;">Denied triples excluded</th>
+<th>Stated relations, TP / FP / FN, v1 → v2</th>
+<th style="text-align: right;">F1, v1 → v2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>inhouse-rel-1.1.0-b60d6d07</code> (candidate 1.1.0)</td>
+<td style="text-align: right;">10 → 10</td>
+<td style="text-align: right;">3</td>
+<td>144 / 503 / 176 → 144 / 500 / 176</td>
+<td style="text-align: right;">0.2978 → 0.2988</td>
+</tr>
+<tr>
+<td><code>schema955-off-r1</code> (schema off)</td>
+<td style="text-align: right;">12 → 12</td>
+<td style="text-align: right;">0</td>
+<td>106 / 312 / 214 → unchanged</td>
+<td style="text-align: right;">0.2873 → 0.2873</td>
+</tr>
+<tr>
+<td><code>schema955-on-r1</code> (schema on)</td>
+<td style="text-align: right;">9 → 9</td>
+<td style="text-align: right;">0</td>
+<td>108 / 339 / 212 → unchanged</td>
+<td style="text-align: right;">0.2816 → 0.2816</td>
+</tr>
+</tbody>
+</table>
+<p>No verdict on a negative case changes. The three denied relationships of the 1.1.0 bundles match no negative case: they only stop counting as false positives. The gain in F1 comes from the scoring, not from a better extraction.</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>Kind</th>
+<th>1.1.0</th>
+<th>Schema off</th>
+<th>Schema on</th>
+<th>v1 and v2 differ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.1</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>technique_violation</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>1.2</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>technique_violation</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>1.3</td>
+<td>relation</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>1.4</td>
+<td>relation</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>1.5</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>1.6</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>1.7</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>technique_violation</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>2.1</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>2.2</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>2.3</td>
+<td>technique</td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>2.4</td>
+<td>relation</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>2.5</td>
+<td>relation</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>2.6</td>
+<td>relation</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>2.7</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>4.1</td>
+<td>technique</td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>4.2</td>
+<td>technique</td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>4.3</td>
+<td>technique</td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>4.4</td>
+<td>technique</td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>4.5</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>4.6</td>
+<td>technique</td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>4.7</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>4.8</td>
+<td>technique</td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>4.9</td>
+<td>relation</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>4.10</td>
+<td>relation</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>4.11</td>
+<td>relation</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>4.12</td>
+<td>relation</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>4.13</td>
+<td>relation</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>5.1</td>
+<td>relation</td>
+<td><code>affirmed_violation</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>5.2</td>
+<td>relation</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>5.3</td>
+<td>technique</td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>6.1</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>6.2</td>
+<td>technique</td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td><code>technique_violation</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>8.1</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>8.2</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>8.3</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>8.4</td>
+<td>technique</td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td><code>absent</code></td>
+<td>no</td>
+</tr>
+</tbody>
+</table>
+<p>Nearly all the violations are techniques, which carry no polarity. On relations, one case out of 12 is violated, in one run.</p>
+<h3 id="not-settled">Not settled<a class="headerlink" href="#not-settled" title="Permanent link">&para;</a></h3>
+<p>Six relation cases and nine technique cases carry <code>why: "negated"</code> in the gold. <code>case_kind</code> reads them as <code>absent_or_ungrounded</code>, because a <code>why</code> is not an explicit marker. Whether each one is a denial written in the report is for the annotator to say (#933). It changes no figure above: <code>case_kind</code> is a label, no verdict depends on it.</p>
 
 
 
