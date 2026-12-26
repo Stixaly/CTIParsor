@@ -4,10 +4,17 @@
 """
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 
+import pytest
+
+from evaluation import __main__ as cli
 from evaluation import bundle, inhouse
+from models.schemas import AssertionStatus
+from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipExtracted
+from pipeline.stage4_stix_mapping import build_stix_bundle
 
 U = "00000000-0000-4000-8000-0000000000{:02d}"
 
@@ -80,8 +87,9 @@ def test_project_propagates_assertion_metadata_in_parallel_key() -> None:
                 "uses",
                 m["id"],
                 x_assertion_polarity="  DeNiEd ",
-                x_assertion_status="  Refuted ",
-                x_assertion_attribution="Vendor Z",
+                x_assertion_modality="  Certain ",
+                x_assertion_epoch="past",
+                x_assertion_source="named_third_party",
                 start_time="2020-01-01T00:00:00Z",
                 stop_time="2020-12-31T00:00:00Z",
             ),
@@ -106,8 +114,9 @@ def test_project_propagates_assertion_metadata_in_parallel_key() -> None:
         "target": ["WellMess"],
         "polarity": "denied",
         "raw_polarity": "denied",
-        "assertion_status": "refuted",
-        "assertion_attribution": "Vendor Z",
+        "modality": "certain",
+        "epoch": "past",
+        "assertion_source": "named_third_party",
         "start_time": "2020-01-01T00:00:00Z",
         "stop_time": "2020-12-31T00:00:00Z",
     }
@@ -115,8 +124,9 @@ def test_project_propagates_assertion_metadata_in_parallel_key() -> None:
     assert second["raw_polarity"] == "weird"
     assert third["polarity"] is None
     assert third["raw_polarity"] is None
-    assert third["assertion_status"] is None
-    assert third["assertion_attribution"] is None
+    assert third["modality"] is None
+    assert third["epoch"] is None
+    assert third["assertion_source"] is None
     assert third["start_time"] is None
     assert third["stop_time"] is None
 
@@ -553,3 +563,74 @@ def test_compare_archived_bundles_v1_v2_changed_and_zero_diff(tmp_path: Path) ->
     assert rep_zero["changed_cases"] == []
     assert rep_zero["per_case"][0]["v2_outcome"] == "affirmed_violation"
     assert rep_zero["unmatched_bundles"] == []
+
+
+# ── A bundle the pipeline wrote ──────────────────────────────────────────────
+
+GOLD_NIGHTBELL = {
+    "doc_id": "d1", "annotator": "x", "annotated_at": "2026-12-26", "guide_version": "2", "status": "gold",
+    "format": inhouse.GOLD_FORMAT, "layers": ["relations"], "iocs": [], "techniques": [], "relations": [],
+    "entities": [{"type": "threat_actor", "value": "APT29"}, {"type": "malware", "value": "Nightbell"}],
+    "negatives": [{"kind": "relation", "triple": ["APT29", "uses", "Nightbell"], "why": "negated"}],
+}
+
+
+def _pipeline_bundle(**assertion) -> dict:
+    llm = LLMEnrichmentResult(threat_actors=["APT29"], malware_families=["Nightbell"], relationships=[
+        RelationshipExtracted(source_value="APT29", relationship_type="uses", target_value="Nightbell",
+                              assertion=AssertionStatus(**assertion))])
+    return json.loads(build_stix_bundle([], llm, "issue-1407").serialize())
+
+
+def test_every_status_stage_4_writes_is_read_back() -> None:
+    written = _pipeline_bundle(polarity="denied", modality="probable", epoch="past", source="named_third_party",
+                               source_name="Vendor Z")
+    [sro] = [o for o in written["objects"] if o["type"] == "relationship"]
+    names = {"x_assertion_polarity": "polarity", "x_assertion_modality": "modality", "x_assertion_epoch": "epoch",
+             "x_assertion_source": "assertion_source"}
+    assert {k for k in sro if k.startswith("x_assertion_")} == set(names)       # a new one must be read too
+    [read] = bundle.project(written)["relation_assertions"]
+    assert {k: read[v] for k, v in names.items()} == {k: sro[k] for k in names}
+
+    scored = inhouse.score_bundle(_doc(GOLD_NIGHTBELL), bundle.project(written), lambda t: t)
+    [detail] = scored["negatives_v2"]["details"]
+    assert detail["outcome"] == "properly_denied"
+    assert detail["unscored"] == [{"modality": "probable", "epoch": "past", "assertion_source": "named_third_party"}]
+
+
+def test_only_the_polarity_moves_a_verdict() -> None:
+    for extra in ({}, {"modality": "hypothetical", "modality_word": "may"}, {"epoch": "past"},
+                  {"source": "named_third_party", "source_name": "Vendor Z"}):
+        scored = inhouse.score_bundle(_doc(GOLD_NIGHTBELL), bundle.project(_pipeline_bundle(**extra)), lambda t: t)
+        assert scored["negatives_v2"]["details"][0]["outcome"] == "affirmed_violation", extra
+
+
+def test_a_doubtful_denial_is_still_a_denial() -> None:
+    written = _pipeline_bundle(polarity="denied", modality="hypothetical", modality_word="may")
+    scored = inhouse.score_bundle(_doc(GOLD_NIGHTBELL), bundle.project(written), lambda t: t)
+    assert scored["negatives_v2"]["details"][0]["outcome"] == "properly_denied"
+
+
+@pytest.mark.parametrize(("name", "message"), [("..", "invalid run name"), ("a/b", "invalid run name"),
+                                              ("empty", "no bundle of empty has a gold file")])
+def test_the_replay_command_refuses_a_run_it_cannot_replay(tmp_path, monkeypatch, name, message) -> None:
+    (tmp_path / "inhouse-runs" / "empty").mkdir(parents=True)
+    (tmp_path / "inhouse-runs" / "empty" / "run.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    monkeypatch.setattr(cli, "_canonical_fn", lambda _release: (lambda t: t, None))
+    with pytest.raises(SystemExit, match=message):
+        cli.cmd_inhouse_negatives(argparse.Namespace(name=name))
+
+
+def test_the_replay_command_names_no_report(tmp_path, monkeypatch, capsys) -> None:
+    run = tmp_path / "inhouse-runs" / "r1"
+    _write_archive_pair(run / "bundles", tmp_path / "inhouse", "secret-report", _pipeline_bundle(polarity="denied"),
+                        {**GOLD_NIGHTBELL, "doc_id": "secret-report"})
+    (run / "run.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    monkeypatch.setattr(inhouse, "ROOT", tmp_path / "inhouse")
+    monkeypatch.setattr(cli, "_canonical_fn", lambda _release: (lambda t: t, None))
+    cli.cmd_inhouse_negatives(argparse.Namespace(name="r1"))
+    out = capsys.readouterr().out
+    assert "| 1.1 | relation | violated | ok | properly_denied |" in out
+    assert "secret-report" not in out and "Nightbell" not in out

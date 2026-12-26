@@ -126,6 +126,7 @@ python -m evaluation hard-docs <folder> [<folder> ...]
 python -m evaluation inhouse-run --name inhouse-2026-11        # writes bundles/
 python -m evaluation inhouse-score --name inhouse-2026-11 --from bundle
 python -m evaluation inhouse-compare <score-bundle.json A> <score-bundle.json B>
+python -m evaluation inhouse-negatives <run>   # its bundles on the negative cases, with and without the polarity
 python -m evaluation inhouse-migrate-v2     # gold files -> format v2 (archive + GOLDCHANGELOG first)
 python -m evaluation inhouse-check         # verify the set: cap, format, manifest sha256, journal
 python -m evaluation agreement <gold_a.json> <gold_b.json>   # per-layer F1 + the annotator pair
