@@ -38,7 +38,11 @@ interface Props {
   /** Enrich jobs (ADR-0090): the bundle status of the entity with this value.
    *  Lets a matched relationship say that its ends came from the bundle's names. */
   getEntityEnrichment?: (value: string) => EnrichmentStatus | null
+  /** The relationships the report holds, when the server sent only a part of them (#1402). */
+  serverTotal?: number | null
 }
+
+const fmt = (n: number) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
 
 /** A stored date as the rail shows it: a partial value as it is ("2023",
  *  "2023-03"), a timestamp down to the minute. */
@@ -362,7 +366,7 @@ function groupByTarget(rels: Relationship[]): Array<{ key: string; target: strin
 
 export default function RelationshipRail({
   rels, onAccept, onReject, onReset, onJump, onChangeType, onChangeDates,
-  showInDoc, setShowInDoc, onNewRelationship, getEntityType, onBulk, getEntityEnrichment,
+  showInDoc, setShowInDoc, onNewRelationship, getEntityType, onBulk, getEntityEnrichment, serverTotal,
 }: Props) {
   // A reader gets no bulk decision and no new relationship (#707).
   const readOnly = useReadOnly()
@@ -512,6 +516,15 @@ export default function RelationshipRail({
           {collapsed ? '▴' : '▾'}
         </button>
         <div className="rel-title">Relationships</div>
+        {serverTotal != null && (
+          <span
+            className="rel-count"
+            role="status"
+            title={`Only ${fmt(rels.length)} of ${fmt(serverTotal)} relationships are loaded: the server list is capped (#1402). The others ship according to their stored decision.`}
+          >
+            {fmt(rels.length)} of {fmt(serverTotal)} loaded
+          </span>
+        )}
 
         <button
           className={`rel-eye ${showInDoc ? 'on' : ''}`}

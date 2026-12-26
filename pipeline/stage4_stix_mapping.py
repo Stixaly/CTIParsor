@@ -52,6 +52,7 @@ from pipeline.mitre_db import technique_stix_fields
 from pipeline.network_traffic import parse_network_traffic
 from pipeline.object_aliases import collect_object_aliases
 from pipeline.object_mentions import (
+    MENTION_CAP,
     MENTION_TYPES,
     MentionIndex,
     entity_mentions,
@@ -1033,8 +1034,9 @@ def build_stix_bundle(
       rule, nor Stage 4b (ADR-0013, amendment 2026-10-26); the ledger's
       `refused` lists what was not built.
 
-    chosen_mentions - {lower-case name: mentions} for the names an analyst read
-      somewhere: they are written as given, not searched again (#1396).
+    chosen_mentions - {"entity type:lower-case name": mentions} for the names an
+      analyst read somewhere (#1396): they come first on the object the entity
+      became, also when it ships under another name.
 
     withheld_entity_names - {name: reason} for the names that do not ship: the
       rows the mode leaves out (`rejected_by_analyst`, `held_for_review`,
@@ -2869,8 +2871,6 @@ def build_stix_bundle(
         for e in raw_entities:
             if e.mentions and not has_literal_value(e):
                 mentions_by_key.setdefault(_url_value_key(e.value), []).extend(_mention_dicts(e.mentions))
-        for key, chosen in (chosen_mentions or {}).items():
-            mentions_by_key.setdefault(key, _mention_dicts(chosen))
         _quotes = {q.name.lower(): (q.evidence_text or "").strip()
                    for q in getattr(llm_result, "entity_quotes", []) if q.name}
         _llm_names = {n for n in (*llm_result.threat_actors, *llm_result.malware_families,
@@ -2919,6 +2919,26 @@ def build_stix_bundle(
                 if key in mentions_by_key:
                     mention_spans_by_id[oid] = mentions_by_key[key]
                     break
+        # #1396: the ledger says which object each entity became, under any name.  Two
+        # objects of one name keep their own passages.
+        chosen_by_id: dict[str, list[dict]] = {}
+        read_by_analyst = chosen_mentions or {}
+        for entry in led.entities if read_by_analyst else ():
+            chosen = read_by_analyst.get(f"{entry['entity_type']}:{entry['value'].lower()}")
+            if not chosen or not entry.get("stix_id"):
+                continue
+            targets = [entry["stix_id"]]
+            # One observable can have several Indicators (a domain, a URL without its
+            # scheme): the passage goes to the one of this value.
+            for o in stix_objects:
+                if (_field(o, "type") == "indicator"
+                        and str(_field(o, "name")).partition(": ")[2].lower() == entry["value"].lower()):
+                    targets.append(str(_field(o, "id")))
+            for target in targets:
+                _add_passages(chosen_by_id.setdefault(target, []), _mention_dicts(chosen))
+        for oid, passages in chosen_by_id.items():
+            _add_passages(passages, mention_spans_by_id.get(oid, []))
+            mention_spans_by_id[oid] = passages[:MENTION_CAP]
         mentions = find_mentions(report_text, {
             str(_field(o, "id")): _mention_names(o)
             for o in stix_objects
@@ -3230,6 +3250,14 @@ def _url_key(value: str) -> str:
     if not parts.scheme or not parts.netloc:
         return value
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, parts.query, parts.fragment))
+
+
+def _add_passages(passages: list[dict], more: list[dict]) -> None:
+    """Append to `passages` the mentions of `more` that cover no text already in it."""
+    for m in more:
+        if not any(m == p if m["start"] is None or p["start"] is None
+                   else m["start"] < p["end"] and p["start"] < m["end"] for p in passages):
+            passages.append(m)
 
 
 def _url_value_key(value: str) -> str:

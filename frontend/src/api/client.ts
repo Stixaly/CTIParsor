@@ -143,7 +143,19 @@ export async function checkSession(): Promise<void> {
 }
 
 // Jobs
-export const fetchJobs = () => req<Job[]>('/jobs')
+/** Every job, newest first.  The server answers in pages of 500 (#1233): they are read to the last (#1666). */
+export async function fetchJobs(): Promise<Job[]> {
+  const jobs: Job[] = []
+  let cursor: string | null = null
+  do {
+    const query: string = cursor === null ? '' : `?${new URLSearchParams({ limit: '500', cursor })}`
+    const res = await apiFetch(`${BASE}/jobs${query}`)
+    if (!res.ok) await throwAnswerError(res)
+    jobs.push(...await res.json() as Job[])
+    cursor = res.headers.get('X-Next-Cursor')
+  } while (cursor)
+  return jobs
+}
 
 /** One page of GET /api/search (ADR-0115, #688): the reports matching `q`, and the
  *  X-Next-Cursor of the next page when more follow (null on the last one). */

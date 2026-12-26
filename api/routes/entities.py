@@ -16,7 +16,7 @@ from api.response_models.entities import (
     EntityOut,
     MentionOut,
 )
-from api.routes._common import renew_retention, require_job, storable_text
+from api.routes._common import renew_retention, require_job, retry_on_deadlock, storable_text
 from models.schemas import EntityType, Mention
 from pipeline import baseline_stix, decisions
 from pipeline.host_artifacts import unsafe_value
@@ -265,6 +265,7 @@ def create_entity(job_id: str, body: EntityCreate):
 
 
 @router.patch("/{entity_id}", response_model=EntityOut, response_model_exclude_unset=True, responses=_IMPORTED_ROW)
+@retry_on_deadlock
 def update_entity(job_id: str, entity_id: str, patch: EntityPatch):
     """Accept, reject or edit an entity. A rename (value) re-points the relationships referencing the old value in
     the same transaction, like /merge (#1254); it is refused with 409 when another entity of the report already
@@ -273,12 +274,20 @@ def update_entity(job_id: str, entity_id: str, patch: EntityPatch):
     Answer 404 when it does not exist, and 409 when it is held for review or is a row of the
     analyst's STIX bundle, which can only be accepted or rejected."""
     _check_origin(patch.decision_origin)
-    with get_conn() as conn:
-        row = conn.execute(
-            "SELECT * FROM entities WHERE id=? AND job_id=?", (entity_id, job_id)
-        ).fetchone()
-        if not row:
-            raise HTTPException(404, "Entity not found")
+    # The row is read and written under one lock: what is checked, and the old name the relationships are
+    # looked up by, are those of the row that is changed (#1568).  FOR UPDATE keeps the worker, another
+    # process, from holding the row in between (#1572).
+    with _lock, get_conn() as conn, transaction(conn):
+        return _update_locked(conn, job_id, entity_id, patch)
+
+
+def _update_locked(conn, job_id: str, entity_id: str, patch: EntityPatch) -> dict:
+    """update_entity's checks and writes, inside its transaction."""
+    row = conn.execute(
+        "SELECT * FROM entities WHERE id=? AND job_id=? FOR UPDATE", (entity_id, job_id)
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Entity not found")
     if decisions.held_from_bulk_accept(row, patch.accepted, patch.decision_origin):
         raise HTTPException(409, f"held for review ({row['held_reason']}): accept it on its own card")
     # A row imported from the analyst's STIX bundle is accepted or rejected, never
@@ -335,67 +344,64 @@ def update_entity(job_id: str, entity_id: str, patch: EntityPatch):
         return _row_to_dict(row)
 
     values.extend([entity_id, job_id])
-    with _lock:
-        with get_conn() as conn:
-            with transaction(conn):
-                if renaming:
-                    # Relationships name their ends by VALUE (source_value/target_value):
-                    # a rename re-points them in this same transaction, the way /merge
-                    # and /split rewire edges — otherwise every relation of the old
-                    # value would dangle (#1254).
-                    clash = conn.execute(
-                        "SELECT value, entity_type FROM entities WHERE job_id=? AND id<>? "
-                        "AND lower(btrim(value))=lower(btrim(?))",
-                        (job_id, entity_id, patch.value),
-                    ).fetchone()
-                    if clash:
-                        raise HTTPException(
-                            409,
-                            f"alias collision: '{clash['value']}' already exists as {clash['entity_type']} "
-                            f"in this report",
-                        )
-                    shipping = conn.execute(
-                        f"SELECT id FROM relationships WHERE job_id=? "
-                        f"AND enrichment_status IN ({', '.join('?' * len(baseline_stix.IMPORTED))}) "
-                        "AND COALESCE(accepted, 1)<>0 AND ("
-                        "lower(btrim(source_value))=lower(btrim(?)) "
-                        "OR lower(btrim(target_value))=lower(btrim(?)))",
-                        (job_id, *baseline_stix.IMPORTED, row["value"], row["value"]),
-                    ).fetchall()
-                    if shipping:
-                        shown = ", ".join(r["id"] for r in shipping[:10]) + ("…" if len(shipping) > 10 else "")
-                        raise HTTPException(
-                            409,
-                            f"{len(shipping)} relationship(s) of your STIX bundle reference "
-                            f"'{row['value']}' and cannot be rewired ({shown}); reject them first",
-                        )
-                if updates:
-                    result = conn.execute(
-                        f"UPDATE entities SET {', '.join(updates)} WHERE id=? AND job_id=?",
-                        values,
-                    )
-                    if result.rowcount == 0:
-                        raise HTTPException(404, "Entity not found or was deleted")
-                if renaming:
-                    for col in ("source_value", "target_value"):
-                        conn.execute(
-                            f"UPDATE relationships SET {col}=? WHERE job_id=? "
-                            f"AND lower(btrim({col}))=lower(btrim(?)) AND {_not_imported_sql()}",
-                            (patch.value, job_id, row["value"], *baseline_stix.IMPORTED),
-                        )
-                if decide:
-                    decided = decisions.record(
-                        conn, "entity",
-                        f"id=? AND job_id=? AND {decisions.STILL_UNREAD}" if confirms else "id=? AND job_id=?",
-                        (entity_id, job_id),
-                        accepted=accepted, origin=origin, decided_at=now_iso(),
-                    )
-                    if decided == 0 and not confirms:
-                        raise HTTPException(404, "Entity not found or was deleted")
-                renew_retention(conn, job_id)
-            updated = conn.execute(
-                "SELECT * FROM entities WHERE id=? AND job_id=?", (entity_id, job_id)
-            ).fetchone()
+    if renaming:
+        # Relationships name their ends by VALUE (source_value/target_value):
+        # a rename re-points them in this same transaction, the way /merge
+        # and /split rewire edges — otherwise every relation of the old
+        # value would dangle (#1254).
+        clash = conn.execute(
+            "SELECT value, entity_type FROM entities WHERE job_id=? AND id<>? "
+            "AND lower(btrim(value))=lower(btrim(?))",
+            (job_id, entity_id, patch.value),
+        ).fetchone()
+        if clash:
+            raise HTTPException(
+                409,
+                f"alias collision: '{clash['value']}' already exists as {clash['entity_type']} "
+                f"in this report",
+            )
+        shipping = conn.execute(
+            f"SELECT id FROM relationships WHERE job_id=? "
+            f"AND enrichment_status IN ({', '.join('?' * len(baseline_stix.IMPORTED))}) "
+            "AND COALESCE(accepted, 1)<>0 AND ("
+            "lower(btrim(source_value))=lower(btrim(?)) "
+            "OR lower(btrim(target_value))=lower(btrim(?)))",
+            (job_id, *baseline_stix.IMPORTED, row["value"], row["value"]),
+        ).fetchall()
+        if shipping:
+            shown = ", ".join(r["id"] for r in shipping[:10]) + ("…" if len(shipping) > 10 else "")
+            raise HTTPException(
+                409,
+                f"{len(shipping)} relationship(s) of your STIX bundle reference "
+                f"'{row['value']}' and cannot be rewired ({shown}); reject them first",
+            )
+    if updates:
+        result = conn.execute(
+            f"UPDATE entities SET {', '.join(updates)} WHERE id=? AND job_id=?",
+            values,
+        )
+        if result.rowcount == 0:
+            raise HTTPException(404, "Entity not found or was deleted")
+    if renaming:
+        for col in ("source_value", "target_value"):
+            conn.execute(
+                f"UPDATE relationships SET {col}=? WHERE job_id=? "
+                f"AND lower(btrim({col}))=lower(btrim(?)) AND {_not_imported_sql()}",
+                (patch.value, job_id, row["value"], *baseline_stix.IMPORTED),
+            )
+    if decide:
+        decided = decisions.record(
+            conn, "entity",
+            f"id=? AND job_id=? AND {decisions.STILL_UNREAD}" if confirms else "id=? AND job_id=?",
+            (entity_id, job_id),
+            accepted=accepted, origin=origin, decided_at=now_iso(),
+        )
+        if decided == 0 and not confirms:
+            raise HTTPException(404, "Entity not found or was deleted")
+    renew_retention(conn, job_id)
+    updated = conn.execute(
+        "SELECT * FROM entities WHERE id=? AND job_id=?", (entity_id, job_id)
+    ).fetchone()
     if updated is None:
         raise HTTPException(404, "Entity not found")
     return _row_to_dict(updated)

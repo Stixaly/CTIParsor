@@ -145,11 +145,13 @@ confirmation, and the OpenCTI and TAXII exports are refused (409).
 
 **Reader (read-only, ADR-0097):** a reader opens every report, and the Review page shows it with no control that changes it. There is no Accept, Reject, Change type, bulk accept or reject (by type, by group, by selection), no Undo of the auto-accept, no relationship creation or edit, no date edit, and no Complete Review. The Detection rules download is not shown either, since an analyst's export. Keys `A`, `R`, `U` and `F` do nothing, and the help overlay does not list them. The text stays readable, with the Text, Preview, Source, Detections and Table views (in the Table view a reader gets no accept/reject column), the Graph and Coverage pages, the bundle download once the report is completed, and the Summary · MD / Summary · HTML exports (ADR-0114). On the Dashboard a reader's "Analyse" opens a "For review" report without moving it to Reviewing, and no card has a delete button. A reader who asks the server for a write anyway gets a 403 (docs/api-permissions.md). Analysts and admins see the same page as before.
 
-**Drag-to-relate:** Drag from one entity mark to another → opens relationship creator pre-filled with source and target.
+**Long reports:** the lists stop at 5,000 entities and 5,000 relationships. The filter rail and the relationship panel then give the number loaded and the total, and the actions by type are refused.
+
+**Drag-to-relate:** Drag from one entity mark to another → opens relationship creator pre-filled with source and target. Text selected on the way is ignored; a drag that starts in a mark and ends in plain text is a text selection.
 
 **Shift-click:** Shift-click two entity marks → opens relationship creator.
 
-**Text selection:** Select text spanning two entities → opens relationship creator with the selected text as evidence. Select any other text of the Text view → adds it as an entity, and the selected occurrence becomes its first mention, with its sentence, whatever name or technique you give it (#1396). If the report on the server no longer holds that text there, nothing is created and the page says so. A selection that includes the title, and an entity typed in the relationship creator, have no citation.
+**Text selection:** Select text spanning two entities → opens relationship creator with the selected text as evidence. Select any other text of the Text view → adds it as an entity, and the selected occurrence becomes its first mention, with its sentence, whatever name or technique you give it, also in the bundle when it ships under its ATT&CK name (#1396). A defanged address (`evil[.]com`) is stored clean. If the report on the server no longer holds that text there, nothing is created and the page says so. A selection that includes the title, and an entity typed in the relationship creator, have no citation.
 
 ## Enrich mode (ADR-0090)
 
