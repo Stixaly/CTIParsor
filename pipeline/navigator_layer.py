@@ -72,7 +72,8 @@ def _domains(pattern: dict, phases: list[dict]) -> set[str]:
     }
 
 
-def _tactics(phases: list[dict], chain: str, valid_tactics: Set[str]) -> tuple[list[str | None], int]:
+def _tactics(phases: list[dict], chain: str, valid_tactics: Set[str]) -> tuple[set[str], int]:
+    """The tactics of this matrix that the phases name, and how many of its phases name none."""
     tactics: set[str] = set()
     unknown = 0
     for phase in phases:
@@ -83,7 +84,7 @@ def _tactics(phases: list[dict], chain: str, valid_tactics: Set[str]) -> tuple[l
             tactics.add(tactic)
         else:
             unknown += 1
-    return list(tactics) or [None], unknown
+    return tactics, unknown
 
 
 def build_layer(
@@ -92,13 +93,14 @@ def build_layer(
 ) -> tuple[dict, dict]:
     """Return the layer and counts of scored entries, skipped patterns and ignored phases."""
     chain = DOMAIN_CHAINS[domain]
-    annotations: dict[tuple[str, str | None], tuple[int, str, str]] = {}
-    stix_ids: dict[tuple[str, str | None], set[str]] = defaultdict(set)
+    annotations: dict[tuple[str, str], tuple[int, str, str]] = {}
+    stix_ids: dict[tuple[str, str], set[str]] = defaultdict(set)
     skipped = {
         "unknown domain": 0,
         "missing or invalid ATT&CK ID": 0,
         "ambiguous ATT&CK ID": 0,
         "technique not in the ATT&CK index": 0,
+        "no valid tactic for this domain": 0,
     }
     unknown_tactics = 0
     for pattern in _objects(bundle.get("objects")):
@@ -134,17 +136,23 @@ def build_layer(
         stix_id = pattern.get("id")
         tactics, unknown = _tactics(phases, chain, valid_tactics)
         unknown_tactics += unknown
+        # Navigator applies an entry without a tactic to every tactic: the technique would be scored
+        # under tactics the bundle never names (#1613). It is counted, not drawn.
+        if not tactics:
+            skipped["no valid tactic for this domain"] += 1
+            continue
         for tactic in tactics:
             key = (technique, tactic)
             annotations[key] = max(annotations.get(key, annotation), annotation)
             if isinstance(stix_id, str) and stix_id:
                 stix_ids[key].add(stix_id)
 
-    entries: dict[tuple[str, str | None], dict] = {}
-    parents: set[tuple[str, str | None]] = set()
+    entries: dict[tuple[str, str], dict] = {}
+    parents: set[tuple[str, str]] = set()
     for (technique, tactic), (_, comment, review) in annotations.items():
         entry = {
             "techniqueID": technique,
+            "tactic": tactic,
             "score": 1,
             "color": _REVIEW[review][1],
             "comment": comment,
@@ -155,8 +163,6 @@ def build_layer(
                 {"name": "Job ID", "value": job_id},
             ],
         }
-        if tactic is not None:
-            entry["tactic"] = tactic
         parent, separator, _ = technique.partition(".")
         if separator:
             parents.add((parent, tactic))
@@ -166,22 +172,11 @@ def build_layer(
 
     scored_count = len(entries)
     for parent, tactic in parents:
-        # A parent without a tactic already applies in every tactic. An
-        # unscored tactic-specific entry would overwrite its annotations.
         key = (parent, tactic)
-        parent_entry = entries.get(key)
-        if parent_entry is None and (parent, None) in annotations:
-            parent_entry = entries[(parent, None)]
-        if parent_entry is not None:
-            parent_entry["showSubtechniques"] = True
+        if key in entries:
+            entries[key]["showSubtechniques"] = True
         elif parent in domain_techniques:
-            parent_entry = {"techniqueID": parent, "showSubtechniques": True}
-            if tactic is not None:
-                parent_entry["tactic"] = tactic
-            entries[key] = parent_entry
-    for (technique, _), entry in entries.items():
-        if (technique, None) in parents:
-            entry["showSubtechniques"] = True
+            entries[key] = {"techniqueID": parent, "tactic": tactic, "showSubtechniques": True}
 
     versions = {"layer": "4.5", "navigator": NAVIGATOR_VERSION}
     if attack_release:
@@ -199,10 +194,7 @@ def build_layer(
         "versions": versions,
         "domain": domain,
         "description": description,
-        # Navigator loads entries in order: apply all-tactic defaults first.
-        "techniques": [
-            entries[key] for key in sorted(entries, key=lambda key: (key[1] is not None, key[0], key[1] or ""))
-        ],
+        "techniques": [entries[key] for key in sorted(entries)],
         "gradient": {"colors": ["#FFFFFF", "#808080"], "minValue": 0, "maxValue": 1},
         "legendItems": [{"label": label, "color": color} for label, color in _REVIEW.values()],
         "layout": {"layout": "side", "showID": False, "showName": True},

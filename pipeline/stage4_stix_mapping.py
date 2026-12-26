@@ -12,7 +12,7 @@ each IoC reached the bundle.  Detection rules quoted in a report become indicato
 import base64
 import json
 import os
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -1339,13 +1339,17 @@ def build_stix_bundle(
     # The verbatim quote Stage 3f verified for each technique, by the attack-pattern's
     # id: it goes into the object's description when the bundle is stamped (ADR-0107).
     ttp_evidence: dict[str, str] = {}
+    _ids_by_name = _attack_ids_by_name(llm_result.ttps)
     for ttp in llm_result.ttps:
         external_refs = []
-        if ttp.mitre_id and ttp.mitre_id.strip():
+        # The same technique named once with its id and once without is one object (#1684).
+        ttp_mitre_id = ttp.mitre_id if (ttp.mitre_id or "").strip() else _ids_by_name.get(
+            ttp.technique_name.strip().lower())
+        if ttp_mitre_id:
             # stripped: attack_pattern_id() below normalises the same way, so a
             # padded id ("T1566.001 ") is the same technique — its external_id
             # and url must not carry the padding (#1264).
-            mid = ttp.mitre_id.strip()
+            mid = ttp_mitre_id.strip()
             # Route by ID family:
             #   CAPEC-NNN  → Common Attack Pattern Enumeration and Classification
             #   TA0NNN     → MITRE ATT&CK tactic
@@ -1373,23 +1377,26 @@ def build_stix_bundle(
                 )
             )
         # The ATT&CK id when there is one, else the name — as OpenCTI (ADR-0066)
-        ttp_id = stix_ids.attack_pattern_id(ttp.technique_name, ttp.mitre_id)
+        ttp_id = stix_ids.attack_pattern_id(ttp.technique_name, ttp_mitre_id)
         # Two TTPs with the same ATT&CK id (or the same name) are one object (#777):
         # both names resolve to it, and the ids in the bundle stay unique.
         seen = _ttp_seen_ids.get(ttp_id)
         if seen is not None:
             # The first TTP with this id wins: the duplicate's description and
             # external_refs are not merged into it. The ledger keeps "merged".
+            # Its verified quote is kept when the first one has none (#1684).
+            if ttp.evidence_text and ttp.evidence_text.strip():
+                ttp_evidence.setdefault(ttp_id, ttp.evidence_text)
             name_to_stix.add(ttp.technique_name.lower(), seen)
-            if ttp.mitre_id:
-                name_to_stix.add(ttp.mitre_id.lower(), seen)
+            if ttp_mitre_id:
+                name_to_stix.add(ttp_mitre_id.lower(), seen)
             led.entity(ttp.technique_name, EntityType.TTP.value, "merged", obj=seen,
-                       reason="same_technique" if ttp.mitre_id else "same_value",
-                       mitre_id=ttp.mitre_id)
+                       reason="same_technique" if ttp_mitre_id else "same_value",
+                       mitre_id=ttp_mitre_id)
             continue
         obj = stix2.AttackPattern(
             id=ttp_id,
-            **_attack_pattern_kwargs(ttp.technique_name, ttp.mitre_id, external_refs,
+            **_attack_pattern_kwargs(ttp.technique_name, ttp_mitre_id, external_refs,
                                      description=ttp.description or ""),
         )
         if ttp.evidence_text and ttp.evidence_text.strip():
@@ -1397,10 +1404,10 @@ def build_stix_bundle(
         _ttp_seen_ids[ttp_id] = obj
         stix_objects.append(obj)
         name_to_stix.add(ttp.technique_name.lower(), obj)
-        if ttp.mitre_id:
-            name_to_stix.add(ttp.mitre_id.lower(), obj)
+        if ttp_mitre_id:
+            name_to_stix.add(ttp_mitre_id.lower(), obj)
         led.entity(ttp.technique_name, EntityType.TTP.value, "emitted", obj=obj,
-                   mitre_id=ttp.mitre_id)
+                   mitre_id=ttp_mitre_id)
         led.object(obj, "entity")
 
     # Manually annotated technique / tactic / procedure / ttp entities → AttackPattern SDOs.
@@ -3034,6 +3041,17 @@ def build_stix_bundle(
     return stix2.Bundle(objects=shipped, allow_custom=True)
 
 
+def _attack_ids_by_name(ttps) -> dict[str, str]:
+    """The ATT&CK id each technique name (lower-cased) carries in `ttps`. A name given with several ids is
+    left out: nothing says which one a mention without an id means (#1684)."""
+    ids: dict[str, dict[str, str]] = {}
+    for ttp in ttps:
+        mitre_id = (ttp.mitre_id or "").strip()
+        if mitre_id:
+            ids.setdefault(ttp.technique_name.strip().lower(), {}).setdefault(mitre_id.upper(), mitre_id)
+    return {name: next(iter(found.values())) for name, found in ids.items() if len(found) == 1}
+
+
 def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle,
                         report_text: str = "", indicators: bool = True) -> dict:
     """
@@ -3071,6 +3089,12 @@ def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle,
         }
     """
     bundle_ids = {obj.id for obj in bundle.objects if hasattr(obj, "id")}
+    # The hosts of the bundle by type and value: a traffic's id depends on its host's id, so on the case
+    # the host was first written in (#1685).
+    hosts: dict[tuple[str, str], list] = defaultdict(list)
+    for obj in bundle.objects:
+        if _field(obj, "type") in _HOST_SCO:
+            hosts[(str(_field(obj, "type")), str(_field(obj, "value")).lower())].append(obj)
 
     total = with_sco = with_indicator = 0
     missing_sco: list[dict] = []
@@ -3109,7 +3133,7 @@ def verify_ioc_coverage(raw_entities: list[RawEntity], bundle: stix2.Bundle,
         if schemeless:
             sco = stix2.DomainName(value=_schemeless_host(entity.value))
         elif entity.entity_type == EntityType.NETWORK_TRAFFIC:
-            sco = _network_traffic_sco(entity.value, [], {}, {}, None)
+            sco = _covered_traffic_sco(entity.value, hosts, bundle_ids)
         else:
             sco = _entity_to_sco(entity)
         has_sco = sco is not None and getattr(sco, "id", None) in bundle_ids
@@ -3216,6 +3240,20 @@ def _network_traffic_sco(value: str, scos: list, value_to_sco: dict, canonical_t
         # The caller records the entity as dropped; this says it was the build.
         logger.warning(f"[Stage 4] network-traffic not built for {value!r}: {type(exc).__name__}: {exc}")
         return None
+
+
+def _covered_traffic_sco(value: str, hosts: dict[tuple[str, str], list], bundle_ids: set):
+    """The `network-traffic` of `value` that the bundle holds, through any of its hosts written like the
+    destination whatever the case; else the one a new host gives, which the bundle does not hold."""
+    d = parse_network_traffic(value)
+    if d is None:
+        return None
+    key = (_SCO_ENTITY_TYPE[d.host_type][0].value, d.host.lower())
+    for host in hosts.get((d.host_type, d.host.lower()), []):
+        sco = _network_traffic_sco(value, [], {}, {}, None, {key: host})
+        if sco is not None and sco.id in bundle_ids:
+            return sco
+    return _network_traffic_sco(value, [], {}, {}, None)
 
 
 def _url_key(value: str) -> str:
@@ -3500,24 +3538,28 @@ def _entity_to_sco(entity: RawEntity):
             # baseline): stix2 builds the ipv4-addr without checking the value, and
             # ipaddress refuses a leading-zero octet ("010.20.30.40"), which inet_aton
             # would read as octal — such a value must not reach the bundle (#1226).
+            # The IPv4 classes, not ip_address(): an IPv6 value is no ipv4-addr (#1674).
             import ipaddress
             try:
                 if "/" in v:
-                    ipaddress.ip_network(v, strict=False)
+                    ipaddress.IPv4Network(v, strict=False)
                 else:
-                    ipaddress.ip_address(v)
+                    ipaddress.IPv4Address(v)
             except ValueError:
                 logger.debug("non-canonical IPv4 refused at the STIX boundary: %r", v)
                 return None
             return stix2.IPv4Address(value=v)
         if t == EntityType.IPV6:
-            if "/" in v:              # the same guard for a range (#1385): "2001:db8::/129"
-                import ipaddress
-                try:
+            # The same guard, for a range too (#1385): "2001:db8::/129".
+            import ipaddress
+            try:
+                if "/" in v:
                     ipaddress.IPv6Network(v, strict=False)
-                except ValueError:
-                    logger.debug("invalid IPv6 range refused at the STIX boundary: %r", v)
-                    return None
+                else:
+                    ipaddress.IPv6Address(v)
+            except ValueError:
+                logger.debug("invalid IPv6 refused at the STIX boundary: %r", v)
+                return None
             return stix2.IPv6Address(value=v)
         if t == EntityType.DOMAIN:
             return stix2.DomainName(value=v)

@@ -45,6 +45,7 @@ from typing import Any
 
 from pipeline import decisions
 from pipeline.object_mentions import mentions_from_json
+from pipeline.stix_rel_spec import SDO_TYPES
 
 # The verdicts a bundle can carry (x_ctiparsor_validation and the
 # X-Bundle-Validation header): Stage 5's three, plus `unknown` for a stored
@@ -62,13 +63,8 @@ BUNDLE_VALIDATIONS: tuple[str, ...] = ("validated", "unverified", "unknown", "in
 # (ADR-0144 §Measurement). Every SDO the export builds from a review row now
 # carries a confidence of its own, so the less sure bundle loses.
 
-#: STIX 2.1 SDO types: the only objects a confidence is stamped on. SROs already
-#: carry Stage 4's score; SCOs, sightings and marking-definitions never get one.
-SDO_TYPES: frozenset[str] = frozenset({
-    "attack-pattern", "campaign", "course-of-action", "identity", "incident",
-    "indicator", "infrastructure", "intrusion-set", "location", "malware", "note",
-    "opinion", "report", "threat-actor", "tool", "vulnerability",
-})
+# `SDO_TYPES` (pipeline.stix_rel_spec): the only objects a confidence is stamped on. SROs already
+# carry Stage 4's score; SCOs, sightings and marking-definitions never get one.
 
 #: A row an analyst accepted on its own (decision_origin human/human_bulk): the
 #: one source allowed above the auto-accept tier — a person vouched for the name.

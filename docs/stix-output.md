@@ -665,9 +665,10 @@ An attack-pattern's `x_mitre_domains` identifies its matrices; when the field is
 absent, empty, or not a list, the layer uses the kill chain names in
 `kill_chain_phases`. Each valid tactic in the
 selected matrix gets a separate entry. Unknown tactic phases are counted in the
-description; a technique with no valid tactic is exported without one. An
-unscored parent is added to expand a sub-technique only if the parent's ID
-exists in the selected matrix's ATT&CK index.
+description. A technique with no valid tactic is left out and counted as skipped:
+Navigator would show an entry without a tactic under every tactic. An
+unscored parent is added, under the sub-technique's tactics, to expand it, only if
+the parent's ID exists in the selected matrix's ATT&CK index.
 
 Score `1` means the technique ships. Green is analyst reviewed, blue automatically
 reviewed, and amber unreviewed (including objects with no recorded review status).
@@ -684,7 +685,8 @@ and whose ID matches `T####` or `T####.###`. Patterns with no known domain, no
 such ATT&CK ID, or conflicting ATT&CK IDs are omitted and
 counted in `X-Navigator-Skipped` and the layer description. A pattern in the selected
 domain whose ID is absent from that domain's index is counted under
-`technique not in the ATT&CK index`. Techniques in other matrices are left out.
+`technique not in the ATT&CK index`, and one that names none of its tactics under
+`no valid tactic for this domain`. Techniques in other matrices are left out.
 `X-Navigator-Techniques` counts scored entries.
 
 The UTF-8 JSON file targets Navigator 5.3.2 and layer format 4.5.
