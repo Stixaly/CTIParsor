@@ -34,7 +34,10 @@ set -euo pipefail
 #     (offline_write_compose_override);
 #   - runs `docker image inspect` on every image `docker compose config --images`
 #     names (default profile, override applied): the lookup Compose does with
-#     pull_policy: missing (bug 1).
+#     pull_policy: missing (bug 1);
+#   - restores a small archive into a volume of its own with
+#     offline_docker_restore_volume, which runs the reloaded alpine image with
+#     no pull and no network, and compares what it reads back (#1217).
 # Nothing is pulled after the save, so a PASS means the archive, plus the
 # override where one was needed, brings every image back under a name Compose
 # asks for.
@@ -58,12 +61,14 @@ CONFIRMED=false
 FAILED=0
 TMP=""
 REMOVE_OVERRIDE=false
+CHECK_VOLUME=""
 
 # Runs on every exit, the die paths included. The override is removed only when
 # it was absent at the start of this run (checked below), so an operator's
 # file is never touched.
 cleanup() {
     if [ -n "$TMP" ]; then rm -rf "$TMP"; fi
+    if [ -n "$CHECK_VOLUME" ]; then docker volume rm "$CHECK_VOLUME" >/dev/null 2>&1 || true; fi
     if [ "$REMOVE_OVERRIDE" = true ]; then rm -f compose.override.yaml; fi
 }
 trap cleanup EXIT
@@ -72,7 +77,7 @@ for arg in "$@"; do
     case "$arg" in
         --yes) CONFIRMED=true ;;
         -h|--help)
-            sed -n '4,50p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '4,53p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *) offline_die "unknown argument: $arg (see --help)" ;;
@@ -86,7 +91,7 @@ docker compose version >/dev/null 2>&1 || offline_die "docker compose plugin not
 [ ! -e compose.override.yaml ] || offline_die "compose.override.yaml already exists: this check writes and removes that file, so it will not run beside your own override — move it aside first"
 REMOVE_OVERRIDE=true
 
-echo "=== [1/5] Image lists (the bundle, with and without --with-llm) ==="
+echo "=== [1/6] Image lists (the bundle, with and without --with-llm) ==="
 IMAGES_LIST=$(offline_bundle_images false) || offline_die "offline_bundle_images false failed (see the compose error above)"
 [ -n "$IMAGES_LIST" ] || offline_die "offline_bundle_images false listed no images"
 mapfile -t IMAGES <<< "$IMAGES_LIST"
@@ -108,7 +113,7 @@ else
     FAILED=1
 fi
 
-echo "=== [2/5] Images on this host (the app image must be built) ==="
+echo "=== [2/6] Images on this host (the app image must be built) ==="
 docker image inspect "$APP_IMAGE" >/dev/null 2>&1 \
     || offline_die "$APP_IMAGE is not built on this host — build it first (docker compose build app)"
 ROUND_TRIP=()
@@ -131,7 +136,7 @@ for ref in "${IMAGES[@]}"; do
 done
 echo "  ✔  ${#ROUND_TRIP[@]} images present ($APP_IMAGE is built, not round-tripped)"
 
-echo "=== [3/5] Saving the bundle's images, then removing them locally ==="
+echo "=== [3/6] Saving the bundle's images, then removing them locally ==="
 TMP=$(mktemp -d)
 offline_docker_save_images "$TMP/images.tar.gz" "${ROUND_TRIP[@]}"
 for ref in "${ROUND_TRIP[@]}"; do
@@ -149,11 +154,11 @@ for ref in "${ROUND_TRIP[@]}"; do
 done
 echo "  ✔  saved to images.tar.gz and removed locally"
 
-echo "=== [4/5] Loading the archive back (no registry, no pull), then the compose override ==="
+echo "=== [4/6] Loading the archive back (no registry, no pull), then the compose override ==="
 offline_docker_load_images "$TMP"
 offline_write_compose_override "${ROUND_TRIP[@]}"
 
-echo "=== [5/5] Resolving what Compose asks for, as with pull_policy: missing ==="
+echo "=== [5/6] Resolving what Compose asks for, as with pull_policy: missing ==="
 if [ -f compose.override.yaml ]; then
     echo "  →  compose.override.yaml written (classic image store: the pinned digests did not resolve after load):"
     sed 's/^/       /' compose.override.yaml
@@ -172,10 +177,31 @@ for ref in "${RESOLVED[@]}"; do
     fi
 done
 
+echo "=== [6/6] Restoring a volume with the reloaded alpine image ==="
+CHECK_VOLUME="ctiparsor-offline-check-$$"
+if docker volume inspect "$CHECK_VOLUME" >/dev/null 2>&1; then
+    CHECK_VOLUME_TAKEN="$CHECK_VOLUME"
+    CHECK_VOLUME=""             # not ours: the cleanup must not remove it
+    offline_die "the volume $CHECK_VOLUME_TAKEN already exists"
+fi
+mkdir -p "$TMP/content/corpora"
+echo "restored offline" > "$TMP/content/corpora/marker.txt"
+tar czf "$TMP/volume.tar.gz" -C "$TMP/content" corpora
+offline_docker_restore_volume "$TMP" "$CHECK_VOLUME" volume.tar.gz required
+ALPINE_REF="$ALPINE_IMAGE"
+docker image inspect "$ALPINE_REF" >/dev/null 2>&1 || ALPINE_REF="${ALPINE_IMAGE%%@*}"
+if [ "$(docker run --rm --pull never --network none -v "$CHECK_VOLUME:/data:ro" "$ALPINE_REF" \
+        cat /data/corpora/marker.txt)" = "restored offline" ]; then
+    echo "  PASS  the volume holds what the archive holds"
+else
+    echo "  FAIL  the volume does not hold what the archive holds"
+    FAILED=1
+fi
+
 if [ "$FAILED" -ne 0 ]; then
     echo ""
     echo "Air-gap image check FAILED (see the FAIL lines above)." >&2
     exit 1
 fi
 echo ""
-echo "Air-gap image check passed: every image Compose asks for resolves after save and load, with no pull."
+echo "Air-gap image check passed: every image Compose asks for resolves after save and load, and a volume is restored, with no pull."
