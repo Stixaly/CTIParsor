@@ -326,11 +326,6 @@ def test_cyner_chunk_size_zero_reads_no_chunk_and_fails_the_stage(monkeypatch):
 
 # ── Every setting of the table is read with its range ─────────────────────────
 
-# Left to do: these two files had other work in progress.  The Stage 3 fingerprint only records
-# TTP_VERIFY_MIN (the check itself reads it bounded); the text cap of spaCy is applied as it is.
-_UNBOUNDED_READS = {("stage3_llm.py", "TTP_VERIFY_MIN"), ("stage2_extraction.py", "SPACY_MAX_TEXT_CHARS")}
-
-
 def test_no_setting_of_the_table_is_read_without_its_range():
     import ast
 
@@ -339,10 +334,12 @@ def test_no_setting_of_the_table_is_read_without_its_range():
     found = set()
     for path in (Path(__file__).parent.parent / "pipeline").rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if (isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("env_int", "env_float") and node.args
+            if (isinstance(node, ast.Call) and node.args
+                    and ast.unparse(node.func) in ("env_int", "env_float", "os.getenv", "os.environ.get")
                     and isinstance(node.args[0], ast.Constant) and node.args[0].value in ENV_NUMBER_BOUNDS):
                 found.add((path.name, node.args[0].value))
-    assert found <= _UNBOUNDED_READS
+    # Only asks whether they are set, then reads them with their range.
+    assert found == {("stage3_llm.py", "LLM_TEMPERATURE"), ("stage3_llm.py", "LLM_SEED")}
 
 
 def test_an_out_of_range_verification_setting_is_its_default(monkeypatch, caplog):

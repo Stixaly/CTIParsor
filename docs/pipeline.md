@@ -559,7 +559,8 @@ written with an impossible prefix, `/200`; the address itself is kept), `unknown
 `.onion`, `.bit` and `.bazar`; a name written defanged, `host[.]corp`, is kept
 whatever its suffix), `partial_filename` (`Pack.exe` in "K-Lite Codec Pack.exe": the
 word before it may belong to the name, and prose does not say where the name starts;
-the whole name is kept between quotes, in Markdown code or in a "File name" cell).
+the whole name is kept between quotes, in Markdown code, or in a table cell after or under a "File name" heading),
+`impossible_cve_year` (a CVE of a year before 1999 or after the next one).
 An IPv4 range (`203.0.113.0/24`) is one `ipv4`
 entity with its prefix; SHA-512 is a hash type of its own.
 

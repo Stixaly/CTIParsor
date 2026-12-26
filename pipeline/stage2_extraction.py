@@ -26,7 +26,8 @@ from urllib.parse import urlparse, urlsplit
 from models.schemas import EntityType, RawEntity
 from pipeline import ioc_role, ner_precision
 from pipeline.attack_ids import resolve
-from pipeline.env_flags import env_bool, env_int
+from pipeline.cve_ids import possible_year
+from pipeline.env_flags import env_bool, env_bounded_int
 from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.regex_safety import PY_DIGIT, continues_a_word, glued_to_a_word
 from pipeline.regex_safety import PY_WHITESPACE as _WS
@@ -38,8 +39,8 @@ _SKIP_HEAVY = env_bool("SKIP_HEAVY_MODELS")
 # spaCy reads at most this many characters of the text one extract_entities()
 # call is given (#940, ADR-0110): the bound is a cost choice, and when it cuts
 # the stage report says how much of the document was read (ner_partial_read()).
-# A positive integer is expected; a non-positive value is clamped to 0.
-_SPACY_MAX_TEXT_CHARS = env_int("SPACY_MAX_TEXT_CHARS", default=100_000)
+# A value out of its range is the default, with a warning.
+_SPACY_MAX_TEXT_CHARS = env_bounded_int("SPACY_MAX_TEXT_CHARS", default=100_000)
 
 # What the last _extract_ner_entities() call read under that cap: a PartialRead
 # when the cap cut, None when it did not.  Per call, like _discards.
@@ -623,6 +624,10 @@ _BOUNDED_FILENAME_PATTERN = _compile_pattern(
     re.IGNORECASE,
 )
 _SPACED_FILENAME_MAX_WORDS = 10
+# The headings, of a row or of a column, whose cells are file names.
+_FILENAME_HEADINGS = frozenset(("file name", "filename", "file", "name", "file names", "filenames"))
+_CELL_FILENAME_PATTERN = _compile_pattern(
+    r"^[^" + _QUOTES + r"()|<>:/\\?*\r\n]{1,120}\.(?:" + _MALWARE_FILE_EXTS + r")$", re.IGNORECASE)
 # Words of a command or of a sentence: between quotes, "run the file update.exe" and
 # "wscript doc.vbs" are not one filename.
 _NOT_IN_A_FILENAME = frozenset((
@@ -1918,23 +1923,56 @@ def _extract_file_paths(text: str) -> list[RawEntity]:
     return results
 
 
-def _spaced_filename(text: str, opening: int, name: str) -> bool:
-    """Is `name`, found after the mark text[opening], one filename with spaces in it?"""
-    words = name.split(" ")
+def _reads_as_one_name(words: list[str]) -> bool:
+    """Are these words, up to the file's extension, one name and not a command or a sentence?"""
     if not 2 <= len(words) <= _SPACED_FILENAME_MAX_WORDS or not all(words):
         return False
     if any(w.lower() in _NOT_IN_A_FILENAME or w[0] in "-%$" for w in words):
         return False
-    if any(w.rsplit(".", 1)[-1].lower() in _KNOWN_FILE_EXTS for w in words[:-1] if "." in w):
-        return False                      # "loader.dll and update.exe"
+    # Not "loader.dll and update.exe".
+    return not any(w.rstrip(",;").rsplit(".", 1)[-1].lower() in _KNOWN_FILE_EXTS for w in words[:-1] if "." in w)
+
+
+def _names_under_a_heading(text: str) -> Iterator[tuple[int, str]]:
+    """(offset, name) of each filename with spaces in a column headed "File name" of a
+    Markdown table (#1376).  The heading is the first line of the table, in one pass.  A
+    cell may list several, separated by commas or semicolons."""
+    columns: set[int] | None = None       # of the table in progress; None outside a table
+    offset = 0
+    for line in text.split("\n"):
+        if not line.lstrip().startswith("|"):
+            columns = None
+        else:
+            cells = line.split("|")
+            if columns is None:
+                columns = {i for i, c in enumerate(cells) if c.strip(" *\r").lower() in _FILENAME_HEADINGS}
+            elif columns:
+                start = offset
+                for i, cell in enumerate(cells):
+                    names = [n.strip(" *\r") for n in cell.replace(";", ",").split(",")] if i in columns else []
+                    if all(_CELL_FILENAME_PATTERN.match(n) for n in names):
+                        at = 0
+                        for name in names:
+                            at = cell.index(name, at)
+                            if _reads_as_one_name(name.split(" ")):
+                                yield start + at, name
+                            at += len(name)
+                    start += len(cell) + 1
+        offset += len(line) + 1
+
+
+def _spaced_filename(text: str, opening: int, name: str) -> bool:
+    """Is `name`, found after the mark text[opening], one filename with spaces in it?"""
+    words = name.split(" ")
+    if not _reads_as_one_name(words):
+        return False
     mark = text[opening]
     if mark == "(":
         # Parentheses also hold prose: only a name with no Latin word before its last one.
         return all(not w.isascii() for w in words[:-1])
     if mark == "|":
         # A cell also holds prose: only one that follows a "File name" cell.
-        label = text[max(0, opening - 40):opening].rsplit("|", 1)[-1].strip(" *").lower()
-        return label in ("file name", "filename", "file", "name", "file names", "filenames")
+        return text[max(0, opening - 40):opening].rsplit("|", 1)[-1].strip(" *").lower() in _FILENAME_HEADINGS
     return not (opening and text[opening - 1].isalnum())      # an apostrophe or a closing quote
 
 
@@ -1971,14 +2009,19 @@ def _extract_bare_filenames(text: str, source: tuple[str, list[int]] | None = No
     """
     results: list[RawEntity] = []
     seen: set[str] = set()
-    spaced: list[tuple[int, int]] = []
-    for m in _BOUNDED_FILENAME_PATTERN.finditer(text):
-        v = m.group(2).strip(" *")
-        if _spaced_filename(text, m.start(1), v):
-            spaced.append(m.span(2))
-            if v.lower() not in seen:
-                seen.add(v.lower())
-                results.append(RawEntity(value=v, entity_type=EntityType.FILE))
+    whole = [(*m.span(2), m.group(2).strip(" *")) for m in _BOUNDED_FILENAME_PATTERN.finditer(text)
+             if _spaced_filename(text, m.start(1), m.group(2).strip(" *"))]
+    if "|" in text:
+        whole += [(at, at + len(name), name) for at, name in _names_under_a_heading(text)]
+    whole.sort()
+    spaced: list[tuple[int, int]] = []    # disjoint: a cell may be read both ways
+    for start, end, v in whole:
+        if spaced and start < spaced[-1][1]:
+            continue
+        spaced.append((start, end))
+        if v.lower() not in seen:
+            seen.add(v.lower())
+            results.append(RawEntity(value=v, entity_type=EntityType.FILE))
     for m in _BARE_FILENAME_PATTERN.finditer(text):
         v = m.group(1).strip()
         start, end = m.span(1)
@@ -2095,6 +2138,9 @@ def _extract_cves(text: str) -> list[RawEntity]:
         # so "CVE​‑ 2024– 1234" becomes the canonical "CVE-2024-1234".
         v = _CVE_ZW_PATTERN.sub("", m.group())
         v = _CVE_DASH_PATTERN.sub("-", v).upper()
+        if not possible_year(v):
+            _discard("impossible_cve_year", v)
+            continue
         if v not in seen:
             seen.add(v)
             results.append(RawEntity(value=v, entity_type=EntityType.CVE))
@@ -2103,7 +2149,8 @@ def _extract_cves(text: str) -> list[RawEntity]:
 
 # A break between two sentences of a report (". ", "! ", "? "), or a line break:
 # the sentence, or the table row, that holds an ATT&CK id.
-_QUOTE_BREAK = re.compile(r"(?<=[.!?]) |\n")
+# On `re` for its lookbehind (tests/test_re2_fallbacks.py): one step per character.
+_QUOTE_BREAK = _compile_pattern(r"(?<=[.!?]) |\n")
 # Longest citation kept for an ATT&CK id, the id included.
 _QUOTE_MAX = 300
 
@@ -2111,7 +2158,8 @@ _QUOTE_MAX = 300
 def _citation(text: str, start: int, end: int) -> tuple[str, int]:
     """The sentence (or table row) of `text` holding the id at [start, end), spaces
     normalised and cut to _QUOTE_MAX characters around the id; and the offset in
-    `text` where that citation starts."""
+    `text` where that citation starts.  A value longer than _QUOTE_MAX (a long URL)
+    is cited from its first character (#1647)."""
     left = 0
     for b in _QUOTE_BREAK.finditer(text, 0, start):
         left = b.end()
@@ -2119,10 +2167,10 @@ def _citation(text: str, start: int, end: int) -> tuple[str, int]:
     after = _QUOTE_BREAK.search(text, end)
     if after:
         right = after.start()
-    budget = _QUOTE_MAX - (end - start)
+    budget = max(0, _QUOTE_MAX - (end - start))
     before = budget // 2
     lo = max(left, start - before)
-    hi = min(right, end + budget - before)
+    hi = min(right, end + budget - before, lo + _QUOTE_MAX)
     raw = text[lo:hi]
     return " ".join(raw.split()), lo + len(raw) - len(raw.lstrip())
 

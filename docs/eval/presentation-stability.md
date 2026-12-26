@@ -58,10 +58,12 @@ error.
 | #1391 e-mail before the path | e-mail line added before `demo.example.com/guide` | conforming (fixed by #1428) |
 | #1391 e-mail after the path | the same, after the path | conforming (fixed by #1428) |
 | #1392 defanged domain | defanged domain added next to `asp.net` in prose | conforming (fixed by #1392) |
+| #1374 code names and domains, one per line | `agent.pdb`, `net.webclient` and two real domains, commas replaced by line breaks: the two domains only | conforming |
+| #1374 code names and domains in a table | the same, one table row per name | conforming |
 | #1376 Cyrillic file name | `Матеріали_конференції_pdf.exe` in a sentence, then on its own line | conforming |
 | #1376 spaced file names in code | `Форма заявки.zip` and `K-Lite Codec Pack.exe`, quotes replaced by Markdown code | conforming |
 | #1376 spaced file names in table rows | one `File name \| name` row per name | conforming |
-| #1376 spaced file names in a table column | the same names under a "File name" heading | known defect |
+| #1376 spaced file names in a table column | the same names under a "File name" heading | conforming (fixed by #1376) |
 | #1376 spaced file names without bounds | quotes removed: the names are lost, as decided in #1376, and no fragment such as `Pack.exe` is given | conforming |
 
 Negation is a witness, not a variant: "We observed Emotet" and "We did not observe
@@ -92,8 +94,7 @@ Copied from a run of `python -m evaluation.stability` before #1428 fixed #1390
 
 ## Known defects
 
-One is marked now: a file name with spaces is not read under a "File name" column
-heading (#1376); it is read in a row that starts with "File name". A marked variant is checked two ways: it must still give
+None is marked now. A marked variant is checked two ways: it must still give
 `known defect`, and it must not be `conforming` without its mark. Once the defect
 is fixed, both fail: remove the mark.
 
@@ -102,6 +103,8 @@ is fixed, both fail: remove the mark.
 - **#1391** (fixed by #1428): an e-mail line beside `demo.example.com/guide`, in
   either order, no longer loses the path; the path pass used to drop any domain
   that an e-mail of the text has as host, wherever it stands.
+- **#1376** (fixed): a file name with spaces is read under a "File name" column
+  heading, as it was in a row that starts with "File name".
 - **#1392** (fixed): `asp[.]net` (defanged) next to `asp.net` in prose is extracted.
   Normalization runs before the extractor, which took both for a technology name;
   the written form now follows each chunk.
