@@ -88,6 +88,7 @@ nav:
       - Maintenance Continuity: maintenance-continuity.md
       - Security: project/security.md
       - Security Notes: security.md
+      - Network Egress: network-egress.md
   - Use:
       - First Report in Ten Minutes: tutorial/first-report.md
       - "The Tutorial with an LLM: One Run": tutorial/example-llm.md

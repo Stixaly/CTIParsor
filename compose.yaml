@@ -655,6 +655,10 @@ services:
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      # The Prometheus source is in the image; the other plugins came from grafana.com at each start (#713).
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
     depends_on:
       prometheus:
         condition: service_started

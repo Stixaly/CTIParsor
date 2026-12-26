@@ -548,6 +548,30 @@ def test_export_route_refusals(temp_db, temp_db_client, token_file, dev_allowlis
     assert temp_db_client.get("/api/jobs/j-ok/export").json() == []
 
 
+@pytest.mark.parametrize("tlp_level", [None, "GREEN"])
+@pytest.mark.parametrize("path", ["export/opencti", "export/opencti/preview"])
+def test_the_marking_written_in_the_bundle_counts(temp_db, temp_db_client, token_file, dev_allowlist,
+                                                  monkeypatch, tlp_level, path):
+    """#713: a report finalized under STIX_TLP=AMBER, then exported under STIX_TLP=GREEN, left as GREEN."""
+    monkeypatch.setenv("STIX_TLP", "GREEN")
+    _add_job(temp_db, "j-amber", bundle_json=BUNDLE_JSON, bundle_validation="validated", tlp_level=tlp_level)
+    _add_destination(temp_db, "opencti", "http://127.0.0.1:4000", "GREEN")
+    r = temp_db_client.post(f"/api/jobs/j-amber/{path}", json={"destination": "opencti"})
+    assert r.status_code == 409 and r.json()["detail"]["error"] == "tlp_too_high"
+    assert r.json()["detail"]["job_tlp_level"] == "AMBER"
+    assert temp_db_client.get("/api/jobs/j-amber/export").json() == []
+
+
+def test_a_bundle_whose_marking_is_unknown_is_not_exported(temp_db, temp_db_client, token_file, dev_allowlist):
+    bundle = json.loads(BUNDLE_JSON)
+    bundle["objects"][1]["definition"] = {"tlp": "purple"}
+    _add_job(temp_db, "j-odd", bundle_json=json.dumps(bundle), bundle_validation="validated", tlp_level="GREEN")
+    _add_destination(temp_db, "opencti", "http://127.0.0.1:4000", "RED")
+    r = temp_db_client.post("/api/jobs/j-odd/export/opencti", json={"destination": "opencti"})
+    assert r.status_code == 409 and "TLP" in r.json()["detail"]
+    assert temp_db_client.get("/api/jobs/j-odd/export").json() == []
+
+
 def test_export_token_absent_is_explicit(temp_db, temp_db_client, dev_allowlist, monkeypatch):
     _add_job(temp_db, "j1", status="completed", bundle_json=BUNDLE_JSON, bundle_validation="validated",
              tlp_level="AMBER")
