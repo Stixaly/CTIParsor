@@ -19,6 +19,7 @@ import Settings from './pages/Settings'
 import Login from './pages/Login'
 import Access from './pages/Access'
 import Account from './pages/Account'
+import NotFound from './pages/NotFound'
 import { AuthProvider } from './context/AuthContext'
 import { RequireAuth, RequireRole, RequireSession } from './components/RequireAuth'
 
@@ -75,6 +76,9 @@ export default function App() {
             <Route path="/related/:jobId" element={<Related />} />
             <Route path="/graph/:jobId"  element={<GraphForJob />} />
             <Route path="/coverage/:jobId" element={<CoverageForJob />} />
+
+            {/* ── Any other address: say so, with a way back (#1665) ── */}
+            <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
       </AuthProvider>

@@ -15,6 +15,7 @@ import { useCanWrite } from '../context/AuthContext'
 import { downloadBundle } from '../stix/downloadBundle'
 import { splitDrop } from '../components/dropFiles'
 import type { IgnoredFile } from '../components/dropFiles'
+import { useInFlight } from '../hooks/useInFlight'
 import KanbanCard from '../components/dashboard/KanbanCard'
 import ActivityCard from '../components/dashboard/ActivityCard'
 import { relTime } from '../components/dashboard/relTime'
@@ -180,10 +181,14 @@ export default function Dashboard() {
     retry: false,
   })
 
+  // The actions in flight, as "action:job": one job's action must not block another's (#1660).
+  const inFlight = useInFlight()
+
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteJob(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
     onError:   () => alert('Could not delete job — check server logs'),
+    onSettled: (_data, _error, id) => inFlight.end(`delete:${id}`),
   })
 
   // #1150: stopping a queued or processing run, and running a cancelled report
@@ -193,11 +198,13 @@ export default function Dashboard() {
     mutationFn: (id: string) => cancelJob(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
     onError:   () => alert('Could not cancel the job — check server logs'),
+    onSettled: (_data, _error, id) => inFlight.end(`cancel:${id}`),
   })
   const rerunMutation = useMutation({
     mutationFn: (id: string) => rerunJob(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
     onError:   () => alert('Could not run the report again — check server logs'),
+    onSettled: (_data, _error, id) => inFlight.end(`rerun:${id}`),
   })
 
   // ── Handlers (existing logic, unchanged) ─────────────────────────────────
@@ -303,9 +310,10 @@ export default function Dashboard() {
   // confirms first, like every irreversible action here (Review.tsx's download
   // guard does the same).  A declined confirm sends nothing.
   const handleCancel = (job: Job) => {
-    if (cancelMutation.isPending) return
+    // Only a click on this job's own request is ignored: another job's pending action must not block it (#1660).
+    if (inFlight.keys.has(`cancel:${job.id}`)) return
     if (!window.confirm(`Cancel the processing of ${job.original_filename}? The source document is kept.`)) return
-    cancelMutation.mutate(job.id)
+    if (inFlight.begin(`cancel:${job.id}`)) cancelMutation.mutate(job.id)
   }
 
   // #1240: deleting is irreversible — the report, its entities, its
@@ -314,16 +322,15 @@ export default function Dashboard() {
   // handleCancel): a declined confirm sends nothing, and a click while the
   // request is in flight is ignored, so a double click sends one DELETE.
   const handleDelete = (job: Job) => {
-    if (deleteMutation.isPending) return
+    if (inFlight.keys.has(`delete:${job.id}`)) return
     if (!window.confirm(`Delete the report ${job.original_filename}? The report, its entities and relationships, and the source document are permanently removed.`)) return
-    deleteMutation.mutate(job.id)
+    if (inFlight.begin(`delete:${job.id}`)) deleteMutation.mutate(job.id)
   }
 
   // #1240: rerun creates a child job; a double click would start two runs of
   // the same report, so a click while one is in flight is ignored.
   const handleRerun = (job: Job) => {
-    if (rerunMutation.isPending) return
-    rerunMutation.mutate(job.id)
+    if (inFlight.begin(`rerun:${job.id}`)) rerunMutation.mutate(job.id)
   }
 
   // ── Derived data ─────────────────────────────────────────────────────────
@@ -332,9 +339,8 @@ export default function Dashboard() {
   // disables its Supprimer / Annuler / Relancer buttons — a second click must
   // not send a second DELETE (the second would 404 and show a misleading
   // "Could not delete job" alert after the deletion actually succeeded).
-  const deletingId   = deleteMutation.isPending ? deleteMutation.variables : undefined
-  const cancellingId = cancelMutation.isPending ? cancelMutation.variables : undefined
-  const rerunningId  = rerunMutation.isPending ? rerunMutation.variables : undefined
+  const isDeleting = (id: string) => inFlight.keys.has(`delete:${id}`)
+  const isBusy = (id: string) => isDeleting(id) || inFlight.keys.has(`cancel:${id}`) || inFlight.keys.has(`rerun:${id}`)
 
   // Activity strip: jobs that are not yet actionable in the kanban — running,
   // queued, failed, or cancelled (#1150: a cancelled report stays here with its
@@ -543,7 +549,7 @@ export default function Dashboard() {
                   onDelete={mayDelete(canImport, job) ? () => handleDelete(job) : undefined}
                   onCancel={canImport ? () => handleCancel(job) : undefined}
                   onRerun={canImport ? () => handleRerun(job) : undefined}
-                  busy={deletingId === job.id || cancellingId === job.id || rerunningId === job.id}
+                  busy={isBusy(job.id)}
                 />
               ))}
             </div>
@@ -694,7 +700,7 @@ export default function Dashboard() {
                           onAnalyse={() => handleAnalyse(job)}
                           opening={openingId === job.id}
                           onDelete={mayDelete(canImport, job) ? () => handleDelete(job) : undefined}
-                          deleting={deletingId === job.id}
+                          deleting={isDeleting(job.id)}
                           onDownload={() => handleDownload(job)}
                           onGraph={() => navigate(`/graph/${job.id}`)}
                           onCoverage={() => navigate(`/coverage/${job.id}`)}

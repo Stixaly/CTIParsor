@@ -165,6 +165,7 @@ describe('Settings — errors and stale messages (#370)', () => {
 describe('Settings — remove and enable/disable errors (#446)', () => {
   it('shows the API detail of a rejected Remove on the corpus row', async () => {
     api.removeCorpus.mockRejectedValueOnce(new Error('409: {"detail":"corpus is still in use"}'))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderSettings()
     fireEvent.click(await within(await rowOf('public-git')).findByRole('button', { name: 'Remove' }))
     const alert = await within(await rowOf('public-git')).findByRole('alert')
@@ -193,6 +194,7 @@ describe('Settings — remove and enable/disable errors (#446)', () => {
 
   it('clears the previous row error when another Remove starts', async () => {
     api.removeCorpus.mockRejectedValueOnce(new Error('409: {"detail":"corpus is still in use"}'))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderSettings()
     fireEvent.click(await within(await rowOf('public-git')).findByRole('button', { name: 'Remove' }))
     await within(await rowOf('public-git')).findByRole('alert')

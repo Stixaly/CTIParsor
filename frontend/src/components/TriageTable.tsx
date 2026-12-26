@@ -190,6 +190,9 @@ export default function TriageTable({
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const selectAllRef = useRef<HTMLInputElement>(null)
 
+  // The copy note's timer must not outlive the table (#1636).
+  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current) }, [])
+
   const allRows = useMemo<TriageRow[]>(
     () => (resource === 'entities' ? entities.map(entityRow) : rels.map(relRow)),
     [resource, entities, rels],

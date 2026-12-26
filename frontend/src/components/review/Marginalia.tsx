@@ -90,9 +90,10 @@ export default function Marginalia({
   const clearSelection = () => setSelectedIds(new Set())
 
   // Visible entities (flat list for "select all visible")
+  // A group hidden by its eye toggle is not visible, so its rows are not selected either (#1624).
   const visibleIds = useMemo(
-    () => new Set(shown.map(e => e.id)),
-    [shown],
+    () => new Set(shown.filter(e => sortMode === 'position' || !hiddenGroups.has(e.entity_type)).map(e => e.id)),
+    [shown, sortMode, hiddenGroups],
   )
 
   const allVisibleSelected =

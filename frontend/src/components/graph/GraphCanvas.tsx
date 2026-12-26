@@ -431,7 +431,10 @@ const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCanvas(
       const rect   = svg.getBoundingClientRect()
       const px = e.clientX - rect.left, py = e.clientY - rect.top
       const v  = view.current
-      const nk = Math.max(0.15, Math.min(3.5, v.k * Math.exp(-e.deltaY * 0.0014)))
+      // Firefox reports wheel steps in lines (deltaMode 1) or pages (2), not pixels:
+      // without the scale a notch zooms about 30x slower there (#1620).
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1
+      const nk = Math.max(0.15, Math.min(3.5, v.k * Math.exp(-e.deltaY * unit * 0.0014)))
       const kr = nk / v.k
       v.x = px - (px - v.x) * kr
       v.y = py - (py - v.y) * kr

@@ -381,7 +381,7 @@ function DetailPanel({
 
 export function RelEditor({
   nodes, edges, byId, fate, imported, deleteError, relError, labelOf, onClose, onPick,
-  onAccept, onReject, onReset, onDelete, onCreate, onAddEntity, creating,
+  onAccept, onReject, onReset, onDelete, onCreate, onAddEntity, creating, deleting = false,
 }: {
   jobId: string
   nodes: GraphNode[]
@@ -405,6 +405,8 @@ export function RelEditor({
   onAddEntity: (value: string, type: string) => Promise<void>
   /** A new link is being saved: Add is off until it is, so a second click sends nothing. */
   creating: boolean
+  /** A delete is in flight: Delete is off until it is, so a second click sends nothing (#1644). */
+  deleting?: boolean
 }) {
   const [filter, setFilter] = useState('')
   const [adding, setAdding] = useState(false)
@@ -549,7 +551,7 @@ export function RelEditor({
                         <X size={11} />
                       </button>
                     )}
-                    <button onClick={() => onDelete(e.id)} disabled={fromBundle}
+                    <button onClick={() => onDelete(e.id)} disabled={fromBundle || deleting}
                       title={fromBundle ? 'From your STIX bundle: reject it in the review instead' : 'Delete'}
                       style={{ width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 5, border: 'none', cursor: fromBundle ? 'not-allowed' : 'pointer', opacity: fromBundle ? 0.35 : 1, background: 'var(--bg-soft)', color: 'var(--no)' }}>
                       <Trash2 size={11} />
@@ -2249,7 +2251,8 @@ export default function Graph() {
                 onAccept={id => { if (readOnly) return; updateRelMut.mutate({ id, patch: { accepted: true } }) }}
                 onReject={id => { if (readOnly) return; updateRelMut.mutate({ id, patch: { accepted: false } }) }}
                 onReset={id  => { if (readOnly) return; updateRelMut.mutate({ id, patch: { accepted: null } }) }}
-                onDelete={id => { if (readOnly) return; setDeleteError(null); deleteRelMut.mutate(id) }}
+                onDelete={id => { if (readOnly || deleteRelMut.isPending) return; setDeleteError(null); deleteRelMut.mutate(id) }}
+                deleting={deleteRelMut.isPending}
                 onCreate={(srcValue, tgtValue, rel, evidence) => {
                   if (readOnly) return Promise.resolve(false)
                   // A refusal lands in relError (onError); the form stays open for a fix.

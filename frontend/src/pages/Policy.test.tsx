@@ -76,6 +76,7 @@ describe('Policy page — saving', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       api.putRelationshipPolicy.mockResolvedValue(undefined)
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
       renderPolicy()
       fireEvent.click(await screen.findByRole('button', { name: /Full auto/ }))   // debounce armed
       fireEvent.click(screen.getByRole('button', { name: 'Reset' }))              // before 1.5 s

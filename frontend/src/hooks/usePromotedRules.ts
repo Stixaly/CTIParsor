@@ -60,8 +60,12 @@ function writeSnapshot(key: string, next: ReadonlySet<string>): void {
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
+  // Another tab wrote the store: the next read sees its raw string change (#1671).
+  // The listener only reads, so this never writes localStorage back.
+  window.addEventListener('storage', listener)
   return () => {
     listeners.delete(listener)
+    window.removeEventListener('storage', listener)
   }
 }
 
