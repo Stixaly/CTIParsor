@@ -329,7 +329,7 @@ def test_a_run_whose_bundle_is_not_stored_leaves_the_published_file(published, m
 
     monkeypatch.setattr(worker, "run_document", run)
     with published.get_conn() as conn:
-        conn.execute("UPDATE jobs SET worker_id='w1' WHERE id=?", (JOB,))
+        conn.execute("UPDATE jobs SET worker_id='w1', status='processing' WHERE id=?", (JOB,))   # as a claim does
     worker._run_pipeline(JOB, str(source), "report.txt", "w1")
     after = _row(published)
     if ending == "cancelled":

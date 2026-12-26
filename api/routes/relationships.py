@@ -513,6 +513,10 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
                 if decide:
                     # What was read above, repeated in the write: a decision landed in between stands.
                     unread = decisions.STILL_UNREAD if confirms else "accepted IS NULL" if names_the_link else ""
+                    # A grouped accept never takes a held row, also one the worker held since the check above (#1572).
+                    grouped = patch.accepted is True and patch.decision_origin == decisions.HUMAN_BULK
+                    if grouped:
+                        unread = "(held_reason IS NULL OR accepted IS NOT NULL)"
                     decided = decisions.record(
                         conn, "relationship",
                         "id=? AND job_id=?" + (f" AND {unread}" if unread else ""),
@@ -520,7 +524,13 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
                         accepted=accepted, origin=origin,
                         decided_at=now_iso(),
                     )
-                    if decided == 0 and not unread:
+                    if decided == 0 and (grouped or not unread):
+                        held = grouped and conn.execute(
+                            "SELECT held_reason FROM relationships WHERE id=? AND job_id=?", (rel_id, job_id)
+                        ).fetchone()
+                        if held:
+                            raise HTTPException(409, f"held for review ({held['held_reason'] or 'until now'}): "
+                                                     "accept it on its own card")
                         raise HTTPException(404, "Relationship not found")
                 renew_retention(conn, job_id)
             updated = conn.execute(
