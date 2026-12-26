@@ -500,7 +500,7 @@ def _norm_polarity(raw: object) -> str | None:
 
 
 def _extract_assertion(r: dict) -> dict[str, str | None]:
-    """Extract normalized polarity, raw status, attribution and period from one relation record."""
+    """Extract the polarity, modality, epoch, source and period from one relation record."""
     nested = r.get("assertion") if isinstance(r.get("assertion"), dict) else None
     raw_pol = r.get("polarity")
     if raw_pol is None:
@@ -510,10 +510,9 @@ def _extract_assertion(r: dict) -> dict[str, str | None]:
     return {
         "polarity": _norm_polarity(raw_pol),
         "raw_polarity": _opt_lower(r.get("raw_polarity")) or _opt_lower(raw_pol),
-        "assertion_status": _opt_lower(r.get("assertion_status")) or _opt_lower(r.get("x_assertion_status")),
-        "assertion_attribution": (
-            _opt_str(r.get("assertion_attribution")) or _opt_str(r.get("x_assertion_attribution"))
-        ),
+        "modality": _opt_lower(r.get("modality")) or _opt_lower(r.get("x_assertion_modality")),
+        "epoch": _opt_lower(r.get("epoch")) or _opt_lower(r.get("x_assertion_epoch")),
+        "assertion_source": _opt_lower(r.get("assertion_source")) or _opt_lower(r.get("x_assertion_source")),
         "start_time": _opt_str(r.get("start_time")),
         "stop_time": _opt_str(r.get("stop_time")),
     }
@@ -599,7 +598,7 @@ def _evaluate_negatives(
                 "polarities": [],
                 "raw_statuses": [],
                 "periods": [],
-                "attributions": [],
+                "unscored": [],
             })
         elif kind == "relation" and isinstance(n.get("triple"), list) and len(n["triple"]) == 3:
             s, r, o = n["triple"]
@@ -621,11 +620,7 @@ def _evaluate_negatives(
             elif outcome == "unknown_status":
                 unknown_status += 1
             raw_statuses = list(dict.fromkeys(
-                v for a in matched for v in (a["raw_polarity"], a["assertion_status"]) if v is not None
-            ))
-            attributions = list(dict.fromkeys(
-                a["assertion_attribution"] for a in matched if a["assertion_attribution"] is not None
-            ))
+                a["raw_polarity"] for a in matched if a["raw_polarity"] is not None))
             details.append({
                 "kind": kind,
                 "case_kind": case_kind,
@@ -635,7 +630,7 @@ def _evaluate_negatives(
                 "polarities": [a["polarity"] for a in matched],
                 "raw_statuses": raw_statuses,
                 "periods": [{"start_time": a["start_time"], "stop_time": a["stop_time"]} for a in matched],
-                "attributions": attributions,
+                "unscored": [{k: a[k] for k in ("modality", "epoch", "assertion_source")} for a in matched],
             })
         else:
             absent += 1
@@ -648,7 +643,7 @@ def _evaluate_negatives(
                 "polarities": [],
                 "raw_statuses": [],
                 "periods": [],
-                "attributions": [],
+                "unscored": [],
             }
             if kind == "relation":
                 detail["incomplete_triple"] = True
@@ -909,6 +904,7 @@ def compare_archived_bundles_v1_v2(bundle_dir: Path, gold_dir: Path, canonical) 
                 "polarities": detail["polarities"],
                 "raw_statuses": detail["raw_statuses"],
                 "periods": detail["periods"],
+                "unscored": detail["unscored"],
                 "changed": changed,
             }
             per_case.append(entry)

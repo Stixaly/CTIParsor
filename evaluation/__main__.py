@@ -14,6 +14,7 @@
   preannotate     draft gold.json for an in-house report (to be corrected by hand)
   inhouse-run     run the pipeline on the in-house reports, from their original files
   inhouse-score   score an in-house run: IoCs, entities, techniques, relations, negatives
+  inhouse-negatives   replay the bundles of an in-house run against the negative cases, v1 and v2 scoring
   inhouse-migrate-v2  migrate the in-house gold files to format v2 (archive + journal first)
   inhouse-check   verify the in-house set: gold cap/format, manifest sha256, GOLDCHANGELOG
   hard-docs       list what makes candidate reports hard to ingest (tables, scans, columns)
@@ -1506,6 +1507,27 @@ def _read_score_report(path: Path) -> dict:
         sys.exit(f"{path}: not a readable score report ({type(exc).__name__}: {exc})")
 
 
+def cmd_inhouse_negatives(args) -> None:
+    """The bundles of one in-house run scored on the gold's negative cases with and
+    without the polarity of a relation (#1407): the totals, then one line per case.
+    Calls no model and writes nothing.  A case is named by the position of its
+    report and its own, so the table can be published without the gold."""
+    run_dir = _run_dir(OUT / "inhouse-runs", args.name)
+    canonical, _ = _canonical_fn(run_release(json.loads((run_dir / "run.json").read_text(encoding="utf-8"))))
+    report = inhouse.compare_archived_bundles_v1_v2(run_dir / "bundles", inhouse.ROOT, canonical)
+    if not report["documents"]:
+        sys.exit(f"no bundle of {args.name} has a gold file")
+    print(json.dumps({k: report[k] for k in ("version", "documents", "summary")}
+                     | {"unmatched_bundles": len(report["unmatched_bundles"])}, indent=2))
+    print("\n| Case | Kind | v1 | v2 | v2 outcome |\n|---|---|---|---|---|")
+    seen: dict[str, int] = {}
+    for case in report["per_case"]:
+        seen[case["doc_id"]] = seen.get(case["doc_id"], 0) + 1
+        name = f"{report['document_ids'].index(case['doc_id']) + 1}.{seen[case['doc_id']]}"
+        v1, v2 = ("violated" if case[k] else "ok" for k in ("v1_violated", "v2_violated"))
+        print(f"| {name} | {case['kind']} | {v1} | {v2} | {case['v2_outcome']} |")
+
+
 def cmd_inhouse_compare(args) -> None:
     """Two `inhouse-score` reports of the same gold, side by side.  Refuses (exit
     2) two reports that do not measure the same thing: another format (a /2
@@ -1890,6 +1912,10 @@ def main() -> None:
     p.add_argument("--from", dest="source", choices=("run", "bundle"), default="run",
                    help="score the runner's predictions (default) or the bundle the run wrote")
     p.set_defaults(fn=cmd_inhouse_score)
+
+    p = sub.add_parser("inhouse-negatives")
+    p.add_argument("name", help="run under data/eval/inhouse-runs/<name> (its bundles are replayed)")
+    p.set_defaults(fn=cmd_inhouse_negatives)
 
     p = sub.add_parser("inhouse-compare")
     p.add_argument("a", help="score.json or score-bundle.json of the reference run")

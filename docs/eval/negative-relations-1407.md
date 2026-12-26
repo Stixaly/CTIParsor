@@ -6,7 +6,7 @@ Per [ADR-0119](../adr/0119-the-assertion-status-of-a-relationship.md), an explic
 
 ## Backward compatibility
 
-- `evaluation.bundle.project()` keeps `relations` in its historical `{source, type, target}` shape and adds a parallel `relation_assertions` list (same index order) carrying `polarity`, `raw_polarity`, `assertion_status`, `assertion_attribution`, `start_time`, and `stop_time`.
+- `evaluation.bundle.project()` keeps `relations` in its historical `{source, type, target}` shape and adds a parallel `relation_assertions` list (same index order) carrying `polarity`, `raw_polarity`, `modality`, `epoch`, `assertion_source`, `start_time`, and `stop_time`.
 - `evaluation.inhouse.score()` and `evaluation.inhouse.score_bundle()` keep `out["negatives"]` and `out["relations"]` unchanged (legacy v1 semantics).
 - New fields emitted alongside the legacy ones:
   - `out["negatives_v2"]`: polarity-aware negative scoring (`version`, `cases`, `violated`, `properly_denied`, `absent`, `unknown_status`, `contradictory`, `temporal_split`, `details`).
@@ -14,7 +14,17 @@ Per [ADR-0119](../adr/0119-the-assertion-status-of-a-relationship.md), an explic
 
 ## Polarity propagation and alias merging
 
-`evaluation.bundle.project()` normalizes `x_assertion_polarity` (strip + lowercase) into `"affirmed"`, `"denied"`, `"hypothetical"`, `"uncertain"`, or `None` when absent or unrecognized. The raw lowercased value is preserved in `raw_polarity` for diagnostics. `x_assertion_status`, `x_assertion_attribution`, `start_time`, and `stop_time` are propagated as trimmed strings or `None`.
+`evaluation.bundle.project()` normalizes `x_assertion_polarity` (strip + lowercase) into `"affirmed"`, `"denied"`, `"hypothetical"`, `"uncertain"`, or `None` when absent or unrecognized. The raw lowercased value is preserved in `raw_polarity` for diagnostics. The other fields are propagated as trimmed strings or `None`:
+
+| Property of the relationship | Values Stage 4 writes | Use in the score |
+|---|---|---|
+| `x_assertion_polarity` | `affirmed`, `denied` | Decides the outcome |
+| `start_time`, `stop_time` | Dates | Separate two opposite polarities (`temporal_split`) |
+| `x_assertion_modality` | `certain`, `probable`, `hypothetical` | None: reported in `unscored` |
+| `x_assertion_epoch` | `current`, `past` | None: reported in `unscored` |
+| `x_assertion_source` | `report`, `named_third_party` | None: reported in `unscored` |
+
+An affirmed claim counts as a violation even when its modality is `hypothetical`: whether it should is the policy decision of #1047. Stage 4 never writes the polarities `hypothetical` and `uncertain`, which the score accepts from other bundles. A bundle from before ADR-0119 carries none of these properties, and its relations are `unknown_status`.
 
 In `evaluation.inhouse`, assertions are grouped as a list/multiset per normalized `(source, type, target)` triple *after* alias resolution (`end(source)`, `type`, `end(target)`). Multiple assertions on the same triple are never overwritten, whether they originate from the same entity name or from distinct aliases.
 
@@ -54,18 +64,62 @@ When `"relations"` is in `doc.layers`, `relations_polarity` excludes a normalize
 
 `evaluation.inhouse.compare_archived_bundles_v1_v2(bundle_dir, gold_dir, canonical)` replays archived STIX bundles against gold files offline (zero LLM calls) and returns `version`, `documents`, `document_ids`, `summary` (`v1`, `v2`, `delta`, `changed_case_count`, `no_diff`), `changed_cases`, `per_case`, and `unmatched_bundles`. It supports both `<gold_dir>/<doc_id>/gold.json` and flat `<gold_dir>/<doc_id>.json` layouts. When no negative verdict changes and no denied triple is excluded, `summary.no_diff` is `True` and `changed_cases` is empty.
 
-Archived bundle replay was **not** run in this checkout because `data/eval/inhouse` is not present in the worktree. To run it locally where the gold and archived bundles exist:
+`python -m evaluation inhouse-negatives <run>` runs it on `data/eval/inhouse-runs/<run>/bundles`, with the ATT&CK release of the run. It prints the totals, then one line per case. A case is named by the position of its report and its own position, so that the table names neither the report nor the claim.
 
-```bash
-python -c '
-import json
-from pathlib import Path
-from evaluation import inhouse
-report = inhouse.compare_archived_bundles_v1_v2(
-    Path("data/eval/inhouse-runs/<run>/bundles"),
-    Path("data/eval/inhouse"),
-    lambda t: t,
-)
-print(json.dumps(report["summary"], indent=2))
-'
-```
+### Replay of three archived runs
+
+Run on 2026-12-26, with no model call, on the eight reports of the in-house gold (36 negative cases: 24 techniques, 12 relations). The gold and the bundles are not in the repository: the figures can be reproduced only where these archives exist.
+Gold: `b056074a6a9e1c42`. Bundles: `72383ccd29304d48` (1.1.0), `86e84cc7ecf53822` (schema off), `ba65d12c8b6caa8e` (schema on). Each is the start of the SHA-256 of the list of the SHA-256 of its eight files, one per line, in the order of the file names. Model of the three runs: `qwen4-35b-a3b`, ATT&CK 19.2.
+
+| Run | Violations, v1 → v2 | Denied triples excluded | Stated relations, TP / FP / FN, v1 → v2 | F1, v1 → v2 |
+|---|---:|---:|---|---:|
+| `inhouse-rel-1.1.0-b60d6d07` (candidate 1.1.0) | 10 → 10 | 3 | 144 / 503 / 176 → 144 / 500 / 176 | 0.2978 → 0.2988 |
+| `schema955-off-r1` (schema off) | 12 → 12 | 0 | 106 / 312 / 214 → unchanged | 0.2873 → 0.2873 |
+| `schema955-on-r1` (schema on) | 9 → 9 | 0 | 108 / 339 / 212 → unchanged | 0.2816 → 0.2816 |
+
+No verdict on a negative case changes. The three denied relationships of the 1.1.0 bundles match no negative case: they only stop counting as false positives. The gain in F1 comes from the scoring, not from a better extraction.
+
+| Case | Kind | 1.1.0 | Schema off | Schema on | v1 and v2 differ |
+|---|---|---|---|---|---|
+| 1.1 | technique | `absent` | `technique_violation` | `absent` | no |
+| 1.2 | technique | `absent` | `technique_violation` | `absent` | no |
+| 1.3 | relation | `absent` | `absent` | `absent` | no |
+| 1.4 | relation | `absent` | `absent` | `absent` | no |
+| 1.5 | technique | `absent` | `absent` | `absent` | no |
+| 1.6 | technique | `absent` | `absent` | `absent` | no |
+| 1.7 | technique | `absent` | `technique_violation` | `absent` | no |
+| 2.1 | technique | `absent` | `absent` | `absent` | no |
+| 2.2 | technique | `absent` | `absent` | `absent` | no |
+| 2.3 | technique | `technique_violation` | `technique_violation` | `technique_violation` | no |
+| 2.4 | relation | `absent` | `absent` | `absent` | no |
+| 2.5 | relation | `absent` | `absent` | `absent` | no |
+| 2.6 | relation | `absent` | `absent` | `absent` | no |
+| 2.7 | technique | `absent` | `absent` | `absent` | no |
+| 4.1 | technique | `technique_violation` | `technique_violation` | `technique_violation` | no |
+| 4.2 | technique | `technique_violation` | `technique_violation` | `technique_violation` | no |
+| 4.3 | technique | `technique_violation` | `technique_violation` | `technique_violation` | no |
+| 4.4 | technique | `technique_violation` | `technique_violation` | `technique_violation` | no |
+| 4.5 | technique | `absent` | `absent` | `absent` | no |
+| 4.6 | technique | `technique_violation` | `technique_violation` | `technique_violation` | no |
+| 4.7 | technique | `absent` | `absent` | `absent` | no |
+| 4.8 | technique | `technique_violation` | `technique_violation` | `technique_violation` | no |
+| 4.9 | relation | `absent` | `absent` | `absent` | no |
+| 4.10 | relation | `absent` | `absent` | `absent` | no |
+| 4.11 | relation | `absent` | `absent` | `absent` | no |
+| 4.12 | relation | `absent` | `absent` | `absent` | no |
+| 4.13 | relation | `absent` | `absent` | `absent` | no |
+| 5.1 | relation | `affirmed_violation` | `absent` | `absent` | no |
+| 5.2 | relation | `absent` | `absent` | `absent` | no |
+| 5.3 | technique | `technique_violation` | `technique_violation` | `technique_violation` | no |
+| 6.1 | technique | `absent` | `absent` | `absent` | no |
+| 6.2 | technique | `technique_violation` | `technique_violation` | `technique_violation` | no |
+| 8.1 | technique | `absent` | `absent` | `absent` | no |
+| 8.2 | technique | `absent` | `absent` | `absent` | no |
+| 8.3 | technique | `absent` | `absent` | `absent` | no |
+| 8.4 | technique | `absent` | `absent` | `absent` | no |
+
+Nearly all the violations are techniques, which carry no polarity. On relations, one case out of 12 is violated, in one run.
+
+### Not settled
+
+Six relation cases and nine technique cases carry `why: "negated"` in the gold. `case_kind` reads them as `absent_or_ungrounded`, because a `why` is not an explicit marker. Whether each one is a denial written in the report is for the annotator to say (#933). It changes no figure above: `case_kind` is a label, no verdict depends on it.

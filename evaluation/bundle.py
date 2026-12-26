@@ -293,8 +293,9 @@ def project(bundle: dict) -> dict:
             "target": tgt,
             "polarity": _norm_polarity(raw_pol),
             "raw_polarity": _opt_str(o, "x_assertion_polarity", lower=True),
-            "assertion_status": _opt_str(o, "x_assertion_status", lower=True),
-            "assertion_attribution": _opt_str(o, "x_assertion_attribution"),
+            "modality": _opt_str(o, "x_assertion_modality", lower=True),
+            "epoch": _opt_str(o, "x_assertion_epoch", lower=True),
+            "assertion_source": _opt_str(o, "x_assertion_source", lower=True),
             "start_time": _opt_str(o, "start_time"),
             "stop_time": _opt_str(o, "stop_time"),
         })
