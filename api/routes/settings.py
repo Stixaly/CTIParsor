@@ -439,6 +439,9 @@ def patch_corpus(name: str, body: CorpusPatch):
     committed registry corpora, but there was no way to re-enable them from the UI
     without manually editing the YAML. ADR-0015 shipped seven corpora disabled,
     making them inaccessible without this endpoint.
+
+    A private corpus is accepted too, unlike the fetch and the removal: no git command
+    runs here, and the entry it rewrites is already in the local overlay (#1571).
     """
     corpus = next((c for c in merged_corpora(_CONFIG) if c.get("name") == name), None)
     if corpus is None:

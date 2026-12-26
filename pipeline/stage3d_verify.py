@@ -641,8 +641,9 @@ def verify_relationships(
     and a claim the blind answer does not retrieve goes to review),
     `multiclass` takes a four-class verdict instead of a boolean, and
     `paragraph_first` verifies against the paragraph of each claim's
-    extraction citation first, widening to the whole text only for the claims
-    nothing was found for there.
+    extraction citation first, widening to the whole text for every claim that
+    is not kept there — a claim refuted on its paragraph included, since the rest
+    of the text may state it (#1243, #1597).
 
     Issue #1269: `blind` combined with `hold_non_statement` is rejected
     explicitly (a warning is logged and the blind pass runs WITHOUT
@@ -713,8 +714,7 @@ def verify_relationships(
         lot_kept = lot_held = lot_removed = 0
         if pf:
             # Issue #962, variante 5: the paragraph of the extraction's citation
-            # first; widen to the whole text only for the claims nothing was
-            # found for there.
+            # first; widen to the whole text for the claims not kept there.
             passage = _citation_passage(text, [r.evidence_text for r in chunk])
             if passage is not None:
                 first = _verify_batch(passage, words(passage), chunk, llm_fn, system,

@@ -27,7 +27,7 @@ from api.db import (
     transaction,
 )
 from api.db_backend import DBConnection
-from api.logging_config import get_logger
+from api.logging_config import error_text, get_logger
 from api.response_models.upload import DuplicateDetail, DuplicateImportResponse, DuplicateReport, ImportSettings
 from pipeline import baseline_stix
 from pipeline.baseline_stix import MAX_BASELINE_BYTES, BaselineError, BaselineIndex, Intake
@@ -403,7 +403,7 @@ def _kick_checked_import(job_id: str) -> str:
             if row and row["status"] == "processing":
                 return "processing"
         except Exception as exc:
-            logger.error("Could not start queued import %s immediately: %s", job_id, exc)
+            logger.error("Could not start queued import %s immediately: %s", job_id, error_text(exc))
     return "queued"
 
 
@@ -429,7 +429,8 @@ def _fail_unqueued_job(job_id: str) -> str | None:
                     row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
                     return row[0] if row else None
     except Exception as exc:  # noqa: BLE001 — the caller answers either way
-        logger.error(f"[jobs] could not mark unqueued job {job_id} failed: {exc}")
+        logger.error(f"[jobs] could not mark unqueued job {job_id} failed: "
+                     f"{error_text(exc)}")
         return None
 
 
@@ -557,7 +558,8 @@ def start_job(
             if status == "failed":
                 dest.unlink(missing_ok=True)
             raise HTTPException(503, "The job could not be queued — try again in a few minutes.") from exc
-        logger.error(f"[jobs] job {job_id} is queued but its start reported an error: {exc}")
+        logger.error(f"[jobs] job {job_id} is queued but its start reported an error: "
+                     f"{error_text(exc)}")
         outcome = "queued"
     if outcome == "rejected":
         # Preserve the legacy failed history entry, but it no longer has a source.

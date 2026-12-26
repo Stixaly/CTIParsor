@@ -49,8 +49,10 @@ MAX_ASPECT = 6.0
 # icon measured on that capture is 112 x 150 = 16,800 pt².
 MIN_FIGURE_AREA_PT2 = 40_000.0   # ~200 x 200 pt, ~2.8 inches square
 
-# An image whose bytes repeat on this many pages is furniture: a running header,
-# a footer logo, a watermark.  Counted per document, not per page.
+# An image at the same place and of the same size (its box, not its bytes: the
+# bytes are not read before the triage) on this many pages is furniture: a running
+# header, a footer logo, a watermark.  Counted per document, not per page.  A
+# different figure at the same box is dropped too (#1678).
 REPEAT_PAGE_LIMIT = 3
 
 # 150 DPI is what the ADR-0032 probe used.  Crops are a fraction of a page, so
@@ -400,7 +402,10 @@ def read_figures(pdf_path: Path | str, backend: VisionBackend,
     # happened to finish in.  `inject` and `inject_append` number ordinals by
     # enumerating this list, so that made a figure printed lower on the page
     # carry the lower ordinal.
-    results.sort(key=lambda x: (x[0].page, x[0].bbox[1], x[0].bbox[0]))
+    # Two candidates with the same box on the same page keep the order find_figures gave them, not
+    # the order their reads finished in (#1682).
+    position = {id(cand): idx for idx, cand in enumerate(candidates)}
+    results.sort(key=lambda x: (x[0].page, x[0].bbox[1], x[0].bbox[0], position[id(x[0])]))
     return results
 
 

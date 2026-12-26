@@ -38,6 +38,16 @@ def _load() -> dict:
             isinstance(data.get(key, []), list) for key in ("techniques", "tactics")):
         logger.error(f"Index {path.name} is not an object with 'techniques' and 'tactics' lists; ignored")
         return {"techniques": [], "tactics": []}
+    # lookup_by_id and search read every entry's id and name: an entry without them is dropped here,
+    # not raised on at each lookup (#1633).
+    for key in ("techniques", "tactics"):
+        entries = data.get(key, [])
+        kept = [e for e in entries if isinstance(e, dict) and isinstance(e.get("id"), str)
+                and isinstance(e.get("name"), str)]
+        if len(kept) != len(entries):
+            logger.error(f"Index {path.name}: {len(entries) - len(kept)} {key} entries without a string id "
+                         "and name ignored")
+        data[key] = kept
     return data
 
 

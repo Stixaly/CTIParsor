@@ -405,9 +405,11 @@ def _is_advisory_noise(sentence: str) -> bool:
     if _TABLE_CAPTION_PATTERN.search(sentence):
         return True
     tokens = sentence.split()[:8]
-    for token in tokens:
+    for token, following in zip(tokens, tokens[1:] + [""], strict=False):
         stripped = _strip_non_letters(token)
         if not stripped:
+            continue
+        if following == "of":            # "Use of stolen credentials enabled ...": a noun, not advice (#1669)
             continue
         if stripped[0].isupper() and stripped.lower() in _ADVISORY_VERBS:
             return True

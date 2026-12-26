@@ -191,7 +191,7 @@ def ingest(file_path: str) -> str:
     elif suffix in (".html", ".htm"):
         raw = _read_corrupt_as_value_error(path, _read_html, "HTML")
     elif suffix in (".txt", ".md"):
-        raw = path.read_text(encoding="utf-8", errors="replace")
+        raw = _read_text(path)
     else:
         raise ValueError(f"Format non supporté : {suffix}. "
                          f"Formats acceptés : pdf, docx, pptx, xlsx, csv, html, htm, txt, md")
@@ -2223,8 +2223,9 @@ def _read_html_source(path: Path) -> str:
                 else:
                     _html_note("UTF-16 bytes damaged: invalid units replaced")
                     text = body.decode(encoding, errors="replace")
-            code_unit_bytes = 2 if encoding.startswith("utf-16") else 1
-            prefix = text[:_HTML_PRESCAN_BYTES // code_unit_bytes]
+            # The window is bytes, decoded in the encoding of the BOM: a character count read up to 2 KB
+            # of multi-byte UTF-8 (#1683).
+            prefix = body[:_HTML_PRESCAN_BYTES].decode(encoding, errors="ignore")
             declared = _html_declared_encoding(_html_charset_labels(prefix))
             if declared and declared != encoding and not (encoding.startswith("utf-16") and declared == "utf-16"):
                 _html_note("declaration does not match byte order mark")
@@ -2241,6 +2242,65 @@ def _read_html_source(path: Path) -> str:
 
 def _read_html(path: Path) -> str:
     return html_to_text(_read_html_source(path))
+
+
+# Byte order marks of the plain-text formats (#1652).  UTF-32 first: its little-endian mark
+# starts with the UTF-16 one.
+_TEXT_BOMS = (
+    (codecs.BOM_UTF32_LE, "utf-32-le"),
+    (codecs.BOM_UTF32_BE, "utf-32-be"),
+    (codecs.BOM_UTF8, "utf-8"),
+    (codecs.BOM_UTF16_LE, "utf-16-le"),
+    (codecs.BOM_UTF16_BE, "utf-16-be"),
+)
+# How much of a text file tells UTF-16 without a byte order mark from other bytes.
+_TEXT_SNIFF_BYTES = 4096
+_TEXT_CONTROL_RE = compile_pattern(r"[\x00-\x08\x0e-\x19\x1b-\x1f\x7f-\x9f]")   # not form feed, nor Ctrl-Z
+
+
+def _bomless_utf16(raw: bytes) -> str | None:
+    """The text of UTF-16 written without a byte order mark, or None.  Mostly ASCII text puts a
+    zero byte on every other position; the decoded text must then hold no control character,
+    so binary data with that pattern is not taken for text (#1652).  NULs at the end and a last
+    odd byte (a file cut short) are left out."""
+    sample = raw[:_TEXT_SNIFF_BYTES]
+    pairs = len(sample) // 2
+    if pairs == 0:
+        return None
+    if sample[1:2 * pairs:2].count(0) * 2 > pairs:
+        encoding = "utf-16-le"
+    elif sample[0:2 * pairs:2].count(0) * 2 > pairs:
+        encoding = "utf-16-be"
+    else:
+        return None
+    text = _strict(raw[:len(raw) // 2 * 2], encoding)
+    if text is None or _TEXT_CONTROL_RE.search(text.rstrip("\x00")):
+        return None
+    if len(raw) % 2:
+        _note_once(f"text encoding: last byte of {encoding} text left out")
+    return text.rstrip("\x00")
+
+
+def _read_text(path: Path) -> str:
+    """The text of a .txt or .md file.  A byte order mark or UTF-16 without one is decoded as
+    such (#1652): Notepad writes UTF-16 by default, and read as UTF-8 it came out as NUL-laden text."""
+    raw = path.read_bytes()
+    for bom, encoding in _TEXT_BOMS:
+        if raw.startswith(bom):
+            body = raw[len(bom):]
+            text = _strict(body, encoding)
+            if text is None:
+                _note_once(f"text encoding: invalid {encoding} bytes replaced")
+                text = body.decode(encoding, errors="replace")
+            break
+    else:
+        text = _bomless_utf16(raw)
+        if text is None:
+            text = raw.decode("utf-8", errors="replace")
+    if "\x00" in text:
+        _note_once("text encoding: NUL characters in the text, the encoding may be misread")
+    # Match the previous read_text() universal newline handling.
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def chunk_text(text: str, max_chars: int = 3000, overlap: int = 400) -> list[str]:
