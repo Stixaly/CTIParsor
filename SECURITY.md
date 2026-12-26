@@ -240,11 +240,24 @@ operator or an analyst; the running service makes no other outbound call:
 - **URLs an analyst submits** for capture (`POST /api/ingest/url`): the page, the
   subresources its renderer requests and the redirects they answer with
   (`pipeline/web_capture.py`);
-- **model downloads** from the Hugging Face hub, once, then cached (`docker/entrypoint.sh`).
+- **model downloads** from the Hugging Face hub: at the bootstrap (`docker/entrypoint.sh`), or
+  at the first analysis that needs a model absent from the cache. A cached model is read
+  without a request. The name of the model is sent, and
+  `HF_TOKEN` when it is set.
+
+[docs/network-egress.md](docs/network-egress.md) describes each of these flows: what is sent,
+the rule that applies, and what happens on a refusal or an outage.
 
 Installing and maintaining CTIParsor uses the network too: the Python and npm packages, the
 images, and the scripts an operator runs by hand, such as `scripts/download_attack.py` and
-`scripts/audit_cti_corpora.py`. None of these scripts sends report content.
+`scripts/audit_cti_corpora.py`. These send no report
+content. Two other kinds do, when an operator runs them:
+
+- `scripts/probe_vlm_figures.py` sends pages of the PDF files it is given to a vision model,
+  under the same TLP rule as an analysis;
+- the evaluation tools (`python -m evaluation`, and the measuring scripts of `scripts/`) send
+  the documents of an evaluation set to the configured model. Not all of them apply the TLP
+  rule: run them only on documents that this provider may receive.
 
 With no API key the pipeline still produces valid STIX.
 

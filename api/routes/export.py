@@ -411,11 +411,26 @@ def _export_input(job_id: str, destination: str) -> tuple[dict, bytes]:
             "detail": "a validated STIX bundle is required",
         })
     _refuse_stale(stale)
+    bundle = job["bundle_json"].encode("utf-8")
+    max_bundle = env_int("OPENCTI_MAX_BUNDLE_BYTES", default=DEFAULT_MAX_BUNDLE_BYTES)
+    if len(bundle) > max_bundle:
+        raise HTTPException(409, f"the bundle is {len(bundle)} bytes, above the export cap of {max_bundle}")
     job_tlp = job["tlp_level"] or tlp_default()
     # the push too: a stored TLP outside the vocabulary is a 409, not a ValueError in tlp_at_least (#1570)
     if job_tlp not in TLP_LEVELS or dest["max_tlp"] not in TLP_LEVELS:
         raise HTTPException(409, "the job or destination TLP is unrecognized")
-    # fail-closed: the job's TLP must be at most as restrictive as the destination's max
+    # The marking written in the bundle counts too, as in the TAXII push: STIX_TLP may have
+    # changed since a report without its own marking was finalized (#713).
+    try:
+        parsed = parse_json_bounded(bundle)
+        bundle_tlp = extract_bundle_tlp(parsed) if isinstance(parsed, dict) else None
+    except ResponseError:
+        raise HTTPException(409, "the stored bundle is not usable") from None
+    except TaxiiTlpError as exc:
+        raise HTTPException(409, f"the TLP of the bundle is unrecognized: {one_line(str(exc), limit=200)}") from None
+    if bundle_tlp is not None and TLP_LEVELS.index(bundle_tlp) > TLP_LEVELS.index(job_tlp):
+        job_tlp = bundle_tlp
+    # fail-closed: the more restrictive of the two must be within the destination's max
     if not tlp_at_least(dest["max_tlp"], job_tlp):
         raise HTTPException(409, detail={
             "error": "tlp_too_high",
@@ -423,10 +438,6 @@ def _export_input(job_id: str, destination: str) -> tuple[dict, bytes]:
             "destination_max_tlp": dest["max_tlp"],
             "detail": f"job TLP:{job_tlp} is above the TLP:{dest['max_tlp']} this destination accepts",
         })
-    bundle = job["bundle_json"].encode("utf-8")
-    max_bundle = env_int("OPENCTI_MAX_BUNDLE_BYTES", default=DEFAULT_MAX_BUNDLE_BYTES)
-    if len(bundle) > max_bundle:
-        raise HTTPException(409, f"the bundle is {len(bundle)} bytes, above the export cap of {max_bundle}")
     return dict(dest), bundle
 
 
