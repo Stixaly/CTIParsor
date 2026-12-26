@@ -143,9 +143,10 @@ def score_after_review(conn, job_id: str, doc: inhouse.InhouseDoc) -> dict:
     g = doc.gold
     out: dict[str, metrics.Counts] = {}
     if "entities" in doc.layers:
+        # only the types the layer annotates, as inhouse.score: an accepted IoC is not a FP here
         pred_ent: list[tuple[str, str]] = [(r["entity_type"], r["value"]) for r in conn.execute(
             "SELECT entity_type, value FROM entities WHERE job_id=? AND accepted=1", (job_id,),
-        ).fetchall()]
+        ).fetchall() if r["entity_type"] in inhouse.ENTITY_LAYER_TYPES]
         gold_ent: list[tuple[str, str, set[str]]] = [
             (e["type"], e["value"], set(e.get("aliases") or [])) for e in g.get("entities", [])
         ]

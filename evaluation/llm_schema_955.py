@@ -38,8 +38,26 @@ from pathlib import Path
 from typing import Any
 
 from evaluation.__main__ import OUT, cmd_inhouse_run
+from evaluation.coref_951 import MAX_RUN_BYTES, _read_capped
 
 KINDS = ("whole", "wrapped", "broken", "empty")
+
+
+def _journal_lines(path: Path) -> list[str]:
+    """The non-empty lines of a calls.jsonl, read bounded like every run file (#1654).
+    A line that is not JSON is refused by its number."""
+    try:
+        lines = _read_capped(path, MAX_RUN_BYTES).splitlines()
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    for n, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            json.loads(line)
+        except ValueError:
+            raise SystemExit(f"{path.name}: line {n} is not JSON") from None
+    return [line for line in lines if line.strip()]
 
 
 def read_answer(raw: str) -> tuple[str, Any]:
@@ -118,8 +136,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     done = {p.stem for p in (run_dir / "docs").glob("*.json")}
     if path.exists():
-        kept = [line for line in path.read_text(encoding="utf-8").splitlines()
-                if json.loads(line)["doc_id"] in done]
+        kept = [line for line in _journal_lines(path) if json.loads(line)["doc_id"] in done]
         path.write_text("".join(line + "\n" for line in kept), encoding="utf-8")
     current: dict = {}
     run_file = main._run_file
@@ -188,7 +205,7 @@ def journal(name: str) -> list[dict]:
         raise SystemExit(f"{name}: no calls.jsonl, this run was not made with `run`")
     if len(found) > 1:
         raise SystemExit(f"{name}: a run of this name exists in inhouse-runs and in runs, rename one")
-    return [json.loads(line) for line in found[0].read_text(encoding="utf-8").splitlines()]
+    return [json.loads(line) for line in _journal_lines(found[0])]
 
 
 def cmd_report(args: argparse.Namespace) -> None:

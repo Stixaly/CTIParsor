@@ -473,6 +473,32 @@ def simulate_unconfirmed_spacy(per_doc: list[dict]) -> dict:
 # ── Commande ─────────────────────────────────────────────────────────────────
 
 
+def campaign_contexts(docs: list[str], preds: dict, golds: dict) -> tuple[dict[str, set[str]], list[str]]:
+    """The campaign-context names of each document, and the documents whose source
+    is missing or unreadable: their context is empty, so they are named and
+    counted, not measured silently without context (#1646)."""
+    from pipeline.stage1_ingestion import ingest
+
+    ctx_by_doc: dict[str, set[str]] = {}
+    unreadable: list[str] = []
+    for d in docs:
+        src = next((INHOUSE / d).glob("source.*"), None)
+        if src is None:
+            unreadable.append(d)
+            continue
+        names = [e.get("value", "") for e in preds[d].get("entities", [])] + [
+            e.get("value", "") for e in golds[d].get("entities", [])
+        ]
+        try:
+            ctx_by_doc[d] = campaign_context_names(ingest(str(src)), names)
+        except Exception as exc:  # noqa: BLE001 — named and counted below: no context rule for this doc
+            print(f"avertissement : source illisible, contexte vide pour {d} ({type(exc).__name__})",
+                  file=sys.stderr)
+            unreadable.append(d)
+            ctx_by_doc[d] = set()
+    return ctx_by_doc, unreadable
+
+
 def _run_dir(name: str) -> Path:
     """The resolved directory of a recorded run.  A name that escapes RUNS
     (`..`, `.`, a symlink pointing out, ...) is refused — resolve, then
@@ -613,21 +639,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"après : {spacy['after']}")
 
     rule = None
+    unreadable_ctx: list[str] = []
     if not args.no_text:
-        from pipeline.stage1_ingestion import ingest
-
-        ctx_by_doc: dict[str, set[str]] = {}
-        for d in docs:
-            src = next((INHOUSE / d).glob("source.*"), None)
-            if src is None:
-                continue
-            names = [e.get("value", "") for e in preds[d].get("entities", [])] + [
-                e.get("value", "") for e in golds[d].get("entities", [])
-            ]
-            try:
-                ctx_by_doc[d] = campaign_context_names(ingest(str(src)), names)
-            except Exception:  # noqa: BLE001 — unreadable source: no context rule
-                ctx_by_doc[d] = set()
+        ctx_by_doc, unreadable_ctx = campaign_contexts(docs, preds, golds)
         rule = simulate_campaign_rule(
             [{**d, "context": ctx_by_doc.get(doc, set())} for d, doc in zip(per_doc, docs, strict=True)]
         )
@@ -652,6 +666,7 @@ def main(argv: list[str] | None = None) -> int:
                         "thresholds": sweep["thresholds"],
                     },
                     "campaign_rule": rule,
+                    "campaign_context_unreadable": unreadable_ctx,
                     "unconfirmed_spacy": spacy,
                 },
                 ensure_ascii=False,

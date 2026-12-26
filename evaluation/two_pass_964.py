@@ -284,6 +284,9 @@ def cmd_score(args) -> None:
     worker_timeout = int(os.environ.get("WORKER_JOB_TIMEOUT", "1800"))
     runs = {"free": free, "two_pass": two}
     doc_ids = sorted(set(free) & set(two))
+    # a run document the gold no longer has is named in the report, not scored (#1608)
+    no_gold = [d for d in doc_ids if d not in gold_docs]
+    doc_ids = [d for d in doc_ids if d in gold_docs]
     per_doc = {}
     totals = {m: {"tp": 0, "fp": 0, "fn": 0, "invented": 0} for m in runs}
     cost = {m: {"seconds": 0.0, "provider_calls": 0, "prompt_tokens": 0, "completion_tokens": 0,
@@ -344,6 +347,7 @@ def cmd_score(args) -> None:
                     "budget, extraction_calls below); the two-pass arm adds the pair "
                     "calls — that delta is the measured cost.",
         "worker_job_timeout_s": worker_timeout,
+        "documents_without_gold": no_gold,
         "per_doc": per_doc,
         "micro": {m: _pr(totals[m]) for m in totals},
         "cost": cost,

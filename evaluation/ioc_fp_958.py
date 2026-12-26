@@ -169,6 +169,7 @@ def diagnose_run(run: str = DEFAULT_RUN) -> dict:
         docs[p.stem] = json.loads(p.read_text(encoding="utf-8"))
     rows: list[dict] = []
     ctx_by_doc: dict[str, ioc_role.ReportContext] = {}
+    unreadable: list[dict] = []
     for doc_id, pred in sorted(docs.items()):
         gold_path = INHOUSE / doc_id / "gold.json"
         if not gold_path.exists():
@@ -178,8 +179,9 @@ def diagnose_run(run: str = DEFAULT_RUN) -> dict:
             continue
         try:
             text = _source_text(doc_id, gold)
-        except Exception:  # noqa: BLE001 — un source illisible : tout est "non localisé"
-            text = ""
+        except Exception as exc:  # noqa: BLE001 — named in the report, never a silent empty text
+            unreadable.append({"doc": doc_id, "error": f"{type(exc).__name__}: {exc}"})
+            continue
         ctx = ioc_role.ReportContext(text)
         ctx_by_doc[doc_id] = ctx
         fp = false_positives(pred, gold)
@@ -228,8 +230,11 @@ def diagnose_run(run: str = DEFAULT_RUN) -> dict:
             sco_counts["fp"] += cnt.fp
             sco_counts["fn"] += cnt.fn
         else:
-            indicated = {inhouse._ioc_norm(i["type"], i["value"])
-                         for i in pred.get("bundle_indicated", [])}
+            # None: the run record was written without a bundle, so no Indicator is measured (as inhouse.score)
+            listed = pred.get("bundle_indicated", [])
+            if listed is None:
+                continue
+            indicated = {inhouse._ioc_norm(i["type"], i["value"]) for i in listed}
         rctx: ioc_role.ReportContext | None = ctx_by_doc.get(doc_id)
         after = set()
         for t, v in indicated:
@@ -267,6 +272,7 @@ def diagnose_run(run: str = DEFAULT_RUN) -> dict:
               "exemples": [f'{r["doc"]} · {r["value"]}' for r in v[:5]]}
              for k, v in sorted(by_cause.items(), key=lambda kv: -len(kv[1]))]
     return {"run": run, "fp_total": len(rows), "table": table, "rows": rows,
+            "unreadable_sources": unreadable,
             "ioc_layer_entities": pr(ioc_counts),
             "ioc_layer_bundle_sco": pr(sco_counts),
             "indicator_before_role": pr(ind_before),
@@ -280,6 +286,11 @@ def render_markdown(rep: dict) -> str:
     L.append("")
     L.append(f"{rep['fp_total']} faux positifs IoC. La cause dominante décide de la suite.")
     L.append("")
+    if rep["unreadable_sources"]:
+        names = ", ".join(f"`{u['doc']}` ({u['error']})" for u in rep["unreadable_sources"])
+        L.append(f"**{len(rep['unreadable_sources'])} source(s) illisible(s), exclues de la table des causes "
+                 f"et sans règle de rôle rejouée** : {names}.")
+        L.append("")
     L.append("| Cause | FP | Exemples |")
     L.append("|---|--:|---|")
     for row in rep["table"]:
@@ -314,10 +325,7 @@ def render_markdown(rep: dict) -> str:
     L.append(f"Sur ce run, {n_role} FP sont retenus par les règles de rôle et "
              f"{n_undet} tombent en `undetermined` (aucune règle ne renvoie ce rôle : "
              f"les règles ne tranchent que quand elles lisent une tournure sûre). "
-             f"La cause dominante étant la lecture de figures/tableaux et les chaînes de code "
-             f"(hors périmètre du rôle), et aucun IoC gold n'étant retenu, la question LLM avec "
-             f"citation n'est pas justifiée sur ce jeu ; elle le redeviendra quand une règle "
-             f"laissera des cas `undetermined`. Mesure exécutée avec `SKIP_HEAVY_MODELS=1` "
+             f"La question LLM ne servirait qu'aux cas `undetermined`. Mesure exécutée avec `SKIP_HEAVY_MODELS=1` "
              f"(aucun modèle lourd : règles et listes seules).")
     L.append("")
     return "\n".join(L)

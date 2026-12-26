@@ -288,11 +288,9 @@ def test_indiscernable_pairs_denominator_counts_every_wrong_sub_prediction(monke
                         lambda release, run_release: (lambda tid: (tid or "").upper(), _StubCat()))
     report = tee.classify_run("r1", "dev")
     ind = report["indiscernable_180"]
-    # The (gold sub, predicted sibling sub) pair is counted twice — once as a missed
-    # gold (pred_sibling_sub), once as an exact-level FP (fp_wrong_sibling_sub) — and
-    # both are wrong-sub predictions the denominator must count.
-    assert ind["n_pairs"] == 2
-    assert ind["n_wrong_sub_pairs"] == 2                # red before the fix: 1
+    # One gold sub, one wrong sibling sub: one pair on each side of the ratio (#1634).
+    assert ind["n_pairs"] == 1
+    assert ind["n_wrong_sub_pairs"] == 1
 
 
 # ── Governance (bugrev-935): the three flags are recorded, overridable, contracted,

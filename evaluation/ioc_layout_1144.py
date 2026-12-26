@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from evaluation import inhouse, metrics
+from evaluation.__main__ import _bundle_json
 from models.schemas import EntityType, RawEntity
 from pipeline.ioc_attribution import attribute
 from pipeline.ioc_layout import ROW, TITLE, IocLayout, Support
@@ -65,12 +66,21 @@ def analyse(run_dir: Path, gold_dir: Path, text_dir: Path) -> dict[str, Any]:
     per_doc: dict[str, dict[str, int]] = {}
     lost: list[dict[str, str]] = []
     added: list[dict[str, Any]] = []
+    not_analysed: list[dict[str, str]] = []
     for path in sorted((run_dir / "docs").glob("*.json")):
         doc = golds.get(path.stem)
         if doc is None:
             continue
         rec = json.loads(path.read_text(encoding="utf-8"))
-        bundle = json.loads((run_dir / rec["bundle_file"]).read_text(encoding="utf-8"))
+        # a record the run could not finish, or without its ledger, has nothing to analyse: named, not a crash (#1603)
+        if "error" in rec or "ledger" not in rec:
+            not_analysed.append({"document": path.stem, "reason": "processing error" if "error" in rec
+                                 else "no ledger recorded"})
+            continue
+        bundle, why = _bundle_json(run_dir, rec)
+        if bundle is None:
+            not_analysed.append({"document": path.stem, "reason": why or "bundle is not a JSON object"})
+            continue
         text = (text_dir / f"{path.stem}.txt").read_text(encoding="utf-8")
         names = rfp.gold_names(doc.gold)
 
@@ -127,7 +137,7 @@ def analyse(run_dir: Path, gold_dir: Path, text_dir: Path) -> dict[str, Any]:
                               "layout": len(here["layout"]), "gold": len(wanted)}
     return {"run": run_dir.name, "scores": {k: _prf(v, sets["gold"]) for k, v in sets.items() if k != "gold"},
             "association_basis": dict(sorted(basis.items())), "abstentions": dict(sorted(reasons.items())),
-            "per_document": per_doc, "right_ones_held": lost, "added": added}
+            "per_document": per_doc, "right_ones_held": lost, "added": added, "not_analysed": not_analysed}
 
 
 def ingest_missing(gold_dir: Path, text_dir: Path) -> None:

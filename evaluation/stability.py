@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import re
 import sys
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
@@ -273,8 +274,12 @@ def _present(snap: Snapshot, pair: Pair) -> dict[str, bool]:
     # A URL without a scheme has no observable of its own: Stage 4 exports it as the
     # motif that quotes it.  Only the whole value counts: "/guide" is not "/guide2".
     in_motif = kind == "url" and any(f"'%://{value}%'" in p for p in snap.patterns)
+    # "192.0.2.1" is not in "192.0.2.10" (#1622), but it is in "C2_192.0.2.1" and next to a
+    # Chinese character: only what would make the value longer counts, a digit after a digit.
+    before, after = ("0-9" if value[at:][:1].isdigit() else "A-Za-z0-9" for at in (0, -1))
+    whole = re.compile(f"(?<![{before}]){re.escape(value)}(?![{after}])")
     return {
-        "ingestion": value in snap.text,
+        "ingestion": whole.search(snap.text) is not None,
         "extraction": pair in snap.extraction,
         "merge": pair in snap.merge,
         "export": pair in snap.export or in_motif,

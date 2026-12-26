@@ -1231,6 +1231,33 @@ def cmd_inhouse_run(args) -> None:
         print(f"{d.doc_id}: {'ERROR' if 'error' in record else 'ok'}", flush=True)
 
 
+def _bundle_json(run_dir: Path, rec: dict) -> tuple[dict | None, str]:
+    """The parsed bundle a run record names, or the reason it cannot be read.
+    The record is data, not a trusted path (secrev-934): the file must resolve
+    inside the run folder and match the hash the run recorded.  Read bounded
+    like a score report (#1659): the size is checked before the read."""
+    root = run_dir.resolve()
+    name = rec.get("bundle_file")
+    path = (root / name).resolve() if isinstance(name, str) and name else None
+    if path is None or not path.is_relative_to(root) or not path.is_file():
+        return None, "bundle missing"
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return None, "bundle missing"
+    if size > MAX_SCORE_BYTES:
+        return None, "bundle too large"
+    raw = path.read_bytes()[: MAX_SCORE_BYTES + 1]
+    if len(raw) > MAX_SCORE_BYTES:
+        return None, "bundle too large"
+    if hashlib.sha256(raw).hexdigest() != rec.get("bundle_sha256"):
+        return None, "bundle changed since the run (sha256)"
+    try:
+        return json.loads(raw), ""
+    except (ValueError, RecursionError):
+        return None, "bundle is not JSON"
+
+
 def _bundle_projection(run_dir: Path, rec: dict, run_format: int) -> tuple[dict | None, str]:
     """The projection of the bundle a run recorded for one document, or the
     reason it cannot be scored."""
@@ -1243,18 +1270,11 @@ def _bundle_projection(run_dir: Path, rec: dict, run_format: int) -> tuple[dict 
     verdict = rec.get("validation")
     if verdict != "validated":
         return None, f"verdict {verdict if verdict in ('invalid', 'unverified') else 'unknown'}"
-    root = run_dir.resolve()
-    name = rec["bundle_file"]
-    path = (root / name).resolve() if isinstance(name, str) and name else None
-    if path is None or not path.is_relative_to(root) or not path.is_file():
-        return None, "bundle missing"
-    raw = path.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != rec.get("bundle_sha256"):
-        return None, "bundle changed since the run (sha256)"
-    try:
-        parsed = json.loads(raw)
-    except (ValueError, RecursionError):
-        return None, "bundle is not JSON"
+    parsed, why = _bundle_json(run_dir, rec)
+    if why:
+        return None, why
+    if parsed is None:
+        return None, "bundle malformed"
     try:
         projection = bundle_eval.project(parsed)
     except (ValueError, TypeError, AttributeError, RecursionError):

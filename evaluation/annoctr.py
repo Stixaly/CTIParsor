@@ -111,11 +111,23 @@ def _vendor_date(doc_id: str) -> tuple[str, str]:
     return (parts[0], parts[1]) if len(parts) >= 2 else (doc_id, "")
 
 
+def _free(text: str, probe: str, shift: int, start: int, taken: dict[int, tuple[str, str]],
+          context: tuple[str, str]) -> int:
+    """The first occurrence of `probe` from `start` that no mention of another context has; -1 if none."""
+    i = text.find(probe, start)
+    while i >= 0 and taken.get(i + shift, context) != context:
+        i = text.find(probe, i + 1)
+    return i
+
+
 def locate_mentions(text: str, mentions: list[Mention]) -> int:
     """Set start/end on each mention from its left/right context.  Returns how
     many could not be found."""
     missing = 0
     cursor: dict[str, int] = {}
+    # Two techniques annotated on one passage share its offset and its context; a passage that
+    # the text repeats has another context, and gets the other occurrence (#1617).
+    taken: dict[int, tuple[str, str]] = {}
     for m in mentions:
         if not m.surface:
             missing += 1
@@ -129,11 +141,15 @@ def locate_mentions(text: str, mentions: list[Mention]) -> int:
         for probe, shift in probes:
             if not probe.strip():
                 continue
-            i = text.find(probe, cursor.get(probe, 0))
+            context = (m.context_left, m.context_right)
+            i = _free(text, probe, shift, cursor.get(probe, 0), taken, context)
+            if i < 0:
+                i = _free(text, probe, shift, 0, taken, context)
             if i < 0:
                 i = text.find(probe)
             if i >= 0:
                 found = i + shift
+                taken.setdefault(found, context)
                 cursor[probe] = i + 1
                 break
         if found is None:
@@ -165,46 +181,48 @@ def load(root: Path = DEFAULT_ROOT, splits: tuple[str, ...] = SPLITS,
                                       path.read_text(encoding="utf-8"),
                                       frozenset({"general", "cyber"}))
 
+        # A missing layer would read as reports without annotation: every prediction a false positive (#1595).
         link_file = root / "linking_mitre_only" / f"{split}.jsonl"
-        if link_file.exists():
-            for line in link_file.read_text(encoding="utf-8").splitlines():
-                if not line.strip():
-                    continue
-                r = json.loads(line)
-                doc = docs.get(r.get("document", ""))
-                if doc is None:
-                    continue
-                kind = "explicit" if r.get("entity_class") == "CE" else "implicit"
-                etype = r.get("entity_type", "")
-                mention = Mention(label="", surface=r.get("mention", ""), kind=kind,
-                                  context_left=r.get("_context_left", ""),
-                                  context_right=r.get("_context_right", ""))
-                if etype == "TECHNIQUE":
-                    tid = technique_id_from_url(r.get("label_link", ""))
-                    if tid:
-                        mention.label = tid
-                        doc.techniques.append(mention)
-                elif etype == "TACTIC":
-                    m = _TACTIC_URL.search(r.get("label_link", ""))
-                    if m:
-                        mention.label = m.group(1).upper()
-                        doc.tactics.append(mention)
-                elif etype in ENTITY_TYPE_MAP:
-                    _add_entity(doc, ENTITY_TYPE_MAP[etype], r.get("label_title") or mention.surface,
-                                mention.surface)
-
         ner_file = root / "ner_json" / f"{split}.json"
-        if ner_file.exists():
-            for line in ner_file.read_text(encoding="utf-8").splitlines():
-                if not line.strip():
-                    continue
-                r = json.loads(line)
-                doc = docs.get(r.get("id", "").rsplit("__", 1)[0])
-                if doc is None:
-                    continue
-                for etype_src, surface in _bio_spans(r.get("tokens", []), r.get("ne_tags", [])):
-                    if etype_src in ("LOC", "SECTOR"):
-                        _add_entity(doc, ENTITY_TYPE_MAP[etype_src], surface, surface)
+        for needed in (link_file, ner_file):
+            if not needed.is_file():
+                raise FileNotFoundError(f"AnnoCTR copy incomplete: {needed} is missing. Clone it again.")
+        for line in link_file.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            doc = docs.get(r.get("document", ""))
+            if doc is None:
+                continue
+            kind = "explicit" if r.get("entity_class") == "CE" else "implicit"
+            etype = r.get("entity_type", "")
+            mention = Mention(label="", surface=r.get("mention", ""), kind=kind,
+                              context_left=r.get("_context_left", ""),
+                              context_right=r.get("_context_right", ""))
+            if etype == "TECHNIQUE":
+                tid = technique_id_from_url(r.get("label_link", ""))
+                if tid:
+                    mention.label = tid
+                    doc.techniques.append(mention)
+            elif etype == "TACTIC":
+                m = _TACTIC_URL.search(r.get("label_link", ""))
+                if m:
+                    mention.label = m.group(1).upper()
+                    doc.tactics.append(mention)
+            elif etype in ENTITY_TYPE_MAP:
+                _add_entity(doc, ENTITY_TYPE_MAP[etype], r.get("label_title") or mention.surface,
+                            mention.surface)
+
+        for line in ner_file.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            doc = docs.get(r.get("id", "").rsplit("__", 1)[0])
+            if doc is None:
+                continue
+            for etype_src, surface in _bio_spans(r.get("tokens", []), r.get("ne_tags", [])):
+                if etype_src in ("LOC", "SECTOR"):
+                    _add_entity(doc, ENTITY_TYPE_MAP[etype_src], surface, surface)
 
     if include_general_only:
         # The cyber ids of every split, not only of the ones asked for: a train

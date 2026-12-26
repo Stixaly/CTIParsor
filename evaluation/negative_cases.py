@@ -349,6 +349,15 @@ def _load_doc_pred(run_dir: Path | None, doc_id: str) -> dict:
 _CLAIM_RE = re.compile(r'^(\d+)\. "([^"]+)" (\S+) "([^"]+)"$', re.MULTILINE)
 
 
+def _claims_in(prompt: str) -> list[tuple[str, str, str, str]]:
+    """The claims of a verifier prompt.  Only the block after its last "Claims:"
+    line: the report text comes first and may hold lines of the same shape (#1639)."""
+    _, marker, claims = prompt.rpartition("\nClaims:\n")
+    if not marker:
+        raise ValueError("no Claims: block in the verifier prompt: this simulation does not read the blind form")
+    return _CLAIM_RE.findall(claims)
+
+
 def _precision(neg: dict) -> float | None:
     """1 - retenus/cases : share des cas négatifs que le run ne viole pas."""
     return round(1 - neg["retenus"] / neg["total"], 4) if neg["total"] else None
@@ -436,7 +445,7 @@ def simulate(docs: list[inhouse.InhouseDoc], *, hold_non_statement: bool = True,
                 # La numérotation recommence à chaque batch : l'item se retrouve
                 # par son triple (unique par document dans build_items).
                 by_triple = {(it.source, it.type, it.target): it for it in _its}
-                for n, s, t, o in _CLAIM_RE.findall(user):
+                for n, s, t, o in _claims_in(user):
                     i = by_triple[(s, t, o)]
                     key = (i.doc_id, i.source, i.type, i.target)
                     if i.categorie in (vb.CATEGORIE_VRAIE, "niee_par_le_texte") and key in scenario:
