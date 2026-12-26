@@ -6816,6 +6816,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -7008,6 +7014,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../eval/campaign-f1-diagnostics-1366/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Campaign F1 Funnel Diagnostics (#1366)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../eval/campaign-fp-936/" class="md-nav__link">
         
   
@@ -7016,6 +7050,34 @@
     
   
     Diagnostic campagnes à F1 nul et précision basse malware/acteurs — issue #936 (run inhouse-bundle-5aa3e32)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/chunk-signal-filter-971/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Chunk Signal Filter Evaluation Harness (#971)
   
 
     
@@ -8192,6 +8254,34 @@
     
   
     Bounded Queue Priority, Aging Fairness, and Lease Recovery (#683)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/recall-regression-1365/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recall Regression Diagnostics for Tools and IoCs (#1365)
   
 
     
@@ -10801,29 +10891,28 @@ curl and scripts send neither header and are not affected.</p>
 <a id="__codelineno-36-8" name="__codelineno-36-8" href="#__codelineno-36-8"></a># without it (HTTP 503).  compose sets http://capture-proxy:3128, a Squid egress
 <a id="__codelineno-36-9" name="__codelineno-36-9" href="#__codelineno-36-9"></a># filter that lets the capture reach public addresses only and resolves and
 <a id="__codelineno-36-10" name="__codelineno-36-10" href="#__codelineno-36-10"></a># connects in one step, closing the DNS-rebinding gap for every request the
-<a id="__codelineno-36-11" name="__codelineno-36-11" href="#__codelineno-36-11"></a># capture makes, redirect hops included.  Without the proxy, the Playwright
-<a id="__codelineno-36-12" name="__codelineno-36-12" href="#__codelineno-36-12"></a># driver resolves the requests itself and ignores the Chromium DNS pin.
+<a id="__codelineno-36-11" name="__codelineno-36-11" href="#__codelineno-36-11"></a># capture makes, redirect hops included.  Without the proxy, the capture resolves
+<a id="__codelineno-36-12" name="__codelineno-36-12" href="#__codelineno-36-12"></a># the names a second time when it connects.  The proxy is http:// or https://.
 <a id="__codelineno-36-13" name="__codelineno-36-13" href="#__codelineno-36-13"></a># CTIPARSOR_CAPTURE_PROXY=
 <a id="__codelineno-36-14" name="__codelineno-36-14" href="#__codelineno-36-14"></a># Development and tests only: capture without the proxy.  The DNS-rebinding gap
 <a id="__codelineno-36-15" name="__codelineno-36-15" href="#__codelineno-36-15"></a># is then open, and each capture logs a warning saying so.
 <a id="__codelineno-36-16" name="__codelineno-36-16" href="#__codelineno-36-16"></a># CTIPARSOR_CAPTURE_ALLOW_DIRECT=false
-<a id="__codelineno-36-17" name="__codelineno-36-17" href="#__codelineno-36-17"></a># Largest response the capture keeps, in bytes (default 52428800, 50 MB).  A
-<a id="__codelineno-36-18" name="__codelineno-36-18" href="#__codelineno-36-18"></a># response whose Content-Length is above it is refused without its body being
-<a id="__codelineno-36-19" name="__codelineno-36-19" href="#__codelineno-36-19"></a># read; one that is larger once read is refused too.  Either way the request is
-<a id="__codelineno-36-20" name="__codelineno-36-20" href="#__codelineno-36-20"></a># blocked and counted, like a filtered resource.  Playwright holds the body in
-<a id="__codelineno-36-21" name="__codelineno-36-21" href="#__codelineno-36-21"></a># memory before the capture can measure it (route.fetch cannot stream), so an
-<a id="__codelineno-36-22" name="__codelineno-36-22" href="#__codelineno-36-22"></a># oversized response is read whole and then refused: the limit keeps it from the
-<a id="__codelineno-36-23" name="__codelineno-36-23" href="#__codelineno-36-23"></a># browser, it does not stop it being received; the 30 s timeout bounds the time.
-<a id="__codelineno-36-24" name="__codelineno-36-24" href="#__codelineno-36-24"></a># A value of 0 or below is taken as unset.
-<a id="__codelineno-36-25" name="__codelineno-36-25" href="#__codelineno-36-25"></a># CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES=52428800
+<a id="__codelineno-36-17" name="__codelineno-36-17" href="#__codelineno-36-17"></a># Largest response the capture keeps, in bytes (default 52428800, 50 MB).  It
+<a id="__codelineno-36-18" name="__codelineno-36-18" href="#__codelineno-36-18"></a># bounds what is received and what it decompresses to, while it is received: a
+<a id="__codelineno-36-19" name="__codelineno-36-19" href="#__codelineno-36-19"></a># response over it is dropped at that point, blocked and counted like a filtered
+<a id="__codelineno-36-20" name="__codelineno-36-20" href="#__codelineno-36-20"></a># resource.  At most six bodies over 1 MB are received at once.  gzip and
+<a id="__codelineno-36-21" name="__codelineno-36-21" href="#__codelineno-36-21"></a># deflate are read;
+<a id="__codelineno-36-22" name="__codelineno-36-22" href="#__codelineno-36-22"></a># another compression is refused, and the capture asks servers for none.
+<a id="__codelineno-36-23" name="__codelineno-36-23" href="#__codelineno-36-23"></a># A value of 0 or below is taken as unset.
+<a id="__codelineno-36-24" name="__codelineno-36-24" href="#__codelineno-36-24"></a># CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES=52428800
 </code></pre></div>
 <h3 id="why-the-proxy-is-required">Why the proxy is required<a class="headerlink" href="#why-the-proxy-is-required" title="Permanent link">&para;</a></h3>
 <p>The capture checks each address a host resolves to, then the browser or the
 driver resolves the name again and connects. An attacker's nameserver can answer
 differently the second time (DNS rebinding), so the check alone does not hold.
 The Squid proxy does its own resolution and connection in one step, which closes
-the gap. The redirect checks (#801) fetch each request through the Playwright
-driver, which ignores the Chromium DNS pin, so without the proxy
+the gap. The capture makes each request itself to check its redirects
+(#801), so the Chromium DNS pin does not cover them, and without the proxy
 nothing closes it for any request. That is why <code>CTIPARSOR_CAPTURE_PROXY</code> is required
 and <code>CTIPARSOR_CAPTURE_ALLOW_DIRECT=1</code> exists only for development and tests.</p>
 <p>The compose-level settings —

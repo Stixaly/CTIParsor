@@ -733,7 +733,15 @@
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/campaign-f1-diagnostics-1366/</loc>
+         <lastmod>2026-12-26</lastmod>
+    </url>
+    <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/campaign-fp-936/</loc>
+         <lastmod>2026-12-26</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/chunk-signal-filter-971/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
@@ -902,6 +910,10 @@
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/queue-priority-683/</loc>
+         <lastmod>2026-12-26</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/recall-regression-1365/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>

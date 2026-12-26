@@ -11,7 +11,7 @@
         <link rel="canonical" href="https://stixaly.github.io/CTIParsor/dev/eval/confidence-calibration-2026-12-17/">
       
       
-        <link rel="prev" href="../campaign-fp-936/">
+        <link rel="prev" href="../chunk-signal-filter-971/">
       
       
         <link rel="next" href="../domain-and-file-shapes-1374/">
@@ -6340,6 +6340,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -6535,6 +6541,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../campaign-f1-diagnostics-1366/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Campaign F1 Funnel Diagnostics (#1366)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../campaign-fp-936/" class="md-nav__link">
         
   
@@ -6543,6 +6577,34 @@
     
   
     Diagnostic campagnes à F1 nul et précision basse malware/acteurs — issue #936 (run inhouse-bundle-5aa3e32)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../chunk-signal-filter-971/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Chunk Signal Filter Evaluation Harness (#971)
   
 
     
@@ -7863,6 +7925,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../recall-regression-1365/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recall Regression Diagnostics for Tools and IoCs (#1365)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../related-reports-694/" class="md-nav__link">
         
   
@@ -9022,6 +9112,137 @@
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>python -m evaluation calibration --inhouse inhouse-bundle-candidate   # run du 0,347 publié (2026-11)
 </code></pre></div>
 <p>Rapports JSON : <code>data/eval/calibration-&lt;run&gt;.json</code> (git-ignoré) ; table isotonique apprise sur AnnoCTR train+dev puis mesurée sur le jeu interne : <code>data/eval/calibration-isotonic-934.json</code>.</p>
+<blockquote>
+<p><strong>Correction du 2026-12-26 (#1580, #1581).</strong> Les couches <code>iocs</code>, <code>malware</code> et <code>threat_actor</code>, et tous les totaux d'auto-accept de cette page, sont trop hauts. L'outil comptait comme correct tout IoC absent du gold, et chaque répétition d'une entité déjà trouvée. Les runs sont les mêmes ; seul l'étiquetage change, et il suit maintenant <code>inhouse.score</code> et <code>metrics.score_entities</code>. Les tableaux plus bas gardent les valeurs du 2026-12-17.</p>
+<table>
+<thead>
+<tr>
+<th>run</th>
+<th>couche</th>
+<th style="text-align: right;">précision publiée</th>
+<th style="text-align: right;">précision corrigée</th>
+<th style="text-align: right;">ECE corrigée</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>qualified-vllm-inhouse-1</td>
+<td>iocs</td>
+<td style="text-align: right;">427/435 (0,982)</td>
+<td style="text-align: right;">169/427 (0,396)</td>
+<td style="text-align: right;">0,604</td>
+</tr>
+<tr>
+<td>qualified-vllm-inhouse-1</td>
+<td>malware</td>
+<td style="text-align: right;">115/428 (0,269)</td>
+<td style="text-align: right;">96/428 (0,224)</td>
+<td style="text-align: right;">0,598</td>
+</tr>
+<tr>
+<td>qualified-vllm-inhouse-1</td>
+<td>threat_actor</td>
+<td style="text-align: right;">29/77 (0,377)</td>
+<td style="text-align: right;">19/77 (0,247)</td>
+<td style="text-align: right;">0,602</td>
+</tr>
+<tr>
+<td>inhouse-bundle-candidate</td>
+<td>iocs</td>
+<td style="text-align: right;">320/328 (0,976)</td>
+<td style="text-align: right;">160/320 (0,500)</td>
+<td style="text-align: right;">0,500</td>
+</tr>
+<tr>
+<td>inhouse-bundle-candidate</td>
+<td>malware</td>
+<td style="text-align: right;">117/417 (0,281)</td>
+<td style="text-align: right;">98/417 (0,235)</td>
+<td style="text-align: right;">0,597</td>
+</tr>
+<tr>
+<td>inhouse-bundle-candidate</td>
+<td>threat_actor</td>
+<td style="text-align: right;">29/78 (0,372)</td>
+<td style="text-align: right;">20/78 (0,256)</td>
+<td style="text-align: right;">0,596</td>
+</tr>
+<tr>
+<td>inhouse-bundle-candidate</td>
+<td>tool</td>
+<td style="text-align: right;">65/95 (0,684)</td>
+<td style="text-align: right;">63/95 (0,663)</td>
+<td style="text-align: right;">0,280</td>
+</tr>
+<tr>
+<td>AnnoCTR dev</td>
+<td>malware</td>
+<td style="text-align: right;">36/93 (0,387)</td>
+<td style="text-align: right;">34/93 (0,366)</td>
+<td style="text-align: right;">0,441</td>
+</tr>
+<tr>
+<td>AnnoCTR dev</td>
+<td>threat_actor</td>
+<td style="text-align: right;">15/31 (0,484)</td>
+<td style="text-align: right;">14/31 (0,452)</td>
+<td style="text-align: right;">0,436</td>
+</tr>
+<tr>
+<td>AnnoCTR train</td>
+<td>malware</td>
+<td style="text-align: right;">175/718 (0,244)</td>
+<td style="text-align: right;">153/718 (0,213)</td>
+<td style="text-align: right;">0,633</td>
+</tr>
+<tr>
+<td>AnnoCTR train</td>
+<td>threat_actor</td>
+<td style="text-align: right;">85/476 (0,179)</td>
+<td style="text-align: right;">63/476 (0,132)</td>
+<td style="text-align: right;">0,730</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>auto-accept à 0,90, après plafonds</th>
+<th>publié</th>
+<th>corrigé</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AnnoCTR dev</td>
+<td>47/83 (0,566)</td>
+<td>44/83 (0,530)</td>
+</tr>
+<tr>
+<td>AnnoCTR train</td>
+<td>365/759 (0,481)</td>
+<td>343/759 (0,452)</td>
+</tr>
+<tr>
+<td>qualified-vllm-inhouse-1</td>
+<td>640/936 (0,684)</td>
+<td>372/928 (0,401)</td>
+</tr>
+<tr>
+<td>inhouse-bundle-candidate</td>
+<td>540/823 (0,656)</td>
+<td>370/815 (0,454)</td>
+</tr>
+<tr>
+<td>qualified-vllm-inhouse-1, avec tables isotoniques</td>
+<td>513/706 (0,727)</td>
+<td>255/698 (0,365)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Ce qui ne tient plus.</strong> La couche IoC n'est pas calibrée : 0,40 à 0,50 de précision pour une confiance de 1,0. Les tables isotoniques ne font plus monter la précision du palier 0,90 ; elles la font baisser de 0,401 à 0,365, parce qu'elles sortent des entités et gardent tous les IoC.</p>
+<p><strong>Ce qui tient.</strong> Les couches <code>relations</code>, <code>techniques</code>, <code>identity</code>, <code>location</code> et <code>campaign</code> ne changent pas, donc le plafond par mode de production (ADR-0134), mesuré sur les relations, non plus.</p>
+</blockquote>
 <p><strong>Unité.</strong> Un élément = une entité du run (avec sa source de production et sa confiance), une technique prédite, ou une relation distincte du bundle exporté (attributs de la première occurrence, dans l'ordre du bundle). <strong>Correct</strong> : entité partageant une forme normalisée avec une entité gold de même type (paire stricte de <code>metrics.score_entities</code>) ; IoC refangé/normalisé présent dans le gold <code>iocs</code> (moins les <code>observables</code> gold) ; technique dont le parent canonique est une technique gold ; relation dont le triplet normalisé (extrémités résolues aux noms gold, comme <code>inhouse.score_bundle</code>) est un triplet gold <em>stated</em>. <strong>Tranches</strong> de confiance 0-100 par dizaines, <code>90-100</code> au-dessus de 0,90, <code>none</code> sans score. <strong>ECE</strong> = Σ (n/N)·|précision − conf moy/100| sur les éléments scorés.</p>
 <p><strong>Disponibilité.</strong> Les runs AnnoCTR n'écrivent pas de bundle : la couche relations n'y a pas de confiance enregistrée (mesurée sur les runs internes à bundles uniquement). AnnoCTR n'annote pas de couche IoC : la couche iocs n'est mesurée que sur le jeu interne. Les techniques LLM (lignes <code>ttps</code>) n'ont pas de confiance enregistrée dans les runs (<code>none</code>) ; seules les techniques avec une ligne entité (source <code>ioc</code>, confiance 1,0) ont un score.</p>
 <h2 id="annoctr-dev--run-nerswap-e2e-cand-16-rapports">AnnoCTR dev — run <code>nerswap-e2e-cand</code> (16 rapports)<a class="headerlink" href="#annoctr-dev--run-nerswap-e2e-cand-16-rapports" title="Permanent link">&para;</a></h2>
