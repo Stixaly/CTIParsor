@@ -279,3 +279,20 @@ def test_a_failed_build_is_an_extractor_failure(monkeypatch):
     monkeypatch.setattr(c.subprocess, "run", _Run(None, returncode=1))
     with pytest.raises(c.ExtractError, match="boom"):
         c.openapi_schema()
+
+
+def test_the_values_and_the_default_of_a_whole_body_or_response_are_kept():
+    """#1656: they were dropped when the root entry took its media types."""
+    def schema(values: list[str], default: str) -> dict:
+        root = {"type": "string", "enum": values}
+        body = {**root, "default": default}
+        return {"paths": {"/api/a": {"post": {
+            "requestBody": {"required": True, "content": {"application/json": {"schema": body}}},
+            "responses": {"200": {"content": {"application/json": {"schema": root}}}}}}}}
+
+    old, new = c.openapi_entries(schema(["a", "b"], "a")), c.openapi_entries(schema(["b"], "b"))
+    assert old["POST /api/a body"] == {"required": True, "media": ["application/json"], "types": ["string"],
+                                       "enum": ["a", "b"], "default": "a"}
+    assert old["POST /api/a response:200"] == {"media": ["application/json"], "types": ["string"], "enum": ["a", "b"]}
+    changed = c._openapi_changed("POST /api/a body", old["POST /api/a body"], new["POST /api/a body"])
+    assert any("enum" in text for _, text in changed) and any("default" in text for _, text in changed)

@@ -506,15 +506,16 @@ def _flatten(schema: dict[str, Any], key: str, required: bool, side: str, compon
 def _flatten_content(content: dict[str, Any], key: str, desc: dict[str, Any], side: str,
                      components: dict[str, Any], out: Entries) -> None:
     """A request body or a response: `desc` (its media types; for a body,
-    whether it is required) and the JSON types of its schema (for a body, its
-    RESTRICTIONS too), then its fields."""
+    whether it is required) and the JSON types and allowed values of its schema
+    (for a body, its default and RESTRICTIONS too), then its fields."""
     schemas = [media["schema"] for media in content.values() if media.get("schema") is not None]
     if not schemas:
         _put(out, key, desc)
         return
     _flatten(_one(schemas), key, True, side, components, out)
     flat = out[key]
-    out[key] = {**desc, "types": flat["types"], **{name: flat[name] for name in RESTRICTIONS if name in flat}}
+    out[key] = {**desc, "types": flat["types"],
+                **{name: flat[name] for name in ("enum", "default", *RESTRICTIONS) if name in flat}}
 
 
 _VALIDATION_ERROR = "#/components/schemas/HTTPValidationError"
@@ -538,9 +539,9 @@ def openapi_entries(schema: dict[str, Any]) -> Entries:
 
         METHOD /path                                  deprecated
         METHOD /path param:<in>:<name>[...]           required, types, enum?, default?, RESTRICTIONS?
-        METHOD /path body                             required, media, types, RESTRICTIONS?
+        METHOD /path body                             required, media, types, enum?, default?, RESTRICTIONS?
         METHOD /path body.<field>[...]                required, types, enum?, default?, RESTRICTIONS?
-        METHOD /path response:<code>                  media, types (when it has a schema)
+        METHOD /path response:<code>                  media, types and enum? (when it has a schema)
         METHOD /path response:<code>.<field>[...]     required, types, enum?
         METHOD /path response:<code> header:<name>    required, types
 
