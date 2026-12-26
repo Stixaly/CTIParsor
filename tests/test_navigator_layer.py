@@ -138,10 +138,11 @@ def test_domain_specific_mitre_source_name_is_accepted(domain, technique):
 
 def test_same_id_from_two_recognized_sources_is_not_ambiguous():
     pattern = _pattern("T1059", x_mitre_domains=["enterprise-attack"],
+                       kill_chain_phases=[_phase("mitre-attack", "execution")],
                        external_references=[{"source_name": "mitre-attack", "external_id": "T1059"},
                                             {"source_name": "mitre-mobile-attack", "external_id": "T1059"}])
     layer, counts = _layer([pattern])
-    assert _scored_pairs(layer) == {("T1059", None)}
+    assert _scored_pairs(layer) == {("T1059", "execution")}
     assert counts == {"techniques": 1, "skipped": 0, "unknown_tactics": 0}
 
 
@@ -195,9 +196,9 @@ def test_unknown_tactic_is_ignored_even_in_the_selected_kill_chain(has_valid_pha
     if has_valid_phase:
         phases.append(_phase("mitre-attack", "execution"))
     layer, counts = _layer([_pattern("T1059", kill_chain_phases=phases)])
-    assert _scored_pairs(layer) == {("T1059", "execution" if has_valid_phase else None)}
+    assert _scored_pairs(layer) == ({("T1059", "execution")} if has_valid_phase else set())
     assert "unknown tactic: 1" in layer["description"]
-    assert counts["skipped"] == 0
+    assert counts["skipped"] == (0 if has_valid_phase else 1)
     assert counts["unknown_tactics"] == 1
 
 
@@ -235,9 +236,9 @@ def test_ambiguous_attack_ids_skip_the_pattern(reverse):
 
 
 def test_repeated_same_attack_id_is_not_ambiguous():
-    pattern = _pattern("T1059", x_mitre_domains=["enterprise-attack"])
+    pattern = _pattern("T1059", kill_chain_phases=[_phase("mitre-attack", "execution")])
     pattern["external_references"] *= 2
-    assert _scored_pairs(_layer([pattern])[0]) == {("T1059", None)}
+    assert _scored_pairs(_layer([pattern])[0]) == {("T1059", "execution")}
 
 
 def test_subtechnique_does_not_invent_parent_missing_from_domain():
@@ -299,18 +300,28 @@ def test_stage4_supplies_the_successor_of_a_revoked_id():
     assert {entry["techniqueID"] for entry in layer["techniques"] if "score" in entry} == {"T1685"}
 
 
-def test_parent_without_tactics_keeps_its_score_when_expanded():
+def test_parent_without_tactics_is_not_scored_by_its_child():
     parent = _pattern("T1059", x_mitre_domains=["enterprise-attack"])
     child = _pattern("T1059.001", kill_chain_phases=[_phase("mitre-attack", "execution")])
     layer, counts = _layer([child, parent])
     [parent_entry, child_entry] = layer["techniques"]
-    assert parent_entry["techniqueID"] == "T1059" and parent_entry["showSubtechniques"] is True
-    assert "tactic" not in parent_entry and parent_entry["score"] == 1
+    assert parent_entry == {"techniqueID": "T1059", "tactic": "execution", "showSubtechniques": True}
     assert child_entry["tactic"] == "execution" and child_entry["score"] == 1
-    assert counts == {"techniques": 2, "skipped": 0, "unknown_tactics": 0}
+    assert counts == {"techniques": 1, "skipped": 1, "unknown_tactics": 0}
 
 
-def test_malformed_patterns_are_skipped_or_exported_without_a_tactic():
+@pytest.mark.parametrize("phases", [[], [("mitre-attack", "unknown")], [("mitre-mobile-attack", "execution")]])
+def test_a_technique_without_a_tactic_of_the_matrix_is_counted_not_drawn(phases):
+    # An entry without a tactic is applied by Navigator to every tactic (#1613).
+    pattern = _pattern("T1059", x_mitre_domains=["enterprise-attack"],
+                       kill_chain_phases=[_phase(*phase) for phase in phases])
+    layer, counts = _layer([pattern])
+    assert layer["techniques"] == []
+    assert (counts["techniques"], counts["skipped"]) == (0, 1)
+    assert "no valid tactic for this domain: 1" in layer["description"]
+
+
+def test_malformed_patterns_are_skipped():
     objects = [
         None,
         {"type": "report", "name": "<script>hostile</script>"},
@@ -324,10 +335,8 @@ def test_malformed_patterns_are_skipped_or_exported_without_a_tactic():
         _pattern("T9994", x_mitre_domains=["mobile-attack"], kill_chain_phases=[_phase("mitre-attack", "execution")]),
     ]
     layer, counts = _layer(objects)
-    assert [(entry["techniqueID"], entry.get("tactic")) for entry in layer["techniques"]] == [
-        ("T1053", None), ("T1059", None),
-    ]
-    assert counts == {"techniques": 2, "skipped": 5, "unknown_tactics": 0}
+    assert layer["techniques"] == []
+    assert counts == {"techniques": 0, "skipped": 7, "unknown_tactics": 0}
     assert "unknown domain: 2" in layer["description"]
     assert "missing or invalid ATT&CK ID: 3" in layer["description"]
     malformed_objects: tuple[object, ...] = (None, {}, "not a list", [{"type": "report"}])
@@ -339,7 +348,7 @@ def test_malformed_patterns_are_skipped_or_exported_without_a_tactic():
 def test_comment_truncation_and_hostile_text(extra):
     text = '<script>alert("evidence")</script>\n'
     citation = text.ljust(MAX_COMMENT_CHARS + extra, "è")
-    attack = _pattern("T1059", x_mitre_domains=["enterprise-attack"], description=citation)
+    attack = _pattern("T1059", kill_chain_phases=[_phase("mitre-attack", "execution")], description=citation)
     layer, _ = _layer([attack], name=text, release=None)
     assert MAX_COMMENT_CHARS == 500
     assert layer["techniques"][0]["comment"] == citation[:500]

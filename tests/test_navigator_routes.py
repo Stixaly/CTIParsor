@@ -20,7 +20,8 @@ _STORED = json.dumps({"type": "bundle", "objects": [
     {"type": "report", "id": "report--nav", "name": _NAME},
     {"type": "attack-pattern", "id": "attack-pattern--example", "description": "Quotable evidence.",
       "x_ctiparsor_review_status": "human", "x_mitre_domains": ["enterprise-attack"],
-      "kill_chain_phases": [{"kill_chain_name": "mitre-attack", "phase_name": "evasion"}],
+      "kill_chain_phases": [{"kill_chain_name": "mitre-attack", "phase_name": "evasion"},
+                            {"kill_chain_name": "mitre-attack", "phase_name": "execution"}],
      "external_references": [{"source_name": "mitre-attack", "external_id": "T1059"}]},
     {"type": "attack-pattern", "external_references": [{"source_name": "mitre-attack", "external_id": "T1086"}]},
 ]})
@@ -62,7 +63,7 @@ def test_attachment_uses_the_stored_bundle_and_release(temp_db_client, temp_db):
     assert layer["versions"]["attack"] == "19"
     assert "unknown domain: 1" in layer["description"]
     assert "unknown tactic: 1" in layer["description"]
-    assert "tactic" not in layer["techniques"][0]
+    assert layer["techniques"][0]["tactic"] == "execution"
 
 
 @pytest.mark.parametrize("length", [79, 80, 81, 10_000])
