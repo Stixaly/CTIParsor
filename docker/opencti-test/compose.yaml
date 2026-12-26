@@ -105,7 +105,7 @@ services:
     depends_on: [redis, elasticsearch, minio, rabbitmq]
     restart: unless-stopped
   worker:
-    image: opencti/worker:7.261215.0@sha256:3a28739aba030e5801ee9e2751df189af8c76323c172ef03f5265c4ee228390f
+    image: opencti/worker:7.261223.0@sha256:522b818c74327eb47467ae6af64c5b7c0c4ed65ec0682967765c4605cbb3c27b
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN:?set it in .env}
