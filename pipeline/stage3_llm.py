@@ -1228,6 +1228,11 @@ class _ProviderNotConfigured(Exception):
         super().__init__(f"no client: {label} is not configured")
 
 
+class ProviderReplyWithoutChoices(Exception):
+    """The provider replied without any answer (an empty `choices`, as a content filter does).
+    Recorded as a failed request, not as a model that found nothing (#1601).  Not retried."""
+
+
 class _ProviderAnswer(str):
     """A provider's answer text, and whether the provider stopped it at the
     output-token ceiling (finish_reason "length", Anthropic "max_tokens")
@@ -1424,8 +1429,7 @@ def _call_openai_compatible_impl(client_param, model: str, system: str, user: st
         if isinstance(_ct, int) and not isinstance(_ct, bool):
             llm_stats.bump("provider_completion_tokens", _ct)
         if not response.choices:
-            logger.error(f"{label} returned an empty choices list (possible content filter)")
-            return ""
+            raise ProviderReplyWithoutChoices("empty choices list (possible content filter)")
         at_ceiling = getattr(response.choices[0], "finish_reason", None) == "length"
         content = response.choices[0].message.content
         if content is None:
@@ -2549,6 +2553,42 @@ def _attach_coref(result: "LLMEnrichmentResult", coref_res, text: str = "") -> "
     return result.model_copy(update={"relationships": rels, "rel_review": review})
 
 
+def _fit_prompt_lists(template: str, text: str, max_chars: int, fields: dict[str, str]) -> dict[str, str]:
+    """`fields` with the longest ones shortened, so that the prompt keeps its chunk.
+
+    fit_report cuts the chunk only.  Lists that fill the prompt by themselves left no chunk, and
+    _call_llm then cut the end of the prompt: the answer format (#1593).  They are shortened by whole
+    lines, longest first, and only when the chunk (up to half of the prompt) would not fit."""
+    fixed = len(fit_report(template, "", None, **dict.fromkeys(fields, ""))[0])
+    room = max_chars - fixed - min(len(text), max_chars // 2)
+    fitted = dict(fields)
+    if sum(map(len, fitted.values())) <= room:
+        return fitted
+    # The largest length every field can have: the shorter ones keep theirs.
+    share, left = max(room, 0), len(fitted)
+    for size in sorted(map(len, fitted.values())):
+        if size * left > share:
+            break
+        share, left = share - size, left - 1
+    limit = share // max(left, 1)
+    for name, value in fitted.items():
+        lines = value.split("\n")
+        note = "  ... and {} more lines (omitted to keep prompt size manageable)"
+        used = len(note.format(len(lines)))
+        if len(value) <= max(limit, used):      # a shorter section is not worth a note
+            continue
+        kept, head = 0, ""
+        while kept < len(lines) and used + len(lines[kept]) + 1 <= limit:
+            used += len(lines[kept]) + 1
+            head += lines[kept] + "\n"
+            kept += 1
+        if kept == 0 and limit > used + 1:      # one line longer than its share: its start
+            head = lines[0][:limit - used - 1] + "\n"
+        logger.warning(f"[Stage 3] {name}: {len(lines) - kept} of {len(lines)} lines not sent, the prompt is full")
+        fitted[name] = head + note.format(len(lines) - kept)
+    return fitted
+
+
 def enrich_chunk(
     text: str,
     detected_entities: list[RawEntity],
@@ -2670,15 +2710,15 @@ def enrich_chunk(
     user_template = _USER_PROMPT_NO_RELS_TEMPLATE if two_pass else _USER_PROMPT_TEMPLATE
     answer_schema = extraction_response_schema_no_rels() if two_pass else extraction_response_schema()
 
-    # Past the ceiling the CHUNK is cut, never the lists and answer format after it.
-    prompt, spotlight = fit_report(
-        user_template, text, _MAX_PROMPT_LENGTH,
-        doc_context=ctx_summary,
-        detected_ioc_entities=ioc_summary,
-        detected_gazetteer_entities=gaz_summary,
-        detected_semantic_ttps=sem_summary,
-        coref_notes=coref_notes,
-    )
+    # Past the ceiling the lists give way first, then the CHUNK is cut, never the answer format after it.
+    fields = _fit_prompt_lists(user_template, text, _MAX_PROMPT_LENGTH, {
+        "doc_context": ctx_summary,
+        "detected_ioc_entities": ioc_summary,
+        "detected_gazetteer_entities": gaz_summary,
+        "detected_semantic_ttps": sem_summary,
+        "coref_notes": coref_notes,
+    })
+    prompt, spotlight = fit_report(user_template, text, _MAX_PROMPT_LENGTH, **fields)
 
     # Validate prompt length
     if text not in prompt:

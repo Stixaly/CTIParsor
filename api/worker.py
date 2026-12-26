@@ -22,7 +22,7 @@ if str(_ROOT) not in sys.path:
 
 # Initialize logging
 from api.export_reconcile import mark_publication, settle_now
-from api.logging_config import get_logger, one_line
+from api.logging_config import error_text, get_logger, one_line
 
 logger = get_logger(__name__)
 
@@ -509,7 +509,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
                 _span = locate(_quote, report_text) if report_text else None
             except Exception as exc:   # locating must never fail a job
                 logger.warning(f"[Worker] job {job_id}: quote of {e.value} not located: "
-                               f"{type(exc).__name__}: {exc}")
+                               f"{error_text(exc)}")
                 _span = None
             _row = (*_row, _quote, "reported",
                     _span.start if _span is not None else None, _span.end if _span is not None else None)
@@ -550,7 +550,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
             return mentions_to_json(entity_mentions(report_text, name, quote=quote or None, index=_index))
         except Exception as exc:   # locating must never fail a job
             logger.warning(f"[Worker] job {job_id}: mentions of {name!r} not located: "
-                           f"{type(exc).__name__}: {exc}")
+                           f"{error_text(exc)}")
             return None
 
     def _llm_row(name: str, etype: str) -> tuple:
@@ -583,7 +583,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
                 # ... but it demotes the technique below as if the quote were
                 # not in the text: say it was the locator.
                 logger.warning(f"[Worker] job {job_id}: quote of {ttp.mitre_id or ttp.technique_name} not located "
-                               f"(locator error, graded as not found): {type(exc).__name__}: {exc}")
+                               f"(locator error, graded as not found): {error_text(exc)}")
                 _span = None
             if _span is not None:
                 # BOTH ends. `evidence_text` is the model's wording and
@@ -627,7 +627,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
                 _span = locate(_quote, report_text)
             except Exception as exc:   # locating must never fail a job
                 logger.warning(f"[Worker] job {job_id}: quote of held {held_ttp.attack_id} not located "
-                               f"(locator error): {type(exc).__name__}: {exc}")
+                               f"(locator error): {error_text(exc)}")
                 _span = None
             if _span is not None:
                 _start, _end = _span.start, _span.end
@@ -703,7 +703,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
                 _span = locate(_quote, report_text)
             except Exception as exc:   # locating must never fail a job
                 logger.warning(f"[Worker] job {job_id}: quote of held entity {held_ent.name!r} "
-                               f"not located (locator error): {type(exc).__name__}: {exc}")
+                               f"not located (locator error): {error_text(exc)}")
                 _span = None
             if _span is not None:
                 _start, _end = _span.start, _span.end
@@ -755,7 +755,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
                 _coref_col = _column_exists(conn, "relationships", "coref_chain_json")
             except Exception as exc:
                 logger.warning(f"[coref] job {job_id}: cannot tell whether coref_chain_json exists, "
-                               f"chains not stored: {exc}")
+                               f"chains not stored: {error_text(exc)}")
                 _coref_col = False
             if _coref_col:
                 _rel_rows = [_without_nul((*r, c)) for r, c in zip(_rel_rows, rel_chains, strict=True)]
@@ -884,7 +884,7 @@ def _apply_inherited_decisions(job_id: str) -> None:
                         )
         logger.info(f"[rerun] job {job_id}: {copied} review decision(s) inherited from job {parent}")
     except Exception as exc:
-        logger.warning(f"[rerun] inherited decisions skipped for job {job_id}: {exc}")
+        logger.warning(f"[rerun] inherited decisions skipped for job {job_id}: {error_text(exc)}")
 
 
 def _apply_auto_accept(job_id: str) -> None:
@@ -909,7 +909,7 @@ def _apply_auto_accept(job_id: str) -> None:
             f"{counts['control_sample']} left pending as control sample"
         )
     except Exception as exc:
-        logger.warning(f"[Worker] auto-accept skipped: {exc}")
+        logger.warning(f"[Worker] auto-accept skipped: {error_text(exc)}")
 
 
 def _load_policy() -> dict | None:
@@ -919,7 +919,7 @@ def _load_policy() -> dict | None:
     try:
         return load_relationship_policy()
     except Exception as exc:
-        logger.warning(f"[Worker] relationship policy not read, building without one: {exc}")
+        logger.warning(f"[Worker] relationship policy not read, building without one: {error_text(exc)}")
         return None
 
 
@@ -968,7 +968,7 @@ class _WorkerHooks(Hooks):
             except Exception as exc:
                 # A store that does not answer reads as "not cancelled": the run's next write
                 # fails on it anyway, and this check must not invent failures.
-                logger.warning(f"[cancel] job {self.job_id}: status not read ({exc})")
+                logger.warning(f"[cancel] job {self.job_id}: status not read ({error_text(exc)})")
                 return
             # Three signals, deliberately not the fiche's literal "status <> 'processing'":
             # in production _run_pipeline stamps `processing` before the run starts, and every
@@ -1134,7 +1134,7 @@ class _WorkerHooks(Hooks):
                                  (rc, now_iso(), self.job_id, *params))
                     conn.commit()
         except Exception as exc:
-            logger.warning(f"[run-config] not recorded for job {self.job_id}: {exc}")
+            logger.warning(f"[run-config] not recorded for job {self.job_id}: {error_text(exc)}")
 
 
 def _record_stage_report(job_id: str, stages: list[dict], owner_worker_id: str | None = None) -> None:
@@ -1158,7 +1158,7 @@ def _record_stage_report(job_id: str, stages: list[dict], owner_worker_id: str |
                              (json.dumps(rc), job_id, *params))
                 conn.commit()
     except Exception as exc:
-        logger.warning(f"[run-config] stage report not recorded for job {job_id}: {exc}")
+        logger.warning(f"[run-config] stage report not recorded for job {job_id}: {error_text(exc)}")
 
 
 def log_missing_optional_dependencies() -> None:
@@ -1233,8 +1233,8 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
 
         # Anti-resurrection (#1150): a cancel committed between the claim and this stamp
         # keeps the job cancelled -- the conditional UPDATE below never turns a `cancelled`
-        # row back into `processing`, and this subprocess leaves without writing anything,
-        # exactly as for a run aborted by RunAborted.
+        # row back into `processing`, nor, under a lease, a failed or completed one (#1563); this
+        # subprocess then leaves without writing anything, exactly as for a run aborted by RunAborted.
         with _lock:
             with get_conn() as conn:
                 # #1259: when this subprocess was spawned with a lease, the stamp also
@@ -1248,7 +1248,7 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
                 else:
                     cur = conn.execute(
                         "UPDATE jobs SET status='processing', updated_at=? "
-                        "WHERE id=? AND worker_id=? AND status <> 'cancelled'",
+                        "WHERE id=? AND worker_id=? AND status IN ('queued', 'processing')",
                         (now_iso(), job_id, owner_worker_id),
                     )
                 conn.commit()
@@ -1332,7 +1332,7 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
         # The baseline cannot be used (ADR-0090): the analyst's bundle is at fault, not the
         # code, so the reason is the message and there is no traceback to read.
         _finalize_job(job_id, "failed", _owner_worker_id, done={"status": "failed", "error": str(exc)})
-        logger.warning(f"[Worker] job {job_id}: the baseline cannot be used: {exc}")
+        logger.warning(f"[Worker] job {job_id}: the baseline cannot be used: {one_line(exc)}")
     except TimeoutError as exc:
         error_msg = str(exc)
         _finalize_job(job_id, "failed", _owner_worker_id, done={"status": "failed", "error": error_msg})
@@ -1397,7 +1397,7 @@ def _upload_path_for(job_id: str) -> str | None:
         if matches:
             return str(matches[0])
     except Exception as exc:
-        logger.warning(f"Failed to resolve upload path for {job_id}: {exc}")
+        logger.warning(f"Failed to resolve upload path for {job_id}: {error_text(exc)}")
     return None
 
 
@@ -1474,12 +1474,12 @@ def _spawn_job(job_id: str, file_path: str, original_filename: str,
                 })
             except Exception as exc:
                 logger.error(
-                    f"[Worker] Could not update job {jid} status after subprocess crash: {exc}"
+                    f"[Worker] Could not update job {jid} status after subprocess crash: {error_text(exc)}"
                 )
         try:
             on_exit(jid)
         except Exception as exc:
-            logger.error(f"[Worker] on_exit hook failed for job {jid}: {exc}")
+            logger.error(f"[Worker] on_exit hook failed for job {jid}: {error_text(exc)}")
 
     watcher = threading.Thread(
         target=_watch,
@@ -1549,14 +1549,14 @@ def run_pipeline_async(job_id: str, file_path: str, original_filename: str) -> s
     try:
         queue_loop.start_embedded().kick()
     except Exception as exc:
-        logger.error(f"[Worker] Could not kick the queue loop: {exc}")
+        logger.error(f"[Worker] Could not kick the queue loop: {error_text(exc)}")
     # The job is queued by now: this read only picks the answer's wording, so a
     # database error here must not reach the route, which would delete the
     # upload of a job the queue will run (#439).
     try:
         row = get_conn().execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
     except Exception as exc:  # noqa: BLE001
-        logger.error(f"[Worker] Could not read the status of queued job {job_id}: {exc}")
+        logger.error(f"[Worker] Could not read the status of queued job {job_id}: {error_text(exc)}")
         return "queued"
     return "started" if row and row["status"] == "processing" else "queued"
 
@@ -2085,7 +2085,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
                        upload_matches[0] if upload_matches else None)
         document_anchor = extract_anchor(str(_source) if _source else None, report_text)
     except Exception as exc:
-        logger.debug(f"[finalize] document anchor unavailable: {exc}")
+        logger.debug(f"[finalize] document anchor unavailable: {error_text(exc)}")
         document_anchor = None
 
     # The names that do not ship keep no alias (#975): the rows of this mode that are
@@ -2200,7 +2200,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         # Metadata never fails a finalize (the run does the same with its run
         # config).  No git_rev: freshness falls back to the run's revision, as
         # for a row built before this record existed.
-        logger.warning(f"[finalize] job {job_id}: build record not built: {type(exc).__name__}: {exc}")
+        logger.warning(f"[finalize] job {job_id}: build record not built: {error_text(exc)}")
         record = {"kind": kind, "built_at": utc_stamp(), "export_mode": mode,
                   "error": f"{type(exc).__name__}: {exc}"}
     build = json.dumps(record)
