@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, useMemo } from 'react'
 import { Search, AlertTriangle } from 'lucide-react'
 import { ENTITY_TYPE_LABELS } from '../types'
-import { TYPE_GROUPS, typeSoft, typeInk } from './review/tokens'
+import { TYPE_GROUPS, refang, storedValue, typeSoft, typeInk } from './review/tokens'
 import type { TextSelection } from '../types'
 
 // ── constants ─────────────────────────────────────────────────────────────────
@@ -26,17 +26,6 @@ interface ValidationResult {
   valid: boolean
   /** Short explanation of the expected format, shown in the warning dialog. */
   hint: string
-}
-
-// Undoes the defanging a report uses (evil[.]com, hxxps://, user[@]host.com), so a
-// defanged IoC copied from the text is checked as the value it stands for (#554).
-function refang(text: string): string {
-  return text
-    .replace(/^hxxp(s?)/i, 'http$1')
-    .replace(/\[:\/\/\]/g, '://')
-    .replace(/\[:\]/g, ':')
-    .replace(/\[\.\]|\(\.\)|\{\.\}/g, '.')
-    .replace(/\[at\]|\(at\)|\[@\]|\(@\)|\{@\}/gi, '@')
 }
 
 function validateIoC(text: string, type: string): ValidationResult | null {
@@ -207,7 +196,8 @@ export default function EntityPopover({
   }
 
   const confirmPick = (type: string) => {
-    onCreate?.(state.text, type)
+    // The value that was checked is the one that is stored: a report's "evil[.]com" is evil.com (#1605).
+    onCreate?.(storedValue(state.text, type), type)
     onClose()
   }
 

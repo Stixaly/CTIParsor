@@ -287,6 +287,14 @@ export default function Review() {
   const entitiesTruncated =
     serverEntityTotal !== null && !entLoading && remoteEntities.length < serverEntityTotal
 
+  // The same ceiling cuts the relationships (#1402).
+  const serverRelTotal = useMemo(() => {
+    const c = bundleMeta?.counts?.relationships
+    return c ? c.accepted + c.rejected + c.pending + c.held : null
+  }, [bundleMeta])
+  const relsTruncated =
+    serverRelTotal !== null && !relsLoading && remoteRels.length < serverRelTotal
+
   // #975 lot 2 (ADR-0139): the stored bundle's mapping ledger, which carries each
   // governed STIX property value with its citation and the emitted aliases.
   const { data: bundleLedger } = useQuery({
@@ -943,6 +951,10 @@ export default function Review() {
       const tgtId = (mark as HTMLElement)?.dataset?.eid
       dragStateRef.current = null; setDragState(null)
       if (tgtId && tgtId !== eid) {
+        // The text the drag selected on its way is not a second request: the mouseup
+        // that follows would read it and open another panel (#1600).
+        window.getSelection()?.removeAllRanges()
+        setPopover(null)
         setRelCreator({ srcId: eid, tgtId, x: e.clientX, y: e.clientY })
       }
     }
@@ -1746,10 +1758,13 @@ export default function Review() {
                 onReject={reject}
                 onReset={reset}
                 onChangeType={changeType}
-                onCreate={(text, x, y, selection) => setPopover({ mode: 'create', text, x, y, selection })}
+                onCreate={(text, x, y, selection) => {
+                  setRelCreator(null)       // one panel at a time (#1600)
+                  setPopover({ mode: 'create', text, x, y, selection })
+                }}
                 onMarkShiftClick={openRelCreatorFromShiftClick}
                 onMarkDragStart={onMarkDragStart}
-                onSelectionRelate={payload => setRelCreator(payload)}
+                onSelectionRelate={payload => { setPopover(null); setRelCreator(payload) }}
                 relEvidence={relEvidence}
                 relsForOverlay={localRels}
                 showRelArrows={relInDoc}
@@ -1841,6 +1856,7 @@ export default function Review() {
             return localEntities.find(e => e.value.toLowerCase() === v)?.enrichment_status ?? null
           }}
           onBulk={setRelsBulk}
+          serverTotal={relsTruncated ? serverRelTotal : null}
         />
       </div>
 

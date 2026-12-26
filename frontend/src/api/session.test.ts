@@ -52,6 +52,25 @@ describe('the CSRF token', () => {
   })
 })
 
+describe('the job list (#1666)', () => {
+  it('follows the cursor to the last page', async () => {
+    const page = (ids: string[], cursor?: string) =>
+      new Response(JSON.stringify(ids.map(id => ({ id }))), { headers: cursor ? { 'X-Next-Cursor': cursor } : {} })
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(page(['a', 'b'], 'c+1/='))
+      .mockResolvedValueOnce(page(['c'])))
+    expect((await fetchJobs()).map(j => j.id)).toEqual(['a', 'b', 'c'])
+    expect(vi.mocked(fetch).mock.calls.map(c => c[0])).toEqual(['/api/jobs', '/api/jobs?limit=500&cursor=c%2B1%2F%3D'])
+  })
+
+  it('fails when a page fails: a part of the list is not the list', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(new Response('[]', { headers: { 'X-Next-Cursor': 'n' } }))
+      .mockResolvedValueOnce(new Response('down', { status: 500 })))
+    await expect(fetchJobs()).rejects.toThrow('500')
+  })
+})
+
 describe('a 401', () => {
   it('goes to /login with the page to come back to, once', async () => {
     answer(401, { detail: 'Authentication required' })

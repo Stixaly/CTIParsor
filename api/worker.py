@@ -1847,7 +1847,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
 
     raw_entities: list[RawEntity] = []
     # #1396: a malware, actor or tool reaches Stage 4 as a name only: the passages
-    # an analyst selected for it go with it.
+    # an analyst selected for it go with it, by "type:lower-case name".
     chosen_mentions: dict[str, list[Mention]] = {}
     unreadable: list[str] = []
 
@@ -1856,7 +1856,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         value     = row["value"]
 
         if row["source"] == "manual" and (chosen := mentions_from_json(row["mentions_json"])):
-            chosen_mentions.setdefault(value.lower(), chosen)
+            chosen_mentions.setdefault(f"{etype_str}:{value.lower()}", chosen)
         if etype_str in _RAW_ENTITY_TYPES:
             try:
                 raw_entities.append(RawEntity(

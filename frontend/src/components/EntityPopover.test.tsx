@@ -20,19 +20,30 @@ function renderPopover(text: string, onClose = vi.fn(), onCreate = vi.fn()) {
 
 describe('EntityPopover — defanged IoCs (#554)', () => {
   it.each([
-    ['evil[.]com', 'Domain'],
-    ['192.168.1[.]1', 'IPv4'],
-    ['hxxps://evil.example/gate.php', 'URL'],
-    ['user[@]host.com', 'Email'],
-    ['hxxp[://]evil[.]com', 'URL'],
-  ])('accepts %s as %s without the format warning', async (text, label) => {
+    [' evil[.]com ', 'Domain', 'evil.com'],
+    ['192.168.1[.]1', 'IPv4', '192.168.1.1'],
+    ['hxxps://evil.example/gate.php', 'URL', 'https://evil.example/gate.php'],
+    ['user[@]host.com', 'Email', 'user@host.com'],
+    ['hxxp[://]evil[.]com', 'URL', 'http://evil.com'],
+    ['h[tt]ps(:)//evil[dot]com', 'URL', 'https://evil.com'],
+    ['evil[.com', 'Domain', 'evil.com'],
+    ['evil [.] com', 'Domain', 'evil.com'],
+    ['user{at}host(dot)com', 'Email', 'user@host.com'],
+  ])('takes %s as %s without the format warning, and stores %s (#1605)', async (text, label, stored) => {
     const user = userEvent.setup()
     const { onCreate } = renderPopover(text)
 
     await user.click(screen.getByRole('button', { name: new RegExp(`^${label}`) }))
 
     expect(screen.queryByText('Format does not match')).not.toBeInTheDocument()
-    expect(onCreate).toHaveBeenCalledWith(text, expect.any(String))
+    expect(onCreate).toHaveBeenCalledWith(stored, expect.any(String))
+  })
+
+  it('keeps the characters of a name', async () => {
+    const user = userEvent.setup()
+    const { onCreate } = renderPopover('Gang(at)Work')
+    await user.click(screen.getByRole('button', { name: /^Malware/ }))
+    expect(onCreate).toHaveBeenCalledWith('Gang(at)Work', 'malware')
   })
 
   it('still warns about a defanged IoC whose refanged form does not match', async () => {

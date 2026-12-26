@@ -432,6 +432,27 @@ export function verbsForPair(srcType: string, tgtType: string): {
 // (e.g. "evil[.]com") that won't match the clean value via plain indexOf.
 const _DEFANGABLE_TYPES = new Set(['domain', 'url', 'email', 'ipv4', 'ipv6'])
 
+/** Undoes the defanging a report uses (evil[.]com, hxxps://, user[@]host.com), so a
+ *  defanged IoC copied from the text is checked as the value it stands for (#554).
+ *  The spellings are the ones Stage 2 reads (_DEFANG_PATTERN in stage2_extraction.py). */
+export function refang(text: string): string {
+  return text
+    .replace(/^h(?:xx|\[tt\])p(s?)/i, 'http$1')
+    .replace(/\[:\/\/\]/g, '://')
+    .replace(/\[:\]|\(:\)/g, ':')
+    .replace(/\[(\/\/?)\]/g, '$1')
+    .replace(/\[at\]|\(at\)|\{at\}|\[@\]|\(@\)|\{@\}/gi, '@')
+    .replace(/\s+(?:\[\.\]|\(\.\))\s+|\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|\{dot\}/gi, '.')
+    .replace(/([a-z0-9])(?:\.\]|\[\.)(?=[a-z0-9])/gi, '$1.')     // one bracket lost: "evil[.com"
+}
+
+/** The value an entity created by hand is stored with: trimmed, and refanged for the
+ *  types Stage 2 refangs (#1605).  A name or a command line keeps its own characters. */
+export function storedValue(text: string, type: string): string {
+  const value = text.trim()
+  return _DEFANGABLE_TYPES.has(type) ? refang(value) : value
+}
+
 // Hash types whose stored value is the de-wrapped (contiguous) hash, while the
 // source document may still have it wrapped across lines inside a table cell.
 // These are matched with whitespace tolerance so the wrapped occurrence is

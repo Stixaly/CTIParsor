@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import type { Entity } from '../../types'
-import { typeDot, typeLabel, REL_TYPES, suggestRelType, TYPE_GROUPS, verbsForPair } from './tokens'
+import { typeDot, typeLabel, REL_TYPES, suggestRelType, TYPE_GROUPS, storedValue, verbsForPair } from './tokens'
 
 interface CreatorPayload {
   srcId?: string
@@ -52,7 +52,7 @@ function RcEntityPicker({
     setAdding(true)
     setAddError('')
     try {
-      const created = await onAddEntity(val, newType)
+      const created = await onAddEntity(storedValue(val, newType), newType)
       onPick(created.id)
       setShowForm(false)
       setOpen(false)
