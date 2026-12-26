@@ -75,3 +75,33 @@ describe('useSSE follows the job id (#548)', () => {
     expect(result.current.events).toEqual([])
   })
 })
+
+// #1679: a long run sends one stage event and one graph fragment per chunk.
+describe('useSSE keeps what the pages read, not every event', () => {
+  it('keeps the last event of a stage and the graph as it grows', () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const { result } = renderHook(() => useSSE('job-1'))
+    const es = FakeEventSource.last!
+    act(() => {
+      es.emit('stage', { stage: 1, chunks: 500 })
+      for (let i = 1; i <= 500; i++) {
+        es.emit('stage', { stage: 3, chunk: i, malware: i })
+        es.emit('partial_graph', { nodes: [{ id: 'n', type: 'malware', name: 'first' }], links: [] })
+      }
+      es.emit('partial_graph', {
+        nodes: [{ id: 'n', type: 'malware', name: 'later' }, { id: 'm', type: 'tool', name: 'M' }],
+        links: [{ source: 'n', type: 'uses', target: 'm' }],
+      })
+    })
+    expect(result.current.events).toEqual([{ stage: 1, chunks: 500 }, { stage: 3, chunk: 500, malware: 500 }])
+    expect(result.current.latestStage).toEqual({ stage: 3, chunk: 500, malware: 500 })
+    expect(result.current.partialGraphEvents.map(e => [e.nodes?.map(n => n.name), e.links?.length]))
+      .toEqual([[['first'], 0], [['M'], 1]])
+
+    // A stage event leaves the graph as it is: the page does not lay it out again.
+    const graph = result.current.partialGraphEvents
+    act(() => { es.emit('stage', { stage: 4 }); es.emit('done', { status: 'for_review' }) })
+    expect(result.current.partialGraphEvents).toBe(graph)
+    expect(result.current.events.map(e => e.stage ?? e.status)).toEqual([1, 3, 4, 'for_review'])
+  })
+})

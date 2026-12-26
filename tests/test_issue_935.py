@@ -386,8 +386,12 @@ def test_the_hint_clip_is_ceiled_even_when_the_flag_is_huge_935(monkeypatch):
 
 
 def test_the_definition_clip_is_ceiled_but_zero_stays_full_935(monkeypatch):
-    monkeypatch.setenv("TTP_DEFINITION_CHARS", "9" * 256)
-    assert sel.definition_chars() == sel._MAX_DEFINITION_CHARS  # red before the fix: ~1e255
+    monkeypatch.setenv("TTP_DEFINITION_CHARS", "100000")
+    assert sel.definition_chars() == sel._MAX_DEFINITION_CHARS
+    monkeypatch.setenv("TTP_DEFINITION_CHARS", "9" * 256)      # out of its range: the default (#1246)
+    assert sel.definition_chars() == 180                       # red before the fix: ~1e255
+    monkeypatch.setenv("TTP_DEFINITION_CHARS", "-1")
+    assert sel.definition_chars() == 0
     monkeypatch.setenv("TTP_DEFINITION_CHARS", "0")
     assert sel.definition_chars() == 0                         # 0 = full definition (index-bounded)
 

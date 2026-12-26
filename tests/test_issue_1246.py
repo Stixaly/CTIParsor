@@ -322,3 +322,50 @@ def test_cyner_chunk_size_zero_reads_no_chunk_and_fails_the_stage(monkeypatch):
     assert (run.loaded, run.chunks, run.answered) == (True, 0, 0)
     assert run.failure() != "", "zero chunks read of a non-empty text must fail the stage"
     assert "chunk" in run.failure().lower()
+
+
+# ── Every setting of the table is read with its range ─────────────────────────
+
+# Left to do: these two files had other work in progress.  The Stage 3 fingerprint only records
+# TTP_VERIFY_MIN (the check itself reads it bounded); the text cap of spaCy is applied as it is.
+_UNBOUNDED_READS = {("stage3_llm.py", "TTP_VERIFY_MIN"), ("stage2_extraction.py", "SPACY_MAX_TEXT_CHARS")}
+
+
+def test_no_setting_of_the_table_is_read_without_its_range():
+    import ast
+
+    from pipeline.env_flags import ENV_NUMBER_BOUNDS
+
+    found = set()
+    for path in (Path(__file__).parent.parent / "pipeline").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("env_int", "env_float") and node.args
+                    and isinstance(node.args[0], ast.Constant) and node.args[0].value in ENV_NUMBER_BOUNDS):
+                found.add((path.name, node.args[0].value))
+    assert found <= _UNBOUNDED_READS
+
+
+def test_an_out_of_range_verification_setting_is_its_default(monkeypatch, caplog):
+    from pipeline import stage3d_verify, stage3f_ttp_select, ttp_retrieval
+
+    monkeypatch.setenv("STIX_VERIFY_MIN_RELS", "0")
+    monkeypatch.setenv("TTP_CANDIDATES_PER_PASSAGE", "-5")
+    monkeypatch.setenv("TTP_CANDIDATES_PER_CHUNK", "0")
+    monkeypatch.setenv("TTP_HINT_CHARS", "-1")          # a negative value keeps its meaning, the ceiling
+    with caplog.at_level("WARNING"):
+        assert stage3d_verify.min_rels() == 1
+        settings = ttp_retrieval.retrieval_settings()
+        assert (settings["k_per_passage"], settings["max_per_chunk"]) == (10, 40)
+        assert stage3f_ttp_select.hint_chars() == stage3f_ttp_select._MAX_HINT_CHARS
+    for name in ("STIX_VERIFY_MIN_RELS", "TTP_CANDIDATES_PER_PASSAGE", "TTP_CANDIDATES_PER_CHUNK"):
+        assert name in caplog.text
+
+
+def test_gliner_chunk_chars_zero_in_the_environment_is_the_default_with_a_warning():
+    """The variable, not the constant: 0 is refused where the setting is read, so Stage 2e runs."""
+    done = subprocess.run(
+        [sys.executable, "-c", "import pipeline.stage2e_gliner as g; print('chars', g._CHUNK_CHARS)"],
+        cwd=Path(__file__).parent.parent, env={**os.environ, "GLINER_CHUNK_CHARS": "0"},
+        capture_output=True, text=True, timeout=120)
+    assert "chars 1600" in done.stdout, done.stderr
+    assert "GLINER_CHUNK_CHARS" in done.stdout + done.stderr

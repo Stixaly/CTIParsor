@@ -94,8 +94,8 @@ ENV_NUMBER_BOUNDS: dict[str, NumberBound] = {
     "TTP_CANDIDATES_PER_CHUNK": NumberBound(1, 10_000, integer=True),
     "TTP_SELECT_MIN_QUOTE_WORDS": NumberBound(1, 100, integer=True),
     "TTP_SELECT_MAX_OUTPUT_TOKENS": NumberBound(0, 1_000_000, integer=True),  # 0 = unset
-    "TTP_DEFINITION_CHARS": NumberBound(0, 100_000, integer=True),          # 0 = the full text (#981)
-    "TTP_HINT_CHARS": NumberBound(0, 100_000, integer=True),                  # 0 = the full text (#981)
+    "TTP_DEFINITION_CHARS": NumberBound(0, 100_000, integer=True, below_is_lo=True),  # 0 = the full text (#981)
+    "TTP_HINT_CHARS": NumberBound(0, 100_000, integer=True, below_is_lo=True),        # 0 = the ceiling (#935)
     "STIX_VERIFY_MIN_RELS": NumberBound(1, 100_000, integer=True),
     "STIX_VERIFY_BATCH_SIZE": NumberBound(1, 10_000, integer=True),
     "TTP_VERIFY_MIN": NumberBound(1, 100_000, integer=True),

@@ -16,6 +16,12 @@ export function setCsrfToken(token: string | null): void {
   if (token) redirecting = false
 }
 
+/** `/api/auth/me` answered with an identity: the session works, so the next 401 is a new end
+ *  of session.  A token says it too, but there is none when authentication is off (#1591). */
+export function sessionConfirmed(): void {
+  redirecting = false
+}
+
 export function isWrite(method: string | undefined): boolean {
   return WRITES.has((method ?? 'GET').toUpperCase())
 }

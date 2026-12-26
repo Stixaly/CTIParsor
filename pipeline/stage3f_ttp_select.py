@@ -61,7 +61,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from api.logging_config import get_logger
 from models.schemas import EvidenceLabel
 from pipeline import attack_data
-from pipeline.env_flags import env_bool, env_int
+from pipeline.env_flags import env_bool, env_bounded_int
 from pipeline.llm_parse import (
     JsonScan,
     ScanExhausted,
@@ -95,7 +95,7 @@ def definition_chars() -> int:
     180 by default (about the first sentence).  0 or negative: the full definition
     (#981 measures the variants one at a time) — the index bounds it; a positive value
     is ceiled at _MAX_DEFINITION_CHARS."""
-    v = env_int("TTP_DEFINITION_CHARS", default=_DEFINITION_CHARS)
+    v = env_bounded_int("TTP_DEFINITION_CHARS", default=_DEFINITION_CHARS)
     return v if v <= 0 else min(v, _MAX_DEFINITION_CHARS)
 
 
@@ -103,7 +103,7 @@ def hint_chars() -> int:
     """Same for the retrieved passage and the ATT&CK example: TTP_HINT_CHARS, 160 by
     default, ceiled at _MAX_HINT_CHARS — 0/negative mean the ceiling, never the full
     text, because the passage is report text outside the spotlight markers."""
-    v = env_int("TTP_HINT_CHARS", default=_HINT_CHARS)
+    v = env_bounded_int("TTP_HINT_CHARS", default=_HINT_CHARS)
     return _MAX_HINT_CHARS if v <= 0 else min(v, _MAX_HINT_CHARS)
 
 
@@ -252,11 +252,9 @@ def selection_max_output_tokens(provider: str | None = None) -> int:
     from pipeline.vllm_options import vllm_extra_body
 
     ceiling = stage3_llm._MAX_OUTPUT_TOKENS
-    n = env_int("TTP_SELECT_MAX_OUTPUT_TOKENS", default=0)
+    n = env_bounded_int("TTP_SELECT_MAX_OUTPUT_TOKENS", default=0)
     if n > 0:
         return min(n, ceiling)
-    if n < 0:
-        logger.warning("TTP_SELECT_MAX_OUTPUT_TOKENS=%d is not positive — using the default", n)
     prov = (provider or stage3_llm.text_provider()).lower()
     thinking = vllm_extra_body()["chat_template_kwargs"]["enable_thinking"]
     return min(_SELECT_MAX_OUTPUT_TOKENS, ceiling) if prov == "vllm" and not thinking else ceiling
@@ -639,7 +637,7 @@ def select_ttps(
                              definitions_missing=definitions_missing)
         llm_stats.bump("ttp_selection_ok")
 
-    min_words = env_int("TTP_SELECT_MIN_QUOTE_WORDS", default=3)
+    min_words = env_bounded_int("TTP_SELECT_MIN_QUOTE_WORDS", default=3)
     text_n = _norm(text)
     labels = {k.upper(): v for k, v in (llm_labels or {}).items()}
     selected: list = []
