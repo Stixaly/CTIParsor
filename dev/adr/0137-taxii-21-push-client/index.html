@@ -5735,6 +5735,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-26-a-batch-is-not-sent-again-blindly-1556" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-26): a batch is not sent again blindly (#1556)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -9367,6 +9378,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-26-a-batch-is-not-sent-again-blindly-1556" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-26): a batch is not sent again blindly (#1556)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -9480,7 +9502,7 @@ TAXII 2.1 server hosting, pull/polling, and channels belong to issue #701.</p>
 <li>
 <p><strong>Bounded retries:</strong> transient network errors, HTTP <code>429</code>, and <code>5xx</code> are
      retried up to <code>TAXII_MAX_ATTEMPTS</code> times; <code>4xx</code> client rejections fail
-     immediately.</p>
+     immediately. For a <code>POST</code>, see the <a href="#amendment-2026-12-26-a-batch-is-not-sent-again-blindly-1556">amendment</a>.</p>
 </li>
 <li>
 <p><strong>Idempotency, STIX versions/tombstones, and ADR-0090 <code>enrich</code> mode.</strong></p>
@@ -9581,6 +9603,22 @@ TAXII 2.1 server hosting, pull/polling, and channels belong to issue #701.</p>
   migrations and UI changes to manage collection IDs, auth modes, and optional
   TLS fingerprints; environment variables keep #1023 minimal and explicit.</li>
 </ul>
+<h2 id="amendment-2026-12-26-a-batch-is-not-sent-again-blindly-1556">Amendment (2026-12-26): a batch is not sent again blindly (#1556)<a class="headerlink" href="#amendment-2026-12-26-a-batch-is-not-sent-again-blindly-1556" title="Permanent link">&para;</a></h2>
+<p>A batch whose answer was lost, or answered with a <code>5xx</code> other than <code>503</code>, may have
+been stored. It was sent again at once, and also to the next address of the server.
+A server that does not deduplicate then held its objects twice.</p>
+<p>The client now asks the collection for the objects of the batch (<code>match[id]</code>,
+<code>match[version]=all</code>) and sends only those it does not hold, by <code>id</code> and <code>modified</code>.
+Objects already held count as successes. When the check itself fails (a collection
+that cannot be read, or a server that ignores the filter), the push stops and says that the state of the
+batch is unknown.</p>
+<p><code>429</code>, <code>503</code> and a connection that never opened are retried as before: the server did
+not take the request. A server that answers <code>202</code> and stores later may not show the
+objects yet; they are then sent again, and the deduplication of item 4 applies.</p>
+<p>This covers one push. A push started again by the analyst sends every batch, and
+relies on the deduplication of item 4.</p>
+<p>An <code>Idempotency-Key</code> header was not chosen: TAXII 2.1 does not define one, so a server
+may ignore it without a word.</p>
 
 
 

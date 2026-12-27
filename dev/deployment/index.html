@@ -9817,7 +9817,8 @@ before the password is checked, so the lock also stops the account's real owner 
 those 15 minutes; <code>python -m api.admin set-password --username NAME</code> lifts it at once.
 Sign-in is also limited per client address (<code>LOGIN_RATE_LIMIT</code>, default <code>10/minute</code>).
 Rate limits count per signed-in user, or per client address when no user is resolved; sign-in always counts per address.
-The counters live in memory in each API process: with several workers (<code>API_WORKERS</code>), each process has its own.
+The counters are in the database, shared by all the API processes, and a restart keeps them. While the database does
+not answer, each process counts in its own memory.
 <code>python -m api.admin list-tokens</code> and <code>revoke-token --id ID</code> manage the tokens.</p>
 <p>An admin can do the same from the web interface, on the Access page (sidebar): create a
 local user, change a role, disable or enable an account, set a password, and create or
@@ -9934,7 +9935,10 @@ configuration</em> to the security groups (use <em>Group ID</em>, so the map is
 as issuer.</p>
 <p>Start the API with <code>python run_api.py</code> or the Compose stack, the only supported
 launches: the start guard reads <code>API_HOST</code> (or <code>API_PUBLISHED_HOST</code>), and a bare
-<code>uvicorn --host ...</code> gives it nothing to judge (the start log then warns).
+<code>uvicorn --host ...</code> gives it nothing to judge (the start log then warns). Each request
+is then judged by the address it arrived at: beyond loopback, with settings
+the start guard would refuse for that address (<code>AUTH_MODE=off</code>, or no declared TLS proxy),
+it gets 503, and the log names the setting to change.
 <code>API_PUBLISHED_HOST</code> is set by Compose from <code>CTI_BIND</code>; do not set it by hand.
 When authentication is on, a request for <code>/api</code> or the interactive docs (<code>/docs</code>,
 <code>/redoc</code>, <code>/openapi.json</code>) without a valid session or token gets 401 before its body
