@@ -17,7 +17,7 @@ CATALOGUE = bench.Catalogue({t["id"]: t for t in [
     _technique("T1204", "User Execution", ["execution"], "a user opens a malicious file"),
     _technique("T1486", "Data Encrypted", ["impact"], "adversaries encrypt data on target systems"),
     _technique("T1048", "Exfiltration", ["exfiltration"], "adversaries steal data over another protocol"),
-]}, {"T1086": "T1059.001"})
+]})
 
 QUOTE = "The loader started a hidden PowerShell process to fetch the next stage."
 OTHER = "At the end the group encrypted every file share of the victim network."
@@ -35,7 +35,6 @@ def test_each_rule_makes_its_pair():
     assert first["T1059.001"] == "true"
     assert first["T1059"] == "parent_or_sub"
     assert first["T1059.003"] == "near"
-    assert first["T1086"] == "revoked"
     assert first["T1486"] == "elsewhere"
     assert [c for c in first.values()].count("other_tactic") == 1
     assert passages[-1].pairs == {"T1048": "not_stated"}
@@ -63,14 +62,14 @@ def test_a_passage_never_starts_or_ends_inside_a_word():
 
 
 def _passage():
-    return bench.Passage("r1", TEXT, {"T1059.001": "true", "T1204": "near", "T1086": "revoked"})
+    return bench.Passage("r1", TEXT, {"T1059.001": "true", "T1204": "near", "T1048": "other_tactic"})
 
 
 def test_select_keeps_refuses_and_sends_to_review():
     answer = {"selected": [{"attack_id": "T1059.001", "evidence_quote": QUOTE, "reason": "r"},
                            {"attack_id": "T1204", "evidence_quote": "words the text does not have", "reason": "r"}]}
     decisions = bench.judge_select(_passage(), CATALOGUE, lambda s, u: json.dumps(answer))
-    assert decisions == {"T1059.001": "kept", "T1204": "review", "T1086": "refused"}
+    assert decisions == {"T1059.001": "kept", "T1204": "review", "T1048": "refused"}
 
 
 def test_verify_keeps_only_what_a_quote_supports():
@@ -82,7 +81,7 @@ def test_verify_keeps_only_what_a_quote_supports():
                            for n, tid in enumerate(order, start=1)])
 
     decisions = bench.judge_verify(passage, CATALOGUE, llm)
-    assert decisions == {"T1059.001": "kept", "T1204": "refused", "T1086": "refused"}
+    assert decisions == {"T1059.001": "kept", "T1204": "refused", "T1048": "refused"}
 
 
 @pytest.mark.parametrize("judge", [bench.judge_select, bench.judge_verify])
@@ -93,9 +92,23 @@ def test_a_failed_call_is_an_error_and_not_a_decision(judge, answer):
 
 def test_the_table_leaves_errors_out_of_the_share():
     one, two = _passage(), bench.Passage("r2", TEXT, {"T1059.001": "true"})
-    rows = bench.table([(one, {"T1059.001": "kept", "T1204": "refused", "T1086": "error"}),
+    rows = bench.table([(one, {"T1059.001": "kept", "T1204": "refused", "T1048": "error"}),
                         (two, {"T1059.001": "refused"})])
     assert (rows["true"]["pairs"], rows["true"]["kept_share"]) == (2, 0.5)
-    assert (rows["revoked"]["error"], rows["revoked"]["kept_share"]) == (1, None)
+    assert (rows["other_tactic"]["error"], rows["other_tactic"]["kept_share"]) == (1, None)
     assert rows["not_stated"]["pairs"] == 0
     assert bench.interval([("r1", True)]) is None
+
+
+def test_a_revoked_id_never_reaches_the_stage():
+    from pipeline.stage3_llm import TTPExtracted
+    from pipeline.stage3f_ttp_select import llm_proposals_as_candidates
+
+    found, _, _ = llm_proposals_as_candidates([TTPExtracted(technique_name="PowerShell", mitre_id="T1086")])
+    assert [c.attack_id for c in found] == ["T1059.001"]
+
+
+def test_a_quote_found_in_part_makes_its_technique_true():
+    quote = QUOTE + " Filler sentence about the sector." * 3 + " Footer"
+    passages, skipped = bench.build([("r1", {"techniques": [{"id": "T1059.001", "quote": quote}]}, TEXT)], CATALOGUE)
+    assert skipped["quote_not_found"] == 0 and passages[0].pairs["T1059.001"] == "true"

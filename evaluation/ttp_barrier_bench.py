@@ -11,12 +11,12 @@ Each passage is judged in one call, as in a run, with its true techniques and fa
 - **near**: the technique of the same tactic whose definition shares the most words with the true one;
 - **parent_or_sub**: the parent of the true technique, or the nearest of its sub-techniques;
 - **other_tactic**: a technique that shares no tactic with the true one;
-- **revoked**: the id that ATT&CK replaced by the true technique, when there is one;
 - **elsewhere**: a technique the report states, but in another passage;
 - **not_stated**: a technique the annotators refused for this passage (negated, recommended or generic).
 
 A false technique is never one of the gold of the report, except `elsewhere`, and `not_stated` when the
-report states it in another place.  A rule can still make a pair that a reader would accept: every false pair
+report states it in another place.  A `not_stated` technique is judged alone, in a passage of its own.
+An id that ATT&CK revoked makes no pair: `_resolve` replaces it before Stage 3f, which never reads one.  A rule can still make a pair that a reader would accept: every false pair
 that is kept is written in the local file (`--pairs`), to be read.  The published file has counts only.
 """
 from __future__ import annotations
@@ -37,7 +37,7 @@ from evaluation import inhouse
 from pipeline.evidence_span import locate, stated_in, words
 
 TRUE = "true"
-FALSE = ("near", "parent_or_sub", "other_tactic", "revoked", "elsewhere", "not_stated")
+FALSE = ("near", "parent_or_sub", "other_tactic", "elsewhere", "not_stated")
 KEPT, REFUSED, REVIEW, ERROR = "kept", "refused", "review", "error"
 MODES = ("select", "verify")
 #: The text on each side of a quote.  With the quote, a passage is about a third of a chunk of a report.
@@ -76,13 +76,10 @@ def _window(text: str, start: int, end: int) -> str:
 class Catalogue:
     """The techniques of the ATT&CK index: names, tactics, families, and which definition is the nearest."""
 
-    def __init__(self, techniques: dict[str, dict], revoked_by: dict[str, str]):
+    def __init__(self, techniques: dict[str, dict]):
         self.techniques = techniques
         self.words = {tid: set(_WORD.findall(f"{t['name']} {t.get('description', '')}".lower()))
                       for tid, t in techniques.items()}
-        self.replaced: dict[str, list[str]] = defaultdict(list)
-        for old, new in sorted(revoked_by.items()):
-            self.replaced[new].append(old)
 
     def tactics(self, tid: str) -> set[str]:
         return set(self.techniques[tid].get("tactics") or [])
@@ -111,19 +108,17 @@ class Catalogue:
         if apart:
             pick = apart[int(hashlib.sha256(tid.encode()).hexdigest(), 16) % len(apart)]
             out.setdefault(pick, "other_tactic")
-        for old in self.replaced.get(tid, [])[:1]:
-            out.setdefault(old, "revoked")
         return out
 
 
 def load_catalogue() -> Catalogue:
-    """The catalogue of the Enterprise techniques, from the index and the revoked ids the pipeline uses."""
-    from pipeline.mitre_db import _revoked, get_techniques
+    """The catalogue of the Enterprise techniques, from the index the pipeline uses."""
+    from pipeline.mitre_db import get_techniques
 
     techniques = {t["id"]: t for t in get_techniques() if t.get("domain") == "enterprise-attack"}
     if not techniques:
         raise SystemExit("the ATT&CK index of the pipeline did not load")
-    return Catalogue(techniques, dict(_revoked().get("revoked_by", {})))
+    return Catalogue(techniques)
 
 
 def build(docs: list[tuple[str, dict, str]], catalogue: Catalogue) -> tuple[list[Passage], dict[str, int]]:
@@ -148,14 +143,17 @@ def build(docs: list[tuple[str, dict, str]], catalogue: Catalogue) -> tuple[list
             for tid, _, _ in stated:                      # another quote can be in the same window
                 if any(_holds(inside, t.get("quote")) for t in gold["techniques"] if t["id"] == tid):
                     passage.pairs[tid] = TRUE
+            here = sorted(t for t, s, e in stated if (s, e) == (start, end))
+            passage.pairs.update(dict.fromkeys(here, TRUE))      # its own quote can be there at 90 % only
             # The rules start from the techniques of this quote, not from those of its neighbours.
-            for tid in sorted(t for t, s, e in stated if (s, e) == (start, end)):
+            for tid in here:
                 for other, category in catalogue.false_ones(tid, gold_ids).items():
                     passage.pairs.setdefault(other, category)
             mine.append(passage)
         for number, passage in enumerate(mine):
             far = mine[(number + len(mine) // 2) % len(mine)]
-            for tid in sorted(t for t, c in far.pairs.items() if c == TRUE)[:1]:
+            families = {t.split(".")[0] for t, c in passage.pairs.items() if c == TRUE}
+            for tid in sorted(t for t, c in far.pairs.items() if c == TRUE and t.split(".")[0] not in families)[:1]:
                 passage.pairs.setdefault(tid, "elsewhere")
         for n in gold.get("negatives", []):
             if n.get("kind") != "technique" or n.get("id") not in catalogue.techniques:
