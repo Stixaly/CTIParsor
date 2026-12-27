@@ -10,10 +10,10 @@ gold, as `evaluation.inhouse.score_bundle` counts it.  The counts are checked ag
 stops the program.  A relationship without a score is left out of the fits and counted apart.
 
 The annotation does not cover every kind of relationship, so a relationship it lacks may still be right (#1022).
-`--readings` gives a second target: the verdicts of people or models who read the report for each relationship that the
-gold does not hold, `{"<run>": [{"document", "triple": [source, verb, target], "verdict"}]}`.  The verdict is
-right, wrong or unknown: an unknown leaves the measure and is counted, and a relationship nobody read stops the program.
-The recall is not published on that target: nobody read the reports for what the run missed.
+`--readings` gives a second target, for the run it names: the verdict of the readers on every relationship, in the
+file of `evaluation.relation_readings_1022`.  An undecidable one leaves the measure and is counted, and a relationship
+nobody read stops the program.  The recall is not published on that target: nobody read the reports for what the run
+missed.
 
 **Families.**  Two reports of the same event are one family.  Every probability published here comes from a fit that
 never saw the family it is applied to; the thresholds are chosen on the other families too, with the same rule one
@@ -38,11 +38,9 @@ import numpy as np
 
 from evaluation import inhouse
 from evaluation import relation_review_1364 as rr
+from evaluation.relation_readings_1022 import check, family_of, final
 from pipeline.calibration import calibrated_rate, isotonic_blocks
 
-#: Reports of the same event, by a prefix of their name.  Any other report is a family of its own.
-FAMILIES = {"greyvibe-": "greyvibe", "certfr-2026-cti-009": "poland-december-2025",
-            "cert-polska-": "poland-december-2025", "danfoss-": "poland-december-2025"}
 BINS = 10                     # equal-width bins of the ECE and of the reliability diagram
 RIDGE = 1.0                   # the penalty of every logistic fit
 CLIP = 0.01                   # the log-loss reads a probability of 0 or 1 as 0.01 or 0.99
@@ -69,11 +67,6 @@ class Candidate:
     right: bool
 
 
-def family_of(document: str) -> str:
-    """The event a report is about."""
-    return next((family for prefix, family in FAMILIES.items() if document.startswith(prefix)), document)
-
-
 # ── reading ──────────────────────────────────────────────────────────────────
 
 def read(run_dir: Path, gold_dir: Path) -> tuple[list[Candidate], int, list[str]]:
@@ -91,7 +84,7 @@ def read(run_dir: Path, gold_dir: Path) -> tuple[list[Candidate], int, list[str]
         projection, _ = rr._bundle_projection(run_dir, record, run_format)
         official = official_counts(projection, golds[document])
         counts = [a + b for a, b in zip(counts, official, strict=True)]
-    first: dict[tuple, Candidate] = {}
+    first: dict[tuple, Candidate] = {}       # of a repeated triple, the first relationship gives the score
     for r, label in zip(relations, labels, strict=True):
         first.setdefault((r.document, r.triple), Candidate(
             document=r.document, family=family_of(r.document), triple=r.triple, verb=r.verb, ends=r.ends, mode=r.mode,
@@ -105,22 +98,17 @@ def read(run_dir: Path, gold_dir: Path) -> tuple[list[Candidate], int, list[str]
     return found, len(wanted), documents
 
 
-def apply_readings(found: list[Candidate], readings: list[dict[str, Any]]) -> tuple[list[Candidate], int]:
-    """(the candidates with the readers' verdict, how many are unknown).  What the gold holds stays right."""
-    verdicts = {(r["document"], tuple(r["triple"])): r["verdict"] for r in readings}
-    out, unknown = [], 0
+def apply_readings(found: list[Candidate], data: dict[str, Any]) -> tuple[list[Candidate], int]:
+    """(the candidates with the readers' verdict in place of the gold's, how many are undecidable)."""
+    check(data)
+    verdicts = {(r["document"], tuple(r["triple"])): final(r)["verdict"] for r in data["relations"]}
+    out = []
     for c in found:
-        if c.right:
-            out.append(c)
-            continue
-        verdict = verdicts.get((c.document, c.triple))
-        if verdict not in ("right", "wrong", "unknown"):
+        if (c.document, c.triple) not in verdicts:
             raise SystemExit(f"{c.document}: no reading of {c.triple}")
-        if verdict == "unknown":
-            unknown += 1
-        else:
-            out.append(replace(c, right=verdict == "right"))
-    return out, unknown
+        if verdicts[c.document, c.triple] != "undecidable":
+            out.append(replace(c, right=verdicts[c.document, c.triple] == "right"))
+    return out, len(found) - len(out)
 
 
 def official_counts(projection: dict[str, Any], doc: Any) -> tuple[int, int, int]:
@@ -433,17 +421,17 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--run", required=True, type=Path, action="append", help="an in-house run folder, repeatable")
     ap.add_argument("--gold-dir", type=Path, default=inhouse.ROOT)
-    ap.add_argument("--readings", type=Path, help="the readers' verdicts, a second target for the runs it names")
+    ap.add_argument("--readings", type=Path, help="the readers' verdicts, a second target for the run it names")
     ap.add_argument("--json", type=Path, help="write the result there instead of the standard output")
     args = ap.parse_args(argv)
     runs = {path.name: read(path, args.gold_dir) for path in args.run}
     result = {"runs": {name: analyse(found, gold, len(documents)) for name, (found, gold, documents) in runs.items()},
               "drift": {f"{a} -> {b}": drift(runs[a][0], runs[b][0]) for a in runs for b in runs if a != b}}
     if args.readings:
-        result["read"] = {}
-        for name, readings in json.loads(args.readings.read_text(encoding="utf-8")).items():
-            found, unknown = apply_readings(runs[name][0], readings)
-            result["read"][name] = {"unknown": unknown, **analyse(found, 0, len(runs[name][2]))}
+        data = json.loads(args.readings.read_text(encoding="utf-8"))
+        found, _, documents = runs[data["run"]]
+        read_by, undecidable = apply_readings(found, data)
+        result["read"] = {data["run"]: {"undecidable": undecidable, **analyse(read_by, 0, len(documents))}}
     text = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
     if args.json:
         args.json.write_text(text, encoding="utf-8")

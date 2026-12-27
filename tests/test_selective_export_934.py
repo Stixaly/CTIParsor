@@ -69,24 +69,23 @@ def test_a_count_that_differs_from_the_official_scorer_stops_the_program(tmp_pat
         se.read(*_run(tmp_path))
 
 
-def test_a_reading_changes_only_what_the_gold_lacks_and_an_unknown_leaves():
+def _readings(**verdicts: str) -> dict:
+    return {"run": "run", "relations": [
+        {"id": n, "document": "a", "triple": [n, "uses", "x"], "in_gold": False, "automatic": None, "kind": "k",
+         "readers": [{"verdict": v, "cause": None}] * 2,
+         "arbitration": {"verdict": v, "cause": None} if v == "undecidable" else None} for n, v in verdicts.items()]}
+
+
+def test_the_readers_replace_the_gold_and_an_undecidable_leaves():
     found = [_c("g", right=True), _c("w"), _c("r"), _c("u")]
-    readings = [{"document": "a", "triple": [n, "uses", "x"], "verdict": v}
-                for n, v in (("g", "wrong"), ("w", "wrong"), ("r", "right"), ("u", "unknown"))]
-    kept, unknown = se.apply_readings(found, readings)
-    assert [(c.triple[0], c.right) for c in kept] == [("g", True), ("w", False), ("r", True)]
-    assert unknown == 1
+    kept, undecidable = se.apply_readings(found, _readings(g="wrong", w="wrong", r="right", u="undecidable"))
+    assert [(c.triple[0], c.right) for c in kept] == [("g", False), ("w", False), ("r", True)]
+    assert undecidable == 1
     with pytest.raises(SystemExit, match="no reading"):
-        se.apply_readings(found, readings[:2])
+        se.apply_readings(found, _readings(g="right"))
 
 
 # ── the held-out families ────────────────────────────────────────────────────
-
-def test_the_reports_of_one_event_are_one_family():
-    assert se.family_of("greyvibe-x") == se.family_of("greyvibe-y") == "greyvibe"
-    assert se.family_of("cert-polska-1") == se.family_of("danfoss-1")
-    assert se.family_of("cert-ua") == "cert-ua"
-
 
 def test_a_family_is_never_in_the_fit_applied_to_it():
     found = [_c(f"{f}{i}", family=f) for f in "abc" for i in range(2)]
@@ -100,7 +99,17 @@ def test_a_family_is_never_in_the_fit_applied_to_it():
     assert sorted(map(sorted, seen)) == [["a", "b"], ["a", "c"], ["b", "c"]]
     seen.clear()
     se.route(found, fit, 0.9, gold=6, documents=3)
-    assert all(len(families) <= 2 for families in seen)
+    # for each family held out: the two inner fits, on one other family each, then the fit on both
+    assert sorted(map(sorted, seen)) == sorted([["b"], ["c"], ["b", "c"], ["a"], ["c"], ["a", "c"], ["a"], ["b"],
+                                                ["a", "b"]])
+
+
+def test_the_drift_holds_out_the_family_in_the_other_run_too():
+    old = [_c(f"{f}{i}", family=f, right=f == "a") for f in "abc" for i in range(4)]
+    new = [_c("n", family="a", right=True), _c("m", family="b")]
+    out = se.drift(old, new)["constant"]
+    # a: fitted on b and c, all wrong → 0 for a right one; b: fitted on a and c, half right → 0.5 for a wrong one
+    assert (out["n"], out["brier"]) == (2, 0.625)
 
 
 def test_a_logistic_fit_finds_the_feature_that_matters():
@@ -155,6 +164,11 @@ def test_alike_families_have_no_correlation_and_opposite_ones_a_full_one():
     apart = [_c(f"{f}{i}", family=f, right=f == "a") for f in "ab" for i in range(10)]
     assert se.intra_family_correlation(mixed) == 0.0
     assert se.intra_family_correlation(apart) == 1.0
+
+
+def test_the_interval_is_a_point_when_every_family_says_the_same():
+    found = [_c(f"{f}{i}", family=f, right=i == 0) for f in "abc" for i in range(2)]
+    assert se.interval(found, lambda ids: sum(found[i].right for i in ids) / len(ids)) == [0.5, 0.5]
 
 
 def test_a_run_of_two_families_is_refused():

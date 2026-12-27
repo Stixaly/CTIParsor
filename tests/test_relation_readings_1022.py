@@ -15,8 +15,8 @@ def _r(n: int, first: str, second: str | None = None, *, in_gold: bool = False, 
             "arbitration": arbitration}
 
 
-def _data(*relations: dict, total: int = 0) -> dict:
-    return {"run": "r", "in_gold_total": total, "relations": list(relations)}
+def _data(*relations: dict) -> dict:
+    return {"run": "r", "relations": list(relations)}
 
 
 def test_a_disagreement_needs_an_arbitration_and_takes_its_verdict():
@@ -45,10 +45,22 @@ def test_the_kappa_on_a_case_worked_by_hand():
     assert rd.agreement([])["raw"] is None
 
 
-def test_the_sample_of_the_gold_stands_for_all_of_it():
-    relations = [_r(1, "right"), _r(2, "wrong"), _r(3, "right", in_gold=True), _r(4, "wrong", in_gold=True)]
-    # 1 right of the 2 read, and half of the 8 of the gold: 5 of 10
-    assert rd.analyse(_data(*relations, total=8))["precision_read"] == 0.5
+def test_the_precision_counts_what_the_gold_holds_and_what_it_lacks():
+    out = rd.analyse(_data(_r(1, "right"), _r(2, "wrong"), _r(3, "wrong"), _r(4, "right", in_gold=True)))
+    assert (out["precision_read"], out["not_in_gold"], out["in_gold"]) == (0.5, {"right": 1, "wrong": 2}, {"right": 1})
+
+
+def test_the_interval_draws_events_and_not_reports():
+    one_event = [_r(1, "right", document="greyvibe-a"), _r(2, "wrong", document="greyvibe-b")]
+    assert rd.interval(one_event, rd.precision) == [0.5, 0.5]
+    two_events = [_r(1, "right", document="a"), _r(2, "wrong", document="b")]
+    assert rd.interval(two_events, rd.precision) == [0.0, 1.0]
+
+
+@pytest.mark.parametrize(("a", "b"), [("greyvibe-x", "greyvibe-y"), ("cert-polska-1", "danfoss-1"),
+                                      ("cert-ua", "industroyer2-eset-2022")])
+def test_the_reports_of_one_event_are_one_family(a, b):
+    assert rd.family_of(a) == rd.family_of(b) != rd.family_of("apt44-x") == "apt44-x"
 
 
 def test_a_filter_shows_the_right_ones_it_would_lose():
@@ -59,7 +71,7 @@ def test_a_filter_shows_the_right_ones_it_would_lose():
 
 
 @pytest.mark.parametrize("bad", [
-    _data(_r(1, "maybe")), _data(_r(1, "right"), _r(1, "right")), _data(_r(1, "right", in_gold=True), total=0)])
+    _data(_r(1, "maybe")), _data(_r(1, "right"), _r(1, "right"))])
 def test_a_file_that_cannot_be_counted_is_refused(bad):
     with pytest.raises(SystemExit):
         rd.analyse(bad)
