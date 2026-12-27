@@ -304,9 +304,7 @@
     "ioc_value": "frostmail-cdn.test",
     "origin": "ioc_indicator",
     "properties": {
-     "indicator_types": {
-      "malicious-activity": "SUNBURST contacted the command-and-control server at 91.215.85.17 and resolved frostmail-cdn.test for its second stage, downloaded from http://frostmail-cdn.test/stage/payload.bin."
-     }
+     "indicator_types": {}
     },
     "sco_id": "domain-name--43264b58-9bdc-59d9-bde0-371299d75349",
     "valid_from_basis": "report_published"
@@ -315,13 +313,7 @@
     "ioc_value": "Global\\MidnightFrostMtx",
     "origin": "ioc_indicator",
     "properties": {
-     "indicator_types": {
-      "malicious-activity": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc."
-     },
-     "kill_chain_phases": {
-      "mitre-attack/execution": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc.",
-      "mitre-attack/persistence": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc."
-     }
+     "indicator_types": {}
     },
     "sco_id": "mutex--5c7d87aa-eae2-55f7-86ab-4fab27548fcb",
     "valid_from_basis": "report_published"
@@ -330,9 +322,7 @@
     "ioc_value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "origin": "ioc_indicator",
     "properties": {
-     "indicator_types": {
-      "malicious-activity": "The loader also dropped the file svchost_update.dll, identified by the hashes 3f2504e04f8911d39a0c0305e82c3301 (MD5) and e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 (SHA-256)."
-     }
+     "indicator_types": {}
     },
     "sco_id": "file--22f8ff52-8f62-5f03-a53a-6f50f54fd74c",
     "valid_from_basis": "report_published"
@@ -341,9 +331,7 @@
     "ioc_value": "svchost_update.dll",
     "origin": "ioc_indicator",
     "properties": {
-     "indicator_types": {
-      "malicious-activity": "The loader also dropped the file svchost_update.dll, identified by the hashes 3f2504e04f8911d39a0c0305e82c3301 (MD5) and e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 (SHA-256)."
-     }
+     "indicator_types": {}
     },
     "sco_id": "file--2e454e4a-0165-5c28-a2a9-c07c4f2d2eb5",
     "valid_from_basis": "report_published"
@@ -352,9 +340,7 @@
     "ioc_value": "3f2504e04f8911d39a0c0305e82c3301",
     "origin": "ioc_indicator",
     "properties": {
-     "indicator_types": {
-      "malicious-activity": "The loader also dropped the file svchost_update.dll, identified by the hashes 3f2504e04f8911d39a0c0305e82c3301 (MD5) and e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 (SHA-256)."
-     }
+     "indicator_types": {}
     },
     "sco_id": "file--d8b240e8-76bc-51b8-8106-05feb4d42c05",
     "valid_from_basis": "report_published"
@@ -363,9 +349,7 @@
     "ioc_value": "http://frostmail-cdn.test/stage/payload.bin",
     "origin": "ioc_indicator",
     "properties": {
-     "indicator_types": {
-      "malicious-activity": "SUNBURST contacted the command-and-control server at 91.215.85.17 and resolved frostmail-cdn.test for its second stage, downloaded from http://frostmail-cdn.test/stage/payload.bin."
-     }
+     "indicator_types": {}
     },
     "sco_id": "url--07657056-ef32-5f66-9287-5549cb3337c7",
     "valid_from_basis": "report_published"
@@ -374,13 +358,7 @@
     "ioc_value": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc",
     "origin": "ioc_indicator",
     "properties": {
-     "indicator_types": {
-      "malicious-activity": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc."
-     },
-     "kill_chain_phases": {
-      "mitre-attack/execution": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc.",
-      "mitre-attack/persistence": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc."
-     }
+     "indicator_types": {}
     },
     "sco_id": "windows-registry-key--7876efa9-c029-5942-bdaa-9c952d452350",
     "valid_from_basis": "report_published"
@@ -389,9 +367,7 @@
     "ioc_value": "91.215.85.17",
     "origin": "ioc_indicator",
     "properties": {
-     "indicator_types": {
-      "malicious-activity": "SUNBURST contacted the command-and-control server at 91.215.85.17 and resolved frostmail-cdn.test for its second stage, downloaded from http://frostmail-cdn.test/stage/payload.bin."
-     }
+     "indicator_types": {}
     },
     "sco_id": "ipv4-addr--ab2d6146-cc21-57a2-941a-aaa29f36f27d",
     "valid_from_basis": "report_published"
@@ -400,9 +376,7 @@
     "ioc_value": "alerts@mail-notice-ministry.test",
     "origin": "ioc_indicator",
     "properties": {
-     "indicator_types": {
-      "malicious-activity": "Cozy Bear sent spearphishing emails with a malicious attachment from alerts@mail-notice-ministry.test to staff of foreign ministries in Germany and Poland."
-     }
+     "indicator_types": {}
     },
     "sco_id": "email-addr--70046747-644f-5cc9-8f30-9c440f662609",
     "valid_from_basis": "report_published"
@@ -420,12 +394,7 @@
     "origin": "entity"
    },
    "malware--7ae51109-609e-5d7d-a67e-8c6132bb22aa": {
-    "origin": "entity",
-    "properties": {
-     "capabilities": {
-      "persists-after-system-reboot": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc."
-     }
-    }
+    "origin": "entity"
    },
    "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1": {
     "origin": "marking"
@@ -1145,9 +1114,6 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--012743a8-0532-5c22-ae59-b0d1348b1880",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Malicious IoC: frostmail-cdn.test",
    "object_marking_refs": [
@@ -1159,30 +1125,12 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "2026-02-27T00:00:00Z",
-   "x_ctiparsor_citations": {
-    "indicator_types": {
-     "malicious-activity": "SUNBURST contacted the command-and-control server at 91.215.85.17 and resolved frostmail-cdn.test for its second stage, downloaded from http://frostmail-cdn.test/stage/payload.bin."
-    }
-   }
+   "valid_from": "2026-02-27T00:00:00Z"
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--6d244288-aebd-58ed-85dc-41f1b6286f64",
-   "indicator_types": [
-    "malicious-activity"
-   ],
-   "kill_chain_phases": [
-    {
-     "kill_chain_name": "mitre-attack",
-     "phase_name": "persistence"
-    },
-    {
-     "kill_chain_name": "mitre-attack",
-     "phase_name": "execution"
-    }
-   ],
    "modified": "<build-time>",
    "name": "Indicator: Global\\MidnightFrostMtx",
    "object_marking_refs": [
@@ -1194,24 +1142,12 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "2026-02-27T00:00:00Z",
-   "x_ctiparsor_citations": {
-    "indicator_types": {
-     "malicious-activity": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc."
-    },
-    "kill_chain_phases": {
-     "mitre-attack/execution": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc.",
-     "mitre-attack/persistence": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc."
-    }
-   }
+   "valid_from": "2026-02-27T00:00:00Z"
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--8d30e978-c6dd-5439-9ed0-bd61238915c3",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Malicious IoC: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
    "object_marking_refs": [
@@ -1223,20 +1159,12 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "2026-02-27T00:00:00Z",
-   "x_ctiparsor_citations": {
-    "indicator_types": {
-     "malicious-activity": "The loader also dropped the file svchost_update.dll, identified by the hashes 3f2504e04f8911d39a0c0305e82c3301 (MD5) and e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 (SHA-256)."
-    }
-   }
+   "valid_from": "2026-02-27T00:00:00Z"
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--d3878cdc-a378-528e-b647-2e32f5fbaba4",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Indicator: svchost_update.dll",
    "object_marking_refs": [
@@ -1248,20 +1176,12 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "2026-02-27T00:00:00Z",
-   "x_ctiparsor_citations": {
-    "indicator_types": {
-     "malicious-activity": "The loader also dropped the file svchost_update.dll, identified by the hashes 3f2504e04f8911d39a0c0305e82c3301 (MD5) and e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 (SHA-256)."
-    }
-   }
+   "valid_from": "2026-02-27T00:00:00Z"
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--d97e1047-aaf6-5971-9401-b2fb9efa2b93",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Indicator: 3f2504e04f8911d39a0c0305e82c3301",
    "object_marking_refs": [
@@ -1273,20 +1193,12 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "2026-02-27T00:00:00Z",
-   "x_ctiparsor_citations": {
-    "indicator_types": {
-     "malicious-activity": "The loader also dropped the file svchost_update.dll, identified by the hashes 3f2504e04f8911d39a0c0305e82c3301 (MD5) and e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 (SHA-256)."
-    }
-   }
+   "valid_from": "2026-02-27T00:00:00Z"
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--ed78c78e-753b-5156-9ff9-085a1edd5604",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Malicious IoC: http://frostmail-cdn.test/stage/payload.bin",
    "object_marking_refs": [
@@ -1298,30 +1210,12 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "2026-02-27T00:00:00Z",
-   "x_ctiparsor_citations": {
-    "indicator_types": {
-     "malicious-activity": "SUNBURST contacted the command-and-control server at 91.215.85.17 and resolved frostmail-cdn.test for its second stage, downloaded from http://frostmail-cdn.test/stage/payload.bin."
-    }
-   }
+   "valid_from": "2026-02-27T00:00:00Z"
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--f54ded35-bf73-558f-acc2-a6a740bc28b3",
-   "indicator_types": [
-    "malicious-activity"
-   ],
-   "kill_chain_phases": [
-    {
-     "kill_chain_name": "mitre-attack",
-     "phase_name": "persistence"
-    },
-    {
-     "kill_chain_name": "mitre-attack",
-     "phase_name": "execution"
-    }
-   ],
    "modified": "<build-time>",
    "name": "Indicator: HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc",
    "object_marking_refs": [
@@ -1333,24 +1227,12 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "2026-02-27T00:00:00Z",
-   "x_ctiparsor_citations": {
-    "indicator_types": {
-     "malicious-activity": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc."
-    },
-    "kill_chain_phases": {
-     "mitre-attack/execution": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc.",
-     "mitre-attack/persistence": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc."
-    }
-   }
+   "valid_from": "2026-02-27T00:00:00Z"
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--fcde9c8c-df4f-52e8-9a02-8941dca6470e",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Malicious IoC: 91.215.85.17",
    "object_marking_refs": [
@@ -1362,20 +1244,12 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "2026-02-27T00:00:00Z",
-   "x_ctiparsor_citations": {
-    "indicator_types": {
-     "malicious-activity": "SUNBURST contacted the command-and-control server at 91.215.85.17 and resolved frostmail-cdn.test for its second stage, downloaded from http://frostmail-cdn.test/stage/payload.bin."
-    }
-   }
+   "valid_from": "2026-02-27T00:00:00Z"
   },
   {
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--fdd54cfa-a477-52a7-b6a7-e7a7c3606b0e",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Indicator: alerts@mail-notice-ministry.test",
    "object_marking_refs": [
@@ -1387,12 +1261,7 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "2026-02-27T00:00:00Z",
-   "x_ctiparsor_citations": {
-    "indicator_types": {
-     "malicious-activity": "Cozy Bear sent spearphishing emails with a malicious attachment from alerts@mail-notice-ministry.test to staff of foreign ministries in Germany and Poland."
-    }
-   }
+   "valid_from": "2026-02-27T00:00:00Z"
   },
   {
    "aliases": [
@@ -1464,9 +1333,6 @@
    "type": "location"
   },
   {
-   "capabilities": [
-    "persists-after-system-reboot"
-   ],
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "description": "Mentioned in *Operation Midnight Frost*:\n\n> The attachment dropped a loader called SUNBURST.\n\n> After execution SUNBURST created the mutex Global\\\\MidnightFrostMtx and wrote a persistence entry under HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\\\\FrostSvc.\n\n> SUNBURST contacted the command-and-control server at 91.215.85.17 and resolved frostmail-cdn.test for its second stage, downloaded from hxxp://frostmail-cdn.test/stage/payload.bin.",
@@ -1480,11 +1346,6 @@
    ],
    "spec_version": "2.1",
    "type": "malware",
-   "x_ctiparsor_citations": {
-    "capabilities": {
-     "persists-after-system-reboot": "After execution SUNBURST created the mutex Global\\MidnightFrostMtx and wrote a persistence entry under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\FrostSvc."
-    }
-   },
    "x_ctiparsor_mentions": [
     {
      "end": 379,

@@ -45,9 +45,7 @@
     "ioc_value": "frostmail-cdn.test",
     "origin": "ioc_indicator",
     "properties": {
-     "indicator_types": {
-      "malicious-activity": "The host indicators are 91.215.85.17, frostmail-cdn.test and the hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855."
-     }
+     "indicator_types": {}
     },
     "sco_id": "domain-name--43264b58-9bdc-59d9-bde0-371299d75349",
     "valid_from_basis": "build_time"
@@ -74,9 +72,7 @@
     "ioc_value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "origin": "ioc_indicator",
     "properties": {
-     "indicator_types": {
-      "malicious-activity": "The host indicators are 91.215.85.17, frostmail-cdn.test and the hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855."
-     }
+     "indicator_types": {}
     },
     "sco_id": "file--22f8ff52-8f62-5f03-a53a-6f50f54fd74c",
     "valid_from_basis": "build_time"
@@ -103,9 +99,7 @@
     "ioc_value": "91.215.85.17",
     "origin": "ioc_indicator",
     "properties": {
-     "indicator_types": {
-      "malicious-activity": "The host indicators are 91.215.85.17, frostmail-cdn.test and the hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855."
-     }
+     "indicator_types": {}
     },
     "sco_id": "ipv4-addr--ab2d6146-cc21-57a2-941a-aaa29f36f27d",
     "valid_from_basis": "build_time"
@@ -205,9 +199,6 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--012743a8-0532-5c22-ae59-b0d1348b1880",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Indicator: frostmail-cdn.test",
    "object_marking_refs": [
@@ -218,12 +209,7 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "<build-time>",
-   "x_ctiparsor_citations": {
-    "indicator_types": {
-     "malicious-activity": "The host indicators are 91.215.85.17, frostmail-cdn.test and the hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855."
-    }
-   }
+   "valid_from": "<build-time>"
   },
   {
    "created": "<build-time>",
@@ -259,9 +245,6 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--8d30e978-c6dd-5439-9ed0-bd61238915c3",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Indicator: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
    "object_marking_refs": [
@@ -272,12 +255,7 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "<build-time>",
-   "x_ctiparsor_citations": {
-    "indicator_types": {
-     "malicious-activity": "The host indicators are 91.215.85.17, frostmail-cdn.test and the hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855."
-    }
-   }
+   "valid_from": "<build-time>"
   },
   {
    "created": "<build-time>",
@@ -313,9 +291,6 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--fcde9c8c-df4f-52e8-9a02-8941dca6470e",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Malicious IoC: 91.215.85.17",
    "object_marking_refs": [
@@ -326,12 +301,7 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "<build-time>",
-   "x_ctiparsor_citations": {
-    "indicator_types": {
-     "malicious-activity": "The host indicators are 91.215.85.17, frostmail-cdn.test and the hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855."
-    }
-   }
+   "valid_from": "<build-time>"
   },
   {
    "id": "ipv4-addr--ab2d6146-cc21-57a2-941a-aaa29f36f27d",
