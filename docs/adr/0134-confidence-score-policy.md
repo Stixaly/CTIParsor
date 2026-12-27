@@ -89,3 +89,15 @@ producer can never ship a score at the auto-accept tier by omission (security re
 - Entity scores (gazetteer 0.92, IoC 1.0, NER model scores) are unchanged; the published curves show which
   sources are calibrated (IoC) and which are not (CyNER/spaCy/gazetteer on named entities), which the review
   UI can read as "a score to sort by", never as "a probability".
+
+## Amendment (2026-12-27, #934)
+
+[A later study](../eval/selective-export-934.md) fitted Platt, isotonic and logistic estimators on relationships, and
+applied each one to reports it had never seen. On the current code none sorts the relationships better than the shipped
+score, and an aim of 90 % reaches 67 % on new reports. The decision stands: no fitted table in the runtime, and no
+precision attached to a score. Two statements above need care:
+
+- "Over-confident, measured 0.32 in the 90-100 tranche" compares the score with an annotation that leaves out whole kinds
+  of relationships. Read in the reports by two AI models, 170 of the 207 relationships of that tranche are right (0.82).
+- "They were all incorrect", about the titles of detection rules, has the same cause: 28 of 34 are right for a reader.
+  Their cap at 0.89 stays, because the reason for it is the way they are produced, not that measure.

@@ -1,0 +1,172 @@
+"""The study of a score other than the producer's (#934): the target, the held-out families, the measures."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from evaluation import selective_export_934 as se
+
+
+def _c(name: str, *, family: str = "a", right: bool = False, score: float | None = 0.9, **fields) -> se.Candidate:
+    values: dict = {"verb": "uses", "ends": "malware → tool", "mode": "stated", "label": "reported", "evidence": True}
+    return se.Candidate(document=family, family=family, triple=(name, "uses", "x"), score=score, right=right,
+                        **{**values, **fields})
+
+
+# ── the target ───────────────────────────────────────────────────────────────
+
+def _run(tmp_path: Path) -> tuple[Path, Path]:
+    """A report whose bundle holds an alias, the same relationship twice, and an indicator that the gold lacks."""
+    gold = tmp_path / "gold" / "r1"
+    gold.mkdir(parents=True)
+    (gold / "source.txt").write_text("APT99, also called Gray Fox, uses FooRat.", encoding="utf-8")
+    (gold / "gold.json").write_text(json.dumps({
+        "doc_id": "r1", "format": 2, "status": "gold", "layers": ["entities", "relations"],
+        "entities": [{"type": "threat_actor", "value": "APT99", "aliases": ["Gray Fox"]},
+                     {"type": "malware", "value": "FooRat"}, {"type": "malware", "value": "BarRat"}],
+        "relations": [{"source": "APT99", "type": "uses", "target": "FooRat", "assertion": "stated"},
+                      {"source": "APT99", "type": "uses", "target": "BarRat", "assertion": "stated"}]}),
+        encoding="utf-8")
+
+    def obj(kind: str, n: int, **fields) -> dict:
+        return {"type": kind, "id": f"{kind}--00000000-0000-4000-8000-{n:012d}", **fields}
+
+    def rel(n: int, source: dict, verb: str, target: dict, **fields) -> dict:
+        return obj("relationship", n, relationship_type=verb, source_ref=source["id"], target_ref=target["id"],
+                   confidence=90, **fields)
+
+    fox, apt = obj("threat-actor", 1, name="Gray Fox"), obj("threat-actor", 2, name="APT99")
+    rat = obj("malware", 3, name="FooRat")
+    ioc = obj("indicator", 4, name="bad.example", pattern="[domain-name:value = 'bad.example']", pattern_type="stix")
+    bundle = {"type": "bundle", "id": "bundle--00000000-0000-4000-8000-000000000009", "objects": [
+        fox, apt, rat, ioc, rel(5, fox, "uses", rat, x_evidence_label="reported"),
+        rel(6, apt, "uses", rat, x_evidence_label="inferred"), rel(7, ioc, "indicates", rat)]}
+    run = tmp_path / "run"
+    (run / "docs").mkdir(parents=True)
+    (run / "bundles").mkdir()
+    raw = json.dumps(bundle).encode()
+    (run / "bundles" / "r1.json").write_bytes(raw)
+    (run / "run.json").write_text(json.dumps({"format": 2}), encoding="utf-8")
+    (run / "docs" / "r1.json").write_text(json.dumps({
+        "bundle_file": "bundles/r1.json", "bundle_sha256": hashlib.sha256(raw).hexdigest(), "validation": "validated",
+        "ledger": {"relationships": [], "objects": {}}}), encoding="utf-8")
+    return run, tmp_path / "gold"
+
+
+def test_the_target_is_the_official_one_for_an_alias_a_repeat_and_an_absent_indicator(tmp_path):
+    found, gold, documents = se.read(*_run(tmp_path))
+    assert sorted((c.verb, c.right) for c in found) == [("indicates", False), ("uses", True)]
+    assert (gold, documents) == (2, ["r1"])
+    assert next(c.label for c in found if c.right) == "reported"            # the first of the two
+
+
+def test_a_count_that_differs_from_the_official_scorer_stops_the_program(tmp_path, monkeypatch):
+    monkeypatch.setattr(se, "official_counts", lambda projection, doc: (0, 0, 0))
+    with pytest.raises(SystemExit, match="differ from the official"):
+        se.read(*_run(tmp_path))
+
+
+def test_a_reading_changes_only_what_the_gold_lacks_and_an_unknown_leaves():
+    found = [_c("g", right=True), _c("w"), _c("r"), _c("u")]
+    readings = [{"document": "a", "triple": [n, "uses", "x"], "verdict": v}
+                for n, v in (("g", "wrong"), ("w", "wrong"), ("r", "right"), ("u", "unknown"))]
+    kept, unknown = se.apply_readings(found, readings)
+    assert [(c.triple[0], c.right) for c in kept] == [("g", True), ("w", False), ("r", True)]
+    assert unknown == 1
+    with pytest.raises(SystemExit, match="no reading"):
+        se.apply_readings(found, readings[:2])
+
+
+# ── the held-out families ────────────────────────────────────────────────────
+
+def test_the_reports_of_one_event_are_one_family():
+    assert se.family_of("greyvibe-x") == se.family_of("greyvibe-y") == "greyvibe"
+    assert se.family_of("cert-polska-1") == se.family_of("danfoss-1")
+    assert se.family_of("cert-ua") == "cert-ua"
+
+
+def test_a_family_is_never_in_the_fit_applied_to_it():
+    found = [_c(f"{f}{i}", family=f) for f in "abc" for i in range(2)]
+    seen: list[set[str]] = []
+
+    def fit(train):
+        seen.append({c.family for c in train})
+        return lambda c: 0.5
+
+    se.out_of_family(fit, found, found)
+    assert sorted(map(sorted, seen)) == [["a", "b"], ["a", "c"], ["b", "c"]]
+    seen.clear()
+    se.route(found, fit, 0.9, gold=6, documents=3)
+    assert all(len(families) <= 2 for families in seen)
+
+
+def test_a_logistic_fit_finds_the_feature_that_matters():
+    found = [_c(f"{f}{i}", family=f, right=i % 2 == 0, mode="stated" if i % 2 == 0 else "transitive")
+             for f in "abc" for i in range(20)]
+    predict = se.ESTIMATORS["score + producer"](found)
+    assert predict(_c("x", mode="stated")) > 0.8 > 0.2 > predict(_c("x", mode="transitive"))
+    assert 0.2 < predict(_c("x", mode="never seen")) < 0.8
+
+
+# ── the measures ─────────────────────────────────────────────────────────────
+
+def test_quality_on_a_case_worked_by_hand():
+    out = se.quality([_c("1", right=True), _c("2")], [0.8, 0.8])
+    assert (out["ece"], out["brier"]) == (0.3, 0.34)                        # |0.5-0.8| ; (0.04+0.64)/2
+    assert out["diagram"] == [{"from": 0.8, "n": 2, "right": 1, "mean": 0.8, "precision": 0.5}]
+
+
+def test_a_certain_and_wrong_probability_keeps_the_log_loss_finite():
+    assert se.quality([_c("1")], [1.0])["log_loss"] == pytest.approx(4.6052)
+
+
+def test_the_risk_curve_rewards_the_order_and_not_the_ties():
+    found = [_c("1", right=True), _c("2")]
+    assert se.curve_area(found, [0.5, 0.5]) == pytest.approx(0.5)
+    assert se.curve_area(found, [0.9, 0.1]) < 0.5 < se.curve_area(found, [0.1, 0.9])
+    assert se.precision_at(found, [0.9, 0.1], 0.5) == 1.0
+
+
+def test_an_order_that_only_opposes_the_families_changes_nothing_within_them():
+    found = [_c("1", right=True), _c("2", right=True), _c("3", family="b"), _c("4", family="b")]
+    assert se.curve_area(found, [0.1, 0.1, 0.9, 0.9]) > se.curve_area(found, [0.5] * 4)
+    assert se.area_within(found, [0.1, 0.1, 0.9, 0.9]) == se.area_within(found, [0.5] * 4) == 0.5
+
+
+def test_the_thresholds_keep_the_target_and_the_right_ones():
+    found = [_c(str(i), right=i < 8) for i in range(10)]
+    ps = [0.9 - i / 20 for i in range(10)]
+    assert se.export_threshold(found, ps, 1.0) == pytest.approx(ps[7])
+    assert se.export_threshold([_c("w")], [0.9], 0.5) is None
+    assert se.reject_threshold(found, ps) == pytest.approx(ps[7])           # below it, only the two wrong ones
+
+
+def test_the_sample_sizes():
+    rows = se.sample_sizes(0.0, 40)
+    assert [r["independent"] for r in rows] == [29, 59, 149, 299]
+    assert se.sample_sizes(0.2, 40)[0]["clustered"] == 256                  # 29 x (1 + 39 x 0.2)
+
+
+def test_alike_families_have_no_correlation_and_opposite_ones_a_full_one():
+    mixed = [_c(f"{f}{i}", family=f, right=i % 2 == 0) for f in "ab" for i in range(10)]
+    apart = [_c(f"{f}{i}", family=f, right=f == "a") for f in "ab" for i in range(10)]
+    assert se.intra_family_correlation(mixed) == 0.0
+    assert se.intra_family_correlation(apart) == 1.0
+
+
+def test_a_run_of_two_families_is_refused():
+    with pytest.raises(SystemExit, match="three families"):
+        se.analyse([_c("1"), _c("2", family="b")], 2, 2)
+
+
+def test_the_report_counts_what_has_no_score_apart(monkeypatch):
+    monkeypatch.setattr(se, "RESAMPLES", 40)
+    found = [_c(f"{f}{i}", family=f, right=i < 3, score=0.9 - i / 10) for f in "abcd" for i in range(5)]
+    out = se.analyse([*found, _c("none", score=None)], 12, 4)
+    assert (out["found"], out["without_score"], out["right"]) == (21, 1, 12)
+    for estimator in out["estimators"].values():
+        for r in estimator["routes"]:
+            assert r["exported"] + r["review"] + r["rejected"] == 20
