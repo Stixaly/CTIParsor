@@ -23,6 +23,11 @@ _MD_LINK_TARGET = re.compile(r"\]\([^)\s]*\)?")
 # form `words()` gives `stated_in` and the one a model quotes (#326).
 _MD_LINK = re.compile(r"\[([^\[\]\n]*)\]\([^)\s]*\)?")
 
+# A word that a justified PDF cuts at the end of a line: "com\u2011\npanies".  The three characters are the
+# typographic hyphens a converter keeps there.  The ASCII one is not read: Stage 1 joins it on one line and
+# keeps the hyphen (`_join_hyphen_linebreaks`), so nothing tells a cut word from a compound any more.
+_CUT_WORD = re.compile(r"(?<=[^\W\d_])[\u2010\u2011\u00ad][ \t]*\r?\n[ \t]*(?=[^\W\d_])")
+
 # The separator the document-level verifier puts between the two sentences of
 # one quote (stage3d_verify._VERIFY_SYSTEM_DOCUMENT).
 QUOTE_JOIN = "[...]"
@@ -93,6 +98,8 @@ Normalise for comparison, keeping a map back to original offsets.
     for m in _MD_LINK.finditer(text):
         skip[m.start()] = m.start() + 1
         skip[m.end(1)] = m.end()
+    for m in _CUT_WORD.finditer(text):
+        skip[m.start()] = m.end()
 
     i = 0
     n = len(text)
@@ -424,9 +431,17 @@ def words(text: str) -> str:
     plain letters never matched a PDF word, and the citation was judged "not
     found" (#1252).  The fold is safe here because `words()` is a comparison
     form: no offset comes out of it.
+
+    A text with words cut at the end of a line gives two readings, one after the
+    other: the parts apart ("com panies"), then together ("companies").  A
+    compound cut at its own hyphen ("third-party") is right in the first, a cut
+    word in the second, and the text does not say which it is.
     """
-    folded = unicodedata.normalize("NFKC", _MD_LINK_TARGET.sub("]", text)).lower()
-    return " " + " ".join(_WORD.findall(folded)) + " "
+    text = _MD_LINK_TARGET.sub("]", text)
+    readings = [text, _CUT_WORD.sub("", text)] if _CUT_WORD.search(text) else [text]
+    # The line break between the readings is no word, so it stops a quote that would run over it.
+    return "\n".join(
+        " " + " ".join(_WORD.findall(unicodedata.normalize("NFKC", t).lower())) + " " for t in readings)
 
 
 def stated_in(quote: str, text_words: str, *, min_words: int = 3) -> bool:
@@ -437,7 +452,8 @@ def stated_in(quote: str, text_words: str, *, min_words: int = 3) -> bool:
     than `min_words` words in all is no quote: a word or two matches almost
     anywhere (see `locate`).
     """
-    parts = [words(p) for p in quote.split(QUOTE_JOIN)]
+    # The first reading of a quote that copies the cut itself: the text has that reading too.
+    parts = [words(p).split("\n")[0] for p in quote.split(QUOTE_JOIN)]
     parts = [p for p in parts if p.strip()]
     if sum(len(p.split()) for p in parts) < min_words:
         return False
