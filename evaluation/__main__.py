@@ -1772,7 +1772,7 @@ def cmd_entity_type_citation(args) -> None:
            else Path("docs/eval") / f"entity-type-citation-{date.today().isoformat()}.md")
     try:
         report = etc.run_bench(gold_root=root, llm_mode=args.llm, limit=args.limit, out_path=out,
-                               llm_fn=llm_fn)
+                               llm_fn=llm_fn, quotes_path=args.quotes)
     except etc.BenchError as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(2)
@@ -1962,6 +1962,7 @@ def main() -> None:
     p.add_argument("--seed", type=int, help="LLM_SEED fixée pour la mesure (même graine, les deux bras)")
     p.add_argument("--out", help="rapport Markdown (défaut docs/eval/entity-type-citation-<date>.md) ; "
                    "le JSON est écrit à côté ; composants [a-z0-9-._], pas de traversal")
+    p.add_argument("--quotes", help="JSON local (jamais publié) avec la citation de chaque verdict, à relire")
     p.set_defaults(fn=cmd_entity_type_citation)
 
     p = sub.add_parser("review-effort")

@@ -20,6 +20,36 @@ de revue (span, temps actif, pauses — un écart > `--pause-threshold` secondes
 deux décisions humaines est une pause), et, quand le nom du fichier correspond à un
 document du gold, la précision/le rappel du bundle **après revue** (`accepted = 1`).
 
+## Le détail d'une revue (complété le 2026-12-27)
+
+Pour chaque rapport, `--json` donne aussi :
+
+| Champ | Ce qu'il dit |
+|---|---|
+| `ordre` | les gestes de l'analyste dans leur ordre : moment, action, type visé. Un lot fait un geste et plusieurs décisions |
+| `corrections_par_type` | par type d'entité et de relation : refus, refus annulés, modifications |
+| `fiches` | les fiches décidées une à une, celles décidées seulement en lot, et le total |
+| `ajouts` | les entités ajoutées, avec ou sans un passage du rapport |
+| `corrections_repetees` | la même fiche décidée ou modifiée plusieurs fois, à part des ajouts |
+
+Aucune valeur extraite du rapport n'est dans ce détail.
+
+**Correction d'un comptage.** La page de revue accepte et refuse par la même route que les modifications. L'ancien
+nombre de « modifications » comptait donc aussi les décisions. Une requête faite à moins de 5 secondes d'une décision
+sur la même fiche est maintenant comptée une seule fois, comme décision.
+
+### Ce qui n'est pas mesurable
+
+- **Les fiches examinées.** Ouvrir une fiche sans décider ne laisse aucune trace. Les fiches décidées une à une donnent
+  un minimum. Une fiche acceptée en lot n'est pas une fiche lue.
+- **L'ordre d'affichage.** La base garde l'ordre des décisions, pas celui des fiches à l'écran (tri, filtres).
+- **Ce qui a été modifié.** Le journal d'audit dit quelle fiche a changé et quand, pas quel champ.
+- **La relation ajoutée.** Une relation n'a pas de source « manuelle » : seul le nombre de requêtes d'ajout est connu.
+- **Le lien avec les erreurs les plus coûteuses (#666, #667).** Il faut savoir quel refus corrige quelle erreur, donc
+  des revues humaines et des cas arbitrés. La base de mesure n'en contient aucun.
+
+Pour servir de témoin à la 1.3, il manque donc d'abord de vraies sessions de revue.
+
 ## Horodatage des décisions : constat (preuve)
 
 **Oui pour les décisions (accept/refus/reset, y compris en lot) — aucune migration

@@ -39,5 +39,4 @@
 
 ## Question LLM avec citation (partie 2 de #958)
 
-Sur ce run, 3 FP sont retenus par les règles de rôle et 0 tombent en `undetermined` (aucune règle ne renvoie ce rôle : les règles ne tranchent que quand elles lisent une tournure sûre). La cause dominante étant la lecture de figures/tableaux et les chaînes de code (hors périmètre du rôle), et aucun IoC gold n'étant retenu, la question LLM avec citation n'est pas justifiée sur ce jeu ; elle le redeviendra quand une règle laissera des cas `undetermined`. Mesure exécutée avec `SKIP_HEAVY_MODELS=1` (aucun modèle lourd : règles et listes seules).
-
+Sur ce run, 3 FP sont retenus par les règles de rôle et 0 tombent en `undetermined` (rôle non tranché). La question LLM ne servirait qu'aux cas `undetermined`. Mesure exécutée avec `SKIP_HEAVY_MODELS=1` (aucun modèle lourd : règles et listes seules).

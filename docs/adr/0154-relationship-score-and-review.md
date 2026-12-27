@@ -37,6 +37,7 @@ that the report states are right more often from 80 to 89 (50 of 87) than at 90 
    | The verification (Stage 3d) gave no usable answer, or its quote is not in the text | ADR-0082 |
    | The quoted sentence is not a statement of the link: a recommendation, a generic example, what a third party says, a partial negation, a modality the sentence does not have, a context the verification does not give | #670, `REL_HELD_REASONS` |
    | A link the model only wrote as `related-to` | ADR-0146 |
+   | The quoted sentence says "the group" (or another such expression) where two entities are possible, and names neither end it could mean; only with `COREF_RESOLUTION` on | #951, `AMBIGUOUS_REFERENCE_REASON` |
    | An indicator that no row, title or sentence of the report links to the threat | ADR-0151 |
 
    The card shows the reason and the quoted sentence.

@@ -35,7 +35,9 @@ from api.response_models.jobs import (
     FinalizeResult,
     JobDetail,
     JobFunnel,
+    JobPriority,
     JobSummary,
+    PriorityResult,
     StatusResult,
 )
 from api.routes._common import if_none_match_matches, require_job, storable_text, stored_extraction_scope
@@ -47,7 +49,7 @@ from api.worker import (
     build_export_bundle,
     re_run_final_stages,
 )
-from pipeline import attack_data, bundle_export, mitre_db
+from pipeline import attack_data, bundle_export, mitre_db, queue_priority
 from pipeline.bundle_lint import LintResult, lint_bundle
 from pipeline.decisions import REVIEW_EXPORT_MODES as EXPORT_MODES
 from pipeline.env_flags import env_int
@@ -290,6 +292,12 @@ class StatusPatch(BaseModel):
     status: str
 
 
+class PriorityChange(BaseModel):
+    """The body of PUT /api/jobs/{id}/priority."""
+
+    priority: JobPriority
+
+
 # One code for "Stage 5's schemas refused this bundle", on every route that
 # serves or completes it.  Not 422: FastAPI declares that one with a list
 # `detail` (HTTPValidationError), and ours is an object.
@@ -317,7 +325,7 @@ def _stored_errors(raw: str | None) -> list[str]:
 
 
 _JOB_SUMMARY_COLUMNS = ("SELECT id, original_filename, status, tlp_level, pap_level, pipeline_mode, "
-                        "extraction_scope_json, created_at, updated_at, imported_by FROM jobs")
+                        "extraction_scope_json, created_at, updated_at, imported_by, priority FROM jobs")
 _CURSOR_MALFORMED = "malformed cursor"
 
 
@@ -360,6 +368,7 @@ def _summary(row, user: User | None, counts: dict | None = None) -> dict:
         "extraction_scope": _extraction_scope(row["extraction_scope_json"]),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
+        "priority": queue_priority.LABELS[row["priority"]],
         # #1273: who imported the report, and whether THIS user may delete it (the
         # same verdict DELETE /api/jobs/{id} enforces, `may_delete` below), so the
         # dashboard can show its Delete button only where it would not 403.  With
@@ -506,7 +515,7 @@ def get_job(job_id: str):
         row = conn.execute(
             "SELECT id, original_filename, status, report_text, tlp_level, pap_level, created_at, updated_at, "
             "pipeline_mode, extraction_scope_json, run_config_json, parent_job_id, run_label, "
-            "run_config_overrides_json FROM jobs WHERE id=?", (job_id,)).fetchone()
+            "run_config_overrides_json, priority FROM jobs WHERE id=?", (job_id,)).fetchone()
         if not row:
             raise HTTPException(404, "Job not found")
         entity_count = conn.execute(
@@ -530,6 +539,7 @@ def get_job(job_id: str):
         "extraction_scope": _extraction_scope(row["extraction_scope_json"]),
         "entity_count": entity_count,
         "relationship_count": rel_count,
+        "priority": queue_priority.LABELS[row["priority"]],
     }
     if enrichment is not None:
         job["enrichment"] = enrichment
@@ -729,6 +739,35 @@ def cancel_job(request: Request, job_id: str, user: User | None = Depends(curren
     logger.info(f"[cancel] job {one_line(job_id)} cancelled" + (f" by {by}" if by else ""))
     _run_file_cleanups(job_id)
     return {"job_id": job_id, "status": "cancelled"}
+
+
+_PRIORITY_RESPONSES: dict[int | str, dict[str, Any]] = {
+    404: {"description": "No such job."},
+    409: {"description": "The job is not waiting any more (`detail` names its status)."},
+}
+
+
+@router.put("/{job_id}/priority", response_model=PriorityResult, responses=_PRIORITY_RESPONSES)
+@limiter.limit("60/minute")
+def set_job_priority(request: Request, job_id: str, change: PriorityChange):
+    """Change the place of a waiting job in the queue (#683): low, normal or high.
+
+    A level is a head start of QUEUE_PRIORITY_HEAD_START_MIN minutes: a high job is taken as if it had been sent
+    that much earlier, so it overtakes only the normal jobs that have not waited that long.  A job that a worker
+    has started is never stopped for another one: 409, as for any job that no longer waits."""
+    level = queue_priority.LEVELS[change.priority]
+    with _lock, get_conn() as conn, transaction(conn):
+        # FOR UPDATE: a worker that claims the job in the same moment is either before (409) or after the change.
+        row = conn.execute("SELECT status, priority, created_at FROM jobs WHERE id=? FOR UPDATE", (job_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Job not found")
+        if row["status"] not in ("uploaded", "queued"):
+            raise HTTPException(409, f"the job is not waiting (status: {row['status']})")
+        conn.execute("UPDATE jobs SET priority=?, queue_from=?, updated_at=? WHERE id=?",
+                     (level, queue_priority.queue_from(row["created_at"], level), now_iso(), job_id))
+    request.state.audit_detail = {"priority_before": queue_priority.LABELS[row["priority"]],
+                                  "priority": change.priority}
+    return {"job_id": job_id, "priority": change.priority}
 
 
 _FINALIZE_RESPONSES: dict[int | str, dict[str, Any]] = {

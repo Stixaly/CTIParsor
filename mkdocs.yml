@@ -85,6 +85,7 @@ nav:
       - Deployment: deployment.md
       - Configuration: configuration.md
       - Operations & Backups: operations.md
+      - Webhooks: webhooks.md
       - Upgrading: upgrading.md
       - Maintenance Continuity: maintenance-continuity.md
       - Security: project/security.md

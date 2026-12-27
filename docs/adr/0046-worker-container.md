@@ -267,3 +267,19 @@ test container `ctiparsor_f1062`, 12 jobs each at 110 ms intervals, `poll_s=2.0`
 - **Not executed**: `docker compose up -d --scale worker=3` live multi-container
   smoke test (concurrent multi-worker behavior was tested in-process against
   PostgreSQL); full CI GATE pending before PR.
+
+## Amendment (2026-12-27): the priority of a waiting report (#683)
+
+The queue was strictly first in, first out. A report now has a priority, `low`, `normal` or `high`, and a priority
+is a **head start**: `claim_next_queued` orders by `COALESCE(queue_from, created_at)`, where `queue_from` is
+`created_at` moved by `QUEUE_PRIORITY_HEAD_START_MIN` (240 minutes) per level. Migration v0041.
+
+- **Why a head start and not levels served one after the other.** With strict levels, a flow of high reports holds the
+  normal ones back for ever. With a head start, a normal report is overtaken only by the high ones sent within the next
+  four hours. That bound holds whatever the flow, needs no process that raises priorities with time, and stays one
+  `ORDER BY` on a stored text, compared as `created_at` already was.
+- **Who.** The role `analyst` and above: the reports belong to the team (ADR-0097), and an analyst may already cancel or
+  rerun any of them. Each change is in the audit log.
+- **A started report is never stopped** for a more urgent one.
+- The in-memory queue model that #1539 added (`BoundedPriorityQueue`, its benchmark and its note) is removed: nothing
+  called it, it was in no release, and its rule was not this one.

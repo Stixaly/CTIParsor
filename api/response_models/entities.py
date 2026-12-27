@@ -31,6 +31,8 @@ class EntityOut(Response):
     decision_origin: str | None = None
     control_sample: bool
     held_reason: str | None = None  # ADR-0082: why the pipeline held the row back
+    # #949: the sentence Stage 3t read to check the type of a malware, actor, tool or campaign.
+    type_quote: str | None = None
     enrichment_status: str | None = None  # ADR-0090: relation to the analyst's STIX bundle
     baseline_stix_id: str | None = None
     # #966 — every mention of the entity as spans of the report's original

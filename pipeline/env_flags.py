@@ -57,6 +57,8 @@ class NumberBound:
 #: the pipeline's direct env reads and the rerun validation share one source.
 ENV_NUMBER_BOUNDS: dict[str, NumberBound] = {
     "LLM_PARALLELISM": NumberBound(1, 32, integer=True),
+    # What one level of priority is worth in the queue (#683), up to a week.
+    "QUEUE_PRIORITY_HEAD_START_MIN": NumberBound(1, 10_080, integer=True),
     "LLM_TIMEOUT": NumberBound(10, 600, integer=True),
     # The whole budget of the install diagnostic's model probe and image probe (#1444).
     "LLM_PROBE_TIMEOUT_S": NumberBound(1, 60),

@@ -87,7 +87,7 @@ from typing import Any, Callable, Optional
 import stix2
 
 from api.logging_config import get_logger
-from models.schemas import STIX_RELATIONSHIP_TYPES
+from models.schemas import STIX_RELATIONSHIP_TYPES, assertion_doubt
 from pipeline import attack_data
 from pipeline.aliases import mitre_id_for
 from pipeline.calibration import cap_confidence
@@ -571,6 +571,8 @@ def _with_merged_times(kept, dup, mode: str):
 #: The ledger's reason for a denial that is not shipped because the bundle states
 #: the same relationship (ADR-0156).
 OPPOSITE_POLARITY = "opposite_polarity"
+#: The same, for a claim that the bundle carries with more certainty.
+WEAKER_ASSERTION = "weaker_assertion"
 
 
 def denies(rel) -> bool:
@@ -578,11 +580,20 @@ def denies(rel) -> bool:
     return rel.get("x_assertion_polarity") == "denied"
 
 
+def doubt(rel) -> int | None:
+    """How far a relationship object is from a plain statement, None when it carries no status: an edge
+    CTIParsor or the analyst built outside the report's claims is neither surer nor weaker than one."""
+    if rel.get("x_assertion_modality") is None:
+        return None
+    return assertion_doubt(rel.get("x_assertion_modality"), rel.get("x_assertion_source"))
+
+
 def _rewrite_refs(stix_objects: list, remap: dict[str, str],
                   stats: Optional[CompletionStats] = None, mode: str = "faithful") -> None:
     """Point every relationship's source/target at the canonical id; drop the
     resulting self-loops and exact duplicates.  A denial of a relationship that
-    another edge states goes too, with its dates (ADR-0156).  With `stats`, record each drop
+    another edge states goes too, with its dates (ADR-0156), and so does a claim
+    that another edge makes with more certainty.  With `stats`, record each drop
     and rewrite (the mapping ledger reports them, ADR-0061)."""
     seen: dict[tuple[str, str, str], str] = {}
     kept_at: dict[tuple[str, str, str], int] = {}      # key -> index in `out`
@@ -593,6 +604,11 @@ def _rewrite_refs(stix_objects: list, remap: dict[str, str],
 
     stated = {(ends(o)[0], o.get("relationship_type"), ends(o)[1])
               for o in stix_objects if _is_rel(o) and not denies(o)}
+    surest: dict[tuple, int] = {}                      # (key, denied) -> the least doubt
+    for o in stix_objects:
+        if _is_rel(o) and (level := doubt(o)) is not None:
+            claim = (ends(o)[0], o.get("relationship_type"), ends(o)[1], denies(o))
+            surest[claim] = min(level, surest.get(claim, level))
     for o in stix_objects:
         if not _is_rel(o):
             out.append(o)
@@ -608,6 +624,10 @@ def _rewrite_refs(stix_objects: list, remap: dict[str, str],
         if key in stated and denies(o):
             if stats is not None:
                 stats.removed_relationships.append({"id": _oid(o), "reason": OPPOSITE_POLARITY})
+            continue
+        if (doubt(o) or 0) > surest.get((*key, denies(o)), 0):
+            if stats is not None:
+                stats.removed_relationships.append({"id": _oid(o), "reason": WEAKER_ASSERTION})
             continue
         if key in seen:
             # The duplicate's dates are the kept edge's too: "Alpha uses X in

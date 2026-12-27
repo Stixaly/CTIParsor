@@ -14,6 +14,8 @@ export type JobStatus =
   | 'failed'
   | 'cancelled'
 
+export type JobPriority = 'low' | 'normal' | 'high'
+
 export interface Job {
   id: string
   original_filename: string
@@ -25,6 +27,8 @@ export interface Job {
   relationship_count?: number
   tlp_level?: string | null
   pap_level?: string | null
+  /** The report's place in the queue (#683). */
+  priority?: JobPriority
   pipeline_mode?: PipelineMode
   /** Only on enrich jobs (ADR-0090). */
   enrichment?: JobEnrichment
@@ -91,6 +95,17 @@ export interface StageRecord {
   egress?: EgressRecord
   /** Bounds that cut this stage's read of the document; absent when nothing was cut (#940). */
   partial_reads?: PartialRead[]
+  /** Stage 1 only: the language of the report (#685); absent on a report analysed before. */
+  language?: ReportLanguage | null
+}
+
+/** What the language detector found in a report (#685). */
+export interface ReportLanguage {
+  /** A language code, `mixed` or `unknown`. */
+  language: string
+  confidence?: number
+  method?: string | null
+  warnings?: string[]
 }
 
 /** One stage's funnel row (ADR-0109): its output count and its removals by reason,
@@ -397,6 +412,8 @@ export interface Entity {
    *  | 'default' | 'propagated' | 'legacy' | 'baseline_stix' (the analyst's own
    *  STIX bundle, ADR-0090), or null while nobody has. */
   decision_origin?: DecisionOrigin | null
+  /** The report's sentence read to check the type of a malware, actor, tool or campaign (#949). */
+  type_quote?: string | null
   /** Left pending by auto-accept so an analyst's verdict can measure it. */
   control_sample?: boolean
   /** Why the pipeline held this row back (ADR-0082): not in the bundle until
@@ -1300,6 +1317,7 @@ export interface SearchPage {
 export interface DestinationChoice {
   name: string
   max_tlp: string
+  max_pap: string
 }
 
 export type PreviewState = 'new' | 'joins' | 'ambiguous' | 'unverified'

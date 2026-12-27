@@ -29,6 +29,17 @@ class ExtractionScope(ApiResponse):
 _SCOPE_DESCRIPTION = "The STIX types the report extracts (ADR-0117); null = every type."
 
 
+JobPriority = Literal["low", "normal", "high"]
+_PRIORITY_DESCRIPTION = "The job's place in the queue (#683): low, normal or high."
+
+
+class PriorityResult(ApiResponse):
+    """PUT /api/jobs/{id}/priority."""
+
+    job_id: str
+    priority: JobPriority
+
+
 class JobSummary(ApiResponse):
     """One entry of GET /api/jobs."""
 
@@ -47,6 +58,7 @@ class JobSummary(ApiResponse):
     # versioned contract carry them, not only the detail's.
     entity_count: int
     relationship_count: int
+    priority: JobPriority = Field(default="normal", description=_PRIORITY_DESCRIPTION)
 
 
 class ExcludedObject(ApiResponse):
@@ -111,6 +123,10 @@ class StageRecord(ApiResponse):
         default=None, description="Present when a bound made this stage read the document only in part "
                                   "(#940, ADR-0110): one entry per bound that cut, with bound, label, unit, "
                                   "read, total, limit, env and a readable message.")
+    language: JsonValue = Field(
+        default=None, description="Stage 1 only (#685): the report's language (a code, `mixed` or `unknown`), "
+                                  "confidence, method, shares per language, other_passages (offsets of the report's "
+                                  "text), warnings to show and notes that are not.")
 
 
 class JobDetail(ApiResponse):
@@ -131,6 +147,7 @@ class JobDetail(ApiResponse):
     extraction_scope: ExtractionScope | None = Field(description=_SCOPE_DESCRIPTION)
     entity_count: int
     relationship_count: int
+    priority: JobPriority = Field(default="normal", description=_PRIORITY_DESCRIPTION)
     enrichment: EnrichmentSummary | None = None
     stages: list[StageRecord] | None = None
     run_config: JsonValue | None = None
@@ -260,6 +277,16 @@ class LedgerRemoved(ApiResponse):
     name: JsonValue = None
 
 
+class LedgerTypeCheck(ApiResponse):
+    """A named entity whose type was checked against the report and kept (Stage 3t, #949)."""
+
+    name: JsonValue = None
+    claimed_type: JsonValue = None
+    entity_type: JsonValue = Field(default=None, description="The type it ships under.")
+    source: JsonValue = None
+    quote: JsonValue = Field(default=None, description="The report's sentence that establishes the type.")
+
+
 class LedgerRefused(ApiResponse):
     """An edge Stage 4 would have built and did not, because its triple was rejected or held."""
 
@@ -293,7 +320,7 @@ class BundleMeta(ApiResponse):
 
 
 class BundleLintFinding(ApiResponse):
-    """One consistency finding of GET /bundle/lint (#963): its rule (L01-L08), severity,
+    """One consistency finding of GET /bundle/lint (#963): its rule (L01-L09), severity,
     message and the ids of the objects it names (each cut past 256 characters)."""
     rule: str
     severity: Literal["warning", "info"]
@@ -326,6 +353,7 @@ class BundleLedger(ApiResponse):
     relationships: list[LedgerRelationship] | JsonValue = None
     removed: list[LedgerRemoved] | JsonValue = None
     refused: list[LedgerRefused] | JsonValue = None
+    type_checks: list[LedgerTypeCheck] | JsonValue = None
 
 
 class StageVolume(ApiResponse):

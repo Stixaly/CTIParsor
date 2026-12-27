@@ -171,6 +171,7 @@ _CROSS_ORIGIN_DROPPED = _SENSITIVE_HEADERS | {DRAFT_HEADER}
 # by `ipaddress` as neither private nor global, and cloud metadata endpoints sit
 # inside it (100.100.100.200 on Alibaba Cloud).
 _SHARED_ADDRESS_SPACE = ipaddress.ip_network("100.64.0.0/10")
+_PRIVATE_NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")))
 _BLOCKED_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".intranet", ".home.arpa")
 _BLOCKED_LITERAL_HOSTS = frozenset({
     "localhost",
@@ -442,7 +443,17 @@ def _resolve_all(host: str, port: int) -> list[str]:
     return ips
 
 
-def check_url(raw: str, *, base: bool = True) -> Destination:
+def _ip_is_private(ip: str) -> bool:
+    """A private network's address (RFC 1918, or fc00::/7), and nothing else _ip_is_public refuses: not loopback,
+    link-local or a cloud's metadata address."""
+    obj = ipaddress.ip_address(ip)
+    if isinstance(obj, ipaddress.IPv6Address) and obj.ipv4_mapped is not None:
+        obj = obj.ipv4_mapped
+    return ip.lower() not in _BLOCKED_LITERAL_HOSTS and any(
+        obj.version == net.version and obj in net for net in _PRIVATE_NETWORKS)
+
+
+def check_url(raw: str, *, base: bool = True, private: bool = False) -> Destination:
     """Validate a destination URL and resolve its host; raises DestinationError.
 
     With `base` (the administered URL): scheme + host (+ optional port) only, no
@@ -450,7 +461,8 @@ def check_url(raw: str, *, base: bool = True) -> Destination:
     Without it (a redirect hop): any path and query are allowed, the fragment is
     dropped.  https is required, except for a dev-allowlisted host, which must
     resolve to loopback only and may then use plain http.  Every resolved
-    address must be public, unless the host is dev-allowlisted (loopback only).
+    address must be public, unless the host is dev-allowlisted (loopback only) or
+    `private` says that the operator allowed this host on a private network.
     """
     if not isinstance(raw, str) or not raw.strip():
         raise DestinationError("empty URL")
@@ -484,7 +496,7 @@ def check_url(raw: str, *, base: bool = True) -> Destination:
     else:
         raise DestinationError("the destination URL must be https "
                                "(http only for a dev-allowlisted loopback host)")
-    if host in _BLOCKED_LITERAL_HOSTS or any(host.endswith(s) for s in _BLOCKED_HOST_SUFFIXES):
+    if host in _BLOCKED_LITERAL_HOSTS or not private and any(host.endswith(s) for s in _BLOCKED_HOST_SUFFIXES):
         raise DestinationError(f"host {host!r} is never an export destination")
     ips = _resolve_all(host, port)
     if dev:
@@ -494,7 +506,7 @@ def check_url(raw: str, *, base: bool = True) -> Destination:
                                        f"and {host!r} also resolves to {ip}")
     else:
         for ip in ips:
-            if not _ip_is_public(ip):
+            if not (_ip_is_public(ip) or private and _ip_is_private(ip)):
                 raise DestinationError(f"host {host!r} resolves to a non-public address")
     return Destination(scheme=scheme, host=host, port=port, ips=tuple(ips))
 
@@ -527,6 +539,13 @@ def _read_capped(resp: http.client.HTTPResponse, cap: int) -> bytes:
         if total > cap:
             raise ResponseError(f"the answer exceeds the {cap} byte cap")
     return b"".join(chunks)
+
+
+def tls_context() -> ssl.SSLContext:
+    """Python's default checks, with TLS 1.2 as the oldest version whatever the system allows."""
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
 
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
@@ -1039,7 +1058,7 @@ class OpenCTIClient:
             else env_int("OPENCTI_MAX_RESPONSE_BYTES", default=DEFAULT_MAX_RESPONSE_BYTES)
         self._max_redirects = max_redirects if max_redirects is not None \
             else env_int("OPENCTI_MAX_REDIRECTS", default=DEFAULT_MAX_REDIRECTS)
-        self._ssl_context = ssl.create_default_context()
+        self._ssl_context = tls_context()
         # The address that answered the preview: its next requests start with it.
         self._preview_ip: str | None = None
 

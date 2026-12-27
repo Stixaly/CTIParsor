@@ -197,6 +197,12 @@ export default function MarginaliaCard({
                   {e.mentions.length > 3 && <div>+{e.mentions.length - 3} more</div>}
                 </div>
               )}
+              {/* #949 — why it is this type: the sentence the type check quoted. */}
+              {e.type_quote && (
+                <div className="marg-note" title="The sentence of the report read to check the type">
+                  <b>{e.held_reason ? 'Type not established:' : 'Type checked:'}</b> “{e.type_quote}”
+                </div>
+              )}
               {/* #958 — the observable is in the bundle, but nothing alerts on it. */}
               {noIndicator && (
                 <div className="marg-note" title="Read in the last bundle built for this report (ADR-0116)">

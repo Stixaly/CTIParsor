@@ -6,8 +6,8 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Loader2, AlertTriangle, RotateCw } from 'lucide-react'
-import { fetchJobs, updateJobStatus, deleteJob, cancelJob, rerunJob, errorDetail, BundleRefusedError, fetchLlmDiagnostic, fetchBundleStatus } from '../api/client'
-import type { Job, JobStatus } from '../types'
+import { fetchJobs, updateJobStatus, deleteJob, cancelJob, rerunJob, setJobPriority, errorDetail, BundleRefusedError, fetchLlmDiagnostic, fetchBundleStatus } from '../api/client'
+import type { Job, JobPriority, JobStatus } from '../types'
 import { JOB_STATUS_LABEL } from '../components/jobStatus'
 import ProgressModal from '../components/ProgressModal'
 import NewReportModal from '../components/NewReportModal'
@@ -207,6 +207,15 @@ export default function Dashboard() {
     onSettled: (_data, _error, id) => inFlight.end(`rerun:${id}`),
   })
 
+  const priorityMutation = useMutation({
+    mutationFn: ({ id, priority }: { id: string; priority: JobPriority }) => setJobPriority(id, priority),
+    onError:   err => alert(`Could not change the priority: ${errorDetail(err)}`),
+    onSettled: (_data, _error, { id }) => {
+      inFlight.end(`priority:${id}`)
+      qc.invalidateQueries({ queryKey: ['jobs'] })
+    },
+  })
+
   // ── Handlers (existing logic, unchanged) ─────────────────────────────────
 
   const openModal = useCallback((file?: File | null, bundle?: File | null, ignored?: IgnoredFile[]) => {
@@ -333,6 +342,10 @@ export default function Dashboard() {
     if (inFlight.begin(`rerun:${job.id}`)) rerunMutation.mutate(job.id)
   }
 
+  const handlePriority = (job: Job, priority: JobPriority) => {
+    if (inFlight.begin(`priority:${job.id}`)) priorityMutation.mutate({ id: job.id, priority })
+  }
+
   // ── Derived data ─────────────────────────────────────────────────────────
 
   // #1240: while a writer request for a job is in flight, that job's card
@@ -340,7 +353,7 @@ export default function Dashboard() {
   // not send a second DELETE (the second would 404 and show a misleading
   // "Could not delete job" alert after the deletion actually succeeded).
   const isDeleting = (id: string) => inFlight.keys.has(`delete:${id}`)
-  const isBusy = (id: string) => isDeleting(id) || inFlight.keys.has(`cancel:${id}`) || inFlight.keys.has(`rerun:${id}`)
+  const isBusy = (id: string) => isDeleting(id) || ['cancel', 'rerun', 'priority'].some(k => inFlight.keys.has(`${k}:${id}`))
 
   // Activity strip: jobs that are not yet actionable in the kanban — running,
   // queued, failed, or cancelled (#1150: a cancelled report stays here with its
@@ -549,6 +562,7 @@ export default function Dashboard() {
                   onDelete={mayDelete(canImport, job) ? () => handleDelete(job) : undefined}
                   onCancel={canImport ? () => handleCancel(job) : undefined}
                   onRerun={canImport ? () => handleRerun(job) : undefined}
+                  onPriority={canImport ? p => handlePriority(job, p) : undefined}
                   busy={isBusy(job.id)}
                 />
               ))}

@@ -558,6 +558,21 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
         return (str(uuid4()), job_id, name, etype, "", LLM_NAME_CONFIDENCE, None, None, "llm",
                 None, None, None, None, _llm_mentions_json(name, _quotes.get(name.lower())))
 
+    # #949 — the sentence that establishes the type of a name Stage 3t checked, as the row's evidence.
+    _type_quotes = {(c.name.strip().lower(), c.entity_type): c.quote
+                    for c in getattr(llm_result, "entity_checks", None) or []}
+
+    def _with_type_quote(row: tuple) -> tuple:
+        quote = _type_quotes.get((str(row[2]).strip().lower(), row[3]))
+        if quote is None or len(row) != 14 or row[9] is not None:
+            return row
+        try:
+            span = locate(quote, report_text) if report_text else None
+        except Exception as exc:   # locating must never fail a job
+            logger.warning(f"[Worker] job {job_id}: quote of {row[2]!r} not located: {error_text(exc)}")
+            span = None
+        return (*row[:9], quote, "reported", span.start if span else None, span.end if span else None, row[13])
+
     for name in kept_llm.malware_families:
         rows_llm.append(_llm_row(name, "malware"))
     for name in kept_llm.threat_actors:
@@ -722,7 +737,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
             # 9 base + 4 evidence + mentions_json + held_reason (#966).
             _entity_rows = [
                 r if len(r) == 15 else (*r, None) if len(r) == 14 else (*r, None, None, None, None, None, None)
-                for r in rows_ioc + rows_llm
+                for r in map(_with_type_quote, rows_ioc + rows_llm)
             ] + rows_held + rows_held_entities
             # Stage 3r (ADR-0090): each row's status against the baseline, then the
             # rows the baseline adds, pre-accepted with origin baseline_stix.
@@ -1992,6 +2007,8 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         if s.lower().strip() not in rejected_identities
     ]
 
+    entity_checks = llm_result.entity_checks      # `llm_result` is rebuilt from the rows below
+
     def _row_times(row):
         # ADR-0063 — the dates as stored.  A row written before it has only
         # start_time/stop_time: legacy dates of unknown precision, kept and
@@ -2108,6 +2125,11 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     named.record(ledger)
     for name, etype in denied_names:   # the LLM's lists, as without_denied_listed took them out
         ledger.entity(name, etype, "dropped", reason="denied")
+    # #949 — the type checks of the run, for the rows that still are what was checked.
+    checked = {((row["value"] or "").strip().lower(), row["entity_type"], row["evidence_text"])
+               for row in all_entity_rows}
+    ledger.type_checks.extend(c.model_dump() for c in entity_checks
+                              if (c.name.strip().lower(), c.entity_type, c.quote) in checked)
     policy = _load_policy()
     # The run left the types outside the scope out and an analyst's own additions are never filtered:
     # the one thing left to do here is to build no Indicator when the scope has none (ADR-0117).

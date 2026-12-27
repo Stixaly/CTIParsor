@@ -98,9 +98,7 @@ def test_claim_query_plan_uses_idx_jobs_status_created(queue_db):
     with transaction(conn):
         conn.execute("SET LOCAL enable_seqscan = off")
         plan_rows = conn.execute(
-            "EXPLAIN (FORMAT TEXT) "
-            "SELECT id FROM jobs WHERE status = 'queued' ORDER BY created_at ASC, id ASC "
-            "FOR UPDATE SKIP LOCKED LIMIT 1"
+            "EXPLAIN (FORMAT TEXT) " + queue_loop._CLAIM_JOB_SQL, ("worker",)
         ).fetchall()
     plan_text = "\n".join(r[0] for r in plan_rows)
     assert "idx_jobs_status_created" in plan_text, f"Expected index scan in plan:\n{plan_text}"

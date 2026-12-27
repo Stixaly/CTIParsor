@@ -29,6 +29,17 @@ durée d'une session de revue se reconstitue depuis le journal — aucune
 migration n'est nécessaire pour cette mesure.  En revanche les ajouts
 manuels et les simples corrections (type/valeur) ne passent pas par
 `record()` : ils ne sont horodatés que par `audit_events`, quand elle existe.
+
+Chaque rapport porte aussi (`--json` en donne le détail) :
+- `operations` / `ordre` : les gestes humains dans leur ordre.  Les lignes d'un même
+  lot (même instant, même origine) font UN geste et plusieurs décisions ;
+- `corrections_par_type` : par type d'entité ou de relation, les refus, les
+  acceptations inversées et les modifications ;
+- `fiches` : les fiches décidées une par une et celles qui ne l'ont été qu'en
+  lot.  `examinees` vaut toujours None : ouvrir une fiche sans décider ne
+  laisse aucune trace, le nombre n'est donc pas mesurable ;
+- `ajouts` : les entités ajoutées avec ou sans passage du rapport, à part des
+  `corrections_repetees` (la même ligne décidée ou modifiée plusieurs fois).
 """
 from __future__ import annotations
 
@@ -54,6 +65,15 @@ _AUDIT_PATCH_ROUTES = ("/api/jobs/{job_id}/entities/{entity_id}",
                        "/api/jobs/{job_id}/relationships/{rel_id}")
 
 _ACTION_LABELS = ((1, "accept"), (0, "refus"))
+
+#: secondes entre une décision et la requête PATCH qui l'a portée
+_SAME_REQUEST_S = 5.0
+
+#: opérations du graphe, écrites au journal sans être une décision sur une fiche
+_GRAPH_OPS = {"entity_merge": "fusion", "entity_split": "scission"}
+
+#: type affiché quand la ligne visée a été supprimée depuis
+_GONE = "ligne supprimée"
 
 
 def parse_ts(value: str) -> datetime:
@@ -136,6 +156,120 @@ def _audit_count(conn, job_id: str, method: str, routes: tuple[str, ...]) -> int
     return int(row[0])
 
 
+def _label(accepted) -> str:
+    return next((lab for val, lab in _ACTION_LABELS if accepted == val), "reset")
+
+
+def _row_types(conn, job_id: str) -> dict[str, tuple[str, str]]:
+    """Row id -> (target kind, type) of every entity and relationship of one job."""
+    types = {r["id"]: ("entity", r["entity_type"]) for r in conn.execute(
+        "SELECT id, entity_type FROM entities WHERE job_id=?", (job_id,)).fetchall()}
+    types.update({r["id"]: ("relationship", r["relationship_type"]) for r in conn.execute(
+        "SELECT id, relationship_type FROM relationships WHERE job_id=?", (job_id,)).fetchall()})
+    return types
+
+
+def edited_rows(conn, job_id: str, journal) -> list[tuple[str, str]]:
+    """(target kind, row id) of every PATCH that changed a row without deciding it.
+
+    The review page accepts and rejects through the same PATCH routes, so a PATCH next to a decision on
+    the same row IS that decision and is not counted again.  One exception: correcting a row accepted
+    automatically also writes 1 -> 1 with the origin human_bulk (decisions.edit_confirms); that one is
+    a correction."""
+    deciding: dict[str, list[datetime]] = {}
+    for r in journal:
+        confirms = r["origin"] == decisions.HUMAN_BULK and r["previous"] == 1 and r["accepted"] == 1
+        if r["origin"] in decisions.HUMAN_ORIGINS and not confirms and r["target_kind"] not in _GRAPH_OPS:
+            deciding.setdefault(r["target_id"], []).append(parse_ts(r["created_at"]))
+    marks = ",".join("?" for _ in _AUDIT_PATCH_ROUTES)
+    out: list[tuple[str, str]] = []
+    for r in conn.execute(
+        f"SELECT at, target FROM audit_events WHERE outcome='ok' AND method='PATCH' AND route IN ({marks}) "
+        "AND target::json ->> 'job_id' = ? ORDER BY at, id", (*_AUDIT_PATCH_ROUTES, job_id),
+    ).fetchall():
+        target = json.loads(r["target"])
+        kind = "relationship" if "rel_id" in target else "entity"
+        row_id = str(target.get("rel_id") or target.get("entity_id") or "")
+        at = parse_ts(r["at"])
+        near = [t for t in deciding.get(row_id, []) if abs((at - t).total_seconds()) <= _SAME_REQUEST_S]
+        if near:
+            deciding[row_id].remove(near[0])      # one request per decision
+        else:
+            out.append((kind, row_id))
+    return out
+
+
+def review_order(human, types: dict[str, tuple[str, str]]) -> list[dict]:
+    """The analyst's operations in the order they were made.  The rows of one bulk action carry the same
+    time and origin: one operation, several decisions.  No value of the report is in the result."""
+    out: list[dict] = []
+    last = None
+    for r in human:
+        start = parse_ts(human[0]["created_at"])
+        kind, rtype = types.get(r["target_id"], (r["target_kind"], _GONE))
+        action = _GRAPH_OPS.get(r["target_kind"]) or _label(r["accepted"])
+        group = (r["created_at"], r["origin"], action) if r["origin"] == decisions.HUMAN_BULK else None
+        if group is not None and group == last:
+            out[-1]["decisions"] += 1
+            out[-1]["types"][rtype] = out[-1]["types"].get(rtype, 0) + 1
+            continue
+        last = group
+        out.append({"n": len(out) + 1,
+                    "a_s": round((parse_ts(r["created_at"]) - start).total_seconds(), 1),
+                    "action": action, "lot": group is not None, "cible": kind,
+                    "decisions": 1, "types": {rtype: 1}})
+    return out
+
+
+def review_detail(conn, job_id: str, journal, audit: bool) -> dict:
+    """What the analyst did on one job, beyond the counts: order, corrections by type, cards, additions."""
+    types = _row_types(conn, job_id)
+    human = [r for r in journal if r["origin"] in decisions.HUMAN_ORIGINS]
+    on_rows = [r for r in human if r["target_kind"] not in _GRAPH_OPS]
+    edits = edited_rows(conn, job_id, journal) if audit else []
+
+    by_type: dict[str, dict[str, dict[str, int]]] = {"entity": {}, "relationship": {}}
+
+    def add(kind: str, row_id: str, what: str) -> None:
+        rtype = types.get(row_id, (kind, _GONE))[1]
+        cell = by_type[kind].setdefault(rtype, {"refus": 0, "inversees": 0, "modifications": 0})
+        cell[what] += 1
+
+    touches: dict[str, int] = {}
+    for r in on_rows:
+        touches[r["target_id"]] = touches.get(r["target_id"], 0) + 1
+        if r["accepted"] == 0 and r["previous"] != 0:
+            add(r["target_kind"], r["target_id"], "refus")
+        if r["previous"] == 0 and r["accepted"] == 1:
+            add(r["target_kind"], r["target_id"], "inversees")
+    for kind, row_id in edits:
+        touches[row_id] = touches.get(row_id, 0) + 1
+        add(kind, row_id, "modifications")
+
+    single = {r["target_id"] for r in on_rows if r["origin"] == decisions.HUMAN}
+    bulk = {r["target_id"] for r in on_rows} - single
+    # A store older than migration 27 has no mentions_json: only the quote says it there.
+    has_mentions = conn.execute(
+        "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
+        "AND table_name='entities' AND column_name='mentions_json'").fetchone() is not None
+    located = "OR coalesce(mentions_json,'') NOT IN ('','[]')" if has_mentions else ""
+    manual = conn.execute(
+        f"SELECT count(*) AS n, count(*) FILTER (WHERE coalesce(evidence_text,'')<>'' {located}) AS cited "
+        "FROM entities WHERE job_id=? AND source='manual'", (job_id,)).fetchone()
+    order = review_order(human, types)
+    return {
+        "operations": len(order),
+        "ordre": order,
+        "corrections_par_type": by_type,
+        "modifications": len(edits) if audit else None,
+        "fiches": {"total": len(types), "decidees_une_a_une": len(single),
+                   "decidees_en_lot_seulement": len(bulk), "examinees": None},
+        "ajouts": {"entites_avec_passage": int(manual["cited"]),
+                   "entites_sans_passage": int(manual["n"]) - int(manual["cited"])},
+        "corrections_repetees": sum(n - 1 for n in touches.values() if n > 1),
+    }
+
+
 def score_after_review(conn, job_id: str, doc: inhouse.InhouseDoc) -> dict:
     """Precision/recall of the bundle AFTER review (`accepted = 1`) against the
     document's gold, on the annotated layers only: entities per type (micro), and
@@ -169,7 +303,7 @@ def job_report(conn, job, gold_index, pause_threshold: float, audit: bool) -> di
     """One row of the report: the review effort of one job, from its journal."""
     job_id = job["id"]
     rows = conn.execute(
-        "SELECT origin, accepted, target_kind, previous, created_at FROM review_decisions "
+        "SELECT origin, accepted, target_kind, target_id, previous, created_at FROM review_decisions "
         "WHERE job_id=? ORDER BY created_at, id", (job_id,),
     ).fetchall()
     actions = {"accept": 0, "refus": 0, "reset": 0}
@@ -177,8 +311,8 @@ def job_report(conn, job, gold_index, pause_threshold: float, audit: bool) -> di
     human = bulk = 0
     human_times: list[datetime] = []
     for r in rows:
-        label = next((lab for val, lab in _ACTION_LABELS if r["accepted"] == val), "reset")
-        actions[label] += 1
+        if r["target_kind"] not in _GRAPH_OPS:       # a merge or a split decides nothing
+            actions[_label(r["accepted"])] += 1
         origins[r["origin"]] = origins.get(r["origin"], 0) + 1
         if r["origin"] in decisions.HUMAN_ORIGINS:
             human += 1
@@ -190,10 +324,9 @@ def job_report(conn, job, gold_index, pause_threshold: float, audit: bool) -> di
     ).fetchone()[0])
     if audit:
         ajouts = _audit_count(conn, job_id, "POST", _AUDIT_POST_ROUTES)
-        modifications: int | None = _audit_count(conn, job_id, "PATCH", _AUDIT_PATCH_ROUTES)
     else:
         ajouts = manual_entities
-        modifications = None
+    detail = review_detail(conn, job_id, rows, audit)
     doc = match_gold(gold_index, job["original_filename"])
     scores = score_after_review(conn, job_id, doc) if doc is not None else {}
     return {
@@ -211,7 +344,7 @@ def job_report(conn, job, gold_index, pause_threshold: float, audit: bool) -> di
         "part_lot": round(bulk / human, 4) if human else None,
         "ajouts_manuels": ajouts,
         "ajouts_manuels_source": "audit_events" if audit else "entities.source",
-        "modifications": modifications,
+        **detail,
         "span_s": round(sess["span_s"], 1),
         "active_s": round(sess["active_s"], 1),
         "pauses": sess["pauses"],
@@ -257,6 +390,8 @@ def build_report(conn, *, gold_root=None, pause_threshold: float = DEFAULT_PAUSE
         "refus": sum(r["refus"] for r in rows),
         "reset": sum(r["reset"] for r in rows),
         "human": human,
+        "operations": sum(r["operations"] for r in rows),
+        "corrections_repetees": sum(r["corrections_repetees"] for r in rows),
         "part_lot": round(sum(r["bulk"] for r in rows) / human, 4) if human else None,
         "ajouts_manuels": sum(r["ajouts_manuels"] for r in rows),
         "span_s": round(sum(r["span_s"] for r in rows), 1),
@@ -281,6 +416,9 @@ def build_report(conn, *, gold_root=None, pause_threshold: float = DEFAULT_PAUSE
         "notes": [
             "durée de revue reconstituée depuis review_decisions.created_at (décisions human/human_bulk)",
             "ajouts manuels et modifications horodatés par audit_events seulement quand la table existe",
+            "fiches examinées : non mesurable, ouvrir une fiche sans décider ne laisse aucune trace",
+            "les lignes d'un même lot font une opération et plusieurs décisions",
+            "modifications : requêtes PATCH qui ne portent pas une décision sur la même ligne",
             "précision/rappel calculés sur accepted=1 (bundle après revue), gold in-house seulement",
         ],
     }
@@ -292,6 +430,27 @@ def _fmt_pct(x) -> str:
 
 def _fmt_min(seconds: float) -> str:
     return f"{seconds / 60:.1f}"
+
+
+def _detail_lines(report: dict) -> list[str]:
+    """One block per job that an analyst worked on: operations, cards, additions, corrections by type."""
+    lines: list[str] = []
+    for r in report["jobs"]:
+        added = r["ajouts"]["entites_avec_passage"] + r["ajouts"]["entites_sans_passage"]
+        if not (r["operations"] or r["modifications"] or added):
+            continue
+        f, a = r["fiches"], r["ajouts"]
+        lines += ["", f"{r['rapport'][:60]} : {r['operations']} opérations, {r['human']} décisions humaines",
+                  f"  fiches : {f['decidees_une_a_une']} décidées une à une, "
+                  f"{f['decidees_en_lot_seulement']} seulement en lot, sur {f['total']} ; "
+                  "examinées : non mesurable",
+                  f"  entités ajoutées : {a['entites_avec_passage']} avec un passage, "
+                  f"{a['entites_sans_passage']} sans ; corrections répétées : {r['corrections_repetees']}"]
+        for kind, cells in r["corrections_par_type"].items():
+            for rtype, c in sorted(cells.items()):
+                lines.append(f"  {'entité' if kind == 'entity' else 'relation'} {rtype} : {c['refus']} refus, "
+                             f"{c['inversees']} refus annulés, {c['modifications']} modifications")
+    return lines
 
 
 def format_table(report: dict) -> str:
@@ -313,6 +472,7 @@ def format_table(report: dict) -> str:
         f"{t['refus']:>4} {t['reset']:>5} {_fmt_pct(t['part_lot']):>6} {t['ajouts_manuels']:>5} "
         f"{'-':>5} {_fmt_min(t['span_s']):>8} {_fmt_min(t['active_s']):>9} {t['pauses']:>6} "
         f"{t['jobs_avec_gold']} gold")
+    lines += _detail_lines(report)
     if "entities_apres_revue" in t:
         e, rel = t["entities_apres_revue"], t.get("relations_apres_revue")
         lines.append("")
@@ -354,6 +514,9 @@ def format_markdown(report: dict) -> str:
         if rel:
             lines.append(f"| relations | {rel['precision']:.4f} | {rel['recall']:.4f} | {rel['f1']:.4f} "
                          f"| {rel['tp']} | {rel['fp']} | {rel['fn']} |")
+    detail = _detail_lines(report)
+    if detail:
+        lines += ["", "```text", *detail[1:], "```"]
     return "\n".join(lines) + "\n"
 
 

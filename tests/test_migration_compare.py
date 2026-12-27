@@ -72,7 +72,8 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
         assert result.new_tables == ["admin_setting_revisions", "api_tokens", "audit_events", "diagnostic_requests",
                                      "export_destinations", "export_jobs", "inference_tests", "job_baselines",
                                      "job_file_cleanups", "login_failures", "oidc_logins", "rate_limits",
-                                     "rebuild_jobs", "sessions", "users", "worker_diagnostics", "worker_heartbeats"]
+                                     "rebuild_jobs", "sessions", "users", "webhook_deliveries", "webhook_destinations",
+                                     "worker_diagnostics", "worker_heartbeats"]
         assert result.new_columns["jobs"] == ["review_revision", "bundle_review_revision", "bundle_build_json",
                                               "pipeline_mode", "resolved_types_json", "attempts",
                                               "imported_by", "activity_at", "extraction_scope_json",
@@ -80,7 +81,8 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
                                               "parent_job_id", "run_label", "run_config_overrides_json",
                                               "inherit_decisions",
                                               "source_sha256",                             # version 31 (#682)
-                                              "settings_revision", "settings_json"]        # version 35 (#1447)
+                                              "settings_revision", "settings_json",        # version 35 (#1447)
+                                              "priority", "queue_from"]                    # version 41 (#683)
         assert result.new_columns["entities"] == ["enrichment_status", "baseline_stix_id", "mentions_json"]
         assert "assertion_json" in result.new_columns["relationships"]        # version 28 (#954)
         assert result.new_columns["rule_techniques"] == ["propagated"]
@@ -89,13 +91,15 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
         assert (result.new_tables, result.new_columns, result.new_rows) == (
             ["admin_setting_revisions", "api_tokens", "audit_events", "diagnostic_requests", "export_destinations",
              "export_jobs", "inference_tests", "job_file_cleanups", "login_failures", "oidc_logins", "rate_limits",
-             "rebuild_jobs", "sessions", "users", "worker_diagnostics", "worker_heartbeats"],
+             "rebuild_jobs", "sessions", "users", "webhook_deliveries", "webhook_destinations",
+             "worker_diagnostics", "worker_heartbeats"],
             {"jobs": ["resolved_types_json", "attempts", "imported_by", "activity_at",
                       "extraction_scope_json",
                       # version 29 (#690)
                       "parent_job_id", "run_label", "run_config_overrides_json", "inherit_decisions",
                       "source_sha256",                                         # version 31 (#682)
-                      "settings_revision", "settings_json"],                   # version 35 (#1447)
+                      "settings_revision", "settings_json",                    # version 35 (#1447)
+                      "priority", "queue_from"],                               # version 41 (#683)
              "entities": ["mentions_json"],
              "relationships": ["assertion_json", "coref_chain_json"],          # versions 28 (#954), 33 (#1268)
              "rule_techniques": ["propagated"]},
@@ -157,11 +161,11 @@ def test_a_sequence_behind_its_column_is_a_difference(schema):
     migrate.upgrade(schema)
     seeded = ms.seed(schema)
     tables = mc.snapshot(schema)
-    assert mc.sequence_differences(schema, tables) == (7, [])
+    assert mc.sequence_differences(schema, tables) == (9, [])
     top = max(row["id"] for row in seeded.rows["review_decisions"])
     schema.execute_script("ALTER TABLE review_decisions ALTER COLUMN id RESTART WITH 1")   # as a rebuilt table's
     checked, stuck = mc.sequence_differences(schema, tables)
-    assert checked == 7 and [d.line() for d in stuck] == [
+    assert checked == 9 and [d.line() for d in stuck] == [
         f"review_decisions.id: its sequence gives 1 next, not above the highest value stored ({top}): "
         "the next row collides"]
     assert mc.sequence_differences(schema, ["jobs"]) == (0, [])             # only the tables named
@@ -268,7 +272,9 @@ def test_a_restore_that_loses_a_schema_object_or_a_sequence_s_place_is_caught(sc
                          "sequence export_jobs_id_seq state": "last_value 1, is_called True",
                          "sequence job_file_cleanups_id_seq state": "last_value 1, is_called True",
                          "sequence progress_events_id_seq state": "last_value 7, is_called True",
-                         "sequence review_decisions_id_seq state": "last_value 6, is_called True"}
+                         "sequence review_decisions_id_seq state": "last_value 6, is_called True",
+                         "sequence webhook_deliveries_id_seq state": "last_value 1, is_called False",
+                         "sequence webhook_destinations_id_seq state": "last_value 1, is_called False"}
     assert mc.object_differences(objects, mc.schema_objects(schema)) == []
 
     schema.execute_script("DROP TRIGGER relationships_review_revision ON relationships")

@@ -20,7 +20,7 @@ gives the promise in short; this page gives what is needed to check it.
 |---|---|---|---|---|---|---|---|
 | Text model: Stage 3, its checks, and the search for distant relations (Stage 4c, off by default) | `LLM_PROVIDER=anthropic`; without a key nothing is sent | an analysis | the provider | passages of the report, names already found | TLP rule, before any call; the second provider of a consensus is checked on its own | the stage is skipped, its report says why | the report says how many passages were not analysed; Stage 3 fails when no answer could be used |
 | Figures, Stage 1f | `VISION_PROVIDER=auto`: the provider of the text | an analysis of a PDF with figures | the provider | images of the figures, each with up to 1,200 characters of its page and the first 600 of the report | TLP rule, before any call | the stage is skipped, its report says why | the stage is skipped when the model does not answer the first check; later, the figure is kept with its error |
-| OpenCTI export | off: no destination registered | an analyst | a destination an administrator registered | the validated bundle; for a draft, a request that creates the draft first | `max_tlp` of the destination, against the marking of the report and the one written in the bundle | 409 `tlp_too_high`, nothing sent | tried again, then the export is marked failed |
+| OpenCTI export | off: no destination registered | an analyst | a destination an administrator registered | the validated bundle; for a draft, a request that creates the draft first | `max_tlp` and `max_pap` of the destination, against the markings of the report and those written in the bundle | 409 `tlp_too_high` or `pap_too_high`, nothing sent | tried again, then the export is marked failed |
 | OpenCTI preview | as the export | an analyst | the same destination | names and aliases of the objects | the same | the same | the preview answers `unverified` |
 | TAXII push | off: `TAXII_SERVER_URL` is empty | an analyst, or `main.py --push-taxii` | one collection | the validated bundle | `TAXII_MAX_TLP`, GREEN by default, against the same two markings; an unknown one is refused | 409, nothing sent | 502 |
 | `scripts/probe_vlm_figures.py` | run by hand | an operator | Ollama, or Anthropic with `--backend anthropic` | whole pages of a PDF, as images | TLP rule, with `--tlp` or `STIX_TLP` | exit code 2, nothing sent | the error is printed for the page |
@@ -42,6 +42,7 @@ Leave them off for a report whose subject must not be known.
 |---|---|---|---|---|---|
 | Test of a model, install diagnostic | on request | an administrator | the configured provider | a question or an image made for the test, with a random code, and the API key; the diagnostic also asks a local server for its list of models | the test says so |
 | OIDC sign-in | off: `AUTH_MODE=off` | a user who signs in | the identity provider | the code, the client id and secret; reads of its configuration and keys | back to the sign-in page |
+| Webhooks | off: no webhook registered | a report changes status | an address an administrator registered | the ids of the event and of the report, the status, the time, and a signature | seven attempts in 14 hours, then an administrator can start it again |
 | Models | when absent from the cache | the bootstrap, or the first analysis that needs one | `huggingface.co` | the name of the model, and `HF_TOKEN` when it is set | the stage that needs it does not run |
 | Detection corpora | on request | an administrator, `scripts/sync_corpora.py`, the bootstrap | the remotes of `detection_corpora.yaml` | the request, with the git credentials of the account that runs it | the previous copy stays |
 | Updates of the corpora | on request | `scripts/audit_cti_corpora.py check-updates` | the same remotes | the same | `unreachable` in its report |
@@ -57,6 +58,7 @@ The test of a model follows the TLP rule too, with the default marking.
 | Text model | `pipeline/stage3_llm.py`; the rule is applied by `pipeline/orchestrator.py` (`text_egress`) |
 | Figures | `pipeline/vlm.py`, called by `pipeline/stage1f_figures.py` |
 | OpenCTI export and preview | `api/routes/export.py`, `api/opencti_client.py` |
+| Webhooks | `api/webhooks.py` |
 | TAXII push | `api/routes/export.py`, `main.py`, `api/taxii_client.py` |
 | CVE lookup | `pipeline/stage2f_cve_enrichment.py` |
 | URL capture | `pipeline/web_capture.py` |
@@ -71,7 +73,6 @@ The test of a model follows the TLP rule too, with the default marking.
   another site. Links to other sites open only when they are clicked.
 - **Monitoring:** Prometheus reads the metrics of the application. The usage reports, the
   update checks, the news feed and the plugin downloads of Grafana are off in `compose.yaml`.
-- **Webhooks:** the module exists and nothing starts it.
 - **An install restored offline** sets `HF_HUB_OFFLINE` and `TRANSFORMERS_OFFLINE`: a missing
   model is then an error, not a download. An ordinary install does not set them.
 
@@ -81,9 +82,10 @@ The test of a model follows the TLP rule too, with the default marking.
 |---|---|
 | No text above GREEN to a hosted provider | `tests/test_egress.py` |
 | No figure either | `tests/test_egress.py` |
-| An OpenCTI export above `max_tlp` is refused, and its preview before any call | `tests/test_opencti_export.py`, `tests/test_opencti_preview_issue_1142.py` |
+| An OpenCTI export above `max_tlp` or `max_pap` is refused, and its preview before any call | `tests/test_opencti_export.py`, `tests/test_issue_677_pap.py`, `tests/test_opencti_preview_issue_1142.py` |
 | A TAXII push above its limit, or with an unknown marking, is refused | `tests/test_taxii_client.py`, `tests/test_taxii_api_and_cli.py` |
 | The test of a model follows the TLP rule | `tests/test_issue_1445.py` |
+| No webhook to a private address the operator has not named, nor after a redirect, and nothing of the report in it | `tests/test_issue_684.py` |
 | CIRCL is not called by default | `tests/test_cve_enrichment.py` |
 | No capture without the proxy | `tests/test_web_capture_egress_proxy.py` |
 | A corpus remote that is private or not HTTPS is refused | `tests/test_detection_sync.py`, `tests/test_sync_corpora.py` |

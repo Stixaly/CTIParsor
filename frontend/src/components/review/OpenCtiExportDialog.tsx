@@ -8,7 +8,7 @@ import type { DestinationChoice, ExportPreview, ExportResult } from '../../types
 
 interface Props {
   jobId: string
-  /** Administered destinations, name + max_tlp, sorted by name. */
+  /** Administered destinations, name + max_tlp + max_pap, sorted by name. */
   destinations: DestinationChoice[]
   /** The destination the preview is for (null when none). */
   selected: DestinationChoice | null
@@ -131,7 +131,7 @@ export default function OpenCtiExportDialog({
             <option value="">— Choose a destination —</option>
             {destinations.map(dest => (
               <option key={dest.name} value={dest.name}>
-                {dest.name} · {dest.max_tlp}
+                {dest.name} · TLP:{dest.max_tlp} · PAP:{dest.max_pap}
               </option>
             ))}
           </select>

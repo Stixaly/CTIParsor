@@ -54,9 +54,11 @@
   ],
   "objects": {
    "attack-pattern--0b50ffd0-c93c-5f57-8f35-49fafb38bfbf": {
+    "no_tactic": "tactic",
     "origin": "entity"
    },
    "attack-pattern--95046cf4-b2a1-5a38-b35e-9f9a82b43119": {
+    "no_tactic": "not_attack",
     "origin": "entity"
    },
    "attack-pattern--9cbd6cfe-5c17-5a1f-926e-5c19816d2dcb": {
