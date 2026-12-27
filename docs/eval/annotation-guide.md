@@ -149,3 +149,36 @@ guide, bump its version, and note the version in each `gold.json`.
 
 Without a second person, re-annotate 2 or 3 reports yourself a few weeks
 later. That measures consistency, not agreement; report it as such.
+
+## 8. Optional fields (added on 2026-12-27)
+
+These keys go on the entries you already have. Each one is for a question that the four layers cannot answer. They
+are all optional, one by one: **an entry without the key was not annotated, and is left out.** A field that no entry
+carries is not scored, never scored zero. The scores of `inhouse-score` do not read them.
+
+| On | Key | Value | Example |
+|---|---|---|---|
+| `iocs` | `role` | what the address or file is in this report: `malicious`, `victim`, `legitimate_abused`, `neutralized`, `reference`, `undetermined` | `"role": "neutralized"` for a sinkholed domain |
+| `entities` | `role` | `subject` (the report is about it), `secondary` (it takes part), `mention` (only cited) | `"role": "mention"` for a group named in a comparison |
+| `entities` | `type_quote` | the sentence that says what the thing is, or `false` when no sentence says it | `"type_quote": "X is a backdoor written in Go."` |
+| `entities`, `relations` | `dates` | a list of `{role, date}`; role is `start`, `end`, `during` or `observed` | `[{"role": "observed", "date": "2022-04"}]` |
+| `relations` | `status` | the four words below, together | see below |
+| `relations` | `anaphora` | `false`, or which end the sentence names by "the group", "it", "this malware" | `{"end": "source", "words": "the group"}` |
+
+* **Dates.** Write only what the text gives: `2022`, `2022-04` or `2022-04-08`. "In April" with no year is no date. An
+  empty list says that you looked and that the report gives none.
+* **`status`** has four keys, all needed: `polarity` (`affirmed`, `denied`), `modality` (`certain`, `probable`,
+  `hypothetical`), `epoch` (`current`, `past`) and `source` (`report`, `named_third_party`). For a third party, add
+  `source_name`. It is not the `assertion` of section 5, which only says whether the report states the relation.
+* **A role you cannot decide** is `undetermined` for an IoC. For an entity, leave the key out.
+* Annotate a field on **all** the entries of a report, or say in `note` which ones you took and why. A sample chosen
+  because the pipeline was wrong there measures nothing.
+
+```bash
+python -m evaluation.gold_fields check                  # the values, and the source files against the manifest
+python -m evaluation.gold_fields coverage               # what is annotated, and what is left
+python -m evaluation.gold_fields compare A.json B.json  # two annotators of one report
+```
+
+`compare` gives an `agreement` per field, on the entries that both annotated, and `null` when there are none.
+`type_quote` is free text: it is counted, not compared.
