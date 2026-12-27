@@ -54,3 +54,12 @@ column also says what was not measured: accepting does not fill it.
   each ADR with its row.
 - **Stage ids**: `3t` and `3i` are in the four lists, and a test compares them with
   the orchestrator.
+
+## State on 2026-12-27
+
+| Subject | State |
+|---|---|
+| [ADR-0145](../adr/0145-taxii-interop-qualification.md), qualification of the TAXII push | **The maintainer accepted it on 2026-12-27**, after the live tests passed a second time. The push stays experimental: the run on a release candidate is still missing (#1044) |
+| Mandatory approval of a pull request | Still not active: the ruleset of `main` asks for 0 approvals. A second account has to exist first |
+| Screenshots, GIF and example with an LLM | Done, in the [tutorial](../tutorial/first-report.md). The README links to it from its first section |
+| A person from outside follows the tutorial, and the `external_install` gate | Still not done. This is the only proof of #1509 left, and no change of code can give it |
