@@ -17,12 +17,12 @@ A relationship of the reference is counted by the sentence that states it.
 
 | Sentence | | Right | Attached to the wrong name | Held for review | Not found |
 |---|---|---:|---:|---:|---:|
-| With "the group", "it"… (63) | before | 26 | 3 | 6 | 28 |
+| A phrase with a type, such as "the malware" (26) | before | 7 | 2 | 3 | 14 |
+| | after | 7 | 2 | 3 | 14 |
+| Another reference, such as "it" (63) | before | 26 | 3 | 6 | 28 |
 | | after | 26 | 3 | 7 | 27 |
 | With both names (231) | before | 75 | 34 | 52 | 70 |
 | | after | 77 | 32 | 51 | 71 |
-
-Among the 63, 26 use a typed phrase such as "the malware"; their counts do not move (7 right before and after).
 
 ## What it shows
 
@@ -31,10 +31,10 @@ instead of being lost. Among the sentences with a reference, the counts of right
 move. The two more right ones are in sentences that need no reference: they are probably a side effect of the changed prompt,
 not a success of the feature.
 
-The main loss is elsewhere: 27 of the 63 relationships are never proposed by the extraction, so no check can save them.
+The main loss is elsewhere: 41 of the 89 relationships stated with a reference are never proposed by the extraction, so no check can save them.
 
 ## Limits
 
-- 63 sentences from 8 reports: a small effect cannot be told from none.
+- 89 sentences with a reference, from 8 reports: a small effect cannot be told from none.
 - The upper bound is not measured: it needs the right name written by an annotator behind each reference.
 - Reports in French are not in this set.
