@@ -1,8 +1,8 @@
 """#983: the losses of Stage 1 by cause, and the menus of a captured page."""
 import json
-import threading
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -63,46 +63,35 @@ def test_nothing_to_measure_is_an_error(tmp_path):
 
 # ── The minimum text of a captured page ─────────────────────────────────────
 
-_CHROMIUM_PROBLEM = web_capture.check_chromium_installed()
-needs_chromium = pytest.mark.skipif(_CHROMIUM_PROBLEM is not None,
-                                    reason=f"needs a real Chromium: {_CHROMIUM_PROBLEM}")
-_MENU = "<nav><ul>" + "<li>Products and services</li>" * 30 + "</ul></nav>"
-_HIDDEN = "<nav style='display:none'>" + "hidden " * 200 + "</nav>"
+# What counts as a menu is decided in the browser: frontend/e2e/capture-menus.spec.ts runs that script.
 
-
-@pytest.fixture()
-def site(tmp_path, monkeypatch):
-    class Quiet(SimpleHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(tmp_path)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    monkeypatch.setattr(web_capture, "validate_url", lambda url: url)
-    monkeypatch.setenv("CTIPARSOR_CAPTURE_ALLOW_DIRECT", "1")
-
-    def write(html: str) -> str:
-        (tmp_path / "page.html").write_text(f"<html><body>{html}</body></html>", encoding="utf-8")
-        return f"http://127.0.0.1:{server.server_port}/page.html"
-
-    yield write
-    server.shutdown()
-    server.server_close()
-
-
-@needs_chromium
-def test_a_page_that_rendered_only_its_menus_is_refused(site, tmp_path):
-    with pytest.raises(web_capture.CaptureError, match="only the menus of the site"):
-        web_capture.capture_url_to_pdf(site(_MENU + "<main></main><footer>Legal notice</footer>"), tmp_path / "o.pdf")
-
-
-@needs_chromium
-@pytest.mark.parametrize("html", [
-    _MENU + "<main><p>" + "The group used a loader. " * 20 + "</p></main>",
-    _HIDDEN + "<div>" + "The group used a loader. " * 20 + "</div>",
-    "<header><main>" + "The group used a loader. " * 20 + "</main></header>",     # odd, but the article is there
-    "<article><header>" + "The group used a loader. " * 20 + "</header></article>",
+@pytest.mark.parametrize("characters,menus,refused", [
+    (900, 850, True),           # 50 characters outside the menus
+    (900, 700, False),
+    (900, 5000, False),         # more than the page has: a failed count refuses nothing
+    (900, None, False),
 ])
-def test_a_page_with_an_article_is_captured(html, site, tmp_path):
-    result = web_capture.capture_url_to_pdf(site(html), tmp_path / "o.pdf")
-    assert result.rendered_chars >= 200
+def test_a_page_is_refused_on_the_text_outside_its_menus(characters, menus, refused, monkeypatch, tmp_path):
+    playwright = MagicMock()
+    page = playwright.chromium.launch.return_value.new_context.return_value.new_page.return_value
+    page.goto.return_value = SimpleNamespace(status=200, url="https://cert.example/article")
+    page.inner_text.return_value = "x" * characters
+    page.title.return_value = "Title"
+    page.evaluate.side_effect = lambda script, *a: menus if script == web_capture._FURNITURE_CHARS_JS else 5000
+    page.pdf.side_effect = lambda path, **kw: Path(path).write_bytes(b"%PDF-1.7 made")
+    entered = MagicMock()
+    entered.return_value.__enter__.return_value = playwright
+    monkeypatch.setenv("CTIPARSOR_CAPTURE_ALLOW_DIRECT", "1")
+    monkeypatch.setattr(web_capture, "_PLAYWRIGHT_AVAILABLE", True)
+    monkeypatch.setattr(web_capture, "sync_playwright", entered, raising=False)
+    monkeypatch.setattr(web_capture, "_resolve_all", lambda host: ["93.184.216.34"])
+
+    def capture():
+        return web_capture.capture_url_to_pdf("https://cert.example/article", tmp_path / "o.pdf")
+
+    if refused:
+        with pytest.raises(web_capture.CaptureError, match="only the menus of the site: 50 characters"):
+            capture()
+        page.pdf.assert_not_called()
+    else:
+        assert capture().rendered_chars == characters
