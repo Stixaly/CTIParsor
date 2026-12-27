@@ -101,5 +101,6 @@ Quality deltas cover only the documents that both the baseline and the variant s
 ## What it does not tell
 
 - **Which settings to use.** Three synthetic texts are an example of the tool, not a benchmark. No default changes.
-- **The rest of #1435.** The wider set of settings, the latency percentiles on a real corpus, and the comparison of
-  servers and quantized models have not been run.
+- **The rest of #1435.** Passage size, answer ceiling and parallel calls were then measured on real reports:
+  [llm-inference-settings-dev-2026-12.md](llm-inference-settings-dev-2026-12.md). The comparison of servers and
+  quantized models has not been run.
