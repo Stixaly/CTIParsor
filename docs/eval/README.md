@@ -425,7 +425,7 @@ Measurement pages that the sections above do not link:
 - [llm-inference-live-2026-12.md](llm-inference-live-2026-12.md) — one real run of the inference settings comparison on three synthetic texts (2026-12-26): an example of the tool, no setting recommended.
 - [llm-inference-settings-dev-2026-12.md](llm-inference-settings-dev-2026-12.md) — passage size, answer ceiling and parallel calls on the 16 AnnoCTR dev reports, extraction alone (2026-12-27); no default changed (#1435)
 - [encoder-trial-2026-12.md](encoder-trial-2026-12.md) — ATTACK-BERT and SecureBERT 2.0 against MiniLM as the ATT&CK retrieval encoder, on AnnoCTR train and dev, no LLM (2026-12-22): not adopted, MiniLM stays.
-- [type-citations-949.md](type-citations-949.md) — does the sentence that keeps an entity type justify it: 86 of 258 right types kept with such a sentence, 157 lost; the check stays off
+- [type-citations-949.md](type-citations-949.md) — does the sentence that keeps an entity type justify it: 86 of 258 right types kept with such a sentence, 157 lost, and one name in four uses; the check stays off
 - [coref-review-951.md](coref-review-951.md) — "the group" and "it" resolved for the verification of the relationships, before and after on the 8 in-house reports: almost no effect
 - [opencti-ranges-claims-2026-12-27.md](opencti-ranges-claims-2026-12-27.md) — IP ranges, claims and denied links imported into a test OpenCTI and read back
 - [assertion-status-readback-2026-12.md](assertion-status-readback-2026-12.md) — the status of a claim followed from the sentence to OpenCTI and a TAXII server, and what a true but unrelated quote does (#954)

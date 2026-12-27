@@ -3,15 +3,23 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from evaluation import type_context_949 as bench
+from pipeline import stage3_llm
+
+
+@pytest.fixture(autouse=True)
+def _every_claim_is_asked(monkeypatch):
+    monkeypatch.setattr(stage3_llm, "_TYPE_VERIFY_MIN", 1)
 
 
 def _model(answer):
-    """A model that answers (type, quote) for both claims of a text, from the text it is given."""
+    """A model that answers (type, quote) for the claim, from the text it is given."""
     def call(system: str, user: str) -> str:
         case = next(c for c in bench.cases() if c.text in user)
         kind, quote = answer(case)
-        return json.dumps([{"n": n, "type": kind, "quote": quote} for n in (1, 2)])
+        return json.dumps([{"n": 1, "type": kind, "quote": quote}])
     return call
 
 
@@ -40,7 +48,7 @@ def test_a_perfect_model_is_right_everywhere_and_an_accepted_type_has_its_senten
 def test_a_model_that_types_the_word_and_not_the_use_is_caught():
     out = bench.run(_model(lambda case: ("malware", case.text)))
     assert out["right"] == 12                                             # the malware texts alone
-    assert out["outcomes"]["vendor cited / en"] == {"malware": 6}
+    assert out["outcomes"]["vendor cited / en / claimed tool"] == {"malware": 3}
 
 
 def test_a_sentence_absent_from_the_text_holds_the_claim_and_says_so():
@@ -48,8 +56,25 @@ def test_a_sentence_absent_from_the_text_holds_the_claim_and_says_so():
     assert out["reasons"] == {"quote not found in the text": 48}
 
 
+def test_each_claim_is_asked_alone():
+    asked = []
+
+    def model(system: str, user: str) -> str:
+        asked.append(user)
+        return "[]"
+    bench.run(model)
+    assert len(asked) == 48 and not any("2. " in user.split("Entities:")[1].split("Return")[0] for user in asked)
+
+
+def test_a_setting_that_skips_the_model_stops_the_measure(monkeypatch):
+    monkeypatch.setattr(stage3_llm, "_TYPE_VERIFY_MIN", 3)
+    with pytest.raises(SystemExit, match="ENTITY_TYPE_VERIFY_MIN_ENTITIES"):
+        bench.run(_model(_perfect))
+
+
 def test_the_command_writes_the_rows(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("pipeline.stage3_llm._entity_type_call", _model(_perfect))
     assert bench.main(["--out", str(tmp_path / "out.json")]) == 0
     assert len(json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))["rows"]) == 48
+    assert "LLM_SEED" in json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))["settings"]
     assert "rows" not in json.loads(capsys.readouterr().out)

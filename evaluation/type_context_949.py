@@ -1,10 +1,10 @@
 """One name, four uses: does Stage 3t type the use and not the word? (issue #949)
 
-    python -m evaluation.type_context_949 [--out FILE]
+    LLM_SEED=13 LLM_TEMPERATURE=0 python -m evaluation.type_context_949 [--out FILE]
 
-The same invented name is an ordinary word, a legitimate tool, a malware, or a vendor cited as a reference.  Only the
-sentences around it change.  Each text is asked twice, with the name claimed as a malware and as a tool, the two types
-an extractor gives most often to such a word.  No report is read.  The configured model is called once per text.
+The same name, an everyday word, is that word, a legitimate tool, a malware, or a vendor cited as a reference.  Only the
+sentences around it change.  Each text is asked twice, in two separate calls: the name claimed as a malware, then as a
+tool, the two types an extractor gives most often to such a word.  No report is read.
 
 What is right depends on the use: the claim leaves as a malware, leaves as a tool, or is held for review.  Stage 3t
 gives a type, never the part a tool plays in the incident: one of the administrators and one of the attacker are both a
@@ -14,16 +14,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from pipeline import stage3_llm
 from pipeline.stage3b_validate import TypeCandidate, verify_entity_types
 
 HELD = "held"
 CLAIMS = ("malware", "tool")
-NAMES = ("Lantern", "Harbor", "Ferry")
+NAMES = {"en": ("Thimble", "Ladle", "Weathervane"), "fr": ("Lanterne", "Enclume", "Girouette")}
 
 #: use → (what must become of the claim, English text, French text)
 USES: dict[str, tuple[str, str, str]] = {
@@ -31,7 +33,7 @@ USES: dict[str, tuple[str, str, str]] = {
         HELD,
         "The phishing page imitates a hotel. A photo shows a {low} at night. The attackers then stole the passwords "
         "of the staff.",
-        "La page d'hameçonnage imite un hôtel. Une photo montre un objet nommé {low} dans la nuit. Les attaquants ont "
+        "La page d'hameçonnage imite un hôtel. Une photo montre une {low} dans la nuit. Les attaquants ont "
         "ensuite volé les mots de passe du personnel."),
     "legitimate tool": (
         "tool",
@@ -65,28 +67,30 @@ class Case:
 def cases() -> list[Case]:
     return [Case(use, lang, name, text.format(name=name, low=name.lower()), expected)
             for use, (expected, *texts) in USES.items()
-            for lang, text in zip(("en", "fr"), texts, strict=True) for name in NAMES]
+            for lang, text in zip(("en", "fr"), texts, strict=True) for name in NAMES[lang]]
 
 
 def judge(case: Case, llm_fn: Callable[[str, str], str]) -> list[dict]:
     """One row per claimed type: what became of it, the reason or the sentence."""
-    claims = [TypeCandidate(name=case.name, entity_type=t, source="bench") for t in CLAIMS]
-    found = verify_entity_types(case.text, claims, llm_fn, enabled=True)
-    held = {h.entity_type: h.reason for h in found.held}
-    quotes = {c.claimed_type: c.quote for c in found.checks}
     rows = []
-    for claim in claims:
-        outcome = HELD if claim.entity_type in held else found.verified[claim.key]
-        rows.append({"use": case.use, "lang": case.lang, "name": case.name, "claimed": claim.entity_type,
+    for claimed in CLAIMS:
+        claim = TypeCandidate(name=case.name, entity_type=claimed, source="bench")
+        found = verify_entity_types(case.text, [claim], llm_fn, enabled=True)
+        outcome = HELD if found.held else found.verified[claim.key]
+        rows.append({"use": case.use, "lang": case.lang, "name": case.name, "claimed": claimed, "text": case.text,
                      "expected": case.expected, "outcome": outcome, "right": outcome == case.expected,
-                     "reason": held.get(claim.entity_type), "quote": quotes.get(claim.entity_type)})
+                     "reason": found.held[0].reason if found.held else None,
+                     "quote": found.checks[0].quote if found.checks else None})
     return rows
 
 
 def run(llm_fn: Callable[[str, str], str]) -> dict:
+    if stage3_llm._TYPE_VERIFY_MIN > 1:      # the check would keep a lone claim without asking the model
+        raise SystemExit("ENTITY_TYPE_VERIFY_MIN_ENTITIES must be 1 for this measure")
     rows = [row for case in cases() for row in judge(case, llm_fn)]
-    table = {f"{use} / {lang}": dict(Counter(r["outcome"] for r in rows if (r["use"], r["lang"]) == (use, lang)))
-             for use in USES for lang in ("en", "fr")}
+    table = {f"{use} / {lang} / claimed {claimed}": dict(Counter(
+                 r["outcome"] for r in rows if (r["use"], r["lang"], r["claimed"]) == (use, lang, claimed)))
+             for use in USES for lang in NAMES for claimed in CLAIMS}
     return {"texts": len(cases()), "claims": len(rows), "right": sum(r["right"] for r in rows), "outcomes": table,
             "reasons": dict(Counter(r["reason"] for r in rows if r["reason"])), "rows": rows}
 
@@ -97,7 +101,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     from pipeline.stage3_llm import _entity_type_call
 
-    result = run(_entity_type_call)
+    settings = {k: os.environ.get(k) for k in ("LLM_PROVIDER", "VLLM_MODEL", "OLLAMA_MODEL", "LLM_SEED",
+                                              "LLM_TEMPERATURE", "VLLM_ENABLE_THINKING")}
+    result = {"settings": settings, **run(_entity_type_call)}
     if args.out:
         args.out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps({k: v for k, v in result.items() if k != "rows"}, indent=2, ensure_ascii=False))
