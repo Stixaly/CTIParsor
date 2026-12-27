@@ -779,6 +779,19 @@ amendment of 2026-10-19).
 |---|---|---|
 | `GET` | `/api/audit` | The audit records, newest first, admin only. Query: `user` (a username), `route` (a route template), `outcome` (`ok`, `refused`, `error`), `since` and `until` (ISO 8601; `until` is exclusive), `limit` (1 to 500, default 100), `cursor` (the `X-Next-Cursor` of the previous page). Each record has the fields of [operations.md](operations.md#audit-trail): `id`, `at`, `request_id`, `user_id`, `username`, `role`, `auth`, `method`, `route`, `target`, `status`, `outcome`, `client`, `attempted`. A reader or analyst gets 403. 400 for a time that is not ISO 8601 or a malformed cursor |
 
+## Webhooks (#684, ADR-0157)
+
+Administrator only. The events, the signature and the duty of the receiver are in [webhooks.md](webhooks.md).
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/webhooks` | The registered webhooks: `name`, `url`, `key_id`, `events`. Never a key |
+| `POST` | `/api/webhooks` | Register one: `{ "name", "url", "key_id", "events" }`; without `events`: `job.for_review`, `job.completed`, `job.failed`. 400 when the address is refused or the key cannot be read, 409 when the name is taken |
+| `PUT` | `/api/webhooks/{name}/key` | Sign with another key from the next attempt on: `{ "key_id" }` |
+| `DELETE` | `/api/webhooks/{name}` | Remove it, with its deliveries |
+| `GET` | `/api/webhooks/{name}/deliveries` | Its last deliveries, newest first: `state` is `pending`, `delivered` or `dead`. Filters: `state`, `limit` (100, 500 at most) |
+| `POST` | `/api/webhooks/{name}/replay` | Send its dead deliveries again, with the same event ids: `{ "queued" }` |
+
 ## Queue
 
 | Method | Path | Description |

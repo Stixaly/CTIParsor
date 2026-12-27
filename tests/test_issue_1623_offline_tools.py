@@ -1,11 +1,9 @@
 """Offline tools that crashed or reported a success on nothing
-(#1590, #1616, #1623, #1627, #1631, #1667, #1692)."""
+(#1590, #1623, #1627, #1631, #1667, #1692)."""
 from __future__ import annotations
 
-import http.client
 import json
 import os
-import ssl
 import stat
 from dataclasses import replace
 
@@ -23,9 +21,7 @@ from pipeline.export_signing import (
     sign_export_bytes,
     verify_export_bytes,
 )
-from pipeline.webhook_delivery import validate_destination_url
 from scripts import check_taxii_conformance, verify_export_signature
-from tests.test_issue_684 import TEST_SIG_ONE, WebhookDispatcher, _sample_destination, _sample_event
 from tests.test_issue_1435 import ProviderResponse, VariantSpec, _sample_docs, _sample_spec
 
 # ── #1623, #1627, #1692: export signatures ───────────────────────────────────
@@ -74,32 +70,6 @@ def test_a_private_key_file_is_private_or_the_user_is_told(tmp_path, monkeypatch
     monkeypatch.setattr(os, "chmod", lambda *_a, **_k: None)      # a drive that keeps no mode
     verify_export_signature._write_private_key_file(path, b"new")
     assert "may be readable by other users" in capsys.readouterr().err
-
-
-# ── #1616: webhooks ──────────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("url", ["https://exa mple.com/", "https://example.com/a b", "https://example.com/\u00a0x"])
-def test_a_url_with_a_blank_is_invalid(url):
-    assert validate_destination_url(url) == (False, "invalid_url")
-
-
-@pytest.mark.parametrize(("error", "code", "attempts"), [
-    (http.client.InvalidURL("bad"), "invalid_request", 1),
-    (UnicodeEncodeError("ascii", "é", 0, 1, "x"), "invalid_request", 1),
-    (ValueError("bad header"), "invalid_request", 1),
-    (http.client.BadStatusLine("?"), "network_error", 2),
-    (ssl.SSLCertVerificationError("expired"), "network_error", 2),
-    (TimeoutError(), "timeout", 2),
-])
-def test_whatever_the_client_raises_ends_as_a_dead_letter(error, code, attempts):
-    def transport(*_args):
-        raise error
-
-    outcome = WebhookDispatcher().deliver_one(
-        _sample_event(), _sample_destination(), transport_fn=transport, signing_bytes=TEST_SIG_ONE,
-        max_attempts=2, sleep_fn=lambda _s: None)
-    assert outcome.status == "dead_lettered"
-    assert [a.error_code for a in outcome.attempts] == [code] * attempts
 
 
 # ── #1631, #1667: nothing measured is not a success ──────────────────────────

@@ -88,6 +88,8 @@ DIAGNOSTIC_REQUEST_CHECK_S = 2.0
 DIAGNOSTIC_RETRY_S = 30.0
 # The API's inference test (#1445) is looked for at most this often; it runs on its own thread.
 INFERENCE_CHECK_S = 2.0
+#: How often a loop looks for a webhook to send (#684).
+WEBHOOK_CHECK_S = 5.0
 
 JOB_NOTIFY_CHANNEL = "ctiparsor_job_queued"
 REBUILD_NOTIFY_CHANNEL = "ctiparsor_rebuild_queued"
@@ -827,6 +829,9 @@ class WorkerLoop:
         # The inference test (#1445): one thread at a time, the queue checked at most every INFERENCE_CHECK_S.
         self._inference_thread: threading.Thread | None = None
         self._inference_checked_mono = float("-inf")
+        # The webhooks (#684): one thread at a time, the queue read at most every WEBHOOK_CHECK_S.
+        self._webhook_thread: threading.Thread | None = None
+        self._webhook_checked_mono = float("-inf")
 
     @property
     def running_ids(self) -> list[str]:
@@ -1094,6 +1099,27 @@ class WorkerLoop:
         self._inference_thread.start()
         return True
 
+    def webhooks_if_due(self, now: float | None = None) -> bool:
+        """Send the webhooks that are due, on a thread of their own (#684): a receiver that does not answer never
+        holds the loop.  Return True when it started one."""
+        if self._stop.is_set() or self._webhook_thread is not None and self._webhook_thread.is_alive():
+            return False
+        now = now or time.monotonic()
+        if now - self._webhook_checked_mono < WEBHOOK_CHECK_S:
+            return False
+        self._webhook_checked_mono = now
+        self._webhook_thread = threading.Thread(target=self._send_webhooks, name="worker-webhooks", daemon=True)
+        self._webhook_thread.start()
+        return True
+
+    def _send_webhooks(self) -> None:
+        """The thread of webhooks_if_due.  Never raises: what is not sent stays in the database."""
+        from api.webhooks import deliver_due
+        try:
+            deliver_due(self._stop)
+        except Exception as exc:
+            logger.error("Exception in webhook delivery: %s", _safe_error(exc))
+
     def stop_cancelled_if_due(self, now: float | None = None) -> int:
         """Stop the subprocesses of the jobs this loop runs that are no longer its to run; return how many.
 
@@ -1223,6 +1249,11 @@ class WorkerLoop:
             self.inference_test_if_due()
         except Exception as exc:
             logger.error("Exception in run_once inference_test_if_due: %s", _safe_error(exc))
+        try:
+            # #684: the webhooks are sent on their own thread; this only starts it when it is time to look.
+            self.webhooks_if_due()
+        except Exception as exc:
+            logger.error("Exception in run_once webhooks_if_due: %s", _safe_error(exc))
         try:
             # Housekeeping beside the heartbeat (#1150): throttled inside, so most passes
             # return at once; its own per-job errors are logged there.

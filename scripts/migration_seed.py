@@ -49,6 +49,9 @@ FIXTURES = ROOT / "tests" / "fixtures"
 NOT_SEEDED: dict[str, str] = {
     # NULL keeps the report at the time it was sent: only a change of priority writes it (#683, version 41)
     "jobs.queue_from": "NULL for a report whose priority was never changed",
+    # registered through the API (#684, version 42), and the queue a trigger fills once one is
+    "webhook_destinations": "registered by an admin through the API, not by a release",
+    "webhook_deliveries": "written for the webhooks an admin registered: the seed has none",
     # process state of the running API (#1577, version 39): UNLOGGED, a row lives as long as its window
     "rate_limits": "written by the running API, dropped when the window is over",
     # written only by the administration screens (#1447, version 35), never by a release

@@ -153,6 +153,13 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/export/opencti-destinations"): "analyst",
     ("POST", "/api/export/destinations"): "admin",
     ("DELETE", "/api/export/destinations/{name}"): "admin",
+    # webhooks.py (#684, ADR-0157): where the installation sends its events is the admin's.
+    ("GET", "/api/webhooks"): "admin",
+    ("POST", "/api/webhooks"): "admin",
+    ("DELETE", "/api/webhooks/{name}"): "admin",
+    ("PUT", "/api/webhooks/{name}/key"): "admin",
+    ("GET", "/api/webhooks/{name}/deliveries"): "admin",
+    ("POST", "/api/webhooks/{name}/replay"): "admin",
     ("GET", "/api/jobs/{job_id}/export"): "reader",
     ("POST", "/api/jobs/{job_id}/export/opencti"): "analyst",
     ("POST", "/api/jobs/{job_id}/export/opencti/preview"): "analyst",

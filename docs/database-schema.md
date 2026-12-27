@@ -77,6 +77,7 @@ is not falsely marked `recognised` instead of running.
 | 39 | `rate_limits` (the counters of the API's rate limits, shared by its processes; UNLOGGED); no existing table changes | #1577 |
 | 40 | `export_destinations.max_pap`: the most restrictive PAP a destination accepts; existing rows get AMBER | 0118 (#677) |
 | 41 | `jobs.priority` (0 low, 1 normal, 2 high; default 1) and `jobs.queue_from`, the time the queue takes the report from when it is not `created_at` | 0046 (#683) |
+| 42 | `webhook_destinations`, `webhook_deliveries` (one row per event and destination) and the trigger `jobs_webhook_event`, which writes them in the transaction of the status change; no existing table changes | 0157 (#684) |
 
 Index builds in a migration run inside its transaction — `CREATE INDEX`, not
 `CONCURRENTLY`, which PostgreSQL refuses inside a transaction block and which

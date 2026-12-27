@@ -1,583 +1,408 @@
-"""Tests for lifecycle webhook delivery, egress checks, signing, and CLI (#684)."""
-
+"""The webhooks (#684, ADR-0157): the event of a status change, its delivery, its signature, its administration."""
 from __future__ import annotations
 
+import http.server
 import json
 import os
 import subprocess
 import sys
-from collections.abc import Mapping
+import threading
+import time
+import uuid
 from pathlib import Path
+from typing import get_args
 
+import psycopg
 import pytest
 
-from pipeline.webhook_delivery import (
-    ALLOWED_EVENT_TYPES,
-    DEFAULT_REPLAY_WINDOW_SECONDS,
-    EVENT_ID_HEADER,
-    KEY_ID_HEADER,
-    SIGNATURE_HEADER,
-    TIMESTAMP_HEADER,
-    WEBHOOK_SCHEMA_VERSION,
-    ConsumerEventDeduplicator,
-    WebhookDestination,
-    WebhookDispatcher,
-    WebhookEvent,
-    sign_webhook_payload,
-    validate_destination_url,
-    validate_minimal_payload,
-    verify_webhook_signature,
-)
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
-CLI_SCRIPT = REPO_ROOT / "scripts" / "verify_webhook_signature.py"
-TEST_SIG_ONE = b"unit-test-sig-1"
-TEST_SIG_TWO = b"unit-test-sig-2"
-
-
-def _sample_event(
-    *,
-    event_id: str = "evt-001",
-    event_type: str = "job.completed",
-    job_id: str = "job-42",
-    status: str = "completed",
-) -> WebhookEvent:
-    return WebhookEvent(
-        schema_version=WEBHOOK_SCHEMA_VERSION,
-        event_id=event_id,
-        event_type=event_type,
-        job_id=job_id,
-        occurred_at="2026-12-24T15:00:00+00:00",
-        status=status,
-        tlp="AMBER",
-        report_sha256="a" * 64,
-    )
-
-
-def _sample_destination(
-    *,
-    url: str = "https://hooks.example.org/ctiparsor",
-    enabled: bool = True,
-    allowed_events: frozenset[str] = ALLOWED_EVENT_TYPES,
-    key_id: str = "primary",
-    previous_key_id: str | None = "previous",
-    allow_http_local: bool = False,
-) -> WebhookDestination:
-    return WebhookDestination(
-        destination_id="dest-1",
-        url=url,
-        enabled=enabled,
-        allowed_events=allowed_events,
-        key_id=key_id,
-        previous_key_id=previous_key_id,
-        timeout_seconds=5.0,
-        allow_http_local=allow_http_local,
-    )
-
-
-def test_delivery_happy_path_and_headers() -> None:
-    dispatcher = WebhookDispatcher()
-    event = _sample_event()
-    destination = _sample_destination()
-    captured: list[tuple[str, dict[str, str], bytes, float]] = []
-
-    def transport(url: str, headers: Mapping[str, str], body: bytes, timeout: float) -> tuple[int, dict[str, str]]:
-        captured.append((url, dict(headers), body, timeout))
-        return (200, {"X-Request-Id": "ok-1"})
-
-    outcome = dispatcher.deliver_one(
-        event,
-        destination,
-        transport_fn=transport,
-        signing_bytes=TEST_SIG_ONE,
-        now_fn=lambda: 1_766_590_000.0,
-        sleep_fn=lambda _delay: None,
-    )
-
-    assert outcome.status == "delivered"
-    assert outcome.delivered_at is not None
-    assert outcome.dead_letter is None
-    assert len(outcome.attempts) == 1
-    assert outcome.attempts[0].outcome == "delivered"
-    assert outcome.attempts[0].status_code == 200
-    assert dispatcher.dead_letters == []
-    assert len(captured) == 1
-
-    sent_url, sent_headers, sent_body, sent_timeout = captured[0]
-    assert sent_url == destination.url
-    assert sent_timeout == 5.0
-    assert sent_headers[EVENT_ID_HEADER] == event.event_id
-    assert sent_headers[KEY_ID_HEADER] == "primary"
-    assert sent_headers[TIMESTAMP_HEADER] == "1766590000"
-    assert json.loads(sent_body.decode("utf-8")) == event.to_dict()
-
-    valid, reason = verify_webhook_signature(
-        sent_body,
-        signature=sent_headers[SIGNATURE_HEADER],
-        timestamp=int(sent_headers[TIMESTAMP_HEADER]),
-        event_id=sent_headers[EVENT_ID_HEADER],
-        key_id=sent_headers[KEY_ID_HEADER],
-        keyring={"primary": TEST_SIG_ONE},
-        now_epoch=1_766_590_010,
-    )
-    assert (valid, reason) == (True, "valid")
-
-    # Serialization helpers return plain dictionaries without raw signing bytes.
-    dest_dict = destination.to_dict()
-    assert "signing_bytes" not in dest_dict
-    assert outcome.to_dict()["status"] == "delivered"
-
-
-def test_skip_disabled_and_unfiltered_events() -> None:
-    dispatcher = WebhookDispatcher()
-    event = _sample_event(event_type="job.queued", status="queued")
-    called = False
-
-    def transport(*_args: object) -> tuple[int, dict[str, str]]:
-        nonlocal called
-        called = True
-        return (200, {})
-
-    disabled_outcome = dispatcher.deliver_one(
-        event,
-        _sample_destination(enabled=False),
-        transport_fn=transport,
-        signing_bytes=TEST_SIG_ONE,
-    )
-    assert disabled_outcome.status == "skipped_disabled"
-    assert disabled_outcome.attempts == ()
-
-    filtered_outcome = dispatcher.deliver_one(
-        event,
-        _sample_destination(allowed_events=frozenset({"job.finalized"})),
-        transport_fn=transport,
-        signing_bytes=TEST_SIG_ONE,
-    )
-    assert filtered_outcome.status == "skipped_event_filter"
-    assert filtered_outcome.attempts == ()
-    assert called is False
-
-
-@pytest.mark.parametrize(
-    "extra_field",
-    ["text", "content", "report_text", "bundle", "entities", "relationships", "excerpt", "unexpected_key"],
-)
-def test_minimal_payload_rejects_sensitive_and_extra_fields(extra_field: str) -> None:
-    payload = _sample_event().to_dict()
-    payload[extra_field] = "must-not-be-sent"
-    with pytest.raises(ValueError):
-        validate_minimal_payload(payload)
-
-
-def test_consumer_deduplicator_handles_duplicates_out_of_order_and_eviction() -> None:
-    dedup = ConsumerEventDeduplicator(max_entries=3)
-    # Simulate out-of-order arrival: finalized before started, with duplicates.
-    assert dedup.mark_if_new("evt-finalized") is True
-    assert dedup.mark_if_new("evt-started") is True
-    assert dedup.mark_if_new("evt-finalized") is False
-    assert dedup.mark_if_new("evt-completed") is True
-    assert len(dedup) == 3
-    assert dedup.has_seen("evt-finalized") is True
-
-    # Adding a fourth entry evicts the oldest ("evt-finalized").
-    assert dedup.mark_if_new("evt-queued") is True
-    assert len(dedup) == 3
-    assert dedup.has_seen("evt-finalized") is False
-    assert dedup.mark_if_new("evt-finalized") is True
-
-
-def test_retry_429_caps_retry_after_and_eventually_succeeds() -> None:
-    dispatcher = WebhookDispatcher()
-    responses: list[tuple[int, dict[str, str]]] = [
-        (429, {"Retry-After": "120"}),
-        (429, {"retry-after": "2"}),
-        (202, {}),
-    ]
-    delays: list[float] = []
-
-    def transport(*_args: object) -> tuple[int, dict[str, str]]:
-        return responses.pop(0)
-
-    outcome = dispatcher.deliver_one(
-        _sample_event(),
-        _sample_destination(),
-        transport_fn=transport,
-        signing_bytes=TEST_SIG_ONE,
-        max_attempts=4,
-        base_delay_seconds=0.5,
-        max_backoff_seconds=10.0,
-        sleep_fn=delays.append,
-        now_fn=lambda: 1_766_590_000.0,
-    )
-
-    assert outcome.status == "delivered"
-    assert len(outcome.attempts) == 3
-    assert outcome.attempts[0].error_code == "http_429"
-    assert outcome.attempts[0].retry_after_seconds == 10.0
-    assert outcome.attempts[1].retry_after_seconds == 2.0
-    assert delays == [10.0, 2.0]
-
-
-def test_retry_500_and_timeout_eventual_success_and_dead_letter() -> None:
-    dispatcher = WebhookDispatcher()
-    delays: list[float] = []
-    call_count = 0
-
-    def flaky_transport(*_args: object) -> tuple[int, dict[str, str]]:
-        nonlocal call_count
-        call_count += 1
-        if call_count == 1:
-            raise TimeoutError("timed out")
-        if call_count == 2:
-            return (503, {})
-        return (200, {})
-
-    ok = dispatcher.deliver_one(
-        _sample_event(event_id="evt-retry-ok"),
-        _sample_destination(),
-        transport_fn=flaky_transport,
-        signing_bytes=TEST_SIG_ONE,
-        max_attempts=3,
-        base_delay_seconds=0.5,
-        max_backoff_seconds=5.0,
-        sleep_fn=delays.append,
-        now_fn=lambda: 1_766_590_000.0,
-    )
-    assert ok.status == "delivered"
-    assert [a.error_code for a in ok.attempts] == ["timeout", "http_503", None]
-    assert delays == [0.5, 1.0]
-
-    def always_fail(*_args: object) -> tuple[int, dict[str, str]]:
-        return (500, {})
-
-    fail_delays: list[float] = []
-    dead = dispatcher.deliver_one(
-        _sample_event(event_id="evt-dead"),
-        _sample_destination(),
-        transport_fn=always_fail,
-        signing_bytes=TEST_SIG_ONE,
-        max_attempts=3,
-        base_delay_seconds=1.0,
-        max_backoff_seconds=1.5,
-        sleep_fn=fail_delays.append,
-        now_fn=lambda: 1_766_590_000.0,
-    )
-    assert dead.status == "dead_lettered"
-    assert len(dead.attempts) == 3
-    assert dead.dead_letter is not None
-    assert dead.dead_letter.attempts_made == 3
-    assert dead.dead_letter.final_error_code == "http_500"
-    assert dead.dead_letter.final_status_code == 500
-    assert fail_delays == [1.0, 1.5]
-    assert len(dispatcher.dead_letters) == 1
-    assert dead.dead_letter.to_dict()["event_id"] == "evt-dead"
-
-
-@pytest.mark.parametrize("status_code", [400, 404])
-def test_non_retryable_4xx_dead_letters_immediately(status_code: int) -> None:
-    dispatcher = WebhookDispatcher()
-    calls = 0
-
-    def transport(*_args: object) -> tuple[int, dict[str, str]]:
-        nonlocal calls
-        calls += 1
-        return (status_code, {})
-
-    outcome = dispatcher.deliver_one(
-        _sample_event(event_id=f"evt-{status_code}"),
-        _sample_destination(),
-        transport_fn=transport,
-        signing_bytes=TEST_SIG_ONE,
-        max_attempts=5,
-        sleep_fn=lambda _d: pytest.fail("must not sleep on permanent 4xx"),
-    )
-
-    assert calls == 1
-    assert outcome.status == "dead_lettered"
-    assert outcome.attempts[0].outcome == "permanent_error"
-    assert outcome.dead_letter is not None
-    assert outcome.dead_letter.final_status_code == status_code
-
-
-def test_key_rotation_replay_and_tamper_detection() -> None:
-    body = b'{"event_id":"evt-rot"}'
-    ts = 1_766_590_000
-    event_id = "evt-rot"
-    keyring = {"primary": TEST_SIG_TWO, "previous": TEST_SIG_ONE}
-
-    sig_active = sign_webhook_payload(body, timestamp=ts, event_id=event_id, signing_bytes=TEST_SIG_TWO)
-    sig_previous = sign_webhook_payload(body, timestamp=ts, event_id=event_id, signing_bytes=TEST_SIG_ONE)
-
-    assert verify_webhook_signature(
-        body,
-        signature=sig_active,
-        timestamp=ts,
-        event_id=event_id,
-        key_id="primary",
-        keyring=keyring,
-        now_epoch=ts + 10,
-    ) == (True, "valid")
-
-    assert verify_webhook_signature(
-        body,
-        signature=sig_previous,
-        timestamp=ts,
-        event_id=event_id,
-        key_id="previous",
-        keyring=keyring,
-        now_epoch=ts + 10,
-    ) == (True, "valid")
-
-    assert verify_webhook_signature(
-        body,
-        signature=sig_active,
-        timestamp=ts,
-        event_id=event_id,
-        key_id="unknown",
-        keyring=keyring,
-        now_epoch=ts + 10,
-    ) == (False, "unknown_key_id")
-
-    assert verify_webhook_signature(
-        body,
-        signature=sig_previous,
-        timestamp=ts,
-        event_id=event_id,
-        key_id="primary",
-        keyring=keyring,
-        now_epoch=ts + 10,
-    ) == (False, "signature_mismatch")
-
-    assert verify_webhook_signature(
-        body + b" ",
-        signature=sig_active,
-        timestamp=ts,
-        event_id=event_id,
-        key_id="primary",
-        keyring=keyring,
-        now_epoch=ts + 10,
-    ) == (False, "signature_mismatch")
-
-    assert verify_webhook_signature(
-        body,
-        signature=sig_active,
-        timestamp=ts,
-        event_id="evt-other",
-        key_id="primary",
-        keyring=keyring,
-        now_epoch=ts + 10,
-    ) == (False, "signature_mismatch")
-
-    assert verify_webhook_signature(
-        body,
-        signature=sig_active,
-        timestamp=ts,
-        event_id=event_id,
-        key_id="primary",
-        keyring=keyring,
-        now_epoch=ts + DEFAULT_REPLAY_WINDOW_SECONDS + 1,
-    ) == (False, "replay_window_exceeded")
-
-    assert verify_webhook_signature(
-        body,
-        signature=sig_active,
-        timestamp=ts,
-        event_id=event_id,
-        key_id="primary",
-        keyring=keyring,
-        now_epoch=ts - DEFAULT_REPLAY_WINDOW_SECONDS - 1,
-    ) == (False, "replay_window_exceeded")
-
-
-@pytest.mark.parametrize(
-    "blocked_url",
-    [
-        "https://10.0.0.1/hook",
-        "https://192.168.1.5/hook",
-        "https://172.16.0.9/hook",
-        "https://169.254.169.254/latest/meta-data",
-        "https://127.0.0.1/hook",
-        "https://[::1]/hook",
-        "https://localhost/hook",
-        "https://svc.internal/hook",
-        "https://box.local/hook",
-        "https://0.0.0.0/hook",
-        "http://hooks.example.org/hook",
-        "https://user:pass@hooks.example.org/hook",
-    ],
-)
-def test_egress_guard_blocks_private_local_http_and_credentials(blocked_url: str) -> None:
-    allowed, reason = validate_destination_url(blocked_url)
-    assert allowed is False
-    assert reason
-
-
-def test_egress_guard_blocks_private_dns_and_allows_explicit_http_local() -> None:
-    allowed_dns, reason_dns = validate_destination_url(
-        "https://hooks.example.org/hook",
-        resolver_fn=lambda _host: ["93.184.216.34", "10.1.2.3"],
-    )
-    assert allowed_dns is False
-    assert reason_dns == "private_ip_disallowed"
-
-    allowed_public, reason_public = validate_destination_url(
-        "https://hooks.example.org/hook",
-        resolver_fn=lambda _host: ["93.184.216.34"],
-    )
-    assert (allowed_public, reason_public) == (True, "allowed")
-
-    allowed_local_http, _ = validate_destination_url(
-        "http://127.0.0.1:8080/hook",
-        explicit_allowlist=frozenset({"127.0.0.1"}),
-        allow_http_local=True,
-    )
-    assert allowed_local_http is True
-
-    dispatcher = WebhookDispatcher()
-    blocked_outcome = dispatcher.deliver_one(
-        _sample_event(),
-        _sample_destination(url="https://169.254.169.254/hook"),
-        transport_fn=lambda *_args: pytest.fail("transport must not be called for blocked URL"),
-        signing_bytes=TEST_SIG_ONE,
-    )
-    assert blocked_outcome.status == "blocked"
-    assert blocked_outcome.attempts[0].outcome == "blocked_egress"
-    assert dispatcher.dead_letters == []
-
-
-@pytest.mark.parametrize("redirect_code", [302, 307])
-def test_redirects_are_never_followed_and_dead_letter_immediately(redirect_code: int) -> None:
-    dispatcher = WebhookDispatcher()
-    calls = 0
-
-    def redirect_transport(*_args: object) -> tuple[int, dict[str, str]]:
-        nonlocal calls
-        calls += 1
-        return (redirect_code, {"Location": "https://other.example.org/steal"})
-
-    outcome = dispatcher.deliver_one(
-        _sample_event(event_id=f"evt-redir-{redirect_code}"),
-        _sample_destination(),
-        transport_fn=redirect_transport,
-        signing_bytes=TEST_SIG_ONE,
-        max_attempts=5,
-    )
-
-    assert calls == 1
-    assert outcome.status == "dead_lettered"
-    assert outcome.attempts[0].outcome == "redirect_blocked"
-    assert outcome.attempts[0].error_code == f"http_redirect_{redirect_code}"
-    assert outcome.dead_letter is not None
-    assert len(dispatcher.dead_letters) == 1
-
-
-def test_outbox_enqueue_performs_zero_transport_calls() -> None:
-    dispatcher = WebhookDispatcher()
-    event = _sample_event(event_id="evt-outbox-1")
-    enqueued_id = dispatcher.enqueue_event(event)
-    assert enqueued_id == "evt-outbox-1"
-    assert dispatcher.pending_count() == 1
-    popped = dispatcher.pop_outbox()
-    assert popped == event
-    assert dispatcher.pending_count() == 0
-    assert dispatcher.pop_outbox() is None
-
-
-def test_verify_webhook_signature_cli(tmp_path: Path) -> None:
-    payload_file = tmp_path / "event.json"
-    body = json.dumps(_sample_event().to_dict(), sort_keys=True, separators=(",", ":")).encode("utf-8")
-    payload_file.write_bytes(body)
-
-    ts = 1_766_590_000
-    sig = sign_webhook_payload(body, timestamp=ts, event_id="evt-001", signing_bytes=TEST_SIG_ONE)
-    env = dict(os.environ)
-    env["UNIT_TEST_WH_SIG"] = TEST_SIG_ONE.decode("utf-8")
-
-    ok_proc = subprocess.run(
-        [
-            sys.executable,
-            str(CLI_SCRIPT),
-            "--payload",
-            str(payload_file),
-            "--signature",
-            sig,
-            "--timestamp",
-            str(ts),
-            "--event-id",
-            "evt-001",
-            "--key-id",
-            "primary",
-            "--key-env",
-            "UNIT_TEST_WH_SIG",
-            "--now",
-            str(ts + 5),
-            "--json",
-        ],
-        capture_output=True,
-        text=True,
-        env=env,
-        check=False,
-    )
-    assert ok_proc.returncode == 0
-    ok_json = json.loads(ok_proc.stdout)
-    assert ok_json["valid"] is True
-    assert TEST_SIG_ONE.decode("utf-8") not in ok_proc.stdout
-    assert TEST_SIG_ONE.decode("utf-8") not in ok_proc.stderr
-
-    replay_proc = subprocess.run(
-        [
-            sys.executable,
-            str(CLI_SCRIPT),
-            "--payload",
-            str(payload_file),
-            "--signature",
-            sig,
-            "--timestamp",
-            str(ts),
-            "--event-id",
-            "evt-001",
-            "--key-id",
-            "primary",
-            "--key-env",
-            "UNIT_TEST_WH_SIG",
-            "--now",
-            str(ts + 500),
-            "--json",
-        ],
-        capture_output=True,
-        text=True,
-        env=env,
-        check=False,
-    )
-    assert replay_proc.returncode == 1
-    assert json.loads(replay_proc.stdout)["reason"] == "replay_window_exceeded"
-
-    tampered_file = tmp_path / "tampered.json"
-    tampered_file.write_bytes(body + b" ")
-    tampered_proc = subprocess.run(
-        [
-            sys.executable,
-            str(CLI_SCRIPT),
-            "--payload",
-            str(tampered_file),
-            "--signature",
-            sig,
-            "--timestamp",
-            str(ts),
-            "--event-id",
-            "evt-001",
-            "--key-id",
-            "primary",
-            "--key-env",
-            "UNIT_TEST_WH_SIG",
-            "--now",
-            str(ts + 5),
-            "--json",
-        ],
-        capture_output=True,
-        text=True,
-        env=env,
-        check=False,
-    )
-    assert tampered_proc.returncode == 1
-    assert json.loads(tampered_proc.stdout)["reason"] == "signature_mismatch"
+from api import webhooks
+from api.db import now_iso, transaction
+from api.opencti_client import DestinationError
+from api.response_models.jobs import JobStatus
+from pipeline.webhook_signature import sign_webhook_payload, verify_webhook_signature
+
+_KEYS = {"first": "k" * 32, "second": "s" * 40, "short": "x"}
+
+
+class _Receiver:
+    """A local receiver: records each request and answers the next status of `answers` (204 after them)."""
+
+    def __init__(self) -> None:
+        self.hits: list[tuple[str, dict, bytes]] = []
+        self.answers: list[tuple[int, dict[str, str]]] = []
+        self.delay = 0.0
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                outer.hits.append((self.path, dict(self.headers), body))
+                time.sleep(outer.delay)
+                status, headers = outer.answers.pop(0) if outer.answers else (204, {})
+                self.send_response(status)
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                self.end_headers()
+
+            def log_message(self, *_: object) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}/hook?team=cti"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+@pytest.fixture
+def receiver(monkeypatch, tmp_path):
+    keys = tmp_path / "keys.json"
+    keys.write_text(json.dumps(_KEYS), encoding="utf-8")
+    keys.chmod(0o600)
+    monkeypatch.setenv("WEBHOOK_KEYS_FILE", str(keys))
+    monkeypatch.setenv("OPENCTI_DEV_ALLOWLIST", "127.0.0.1")
+    r = _Receiver()
+    yield r
+    r.server.shutdown()
+    r.server.server_close()
+
+
+@pytest.fixture
+def db(temp_db):
+    return temp_db.get_conn()
+
+
+_ALL = ",".join(webhooks.EVENTS)
+
+
+def _hook(db, url, name="hook", events=_ALL, key="first"):
+    db.execute("INSERT INTO webhook_destinations (name, url, key_id, events, created_at, updated_at) "
+               "VALUES (?,?,?,?,?,?)", (name, url, key, events, now_iso(), now_iso()))
+
+
+def _job(db, status="queued", title="A title that must not leave"):
+    job = uuid.uuid4().hex
+    db.execute("INSERT INTO jobs (id, original_filename, status, created_at, updated_at) VALUES (?,?,?,?,?)",
+               (job, title, status, now_iso(), now_iso()))
+    return job
+
+
+def _rows(db):
+    return [dict(r) for r in db.execute("SELECT * FROM webhook_deliveries ORDER BY id").fetchall()]
+
+
+def _due_now(db):
+    db.execute("UPDATE webhook_deliveries SET next_attempt_at = now() WHERE state='pending'")
+
+
+# ── The event is written with the status ─────────────────────────────────────
+
+def test_nothing_is_queued_without_a_destination(db):
+    db.execute("UPDATE jobs SET status='completed' WHERE id=?", (_job(db),))
+    assert _rows(db) == [] and webhooks.deliver_due() == 0
+
+
+def test_each_change_of_status_queues_one_event_and_nothing_else_does(db, receiver):
+    _hook(db, receiver.url)
+    job = _job(db)
+    for status in ("processing", "processing", "for_review", "completed", "failed", "cancelled"):
+        db.execute("UPDATE jobs SET status=? WHERE id=?", (status, job))
+    db.execute("UPDATE jobs SET original_filename='other' WHERE id=?", (job,))
+    assert [r["event_type"] for r in _rows(db)] == list(webhooks.EVENTS)
+    assert len({r["event_id"] for r in _rows(db)}) == 6
+
+
+def test_an_event_goes_only_to_the_destinations_that_want_it_under_one_id(db, receiver):
+    _hook(db, receiver.url, "all")
+    _hook(db, receiver.url, "end", events="job.completed")
+    db.execute("UPDATE jobs SET status='completed' WHERE id=?", (_job(db),))
+    done = [r for r in _rows(db) if r["event_type"] == "job.completed"]
+    assert len(_rows(db)) == 3 and len(done) == 2 and len({r["event_id"] for r in done}) == 1
+
+
+def test_a_change_rolled_back_leaves_no_event(db, receiver):
+    _hook(db, receiver.url)
+    job = _job(db)
+    with pytest.raises(RuntimeError), transaction(db):
+        db.execute("UPDATE jobs SET status='completed' WHERE id=?", (job,))
+        raise RuntimeError
+    assert [r["event_type"] for r in _rows(db)] == ["job.queued"]
+
+
+def test_the_event_of_a_deleted_report_is_still_told(db, receiver):
+    _hook(db, receiver.url)
+    db.execute("DELETE FROM jobs WHERE id=?", (_job(db),))
+    assert webhooks.deliver_due() == 1 and len(receiver.hits) == 1
+
+
+def test_every_status_of_a_job_has_its_event_or_is_known_to_have_none(db, receiver):
+    """A status added to `jobs` needs its line in the trigger, or here."""
+    _hook(db, receiver.url)
+    job, silent = _job(db, "uploaded"), set()
+    for status in get_args(JobStatus):
+        db.execute("DELETE FROM webhook_deliveries")
+        db.execute("UPDATE jobs SET status=? WHERE id=?", (status, job))
+        if not _rows(db):
+            silent.add(status)
+    assert silent == {"uploaded", "reviewing"}
+
+
+# ── The delivery ─────────────────────────────────────────────────────────────
+
+def test_a_delivery_is_signed_and_says_nothing_of_the_report(db, receiver):
+    _hook(db, receiver.url)
+    job = _job(db)
+    assert webhooks.deliver_due() == 1
+    path, headers, body = receiver.hits[0]
+    assert path == "/hook?team=cti"
+    row = _rows(db)[0]
+    assert row["state"] == "delivered" and row["http_status"] == 204 and row["error"] is None
+    sent = json.loads(body)
+    assert sent.pop("occurred_at").endswith("+00:00")
+    assert sent == {"schema_version": "ctiparsor-webhook-event/1", "event_id": row["event_id"],
+                    "event_type": "job.queued", "job_id": job, "status": "queued"}
+    given = {"signature": headers["X-CTIParsor-Signature"], "timestamp": int(headers["X-CTIParsor-Timestamp"]),
+             "event_id": headers["X-CTIParsor-Event-Id"], "key_id": headers["X-CTIParsor-Key-Id"]}
+    ring = {"first": _KEYS["first"].encode()}
+    now = int(time.time())
+    assert verify_webhook_signature(body, **given, keyring=ring, now_epoch=now) == (True, "valid")
+    assert verify_webhook_signature(body + b" ", **given, keyring=ring, now_epoch=now)[1] == "signature_mismatch"
+    assert verify_webhook_signature(body, **given, keyring=ring, now_epoch=now + 301)[1] == "replay_window_exceeded"
+
+
+@pytest.mark.parametrize("status", [429, 500, 503, 408])
+def test_a_receiver_in_trouble_is_asked_again_with_the_same_event(db, receiver, status):
+    _hook(db, receiver.url)
+    _job(db)
+    receiver.answers = [(status, {})]
+    assert webhooks.deliver_due() == 1 and webhooks.deliver_due() == 0       # not before its time
+    row = _rows(db)[0]
+    assert (row["state"], row["http_status"], row["attempts"]) == ("pending", status, 1)
+    _due_now(db)
+    assert webhooks.deliver_due() == 1 and _rows(db)[0]["state"] == "delivered"
+    first, second = receiver.hits
+    assert first[2] == second[2] and first[1]["X-CTIParsor-Event-Id"] == second[1]["X-CTIParsor-Event-Id"]
+
+
+def test_retry_after_is_followed_within_the_longest_wait(db, receiver):
+    _hook(db, receiver.url)
+    _job(db)
+    receiver.answers = [(429, {"Retry-After": "900"})]
+    webhooks.deliver_due()
+    wait = db.execute("SELECT EXTRACT(EPOCH FROM next_attempt_at - now()) AS s FROM webhook_deliveries").fetchone()["s"]
+    assert 880 < wait <= 900
+    assert webhooks._retry_after("99999999") == webhooks.BACKOFF_S[-1]
+    assert [webhooks._retry_after(v) for v in (None, "", "soon", "-5", "Wed, 21 Oct 2015 07:28:00 GMT")] == [0.0] * 5
+
+
+@pytest.mark.parametrize("status", [302, 307, 400, 404, 410])
+def test_a_refusal_or_a_redirect_is_final_and_is_not_followed(db, receiver, status):
+    _hook(db, receiver.url)
+    _job(db)
+    receiver.answers = [(status, {"Location": receiver.url})]
+    webhooks.deliver_due()
+    row = _rows(db)[0]
+    assert (row["state"], row["http_status"]) == ("dead", status) and len(receiver.hits) == 1
+
+
+def test_a_receiver_that_does_not_answer_is_given_up_after_the_last_attempt(db, receiver, monkeypatch):
+    monkeypatch.setattr(webhooks, "TIMEOUT_S", 0.1)
+    receiver.delay = 0.5
+    _hook(db, receiver.url)
+    _job(db)
+    for n in range(1, len(webhooks.BACKOFF_S) + 2):
+        _due_now(db)
+        assert webhooks.deliver_due() == 1
+        assert _rows(db)[0]["attempts"] == n
+        assert _rows(db)[0]["state"] == ("dead" if n > len(webhooks.BACKOFF_S) else "pending")
+    assert "no answer" in _rows(db)[0]["error"]
+
+
+def test_a_worker_that_dies_while_it_sends_leaves_the_delivery_to_be_sent_again(db, receiver):
+    _hook(db, receiver.url)
+    _job(db)
+    taken = webhooks._take()                                    # then nothing: the process died
+    assert taken["attempts"] == 1 and webhooks._take() is None  # nobody else's, for LEASE_S
+    _due_now(db)
+    assert webhooks.deliver_due() == 1
+    row = _rows(db)[0]
+    assert row["state"] == "delivered" and row["attempts"] == 2 and row["event_id"] == taken["event_id"]
+
+
+def test_an_attempt_that_outlived_its_lease_does_not_write_over_the_next(db, receiver, monkeypatch):
+    _hook(db, receiver.url)
+    _job(db)
+
+    def slow(_row):
+        db.execute("UPDATE webhook_deliveries SET attempts = attempts + 1")      # another worker took it
+        return 500, "the receiver answered 500", 0.0, True
+
+    monkeypatch.setattr(webhooks, "_attempt", slow)
+    assert webhooks.deliver_one() and _rows(db)[0]["http_status"] is None
+
+
+def test_a_loop_that_stops_sends_nothing_more(db, receiver):
+    _hook(db, receiver.url)
+    _job(db)
+    stop = threading.Event()
+    stop.set()
+    assert webhooks.deliver_due(stop) == 0 and not receiver.hits and _rows(db)[0]["attempts"] == 0
+
+
+def test_two_workers_never_send_the_same_row(db, receiver):
+    _hook(db, receiver.url)
+    for _ in range(12):
+        _job(db)
+    threads = [threading.Thread(target=webhooks.deliver_due) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    ids = [h[1]["X-CTIParsor-Event-Id"] for h in receiver.hits]
+    assert len(ids) == len(set(ids)) == 12
+
+
+def test_the_key_is_rotated_without_a_restart_and_a_missing_one_is_waited_for(db, receiver, monkeypatch, tmp_path):
+    _hook(db, receiver.url, key="new")
+    _job(db)
+    webhooks.deliver_due()
+    row = _rows(db)[0]
+    assert row["state"] == "pending" and "'new'" in row["error"] and not receiver.hits
+    Path(os.environ["WEBHOOK_KEYS_FILE"]).write_text(json.dumps({"new": "n" * 32}), encoding="utf-8")
+    _due_now(db)
+    webhooks.deliver_due()
+    _, headers, body = receiver.hits[0]
+    assert headers["X-CTIParsor-Signature"] == sign_webhook_payload(
+        body, timestamp=int(headers["X-CTIParsor-Timestamp"]), event_id=row["event_id"], signing_bytes=b"n" * 32)
+
+
+@pytest.mark.parametrize("content, mode, said", [
+    ("[]", 0o600, "JSON object"), ("{", 0o600, "JSON object"), ('{"first": 3}', 0o600, "no key"),
+    (json.dumps(_KEYS), 0o644, "chmod 600")])
+def test_a_key_file_that_cannot_be_used_is_named_without_its_content(receiver, content, mode, said):
+    path = Path(os.environ["WEBHOOK_KEYS_FILE"])
+    path.write_text(content, encoding="utf-8")
+    path.chmod(mode)
+    with pytest.raises(webhooks.KeyUnavailable, match=said) as caught:
+        webhooks.signing_key("first")
+    assert _KEYS["first"] not in str(caught.value)
+
+
+def test_the_answers_of_the_past_are_dropped_after_a_month(db, receiver):
+    _hook(db, receiver.url)
+    _job(db)
+    webhooks.deliver_due()
+    db.execute("UPDATE webhook_deliveries SET updated_at = now() - interval '29 days'")
+    webhooks.deliver_due()
+    assert len(_rows(db)) == 1
+    db.execute("UPDATE webhook_deliveries SET updated_at = now() - interval '31 days'")
+    webhooks.deliver_due()
+    assert _rows(db) == []
+
+
+# ── The address ──────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("url, named, allowed", [
+    ("https://93.184.216.34/x", "", True),
+    ("http://93.184.216.34/x", "", False),
+    ("https://10.0.0.5/x", "", False),
+    ("https://10.0.0.5/x", "10.0.0.5", True),
+    ("http://10.0.0.5/x", "10.0.0.5", False),
+    ("https://[fd12::1]/x", "fd12::1", True),
+    ("https://127.0.0.1/x", "127.0.0.1", False),
+    ("https://169.254.169.254/latest", "169.254.169.254", False),
+    ("https://[fd00:ec2::254]/x", "fd00:ec2::254", False),
+    ("https://[::ffff:127.0.0.1]/x", "::ffff:127.0.0.1", False),
+    ("https://user:pw@93.184.216.34/x", "", False),
+    ("https://93.184.216.34/a b", "", False),
+    ("https://93.184.216.34/\r\nX: 1", "", False),
+    ("file:///etc/passwd", "", False),
+    ("https://[x/", "", False),
+])
+def test_which_addresses_are_allowed(monkeypatch, url, named, allowed):
+    monkeypatch.delenv("OPENCTI_DEV_ALLOWLIST", raising=False)
+    monkeypatch.setenv("WEBHOOK_PRIVATE_HOSTS", named)
+    if allowed:
+        assert webhooks.check_destination(url).ips
+    else:
+        with pytest.raises(DestinationError):
+            webhooks.check_destination(url)
+
+
+def test_an_address_that_became_private_is_not_called(db, receiver, monkeypatch):
+    _hook(db, receiver.url)
+    _job(db)
+    monkeypatch.delenv("OPENCTI_DEV_ALLOWLIST")
+    webhooks.deliver_due()
+    assert not receiver.hits and _rows(db)[0]["state"] == "pending"
+
+
+# ── The administration ───────────────────────────────────────────────────────
+
+def test_the_routes(db, temp_db_client, receiver):
+    api, body = temp_db_client, {"name": "soar", "url": receiver.url, "key_id": "first"}
+    made = api.post("/api/webhooks", json=body)
+    assert made.status_code == 200, made.text
+    assert made.json()["events"] == ["job.for_review", "job.completed", "job.failed"]
+    assert api.post("/api/webhooks", json=body).status_code == 409
+    for change, code in (({"url": "http://10.0.0.1/"}, 400), ({"key_id": "absent"}, 400), ({"key_id": "short"}, 400),
+                         ({"events": []}, 422), ({"events": ["job.other"]}, 422), ({"name": "a/b"}, 422)):
+        assert api.post("/api/webhooks", json={**body, "name": "other", **change}).status_code == code, change
+    assert _KEYS["first"] not in api.get("/api/webhooks").text and len(api.get("/api/webhooks").json()) == 1
+
+    receiver.answers = [(404, {})]
+    db.execute("UPDATE jobs SET status='completed' WHERE id=?", (_job(db),))
+    webhooks.deliver_due()
+    dead = api.get("/api/webhooks/soar/deliveries?state=dead").json()
+    assert len(dead) == 1 and dead[0]["http_status"] == 404 and dead[0]["next_attempt_at"] is None
+    assert api.get("/api/webhooks/soar/deliveries?state=delivered").json() == []
+
+    assert api.put("/api/webhooks/soar/key", json={"key_id": "absent"}).status_code == 400
+    assert api.put("/api/webhooks/soar/key", json={"key_id": "second"}).json()["key_id"] == "second"
+    assert api.post("/api/webhooks/soar/replay").json() == {"queued": 1}
+    webhooks.deliver_due()
+    again = api.get("/api/webhooks/soar/deliveries").json()[0]
+    assert (again["state"], again["attempts"], again["event_id"]) == ("delivered", 1, dead[0]["event_id"])
+    assert receiver.hits[-1][1]["X-CTIParsor-Key-Id"] == "second"
+
+    assert api.delete("/api/webhooks/soar").json() == {"deleted": "soar"} and _rows(db) == []
+    for call in (api.delete("/api/webhooks/soar"), api.get("/api/webhooks/soar/deliveries"),
+                 api.post("/api/webhooks/soar/replay"), api.put("/api/webhooks/soar/key", json={"key_id": "first"})):
+        assert call.status_code == 404
+
+
+def test_the_loop_sends_on_a_thread_of_its_own_and_survives_a_database_error(monkeypatch):
+    from api.queue_loop import WEBHOOK_CHECK_S, WorkerLoop
+    started, free = threading.Event(), threading.Event()
+
+    def held(stop):
+        started.set()
+        free.wait(5)
+        raise psycopg.OperationalError("down")
+
+    monkeypatch.setattr(webhooks, "deliver_due", held)
+    loop = WorkerLoop(max_concurrent=1)
+    assert loop.webhooks_if_due(now=100.0) and started.wait(5)
+    assert not loop.webhooks_if_due(now=200.0)                  # the first one still runs
+    free.set()
+    loop._webhook_thread.join(5)
+    assert not loop.webhooks_if_due(now=100.0 + WEBHOOK_CHECK_S / 2)
+    assert loop.webhooks_if_due(now=300.0)
+    loop._webhook_thread.join(5)
+    loop.stop()
+    assert not loop.webhooks_if_due(now=400.0)
+
+
+def test_the_command_line_check(tmp_path):
+    body = tmp_path / "body.json"
+    body.write_bytes(b'{"a":1}')
+    good = sign_webhook_payload(b'{"a":1}', timestamp=1000, event_id="e", signing_bytes=b"k" * 32)
+
+    def run(signature):
+        return subprocess.run(
+            [sys.executable, "scripts/verify_webhook_signature.py", "--payload", str(body), "--signature", signature,
+             "--timestamp", "1000", "--event-id", "e", "--key-id", "k1", "--key-env", "HOOK_KEY", "--now", "1100"],
+            cwd=Path(__file__).resolve().parent.parent, env={**os.environ, "HOOK_KEY": "k" * 32},
+            capture_output=True, text=True, check=False)
+
+    ok, bad = run(good), run("v1=" + "0" * 64)
+    assert ok.returncode == 0 and "VALID" in ok.stdout and "k" * 32 not in ok.stdout + ok.stderr
+    assert bad.returncode == 1 and "signature_mismatch" in bad.stdout

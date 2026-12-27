@@ -1425,6 +1425,18 @@
         "vllm-model"
       ]
     },
+    "env WEBHOOK_KEYS_FILE": {
+      "set": false,
+      "values": [
+        "/run/secrets/webhook_keys"
+      ]
+    },
+    "env WEBHOOK_PRIVATE_HOSTS": {
+      "set": false,
+      "values": [
+        ""
+      ]
+    },
     "env WORKER_ALIVE_FILE": {
       "set": false,
       "values": [

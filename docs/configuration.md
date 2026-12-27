@@ -23,6 +23,7 @@ whole file, so a change takes effect at the next `docker compose up -d`.
 - [Expert tuning](#expert-tuning)
 - [Web server and Docker Compose](#web-server-and-docker-compose)
 - [Authentication](#authentication)
+- [Webhooks](#webhooks-684)
 - [TAXII 2.1 push client](#taxii-21-push-client-1023)
 
 Every on/off flag below reads the same vocabulary, case- and whitespace-
@@ -1190,6 +1191,16 @@ records that revision in its `org.opencontainers.image.revision` label and as
 `CTIPARSOR_GIT_REV`; the run config and the build record report it inside the
 container, which has no repository to read. On a checkout, `git rev-parse HEAD`
 wins.
+
+## Webhooks (#684)
+
+The webhooks are registered through the API; two variables belong to the operator. How to
+register one, and what the receiver has to do, is in [webhooks.md](webhooks.md).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `WEBHOOK_KEYS_FILE` | empty | A JSON object `{"key id": "key"}` of the signing keys. Each key has at least 32 bytes. The file must be `chmod 600`. The API and the worker read it at each use |
+| `WEBHOOK_PRIVATE_HOSTS` | empty | The hosts, separated by commas, that a webhook may reach on a private network, still over HTTPS. Link-local addresses stay refused, and loopback too, except for a host of `OPENCTI_DEV_ALLOWLIST` (development only) |
 
 ## TAXII 2.1 push client (#1023)
 

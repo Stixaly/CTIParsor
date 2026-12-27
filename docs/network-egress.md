@@ -42,6 +42,7 @@ Leave them off for a report whose subject must not be known.
 |---|---|---|---|---|---|
 | Test of a model, install diagnostic | on request | an administrator | the configured provider | a question or an image made for the test, with a random code, and the API key; the diagnostic also asks a local server for its list of models | the test says so |
 | OIDC sign-in | off: `AUTH_MODE=off` | a user who signs in | the identity provider | the code, the client id and secret; reads of its configuration and keys | back to the sign-in page |
+| Webhooks | off: no webhook registered | a report changes status | an address an administrator registered | the ids of the event and of the report, the status, the time, and a signature | seven attempts in 14 hours, then an administrator can start it again |
 | Models | when absent from the cache | the bootstrap, or the first analysis that needs one | `huggingface.co` | the name of the model, and `HF_TOKEN` when it is set | the stage that needs it does not run |
 | Detection corpora | on request | an administrator, `scripts/sync_corpora.py`, the bootstrap | the remotes of `detection_corpora.yaml` | the request, with the git credentials of the account that runs it | the previous copy stays |
 | Updates of the corpora | on request | `scripts/audit_cti_corpora.py check-updates` | the same remotes | the same | `unreachable` in its report |
@@ -57,6 +58,7 @@ The test of a model follows the TLP rule too, with the default marking.
 | Text model | `pipeline/stage3_llm.py`; the rule is applied by `pipeline/orchestrator.py` (`text_egress`) |
 | Figures | `pipeline/vlm.py`, called by `pipeline/stage1f_figures.py` |
 | OpenCTI export and preview | `api/routes/export.py`, `api/opencti_client.py` |
+| Webhooks | `api/webhooks.py` |
 | TAXII push | `api/routes/export.py`, `main.py`, `api/taxii_client.py` |
 | CVE lookup | `pipeline/stage2f_cve_enrichment.py` |
 | URL capture | `pipeline/web_capture.py` |
@@ -71,7 +73,6 @@ The test of a model follows the TLP rule too, with the default marking.
   another site. Links to other sites open only when they are clicked.
 - **Monitoring:** Prometheus reads the metrics of the application. The usage reports, the
   update checks, the news feed and the plugin downloads of Grafana are off in `compose.yaml`.
-- **Webhooks:** the module exists and nothing starts it.
 - **An install restored offline** sets `HF_HUB_OFFLINE` and `TRANSFORMERS_OFFLINE`: a missing
   model is then an error, not a download. An ordinary install does not set them.
 
@@ -84,6 +85,7 @@ The test of a model follows the TLP rule too, with the default marking.
 | An OpenCTI export above `max_tlp` or `max_pap` is refused, and its preview before any call | `tests/test_opencti_export.py`, `tests/test_issue_677_pap.py`, `tests/test_opencti_preview_issue_1142.py` |
 | A TAXII push above its limit, or with an unknown marking, is refused | `tests/test_taxii_client.py`, `tests/test_taxii_api_and_cli.py` |
 | The test of a model follows the TLP rule | `tests/test_issue_1445.py` |
+| No webhook to a private address the operator has not named, nor after a redirect, and nothing of the report in it | `tests/test_issue_684.py` |
 | CIRCL is not called by default | `tests/test_cve_enrichment.py` |
 | No capture without the proxy | `tests/test_web_capture_egress_proxy.py` |
 | A corpus remote that is private or not HTTPS is refused | `tests/test_detection_sync.py`, `tests/test_sync_corpora.py` |
