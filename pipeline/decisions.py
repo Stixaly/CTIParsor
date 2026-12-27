@@ -102,6 +102,8 @@ DENIED_PRESENCE_REASON = "the report says it was not observed"
 # with its own dates, the denial waits here with its quote and its dates.  Set by
 # the merge of the chunks, so it is not in Stage 3d's own REL_HELD_REASONS.
 OPPOSITE_ASSERTION_REASON = "another passage states this relationship"
+# The same merge, for two passages that agree on the relationship but not on how sure it is, or on who says it.
+WEAKER_ASSERTION_REASON = "another passage says this with more certainty"
 
 #: The entity types Stage 3t checks against a sentence of the report (#949).
 TYPE_CHECKED: tuple[str, ...] = ("malware", "threat_actor", "tool", "campaign")
