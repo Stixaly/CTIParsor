@@ -29,6 +29,9 @@ Barrières mesurées séparément, sur le texte du document :
     (confiance augmentée) ou non_corroboré (pénalisé : -0.20, observed ->
     reported). `non_mesuree` avec `--llm off`.
 
+L'étape 3f juge des techniques, pas des relations : son banc est `evaluation/ttp_barrier_bench.py`,
+avec ses propres paires et son propre tableau.
+
 Sortie : JSON (schéma `verifier-bench/1`) + rapport Markdown, avec P/R/F1 par
 barrière, comptage par catégorie, matrice barrière × catégorie, et la
 re-baseline du F1 relations du code actuel sur le gold (même branche que

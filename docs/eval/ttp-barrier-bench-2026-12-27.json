@@ -1,0 +1,196 @@
+{
+  "format": "ttp-barrier-bench/1",
+  "reports": 8,
+  "passages": 170,
+  "skipped": {
+    "quote_not_found": 98,
+    "technique_not_in_attack": 22
+  },
+  "context_characters": 600,
+  "modes": {
+    "select": {
+      "mode": "select",
+      "passages": 170,
+      "calls": 170,
+      "median_call_seconds": 2.0,
+      "categories": {
+        "true": {
+          "pairs": 459,
+          "kept": 301,
+          "refused": 117,
+          "review": 41,
+          "error": 0,
+          "kept_share": 0.656,
+          "ci95": [
+            0.486,
+            0.791
+          ]
+        },
+        "near": {
+          "pairs": 166,
+          "kept": 14,
+          "refused": 151,
+          "review": 1,
+          "error": 0,
+          "kept_share": 0.084,
+          "ci95": [
+            0.05,
+            0.126
+          ]
+        },
+        "parent_or_sub": {
+          "pairs": 109,
+          "kept": 12,
+          "refused": 92,
+          "review": 5,
+          "error": 0,
+          "kept_share": 0.11,
+          "ci95": [
+            0.074,
+            0.135
+          ]
+        },
+        "other_tactic": {
+          "pairs": 169,
+          "kept": 5,
+          "refused": 164,
+          "review": 0,
+          "error": 0,
+          "kept_share": 0.03,
+          "ci95": [
+            0.007,
+            0.05
+          ]
+        },
+        "revoked": {
+          "pairs": 31,
+          "kept": 0,
+          "refused": 31,
+          "review": 0,
+          "error": 0,
+          "kept_share": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "elsewhere": {
+          "pairs": 143,
+          "kept": 5,
+          "refused": 138,
+          "review": 0,
+          "error": 0,
+          "kept_share": 0.035,
+          "ci95": [
+            0.011,
+            0.06
+          ]
+        },
+        "not_stated": {
+          "pairs": 17,
+          "kept": 3,
+          "refused": 14,
+          "review": 0,
+          "error": 0,
+          "kept_share": 0.176,
+          "ci95": [
+            0.0,
+            0.462
+          ]
+        }
+      }
+    },
+    "verify": {
+      "mode": "verify",
+      "passages": 170,
+      "calls": 170,
+      "median_call_seconds": 2.1,
+      "categories": {
+        "true": {
+          "pairs": 459,
+          "kept": 392,
+          "refused": 51,
+          "review": 0,
+          "error": 16,
+          "kept_share": 0.885,
+          "ci95": [
+            0.829,
+            0.936
+          ]
+        },
+        "near": {
+          "pairs": 166,
+          "kept": 15,
+          "refused": 145,
+          "review": 0,
+          "error": 6,
+          "kept_share": 0.094,
+          "ci95": [
+            0.044,
+            0.14
+          ]
+        },
+        "parent_or_sub": {
+          "pairs": 109,
+          "kept": 64,
+          "refused": 41,
+          "review": 0,
+          "error": 4,
+          "kept_share": 0.61,
+          "ci95": [
+            0.5,
+            0.744
+          ]
+        },
+        "other_tactic": {
+          "pairs": 169,
+          "kept": 5,
+          "refused": 158,
+          "review": 0,
+          "error": 6,
+          "kept_share": 0.031,
+          "ci95": [
+            0.007,
+            0.051
+          ]
+        },
+        "revoked": {
+          "pairs": 31,
+          "kept": 0,
+          "refused": 27,
+          "review": 0,
+          "error": 4,
+          "kept_share": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "elsewhere": {
+          "pairs": 143,
+          "kept": 7,
+          "refused": 130,
+          "review": 0,
+          "error": 6,
+          "kept_share": 0.051,
+          "ci95": [
+            0.018,
+            0.084
+          ]
+        },
+        "not_stated": {
+          "pairs": 17,
+          "kept": 6,
+          "refused": 11,
+          "review": 0,
+          "error": 0,
+          "kept_share": 0.353,
+          "ci95": [
+            0.067,
+            0.615
+          ]
+        }
+      }
+    }
+  }
+}
