@@ -123,6 +123,16 @@ selection cut-off studies — see [docs/eval/](docs/eval/README.md). The review 
 the other half of the measurement: [review-effort](docs/eval/review-effort.md) tracks
 how long a review takes and what is left wrong after it.
 
+ATT&CK techniques have two scores, and both matter. The **parent** score accepts `T1059` for `T1059.001`; the
+**exact id** is what OpenCTI or a Navigator layer receives.
+
+| Measured on | F1, parent | F1, exact id |
+|---|--:|--:|
+| [AnnoCTR test](docs/eval/baseline-2026-10.md), 34 reports, which annotates almost no sub-technique | 0.690 | 0.415 |
+| [In-house set](docs/eval/ttp-exact-id-935-981.md), 8 reports, half of the techniques are sub-techniques | 0.714 | 0.629 |
+
+The two lines used different models, so they do not compare with each other.
+
 ## Screenshots
 
 <p align="center">
