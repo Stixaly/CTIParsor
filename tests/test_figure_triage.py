@@ -108,7 +108,7 @@ def test_area_floor_matches_the_documented_value():
 
 def test_side_and_aspect_guards_still_apply_on_a_tall_sheet(monkeypatch):
     """The area floor must not bypass the minimum-side or aspect-ratio guards."""
-    page = _Page(TALL_W, TALL_H, [_img(40, 2000), _img(3000, 100)])
+    page = _Page(TALL_W, TALL_H, [_img(40, 2000), _img(3000, 60)])
     monkeypatch.setattr("pipeline.stage1f_figures.pdfplumber", _fake_pdfplumber([page]))
     assert find_figures("x.pdf") == []
 

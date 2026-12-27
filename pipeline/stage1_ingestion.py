@@ -938,12 +938,27 @@ def _outlined_glyphs(page) -> int:
     )
 
 
+# The top and bottom bands where a scanner or a document system stamps its line (a
+# file name, a page number, a date): a tenth of the page, and of an A4 at most.
+_PAGE_MARGIN = 0.1
+_PAGE_MARGIN_MAX_PT = 84.0
+
+
+def _page_margin(page) -> float:
+    """The height of the top band, and of the bottom band, of a page."""
+    return min(float(page.height) * _PAGE_MARGIN, _PAGE_MARGIN_MAX_PT)
+
+
 def _page_is_scanned(page) -> bool:
     """True when a page has almost no text layer but something to read: an
-    image over half of it, or text drawn as glyph outlines."""
+    image over half of it, or text drawn as glyph outlines.  Text in the margins
+    does not count: a footer stamped on a scan does not make it a text page (#983)."""
     # Glyph count rather than extract_text(): the detection runs on every page
     # of every PDF, and text-layout grouping is the expensive part.
-    if sum(1 for c in page.chars if not c["text"].isspace()) >= _MIN_CHARS_PER_PAGE:
+    margin = _page_margin(page)
+    low = float(page.height) - margin
+    if sum(1 for c in page.chars if not c["text"].isspace()
+           and float(c["bottom"]) > margin and float(c["top"]) < low) >= _MIN_CHARS_PER_PAGE:
         return False
     area = float(page.width * page.height) or 1.0
     covered = sum(
