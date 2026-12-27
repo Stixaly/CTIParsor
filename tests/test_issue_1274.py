@@ -46,6 +46,17 @@ from pipeline.stage3_llm import (
 )
 from pipeline.vlm import FigureRead
 
+
+@pytest.fixture(autouse=True)
+def every_property_on(monkeypatch):
+    """These tests are about how a value is written.  Without a published measure it is off by default (#975)."""
+    from models.schemas import GOVERNED_PROPERTIES
+
+    for prop in GOVERNED_PROPERTIES:
+        monkeypatch.setenv(f"OBJECT_PROPERTY_{prop.upper()}", "true")
+
+
+
 REVIEW_FIELDS = ("ttp_review", "rel_review", "entity_review")
 
 

@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from models.schemas import (
     GOVERNED_PROPERTIES,
     PROPERTIES_BY_STIX_TYPE,
@@ -41,6 +43,17 @@ from pipeline.object_properties import (
 )
 from pipeline.stage3_llm import LLMEnrichmentResult
 from pipeline.stage4_stix_mapping import build_stix_bundle
+
+
+@pytest.fixture(autouse=True)
+def every_property_on(monkeypatch):
+    """These tests are about how a value is written.  Without a published measure it is off by default (#975)."""
+    from models.schemas import GOVERNED_PROPERTIES
+
+    for prop in GOVERNED_PROPERTIES:
+        monkeypatch.setenv(f"OBJECT_PROPERTY_{prop.upper()}", "true")
+
+
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 

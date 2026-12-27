@@ -17,6 +17,17 @@ from pipeline.stage4_stix_mapping import _citation_in_report
 from pipeline.url_case import cased_tail, fold, writes_tail
 
 UPPER, LOWER = "https://evil.example.com/A", "https://evil.example.com/a"
+
+
+@pytest.fixture(autouse=True)
+def every_property_on(monkeypatch):
+    """These tests are about how a value is written.  Without a published measure it is off by default (#975)."""
+    from models.schemas import GOVERNED_PROPERTIES
+
+    for prop in GOVERNED_PROPERTIES:
+        monkeypatch.setenv(f"OBJECT_PROPERTY_{prop.upper()}", "true")
+
+
 FILLER = "\n\n" + "A filler sentence that names nothing at all. " * 400 + "\n\n"
 
 
