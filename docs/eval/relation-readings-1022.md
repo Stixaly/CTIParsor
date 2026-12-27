@@ -1,0 +1,133 @@
+# Two blind readings of the relationships counted as wrong
+
+Issue #1022, 2026-12-27. The in-house set counts a relationship as wrong when the annotation does not hold it. This page
+asks a reader of the report instead. No published score and no annotation changes here.
+
+## In short
+
+- Of the 222 relationships counted as wrong, **132 (59 %) are right** for a reader of the report. 90 are wrong.
+- The precision that a reader sees is about **0.69**. The published measure gives 0.36 on the same bundles.
+- 75 of the 132 are of a kind the annotation does not cover: victims, detection rules, techniques.
+- The automatic class of a false positive is right in 22 cases out of 75. It cannot order the work.
+- No filter built on an automatic class is adopted. The largest one would remove 64 right relationships for 18 wrong ones.
+
+The two readers and the arbiter are **AI models, not people**. Nobody has checked their verdicts.
+
+## What was read
+
+The run is `p1435-c3000`: 8 reports, Qwen4 35B, the code of 2026-12-27 before #954. It is scored against version 3 of the
+annotation (2026-12-27), whose optional fields and last additions were also decided by an AI.
+
+| Relationships | Count | Read |
+|---|---:|---:|
+| Not in the annotation (counted as wrong) | 222 | 222 |
+| In the annotation (counted as right) | 124 | 60, drawn at random (seed 1022) |
+
+The 282 were shuffled. The readers saw the source, the verb, the target, the quoted sentence and the reason given, and
+the text of the report. They saw neither the annotation, nor the automatic class, nor the score, nor that some were
+counted as right. The two readers are two different models. Each gave a verdict and, for a wrong one, a single cause.
+The 16 relationships on which the verdicts differ, or are undecidable, went to an arbiter, who knew both readings.
+
+## Agreement
+
+| | Compared | Raw agreement | Cohen's κ |
+|---|---:|---:|---:|
+| Verdict | 282 | 0.943 | 0.874 |
+| Cause, when both say wrong | 85 | 0.824 | 0.736 |
+
+Two models may share the same mistakes, so a high agreement is not a proof.
+
+## Verdicts
+
+| Kind of relationship | Counted as wrong | Right for a reader | Wrong for a reader |
+|---|---:|---:|---:|
+| Kinds the annotation covers | 124 | 57 | 67 |
+| Victim (`targets`, or a place, a sector, an organisation) | 52 | 35 | 17 |
+| Title of a detection rule → malware | 34 | 28 | 6 |
+| Technique as a target of `uses` | 12 | 12 | 0 |
+
+- **Kinds not covered.** The annotation holds one `targets` in 345 relationships, no place and no sector. It does not
+  link the YARA rules of a report to the malware they name either.
+- **Names.** 32 of the right ones (before arbitration) have an end that the annotation does not know under that name:
+  "APT group Sandworm", "Russian Military Unit 74455", a stray parenthesis after "UNC6240". The scorer compares names, so
+  each variant is one more wrong relationship.
+- **Gaps.** 22 link two names that are both annotated. Most say that Static Tundra uses a tool, in one report.
+
+Of the 60 relationships counted as right, 52 are right for a reader. Seven of the other eight have a wrong type on one
+end, for instance a campaign shipped as a malware. The scorer compares names only and does not see it.
+
+**Precision.** (132 + 124 × 52/60) / 346 = 0.692. The share of right ones among the 222 is 0.595, with a 95 % interval of
+0.391 to 0.750 when the reports are drawn again. Eight reports are few, and the two about GREYVIBE tell the same story.
+The recall cannot be read this way: nobody looked for what the run missed beyond the annotation.
+
+## The automatic class does not say why
+
+| Automatic class | Read | Right | Wrong |
+|---|---:|---:|---:|
+| entity_resolution_error | 82 | 64 | 18 |
+| external_enrichment | 34 | 28 | 6 |
+| unsupported_inference | 24 | 6 | 18 |
+| entity_typing_error | 16 | 4 | 12 |
+| unclassified | 16 | 12 | 4 |
+| speculation_error | 12 | 3 | 9 |
+| temporal_error | 12 | 7 | 5 |
+| coreference_error | 11 | 4 | 7 |
+| wrong_direction | 6 | 1 | 5 |
+| negation_error | 4 | 1 | 3 |
+| attribution_error | 2 | 2 | 0 |
+| wrong_predicate | 2 | 0 | 2 |
+| context_confusion | 1 | 0 | 1 |
+
+The table is also the comparison of filters: a filter that drops a class avoids the "wrong" column and loses the "right"
+one. Only `unsupported_inference`, here the transitive links, loses clearly less than it avoids (6 for 18). An operator
+can already turn those off with `transitive` in the `completion` block of the relationship policy (ADR-0013).
+
+For the wrong ones, the cause that both readers name most often is the **type** of an end, then a name that is not the
+right entity. The classifier reads words around the quote ("no", "may", a year), and mostly finds something else.
+
+## The classes on other archived runs
+
+The same annotation and the same classifier. The first run was made before the changes of 1.2.
+
+| Class | 1.1.0 | `main` of 2026-12-24 | This run |
+|---|---:|---:|---:|
+| Relationships found | 647 | 312 | 346 |
+| Counted as right | 148 | 123 | 124 |
+| Counted as wrong | 499 | 189 | 222 |
+| co_mention | 105 | 0 | 0 |
+| unsupported_inference | 142 | 12 | 24 |
+| wrong_predicate | 54 | 3 | 2 |
+| wrong_direction | 35 | 8 | 6 |
+| entity_resolution_error | 61 | 73 | 82 |
+| external_enrichment | 34 | 34 | 34 |
+
+The links without evidence, the co-mentions, the wrong verbs and the wrong directions that led the list of 2026-12-13 are
+nearly gone. What is left is mostly not an error of the extraction.
+
+## What follows
+
+1. The precision of relationships has to be read next to this page until the annotation covers victims and detection
+   rules, or the scorer leaves these kinds out. That choice belongs to the maintainer (#933).
+2. The next gain on the extraction is the type of the entities, before any filter on relationships.
+3. A new filter must be judged on readings, not only on the annotation: on the annotation alone, dropping the 34 detection
+   rules looks free, and it loses 28 right links.
+
+**AnnoCTR.** The same taxonomy cannot be applied there: its annotation marks entities and techniques, not relationships,
+and its runs export no bundle. The absence of an annotation is not turned into a false positive.
+
+## Limits
+
+- One run, eight reports, one language model. The figures describe this set, not the product in general.
+- The readers applied the annotation rules of 2026-12-27. One rule weighs a lot: a link that is true but has a wrong type
+  on one end counts as wrong.
+- One reader searched the annex of the longest report instead of reading all of it.
+- The arbiter knew the two readings, so this third opinion is not independent.
+
+## Do it again
+
+```
+python scripts/relation_fp_taxonomy.py --run-dir <run> --gold-dir <gold> --out-dir <folder>
+python -m evaluation.relation_readings_1022 <readings.json>
+```
+
+The readings name entities of the reports, so they stay out of the repository, with the reports themselves.
