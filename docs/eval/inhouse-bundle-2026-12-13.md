@@ -167,6 +167,48 @@ Run A raw counts (`qualified-vllm-inhouse-2/score-bundle.json`): relations.state
 tp 128 / fp 2107 / fn 192; iocs 166 / 260 / 83; techniques 147 / 87 / 82.
 Source: `compare-ref.log` (micro deltas) and the two `score-bundle.json` files.
 
+### Paired intervals (added on 2026-12-27, #1022)
+
+The table above gives simple differences. These are the same differences with the 95 % interval of a paired
+bootstrap: 2,000 draws of whole reports, the same draw on both sides. **Bold** means that the interval leaves
+zero out.
+
+| Layer | ΔP | ΔR | ΔF1 |
+|---|---|---|---|
+| relations.stated | **+0.150 [+0.043; +0.238]** | 0.000 [−0.046; +0.072] | **+0.173 [+0.057; +0.249]** |
+| iocs | **+0.115 [+0.020; +0.153]** | −0.028 [−0.082; +0.005] | +0.072 [−0.001; +0.103] |
+| techniques | **+0.144 [+0.096; +0.175]** | −0.035 [−0.096; +0.083] | +0.045 [−0.010; +0.120] |
+| entity:malware | +0.008 [−0.010; +0.014] | −0.019 [−0.150; 0.000] | +0.008 [−0.023; +0.020] |
+| entity:threat_actor | +0.026 [−0.038; +0.075] | **+0.130 [+0.048; +0.286]** | +0.044 [−0.042; +0.115] |
+| entity:tool | +0.028 [−0.069; +0.090] | −0.034 [−0.098; +0.025] | −0.010 [−0.084; +0.036] |
+
+Campaigns are 0 on both sides. So the F1 gain is shown for the relations only. For the IoCs and the
+techniques, the precision rose, and the F1 gain is not shown. Eight reports are few: an interval drawn from
+them is itself uncertain, and 18 intervals are read here without a correction for their number.
+
+Then from this run to `main` at `14f155d8` (run `main-14f155d8`, same gold, same model, code of 2026-12-22),
+and from version 1.1.0 (run `inhouse-rel-1.1.0-b60d6d07`) to the same `main`:
+
+| Change | Layer | ΔP | ΔR | ΔF1 |
+|---|---|---|---|---|
+| 2026-12-13 → `14f155d8` | relations.stated | **+0.184 [+0.065; +0.300]** | −0.019 [−0.138; +0.085] | +0.113 [−0.003; +0.228] |
+| 2026-12-13 → `14f155d8` | techniques | +0.026 [−0.017; +0.084] | +0.048 [−0.044; +0.152] | +0.040 [−0.004; +0.098] |
+| 1.1.0 → `14f155d8` | relations.stated | **+0.169 [+0.059; +0.297]** | −0.069 [−0.148; +0.052] | +0.088 [−0.007; +0.215] |
+| 1.1.0 → `14f155d8` | techniques | +0.008 [−0.029; +0.049] | +0.013 [−0.045; +0.064] | +0.011 [−0.019; +0.042] |
+
+The precision of the relations rose. **The F1 gain is not shown**: both intervals hold zero, by little. Under
+ADR-0060 these two F1 differences cannot be given as gains.
+
+```bash
+# the "bootstrap" key of the output; two runs of one draw each, so the noise of the model is not in the interval
+python -m evaluation inhouse-compare \
+  data/eval/inhouse-runs/qualified-vllm-inhouse-2-gold2-20261221/score-bundle.json \
+  docs/eval/inhouse-bundle-2026-12-13-counts.json
+```
+
+The run `inhouse-ref-20261213-qwen4` is no longer kept. The file of counts holds the counts of the table
+"Per report" above, which add up to the totals of this page.
+
 **This delta is not attributable.** It mixes at least two changes between the
 two runs: the code (the commits merged between the qualified run's code and
 `739be178` — ADR-0101 on the `targets` product of 2026-11-14, ADR-0106 on the

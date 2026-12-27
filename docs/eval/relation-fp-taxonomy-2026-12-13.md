@@ -235,6 +235,57 @@ triples of the projected bundle) are the same run read through two scorers;
 the gap is the counting path — raw `bundle_relations` rows vs distinct
 resolved triples of the bundle projection — not a different engine state.
 
+## The same taxonomy on `main` at `14f155d8` (added on 2026-12-27, #1022)
+
+The run `main-14f155d8` (2026-12-22, same gold and same model) finds 312 relations: 122 are right and 190 are
+not. The script gives each of the 190 a cause with the same rules: 182 by a rule, 8 unclassified. Nobody has
+read them.
+
+| Primary cause | 2026-12-13 | `14f155d8` | Difference |
+|---|--:|--:|--:|
+| unsupported_inference | 191 | 12 | −179 |
+| co_mention | 82 | 0 | −82 |
+| entity_resolution_error | 73 | 73 | 0 |
+| wrong_predicate | 40 | 3 | −37 |
+| wrong_direction | 34 | 8 | −26 |
+| speculation_error | 21 | 10 | −11 |
+| temporal_error | 11 | 13 | +2 |
+| coreference_error | 10 | 11 | +1 |
+| entity_typing_error | 10 | 13 | +3 |
+| unclassified | 9 | 8 | −1 |
+| negation_error | 4 | 2 | −2 |
+| external_enrichment | 3 | 34 | +31 |
+| attribution_error | 1 | 0 | −1 |
+| context_confusion | 0 | 3 | +3 |
+| **Total** | **489** | **190** | **−299** |
+
+The two largest causes of December are almost gone. **The first cause is now a name that is not resolved to
+the right entity (73 of 190)**: its number did not move. The second is a relation that comes from the title of
+a detection rule (34, `external_enrichment`).
+
+## AnnoCTR: not measurable
+
+The false positives of AnnoCTR cannot be classified with this taxonomy, because they cannot be counted.
+AnnoCTR annotates entities, techniques and dates. It annotates **no relation** (`evaluation/annoctr.py`,
+`evaluable()`: `"relations": False`). A relation that the application finds there is neither right nor wrong:
+nobody said. To count it as false would turn a missing annotation into an error, and most classes need the gold
+relation of the same pair (`wrong_predicate`, `wrong_direction`) to be given at all.
+
+It becomes measurable when a sample of these relations is judged by a person: that is a new annotation, and it
+belongs to #933.
+
+## Reproducing the classification
+
+```bash
+python -m evaluation inhouse-run --name main-14f155d8          # with the model of the run (LLM_PROVIDER, VLLM_*)
+python -m evaluation inhouse-score --name main-14f155d8 --from bundle
+python scripts/relation_fp_taxonomy.py --run-dir data/eval/inhouse-runs/main-14f155d8 \
+  --gold-dir data/eval/inhouse --out-dir data/eval/inhouse-runs/main-14f155d8/taxonomy
+```
+
+The last command gave the table of `14f155d8` above. The two others need the reports, which are not in the
+repository.
+
 ## Improvement plan
 
 **Theoretical vs measured gain.** Every gain below is a *maximum theoretical
