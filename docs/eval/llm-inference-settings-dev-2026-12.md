@@ -73,9 +73,10 @@ it, the three readings of the baseline took 990, 993 and 994 s: the second and t
 
 ## What it does not tell
 
-- **Whether to change `CHUNK_MAX_CHARS`.** Relationships are not scored here, and a passage of 6,000 characters may
-  lose some. The other stages also catch part of what the extraction misses. The next step is a run of the whole
-  pipeline at 6,000 characters, on this split and on the in-house reports, which have relationships.
+- **Whether to change the passage size.** It is not a setting today: `chunk_size_for` (`pipeline/orchestrator.py`) picks
+  it, and `CHUNK_MAX_CHARS` has no effect on a run. Relationships are not scored here, and a passage of 6,000
+  characters may lose some. The other stages also catch part of what the extraction misses. The next step is a run of
+  the whole pipeline at 6,000 characters, on this split and on the in-house reports, which have relationships.
 - **How another model or server behaves**, the qualified one first.
 - **Memory, time per call and time to the first token:** the server does not report them, or the tool does not.
 - Combined settings: one factor changed at a time.
