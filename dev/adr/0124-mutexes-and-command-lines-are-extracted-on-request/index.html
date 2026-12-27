@@ -6633,6 +6633,14 @@
       
         
       
+        
+      
+        
+      
+        
+      
+        
+      
     
     
     
@@ -6721,6 +6729,34 @@
     
   
     Manual vs Assisted STIX Production Pilot (#1423)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/attack-id-resolver-1395/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bare ATT&CK Group and Software ID Resolver Harness (#1395)
   
 
     
@@ -7645,6 +7681,34 @@
     
   
     In-house evaluation set — the reports chosen, and why
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/ioc-batch-overflow-1408/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    IoC Cap-30 Overflow Batching Evaluation Harness (#1408)
   
 
     
@@ -8785,6 +8849,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../../eval/tool-recall-second-pass-1378/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Conditional Second-Pass Tool Recall Evaluation Harness (#1378)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/ttp-barrier-bench-2026-12-27/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Stage 3f keeps and refuses, by kind of error (2026-12-27, #960)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../eval/ttp-discrimination-1409/" class="md-nav__link">
         
   
@@ -9708,7 +9828,9 @@ sentence is not marked. Guessing gives wrong detections.</p>
    rebuild: the setting stops extraction only. The run configuration records the value.</li>
 <li><strong>A mutex needs its word.</strong> The name follows <code>mutex</code>, <code>mutexes</code> or <code>mutant</code> as a
    whole word, in quotes, as a <code>Global\</code> or <code>Local\</code> name, as a GUID, or after a label;
-   in a table, in the cell after that word.</li>
+   in a table, in the cell after that word. Since 2026-12-27, also after "mutex value",
+   "mutex with the name", and the quoted key <code>"Mutex"</code> of a configuration. A value of a table
+   keeps its row and the header of that table as its sentence.</li>
 <li><strong>A command needs a known program and an argument.</strong> The programs are a fixed list
    (PowerShell as <code>powershell</code> or <code>pwsh</code>, cmd, rundll32, reg, schtasks, certutil, wmic,
    bash, curl), with their
@@ -9736,7 +9858,8 @@ sentence is not marked. Guessing gives wrong detections.</p>
 lines, no mutex, 33 candidates left out as ambiguous and six refused for a character
 they may not hold. The gold annotates neither
 type, so recall is not measured and no precision is published. That is why the setting
-is off by default. The method and the counts: <a href="../../eval/host-artifacts-974/">docs/eval/host-artifacts-974.md</a>.</p>
+is off by default. On 2026-12-27, 94 reports were read by an AI assistant to count both; the
+setting stays off, for the reasons in the page. The method and the counts: <a href="../../eval/host-artifacts-974/">docs/eval/host-artifacts-974.md</a>.</p>
 <h2 id="options-rejected">Options rejected<a class="headerlink" href="#options-rejected" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>A random id for each process.</strong> Every rebuild would create another object in

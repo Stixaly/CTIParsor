@@ -6528,6 +6528,14 @@
       
         
       
+        
+      
+        
+      
+        
+      
+        
+      
     
     
     
@@ -6619,6 +6627,34 @@
     
   
     Manual vs Assisted STIX Production Pilot (#1423)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../attack-id-resolver-1395/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bare ATT&CK Group and Software ID Resolver Harness (#1395)
   
 
     
@@ -7481,6 +7517,56 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#precision-and-recall-by-reading-2026-12-27" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Precision and recall, by reading (2026-12-27)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Precision and recall, by reading (2026-12-27)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-these-numbers-are-worth" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What these numbers are worth
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#decision_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#context-of-a-value-in-a-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Context of a value in a table
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -7645,6 +7731,34 @@
     
   
     In-house evaluation set — the reports chosen, and why
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ioc-batch-overflow-1408/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    IoC Cap-30 Overflow Batching Evaluation Harness (#1408)
   
 
     
@@ -8785,6 +8899,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../tool-recall-second-pass-1378/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Conditional Second-Pass Tool Recall Evaluation Harness (#1378)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ttp-barrier-bench-2026-12-27/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Stage 3f keeps and refuses, by kind of error (2026-12-27, #960)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../ttp-discrimination-1409/" class="md-nav__link">
         
   
@@ -9670,6 +9840,56 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#precision-and-recall-by-reading-2026-12-27" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Precision and recall, by reading (2026-12-27)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Precision and recall, by reading (2026-12-27)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-these-numbers-are-worth" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What these numbers are worth
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#decision_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#context-of-a-value-in-a-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Context of a value in a table
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -9791,6 +10011,70 @@ wrong are no longer produced. This is not a claim of accuracy.</p>
 <h2 id="decision">Decision<a class="headerlink" href="#decision" title="Permanent link">&para;</a></h2>
 <p>The setting stays off by default (ADR-0124, decision 1) until these types are
 annotated and their precision and recall can be measured.</p>
+<h2 id="precision-and-recall-by-reading-2026-12-27">Precision and recall, by reading (2026-12-27)<a class="headerlink" href="#precision-and-recall-by-reading-2026-12-27" title="Permanent link">&para;</a></h2>
+<p>The same extractor, alone, on 94 reports: the 8 in-house ones, 16 of AnnoCTR dev and 70 of AnnoCTR train
+(1,428,392 characters). AnnoCTR test was not read. A search listed each line with "mutex" or "mutant", and each line
+that looks like a command. <strong>An AI assistant read them, not an analyst.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th style="text-align: right;">In the reports</th>
+<th style="text-align: right;">Kept</th>
+<th style="text-align: right;">Right</th>
+<th style="text-align: right;">Precision</th>
+<th style="text-align: right;">Recall</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mutex</code>, rules of ADR-0124 as first written</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1/2</td>
+<td style="text-align: right;">1/6</td>
+</tr>
+<tr>
+<td><code>mutex</code>, after the changes below</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">5/5</td>
+<td style="text-align: right;">5/6</td>
+</tr>
+<tr>
+<td><code>command_line</code></td>
+<td style="text-align: right;">not counted</td>
+<td style="text-align: right;">7</td>
+<td style="text-align: right;">7</td>
+<td style="text-align: right;">7/7</td>
+<td style="text-align: right;">low, see below</td>
+</tr>
+</tbody>
+</table>
+<p>The changes for <code>mutex</code> come from this reading:</p>
+<ul>
+<li>a no-break space at the end of the line had a right value refused;</li>
+<li>"mutex value", "with the name" and the quoted key <code>"Mutex"</code> of a configuration were not read;</li>
+<li><code>'Use a mutex': True, 'Offline keylogger'</code> gave a false name, and <code>nan</code> is now read as "no value".</li>
+</ul>
+<p>The one still missed is <code>Mutex NAME:</code>, a bare word with no label.</p>
+<p><strong><code>command_line</code> misses most commands.</strong> 42 candidates are left out over both types, 40 of them in reports with
+commands, against 7 kept. One report has 31 of them: <code>reg</code> and <code>schtasks</code> lines whose layout holds a quote that is
+never opened, or a no-break space inside. Programs out of the list (<code>vssadmin</code>, <code>ssh</code>, <code>node</code>) are not candidates
+at all.</p>
+<h3 id="what-these-numbers-are-worth">What these numbers are worth<a class="headerlink" href="#what-these-numbers-are-worth" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>The new <code>mutex</code> rules were written on the reports that measure them.</strong> 5/5 and 5/6 say that they work there, not
+  what they do on another report.</li>
+<li>Six mutexes and seven commands are too few for a rate: no interval is given.</li>
+</ul>
+<h3 id="decision_1">Decision<a class="headerlink" href="#decision_1" title="Permanent link">&para;</a></h3>
+<p>The setting stays off by default. To turn it on needs an analyst's annotation on reports that were not used here.</p>
+<h2 id="context-of-a-value-in-a-table">Context of a value in a table<a class="headerlink" href="#context-of-a-value-in-a-table" title="Permanent link">&para;</a></h2>
+<p>The sentence of a value in a Markdown table is now its row under the header of its table, both as written. A value
+given in two tables keeps two sentences, each with its own header.</p>
 
 
 

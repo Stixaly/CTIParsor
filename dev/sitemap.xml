@@ -741,6 +741,10 @@
          <lastmod>2026-12-27</lastmod>
     </url>
     <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/attack-id-resolver-1395/</loc>
+         <lastmod>2026-12-27</lastmod>
+    </url>
+    <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/attack-v20-2026-10/</loc>
          <lastmod>2026-12-27</lastmod>
     </url>
@@ -870,6 +874,10 @@
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/inhouse-set/</loc>
+         <lastmod>2026-12-27</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/ioc-batch-overflow-1408/</loc>
          <lastmod>2026-12-27</lastmod>
     </url>
     <url>
@@ -1030,6 +1038,14 @@
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/taxii-readonly-701/</loc>
+         <lastmod>2026-12-27</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/tool-recall-second-pass-1378/</loc>
+         <lastmod>2026-12-27</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/ttp-barrier-bench-2026-12-27/</loc>
          <lastmod>2026-12-27</lastmod>
     </url>
     <url>
