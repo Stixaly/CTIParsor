@@ -492,6 +492,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "With COREF_RESOLUTION on, the relationship check reads what \"the group\" refers to, and a relationship whose "
      "quote can mean two entities goes to review; off by default, bundles unchanged (#951)",
      "extraction"),
+    ("fd292c48", "2026-12-27",
+     "An exact quote of a word that a PDF cuts at the end of a line is found: the relationship or the technique it "
+     "supports is no longer held back or dropped for it (#1759)",
+     "extraction"),
 )
 
 
