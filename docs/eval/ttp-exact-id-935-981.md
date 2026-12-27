@@ -1,5 +1,8 @@
 # #935 + #981 — écart F1 parent vs identifiant exact, diagnostic publié avant tout changement
 
+> **La décision est au §9 (2026-12-27).** Le repli vers le parent reste coupé : le gain mesuré sur AnnoCTR vient de
+> son annotation, et la même règle fait perdre des sous-techniques justes sur le jeu interne.
+
 Date : 2026-12-17. Worktree `feat/935-ttp-exact-id`, BASE `d23f7c72`.
 Outils : `python -m evaluation ttp-errors` (ADR-0072) et le nouveau
 `python -m evaluation.ttp_exact_errors` (ce ticket, `evaluation/ttp_exact_errors.py`)
@@ -155,3 +158,91 @@ signal de gain.
   la trace par morceau des candidats retirés passe par `ttp_review` (run record
   + page review), l'orchestrateur (hors claims de cette feature) n'étant pas
   modifiable ici.
+
+## 9. Trois tirages, jeu interne et décision (2026-12-27)
+
+### Méthode
+
+Le §6 comparait deux runs dont les réponses du modèle différaient aussi. Ici, `evaluation/llm_replay_proxy.py` se
+place devant le serveur du modèle : à la même requête, il rend la même réponse. Le témoin et la variante d'un tirage
+ne diffèrent donc que par la règle testée. Chaque tirage repart sans réponse gardée.
+
+Modèle `qwen4-35b-a3b`, code de `main` à `8ea37a23e`, étapes 2d et 2e coupées sur AnnoCTR. L'intervalle est un
+bootstrap apparié à 95 % sur les rapports entiers, les comptes des trois tirages additionnés par rapport. **Gras** :
+l'intervalle laisse zéro dehors.
+
+### Repli vers le parent (#935)
+
+| Jeu | Niveau | Témoin | Avec le repli | ΔF1 |
+|---|---|--:|--:|---|
+| AnnoCTR dev, 16 rapports, 3 tirages | exact | 0,247 | 0,355 | **+0,108 [+0,071 ; +0,141]** |
+| AnnoCTR dev, 16 rapports, 3 tirages | parent | 0,586 | 0,586 | 0 |
+| Jeu interne, 8 rapports, bundle, 1 tirage | exact | 0,629 | 0,564 | **−0,065 [−0,103 ; −0,034]** |
+| Jeu interne, 8 rapports, bundle, 1 tirage | parent | 0,714 | 0,716 | +0,002 [0 ; +0,005] |
+
+Les deux jeux se contredisent, et la raison est l'annotation :
+
+- AnnoCTR dev n'a **aucune** sous-technique (§2). Remplacer une sous-technique par son parent ne peut qu'y gagner.
+- Le jeu interne en a 146 sur 282. Le repli y retire 27 sous-techniques, **dont 21 étaient justes**, et ajoute
+  14 parents, dont un seul est dans le gold.
+
+**Décision : le repli reste coupé (`TTP_PARENT_FALLBACK=false`), et le gain du §7 ne justifie plus de l'activer.** Il
+ne sert que pour se comparer à un jeu annoté au niveau parent. L'écart entre les deux niveaux sur AnnoCTR (0,586
+contre 0,247) mesure d'abord cette convention : sur le jeu interne, il est de 0,714 contre 0,629.
+
+### Présentation des candidats (#981)
+
+Trois tirages sur AnnoCTR dev, une variante à la fois :
+
+| Variante | ΔF1 exact | ΔF1 parent | Jetons d'entrée |
+|---|---|---|--:|
+| Une phrase de distinction par candidat qui a un parent ou un frère dans la liste | +0,023 [−0,007 ; +0,051] | −0,012 [−0,051 ; +0,019] | +2,4 % |
+| 15 candidats au lieu de 40, définition entière et passages plus longs | −0,015 [−0,058 ; +0,018] | **−0,037 [−0,069 ; −0,015]** | −6,5 % |
+| Les mêmes 15, ceux du gold placés en tête (oracle) | +0,009 [−0,019 ; +0,033] | +0,008 [−0,022 ; +0,037] | −6,6 % |
+
+- **Phrase de distinction : non retenue.** Le gain n'est pas démontré. Les mots viennent de la définition ATT&CK,
+  sans modèle : ce sont ceux qu'aucun voisin de la liste n'emploie.
+- **Moins de candidats, mieux décrits : rejeté.** Le niveau parent baisse.
+- **Réordonnancement par un modèle croisé : abandonné sans l'installer.** L'oracle lit le gold : aucun modèle de
+  classement ne peut faire mieux que lui pour choisir ces 15 candidats. Même lui n'apporte aucun gain démontré sur
+  le témoin. De plus, le budget de l'invite ne retire aucun candidat ici (§4).
+- **Définition de 400 ou 800 caractères seule : abandonnée** au §7, l'index n'en gardant que 300.
+
+La présentation actuelle reste : 40 candidats, 180 caractères de définition.
+
+### Coût
+
+Moyenne d'un passage sur les 16 rapports AnnoCTR (204 appels). La durée est la somme des appels, qui tournent à
+quatre en parallèle.
+
+| Run | Jetons d'entrée | Jetons de sortie | Durée des appels |
+|---|--:|--:|--:|
+| Témoin | 1 076 587 | 208 818 | 3 518 s |
+| Repli vers le parent | 1 076 587 | 208 818 | 3 518 s |
+| Phrase de distinction | 1 102 390 | 208 920 | 3 663 s |
+| 15 candidats | 1 006 294 | 208 067 | 3 590 s |
+
+Jeu interne, 8 rapports : 377 appels, 2 045 324 jetons d'entrée, 448 571 de sortie et 9 754 s, les mêmes pour le
+témoin et le repli. Le repli ne coûte donc rien.
+
+### Limites
+
+- Le modèle n'est pas le modèle qualifié, dont le serveur ne répondait pas.
+- Les variantes de #981 ne sont mesurées que sur AnnoCTR, qui n'annote pas de sous-technique : **ce jeu ne peut pas
+  montrer un gain dans le choix d'une sous-technique**. Une reprise de la phrase de distinction devrait se faire sur
+  le jeu interne.
+- Le jeu interne compte huit rapports, avec un seul tirage. Il a servi à plusieurs décisions : ce n'est pas un jeu
+  de test vierge.
+- Le split test d'AnnoCTR n'a pas été lu.
+
+### Commandes
+
+```bash
+python -m evaluation.llm_replay_proxy --upstream <serveur> --dir <dossier du tirage> --port 8991
+# VLLM_BASE_URL=http://127.0.0.1:8991 pour toutes les commandes du tirage
+TTP_PARENT_FALLBACK=0 python -m evaluation run --split dev --name d935-r1-w0 --disable 2d,2e
+TTP_PARENT_FALLBACK=1 python -m evaluation run --split dev --name d935-r1-w1 --disable 2d,2e
+python -m evaluation.ttp_select_variants run --variant distinct --name d935-r1-distinct --disable 2d,2e
+python -m evaluation.ttp_select_variants compare --pair d935-r1-w0:d935-r1-w1 --pair d935-r2-w0:d935-r2-w1
+python -m evaluation.ttp_select_variants compare --inhouse --pair d935-inh-w0:d935-inh-w1
+```

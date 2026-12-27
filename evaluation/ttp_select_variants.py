@@ -1,7 +1,8 @@
-"""Four ways to present the candidate techniques to the selector, one at a time (issue #981).  Measurement only.
+"""Three ways to present the candidate techniques to the selector, one at a time (issue #981).  Measurement only.
 
     python -m evaluation.ttp_select_variants run --variant distinct --split dev --name d981-r1-distinct
     python -m evaluation.ttp_select_variants compare --split dev --pair base-r1:new-r1 --pair base-r2:new-r2
+    python -m evaluation.ttp_select_variants compare --inhouse --pair base:new
 
 `run` is `python -m evaluation run` with the prompt of Stage 3f changed:
 
@@ -13,6 +14,8 @@
   of the application.
 
 `compare` pools the draws: the counts of a report are added over its draws, then whole reports are resampled.
+With `--inhouse` it reads the bundles of two `inhouse-run`: AnnoCTR dev annotates no sub-technique, and half of
+the techniques of the in-house gold are sub-techniques, which `inhouse-score` counts at the parent level only.
 """
 from __future__ import annotations
 
@@ -32,6 +35,7 @@ VARIANTS = ("distinct", "few", "oracle")
 FEW = 15
 FEW_ENV = {"TTP_DEFINITION_CHARS": "0", "TTP_HINT_CHARS": "400"}
 _TERMS = 6
+ATTACK_SOURCES = ("mitre-attack", "mitre-mobile-attack", "mitre-ics-attack")
 _WORD = re.compile(r"[a-z][a-z-]{3,}")
 
 
@@ -110,6 +114,38 @@ def remember(folder: Path, variant: str) -> None:
     kept.write_text(variant, encoding="utf-8")
 
 
+def classify_bundles(run: str, _split: str) -> dict:
+    """What `classify_run` gives, for the ATT&CK ids of the bundles of an `inhouse-run`."""
+    from evaluation import __main__ as cli
+    from evaluation import inhouse
+
+    folder = cli._run_dir(cli.OUT / "inhouse-runs", run)
+    canonical, _ = cli._canonical_fn(cli.run_release(json.loads((folder / "run.json").read_text(encoding="utf-8"))))
+
+    def ids(raw) -> set[str]:
+        return {c for t in raw if (c := canonical(t))}
+
+    per_document = {}
+    for doc in inhouse.load(inhouse.ROOT):
+        bundle = json.loads((folder / "bundles" / f"{doc.doc_id}.json").read_text(encoding="utf-8"))
+        per_document[doc.doc_id] = counts_by_level(ids(bundle_techniques(bundle)),
+                                                   ids(t["id"] for t in doc.gold.get("techniques", [])))
+    return {"per_document": per_document}
+
+
+def bundle_techniques(bundle: dict) -> set[str]:
+    return {r["external_id"] for o in bundle.get("objects", []) if o.get("type") == "attack-pattern"
+            for r in o.get("external_references", []) if r.get("source_name") in ATTACK_SOURCES and "external_id" in r}
+
+
+def counts_by_level(found: set[str], gold: set[str]) -> dict[str, dict[str, int]]:
+    out = {}
+    for level in ("parent", "exact"):
+        f, g = ({i.split(".")[0] for i in s} if level == "parent" else s for s in (found, gold))
+        out[level] = {"tp": len(f & g), "fp": len(f - g), "fn": len(g - f)}
+    return out
+
+
 def pooled(pairs: list[tuple[str, str]], split: str, classify=None) -> dict:
     """The paired bootstrap, B − A, at the parent and at the exact level, over the draws of `pairs`."""
     if classify is None:
@@ -137,10 +173,12 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("compare")
     p.add_argument("--split", default="dev")
     p.add_argument("--pair", action="append", required=True, metavar="RUN_A:RUN_B")
+    p.add_argument("--inhouse", action="store_true", help="the runs are inhouse-run, read from their bundles")
     args = parser.parse_args(argv)
     if args.command == "compare":
         pairs = [(a, b) for a, _, b in (p.partition(":") for p in args.pair)]
-        print(json.dumps(pooled(pairs, args.split), indent=1))
+        report = pooled(pairs, "inhouse", classify_bundles) if args.inhouse else pooled(pairs, args.split)
+        print(json.dumps(report, indent=1))
         return 0
     from evaluation import __main__ as cli
 

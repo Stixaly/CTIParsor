@@ -84,3 +84,21 @@ def test_a_run_keeps_its_variant(tmp_path):
 def test_a_plain_run_cannot_be_resumed_as_a_variant(tmp_path):
     with pytest.raises(SystemExit, match="another variant"):
         variants.remember(tmp_path, "few")
+
+
+def test_a_sub_technique_replaced_by_its_parent_is_lost_at_the_exact_level_only():
+    gold = {"T1059.001", "T1486"}
+    assert variants.counts_by_level({"T1059.001"}, gold) == {
+        "parent": {"tp": 1, "fp": 0, "fn": 1}, "exact": {"tp": 1, "fp": 0, "fn": 1}}
+    assert variants.counts_by_level({"T1059"}, gold) == {
+        "parent": {"tp": 1, "fp": 0, "fn": 1}, "exact": {"tp": 0, "fp": 1, "fn": 2}}
+
+
+def test_only_the_attack_ids_of_a_bundle_are_read():
+    bundle = {"objects": [
+        {"type": "attack-pattern", "external_references": [
+            {"source_name": "mitre-attack", "external_id": "T1059.001"},
+            {"source_name": "capec", "external_id": "CAPEC-1"}]},
+        {"type": "malware", "external_references": [{"source_name": "mitre-attack", "external_id": "S0001"}]},
+        {"type": "attack-pattern"}]}
+    assert variants.bundle_techniques(bundle) == {"T1059.001"}
