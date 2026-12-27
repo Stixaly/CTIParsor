@@ -12,78 +12,66 @@
       "mode": "select",
       "passages": 170,
       "calls": 170,
-      "median_call_seconds": 2.0,
+      "median_call_seconds": 2.1,
       "categories": {
         "true": {
-          "pairs": 459,
-          "kept": 301,
-          "refused": 117,
+          "pairs": 468,
+          "kept": 321,
+          "refused": 106,
           "review": 41,
           "error": 0,
-          "kept_share": 0.656,
+          "kept_share": 0.686,
           "ci95": [
-            0.486,
-            0.791
+            0.592,
+            0.79
           ]
         },
         "near": {
           "pairs": 166,
-          "kept": 14,
-          "refused": 151,
-          "review": 1,
+          "kept": 11,
+          "refused": 153,
+          "review": 2,
           "error": 0,
-          "kept_share": 0.084,
+          "kept_share": 0.066,
           "ci95": [
-            0.05,
-            0.126
+            0.029,
+            0.115
           ]
         },
         "parent_or_sub": {
           "pairs": 109,
-          "kept": 12,
-          "refused": 92,
+          "kept": 10,
+          "refused": 94,
           "review": 5,
           "error": 0,
-          "kept_share": 0.11,
+          "kept_share": 0.092,
           "ci95": [
-            0.074,
-            0.135
+            0.056,
+            0.164
           ]
         },
         "other_tactic": {
           "pairs": 169,
-          "kept": 5,
-          "refused": 164,
-          "review": 0,
+          "kept": 4,
+          "refused": 161,
+          "review": 4,
           "error": 0,
-          "kept_share": 0.03,
-          "ci95": [
-            0.007,
-            0.05
-          ]
-        },
-        "revoked": {
-          "pairs": 31,
-          "kept": 0,
-          "refused": 31,
-          "review": 0,
-          "error": 0,
-          "kept_share": 0.0,
+          "kept_share": 0.024,
           "ci95": [
             0.0,
-            0.0
+            0.048
           ]
         },
         "elsewhere": {
-          "pairs": 143,
-          "kept": 5,
-          "refused": 138,
-          "review": 0,
+          "pairs": 148,
+          "kept": 6,
+          "refused": 141,
+          "review": 1,
           "error": 0,
-          "kept_share": 0.035,
+          "kept_share": 0.041,
           "ci95": [
-            0.011,
-            0.06
+            0.009,
+            0.102
           ]
         },
         "not_stated": {
@@ -107,39 +95,39 @@
       "median_call_seconds": 2.1,
       "categories": {
         "true": {
-          "pairs": 459,
-          "kept": 392,
-          "refused": 51,
+          "pairs": 468,
+          "kept": 394,
+          "refused": 64,
           "review": 0,
-          "error": 16,
-          "kept_share": 0.885,
+          "error": 10,
+          "kept_share": 0.86,
           "ci95": [
-            0.829,
-            0.936
+            0.803,
+            0.919
           ]
         },
         "near": {
           "pairs": 166,
-          "kept": 15,
-          "refused": 145,
+          "kept": 13,
+          "refused": 147,
           "review": 0,
           "error": 6,
-          "kept_share": 0.094,
+          "kept_share": 0.081,
           "ci95": [
-            0.044,
-            0.14
+            0.05,
+            0.117
           ]
         },
         "parent_or_sub": {
           "pairs": 109,
-          "kept": 64,
-          "refused": 41,
+          "kept": 61,
+          "refused": 43,
           "review": 0,
-          "error": 4,
-          "kept_share": 0.61,
+          "error": 5,
+          "kept_share": 0.587,
           "ci95": [
-            0.5,
-            0.744
+            0.467,
+            0.714
           ]
         },
         "other_tactic": {
@@ -150,44 +138,32 @@
           "error": 6,
           "kept_share": 0.031,
           "ci95": [
-            0.007,
-            0.051
-          ]
-        },
-        "revoked": {
-          "pairs": 31,
-          "kept": 0,
-          "refused": 27,
-          "review": 0,
-          "error": 4,
-          "kept_share": 0.0,
-          "ci95": [
-            0.0,
-            0.0
+            0.005,
+            0.058
           ]
         },
         "elsewhere": {
-          "pairs": 143,
-          "kept": 7,
-          "refused": 130,
+          "pairs": 148,
+          "kept": 10,
+          "refused": 132,
           "review": 0,
           "error": 6,
-          "kept_share": 0.051,
+          "kept_share": 0.07,
           "ci95": [
-            0.018,
-            0.084
+            0.025,
+            0.147
           ]
         },
         "not_stated": {
           "pairs": 17,
-          "kept": 6,
+          "kept": 4,
           "refused": 11,
           "review": 0,
-          "error": 0,
-          "kept_share": 0.353,
+          "error": 2,
+          "kept_share": 0.267,
           "ci95": [
-            0.067,
-            0.615
+            0.133,
+            0.429
           ]
         }
       }
