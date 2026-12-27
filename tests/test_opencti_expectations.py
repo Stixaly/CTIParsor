@@ -364,6 +364,49 @@ def test_the_reports_file_must_be_attached_once_with_its_mime_type():
     assert with_files({"name": "report.txt", "mime_type": "application/octet-stream"}) is False
 
 
+SOURCE_REFS = [{"source_name": "original_document", "description": "Original CTI report: report.pdf"},
+               {"source_name": "ACME Intel", "url": "https://example.org/r",
+                "description": "Publisher of the source report"}]
+
+
+def sourced_bundle() -> dict:
+    """The bundle of `bundle()`, its Report stating its date, types, source and reliability (#978)."""
+    b = bundle()
+    report = next(o for o in b["objects"] if o["type"] == "report")
+    report.update({"published": "2026-03-02T00:00:00Z", "report_types": ["threat-report"],
+                   "external_references": SOURCE_REFS, "x_opencti_reliability": "B - Usually reliable"})
+    return b
+
+
+def test_the_reports_date_types_source_and_reliability_are_compared_when_the_bundle_carries_them():
+    b = sourced_bundle()
+
+    def report_checks(**change):
+        kept = {"published": "2026-03-02T00:00:00.000Z", "report_types": ["threat-report"],
+                "external_references": SOURCE_REFS, "x_opencti_reliability": "B - Usually reliable"}
+        exported = report_export(**{**kept, **change})
+        return results(x.bundle_checks("3", "enriched", b, [b], faithful(b, **{REPORT: exported})))
+
+    checks = report_checks()
+    assert checks["the Report's published date kept"] is True          # OpenCTI writes .000Z, the bundle Z
+    assert checks["the Report's types kept (report_types)"] is True
+    assert checks["the Report's source in its external references"] is True
+    assert checks["the Report's reliability kept (x_opencti_reliability)"] is True
+    assert report_checks(published="2026-03-03T00:00:00Z")["the Report's published date kept"] is False
+    assert report_checks(report_types=["campaign"])["the Report's types kept (report_types)"] is False
+    assert report_checks(external_references=[])["the Report's source in its external references"] is False
+    assert report_checks(x_opencti_reliability="C - Fairly reliable")[
+        "the Report's reliability kept (x_opencti_reliability)"] is False
+
+
+def test_a_report_without_a_source_in_the_bundle_gets_no_source_check():
+    checks = results(x.bundle_checks("3", "enriched", bundle(), [bundle()], faithful(bundle())))
+    for name in ("the Report's published date kept", "the Report's types kept (report_types)",
+                 "the Report's source in its external references",
+                 "the Report's reliability kept (x_opencti_reliability)"):
+        assert name not in checks
+
+
 def test_a_second_import_must_refuse_nothing_and_add_nothing():
     second = {"objects": 7, "imported": ["x"] * 7, "refused": []}
     counts = {"Malware": 1, "relationship:uses": 1, "files": 1}

@@ -83,7 +83,8 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
                                               "source_sha256",                             # version 31 (#682)
                                               "settings_revision", "settings_json",        # version 35 (#1447)
                                               "priority", "queue_from",                    # version 41 (#683)
-                                              "bundle_lint_json", "bundle_lint_counts"]            # version 43 (#963)
+                                              "bundle_lint_json", "bundle_lint_counts",            # version 43 (#963)
+                                              "source_info_json"]                          # version 44 (#978)
         assert result.new_columns["entities"] == ["enrichment_status", "baseline_stix_id", "mentions_json"]
         assert "assertion_json" in result.new_columns["relationships"]        # version 28 (#954)
         assert result.new_columns["rule_techniques"] == ["propagated"]
@@ -101,7 +102,8 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
                       "source_sha256",                                         # version 31 (#682)
                       "settings_revision", "settings_json",                    # version 35 (#1447)
                       "priority", "queue_from",                               # version 41 (#683)
-                      "bundle_lint_json", "bundle_lint_counts"],              # version 43 (#963)
+                      "bundle_lint_json", "bundle_lint_counts",              # version 43 (#963)
+                      "source_info_json"],                                    # version 44 (#978)
              "entities": ["mentions_json"],
              "relationships": ["assertion_json", "coref_chain_json"],          # versions 28 (#954), 33 (#1268)
              "rule_techniques": ["propagated"]},

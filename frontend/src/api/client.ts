@@ -4,7 +4,7 @@
 // STIX schemas refused becomes BundleRefusedError, any other status an Error whose
 // message starts with the status code. Job and entity ids in paths are URL-encoded here.
 
-import type { Job, JobPriority, Entity, TextSelection, Relationship, StixBundle, BundleLedger, BundleLint, BundleMeta, BundleStatus, FinalizeAccepted, CancelResult, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, InferenceTestRequested, InferenceTestStatus, LlmDiagnostic, SearchPage, RerunRequest, RerunResult, JobComparison, DestinationChoice, ExportPreview, ExportResult } from '../types'
+import type { Job, JobPriority, ReportSource, ReportSourceChange, Entity, TextSelection, Relationship, StixBundle, BundleLedger, BundleLint, BundleMeta, BundleStatus, FinalizeAccepted, CancelResult, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, InferenceTestRequested, InferenceTestStatus, LlmDiagnostic, SearchPage, RerunRequest, RerunResult, JobComparison, DestinationChoice, ExportPreview, ExportResult } from '../types'
 
 import { sessionEnded, withCsrf } from './session'
 import { cacheBundle, dropBundle, cachedBundle, bundleEpoch } from './bundleCache'
@@ -284,6 +284,15 @@ export const cancelJob = (id: string) =>
 export const setJobPriority = (id: string, priority: JobPriority) =>
   req<{ job_id: string; priority: JobPriority }>(`/jobs/${encodeURIComponent(id)}/priority`,
     { method: 'PUT', body: JSON.stringify({ priority }) })
+
+/** GET /api/jobs/{id}/source-info (#978): the source of the report, as its Report states it. */
+export const fetchSourceInfo = (id: string) =>
+  req<ReportSource>(`/jobs/${encodeURIComponent(id)}/source-info`)
+
+/** PUT /api/jobs/{id}/source-info (#978): replace the publisher, address and reliability; null clears one.
+ *  409 while the job is uploaded, queued or processing. */
+export const setSourceInfo = (id: string, body: ReportSourceChange) =>
+  req<ReportSource>(`/jobs/${encodeURIComponent(id)}/source-info`, { method: 'PUT', body: JSON.stringify(body) })
 
 /** POST /api/jobs/{id}/rerun (#690): re-run the report as a child job — the parent
  *  stays consultable.  Answers 202 with the child's id; `body` carries the optional

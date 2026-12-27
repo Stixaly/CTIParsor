@@ -45,6 +45,7 @@ from api.run_config import BuildKind, build_record, run_build_record, utc_stamp
 from api.run_config_overrides import apply_run_overrides as _apply_run_overrides
 from models.schemas import EntityType, Mention, RawEntity, assertion_from_json, assertion_to_json
 from pipeline import baseline_stix, bundle_export, decisions
+from pipeline import report_source as report_source_module
 from pipeline.baseline_stix import BaselineBuild, BaselineError, BaselineIndex, Reconciliation
 from pipeline.decisions import BASELINE_STIX
 from pipeline.env_flags import env_int
@@ -1287,8 +1288,8 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
 
         # TLP / PAP markings selected at upload time.
         with get_conn() as conn:
-            row = conn.execute("SELECT tlp_level, pap_level, extraction_scope_json FROM jobs WHERE id=?",
-                               (job_id,)).fetchone()
+            row = conn.execute("SELECT tlp_level, pap_level, extraction_scope_json, source_info_json FROM jobs "
+                               "WHERE id=?", (job_id,)).fetchone()
         scope = _stored_extraction_scope(row["extraction_scope_json"] if row else None)
         loaded = load_baseline(job_id)
         document = Document(
@@ -1297,6 +1298,7 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
             tlp_level=row["tlp_level"] if row else None,
             pap_level=row["pap_level"] if row else None,
             extraction_types=frozenset(scope["types"]) if scope is not None else None,
+            report_source=report_source_module.loads(row["source_info_json"] if row else None),
             baseline=loaded[0] if loaded is not None else None,
             baseline_objects=loaded[1] if loaded is not None else None,
         )
@@ -2170,6 +2172,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
             chosen_mentions=chosen_mentions,
             generic_review=generic,
             long_distance=not refused,
+            report_source=report_source_module.loads(job["source_info_json"]),
         )
     newly_held = [(row["source_value"], row["relationship_type"], row["target_value"], reason)
                   for i, reason in generic.held.items() if (row := rel_rows[i])["accepted"] == 1]

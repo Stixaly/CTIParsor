@@ -73,6 +73,9 @@ from pipeline.object_properties import apply_to_object as _apply_object_properti
 from pipeline.object_properties import collect_object_properties
 from pipeline.regex_safety import PY_WHITESPACE, compile_pattern, glued_to_a_word
 from pipeline.report_markdown import opencti_file, report_description
+from pipeline.report_source import SourceInfo
+from pipeline.report_source import external_reference as source_reference
+from pipeline.report_source import reliability_label as source_reliability
 from pipeline.stage3_llm import LLMEnrichmentResult
 from pipeline.stage4b_graph_completion import (
     HELD_FOR_REVIEW,
@@ -967,6 +970,7 @@ def build_stix_bundle(
     chosen_mentions: Mapping[str, list[Mention]] | None = None,
     object_property_infer: Callable[[str, str, list[str]], str] | None = None,
     generic_review: GenericReview | None = None,
+    report_source: SourceInfo | None = None,
 ) -> stix2.Bundle:
     """
     Converts all extracted entities to STIX 2.1 objects and returns a Bundle.
@@ -1036,6 +1040,11 @@ def build_stix_bundle(
       from any source except file metadata is carried as `x_source_published`.
       Report `published` and IoC Indicator `valid_from` use the same usable
       source day at midnight UTC or the same build time (ADR-0120).
+
+    report_source — the publisher, address and reliability of the source
+      (pipeline.report_source, #978), or None.  The Report CTIParsor builds
+      names them in its external_references and, when a reliability is chosen,
+      in `x_opencti_reliability`.  A re-issued baseline Report is not changed.
 
     baseline — optional baseline_stix.BaselineBuild (ADR-0090), merged after
       Stage 4b: its kept objects join the bundle as received, the CTIParsor
@@ -2861,6 +2870,14 @@ def build_stix_bundle(
         else:
             if merge is not None:
                 report_kwargs["x_ctiparsor_enrichment"] = enrichment
+            # The source the page or the analyst gave (#978), after the original document.
+            publisher_ref = source_reference(report_source)
+            if publisher_ref is not None:
+                ext_refs.append(stix2.ExternalReference(**publisher_ref))
+                report_kwargs["external_references"] = ext_refs
+            reliability = source_reliability(report_source)
+            if reliability is not None:
+                report_kwargs["x_opencti_reliability"] = reliability
             try:
                 report = stix2.Report(**report_kwargs)
                 stix_objects.append(report)

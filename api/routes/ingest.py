@@ -43,7 +43,7 @@ from api.routes._common import (
     start_job,
 )
 from api.routes.upload import clean_pap, clean_tlp
-from pipeline import web_capture
+from pipeline import report_source, web_capture
 from pipeline.baseline_stix import MAX_BASELINE_BYTES
 from pipeline.regex_safety import compile_pattern
 from pipeline.stage1_ingestion import capture_meta_path, html_to_text
@@ -440,9 +440,11 @@ async def ingest_url(request: Request, body: UrlIngestRequest):
                 job_id, result.final_url, result.bytes_written, result.rendered_chars,
                 result.blocked_requests, result.js_enabled,
             )
+            # What the page states about its source (#978): its address, and its publisher when it declares one.
             return start_job(job_id, text_dest, filename, tlp, pap, baseline=baseline, imported_by=imported_by,
                              extraction_scope=extraction_scope, source_sha256=sha256(raw).hexdigest(),
-                             check_duplicate=body.on_duplicate == "ask")
+                             check_duplicate=body.on_duplicate == "ask",
+                             report_source=report_source.from_capture(result.final_url, result.site_name))
         except BaseException as exc:
             if not isinstance(exc, ImportOutcomeUnknown):  # its job may exist: the capture's files stay with it
                 for path in (staging, dest, text_dest, meta_dest):

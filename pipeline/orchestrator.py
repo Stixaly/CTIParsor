@@ -227,6 +227,8 @@ class Document:
     # The STIX types the report extracts (ADR-0117); None = every type.  It belongs
     # to the report, as its TLP does: `pipeline.extraction_scope.parse_types` checks it.
     extraction_types: frozenset[str] | None = None
+    # The publisher, address and reliability of the source (pipeline.report_source, #978); None = unknown.
+    report_source: Any = None
 
     @property
     def name(self) -> str:
@@ -582,6 +584,7 @@ def build_bundle(
     withheld_entity_names: Mapping[str, str] | None = None,
     chosen_mentions: Mapping[str, list[Mention]] | None = None,
     generic_review: GenericReview | None = None,
+    report_source=None,
 ):
     """Stage 4 (with the Stage 4c long-distance inferer it needs) — shared by
     a pipeline run and by finalize.  `cve_metadata` comes from lookup_cves().
@@ -623,6 +626,7 @@ def build_bundle(
         refused_relationships=refused_relationships,
         withheld_entity_names=withheld_entity_names,
         chosen_mentions=chosen_mentions,
+        report_source=report_source,
         indicators=indicators,
         generic_review=generic_review,
     )
@@ -2274,6 +2278,7 @@ class _Run:
             indicators=indicators,
             withheld_entity_names=withheld_names,
             generic_review=generic,
+            report_source=self.doc.report_source,
         )
         if generic.held:
             self._hold_generic(generic.held)

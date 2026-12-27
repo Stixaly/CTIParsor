@@ -60,6 +60,7 @@ import threading
 import time
 import urllib.parse
 from collections import Counter, defaultdict
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
@@ -259,6 +260,19 @@ def _norm_text(value: Any) -> str:
     return "\n".join(line.rstrip() for line in str(value or "").replace("\r\n", "\n").split("\n")).strip()
 
 
+def _same_instant(sent: Any, read: Any) -> bool:
+    """Whether two timestamps are the same instant: OpenCTI writes `.000Z` where the bundle writes `Z`."""
+    def parse(value: Any) -> datetime | None:
+        if not isinstance(value, str):
+            return None
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    got = parse(sent)
+    return got is not None and got == parse(read)
+
+
 def bundle_checks(step: str, label: str, bundle: dict[str, Any], imported: list[dict[str, Any]],
                   platform: Platform) -> list[dict[str, Any]]:
     """The expectations on a bundle OpenCTI imported (twice), against the platform read back.
@@ -421,6 +435,30 @@ def bundle_checks(step: str, label: str, bundle: dict[str, Any], imported: list[
             got_conf = stix.get("confidence")
             out.append(check(step, f"{label}: the Report's confidence kept", str(rep["confidence"]),
                              str(got_conf), got_conf == rep["confidence"]))
+        # The source of the report (#978), each only when the bundle carries it.  OpenCTI's export (toStix)
+        # holds all of them, so nothing else is read back.
+        if "published" in rep:
+            kept = _same_instant(rep["published"], stix.get("published"))
+            out.append(check(step, f"{label}: the Report's published date kept", str(rep["published"]),
+                             str(stix.get("published")), kept))
+        if rep.get("report_types"):
+            want_types, got_types = sorted(rep["report_types"]), sorted(stix.get("report_types") or [])
+            out.append(check(step, f"{label}: the Report's types kept (report_types)", ", ".join(want_types),
+                             ", ".join(got_types), want_types == got_types))
+        # Every reference of the Report but the original document: the publisher, or the page the report came from.
+        for ref in rep.get("external_references") or []:
+            if ref.get("source_name") == "original_document":
+                continue
+            carried = [r for r in (stix.get("external_references") or [])
+                       if r.get("source_name") == ref.get("source_name") and r.get("url") == ref.get("url")]
+            out.append(check(step, f"{label}: the Report's source in its external references",
+                             f"{ref.get('source_name')} {ref.get('url') or ''}".strip(),
+                             "held" if carried else "absent", bool(carried)))
+        if "x_opencti_reliability" in rep:
+            got_rel = stix.get("x_opencti_reliability")
+            out.append(check(step, f"{label}: the Report's reliability kept (x_opencti_reliability)",
+                             str(rep["x_opencti_reliability"]), str(got_rel),
+                             got_rel == rep["x_opencti_reliability"]))
     return out
 
 

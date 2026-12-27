@@ -16,6 +16,20 @@ export type JobStatus =
 
 export type JobPriority = 'low' | 'normal' | 'high'
 
+/** OpenCTI's reliability scale (#978): A completely reliable to F cannot be judged. */
+export type Reliability = 'A' | 'B' | 'C' | 'D' | 'E' | 'F'
+
+/** GET and PUT /api/jobs/{id}/source-info (#978): what the Report says about its source. */
+export interface ReportSource {
+  publisher: string | null
+  url: string | null
+  reliability: Reliability | null
+  origin: 'page' | 'analyst' | null
+}
+
+/** The body of PUT /api/jobs/{id}/source-info: the three values, null to clear one. */
+export type ReportSourceChange = Pick<ReportSource, 'publisher' | 'url' | 'reliability'>
+
 export interface Job {
   id: string
   original_filename: string

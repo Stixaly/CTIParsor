@@ -63,7 +63,7 @@ test('a fresh install says the LLM stage did not run, and how to enable it', asy
 
   // The run's details are one folded line, and the empty relationship rail is folded:
   // half of the 900 px window is left to the report (it was 270 px).
-  const details = page.locator('details.run-details')
+  const details = page.locator('details.run-details:not(.source-info)')
   await expect(details.locator('summary')).toContainText(/stages skipped .*run configuration.*volumes of [0-9]+ stages/)
   await expect(page.getByRole('button', { name: 'Expand relationships' })).toBeVisible()
   const visibleReport = await page.evaluate(() =>
