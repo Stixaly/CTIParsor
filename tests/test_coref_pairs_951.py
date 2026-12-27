@@ -65,7 +65,7 @@ def test_only_a_reference_that_can_be_asked_is_asked():
     claims, left = c.claims_of(GOLD, TEXT)
     assert [k.triple(False) for k in claims] == [("Alder Wolf", "uses", "Oldrat")]
     assert claims[0].triple(True) == ("Birch Fox", "uses", "Oldrat")
-    assert left == {"no other entity of that type": 1, "the sentence is not in the text as written": 1,
+    assert left == {"no other entity of that type": 1, "the sentence is not in the text": 1,
                     "the reference is outside the sentence": 1}
 
 
@@ -85,3 +85,10 @@ def test_the_annotated_name_reaches_the_prompt_only_in_its_arm(monkeypatch, tmp_
     helped = ['"the group" = "Alder Wolf"' in p for p in prompts]
     assert len(prompts) == 6 and helped == [False, False, False, False, True, False]
     assert sum(report["arms"]["annotated"]["right"].values()) == 1
+
+
+def test_a_sentence_is_found_whatever_the_pdf_did_to_its_hyphens():
+    text = "x. The\u2011group\u2019s tool, Old\u2011 rat, ran. y"
+    span = c._locate(text, "The group's tool, Oldrat, ran.")
+    assert span is not None and text[span[0]:span[1]] == "The\u2011group\u2019s tool, Old\u2011 rat, ran"
+    assert c._locate(text, "Another") is None and c._locate(text, "") is None

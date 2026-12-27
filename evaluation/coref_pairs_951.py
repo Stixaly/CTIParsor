@@ -140,6 +140,15 @@ def _norm(s: str | None) -> str:
     return re.sub(r"\s+", " ", s or "").strip()
 
 
+def _locate(text: str, quote: str) -> tuple[int, int] | None:
+    """The span of `quote` in `text`, on letters and digits only: a PDF changes hyphens, quotes and spaces."""
+    at = [i for i, ch in enumerate(text) if ch.isalnum()]
+    letters = "".join(text[i].lower()[0] for i in at)
+    wanted = "".join(ch.lower()[0] for ch in quote if ch.isalnum())
+    found = letters.find(wanted) if wanted else -1
+    return None if found < 0 else (at[found], at[found + len(wanted) - 1] + 1)
+
+
 @dataclass(frozen=True)
 class Claim:
     source: str
@@ -173,10 +182,12 @@ def claims_of(gold: dict, text: str) -> tuple[list[Claim], Counter[str]]:
         if not isinstance(ref, dict):
             continue
         quote, words = _norm(r.get("quote")), _norm(ref.get("words"))
-        at = text.find(quote) if quote else -1
+        span = _locate(text, quote)
+        if span is not None:
+            quote = text[span[0]:span[1]]
         meant = r[ref["end"]]
-        if at < 0:
-            left["the sentence is not in the text as written"] += 1
+        if span is None:
+            left["the sentence is not in the text"] += 1
         elif not words or words.lower() not in quote.lower():
             left["the reference is outside the sentence"] += 1
         elif meant not in types:
@@ -190,7 +201,7 @@ def claims_of(gold: dict, text: str) -> tuple[list[Claim], Counter[str]]:
                 left["no other entity of that type"] += 1
                 continue
             out.append(Claim(r["source"], r["type"], r["target"], quote,
-                             text[max(0, at - _BEFORE):at + len(quote) + _AFTER], ref["end"], words, twin))
+                             text[max(0, span[0] - _BEFORE):span[1] + _AFTER], ref["end"], words, twin))
     return out, left
 
 
