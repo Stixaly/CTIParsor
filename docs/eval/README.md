@@ -416,6 +416,7 @@ Measurement pages that the sections above do not link:
 - [relation-fp-taxonomy-2026-12-13.md](relation-fp-taxonomy-2026-12-13.md) — taxonomy of that run's 489 relation false positives into one primary cause each, analysis of its 192 false negatives, and the ordered improvement plan (2026-12-13).
 - [ioc-role-2026-12.md](ioc-role-2026-12.md) — where the 258 IoC false positives of the qualified in-house run come from, and the before/after measure of the #958 role rules on the Indicator layer (2026-12-06, ADR-0116).
 - [ioc-promotion-958.md](ioc-promotion-958.md) — from the observable to the Indicator on three archived runs: expected IoCs with, without an Indicator or missing, benign observables promoted, links and orphans (2026-12-27, no model call).
+- [annotated-fields-2026-12.md](annotated-fields-2026-12.md) — the role rules, the command extractor and the property lexicon against provisional annotations of the 8 in-house reports (2026-12-27, no model call): no default changes (#958, #974, #975).
 - [gazetteer-policy-2026-10.md](gazetteer-policy-2026-10.md) — Stage 2b with and without the gazetteer's ordinary-word policy, on AnnoCTR train and dev.
 - [ner-precision-2026-10.md](ner-precision-2026-10.md) — the CyNER and spaCy precision filters (ADR-0088), designed on train and measured on dev; two adopted.
 - [ner-malware-2026-10.md](ner-malware-2026-10.md) — one malware-precision lead, measured once on AnnoCTR test (2026-10-19): not adopted.
