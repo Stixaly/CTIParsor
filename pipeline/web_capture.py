@@ -225,7 +225,26 @@ _VIEWPORT: ViewportSize = {"width": 1280, "height": 1696}
 # only for a zero-byte file lets that through, and the pipeline then runs five
 # stages to build an empty bundle.  Measured against the rendered DOM rather
 # than the PDF, because that is where the emptiness actually is.
+# The menus, the header and the footer of the site do not count (#983): on a page
+# whose article did not load they are the whole text, and often over the limit.
 _MIN_RENDERED_CHARS = 200
+
+# The length of the visible text in the menus, headers, footers and side columns
+# that belong to the site: not in an article, and holding none.  An element that is
+# not rendered is left out, since its innerText is then its whole source text.
+_FURNITURE_CHARS_JS = """() => {
+  const tags = 'nav, header, footer, aside, [role=navigation], [role=banner], [role=contentinfo]';
+  const article = 'article, main, [role=main]';
+  const counted = [];
+  let total = 0;
+  for (const el of document.querySelectorAll(tags)) {
+    if (el.closest(article) || el.querySelector(article) || counted.some((c) => c.contains(el))) continue;
+    if (!el.getClientRects().length) continue;
+    counted.push(el);
+    total += el.innerText.length;
+  }
+  return total;
+}"""
 
 # A PDF page may not exceed 14,400 points — 200 inches — and stay readable by
 # Acrobat.  At 96 dpi that is 19,200 CSS pixels.  Rendering the whole document
@@ -1256,6 +1275,15 @@ def capture_url_to_pdf(
             rendered_chars = len(dom_text)
             publication = publication_meta_from_page(page)
 
+            furniture = _furniture_chars(page, rendered_chars)
+            if rendered_chars >= _MIN_RENDERED_CHARS > rendered_chars - furniture:
+                raise CaptureError(
+                    f"{safe_url} rendered only the menus of the site: "
+                    f"{max(0, rendered_chars - furniture)} characters of text outside them"
+                    + (". Paste the report text instead." if enable_js else
+                       " — the article may need JavaScript. Retry with 'Run page JavaScript' enabled, "
+                       "or paste the report text.")
+                )
             if rendered_chars < _MIN_RENDERED_CHARS:
                 raise CaptureError(
                     f"{safe_url} rendered {rendered_chars} characters of text"
@@ -1314,6 +1342,18 @@ def capture_url_to_pdf(
         dom_text=dom_text,
         publication=publication,
     )
+
+
+def _furniture_chars(page, rendered_chars: int) -> int:
+    """The characters of the visible text that is the site's and not the article's; 0 when the page
+    does not say, or says more than the `rendered_chars` it has, so that a page is never refused on
+    a failed count."""
+    try:
+        count = page.evaluate(_FURNITURE_CHARS_JS)
+    except Exception as exc:
+        logger.debug("Menus of the page not counted: %s", exc)
+        return 0
+    return count if isinstance(count, int) and 0 < count <= rendered_chars else 0
 
 
 def publication_meta_from_page(page) -> list[dict]:

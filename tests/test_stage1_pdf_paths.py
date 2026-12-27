@@ -24,9 +24,10 @@ class _Page:
     glyph outlines is many small ones."""
 
     def __init__(self, text: str = "", image_share: float = 0.0, paths: int = 0,
-                 path_size: float = 6.0, filled: bool = True):
+                 path_size: float = 6.0, filled: bool = True, footer: str = ""):
         self._text = text
-        self.chars = [{"text": c} for c in text]
+        self.chars = ([{"text": c, "top": 50, "bottom": 55} for c in text]
+                      + [{"text": c, "top": 94, "bottom": 98} for c in footer])
         self.width, self.height = 100, 100
         side = 100 * image_share ** 0.5
         self.images = [{"x0": 0, "x1": side, "top": 0, "bottom": side}] if image_share else []
@@ -98,6 +99,9 @@ def ocr(monkeypatch):
     (_Page("Fig. 1", image_share=0.6), True),    # a caption on a scan
     (_Page(""), False),                          # blank page: nothing to OCR
     (_Page("", image_share=0.2), False),         # a logo on a divider page
+    (_Page("", image_share=0.9, footer=_PROSE), True),       # a scan with a stamped footer (#983)
+    (_Page(_PROSE, image_share=0.9, footer=_PROSE), False),  # text over a background picture
+    (_Page("", image_share=0.2, footer=_PROSE), False),      # a footer, and nothing to OCR
 ])
 def test_a_page_is_a_scan_only_when_an_image_covers_it(page, scanned):
     assert s1._page_is_scanned(page) is scanned

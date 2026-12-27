@@ -264,7 +264,7 @@ alike.
 
 **Tier 0 — geometric triage, no model.** `pdfplumber` gives every image its
 bbox. Reject `width < 48 pt or height < 48 pt`, `area < 2 %` of the page,
-aspect > 6:1, and any image whose SHA-256 repeats on ≥ 3 pages (running headers
+aspect > 6:1 (12:1 since #983), and any image whose SHA-256 repeats on ≥ 3 pages (running headers
 and footers). On the measured corpus this discards **194 of 341 images (56.9 %)
 for free**, and it is the only tier that scales with corpus size.
 

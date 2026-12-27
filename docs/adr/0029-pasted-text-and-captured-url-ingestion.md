@@ -222,7 +222,8 @@ rules. A slack constant was written and then removed, because its stated reason
 did not survive measurement. The sheet is empty — no text, no images — so it
 costs a scroll, not content.
 
-A capture whose DOM renders fewer than 200 characters is **refused**, with a
+A capture whose DOM renders fewer than 200 characters (since #983, outside the
+menus, headers and footers of the site) is **refused**, with a
 message naming JavaScript as the likely cause. cert.gov.ua is why: it is fully
 client-rendered, so with JS off it produced a valid 944-byte PDF containing a
 blank page, from which Stage 1 extracts nothing. A zero-byte check does not

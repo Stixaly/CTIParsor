@@ -969,7 +969,8 @@ and the languages each was read with; with `auto`, also the scripts OSD found.
 These are counts only, no page text. The entry has no `details.ocr` when no page
 was OCR'd.
 
-A page is OCR'd when it has almost no text layer (under 50 characters) and
+A page is OCR'd when it has almost no text layer (under 50 characters outside
+the top and bottom margins, where a scanner stamps its line) and
 either an image covers half of it or its text is drawn as glyph outlines
 (100 or more glyph-sized filled paths, as "Microsoft Print to PDF" writes a
 page whose fonts it cannot embed). A PDF whose every page is such a page is
