@@ -4581,6 +4581,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-27-a-change-of-a-row-does-not-rebuild-the-bundle-by-itself-1063" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-27): a change of a row does not rebuild the bundle by itself (#1063)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -6723,6 +6734,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -7007,6 +7024,34 @@
     
   
     Courbe de fiabilité de la confiance (2026-12-17)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/coref-review-951/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Do resolved references help the verification? (issue #951)
   
 
     
@@ -8203,6 +8248,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../eval/opencti-ranges-claims-2026-12-27/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    IP ranges and claims read back from OpenCTI (issues #1385 and #954)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../eval/presentation-stability/" class="md-nav__link">
         
   
@@ -8799,6 +8872,34 @@
     
   
     #935 + #981 — écart F1 parent vs identifiant exact, diagnostic publié avant tout changement
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/type-citations-949/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Does the sentence justify the type? (issue #949)
   
 
     
@@ -9717,6 +9818,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-27-a-change-of-a-row-does-not-rebuild-the-bundle-by-itself-1063" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-27): a change of a row does not rebuild the bundle by itself (#1063)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -10238,6 +10350,40 @@ of following the SSE stream.</p>
   column on <code>jobs</code>, so <code>GET /api/jobs</code> and the job rows are unchanged; deleting a job
   deletes its rebuild row with it.</li>
 </ul>
+<h2 id="amendment-2026-12-27-a-change-of-a-row-does-not-rebuild-the-bundle-by-itself-1063">Amendment (2026-12-27): a change of a row does not rebuild the bundle by itself (#1063)<a class="headerlink" href="#amendment-2026-12-27-a-change-of-a-row-does-not-rebuild-the-bundle-by-itself-1063" title="Permanent link">&para;</a></h2>
+<p>To be confirmed by the maintainer.</p>
+<p>Changing an entity or a relationship, one by one or in bulk, only makes the stored bundle older than the
+review: <code>bundle_stale</code> becomes true. <strong>Only <code>POST /api/jobs/{id}/finalize</code> asks for a rebuild.</strong> This was already the
+behaviour. The pull request of #1063 announced one rebuild for ten quick changes, which holds for ten finalize requests, not
+for ten changes.</p>
+<p>Why not a rebuild after each change:</p>
+<ul>
+<li><strong>The review page already does it.</strong> It sends a quick finalize 4 s after the last change, so ten quick changes give one
+  request. The worker merges the requests that still pile up.</li>
+<li><strong>A script knows when it has finished.</strong> One that corrects 300 rows would trigger rebuilds of half-corrected reports.</li>
+<li><strong>Nothing outdated leaves by mistake.</strong> The download rebuilds an export on demand when the stored bundle is older than the
+  review (#1360), and the exports to OpenCTI and TAXII refuse it with 409.</li>
+</ul>
+<p>A rebuild that a crash interrupts starts again from the beginning: it reads the rows and writes once at the end, so there is
+no partial state to resume.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Why not</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A rebuild queued by each write</td>
+<td>A burst of writes from a script gives several useless rebuilds, and each write route would need the same call</td>
+</tr>
+<tr>
+<td>A rebuild queued by a database trigger, after a delay</td>
+<td>The delay needs a timer in the queue loop, for a case that the client can already ask for</td>
+</tr>
+</tbody>
+</table>
 
 
 

@@ -6767,6 +6767,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -7051,6 +7057,34 @@
     
   
     Courbe de fiabilité de la confiance (2026-12-17)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/coref-review-951/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Do resolved references help the verification? (issue #951)
   
 
     
@@ -8247,6 +8281,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../eval/opencti-ranges-claims-2026-12-27/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    IP ranges and claims read back from OpenCTI (issues #1385 and #954)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../eval/presentation-stability/" class="md-nav__link">
         
   
@@ -8843,6 +8905,34 @@
     
   
     #935 + #981 — écart F1 parent vs identifiant exact, diagnostic publié avant tout changement
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/type-citations-949/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Does the sentence justify the type? (issue #949)
   
 
     
@@ -9953,7 +10043,7 @@ when enabled, nginx (<code>proxy</code>), Ollama (<code>ollama</code>), Promethe
 to Docker Hub and the Alpine package repositories, plus Ubuntu repositories
 for Ollama. <a href="https://github.com/Stixaly/CTIParsor/blob/main/docker/patched/Dockerfile">The Dockerfile</a> pins the base
 images by digest and checks the minimum versions of <code>krb5-libs</code> in PostgreSQL,
-<code>zlib</code> in nginx and <code>perl-base</code>, <code>libc6</code> and <code>libc-bin</code> in Ollama. The backup
+<code>zlib</code> in nginx and <code>perl-base</code>, <code>libc6</code>, <code>libc-bin</code> and <code>libexpat1</code> in Ollama. The backup
 services share the PostgreSQL image.</p>
 <p>Allow extra time on the first <code>monitoring</code> build. It compiles <code>prometheus</code>
 and <code>promtool</code> with Go 1.27.5 and <code>golang.org/x/net</code> v0.64.0, using the

@@ -6518,6 +6518,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -6805,6 +6811,34 @@
     
   
     Courbe de fiabilité de la confiance (2026-12-17)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coref-review-951/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Do resolved references help the verification? (issue #951)
   
 
     
@@ -8001,6 +8035,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../opencti-ranges-claims-2026-12-27/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    IP ranges and claims read back from OpenCTI (issues #1385 and #954)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../presentation-stability/" class="md-nav__link">
         
   
@@ -8352,6 +8414,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#le-détail-dune-revue-complété-le-2026-12-27" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Le détail d'une revue (complété le 2026-12-27)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Le détail d&#39;une revue (complété le 2026-12-27)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ce-qui-nest-pas-mesurable" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ce qui n'est pas mesurable
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#horodatage-des-décisions--constat-preuve" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -8699,6 +8789,34 @@
     
   
     #935 + #981 — écart F1 parent vs identifiant exact, diagnostic publié avant tout changement
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../type-citations-949/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Does the sentence justify the type? (issue #949)
   
 
     
@@ -9477,6 +9595,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#le-détail-dune-revue-complété-le-2026-12-27" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Le détail d'une revue (complété le 2026-12-27)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Le détail d&#39;une revue (complété le 2026-12-27)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ce-qui-nest-pas-mesurable" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ce qui n'est pas mesurable
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#horodatage-des-décisions--constat-preuve" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -9556,6 +9702,53 @@ des lignes décidées en lot (<code>human_bulk</code>), ajouts manuels, modifica
 de revue (span, temps actif, pauses — un écart &gt; <code>--pause-threshold</code> secondes entre
 deux décisions humaines est une pause), et, quand le nom du fichier correspond à un
 document du gold, la précision/le rappel du bundle <strong>après revue</strong> (<code>accepted = 1</code>).</p>
+<h2 id="le-détail-dune-revue-complété-le-2026-12-27">Le détail d'une revue (complété le 2026-12-27)<a class="headerlink" href="#le-détail-dune-revue-complété-le-2026-12-27" title="Permanent link">&para;</a></h2>
+<p>Pour chaque rapport, <code>--json</code> donne aussi :</p>
+<table>
+<thead>
+<tr>
+<th>Champ</th>
+<th>Ce qu'il dit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ordre</code></td>
+<td>les gestes de l'analyste dans leur ordre : moment, action, type visé. Un lot fait un geste et plusieurs décisions</td>
+</tr>
+<tr>
+<td><code>corrections_par_type</code></td>
+<td>par type d'entité et de relation : refus, refus annulés, modifications</td>
+</tr>
+<tr>
+<td><code>fiches</code></td>
+<td>les fiches décidées une à une, celles décidées seulement en lot, et le total</td>
+</tr>
+<tr>
+<td><code>ajouts</code></td>
+<td>les entités ajoutées, avec ou sans un passage du rapport</td>
+</tr>
+<tr>
+<td><code>corrections_repetees</code></td>
+<td>la même fiche décidée ou modifiée plusieurs fois, à part des ajouts</td>
+</tr>
+</tbody>
+</table>
+<p>Aucune valeur extraite du rapport n'est dans ce détail.</p>
+<p><strong>Correction d'un comptage.</strong> La page de revue accepte et refuse par la même route que les modifications. L'ancien
+nombre de « modifications » comptait donc aussi les décisions. Une requête faite à moins de 5 secondes d'une décision
+sur la même fiche est maintenant comptée une seule fois, comme décision.</p>
+<h3 id="ce-qui-nest-pas-mesurable">Ce qui n'est pas mesurable<a class="headerlink" href="#ce-qui-nest-pas-mesurable" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Les fiches examinées.</strong> Ouvrir une fiche sans décider ne laisse aucune trace. Les fiches décidées une à une donnent
+  un minimum. Une fiche acceptée en lot n'est pas une fiche lue.</li>
+<li><strong>L'ordre d'affichage.</strong> La base garde l'ordre des décisions, pas celui des fiches à l'écran (tri, filtres).</li>
+<li><strong>Ce qui a été modifié.</strong> Le journal d'audit dit quelle fiche a changé et quand, pas quel champ.</li>
+<li><strong>La relation ajoutée.</strong> Une relation n'a pas de source « manuelle » : seul le nombre de requêtes d'ajout est connu.</li>
+<li><strong>Le lien avec les erreurs les plus coûteuses (#666, #667).</strong> Il faut savoir quel refus corrige quelle erreur, donc
+  des revues humaines et des cas arbitrés. La base de mesure n'en contient aucun.</li>
+</ul>
+<p>Pour servir de témoin à la 1.3, il manque donc d'abord de vraies sessions de revue.</p>
 <h2 id="horodatage-des-décisions--constat-preuve">Horodatage des décisions : constat (preuve)<a class="headerlink" href="#horodatage-des-décisions--constat-preuve" title="Permanent link">&para;</a></h2>
 <p><strong>Oui pour les décisions (accept/refus/reset, y compris en lot) — aucune migration
 requise pour cette mesure :</strong></p>

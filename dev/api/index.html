@@ -1456,6 +1456,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#what-rebuilds-the-stored-bundle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What rebuilds the stored bundle
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#two-finalizes-of-one-job-adr-0086" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6928,6 +6939,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -7212,6 +7229,34 @@
     
   
     Courbe de fiabilité de la confiance (2026-12-17)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/coref-review-951/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Do resolved references help the verification? (issue #951)
   
 
     
@@ -8408,6 +8453,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../eval/opencti-ranges-claims-2026-12-27/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    IP ranges and claims read back from OpenCTI (issues #1385 and #954)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../eval/presentation-stability/" class="md-nav__link">
         
   
@@ -9004,6 +9077,34 @@
     
   
     #935 + #981 — écart F1 parent vs identifiant exact, diagnostic publié avant tout changement
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/type-citations-949/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Does the sentence justify the type? (issue #949)
   
 
     
@@ -9846,6 +9947,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#what-rebuilds-the-stored-bundle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What rebuilds the stored bundle
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#two-finalizes-of-one-job-adr-0086" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -10660,6 +10772,12 @@ stored (or when Stage 5 did not run) has none: it is served as before, with
 <code>X-Bundle-Validation: unknown</code> — and, like every served bundle, stamped
 <code>x_ctiparsor_validation: "unknown"</code> on its Report, so the downloaded file says
 it too (ADR-0111, #930).</p>
+<h3 id="what-rebuilds-the-stored-bundle">What rebuilds the stored bundle<a class="headerlink" href="#what-rebuilds-the-stored-bundle" title="Permanent link">&para;</a></h3>
+<p>Only a finalize (<code>POST /api/jobs/{id}/finalize</code>) rebuilds it. A <code>PATCH</code>, a <code>POST</code> or a <code>DELETE</code> on an entity or a
+relationship, in bulk or not, changes the rows and leaves the stored bundle as it was: <code>bundle_stale</code> becomes true in
+<code>GET /api/jobs/{id}/bundle/status</code>. A script makes all its changes, then sends one finalize. Several finalize requests that
+arrive before the worker starts give one rebuild. The review page sends its own, 4 s after the last change (ADR-0086, amendment of
+2026-12-27).</p>
 <h3 id="two-finalizes-of-one-job-adr-0086">Two finalizes of one job (ADR-0086)<a class="headerlink" href="#two-finalizes-of-one-job-adr-0086" title="Permanent link">&para;</a></h3>
 <p>The review page schedules a quick finalize 4 s after each edit, and the
 Finalize button runs another, so two can overlap. Each reads the job's rows in

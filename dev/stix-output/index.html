@@ -6596,6 +6596,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -6880,6 +6886,34 @@
     
   
     Courbe de fiabilité de la confiance (2026-12-17)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/coref-review-951/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Do resolved references help the verification? (issue #951)
   
 
     
@@ -8076,6 +8110,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../eval/opencti-ranges-claims-2026-12-27/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    IP ranges and claims read back from OpenCTI (issues #1385 and #954)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../eval/presentation-stability/" class="md-nav__link">
         
   
@@ -8672,6 +8734,34 @@
     
   
     #935 + #981 — écart F1 parent vs identifiant exact, diagnostic publié avant tout changement
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/type-citations-949/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Does the sentence justify the type? (issue #949)
   
 
     
@@ -9578,7 +9668,7 @@ kept, and the merge still meets because both types are the <code>actor</code> fa
 </tr>
 <tr>
 <td>MITRE ATT&amp;CK TTP (internal type <code>ttp</code>)</td>
-<td><code>attack-pattern</code> SDO. Its <code>external_references</code> holds the ATT&amp;CK id as <code>external_id</code> and its URL (<code>/techniques/…</code>, or <code>/tactics/…</code> for a <code>TA…</code> tactic); a CAPEC id uses source <code>capec</code>. A technique the run's ATT&amp;CK release holds also carries its <code>kill_chain_phases</code> — <strong>all</strong> its tactics, as MITRE's official bundle lists them, <code>kill_chain_name</code> per domain (<code>mitre-attack</code>, <code>mitre-mobile-attack</code>, <code>mitre-ics-attack</code>) — and <code>x_mitre_id</code>, <code>x_mitre_is_subtechnique</code>, <code>x_mitre_domains</code> (plus <code>x_mitre_platforms</code> once the index is rebuilt with them); its <code>description</code> quotes the report (below). A tactic (<code>TA…</code>), a CAPEC id or an unknown id ships with none of these, as before (ADR-0107)</td>
+<td><code>attack-pattern</code> SDO. Its <code>external_references</code> holds the ATT&amp;CK id as <code>external_id</code> and its URL (<code>/techniques/…</code>, or <code>/tactics/…</code> for a <code>TA…</code> tactic); a CAPEC id uses source <code>capec</code>. A technique the run's ATT&amp;CK release holds also carries its <code>kill_chain_phases</code> — <strong>all</strong> its tactics, as MITRE's official bundle lists them, <code>kill_chain_name</code> per domain (<code>mitre-attack</code>, <code>mitre-mobile-attack</code>, <code>mitre-ics-attack</code>) — and <code>x_mitre_id</code>, <code>x_mitre_is_subtechnique</code>, <code>x_mitre_domains</code> (plus <code>x_mitre_platforms</code> once the index is rebuilt with them); its <code>description</code> quotes the report (below). A tactic (<code>TA…</code>), a CAPEC id or an unknown id ships with none of these, as before (ADR-0107). CTIParsor never guesses a tactic: the mapping ledger gives the reason in <code>no_tactic</code>, and the consistency check lists the technique (rule L09)</td>
 </tr>
 <tr>
 <td>Malware family</td>
@@ -9650,7 +9740,7 @@ kept, and the merge still meets because both types are the <code>actor</code> fa
 </tr>
 <tr>
 <td>Relationship assertion status (ADR-0119, #954)</td>
-<td>four custom properties on each extracted <code>relationship</code>: <code>x_assertion_polarity</code> (<code>affirmed</code> / <code>denied</code> — a relation the text denies stays in the bundle, marked, never silently dropped), <code>x_assertion_modality</code> (<code>certain</code> / <code>probable</code> / <code>hypothetical</code>), <code>x_assertion_epoch</code> (<code>current</code> / <code>past</code>), <code>x_assertion_source</code> (<code>report</code> / <code>named_third_party</code>). The founding word and the named party stay in <code>x_evidence_text</code> and in the row's <code>assertion_json</code>, capped at 200 characters. When one passage states a relationship and another denies it, the bundle carries the statement, and no denial of it; the mapping ledger lists the denial as <code>dropped</code>, reason <code>opposite_polarity</code> (ADR-0156)</td>
+<td>four custom properties on each extracted <code>relationship</code>: <code>x_assertion_polarity</code> (<code>affirmed</code> / <code>denied</code> — a relation the text denies stays in the bundle, marked, never silently dropped), <code>x_assertion_modality</code> (<code>certain</code> / <code>probable</code> / <code>hypothetical</code>), <code>x_assertion_epoch</code> (<code>current</code> / <code>past</code>), <code>x_assertion_source</code> (<code>report</code> / <code>named_third_party</code>). The founding word and the named party stay in <code>x_evidence_text</code> and in the row's <code>assertion_json</code>, capped at 200 characters. When one passage states a relationship and another denies it, the bundle carries the statement, and no denial of it; the mapping ledger lists the denial as <code>dropped</code>, reason <code>opposite_polarity</code> (ADR-0156). The same holds for two passages that differ in certainty, or in who says it: the surest one ships with its own dates, and the other is listed with the reason <code>weaker_assertion</code></td>
 </tr>
 <tr>
 <td>Any SDO built from a review row</td>
@@ -10354,6 +10444,11 @@ The checks are informative and do not change Stage 5's verdict or the bundle.</p
 <td>Relationship with neither an evidence label nor a known inference origin in the ledger, excluding relationships received in the baseline</td>
 <td>Info</td>
 </tr>
+<tr>
+<td>L09</td>
+<td><code>attack-pattern</code> without <code>kill_chain_phases</code>, with the reason the ledger gives (#976), excluding those received in the baseline</td>
+<td>Info</td>
+</tr>
 </tbody>
 </table>
 <p>A bundle without a readable <code>objects</code> array has a <code>bundle_error</code> and no rules
@@ -10371,7 +10466,8 @@ decoded, or its checked fields are malformed. Lint requires the current integer
 <code>origin</code> values, and a <code>relationships</code> list. Each relationship row must have a
 <code>changes</code> list and may have a string or null <code>stix_id</code>. Each change must have a
 nonempty string <code>kind</code>; verb changes also require string <code>from</code>, <code>to</code>, and
-<code>reason</code> values. Other ledger fields are not checked. L04 only sees Stage 4
+<code>reason</code> values. L09 reads <code>no_tactic</code> in the entries of <code>objects</code>; without a readable ledger it still lists the
+techniques, and says that no reason is given. Other ledger fields are not checked. L04 only sees Stage 4
 verb changes recorded in the ledger; downgrades inside <code>_add_relationship</code> are
 not recorded.</p>
 

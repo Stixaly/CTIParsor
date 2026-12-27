@@ -6511,6 +6511,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -6795,6 +6801,34 @@
     
   
     Courbe de fiabilité de la confiance (2026-12-17)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/coref-review-951/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Do resolved references help the verification? (issue #951)
   
 
     
@@ -7991,6 +8025,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../eval/opencti-ranges-claims-2026-12-27/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    IP ranges and claims read back from OpenCTI (issues #1385 and #954)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../eval/presentation-stability/" class="md-nav__link">
         
   
@@ -8587,6 +8649,34 @@
     
   
     #935 + #981 — écart F1 parent vs identifiant exact, diagnostic publié avant tout changement
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/type-citations-949/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Does the sentence justify the type? (issue #949)
   
 
     
@@ -9401,6 +9491,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#images-that-wait-for-their-publisher" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Images that wait for their publisher
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#automated-quarterly-lock-pr" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -9636,6 +9737,17 @@
   
     <nav class="md-nav" aria-label="Quarterly maintenance workflow">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#images-that-wait-for-their-publisher" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Images that wait for their publisher
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#automated-quarterly-lock-pr" class="md-nav__link">
@@ -10270,6 +10382,62 @@ several times. The repository's Security tab stays the place for the details.</p
 <p>For a release, write in its pull request the counts only: alerts open, advisories
 behind them, fixed, accepted. A flaw that is not public yet, or that a user is still
 exposed to, is never described in an issue or a pull request.</p>
+<h4 id="images-that-wait-for-their-publisher">Images that wait for their publisher<a class="headerlink" href="#images-that-wait-for-their-publisher" title="Permanent link">&para;</a></h4>
+<p>Some images hold a flaw that is fixed in the package but not yet in the image its publisher releases. The scan keeps their
+alerts open. This table says which ones wait, so none is forgotten. Update it at each step 8, and when a digest changes.</p>
+<table>
+<thead>
+<tr>
+<th>Image</th>
+<th>Used for</th>
+<th>What it waits for</th>
+<th>Look again by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Grafana</td>
+<td>production, <code>monitoring</code> profile</td>
+<td>a Grafana release whose bundled Prometheus plugin is rebuilt with a newer Go</td>
+<td>2027-01-31</td>
+</tr>
+<tr>
+<td>OpenCTI platform and worker</td>
+<td>test bench</td>
+<td>the next OpenCTI release</td>
+<td>2027-03-31</td>
+</tr>
+<tr>
+<td>cti-taxii-server</td>
+<td>test bench</td>
+<td>nothing expected: the publisher's <code>latest</code> is the image already used</td>
+<td>2027-03-31</td>
+</tr>
+<tr>
+<td>mock-oauth2-server, Elasticsearch, RabbitMQ, Silo</td>
+<td>test bench</td>
+<td>the next release of each</td>
+<td>2027-03-31</td>
+</tr>
+<tr>
+<td>node</td>
+<td>development only</td>
+<td>the next <code>trixie-slim</code> build</td>
+<td>2027-03-31</td>
+</tr>
+</tbody>
+</table>
+<p>Test benches run on the developer's machine, without real reports, and are never deployed: their alerts come after those of
+production. An image leaves the table when its scan no longer reports a flaw with a fix. Past its date, a line is either
+renewed with a reason, or the image is replaced.</p>
+<p><strong>A new digest is a new image.</strong> The analysis made for the previous one does not carry over:</p>
+<ol>
+<li>The pull request that changes a digest runs the image scan. Read its result before the merge: "it is only an update" is
+   not a result.</li>
+<li>Look at each accepted flaw again. A <code>.grype.yaml</code> rule stops by itself when the package version changes. A sentence in
+   SECURITY.md does not: check that its reason still holds for the new image.</li>
+<li>Update the line of the table, or remove it.</li>
+</ol>
 <h4 id="automated-quarterly-lock-pr">Automated quarterly lock PR<a class="headerlink" href="#automated-quarterly-lock-pr" title="Permanent link">&para;</a></h4>
 <p><code>.github/workflows/python-locks-maintenance.yml</code> runs the Python lock refresh
 automatically on the first day of each quarter (<code>cron: "17 6 1 1,4,7,10 *"</code>) and
