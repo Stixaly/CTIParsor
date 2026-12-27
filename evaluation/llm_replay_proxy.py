@@ -29,6 +29,8 @@ from pathlib import Path
 #: Longer than the longest generation of a stage.
 TIMEOUT_S = 900
 _PASSED = ("content-type", "authorization")
+#: The only paths passed on.  A free path could name another host: "http://model" + "@other/".
+PATHS = ("/v1/chat/completions", "/v1/completions", "/v1/models")
 
 
 class ReplayProxy(ThreadingHTTPServer):
@@ -76,9 +78,12 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _ask(self, body: bytes | None) -> tuple[int, str, bytes]:
+        path = next((known for known in PATHS if known == self.path), None)
+        if path is None:
+            return 404, "application/json", b'{"error": "path not passed on by this proxy"}'
         headers = {k: v for k, v in self.headers.items() if k.lower() in _PASSED}
         request = urllib.request.Request(  # noqa: S310 - the scheme is checked in ReplayProxy
-            self.server.upstream + self.path, data=body, headers=headers, method=self.command)
+            self.server.upstream + path, data=body, headers=headers, method=self.command)
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT_S) as reply:  # noqa: S310
                 return reply.status, reply.headers.get("Content-Type", "application/json"), reply.read()

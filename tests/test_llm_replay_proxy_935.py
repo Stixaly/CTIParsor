@@ -1,5 +1,6 @@
 """#935: the replay proxy gives the first answer again, and keeps no failure."""
 import json
+import socket
 import threading
 import urllib.error
 import urllib.request
@@ -50,7 +51,7 @@ def ask(model, tmp_path):
 
 def test_the_same_request_gets_the_same_answer(ask, model):
     assert [ask(b"a"), ask(b"b"), ask(b"a")] == [1, 2, 1]
-    assert ask(b"a", "/v1/other") == 3
+    assert ask(b"a", "/v1/completions") == 3
     assert len(model[1]) == 3
     counts = ask.proxy.counts
     assert (counts["replayed"], counts["asked"], counts["failed"]) == (1, 3, 0)
@@ -69,9 +70,16 @@ def test_a_server_that_does_not_answer_is_a_502(tmp_path):
     proxy = ReplayProxy("http://127.0.0.1:9", tmp_path)
     threading.Thread(target=proxy.serve_forever, daemon=True).start()
     with pytest.raises(urllib.error.HTTPError) as error:
-        urllib.request.urlopen(f"http://127.0.0.1:{proxy.server_port}/v1/x", data=b"a", timeout=10)
+        urllib.request.urlopen(f"http://127.0.0.1:{proxy.server_port}/v1/completions", data=b"a", timeout=10)
     assert error.value.code == 502
     proxy.shutdown()
+
+
+def test_a_path_that_could_name_another_host_is_not_passed_on(ask, model):
+    with socket.create_connection(("127.0.0.1", ask.proxy.server_port), timeout=10) as raw:
+        raw.sendall(b"POST @127.0.0.1:9/v1/models HTTP/1.0\r\nContent-Length: 1\r\n\r\na")
+        assert b" 404 " in raw.recv(100).split(b"\r\n")[0]
+    assert model[1] == []
 
 
 def test_only_an_http_address_is_accepted(tmp_path):
