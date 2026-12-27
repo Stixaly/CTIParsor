@@ -16,8 +16,10 @@ Each passage is judged in one call, as in a run, with its true techniques and fa
 
 A false technique is never one of the gold of the report, except `elsewhere`, and `not_stated` when the
 report states it in another place.  A `not_stated` technique is judged alone, in a passage of its own.
-An id that ATT&CK revoked makes no pair: `_resolve` replaces it before Stage 3f, which never reads one.  A rule can still make a pair that a reader would accept: every false pair
-that is kept is written in the local file (`--pairs`), to be read.  The published file has counts only.
+An id that ATT&CK revoked makes no pair: `_resolve` replaces it before Stage 3f, which never reads one.
+
+A rule can still make a pair that a reader would accept: every false pair that is kept is written in the
+local file (`--pairs`), to be read.  The published file has counts only.
 """
 from __future__ import annotations
 
