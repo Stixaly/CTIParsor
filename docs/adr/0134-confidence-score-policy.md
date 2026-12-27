@@ -93,11 +93,12 @@ producer can never ship a score at the auto-accept tier by omission (security re
 ## Amendment (2026-12-27, #934)
 
 [A later study](../eval/selective-export-934.md) fitted Platt, isotonic and logistic estimators on relationships, and
-applied each one to reports it had never seen. On the current code none sorts the relationships better than the shipped
-score, and an aim of 90 % reaches 67 % on new reports. The decision stands: no fitted table in the runtime, and no
-precision attached to a score. Two statements above need care:
+applied each one to events it had never seen. On the current code none is shown to sort the relationships better than the
+shipped score, and an aim of 90 % exports next to nothing. The decision stands: no fitted table in the runtime, and no
+precision attached to a score. The study read another run than the ones above, and it adds a caution to two of their
+figures, both measured against an annotation that leaves out whole kinds of relationships:
 
-- "Over-confident, measured 0.32 in the 90-100 tranche" compares the score with an annotation that leaves out whole kinds
-  of relationships. Read in the reports by two AI models, 170 of the 207 relationships of that tranche are right (0.82).
-- "They were all incorrect", about the titles of detection rules, has the same cause: 28 of 34 are right for a reader.
+- The precision of the 90-100 tranche. In that later run the annotation gives 0.41, and two AI models who read the
+  reports give 0.80 (166 of 207).
+- The titles of detection rules, none of them right by the annotation. In that later run 28 of 34 are right for a reader.
   Their cap at 0.89 stays, because the reason for it is the way they are produced, not that measure.
