@@ -161,16 +161,19 @@ def _verdicts(items: list[Item], texte: str, llm_fn, llm_mode: str) -> tuple[dic
     seconds = time.monotonic() - t0
     d = llm_stats.delta(before, llm_stats.snapshot())
     held = {(h.name.lower(), h.entity_type): h for h in ver.held}
+    cited = {(c.name.lower(), c.claimed_type): c.quote for c in ver.checks}
     verdicts: dict[tuple[str, str, str], dict] = {}
     for i in items:
         key = (i.doc_id, i.name.lower(), i.claimed_type)
         item_key = (i.name.lower(), i.claimed_type)
         if item_key in held:
-            verdicts[key] = {"verdict": REVIEW, "reason": held[item_key].reason}
+            verdicts[key] = {"verdict": REVIEW, "reason": held[item_key].reason,
+                             "quote": held[item_key].quote}
         else:
             vtype = ver.verified.get((i.name.strip().lower(), i.claimed_type))
             verdicts[key] = ({"verdict": RETENU} if vtype == i.claimed_type
                              else {"verdict": RETYPED, "verified_type": vtype})
+            verdicts[key]["quote"] = cited.get(item_key)
     cout = {
         "appels": d.get("provider_calls", 0),
         "appels_echoues": d.get("provider_failures", 0),
@@ -199,8 +202,10 @@ def _published_root(gold_root: Path) -> str:
 
 def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: int | None = None,
               out_path: str | Path | None = None, run_name: str | None = None,
-              llm_fn=None, today: str | None = None) -> dict:
-    """Mesure la passe 3t sur le gold, témoin neutre compris.  Lève BenchError
+              llm_fn=None, today: str | None = None, quotes_path: str | Path | None = None) -> dict:
+    """Mesure la passe 3t sur le gold, témoin neutre compris.  `quotes_path`
+    reçoit la citation de chaque verdict, pour les relire : elles viennent des
+    rapports, donc le rapport publié ne les contient jamais.  Lève BenchError
     — jamais un zéro silencieux — quand le gold est vide/absent ou qu'un nom ou
     un chemin est invalide."""
     if llm_mode not in ("off", "auto"):
@@ -216,6 +221,7 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
     today = today or date.today().isoformat()
     run = sanitize_run_name(run_name or f"entity-type-citation-{today}")
     out = safe_out_path(out_path) if out_path is not None else None
+    quotes = safe_out_path(quotes_path) if quotes_path is not None else None
 
     items = build_items(docs)
     if not items:
@@ -251,6 +257,15 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
 
     def v_of(i: Item) -> str:
         return verdicts[(i.doc_id, i.name.lower(), i.claimed_type)]["verdict"]
+
+    if quotes is not None:
+        quotes.parent.mkdir(parents=True, exist_ok=True)
+        quotes.write_text(json.dumps([
+            {"doc_id": i.doc_id, "name": i.name, "claimed_type": i.claimed_type, "gold_type": i.gold_type,
+             "vrai": i.vrai, **verdicts[(i.doc_id, i.name.lower(), i.claimed_type)]}
+            for i in items], indent=2, ensure_ascii=False), encoding="utf-8")
+    for v in verdicts.values():
+        v.pop("quote", None)
 
     # Dénominateurs par type revendiqué (fiche #949), plus le global.
     par_type: dict[str, dict] = {}

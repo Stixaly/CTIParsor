@@ -626,3 +626,26 @@ def test_the_published_report_does_not_name_the_measuring_machine(tmp_path):
 
     assert _published_root(inhouse.ROOT) == "data/eval/inhouse"
     assert _published_root(tmp_path) == tmp_path.name
+
+
+def test_the_citations_go_to_a_local_file_and_never_to_the_published_report(tmp_path, monkeypatch):
+    import json as js
+
+    from evaluation import entity_type_citation as bench
+    from evaluation.inhouse import InhouseDoc
+
+    sentence = "BlackLoader is a malware that steals passwords."
+    source = tmp_path / "source.txt"
+    source.write_text(sentence, encoding="utf-8")
+    doc = InhouseDoc("d1", source, {"entities": [{"type": "malware", "value": "BlackLoader"}]}, frozenset({"entities"}))
+    monkeypatch.setattr(bench.inhouse, "load", lambda root: [doc])
+    monkeypatch.setattr(bench, "_texte_doc", lambda d: sentence)
+
+    def answer(system, prompt):
+        return js.dumps([{"n": 1, "type": "malware", "quote": sentence}, {"n": 2, "type": "aucun", "quote": sentence}])
+
+    out, quotes = tmp_path / "report.md", tmp_path / "quotes.json"
+    report = bench.run_bench(gold_root=tmp_path, llm_mode="auto", llm_fn=answer, out_path=out, quotes_path=quotes)
+    assert [r["quote"] for r in js.loads(quotes.read_text(encoding="utf-8"))] == [sentence, sentence]
+    published = "".join([js.dumps(report), *(p.read_text(encoding="utf-8") for p in (out, out.with_suffix(".json")))])
+    assert sentence not in published
