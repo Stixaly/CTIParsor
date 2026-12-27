@@ -317,6 +317,14 @@ stored (or when Stage 5 did not run) has none: it is served as before, with
 `x_ctiparsor_validation: "unknown"` on its Report, so the downloaded file says
 it too (ADR-0111, #930).
 
+### What rebuilds the stored bundle
+
+Only a finalize (`POST /api/jobs/{id}/finalize`) rebuilds it. A `PATCH`, a `POST` or a `DELETE` on an entity or a
+relationship, in bulk or not, changes the rows and leaves the stored bundle as it was: `bundle_stale` becomes true in
+`GET /api/jobs/{id}/bundle/status`. A script makes all its changes, then sends one finalize. Several finalize requests that
+arrive before the worker starts give one rebuild. The review page sends its own, 4 s after the last change (ADR-0086, amendment of
+2026-12-27).
+
 ### Two finalizes of one job (ADR-0086)
 
 The review page schedules a quick finalize 4 s after each edit, and the

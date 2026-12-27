@@ -64,6 +64,10 @@ par les règles sur ce run, et les 20 déjà écartés par les listes.
 
 ## Mesure avant / après les règles de rôle
 
+> Le dénominateur de ce tableau est 201, et non 249 : les 41 empreintes, les 4 CVE et les 3 clés de
+> registre du gold n'y sont pas. Ne pas le comparer à une autre fiche sans lire
+> [le rapprochement des dénominateurs](ioc-promotion-958.md#why-two-totals-201-and-249).
+
 Couche Indicator du bundle (`bundle_indicated` vs gold IoC, 8 rapports),
 re-mesurée le 2026-12-06 après la revue (toutes les occurrences d'une valeur sont
 évaluées — défangées comprises, via le texte normalisé —, le rôle le plus
