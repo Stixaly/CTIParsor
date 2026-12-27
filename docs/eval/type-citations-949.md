@@ -62,6 +62,27 @@ text", the replay finds again:
 Whether these relationships are right was not judged. The second cause stays: a check that accepts a hole in a
 sentence would also accept one that leaves out "not".
 
+## One name, four uses
+
+`python -m evaluation.type_context_949` gives three invented names to the check, in four uses, in English and French: 24
+texts, each asked with the name claimed as a malware and as a tool. Same model and settings, two runs on 2026-12-27, with
+the same answers.
+
+| Use of the name | Expected | As expected | Otherwise |
+|---|---|---:|---|
+| Ordinary word | Held for review | 12 of 12 | |
+| Legitimate tool | Tool | 12 of 12 | |
+| Vendor cited as a reference | Held for review | 12 of 12 | |
+| Malware | Malware | 6 of 12 | 4 claims "tool" held, 2 claims shipped as a tool |
+
+- **No word, vendor or legitimate tool leaves as a malware**, and every accepted type has its sentence.
+- The four claims held say "tool" of a malware, and the claim "malware" on the same name is kept: nothing is lost there.
+- One malware is typed as a tool, in French, although its sentence calls it a backdoor.
+- The check gives a type, not a part in the incident: a tool that the report says the attackers did not touch still leaves
+  as a tool.
+
+The sentences are short and written for the test: a real report is harder, as the tables above show.
+
 ## Limits
 
 - One arbiter for the gold, one model, eight reports.
