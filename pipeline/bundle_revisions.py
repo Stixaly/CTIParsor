@@ -500,6 +500,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "Two passages that state one relationship with a different certainty, or from a different source, are no longer "
      "merged: the surest ships with its own dates, the other waits for review (#1406)",
      "extraction"),
+    ("6f1f49af", "2026-12-27",
+     "x_ctiparsor_mentions holds every occurrence of a name found by CyNER or GLiNER, each once, and is also on an "
+     "object that ships under another name than the report writes; STIX_MENTIONS=false leaves it out (#966)",
+     "extraction"),
 )
 
 
