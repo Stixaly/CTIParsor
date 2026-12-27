@@ -123,6 +123,10 @@ class StageRecord(ApiResponse):
         default=None, description="Present when a bound made this stage read the document only in part "
                                   "(#940, ADR-0110): one entry per bound that cut, with bound, label, unit, "
                                   "read, total, limit, env and a readable message.")
+    language: JsonValue = Field(
+        default=None, description="Stage 1 only (#685): the report's language (a code, `mixed` or `unknown`), "
+                                  "confidence, method, shares per language, other_passages (offsets of the report's "
+                                  "text), warnings to show and notes that are not.")
 
 
 class JobDetail(ApiResponse):
@@ -273,6 +277,16 @@ class LedgerRemoved(ApiResponse):
     name: JsonValue = None
 
 
+class LedgerTypeCheck(ApiResponse):
+    """A named entity whose type was checked against the report and kept (Stage 3t, #949)."""
+
+    name: JsonValue = None
+    claimed_type: JsonValue = None
+    entity_type: JsonValue = Field(default=None, description="The type it ships under.")
+    source: JsonValue = None
+    quote: JsonValue = Field(default=None, description="The report's sentence that establishes the type.")
+
+
 class LedgerRefused(ApiResponse):
     """An edge Stage 4 would have built and did not, because its triple was rejected or held."""
 
@@ -339,6 +353,7 @@ class BundleLedger(ApiResponse):
     relationships: list[LedgerRelationship] | JsonValue = None
     removed: list[LedgerRemoved] | JsonValue = None
     refused: list[LedgerRefused] | JsonValue = None
+    type_checks: list[LedgerTypeCheck] | JsonValue = None
 
 
 class StageVolume(ApiResponse):

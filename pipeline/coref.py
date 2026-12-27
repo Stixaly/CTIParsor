@@ -194,6 +194,52 @@ class CorefResolution:
         return out
 
 
+def rests_on_ambiguous(rel: Any) -> bool:
+    """Does the relationship rest on an anaphor left unresolved?  One of its ends is a possible antecedent
+    of an ambiguous anaphor of its quote, and the quote neither names that end nor holds an anaphor
+    resolved to it."""
+    quote = (rel.evidence_text or "").lower()
+    resolved = {n.resolves_to.strip().lower() for n in rel.coref_chain if n.via != "ambiguous"}
+    possible = {c.strip().lower() for n in rel.coref_chain if n.via == "ambiguous" for c in n.candidates}
+    return any(end in possible and end not in resolved and not _word_contains(quote, end)
+               for end in (rel.source_value.strip().lower(), rel.target_value.strip().lower()))
+
+
+#: Anaphors listed by position in one Stage 3d prompt, at most.
+_MAX_POSITIONED = 40
+
+
+def references_to(coref: CorefResolution | None, names: Iterable[str], text: str, passage: str = "") -> list[str]:
+    """The prompt lines for the anaphors of `text` that mean one of `names`.
+
+    One line per expression when each time `text` uses it, it means the same entity; otherwise (it is ambiguous or
+    unresolved somewhere, or means two entities) one line per resolved use, with its position.  `passage` is the part
+    of `text` the prompt shows, when it does not show all of it: a position would be wrong there, so only the first
+    kind is listed."""
+    if coref is None:
+        return []
+    wanted = {n.strip().lower() for n in names}
+    shown = (passage or text).lower()
+    by_surface: dict[str, list[CorefNote]] = {}
+    for note in coref.notes:
+        by_surface.setdefault(note.surface.lower(), []).append(note)
+    always: list[str] = []
+    positioned: list[CorefNote] = []
+    for surface, notes in by_surface.items():
+        entities = {n.resolves_to.strip().lower() for n in notes}
+        if not wanted & entities:
+            continue
+        uses = len(re.findall(r"(?<!\w)" + re.escape(surface) + r"(?!\w)", text, re.I))
+        if len(entities) == 1 and len({n.start for n in notes}) >= uses:
+            if _word_contains(shown, surface):
+                always.append(f'- "{surface}" = "{notes[0].resolves_to}"')
+        elif not passage or passage == text:
+            positioned += [n for n in notes if n.resolves_to.strip().lower() in wanted]
+    positioned.sort(key=lambda n: n.start)
+    return always + [f'- "{n.surface}" (chars {n.start}-{n.end}) = "{n.resolves_to}"'
+                     for n in positioned[:_MAX_POSITIONED]]
+
+
 def coref_chain_to_json(chain: Iterable[CorefNote] | None) -> str | None:
     """#1268 — serialize a resolved chain for the `relationships.coref_chain_json`
     column (migration v0033): None when the chain is empty, so the column stays

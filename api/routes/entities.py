@@ -115,6 +115,7 @@ def _row_to_dict(row) -> dict:
         "control_sample": bool(row["control_sample"]),
         # ADR-0082: why the pipeline held this row back; it ships once accepted.
         "held_reason": row["held_reason"],
+        "type_quote": row["evidence_text"] if row["entity_type"] in decisions.TYPE_CHECKED else None,
         # ADR-0090: how the row relates to the analyst's STIX bundle; NULL without one.
         "enrichment_status": row["enrichment_status"],
         "baseline_stix_id": row["baseline_stix_id"],
@@ -260,7 +261,7 @@ def create_entity(job_id: str, body: EntityCreate):
     return {"id": eid, "job_id": job_id, "value": body.value, "entity_type": body.entity_type,
             "context": body.context, "confidence": body.confidence, "mitre_id": body.mitre_id,
             "accepted": None, "source": "manual", "decision_origin": None, "control_sample": False,
-            "held_reason": None, "enrichment_status": None, "baseline_stix_id": None,
+            "held_reason": None, "type_quote": None, "enrichment_status": None, "baseline_stix_id": None,
             "mentions": [MentionOut.model_validate(m.model_dump()) for m in mentions]}
 
 
@@ -328,6 +329,11 @@ def _update_locked(conn, job_id: str, entity_id: str, patch: EntityPatch) -> dic
             raise HTTPException(400, f"Unknown entity_type '{patch.entity_type}'")
         updates.append("entity_type=?")
         values.append(patch.entity_type)
+    retyped = patch.entity_type not in (None, row["entity_type"])
+    if (renaming and row["entity_type"] in decisions.TYPE_CHECKED) or (
+            retyped and {patch.entity_type, row["entity_type"]} & {*decisions.TYPE_CHECKED}):
+        # The quote established the former name and type (#949): it proves nothing about the new ones.
+        updates.append("evidence_text=NULL, evidence_label=NULL, evidence_start=NULL, evidence_end=NULL")
 
     if patch.value is not None:
         # An empty or blank value would be stored as the entity's name (issue #438).

@@ -62,3 +62,18 @@ describe('MarginaliaCard — type menu (#563)', () => {
     expect(popupIsOpen()).toBe(false)
   })
 })
+
+describe('MarginaliaCard — the sentence that establishes the type (#949)', () => {
+  it.each([[null, null, /Type checked:/], ['no type stated', null, /Type not established:/],
+    ['no type stated', true, /Type not established:/]])(
+    'shows it as text (held: %s, accepted: %s)', (held_reason, accepted, label) => {
+      renderCard(entity({ type_quote: '<b>APT29</b> is a group.', held_reason, accepted }))
+      expect(screen.getByText(label)).toBeInTheDocument()
+      expect(screen.getByText(/<b>APT29<\/b> is a group\./)).toBeInTheDocument()
+    })
+
+  it('shows nothing without one', () => {
+    renderCard()
+    expect(screen.queryByText(/Type checked/)).toBeNull()
+  })
+})
