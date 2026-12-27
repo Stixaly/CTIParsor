@@ -140,6 +140,49 @@ Three reports in double annotation (the shortest three), as the guide asks;
 - The Locked Shields exercise documents on this workstation are TLP:GREEN
   and were left out on purpose.
 
+## Rebuild the set on another machine
+
+### What can be shared
+
+| Part | In the repository | Why |
+|---|---|---|
+| Titles, publishers, fingerprints, counts, scores | yes | they quote nothing |
+| The guide, the format, the scorer | yes | |
+| The source files | **no** | the reports belong to their publishers. Get each one from its publisher |
+| `gold.json`, `negatives`, the review notes | **no** | they quote the reports. The maintainer can pass them on privately |
+| `intelsq1-day0-html`, source and gold | **no, not even privately** until its rights are confirmed | see its line in *Selection* |
+
+### The files the gold was made from
+
+| doc_id | What the file is | Language | Bytes | SHA-256 of the source |
+|---|---|---|--:|---|
+| `apt44-mandiant-2024` | the publisher's PDF | en | 1639506 | `efa07dc1a453623b70ec432b55bd7e2a61e23331a1d0cd95c7e8c20706166863` |
+| `cert-polska-energy-2025` | the publisher's PDF | en | 5865318 | `4a3c3b8977155716a292e642e74e67d9deae0fad07e729349487271c9575b52d` |
+| `cert-ua` | a page turned into a PDF | uk | 2250434 | `df3c88785cfba4100fdef508d2503f618e647b9d1c8016c848e00cf7b25dfb0d` |
+| `greyvibe-withsecure-2026` | the publisher's PDF | en | 7600676 | `39f18c183c759887da948093f398083899639d4e26c75625f01ef1d367124845` |
+| `greyvibe-withsecure-web` | a page printed from a browser | en | 1159088 | `36548d7547e84783bd05886fbb0bc94364887e230fb75803e84c1ceda3f183bd` |
+| `industroyer2-eset-2022` | a page turned into a PDF | en | 2408873 | `f2edd67ced058978e49e8fe34ad064bee787ff011457e143240be4b5d1b2628a` |
+| `intelsq1-day0-html` | a page saved as HTML | en | 5687686 | `452826965b8bf87b6a1716e3c4127f7815fed914bf359209e6ee67d74117b14c` |
+| `shinyhunters-gcb-2026` | a page printed from a browser | en | 878578 | `b75d9fae8c88dd130379d02c6353db4daeae4b82f837a116bf05d5ce57cf2c3b` |
+
+The address each file was fetched from was **not recorded**. *Selection* gives the publisher and the title.
+
+### Steps
+
+1. Get the gold folder from the maintainer: `data/eval/inhouse/`, with `manifest.json` and `GOLDCHANGELOG.jsonl`.
+2. Fetch each report from its publisher, and save it as `data/eval/inhouse/<doc_id>/source.<ext>`.
+3. `python -m evaluation inhouse-check`: the golds, the manifest and the journal.
+4. `python -m evaluation.gold_fields check`: each source file against its fingerprint.
+5. `python -m evaluation inhouse-run --name <run>`, then `inhouse-score --name <run> --from bundle`.
+
+**Only the three publisher's PDFs can match their fingerprint**, and only if the publisher has not replaced them. A page
+printed again never gives the same bytes. A different file is another set: its text, its tables and its layout
+can change what is read, so its scores do not compare with the published ones. For the same bytes, ask the maintainer,
+who can pass on a file only if its rights allow it.
+
+Without the gold, a third party can annotate the same reports with [annotation-guide.md](annotation-guide.md), then compare the two
+golds with `python -m evaluation agreement`. That tests the annotation, not only the score.
+
 ## Commands
 
 ```bash

@@ -368,3 +368,77 @@ def test_campaign_context_names_espaces_inhabituels():
     # matcher sa forme normalisée (espaces collapsés, comme metrics.norm_forms).
     text = "the campaign Kong\nTuke struck\n\ntoday"
     assert campaign_context_names(text, ["Kong Tuke"]) == {"kong tuke"}
+
+
+# ── AnnoCTR dev: the corrections chosen elsewhere, checked and not tuned again ───────────────
+
+
+def _annoctr_doc(doc_id="d1"):
+    from evaluation.annoctr import AnnoctrDoc, GoldEntity
+
+    return AnnoctrDoc(doc_id, "dev", "v", "2021", "", frozenset({"cyber"}), entities={
+        "a": GoldEntity("malware", "Emotet", {"Emotet", "Heodo"}),
+        "b": GoldEntity("threat_actor", "TA542", {"TA542"})})
+
+
+def _entity(etype, value, source, confidence):
+    return {"type": etype, "value": value, "source": source, "confidence": confidence}
+
+
+def _annoctr_pred():
+    return {"entities": [
+        _entity("malware", "Heodo", "cyner", 0.99),
+        _entity("malware", "heodo", "gazetteer", 0.95),      # the same name: one object
+        _entity("malware", "loader stage", "cyner", 0.5),
+        _entity("malware", "Bellingcat", "spacy", 0.6),
+        _entity("threat_actor", "TA542", "cyner", 0.7)]}
+
+
+def test_the_chosen_corrections_are_measured_on_annoctr_as_they_are():
+    from evaluation.campaign_fp_936 import CHOSEN_CYNER_THRESHOLD, annoctr_per_doc, check_on_annoctr
+
+    result = check_on_annoctr(annoctr_per_doc([_annoctr_doc()], {"d1": _annoctr_pred()}))
+    assert result["threshold"] == CHOSEN_CYNER_THRESHOLD == 0.763
+    assert (result["before"]["malware"]["tp"], result["before"]["malware"]["fp"]) == (1, 2)
+    assert result["cyner_threshold"]["malware"]["fp"] == 1          # "loader stage" goes
+    assert result["cyner_threshold"]["threat_actor"]["fn"] == 1     # and so does a right actor
+    assert result["unconfirmed_spacy"]["malware"]["fp"] == 1        # "Bellingcat" goes
+    assert result["unconfirmed_spacy"]["malware"]["diff"]["recall"]["observed_diff"] == 0
+
+
+@pytest.mark.parametrize("split, preds, said", [
+    ("test", ["d1"], "only an AnnoCTR dev run"),
+    ("dev", [], "without a result"),
+    ("dev", ["d1", "other"], "outside AnnoCTR dev"),
+])
+def test_another_split_or_other_documents_are_refused(tmp_path, monkeypatch, split, preds, said):
+    import json
+
+    from evaluation import annoctr, campaign_fp_936
+
+    docs = tmp_path / "run1" / "docs"
+    docs.mkdir(parents=True)
+    (tmp_path / "run1" / "run.json").write_text(json.dumps({"split": split}), encoding="utf-8")
+    for name in preds:
+        (docs / f"{name}.json").write_text(json.dumps(_annoctr_pred()), encoding="utf-8")
+    monkeypatch.setattr(campaign_fp_936, "ANNOCTR_RUNS", tmp_path)
+    monkeypatch.setattr(annoctr, "load", lambda splits: [_annoctr_doc()])
+    with pytest.raises(SystemExit, match=said):
+        campaign_fp_936.main(["--annoctr-run", "run1"])
+
+
+def test_the_table_is_printed_and_written(tmp_path, monkeypatch, capsys):
+    import json
+
+    from evaluation import annoctr, campaign_fp_936
+
+    docs = tmp_path / "run1" / "docs"
+    docs.mkdir(parents=True)
+    (tmp_path / "run1" / "run.json").write_text('{"split": "dev"}', encoding="utf-8")
+    (docs / "d1.json").write_text(json.dumps(_annoctr_pred()), encoding="utf-8")
+    monkeypatch.setattr(campaign_fp_936, "ANNOCTR_RUNS", tmp_path)
+    monkeypatch.setattr(annoctr, "load", lambda splits: [_annoctr_doc()])
+    out = tmp_path / "out.json"
+    assert campaign_fp_936.main(["--annoctr-run", "run1", "--json", str(out)]) == 0
+    assert "| cyner_threshold | malware |" in capsys.readouterr().out
+    assert json.loads(out.read_text(encoding="utf-8"))["campaign"] == "not annotated in AnnoCTR"

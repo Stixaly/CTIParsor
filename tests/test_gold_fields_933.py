@@ -1,0 +1,114 @@
+"""#933: the optional fields of the in-house gold; one that nobody annotated is not scored, never zero."""
+import copy
+import hashlib
+import json
+import sys
+
+import pytest
+
+from evaluation import gold_fields as gf
+
+STATUS = {"polarity": "affirmed", "modality": "certain", "epoch": "past", "source": "report"}
+GOLD = {
+    "iocs": [{"type": "domain", "value": "a.example", "role": "malicious"}, {"type": "domain", "value": "b.example"}],
+    "entities": [{"type": "malware", "value": "Night", "role": "subject", "type_quote": "Night is a backdoor.",
+                  "dates": [{"role": "observed", "date": "2022-04"}]}],
+    "relations": [{"source": "X", "type": "uses", "target": "Night", "assertion": "stated", "status": STATUS,
+                   "dates": [], "anaphora": {"end": "source", "words": "the group"}}],
+}
+
+
+def test_a_field_nobody_annotated_is_not_scored():
+    bare = {"iocs": [{"type": "domain", "value": "a.example"}]}
+    for a, b in ((bare, bare), (GOLD, bare)):
+        for row in gf.compare(a, b).values():
+            assert row["agreement"] is None and row["same"] is None
+    assert gf.problems(bare, "d") == []
+
+
+def test_only_the_entries_both_annotated_count():
+    other = copy.deepcopy(GOLD)
+    other["iocs"] = [{"type": "domain", "value": "A.example", "role": "victim"},
+                     {"type": "domain", "value": "b.example", "role": "victim"}]
+    other["relations"][0]["anaphora"]["words"] = "the actor"
+    result = gf.compare(GOLD, other)
+    assert result["iocs.role"] == {"a": 1, "b": 2, "both": 1, "same": 0, "agreement": 0.0}
+    assert result["relations.status"]["agreement"] == 1.0
+    assert result["relations.anaphora"]["agreement"] == 1.0, "the words are free, the end is not"
+    assert result["entities.type_quote"] == {"a": 1, "b": 1, "both": 1, "same": None, "agreement": None}
+
+
+def test_the_coverage_says_what_is_left_to_annotate():
+    assert gf.coverage(GOLD)["iocs.role"] == {"entries": 2, "annotated": 1}
+
+
+@pytest.mark.parametrize("layer, key, value", [
+    ("iocs", "role", "bad"), ("iocs", "role", None), ("iocs", "role", ["malicious"]),
+    ("entities", "role", "malicious"), ("entities", "type_quote", ""), ("entities", "type_quote", True),
+    ("entities", "dates", [{"role": "start", "date": "2022-13"}]), ("entities", "dates", [{"role": "start"}]),
+    ("entities", "dates", [{"role": "start", "date": "April 2022"}]), ("entities", "dates", {}),
+    ("relations", "status", {"polarity": "denied"}), ("relations", "status", STATUS | {"extra": 1}),
+    ("relations", "status", STATUS | {"source": "named_third_party"}), ("relations", "status", "stated"),
+    ("relations", "anaphora", True), ("relations", "anaphora", {"end": "both", "words": "it"}),
+])
+def test_a_value_out_of_the_guide_is_named(layer, key, value):
+    gold = copy.deepcopy(GOLD)
+    gold[layer][0][key] = value
+    problem, = gf.problems(gold, "doc")
+    assert problem.startswith(f"doc: {layer}[0].{key} ")
+
+
+def test_the_gold_of_the_example_follows_the_guide():
+    assert gf.problems(GOLD, "d") == []
+    third = STATUS | {"source": "named_third_party", "source_name": "Vendor Z"}
+    assert gf.problems({"relations": [{"status": third, "anaphora": False}]}, "d") == []
+
+
+def test_the_words_are_those_of_the_pipeline():
+    from models.schemas import AssertionEpoch, AssertionModality, AssertionPolarity, AssertionSource
+    from pipeline import ioc_role as r
+
+    assert gf.IOC_ROLES == (r.MALICIOUS, r.VICTIM, r.LEGITIMATE_ABUSED, r.NEUTRALIZED, r.REFERENCE, r.UNDETERMINED)
+    for key, enum in (("polarity", AssertionPolarity), ("modality", AssertionModality),
+                      ("epoch", AssertionEpoch), ("source", AssertionSource)):
+        assert gf.STATUS[key] == tuple(m.value for m in enum)
+
+
+@pytest.fixture()
+def root(tmp_path):
+    folder = tmp_path / "doc"
+    folder.mkdir()
+    (folder / "source.txt").write_bytes(b"report")
+    (folder / "gold.json").write_text(json.dumps(GOLD), encoding="utf-8")
+    source = {"file": "source.txt", "sha256": hashlib.sha256(b"report").hexdigest()}
+    (tmp_path / "manifest.json").write_text(json.dumps({"docs": [{"doc_id": "doc", "source": source}]}))
+    return tmp_path
+
+
+def test_a_source_that_is_not_the_annotated_file_is_named(root):
+    assert gf.source_problems(root) == []
+    (root / "doc" / "source.txt").write_bytes(b"another print")
+    assert "not the file" in gf.source_problems(root)[0]
+    (root / "doc" / "source.txt").unlink()
+    assert "is missing" in gf.source_problems(root)[0]
+    (root / "manifest.json").write_text('{"docs": [{"doc_id": "../x", "source": {"file": "f", "sha256": ""}}]}')
+    assert "names a path" in gf.source_problems(root)[0]
+    (root / "manifest.json").write_text("[]")
+    assert "cannot be read" in gf.source_problems(root)[0]
+
+
+def test_the_commands(root, monkeypatch, capsys):
+    def run(*args):
+        monkeypatch.setattr(sys, "argv", ["gold_fields", *map(str, args)])
+        gf.main()
+        return capsys.readouterr().out
+
+    gold = root / "doc" / "gold.json"
+    assert run("check", "--root", root).startswith("ok: 1 gold")
+    assert json.loads(run("coverage", "--root", root))["doc"]["iocs.role"]["annotated"] == 1
+    assert json.loads(run("compare", gold, gold))["iocs.role"]["agreement"] == 1.0
+    gold.write_text(json.dumps({"iocs": [{"role": "bad"}]}), encoding="utf-8")
+    for args in (("check", "--root", root), ("compare", gold, gold), ("check", "--root", root / "none")):
+        with pytest.raises(SystemExit) as stop:
+            run(*args)
+        assert isinstance(stop.value.code, str)

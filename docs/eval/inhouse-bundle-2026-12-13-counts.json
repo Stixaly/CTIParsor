@@ -1,0 +1,547 @@
+{
+ "note": "Counts per report of the run inhouse-ref-20261213-qwen4, taken from the table \"Per report\" of inhouse-bundle-2026-12-13.md. The run itself is no longer kept.",
+ "format": "inhouse-score/3",
+ "source": "bundle",
+ "run": "inhouse-ref-20261213-qwen4",
+ "gold": {
+  "apt44-mandiant-2024": "005aa0c424b0d25ee2a130e6380ed95f7719f9823e336856236606ea4b046aa5",
+  "cert-polska-energy-2025": "fd442155e4c8af7f575bde1a483f1e150fd408594340f227d061792c798da847",
+  "cert-ua": "235bee8785fec82a925143ee1006bea3fd248a6847c1427b87b7a112c84b5d5e",
+  "greyvibe-withsecure-2026": "274305f7d6812f474e3fa1b132f4b18272c8ccbd51d13daaade67fde9621ae57",
+  "greyvibe-withsecure-web": "cacb5932b223d06efb3ec8249de2551f3fefdbd91799e4539190ef3572f8b6c8",
+  "industroyer2-eset-2022": "a455be2bbc3b329a243dd315bf661d6d44ca1f012db50d209e8a1c5e7172094b",
+  "intelsq1-day0-html": "9b825b02b294adc4055601eb2eb05b4b11223c8431b6dc3015de3d18b96ad99b",
+  "shinyhunters-gcb-2026": "4c386e076c7902b1837464d0e50a360cd8468cf6ac5e523cee290d6a7f33ea71"
+ },
+ "per_document": {
+  "apt44-mandiant-2024": {
+   "entities": {
+    "threat_actor": {
+     "tp": 10,
+     "fp": 14,
+     "fn": 1,
+     "precision": 0.4167,
+     "recall": 0.9091,
+     "f1": 0.5714
+    },
+    "malware": {
+     "tp": 60,
+     "fp": 135,
+     "fn": 6,
+     "precision": 0.3077,
+     "recall": 0.9091,
+     "f1": 0.4598
+    },
+    "tool": {
+     "tp": 10,
+     "fp": 6,
+     "fn": 12,
+     "precision": 0.625,
+     "recall": 0.4545,
+     "f1": 0.5263
+    }
+   },
+   "iocs": {
+    "tp": 5,
+    "fp": 35,
+    "fn": 3,
+    "precision": 0.125,
+    "recall": 0.625,
+    "f1": 0.2083
+   },
+   "techniques": {
+    "tp": 25,
+    "fp": 4,
+    "fn": 28,
+    "precision": 0.8621,
+    "recall": 0.4717,
+    "f1": 0.6098
+   },
+   "relations": {
+    "stated": {
+     "strict": {
+      "tp": 60,
+      "fp": 95,
+      "fn": 61,
+      "precision": 0.3871,
+      "recall": 0.4959,
+      "f1": 0.4348
+     }
+    },
+    "with_enrichment": {
+     "strict": {
+      "tp": 60,
+      "fp": 95,
+      "fn": 61,
+      "precision": 0.3870967741935484,
+      "recall": 0.49586776859504134,
+      "f1": 0.43478260869565216
+     }
+    }
+   }
+  },
+  "cert-polska-energy-2025": {
+   "entities": {
+    "threat_actor": {
+     "tp": 2,
+     "fp": 1,
+     "fn": 0,
+     "precision": 0.6667,
+     "recall": 1,
+     "f1": 0.8
+    },
+    "malware": {
+     "tp": 5,
+     "fp": 29,
+     "fn": 1,
+     "precision": 0.1471,
+     "recall": 0.8333,
+     "f1": 0.25
+    },
+    "tool": {
+     "tp": 17,
+     "fp": 4,
+     "fn": 5,
+     "precision": 0.8095,
+     "recall": 0.7727,
+     "f1": 0.7907
+    }
+   },
+   "iocs": {
+    "tp": 32,
+    "fp": 35,
+    "fn": 8,
+    "precision": 0.4776,
+    "recall": 0.8,
+    "f1": 0.5981
+   },
+   "techniques": {
+    "tp": 38,
+    "fp": 16,
+    "fn": 6,
+    "precision": 0.7037,
+    "recall": 0.8636,
+    "f1": 0.7755
+   },
+   "relations": {
+    "stated": {
+     "strict": {
+      "tp": 13,
+      "fp": 50,
+      "fn": 14,
+      "precision": 0.2063,
+      "recall": 0.4815,
+      "f1": 0.2889
+     }
+    },
+    "with_enrichment": {
+     "strict": {
+      "tp": 13,
+      "fp": 50,
+      "fn": 14,
+      "precision": 0.20634920634920634,
+      "recall": 0.48148148148148145,
+      "f1": 0.28888888888888886
+     }
+    }
+   }
+  },
+  "cert-ua": {
+   "entities": {
+    "threat_actor": {
+     "tp": 1,
+     "fp": 5,
+     "fn": 0,
+     "precision": 0.1667,
+     "recall": 1,
+     "f1": 0.2857
+    },
+    "malware": {
+     "tp": 7,
+     "fp": 11,
+     "fn": 1,
+     "precision": 0.3889,
+     "recall": 0.875,
+     "f1": 0.5385
+    },
+    "tool": {
+     "tp": 1,
+     "fp": 1,
+     "fn": 1,
+     "precision": 0.5,
+     "recall": 0.5,
+     "f1": 0.5
+    }
+   },
+   "iocs": {
+    "tp": 35,
+    "fp": 14,
+    "fn": 16,
+    "precision": 0.7143,
+    "recall": 0.6863,
+    "f1": 0.7
+   },
+   "techniques": {
+    "tp": 3,
+    "fp": 1,
+    "fn": 6,
+    "precision": 0.75,
+    "recall": 0.3333,
+    "f1": 0.4615
+   },
+   "relations": {
+    "stated": {
+     "strict": {
+      "tp": 17,
+      "fp": 29,
+      "fn": 18,
+      "precision": 0.3696,
+      "recall": 0.4857,
+      "f1": 0.4198
+     }
+    },
+    "with_enrichment": {
+     "strict": {
+      "tp": 17,
+      "fp": 29,
+      "fn": 18,
+      "precision": 0.3695652173913043,
+      "recall": 0.4857142857142857,
+      "f1": 0.41975308641975306
+     }
+    }
+   }
+  },
+  "greyvibe-withsecure-2026": {
+   "entities": {
+    "threat_actor": {
+     "tp": 5,
+     "fp": 15,
+     "fn": 0,
+     "precision": 0.25,
+     "recall": 1,
+     "f1": 0.4
+    },
+    "malware": {
+     "tp": 7,
+     "fp": 86,
+     "fn": 2,
+     "precision": 0.0753,
+     "recall": 0.7778,
+     "f1": 0.1373
+    },
+    "tool": {
+     "tp": 15,
+     "fp": 8,
+     "fn": 17,
+     "precision": 0.6522,
+     "recall": 0.4688,
+     "f1": 0.5455
+    }
+   },
+   "iocs": {
+    "tp": 27,
+    "fp": 54,
+    "fn": 40,
+    "precision": 0.3333,
+    "recall": 0.403,
+    "f1": 0.3649
+   },
+   "techniques": {
+    "tp": 31,
+    "fp": 8,
+    "fn": 24,
+    "precision": 0.7949,
+    "recall": 0.5636,
+    "f1": 0.6596
+   },
+   "relations": {
+    "stated": {
+     "strict": {
+      "tp": 15,
+      "fp": 105,
+      "fn": 56,
+      "precision": 0.125,
+      "recall": 0.2113,
+      "f1": 0.1571
+     }
+    },
+    "with_enrichment": {
+     "strict": {
+      "tp": 15,
+      "fp": 105,
+      "fn": 56,
+      "precision": 0.125,
+      "recall": 0.2112676056338028,
+      "f1": 0.15706806282722513
+     }
+    }
+   }
+  },
+  "greyvibe-withsecure-web": {
+   "entities": {
+    "threat_actor": {
+     "tp": 2,
+     "fp": 6,
+     "fn": 0,
+     "precision": 0.25,
+     "recall": 1,
+     "f1": 0.4
+    },
+    "malware": {
+     "tp": 4,
+     "fp": 24,
+     "fn": 0,
+     "precision": 0.1429,
+     "recall": 1,
+     "f1": 0.25
+    },
+    "tool": {
+     "tp": 6,
+     "fp": 2,
+     "fn": 10,
+     "precision": 0.75,
+     "recall": 0.375,
+     "f1": 0.5
+    }
+   },
+   "iocs": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 2,
+    "precision": 1,
+    "recall": 0.3333,
+    "f1": 0.5
+   },
+   "techniques": {
+    "tp": 12,
+    "fp": 4,
+    "fn": 12,
+    "precision": 0.75,
+    "recall": 0.5,
+    "f1": 0.6
+   },
+   "relations": {
+    "stated": {
+     "strict": {
+      "tp": 13,
+      "fp": 38,
+      "fn": 23,
+      "precision": 0.2549,
+      "recall": 0.3611,
+      "f1": 0.2989
+     }
+    },
+    "with_enrichment": {
+     "strict": {
+      "tp": 13,
+      "fp": 38,
+      "fn": 23,
+      "precision": 0.2549019607843137,
+      "recall": 0.3611111111111111,
+      "f1": 0.2988505747126437
+     }
+    }
+   }
+  },
+  "industroyer2-eset-2022": {
+   "entities": {
+    "threat_actor": {
+     "tp": 1,
+     "fp": 12,
+     "fn": 0,
+     "precision": 0.0769,
+     "recall": 1,
+     "f1": 0.1429
+    },
+    "malware": {
+     "tp": 8,
+     "fp": 11,
+     "fn": 0,
+     "precision": 0.4211,
+     "recall": 1,
+     "f1": 0.5926
+    },
+    "tool": {
+     "tp": 5,
+     "fp": 3,
+     "fn": 3,
+     "precision": 0.625,
+     "recall": 0.625,
+     "f1": 0.625
+    }
+   },
+   "iocs": {
+    "tp": 13,
+    "fp": 8,
+    "fn": 5,
+    "precision": 0.619,
+    "recall": 0.7222,
+    "f1": 0.6667
+   },
+   "techniques": {
+    "tp": 10,
+    "fp": 2,
+    "fn": 6,
+    "precision": 0.8333,
+    "recall": 0.625,
+    "f1": 0.7143
+   },
+   "relations": {
+    "stated": {
+     "strict": {
+      "tp": 9,
+      "fp": 67,
+      "fn": 6,
+      "precision": 0.1184,
+      "recall": 0.6,
+      "f1": 0.1978
+     }
+    },
+    "with_enrichment": {
+     "strict": {
+      "tp": 9,
+      "fp": 67,
+      "fn": 6,
+      "precision": 0.11842105263157894,
+      "recall": 0.6,
+      "f1": 0.1978021978021978
+     }
+    }
+   }
+  },
+  "intelsq1-day0-html": {
+   "entities": {
+    "threat_actor": {
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "precision": 0,
+     "recall": 0,
+     "f1": 0
+    },
+    "malware": {
+     "tp": 1,
+     "fp": 4,
+     "fn": 2,
+     "precision": 0.2,
+     "recall": 0.3333,
+     "f1": 0.25
+    },
+    "tool": {
+     "tp": 1,
+     "fp": 2,
+     "fn": 8,
+     "precision": 0.3333,
+     "recall": 0.1111,
+     "f1": 0.1667
+    }
+   },
+   "iocs": {
+    "tp": 30,
+    "fp": 2,
+    "fn": 11,
+    "precision": 0.9375,
+    "recall": 0.7317,
+    "f1": 0.8219
+   },
+   "techniques": {
+    "tp": 8,
+    "fp": 2,
+    "fn": 3,
+    "precision": 0.8,
+    "recall": 0.7273,
+    "f1": 0.7619
+   },
+   "relations": {
+    "stated": {
+     "strict": {
+      "tp": 0,
+      "fp": 41,
+      "fn": 2,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0
+     }
+    },
+    "with_enrichment": {
+     "strict": {
+      "tp": 0,
+      "fp": 41,
+      "fn": 2,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0
+     }
+    }
+   }
+  },
+  "shinyhunters-gcb-2026": {
+   "entities": {
+    "threat_actor": {
+     "tp": 1,
+     "fp": 1,
+     "fn": 0,
+     "precision": 0.5,
+     "recall": 1,
+     "f1": 0.6667
+    },
+    "malware": {
+     "tp": 0,
+     "fp": 11,
+     "fn": 0,
+     "precision": 0,
+     "recall": 0,
+     "f1": 0
+    },
+    "tool": {
+     "tp": 5,
+     "fp": 3,
+     "fn": 3,
+     "precision": 0.625,
+     "recall": 0.625,
+     "f1": 0.625
+    }
+   },
+   "iocs": {
+    "tp": 16,
+    "fp": 8,
+    "fn": 5,
+    "precision": 0.6667,
+    "recall": 0.7619,
+    "f1": 0.7111
+   },
+   "techniques": {
+    "tp": 12,
+    "fp": 4,
+    "fn": 5,
+    "precision": 0.75,
+    "recall": 0.7059,
+    "f1": 0.7273
+   },
+   "relations": {
+    "stated": {
+     "strict": {
+      "tp": 1,
+      "fp": 64,
+      "fn": 12,
+      "precision": 0.0154,
+      "recall": 0.0769,
+      "f1": 0.0256
+     }
+    },
+    "with_enrichment": {
+     "strict": {
+      "tp": 1,
+      "fp": 64,
+      "fn": 12,
+      "precision": 0.015384615384615385,
+      "recall": 0.07692307692307693,
+      "f1": 0.02564102564102564
+     }
+    }
+   }
+  }
+ },
+ "micro": {}
+}

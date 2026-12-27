@@ -32,7 +32,11 @@ logger = logging.getLogger(__name__)
 # tier whose cost does not grow with the corpus.
 MIN_SIDE_PT = 48.0
 MIN_AREA_RATIO = 0.02
-MAX_ASPECT = 6.0
+# A banner or a rule is dropped by its shape.  6 also dropped the wide captures that
+# reports are full of: 7 images of the in-house reports were over it, from 6.2 to 12.6,
+# and the 5 screenshots among them held code or a file list, one of them the address
+# that serves the payload (docs/eval/ingestion-losses-983.md).
+MAX_ASPECT = 12.0
 
 # An image this large is a figure whatever the page around it is.
 #

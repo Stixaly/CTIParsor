@@ -51,3 +51,43 @@ The file holds counts only. No report content is in it.
 
 The setting stays off by default (ADR-0124, decision 1) until these types are
 annotated and their precision and recall can be measured.
+
+## Precision and recall, by reading (2026-12-27)
+
+The same extractor, alone, on 94 reports: the 8 in-house ones, 16 of AnnoCTR dev and 70 of AnnoCTR train
+(1,428,392 characters). AnnoCTR test was not read. A search listed each line with "mutex" or "mutant", and each line
+that looks like a command. **An AI assistant read them, not an analyst.**
+
+| Type | In the reports | Kept | Right | Precision | Recall |
+|---|--:|--:|--:|--:|--:|
+| `mutex`, rules of ADR-0124 as first written | 6 | 2 | 1 | 1/2 | 1/6 |
+| `mutex`, after the changes below | 6 | 5 | 5 | 5/5 | 5/6 |
+| `command_line` | not counted | 7 | 7 | 7/7 | low, see below |
+
+The changes for `mutex` come from this reading:
+
+- a no-break space at the end of the line had a right value refused;
+- "mutex value", "with the name" and the quoted key `"Mutex"` of a configuration were not read;
+- `'Use a mutex': True, 'Offline keylogger'` gave a false name, and `nan` is now read as "no value".
+
+The one still missed is `Mutex NAME:`, a bare word with no label.
+
+**`command_line` misses most commands.** 42 candidates are left out over both types, 40 of them in reports with
+commands, against 7 kept. One report has 31 of them: `reg` and `schtasks` lines whose layout holds a quote that is
+never opened, or a no-break space inside. Programs out of the list (`vssadmin`, `ssh`, `node`) are not candidates
+at all.
+
+### What these numbers are worth
+
+- **The new `mutex` rules were written on the reports that measure them.** 5/5 and 5/6 say that they work there, not
+  what they do on another report.
+- Six mutexes and seven commands are too few for a rate: no interval is given.
+
+### Decision
+
+The setting stays off by default. To turn it on needs an analyst's annotation on reports that were not used here.
+
+## Context of a value in a table
+
+The sentence of a value in a Markdown table is now its row under the header of its table, both as written. A value
+given in two tables keeps two sentences, each with its own header.

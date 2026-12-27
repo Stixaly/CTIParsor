@@ -127,14 +127,60 @@ SKIP_HEAVY_MODELS=1 python -m evaluation.campaign_fp_936 --run inhouse-936-<date
 
 Choix du seuil CyNER sur AnnoCTR dev : `python -m evaluation run --split dev ...`
 puis le même balayage (`sweep_cyner_threshold` travaille sur des documents
-quelconques ; le branchement AnnoCTR `--name` reste à faire).
+quelconques). Fait le 2026-12-27 : voir la section suivante.
+
+## Contrôle sur AnnoCTR dev (2026-12-27)
+
+Les deux corrections ont été choisies et mesurées sur les mêmes huit rapports internes. Elles sont appliquées
+ici telles quelles, sans réajuster le seuil, aux 16 rapports d'AnnoCTR dev. Le jeu de test n'est pas lu : la
+commande le refuse.
+
+```
+python -m evaluation.campaign_fp_936 --annoctr-run nerswap-e2e-base
+```
+
+Correspondance des types annotés :
+
+| AnnoCTR | CTIParsor | Mesuré ici |
+|---|---|---|
+| MALWARE | malware | oui |
+| GROUP | threat_actor | oui |
+| (aucun) | campaign | **non mesurable** : AnnoCTR n'annote ni campagne, ni opération, ni incident |
+
+Run `nerswap-e2e-base` (2026-11-11, modèle qualifié, configuration de l'époque). Écarts appariés par rapport,
+intervalle bootstrap à 95 %, 2 000 tirages :
+
+| Correction | Type | P | R | F1 | FP | Écart de P | Écart de R | Écart de F1 |
+|---|---|---:|---:|---:|---:|---|---|---|
+| aucune | malware | 0,205 | 0,872 | 0,332 | 132 | | | |
+| aucune | threat_actor | 0,326 | 0,938 | 0,484 | 31 | | | |
+| CyNER ≥ 0,763 | malware | 0,213 | 0,846 | 0,340 | 122 | +0,008 [−0,007 ; +0,020] | −0,026 [−0,094 ; 0] | +0,009 [−0,016 ; +0,024] |
+| CyNER ≥ 0,763 | threat_actor | 0,326 | 0,875 | 0,475 | 29 | −0,001 [−0,039 ; +0,055] | −0,063 [−0,200 ; 0] | −0,009 [−0,066 ; +0,056] |
+| spaCy non confirmé retiré | malware | 0,241 | 0,872 | 0,378 | 107 | **+0,036 [+0,019 ; +0,053]** | 0 | **+0,046 [+0,023 ; +0,068]** |
+| spaCy non confirmé retiré | threat_actor | 0,326 | 0,938 | 0,484 | 31 | 0 | 0 | 0 |
+
+Le run plus ancien `sel-dev` donne le même résultat pour les malwares (seuil : +0,008 [−0,007 ; +0,020] ; spaCy :
++0,034 [+0,017 ; +0,048]). Pour les acteurs, le seuil y gagne +0,015 [+0,006 ; +0,026] de précision sans perte.
+
+**Lecture.**
+
+- **Le seuil CyNER ne se transfère pas.** Sur le run le plus récent, aucun gain n'est démontré et du rappel est perdu.
+  Il n'est pas adopté.
+- **Le retrait des malwares que seul spaCy propose se transfère** : 25 faux positifs de moins, aucun vrai perdu.
+  Sur les rapports internes, il en perdait deux. Il n'est pas activé ici : il faut d'abord mesurer son effet sur
+  les relations et sur le bundle, avec le modèle.
+
+**Limites.**
+
+- Ces runs s'arrêtent avant l'étape 4 : le score porte sur les entités, pas sur les objets du bundle.
+- 16 rapports, 39 malwares et 16 acteurs : un acteur perdu change le rappel de 0,06.
+- L'effet sur les relations n'est pas mesuré : AnnoCTR n'en annote pas.
 
 ## Reste ouvert
 
 - Re-mesure end-to-end après correction (commandes ci-dessus), avec le plancher
   de rappel malware 0,90 à contrôler sur le score du nouveau run.
-- Choix du seuil CyNER sur AnnoCTR dev (branchement `--name` de
-  `campaign_fp_936`).
+- Effet du retrait des malwares que seul spaCy propose, sur les relations et le bundle.
 - `docs/support-policy.md` (mentionné par l'issue) est hors des claims de cette
   feature : à mettre à jour par le coordinateur.
 - Hors périmètre : #935 (relations, 2 041 FP), #672, #671.
