@@ -508,6 +508,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "A property of a STIX object whose precision was never measured is no longer written: malware_types, "
      "primary_motivation, indicator_types and the others, except is_family (ADR-0139 amended; #975)",
      "mapping"),
+    ("9d97947c", "2026-12-27",
+     "A relationship is marked x_assertion_epoch=past only when its quote holds a year or a word such as "
+     "'previously'; a verb in the past tense alone gives current (#954)",
+     "extraction"),
 )
 
 

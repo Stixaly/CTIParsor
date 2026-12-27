@@ -10,6 +10,7 @@ apart from its context (ADR-0028).
 """
 import json
 import logging
+import re
 from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -210,6 +211,21 @@ def coerce_assertion(value: object) -> AssertionStatus:
         return AssertionStatus(**kwargs)
     except ValueError:
         return AssertionStatus()
+
+
+#: What places a claim in time.  The past tense alone does not: reports are written in it.  The year of a CVE id is
+#: no date.  The words are English; a year is read in any language.
+_TIME_CUE = re.compile(r"(?<![0-9A-Za-z_])(?:(?:19|20)\d\ds?|previously|formerly|historically|in the past|no longer"
+                       r"|used to be|until|earlier|former|years ago|once used)(?![0-9A-Za-z_])", re.IGNORECASE)
+_CVE_ID = re.compile(r"CVE\W{1,3}\d{4}\W\d{4,}", re.IGNORECASE)
+
+
+def epoch_backed_by(assertion: AssertionStatus, sentence: str) -> AssertionStatus:
+    """The status with `past` kept only when the quoted sentence places the claim in time (#954); `current`, the
+    default, otherwise.  The claim itself is never held for this: only a wrong mark is removed."""
+    if assertion.epoch != AssertionEpoch.PAST or _TIME_CUE.search(_CVE_ID.sub(" ", sentence)):
+        return assertion
+    return assertion.model_copy(update={"epoch": AssertionEpoch.CURRENT})
 
 
 def assertion_to_json(assertion: AssertionStatus | None) -> str | None:

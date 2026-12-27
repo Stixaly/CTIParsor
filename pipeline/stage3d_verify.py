@@ -101,6 +101,7 @@ from models.schemas import (
     AssertionStatus,
     EvidenceLabel,
     coerce_assertion,
+    epoch_backed_by,
 )
 from pipeline import decisions
 from pipeline.coref import CorefResolution, references_to
@@ -1082,7 +1083,11 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
             # DENIES is verified=true with polarity=denied — kept and marked, not
             # removed.  The founding word of a non-certain modality must be in the
             # quote (hence in evidence_text); without it the claim is held, not guessed.
-            assertion = _claim_assertion(v, rel)
+            stated = _claim_assertion(v, rel)
+            # A claim is past when the quote says when, not because its verb is in the past tense (#954).
+            assertion = epoch_backed_by(stated, quote)
+            if assertion is not stated:
+                llm_stats.bump("rel_assertion_past_unbacked")
             # Issue #670 — negative cases.  When hold_non_statement is on, the
             # verifier's `context` says what the quoted sentence IS; a sentence
             # that does not state the claim as a fact holds it for review
