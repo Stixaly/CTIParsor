@@ -81,7 +81,9 @@ def read(run_dir: Path, gold_dir: Path) -> tuple[list[Candidate], int, list[str]
         bundle = json.loads((run_dir / record["bundle_file"]).read_text(encoding="utf-8"))
         labels += [str(o.get("x_evidence_label") or "none") for o in bundle["objects"]
                    if o["type"] == "relationship" and o["relationship_type"] != "based-on"]
-        projection, _ = rr._bundle_projection(run_dir, record, run_format)
+        projection, reason = rr._bundle_projection(run_dir, record, run_format)
+        if projection is None:
+            raise SystemExit(f"{run_dir.name}: {document} cannot be scored: {reason}")
         official = official_counts(projection, golds[document])
         counts = [a + b for a, b in zip(counts, official, strict=True)]
     first: dict[tuple, Candidate] = {}       # of a repeated triple, the first relationship gives the score
