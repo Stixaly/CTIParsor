@@ -140,6 +140,7 @@ def test_a_checkpoint_resumes_only_the_same_question(job, monkeypatch, mock_llm,
     with pytest.raises(Killed):
         _run()
     killed.undo()
+    assert _checkpoint().exists()
     passages = len(asked)
     asked.clear()
     if change == "model":
@@ -159,6 +160,39 @@ def test_a_checkpoint_resumes_only_the_same_question(job, monkeypatch, mock_llm,
     status, entities, _, _ = _stored(job)
     assert status == "for_review" and not _checkpoint().exists()
     assert any(row[2] == "llm" for row in entities) == (change != "tlp")
+
+
+def _stage(db, stage):
+    with db.get_conn() as conn:
+        config = json.loads(conn.execute("SELECT run_config_json FROM jobs WHERE id=?", (JOB,)).fetchone()[0])
+    return next(s for s in config["stage_report"] if s["stage"] == stage)
+
+
+def test_a_resumed_report_tells_the_whole_story(job, monkeypatch, mock_llm, mock_llm_response, asked):
+    """One passage never answers, and one invented name is dropped: a run that resumes says the same as one that did
+    not stop, and it does not call Stage 3 a failure for the only passage it had left."""
+    answer = json.dumps({**mock_llm_response, "malware_families": ["SUNBURST", "Inventedware"]})
+    mock_llm.side_effect = lambda *a, **k: (
+        "garbage" if "Section 0" in str(a) and "Section 5" not in str(a) else answer)
+    _run()
+    stage3, doc = _stage(job, "3"), _stage(job, "3doc")
+    assert stage3["status"] == "ran" and stage3["counts"]["failed_chunks"] == 1
+    assert "Inventedware" in str(stage3["dropped_by_3b"])
+
+    _set(job, status="queued", worker_id="w1", bundle_json=None)
+    killed = _kill_in(monkeypatch, "during 3doc")
+    with pytest.raises(Killed):
+        _run()
+    killed.undo()
+    _set(job, status="queued", worker_id="w2")
+    asked.clear()
+    _run("w2")
+    again = _stage(job, "3")
+    assert asked and all("Section 0" in text for text in asked)
+    assert (again["status"], _stage(job, "3doc")["status"]) == (stage3["status"], doc["status"])
+    assert again["dropped_by_3b"][:len(stage3["dropped_by_3b"])] == (
+        stage3["dropped_by_3b"])
+    assert again["counts"]["extraction_ok"] == stage3["counts"]["extraction_ok"]
 
 
 def test_the_checkpoint_of_another_job_is_not_read(tmp_path):

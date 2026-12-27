@@ -36,7 +36,10 @@ The orchestrator could not do better by itself. It does not know when the result
 6. **A checkpoint answers the same question only.** Same job, same passages, same settings, models and prompts (the
    fingerprint of ADR-0059). The right to send the report to the provider is decided again before the file is read:
    a report that may no longer go there does not run Stage 3, and its checkpoint is not used.
-7. **A passage that failed is work left to do.** It is never in the file, so the next run asks it again.
+7. **A passage whose extraction failed is work left to do.** It is never in the file, so the next run asks it
+   again. A passage that was extracted but not verified is in the file, with its claims held for review.
+8. **The file holds the counters and the removals too**: calls made, verifications, what Stage 3b dropped and why.
+   The stage report then speaks of the whole report, not only of what the last run had left to do.
 
 ## Alternatives
 
@@ -47,10 +50,15 @@ The orchestrator could not do better by itself. It does not know when the result
 
 ## Consequences
 
-- A worker that dies between the last passage and the stored result costs the document-level call and the local
-  stages, not the passages.
+- When the worker itself dies (container stopped, machine lost) between the last passage and the stored result, the
+  next run repeats the document-level call and the local stages, not the passages.
+- When only the subprocess of the report dies (out of memory), its worker marks the job `failed`, as before. That is
+  final: the file goes, and a re-run is a new job that asks everything again.
+- Passages that were being read when a run died are asked again. Their calls count twice, and what Stage 3b dropped
+  from them can be listed twice.
 - The check of point 4 and the write are two steps. A worker that loses its job between them can write over its
   successor's file with its own answers to the same question. The successor reads the file once, at the start, and
   writes its own at its next save. No wrong answer can come from it.
-- The checkpoint of a job that is set aside after `JOB_MAX_ATTEMPTS` stays on disk until the report is deleted, by
+- The queue loop can fail a job without a run: after `JOB_MAX_ATTEMPTS`, or when the source file is missing or the
+  subprocess cannot start. A checkpoint left by an earlier run then stays on disk until the report is deleted, by
   hand or by `JOB_RETENTION_DAYS`.
