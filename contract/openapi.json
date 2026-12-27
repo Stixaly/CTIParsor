@@ -2328,6 +2328,13 @@
         "string"
       ]
     },
+    "GET /api/jobs/{}/bundle/meta response:200.signed_export": {
+      "required": false,
+      "types": [
+        "boolean",
+        "null"
+      ]
+    },
     "GET /api/jobs/{}/bundle/meta response:200.unreviewed": {
       "required": true,
       "types": [
@@ -2345,6 +2352,34 @@
       "types": [
         "string"
       ]
+    },
+    "GET /api/jobs/{}/bundle/signed": {
+      "deprecated": false
+    },
+    "GET /api/jobs/{}/bundle/signed param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/signed param:query:mode": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/signed response:200": {
+      "media": [
+        "application/json",
+        "application/zip"
+      ],
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/signed response:409": {
+      "media": []
     },
     "GET /api/jobs/{}/bundle/status": {
       "deprecated": false

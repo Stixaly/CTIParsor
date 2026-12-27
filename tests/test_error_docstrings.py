@@ -22,6 +22,7 @@ DOCUMENTED = {
     "pipeline.inbox_drop": ("InboxLayoutError",),
     "api.worker": ("BundleInvalidError", "FinalizeOvertaken"),
     "pipeline.web_capture": ("CaptureError", "CaptureUnavailable"),
+    "api.export_signing": ("SigningError",),
     "api.opencti_client": ("DestinationError", "TokenError", "ResponseError", "DraftUnsupportedError"),
     "api.taxii_client": (
         "TaxiiError", "TaxiiConfigError", "TaxiiAuthError", "TaxiiDestinationError",

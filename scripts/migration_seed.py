@@ -47,6 +47,9 @@ FIXTURES = ROOT / "tests" / "fixtures"
 # ("table.column") that stay NULL in every seeded row, and why.  The version
 # table is the migration runner's own, and so are its `_pre_vNNNN_<table>` copies.
 NOT_SEEDED: dict[str, str] = {
+    # NULL for a bundle an older release stored: the report is computed when asked for (#963, version 43)
+    "jobs.bundle_lint_json": "written with each bundle by the application, never by an older release",
+    "jobs.bundle_lint_counts": "written with each bundle by the application, never by an older release",
     # NULL keeps the report at the time it was sent: only a change of priority writes it (#683, version 41)
     "jobs.queue_from": "NULL for a report whose priority was never changed",
     # registered through the API (#684, version 42), and the queue a trigger fills once one is

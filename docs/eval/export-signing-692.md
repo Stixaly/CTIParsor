@@ -167,12 +167,32 @@ key headers (`PRIVATE KEY`). It is enforced across `SigningKeyMetadata`,
 `SignedExportEnvelope`, `VerificationResult`, and `TrustStore` load/save paths.
 Key-loading errors never echo PEM contents or passphrases.
 
+## Signed export from the application
+
+Once the installation has a key, an analyst downloads a signed export:
+
+1. Create the key and the trust store with `keygen` (above), then set `EXPORT_SIGNING_KEY_FILE`, `EXPORT_SIGNING_KEY_ID`,
+   `EXPORT_SIGNING_TRUST_STORE` and, for an encrypted key, `EXPORT_SIGNING_PASSPHRASE_FILE`
+   ([configuration](../configuration.md#signed-exports-692)).
+2. In the review page of a completed report, **Signed** downloads a ZIP. A script calls
+   `GET /api/jobs/{id}/bundle/signed`, with `?mode=reviewed_only` or `?mode=human_only` for the other exports.
+3. Give the recipient the **trust store** by a channel other than the export: it holds public keys only.
+4. The recipient extracts the ZIP and checks the file as it is:
+
+```bash
+python3 scripts/verify_export_signature.py verify \
+  --payload report_stix.json \
+  --signature report_stix.sig.json \
+  --trust-store trust-store.json
+```
+
+The files are read at each export: after `rotate` or `revoke`, change the settings that name the key; the key itself needs no
+restart. A retired, revoked or expired key signs nothing (503). A bundle older than the review is not signed either (409).
+
 ## Explicit limits
 
 - **No implicit key creation:** missing signing configuration produces
   `RuntimeError` (`signing_not_configured: ...`) or an `unverified`/`refused` result.
-- **No automatic API/UI export wiring or contract change:** this issue delivers
-  the reusable signing library, standalone CLI, specification, and tests without
-  modifying existing HTTP routes, CLI contracts, database schemas, or UI flows.
+- **Only the signed download is signed:** the other downloads and the pushes to OpenCTI and TAXII carry no signature.
 - **No revocation list distribution service:** operators distribute updated
   public trust store JSON files out of band.

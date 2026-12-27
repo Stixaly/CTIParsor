@@ -1270,3 +1270,26 @@ scope.
   with `fstat` to be a regular file with no group/other permission bits
   (`chmod 600`), printable ASCII/control-char checked, and never logged or
   printed in errors.
+
+## Signed exports (#692)
+
+```env
+# File of the Ed25519 private key that signs exports (PEM, chmod 600). Unset: no signed
+# export. Create it with `scripts/verify_export_signature.py keygen`; read at each export.
+# EXPORT_SIGNING_KEY_FILE=
+# Its passphrase, in a second chmod 600 file, when the key is encrypted.
+# EXPORT_SIGNING_PASSPHRASE_FILE=
+# The key's identifier in the trust store, and the trust store: the public file that says
+# whether the key may still sign (rotation, revocation, dates).
+# EXPORT_SIGNING_KEY_ID=
+# EXPORT_SIGNING_TRUST_STORE=
+```
+
+- **Off by default.** Without `EXPORT_SIGNING_KEY_FILE`, the route `GET /api/jobs/{id}/bundle/signed` answers 404, the button
+  does not appear, and every other download is the same as before.
+- **The key stays on the server.** Its file must be readable by its owner only (`chmod 600`); the installation refuses to sign
+  otherwise. Neither the API nor the logs show the key, its passphrase or their paths.
+- **Under Docker**, put the key and its passphrase in `./.secrets/` and mount them read-only on the `app` service in
+  `compose.override.yaml`, like the other secrets.
+
+The [signature guide](eval/export-signing-692.md) explains how to create the key and how a recipient checks a file.

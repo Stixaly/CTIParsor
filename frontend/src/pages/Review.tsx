@@ -18,7 +18,7 @@ import {
   createRelationship, updateRelationship, bulkUpdateRelationships,
   finalizeJob, finalizeJobQuick, sourceUrl, bulkUpdateEntities,
   fetchCoverageReportRules, detectionsExportUrl,
-  errorDetail, fetchThresholds, BundleRefusedError, apiFetch, fetchBundleMeta, fetchBundle,
+  errorDetail, fetchThresholds, BundleRefusedError, apiFetch, fetchBundleMeta, fetchBundle, downloadSignedBundle,
   fetchBundleStatus, waitForBundleCurrent, fetchBundleLedger,
   summaryUrl, summaryFilename, downloadNavigatorLayer, NAVIGATOR_DOMAINS, type NavigatorDomain,
 } from '../api/client'
@@ -1200,6 +1200,27 @@ export default function Review() {
     }
   }, [jobId, job?.original_filename, bundleMeta?.validation, bundleStale, bundleStatusCheck])
 
+  // ── the signed export (#692): the server's own bytes, never written again here ──
+  const handleDownloadSigned = useCallback(async () => {
+    if (!jobId) return
+    try {
+      const { blob, filename } = await downloadSignedBundle(jobId)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      try {
+        a.href = url
+        a.download = filename
+        document.body.appendChild(a)
+        a.click()
+      } finally {
+        a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 100)
+      }
+    } catch (e) {
+      alert(e instanceof BundleRefusedError ? e.summary() : errorDetail(e))
+    }
+  }, [jobId])
+
   // ── revalidate an `unknown` bundle (ADR-0111, #930) ────────────────────────
   // A quick finalize rebuilds and re-judges the bundle instead of leaving the
   // report in the "no verdict recorded" state.
@@ -1517,6 +1538,7 @@ export default function Review() {
         onCoverage={() => navigate(`/coverage/${jobId}`)}
         onFinalize={handleFinalize}
         onDownload={handleDownload}
+        onDownloadSigned={!readOnly && bundleMeta?.signed_export ? handleDownloadSigned : undefined}
         onDownloadSummary={handleDownloadSummary}
         onPrintSummary={handlePrintSummary}
         onDownloadNavigator={jobId ? handleDownloadNavigator : undefined}

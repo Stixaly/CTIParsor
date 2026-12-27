@@ -170,6 +170,8 @@ interface Props {
    *  verdict is `unknown` (#930). */
   onRevalidate?: () => void
   revalidating?: boolean
+  /** Set only when the server can sign an export (#692). */
+  onDownloadSigned?: () => void
   /** Download the readable Markdown summary of the report (ADR-0114). */
   onDownloadSummary: () => void
   /** Open the printable HTML summary in a new tab (ADR-0114). */
@@ -206,7 +208,7 @@ interface Props {
 
 export default function TopChrome({
   title, status, pendingCount, finalizing,
-  onBack, onGraph, onCoverage, onFinalize, onDownload, onDownloadSummary, onPrintSummary,
+  onBack, onGraph, onCoverage, onFinalize, onDownload, onDownloadSigned, onDownloadSummary, onPrintSummary,
   onDownloadNavigator, navigatorDownloading, onDownloadSigma,
   sigmaRuleCount, sigmaDownloading, reviewCompleted,
   bundleStale, bundleStatusCheck = 'ok', autoFinalizing,
@@ -742,6 +744,16 @@ export default function TopChrome({
               <Download size={14} />
               Human-reviewed only
             </button>
+            {onDownloadSigned && (
+              <button
+                className="btn-ghost"
+                onClick={onDownloadSigned}
+                title="Download the STIX bundle with its signature, in a ZIP. The signature proves where the file comes from and that nobody changed it, not that the extraction is right."
+              >
+                <Download size={14} />
+                Signed
+              </button>
+            )}
           </>
         ) : readOnly ? null : (
           <button

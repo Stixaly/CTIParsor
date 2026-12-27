@@ -549,6 +549,30 @@
         "all"
       ]
     },
+    "env EXPORT_SIGNING_KEY_FILE": {
+      "set": false,
+      "values": [
+        ""
+      ]
+    },
+    "env EXPORT_SIGNING_KEY_ID": {
+      "set": false,
+      "values": [
+        ""
+      ]
+    },
+    "env EXPORT_SIGNING_PASSPHRASE_FILE": {
+      "set": false,
+      "values": [
+        ""
+      ]
+    },
+    "env EXPORT_SIGNING_TRUST_STORE": {
+      "set": false,
+      "values": [
+        ""
+      ]
+    },
     "env EXTRACT_HOST_ARTIFACTS": {
       "set": false,
       "values": [

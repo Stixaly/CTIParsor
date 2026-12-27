@@ -2,10 +2,12 @@
 bundle-ledger routes of a job."""
 import base64
 import hashlib
+import io
 import json
 import mimetypes
 import os
 import re
+import zipfile
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -17,9 +19,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
+from api import export_signing
 from api.auth.deps import current_user
 from api.auth.store import User
 from api.baseline_store import EXCLUDED_LISTED
+from api.bundle_lint_store import stored_report
 from api.db import EVENT_DONE, EVENT_STAGE, _insert_progress_event, _lock, get_conn, now_iso, transaction
 from api.logging_config import error_text, get_logger, one_line
 from api.paths import output_dir, uploads_dir
@@ -1400,6 +1404,58 @@ def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM,
                                          **cache_headers})
 
 
+@router.get("/{job_id}/bundle/signed", responses={**_BUNDLE_REFUSED, 200: {
+    "description": "A ZIP archive: the export as `<report>_stix.json` and its detached signature as "
+                   "`<report>_stix.sig.json`.",
+    "content": {"application/zip": {}},
+}})
+@limiter.limit("10/minute")
+def get_signed_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM,
+                      user: User | None = Depends(current_user)):
+    """The export and its Ed25519 signature, in one archive (#692).  The signature covers the exact
+    bytes of the file in the archive: `scripts/verify_export_signature.py verify` checks them, and
+    refuses a file that was reformatted.
+
+    It proves where the file comes from and that nobody changed it, not that the extraction is right.
+    404 when no signing key is configured, 503 when the configured one cannot sign (the message names
+    the setting).  409 when the schemas refused the bundle, and when the stored bundle is older than
+    the review: finalize the report first, or name a `mode`, which is built from the current rows."""
+    if not export_signing.enabled():
+        raise HTTPException(404, "Export signing is not configured")
+    # Read before the bundle: a finalize that ends in between gives a newer bundle, never an old one
+    # that this check calls fresh.
+    with get_conn() as conn:
+        stale = bundle_is_stale(conn, job_id)
+    row, export_mode, built = _select_bundle_export(job_id, mode)
+    if built is None and stale:
+        raise HTTPException(409, "The stored bundle is older than the review: finalize the report, "
+                                 "then ask for the signed export again")
+    bundle, ledger, validation = _decode_bundle_export(row, built)
+    bundle_export.stamp_export_props(bundle, mode=export_mode, verdict=validation, ledger=ledger)
+    payload = json.dumps(bundle, indent=2, ensure_ascii=False).encode("utf-8")
+    try:
+        envelope = export_signing.sign(payload)
+    except export_signing.SigningError as exc:
+        logger.warning("[export] job %s: the export cannot be signed: %s", one_line(job_id), one_line(str(exc)))
+        raise HTTPException(503, f"The export cannot be signed: {exc}") from exc
+    logger.info("[export] job %s: export signed with key %s for user %s, sha256 %s",
+                one_line(job_id), envelope.key_id, user.id if user else "-", envelope.payload_sha256)
+
+    suffix = {"reviewed_only": "_stix_accepted_only", "human_only": "_stix_human_reviewed"}.get(export_mode, "_stix")
+    stem = summary_filename(row["original_filename"], "markdown").removesuffix("_summary.md") + suffix
+    ascii_stem = summary_filename_ascii(row["original_filename"], "markdown").removesuffix("_summary.md") + suffix
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(f"{ascii_stem}.json", payload)
+        zf.writestr(f"{ascii_stem}.sig.json", json.dumps(envelope.to_dict(), indent=2))
+    disposition = f'attachment; filename="{ascii_stem}_signed.zip"'
+    if stem != ascii_stem:
+        disposition += f"; filename*=UTF-8''{quote(stem + '_signed.zip', safe='')}"
+    return Response(archive.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": disposition, "Cache-Control": "no-store",
+                             "X-Bundle-Validation": validation, "X-Export-Mode": export_mode})
+
+
 @router.get("/{job_id}/bundle/status", response_model=BundleStatus, response_model_exclude_unset=True)
 def get_bundle_status(job_id: str):
     """Whether the stored bundle is the one the job's current rows build (#1063).
@@ -1435,7 +1491,9 @@ def get_bundle_meta(job_id: str):
         if not row:
             raise HTTPException(404, "Job not found")
         counts = bundle_export.review_counts(conn, job_id)
+    signed = {"signed_export": True} if export_signing.enabled() else {}
     return {
+        **signed,
         "validation": (row["bundle_validation"] if row["has_bundle"] else None) or "unknown",
         "export_mode": bundle_export.resolve_export_mode(None, row["bundle_build_json"]),
         "counts": counts,
@@ -1501,10 +1559,13 @@ def get_bundle_ledger(request: Request, job_id: str, mode: str | None = _MODE_PA
 )
 @limiter.limit("10/minute")
 def get_bundle_lint(request: Request, response: Response, job_id: str) -> LintResult:
-    """Check the stored bundle and its mapping ledger on demand without changing Stage 5's verdict."""
+    """The consistency report of the stored bundle and its mapping ledger, which never changes Stage 5's verdict.
+
+    It is written with the bundle (#963); for a bundle stored before that, or when the rules changed since, it is
+    computed here."""
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT bundle_json, bundle_ledger_json, bundle_validation, bundle_validation_errors "
+            "SELECT bundle_json, bundle_ledger_json, bundle_lint_json, bundle_validation, bundle_validation_errors "
             "FROM jobs WHERE id=?", (job_id,),
         ).fetchone()
     if not row:
@@ -1513,6 +1574,10 @@ def get_bundle_lint(request: Request, response: Response, job_id: str) -> LintRe
         raise HTTPException(404, "Bundle not yet available")
     if row["bundle_validation"] == "invalid":
         raise _bundle_refused(_stored_errors(row["bundle_validation_errors"]))
+    response.headers["Cache-Control"] = "no-store"
+    report = stored_report(row["bundle_lint_json"])
+    if report is not None:
+        return report
     try:
         bundle = json.loads(row["bundle_json"])
     except (ValueError, RecursionError) as exc:
@@ -1521,7 +1586,6 @@ def get_bundle_lint(request: Request, response: Response, job_id: str) -> LintRe
         ledger = json.loads(row["bundle_ledger_json"]) if row["bundle_ledger_json"] else None
     except (ValueError, RecursionError):
         ledger = {}  # Bad ledger; the remaining rules can still run.
-    response.headers["Cache-Control"] = "no-store"
     return lint_bundle(bundle, ledger)
 
 

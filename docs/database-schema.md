@@ -78,6 +78,7 @@ is not falsely marked `recognised` instead of running.
 | 40 | `export_destinations.max_pap`: the most restrictive PAP a destination accepts; existing rows get AMBER | 0118 (#677) |
 | 41 | `jobs.priority` (0 low, 1 normal, 2 high; default 1) and `jobs.queue_from`, the time the queue takes the report from when it is not `created_at` | 0046 (#683) |
 | 42 | `webhook_destinations`, `webhook_deliveries` (one row per event and destination) and the trigger `jobs_webhook_event`, which writes them in the transaction of the status change; no existing table changes | 0157 (#684) |
+| 43 | `jobs.bundle_lint_json` (the consistency report of the stored bundle, written with it) and `jobs.bundle_lint_counts` (its findings per rule); NULL for a bundle stored before | #963 |
 
 Index builds in a migration run inside its transaction — `CREATE INDEX`, not
 `CONCURRENTLY`, which PostgreSQL refuses inside a transaction block and which
@@ -123,6 +124,8 @@ CREATE TABLE jobs (
     worker_id       TEXT,           -- which worker claimed this job (ADR-0046)
     heartbeat_at    TEXT,           -- last time that worker reported alive;
                                     -- stale past WORKER_LEASE_TIMEOUT_S -> requeued
+    bundle_lint_json   TEXT,        -- the consistency report on bundle_json (#963),
+    bundle_lint_counts JSONB,       -- and its findings per rule, for /metrics
     bundle_ledger_json TEXT,        -- what Stage 4 did with each row (ADR-0061):
                                     -- the Graph page's bundle view reads it
     bundle_validation TEXT,         -- Stage 5's verdict on bundle_json (ADR-0084):
