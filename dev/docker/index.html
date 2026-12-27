@@ -14,7 +14,7 @@
         <link rel="prev" href="../project/changelog/">
       
       
-        <link rel="next" href="../deployment/">
+        <link rel="next" href="../inbox/">
       
       
         
@@ -639,6 +639,8 @@
       
         
       
+        
+      
     
     
     
@@ -961,6 +963,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../inbox/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Drop Folder
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -9775,6 +9805,7 @@ decisions behind the containerization itself.</p>
 <li><code>bootstrap</code>: one-shot initialisation (models, corpora, rule store), the <code>worker</code> image and the same hardening.</li>
 <li><code>ollama</code>: a local LLM with no published port, reachable by <code>app</code> at <code>http://ollama:11434</code>.</li>
 <li><code>proxy</code>: TLS + password (nginx, unprivileged) in front of <code>app</code>; the only thing worth publishing on a network.</li>
+<li><code>inbox</code>: imports the files deposited in a folder (<a href="../inbox/">drop folder</a>); it is in <code>compose.inbox.yaml</code>, not in a profile.</li>
 <li><code>monitoring</code> adds Prometheus and Grafana. Follow the <a href="../operations/#grafana-dashboard-and-monitoring-profile-945">monitoring instructions</a> to set the admin password or restore the full Grafana image.</li>
 <li><strong>Not in the images</strong>: the models (2.6 GB) and corpora (0.2 GB) are downloaded once into <code>cti-cache</code> by <code>bootstrap</code>, so a code change rebuilds in minutes. <code>docs/</code>, <code>tests/</code>, <code>evaluation/</code>, <code>fuzz/</code> are left out too (<code>.dockerignore</code>, and the Dockerfile copies explicit paths, not <code>COPY . /app/</code>).</li>
 </ul>

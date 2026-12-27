@@ -637,6 +637,8 @@
       
         
       
+        
+      
     
     
     
@@ -697,6 +699,34 @@
     
   
     Docker
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../inbox/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Drop Folder
   
 
     
@@ -9618,8 +9648,9 @@
 
 <h1 id="atomic-drop-folder-inbox-and-quarantine-contract-693">Atomic Drop-Folder Inbox and Quarantine Contract (#693)<a class="headerlink" href="#atomic-drop-folder-inbox-and-quarantine-contract-693" title="Permanent link">&para;</a></h1>
 <p>This document defines the stdlib-only drop-folder ingestion and quarantine
-contract implemented in <code>pipeline/inbox_drop.py</code> and exposed for local runs by
-<code>scripts/inbox_drop_worker.py</code>. It complements operational guidance in
+contract implemented in <code>pipeline/inbox_drop.py</code>. The service that creates reports
+from it is <code>api/inbox.py</code> (<a href="../../inbox/">drop folder</a>); <code>scripts/inbox_drop_worker.py</code>
+runs it locally without the application. It complements operational guidance in
 <a href="../../operations/">operations.md</a> and the surface boundaries in
 <a href="../../support-policy/">support-policy.md</a>.</p>
 <h2 id="why-stable-size-for-2-seconds-is-unsafe">Why "stable size for 2 seconds" is unsafe<a class="headerlink" href="#why-stable-size-for-2-seconds-is-unsafe" title="Permanent link">&para;</a></h2>
@@ -9687,21 +9718,21 @@ as standalone ingestion candidates.</p>
 <code>incoming/</code> and then create a regular, non-symlink <code>&lt;filename&gt;.ready</code> marker
 alongside it. Files missing <code>&lt;filename&gt;.ready</code> yield <code>skipped_partial</code>
 (<code>missing_ready_marker</code>) and stay untouched.</p>
-<p>The <code>.ready</code> marker is removed <strong>only after</strong> the file has been moved out to
-<code>done/</code> or <code>rejected/</code> — never before enqueue succeeds.</p>
+<p>The <code>.ready</code> marker is removed <strong>only after</strong> the enqueue is recorded, or the file
+is in <code>rejected/</code> — never before enqueue succeeds.</p>
 <h2 id="atomic-multi-worker-claiming">Atomic multi-worker claiming<a class="headerlink" href="#atomic-multi-worker-claiming" title="Permanent link">&para;</a></h2>
 <ol>
 <li>Before claiming or moving any ready entry, the worker checks free disk space
    against <code>min_free_bytes</code>. Insufficient space yields <code>deferred_disk_full</code>
    (<code>insufficient_disk_space</code>) without modifying <code>incoming/</code>.</li>
-<li>The worker claims an entry atomically using <code>os.replace(incoming, claim_path)</code>
+<li>The worker writes <code>&lt;claim_path&gt;.meta.json</code> atomically (temp file + fsync +
+   <code>os.replace</code>) with <code>enqueued_job_id: null</code>, then claims the entry atomically using <code>os.replace(incoming, claim_path)</code>
    where <code>claim_path</code> lives in <code>processing/</code> as
    <code>&lt;stem&gt;.&lt;worker_id&gt;.&lt;token&gt;.claim&lt;ext&gt;</code>.</li>
 <li>If <code>os.replace</code> raises <code>FileNotFoundError</code>, another worker won the race; the
    losing worker skips cleanly without error or double-enqueue.</li>
 <li>Immediately after claiming, the worker hashes the claimed file in 64 KiB
-   chunks and writes <code>&lt;claim_path&gt;.meta.json</code> atomically (temp file + fsync +
-   <code>os.replace</code>) with <code>enqueued_job_id: null</code>.</li>
+   chunks and adds the digest to <code>&lt;claim_path&gt;.meta.json</code>.</li>
 </ol>
 <h2 id="deduplication-and-durable-enqueue-handoff">Deduplication and durable enqueue handoff<a class="headerlink" href="#deduplication-and-durable-enqueue-handoff" title="Permanent link">&para;</a></h2>
 <p><code>state/ledger.lock</code> is locked with an exclusive inter-process <code>fcntl.flock</code>
@@ -9715,11 +9746,12 @@ around:</p>
 <p>Duplicate content (same SHA-256 under any filename) is moved to <code>rejected/</code> with
 <code>status="duplicate"</code>, <code>reason_code="duplicate_content"</code>, and <code>prior_job_id</code>
 recorded in <code>&lt;dest&gt;.reason.json</code>. Only after <code>ledger.jsonl</code> is fsynced does the
-worker move the claimed file to <code>done/</code>, remove <code>&lt;claim_path&gt;.meta.json</code>, and
-clean up <code>.ready</code>/<code>.tlp</code> sidecars.</p>
+worker clean up <code>.ready</code>/<code>.tlp</code> sidecars, move the claimed file to <code>done/</code>, and
+remove <code>&lt;claim_path&gt;.meta.json</code>.</p>
 <h2 id="crash-recovery">Crash recovery<a class="headerlink" href="#crash-recovery" title="Permanent link">&para;</a></h2>
 <p><code>InboxDropProcessor.recover_stale_claims(now_epoch=None)</code> scans <code>processing/</code>
-for <code>.meta.json</code> journals older than <code>claim_stale_seconds</code>:</p>
+for <code>.meta.json</code> journals older than <code>claim_stale_seconds</code>. A worker holds a lock on the
+file it has claimed: while it runs, however slow, its claim is left alone.</p>
 <ul>
 <li><strong>Crash after enqueue</strong> (<code>enqueued_job_id</code> present in <code>.meta.json</code> or in
   <code>state/ledger.jsonl</code>): moves the claimed file to <code>done/</code> without re-enqueuing,
@@ -9732,7 +9764,10 @@ for <code>.meta.json</code> journals older than <code>claim_stale_seconds</code>
   <code>reason_code="returned_to_incoming"</code>.
   A file deposited under the same name meanwhile is never overwritten, except on a
   filesystem without hard links (FAT), where a deposit made between the check and the
-  rename still can be.</li>
+  rename still can be.
+  Under another name, the file gets its own <code>.tlp</code> and <code>.ready</code>, so its marking follows it.</li>
+<li><strong>Journal without a claim</strong> (a crash before the file was taken, or after it left):
+  removes the journal, and the sidecars of an enqueued file.</li>
 <li><strong>Unreadable journal</strong> (a <code>.meta.json</code> a crash cut short): quarantines the claim
   with <code>reason_code="unreadable_claim_metadata"</code>. Its original name and marking are
   lost, so it is not returned under the default marking.</li>
@@ -9746,8 +9781,8 @@ skipped.</p>
 <li><strong>Symlinks</strong>: checked with <code>os.lstat</code> / <code>stat.S_ISLNK</code> immediately; symlink
   targets are never opened, hashed, or deleted. The symlink entry itself is
   moved to <code>rejected/</code> with <code>reason_code="symlink_refused"</code> and a
-  <code>.reason.json</code> sidecar. Symlinked <code>.ready</code> and <code>.tlp</code> sidecars are refused
-  the same way.</li>
+  <code>.reason.json</code> sidecar. A symlinked <code>.ready</code> is refused the same way, a
+  symlinked <code>.tlp</code> with <code>invalid_tlp_sidecar</code>.</li>
 <li><strong>Unsafe filenames</strong>: names containing <code>/</code>, <code>\</code>, <code>..</code>, NUL, or ASCII control
   characters are rejected with <code>unsafe_filename</code> without opening them.</li>
 <li><strong>Subdirectories</strong>: when <code>recursive=False</code> (default), subdirectories in
@@ -9813,8 +9848,8 @@ local IDs (<code>local-&lt;sha256[:12]&gt;</code>) in <code>&lt;root&gt;/state/e
 <h2 id="scope-limits">Scope limits<a class="headerlink" href="#scope-limits" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Non-recursive by default (<code>recursive=False</code>).</li>
-<li>Local single-pass CLI only; does not start a background daemon or connect to
-  PostgreSQL or the HTTP API.</li>
+<li><code>scripts/inbox_drop_worker.py</code> is a local single-pass CLI: it does not connect to
+  PostgreSQL or the HTTP API. <code>api/inbox.py</code> creates the reports.</li>
 <li>No change to the HTTP API, database schema, or STIX output contracts.</li>
 </ul>
 
