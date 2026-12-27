@@ -12,7 +12,8 @@ printed or written.  The causes come in three kinds:
 
 A figure counts once, under the first test of the triage that drops it.  "Text under a scan" lists each page
 an image covers for at least half and that has a text layer: the two numbers (share covered, characters) are
-what the scan rule is chosen on.
+what the scan rule is chosen on.  When a `gold.json` is beside the report, the sentences it quotes as
+evidence are searched in the text read: this is the only measure of the order of the words.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ import json
 import sys
 import unicodedata
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 
 import pdfplumber
@@ -28,6 +30,7 @@ from bs4 import BeautifulSoup
 
 from pipeline import stage1_ingestion as stage1
 from pipeline import stage1f_figures as figures
+from pipeline.evidence_span import locate, stated_in, words
 
 #: A line in the margins of this share of the pages (three at least) is a running header.
 _RUNNING_SHARE = 0.3
@@ -76,6 +79,34 @@ def word_losses(written: list[str], read: str) -> dict[str, int]:
     return out
 
 
+def quote_losses(quotes: Iterable[str], read: str) -> dict[str, int]:
+    """What became of the sentences an annotator quoted from the document: "whole" when nine words in ten
+    are found together, "scattered" when the words are all in the text but with others between them, and
+    "missing" when some are not in the text.  A quote of less than three words is left out."""
+    spoken = words(read)
+    known = set(spoken.split())
+    out = {"quotes": 0, "whole": 0, "scattered": 0, "missing": 0}
+    for quote in sorted(set(quotes)):
+        parts = words(quote).split()
+        if len(parts) < 3:
+            continue
+        out["quotes"] += 1
+        if locate(quote, read, min_coverage=0.9) or stated_in(quote, spoken):
+            out["whole"] += 1
+        else:
+            out["scattered" if known.issuperset(parts) else "missing"] += 1
+    return out
+
+
+def _quotes_of(path: Path) -> list[str]:
+    """The quotes of the gold beside a report, [] when there is none."""
+    gold = path.with_name("gold.json")
+    if not gold.is_file():
+        return []
+    techniques = json.loads(gold.read_text(encoding="utf-8")).get("techniques", [])
+    return [t["quote"] for t in techniques if isinstance(t.get("quote"), str)]
+
+
 def measure_pdf(path: Path) -> dict:
     """The counts of one PDF."""
     written: list[str] = []
@@ -121,10 +152,12 @@ def measure_pdf(path: Path) -> dict:
             lines = page.extract_text_lines(return_chars=False) if chars else []
             margins.append([(float(line["top"]), line["text"]) for line in lines
                             if float(line["bottom"]) <= margin or float(line["top"]) >= low])
+    read = stage1.ingest(str(path))
     return {"format": "pdf", "pages": len(margins), "characters": text_chars, "images": dict(causes),
             "elongated": sorted(elongated), "scanned_pages": scanned, "pages_without_text": blank,
             "text_under_a_scan": under_scan, "running_header_characters": _running_lines(margins),
-            "word_losses": word_losses(written, unicodedata.normalize("NFKC", stage1.ingest(str(path))))}
+            "word_losses": word_losses(written, unicodedata.normalize("NFKC", read)),
+            "evidence_quotes": quote_losses(_quotes_of(path), read)}
 
 
 def measure_html(path: Path) -> dict:
@@ -137,7 +170,8 @@ def measure_html(path: Path) -> dict:
         if not tag.decomposed and tag.find_parent(("article", "main")) is None:
             tag.decompose()
     article = len("".join(stage1.html_to_text(str(soup)).split()))
-    return {"format": "html", "characters": whole, "furniture_characters": whole - article, "images_not_read": images}
+    return {"format": "html", "characters": whole, "furniture_characters": whole - article, "images_not_read": images,
+            "evidence_quotes": quote_losses(_quotes_of(path), stage1.ingest(str(path)))}
 
 
 def measure(paths: list[Path]) -> list[dict]:

@@ -33,6 +33,15 @@ def test_words_are_absent_or_broken():
     assert losses.word_losses(["malware", "malware", "ransom"], "malware")["absent"] == 1
 
 
+def test_a_quote_cut_by_a_side_column_is_scattered():
+    quote = "The group relied on newly registered domains for each of its campaigns against the sector."
+    cut = quote.replace("registered", "registered\nSide note about another report and its own infrastructure\n")
+    assert losses.quote_losses([quote], f"Before. {quote} After.")["whole"] == 1
+    assert losses.quote_losses([quote], cut)["scattered"] == 1
+    assert losses.quote_losses([quote, "Two words"], quote.replace("campaigns", "")) == {
+        "quotes": 1, "whole": 0, "scattered": 0, "missing": 1}
+
+
 def test_a_running_header_is_counted_whatever_its_page_number():
     pages = [[(10.0, f"Report 2026 - {n}")] for n in range(4)] + [[(10.0, "Only once")]]
     assert losses._running_lines(pages) == 4 * len("Report 2026 - 0")
