@@ -21,7 +21,7 @@ A relationship of the reference is counted by the sentence that states it.
 | | after | 7 | 2 | 3 | 14 |
 | Another reference, such as "it" (63) | before | 26 | 3 | 6 | 28 |
 | | after | 26 | 3 | 7 | 27 |
-| With both names (231) | before | 75 | 34 | 52 | 70 |
+| No reference to resolve (231) | before | 75 | 34 | 52 | 70 |
 | | after | 77 | 32 | 51 | 71 |
 
 ## What it shows
@@ -31,7 +31,8 @@ instead of being lost. Among the sentences with a reference, the counts of right
 move. The two more right ones are in sentences that need no reference: they are probably a side effect of the changed prompt,
 not a success of the feature.
 
-The main loss is elsewhere: 41 of the 89 relationships stated with a reference are never proposed by the extraction, so no check can save them.
+The main loss is elsewhere: 41 of the 89 relationships stated with a reference are
+neither shipped nor held. Better references do not bring them back.
 
 ## Limits
 
