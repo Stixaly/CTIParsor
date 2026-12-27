@@ -182,3 +182,20 @@ python -m evaluation.gold_fields compare A.json B.json  # two annotators of one 
 
 `compare` gives an `agreement` per field, on the entries that both annotated, and `null` when there are none.
 `type_quote` is free text: it is counted, not compared.
+
+## 9. Rulings
+
+The maintainer settled these points on 2026-11-07, for the whole set, and the gold follows them. They were written here on
+2026-12-27, after a second annotation showed that the guide did not say them
+([annotation-agreement-2026-12.md](annotation-agreement-2026-12.md)). The version of the guide does not change, because no
+gold does.
+
+* **System command or utility that the report shows the attacker using** (`certutil`, `dd`, `ssh`): a `tool`.
+* **Malware or group cited only as history**: an entity when the report links it to the actor. Not one when the name appears
+  only in a list of tests.
+* **Possible capability** ("may", "could"): annotated as a fact.
+* **ATT&CK Mobile techniques**: annotated, when the report is about phones.
+* **File name alone and full path of the same file**: two IoCs when the report gives both.
+* **Versions of a malware**: aliases of the family. Industroyer and Industroyer2 stay two entries.
+* **A script and the malware it launches, shown together only in a figure**: a relationship when the figure shows the link.
+* **State service, or one of its units, to which a group is attributed**: a `threat_actor`.
