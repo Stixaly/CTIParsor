@@ -649,3 +649,5 @@ def test_the_citations_go_to_a_local_file_and_never_to_the_published_report(tmp_
     assert [r["quote"] for r in js.loads(quotes.read_text(encoding="utf-8"))] == [sentence, sentence]
     published = "".join([js.dumps(report), *(p.read_text(encoding="utf-8") for p in (out, out.with_suffix(".json")))])
     assert sentence not in published
+    with pytest.raises(bench.BenchError, match="docs/"):
+        bench.run_bench(gold_root=tmp_path, quotes_path=tmp_path / "docs" / "quotes.json")

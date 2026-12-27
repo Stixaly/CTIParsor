@@ -1,4 +1,6 @@
 """#1759 — a word that a PDF cuts at the end of a line is one word for the citation checks."""
+import time
+
 import pytest
 
 from pipeline.evidence_span import locate, stated_in, words
@@ -20,9 +22,26 @@ def test_an_exact_quote_of_a_cut_word_is_found_and_located(hyphen, end):
     assert span.exact and text[span.start:span.end] == text[text.index("The report"):text.index(". The end")]
 
 
-@pytest.mark.parametrize("quote", ["sold by a third-party vendor in Asia", "sold by a third party vendor in Asia"])
-def test_a_compound_cut_at_its_own_hyphen_is_still_found(quote):
-    assert stated_in(quote, words("The kit is sold by a third\u2011\nparty vendor in Asia."))
+@pytest.mark.parametrize("compound", ["third-party", "third party"])
+def test_each_cut_of_a_sentence_is_read_on_its_own(compound):
+    text = "Kits.\nThe two com\u2011\npanies and a third\u2011\nparty vendor sell the ex\u2011\nploit. End."
+    quote = f"The two companies and a {compound} vendor sell the exploit."
+    assert stated_in(quote, words(text))
+    span = locate(quote, text)
+    assert span.exact and text[span.start:span.end] == text[6:-5]
+
+
+def test_a_quote_with_one_wrong_word_is_located_by_its_right_part():
+    text = "The two com\u2011\npanies and a third\u2011\nparty vendor sell the ex\u2011\nploit in Asia."
+    span = locate("The two companies and a third-party vendor sell the exploit in Europe", text)
+    assert not span.exact and text[span.start:span.end].endswith("ploit in")
+
+
+def test_a_hostile_text_and_quote_stay_cheap():
+    text = "a\u2011\n" * 40_000
+    start = time.perf_counter()
+    assert not stated_in("a " * 300 + "b", words(text))
+    assert time.perf_counter() - start < 5
 
 
 def test_a_quote_that_copies_the_cut_is_still_found():
@@ -32,8 +51,6 @@ def test_a_quote_that_copies_the_cut_is_still_found():
 @pytest.mark.parametrize("quote", [
     "The report was not written with threat intelligence companies in May",
     "The report was written with threat intelligence company in May",
-    # Out of one reading into the other: the end of the text, then its beginning.
-    "in May The end Intro The report",
 ])
 def test_a_quote_the_report_does_not_say_stays_refused(quote):
     assert not stated_in(quote, words(_cut("\u2011")))

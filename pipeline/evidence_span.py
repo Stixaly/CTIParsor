@@ -27,6 +27,24 @@ _MD_LINK = re.compile(r"\[([^\[\]\n]*)\]\([^)\s]*\)?")
 # typographic hyphens a converter keeps there.  The ASCII one is not read: Stage 1 joins it on one line and
 # keeps the hyphen (`_join_hyphen_linebreaks`), so nothing tells a cut word from a compound any more.
 _CUT_WORD = re.compile(r"(?<=[^\W\d_])[\u2010\u2011\u00ad][ \t]*\r?\n[ \t]*(?=[^\W\d_])")
+# What stands for that cut in the comparison forms.  The text does not say whether the hyphen belongs to a
+# compound ("third-party") or only to the page ("com-panies"), so `_search` reads each cut both ways.
+_CUT = "\x02"
+_WORD_OR_CUT = re.compile(rf"[^\W_]+(?:{_CUT}[^\W_]+)*")
+
+
+def _search(needle: str, text: str) -> tuple[int, int] | None:
+    """Where `needle` is in `text`, two comparison forms: (start, end).  A cut in the text is nothing, a space
+    or a hyphen, each cut on its own."""
+    pos = text.find(needle)
+    if pos != -1:
+        return pos, pos + len(needle)
+    if _CUT not in text:
+        return None
+    # One way to match at a given place: a cut always stands between two letters.
+    m = re.search("".join(f"[{re.escape(c)}{_CUT}]" if c in " -" else f"{re.escape(c)}{_CUT}?" for c in needle), text)
+    return (m.start(), m.end()) if m else None
+
 
 # The separator the document-level verifier puts between the two sentences of
 # one quote (stage3d_verify._VERIFY_SYSTEM_DOCUMENT).
@@ -98,8 +116,7 @@ Normalise for comparison, keeping a map back to original offsets.
     for m in _MD_LINK.finditer(text):
         skip[m.start()] = m.start() + 1
         skip[m.end(1)] = m.end()
-    for m in _CUT_WORD.finditer(text):
-        skip[m.start()] = m.end()
+    cuts = {m.start(): m.end() for m in _CUT_WORD.finditer(text)}
 
     i = 0
     n = len(text)
@@ -107,6 +124,11 @@ Normalise for comparison, keeping a map back to original offsets.
     while i < n:
         if i in skip:
             i = skip[i]
+            continue
+        if i in cuts:
+            normalised_chars.append(_CUT)
+            index_map.append(i)
+            i = cuts[i]
             continue
         char = text[i]
 
@@ -210,10 +232,10 @@ Locate *quote* in *text*, returning a span in original coordinates.
         return None
 
     # c) Exact match
-    pos = nt.find(nq)
-    if pos != -1:
-        start_orig = imap[pos]
-        end_orig = imap[pos + len(nq) - 1] + 1
+    whole = _search(nq, nt)
+    if whole:
+        start_orig = imap[whole[0]]
+        end_orig = imap[whole[1] - 1] + 1
         # Bound by text length
         end_orig = min(end_orig, len(text))
         return Span(start=start_orig, end=end_orig, coverage=1.0, exact=True)
@@ -231,11 +253,11 @@ Locate *quote* in *text*, returning a span in original coordinates.
         if k <= 0:
             return None
         prefix_str = ' '.join(nq_words[:k])
-        p = nt.find(prefix_str)
-        if p == -1:
+        at = _search(prefix_str, nt)
+        if at is None:
             return None
-        start_orig = imap[p]
-        end_orig = imap[p + len(prefix_str) - 1] + 1
+        start_orig = imap[at[0]]
+        end_orig = imap[at[1] - 1] + 1
         end_orig = min(end_orig, len(text))
         return Span(start=start_orig, end=end_orig, coverage=k / total_mots, exact=False)
 
@@ -243,11 +265,11 @@ Locate *quote* in *text*, returning a span in original coordinates.
         if k <= 0:
             return None
         suffix_str = ' '.join(nq_words[-k:])
-        p = nt.find(suffix_str)
-        if p == -1:
+        at = _search(suffix_str, nt)
+        if at is None:
             return None
-        start_orig = imap[p]
-        end_orig = imap[p + len(suffix_str) - 1] + 1
+        start_orig = imap[at[0]]
+        end_orig = imap[at[1] - 1] + 1
         end_orig = min(end_orig, len(text))
         return Span(start=start_orig, end=end_orig, coverage=k / total_mots, exact=False)
 
@@ -432,16 +454,11 @@ def words(text: str) -> str:
     found" (#1252).  The fold is safe here because `words()` is a comparison
     form: no offset comes out of it.
 
-    A text with words cut at the end of a line gives two readings, one after the
-    other: the parts apart ("com panies"), then together ("companies").  A
-    compound cut at its own hyphen ("third-party") is right in the first, a cut
-    word in the second, and the text does not say which it is.
+    A word that the PDF cuts at the end of a line keeps the mark of the cut
+    between its two parts, for `_search` to read it both ways (#1759).
     """
-    text = _MD_LINK_TARGET.sub("]", text)
-    readings = [text, _CUT_WORD.sub("", text)] if _CUT_WORD.search(text) else [text]
-    # The line break between the readings is no word, so it stops a quote that would run over it.
-    return "\n".join(
-        " " + " ".join(_WORD.findall(unicodedata.normalize("NFKC", t).lower())) + " " for t in readings)
+    marked = _CUT_WORD.sub(_CUT, _MD_LINK_TARGET.sub("]", text))
+    return " " + " ".join(_WORD_OR_CUT.findall(unicodedata.normalize("NFKC", marked).lower())) + " "
 
 
 def stated_in(quote: str, text_words: str, *, min_words: int = 3) -> bool:
@@ -452,9 +469,9 @@ def stated_in(quote: str, text_words: str, *, min_words: int = 3) -> bool:
     than `min_words` words in all is no quote: a word or two matches almost
     anywhere (see `locate`).
     """
-    # The first reading of a quote that copies the cut itself: the text has that reading too.
-    parts = [words(p).split("\n")[0] for p in quote.split(QUOTE_JOIN)]
+    # A quote that copies the cut is read with its parts apart: the text has that reading.
+    parts = [words(p).replace(_CUT, " ") for p in quote.split(QUOTE_JOIN)]
     parts = [p for p in parts if p.strip()]
     if sum(len(p.split()) for p in parts) < min_words:
         return False
-    return all(p in text_words for p in parts)
+    return all(_search(p, text_words) for p in parts)

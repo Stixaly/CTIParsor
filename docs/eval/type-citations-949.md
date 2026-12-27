@@ -23,20 +23,20 @@ sentence that exists in the report may still say nothing of the type. This page 
 | Lost: the sentence does not name the entity | 1 |
 
 So 86 of the 97 kept types are justified by their sentence, and 157 of 258 right types are lost to the check. None
-of the 225 wrong candidates is kept. The run of 2026-12-14 kept 35 right types and lost 221: the pass keeps more
+of the 225 wrong candidates is kept. The run of 2026-12-14 kept 35 right types, retyped 2 and lost 221: the pass keeps more
 now, but the loss is still 61 %, against the 5 % that [ADR-0121](../adr/0121-entity-type-verification-is-off-by-default.md)
 asks for. **The pass stays off by default.**
 
 The 101 sentences were read one by one by an AI assistant, not by an annotator. The 11 that do not give the type:
 
-- a line in a list, "NAME – theme of the lure", for four campaigns;
-- a list of names with their script language, or one name that "succeeded" another, for three tools;
-- a "custom implementation of" or an "open-source project", for one malware and one tool;
+- a line of a list, with the name and the theme of the lure, for four campaigns;
+- a list of names with their script language, or the name that came before, for three tools;
+- the project that the code comes from, for one malware and one tool;
 - a command line that contains the name of the tool;
-- "a lateral movement tool", for an entity kept as malware: the sentence speaks for the other type.
+- a sentence that calls a tool the entity kept as malware: it speaks for the other type.
 
-In the four retyped cases the sentence does say "utility", "script" or "loader". The gold and the report use two
-vocabularies there: it is for an annotator to decide.
+In the four retyped cases the sentence does describe a tool. The gold and the report use two vocabularies there: it
+is for an annotator to decide.
 
 ## The 53 sentences "not in the text"
 

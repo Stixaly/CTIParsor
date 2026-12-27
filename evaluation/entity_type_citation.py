@@ -222,6 +222,8 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
     run = sanitize_run_name(run_name or f"entity-type-citation-{today}")
     out = safe_out_path(out_path) if out_path is not None else None
     quotes = safe_out_path(quotes_path) if quotes_path is not None else None
+    if quotes is not None and "docs" in quotes.resolve().relative_to(quotes.resolve().anchor).parts:
+        raise BenchError("les citations viennent des rapports : pas de fichier --quotes sous docs/")
 
     items = build_items(docs)
     if not items:
