@@ -129,6 +129,12 @@ description for any status other than affirmed / certain / current / report, and
 review badge shows the epoch and the source as well. A relationship that is not
 plainly affirmed still keeps its confidence: a ceiling is the open decision of #1047.
 
+*Amendment 2026-12-27 (#954).* `past` is kept only when the quoted sentence places the claim in time: a year, or a
+word such as "previously". Without one, the epoch is `current`, the default. The model gave `past` to any verb in the
+past tense, so most links marked so were not. The claim is not held for review, unlike one whose modality word is
+missing: the link stays right without the mark. Stage 3d counts these in `llm_stats` (`rel_assertion_past_unbacked`).
+The words are looked for in English; a year is read in any language.
+
 ## Consequences
 
 - The evaluation gold's `negatives` (36 cases, 12 of them relations) must be

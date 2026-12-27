@@ -38,6 +38,7 @@ from models.schemas import (
     RawEntity,
     assertion_doubt,
     coerce_assertion,
+    epoch_backed_by,
 )
 from pipeline import attack_data, decisions
 from pipeline.coref import CorefNote, chunk_notes_enabled, coref_enabled, coref_setting, rests_on_ambiguous
@@ -2113,7 +2114,8 @@ def _normalize_llm_json(data: dict) -> dict:
             # ADR-0119 (#954): the assertion status, whitelisted field by
             # field — a malformed status must not discard the relationship.
             if "assertion" in r:
-                r["assertion"] = coerce_assertion(r["assertion"]).model_dump(mode="json")
+                r["assertion"] = epoch_backed_by(
+                    coerce_assertion(r["assertion"]), str(r.get("evidence_text") or "")).model_dump(mode="json")
             # Only keep entries that have all three required fields
             if all(r.get(f) for f in ("source_value", "relationship_type", "target_value")):
                 norm_rels.append(r)
