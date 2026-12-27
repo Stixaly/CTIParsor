@@ -13,8 +13,9 @@ on the text of the report, and gives its numerator and its denominator.
 - properties: the lexicon of `pipeline.object_properties` on the entities of the gold, so that a wrong entity does
   not count as a wrong property.
 
-An IoC absent from the text (read in a figure) is counted apart: no rule can see it.  The values that a person did not
-read are provisional, and the output says how many a person decided.
+The text is the one of Stage 1, refanged as in a run, without what a run reads in the figures: an IoC absent from it is
+counted apart.  A run also gives the role rules the sentence that the model quotes, which is not
+available here.  The values that a person did not read are provisional: the output says how many were read.
 """
 from __future__ import annotations
 
@@ -89,9 +90,10 @@ def artifact_counts(wanted: Iterable[str], found: Iterable[str]) -> dict[str, in
 
 
 @contextmanager
-def _all_properties() -> Iterator[None]:
-    """A property without a published precision is off: it is measured switched on."""
-    wanted = {"OBJECT_PROPERTIES": "true"} | {f"OBJECT_PROPERTY_{p.upper()}": "true" for p in PROPERTIES}
+def _rules_on() -> Iterator[None]:
+    """The rules measured are switched on: a property without a published precision is off by default."""
+    wanted = {"IOC_ROLE_FILTER": "true", "OBJECT_PROPERTIES": "true",
+              **{f"OBJECT_PROPERTY_{p.upper()}": "true" for p in PROPERTIES}}
     before = {k: os.environ.get(k) for k in wanted}
     os.environ.update(wanted)
     try:
@@ -113,10 +115,9 @@ def lexicon_properties(gold: dict, text: str) -> dict[tuple[str, str], set[str]]
     objects = {f"{STIX_TYPES[e['type']]}--{i}": e["value"] for i, e in enumerate(gold.get("entities", []))
                if e["type"] in STIX_TYPES}
     mentions = find_mentions(text, {oid: [name] for oid, name in objects.items()}, cased=_cased_forms())
-    with _all_properties():
-        found = collect_object_properties(
-            [{"id": oid, "type": oid.partition("--")[0], "name": name} for oid, name in objects.items()], text,
-            mention_sentences=mentions)
+    found = collect_object_properties(
+        [{"id": oid, "type": oid.partition("--")[0], "name": name} for oid, name in objects.items()], text,
+        mention_sentences=mentions)
     return {(objects[oid].casefold(), prop): set(values) for oid, props in found.items()
             for prop, values in props.items() if prop in PROPERTIES and values}
 
@@ -131,7 +132,13 @@ def property_counts(wanted: dict[tuple[str, str], set[str]],
 
 
 def measure(annotations: Path) -> dict[str, Any]:
+    with _rules_on():
+        return _measure(annotations)
+
+
+def _measure(annotations: Path) -> dict[str, Any]:
     from pipeline.host_artifacts import extract_host_artifacts
+    from pipeline.stage2_extraction import refang
 
     kept = [a for a in json.loads((annotations / "additions.json").read_text(encoding="utf-8"))
             if a["decision"] not in ("rejected", "skip")]
@@ -144,7 +151,7 @@ def measure(annotations: Path) -> dict[str, Any]:
     for path in sorted(annotations.glob("*/gold.json")):
         doc, gold = path.parent.name, json.loads(path.read_text(encoding="utf-8"))
         docs += 1
-        text = _source_text(doc, gold)
+        text = refang(_source_text(doc, gold))
         got_pairs, got_apart = role_counts(gold, text)
         pairs += got_pairs
         apart.update(got_apart)
@@ -180,7 +187,8 @@ def _share(n: int, total: int) -> str:
 
 def render(rep: dict[str, Any]) -> str:
     r = rep["role"]
-    out = [f"{rep['reports']} reports; {rep['decided_by_a_person']} of the values below were read by a person", "",
+    out = [f"{rep['reports']} reports; "
+           f"{rep['decided_by_a_person']} of their annotated roles, artifacts and properties were read by a person", "",
            f"role: exact {_share(r['exact'], r['annotated'])}, absent from the text {r['absent']}",
            f"  held without an Indicator: right {_share(r['held_right'], r['held'])}, "
            f"found {_share(r['held_right'], r['not_malicious'])}, malicious ones held {r['malicious_held']}",
