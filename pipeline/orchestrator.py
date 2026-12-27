@@ -19,6 +19,7 @@ Stage ids are the ones the progress events already use: 1, 1f, 2, 2b, 2c, 2d,
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -370,11 +371,16 @@ class FileCheckpoint:
     Stage 3 output.  The chunk COUNT alone used to be the check, so a job
     re-run on an edited document, another model or another prompt with the
     same number of chunks resumed results that belonged to a different run.
+
+    The run writes it and never deletes it: only the caller knows when the result is stored, and it calls `clear`
+    then (ADR-0158).  `may_write` says whether this run still owns the file: a worker that lost its job must not
+    write over what its successor saved.
     """
 
-    def __init__(self, path: Path, job_id: str):
+    def __init__(self, path: Path, job_id: str, may_write: Callable[[], bool] | None = None):
         self.path = path
         self.job_id = job_id
+        self.may_write = may_write
 
     def load(self, fingerprint: str, total: int) -> tuple[dict[int, Any], str]:
         """Read the saved Stage 3 chunk results. Return (results by chunk index, saved_at). Return an empty result when
@@ -385,8 +391,9 @@ class FileCheckpoint:
             return {}, ""
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            if data.get("fingerprint") != fingerprint or data.get("total_chunks") != total:
-                logger.warning("[Stage 3] Checkpoint belongs to another run (fingerprint or "
+            if (data.get("job_id") != self.job_id or data.get("fingerprint") != fingerprint
+                    or data.get("total_chunks") != total):
+                logger.warning("[Stage 3] Checkpoint belongs to another run (job, fingerprint or "
                                "chunk count differs) — ignoring")
                 return {}, ""
             loaded = {int(k): LLMEnrichmentResult.model_validate_json(v)
@@ -401,6 +408,9 @@ class FileCheckpoint:
         failed write is logged and does not stop the stage."""
         from api.db import now_iso
 
+        if self.may_write is not None and not self.may_write():
+            logger.info("[Stage 3] Checkpoint not saved: the job is no longer this run's")
+            return
         data = {
             "job_id": self.job_id,
             "fingerprint": fingerprint,
@@ -416,11 +426,14 @@ class FileCheckpoint:
             logger.debug(f"[Stage 3] Checkpoint saved ({len(results)}/{total} chunks)")
         except Exception as exc:
             logger.warning(f"[Stage 3] Checkpoint save failed: {exc}")
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)      # a full disk: give back what the partial file took
 
     def clear(self) -> None:
-        """Delete the checkpoint file. A failure is logged and the file is left on disk."""
+        """Delete the checkpoint file and its temporary file. A failure is logged and the file is left on disk."""
         try:
             self.path.unlink(missing_ok=True)
+            self.path.with_suffix(".tmp").unlink(missing_ok=True)
         except OSError as exc:
             # Harmless for results (a checkpoint resumes only on a matching
             # fingerprint, see load), but the file stays on disk.
@@ -1892,6 +1905,7 @@ class _Run:
             if failure is None:
                 recovered += 1
                 chunk_results[idx] = res
+                since_ckpt += 1
                 doubled += second_run
                 totals["malware"] += len(res.malware_families)
                 totals["actors"] += len(res.threat_actors)
@@ -1902,8 +1916,10 @@ class _Run:
                 failed_chunks.append({"chunk": idx, "chars": len(chunk),
                                       "start": start if start >= 0 else None, "reason": failure})
 
-        if checkpoint is not None:
-            checkpoint.clear()   # only reached on clean completion
+        # The passages since the last save.  The file outlives the stage: until the result is stored, a run that
+        # stops would pay for every call again (ADR-0158).
+        if checkpoint is not None and since_ckpt:
+            checkpoint.save(fingerprint, total, chunk_results)
 
         logger.info(f"[Stage 3] done — {len(work)} LLM calls, {skipped} skipped, "
                     f"total elapsed {time.monotonic() - t0:.0f}s")

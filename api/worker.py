@@ -210,6 +210,24 @@ def _store_generic_review(conn, job_id: str, held: list[tuple[str, str, str, str
     conn.execute("UPDATE jobs SET bundle_review_revision=review_revision WHERE id=?", (job_id,))
 
 
+def _checkpoint_path(job_id: str) -> Path:
+    """The Stage 3 checkpoint of a job."""
+    return output_dir() / f"{job_id}_stage3.ckpt.json"
+
+
+def _drop_dead_checkpoint(job_id: str) -> None:
+    """Delete the checkpoint of a job that was cancelled or deleted: this run may have saved one after the route
+    removed it.  A job that another worker took over keeps its own."""
+    try:
+        with get_conn() as conn:
+            row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+    except Exception as exc:
+        logger.warning(f"[cancel] job {job_id}: status not read, the checkpoint stays ({error_text(exc)})")
+        return
+    if row is None or row["status"] == "cancelled":
+        FileCheckpoint(_checkpoint_path(job_id), job_id).clear()
+
+
 def _finalize_job(
     job_id: str, status: str, owner_worker_id: str | None, *, bundle_json: str | None = None,
     ledger_json: str | None = None, validation: str | None = None,
@@ -254,6 +272,9 @@ def _finalize_job(
     cleared by a CASE on the row's current status, so once the run's own finalize moved the
     job to `for_review`, a teardown crash (`_watch` -> `failed`) can no longer match
     `AND worker_id=?` and overwrites nothing — no status, no second `done` event.
+
+    Once the status is committed, no run of this job can start again: its Stage 3 checkpoint is
+    deleted then, and only by the run whose update applied (ADR-0158).
     """
     # Two UPDATE forms, each in two variants. With a bundle, the bundle columns and the
     # status change in one statement, so the bundle is never visible without its status.
@@ -315,6 +336,7 @@ def _finalize_job(
                 if updated and done is not None:
                     _insert_progress_event(conn, job_id, EVENT_DONE, done)
     if updated:
+        FileCheckpoint(_checkpoint_path(job_id), job_id).clear()
         return True
     # Why the update matched nothing: read once more, only on this discarded path --
     # a cancel (#1150) or a completion (#1259) gets its own log tag, a reclaimed lease
@@ -955,9 +977,8 @@ class _WorkerHooks(Hooks):
         self.started = started
         # The job's stored scope (ADR-0117), written into its run config.
         self.extraction_scope = extraction_scope
-        # output/{job_id}_stage3.ckpt.json — a lingering file always means the
-        # previous run crashed mid-Stage 3.
-        self.checkpoint = FileCheckpoint(output_dir() / f"{job_id}_stage3.ckpt.json", job_id)
+        # A file that is there when the run starts was left by a run that stopped before its result was stored.
+        self.checkpoint = FileCheckpoint(_checkpoint_path(job_id), job_id, self._owns_job)
         # The run config `policy_used` built; None until then, or when it raised.
         self.run_config: dict | None = None
         # Stage 3r's reconciliation; None in full mode.
@@ -1002,6 +1023,18 @@ class _WorkerHooks(Hooks):
                     or (self.owner is not None and row["worker_id"] != self.owner)):
                 logger.info(f"[cancel] job {self.job_id}: the run stops, nothing more is written")
                 raise JobCancelled
+
+    def _owns_job(self) -> bool:
+        """Whether this run may still write the checkpoint of its job.  A store that does not answer counts as yes,
+        as in `check_timeout`: no other worker can claim the job from it either."""
+        guard, params = self._write_guard()
+        try:
+            with get_conn() as conn:
+                return conn.execute(f"SELECT 1 FROM jobs WHERE id=?{guard}",
+                                    (self.job_id, *params)).fetchone() is not None
+        except Exception as exc:
+            logger.warning(f"[Stage 3] job {self.job_id}: owner not read ({error_text(exc)})")
+            return True
 
     def _write_guard(self) -> tuple[str, tuple]:
         """WHERE fragment that keeps one of this run's intermediate writes on a job it
@@ -1366,6 +1399,7 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
     finally:
         if export_mark is not None:
             settle_now(export_mark)
+        _drop_dead_checkpoint(job_id)
         # No need to reset RLIMIT_AS — this subprocess is about to exit.  The
         # parent's watcher thread reports the exit to the queue loop.
         logger.info(f"[Worker] Subprocess finished for job {job_id}")
