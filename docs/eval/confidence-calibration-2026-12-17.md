@@ -200,9 +200,9 @@ Avec les tables isotoniques apprises sur AnnoCTR en plus des plafonds (jeu inter
 - Au palier d'auto-accept 0,90, la précision mesurée est **0,57 (AnnoCTR dev)**, **0,48 (train)**, **0,65–0,68 (jeu interne)** — jamais 0,90.
 - Correction adoptée : plafond par mode de production en code (stage 4 / 4b), mesurée avant/après ci-dessus. **Non corrigé en code** : le score des relations `stated` et des entités — une table isotonique apprise sur le jeu de mesure serait interdite, et aucune confiance de relation n'existe sur AnnoCTR pour l'apprendre ; la table apprise sur AnnoCTR train+dev est publiée ici comme mesure (ADR-0134) sans être  câblée au runtime. ADR-0094 interdit de promettre un seuil de précision : aucun seuil n'est promis.
 
-## Later study (2026-12-27)
+## Étude suivante (2026-12-27)
 
-[selective-export-934.md](selective-export-934.md) fits several estimators on relationships and judges them on events they never
-saw. None is shown to sort better than the shipped score. It also reads every relationship of its run in the reports:
-the precision of the 90-100 tranche there is 0.41 by the annotation and 0.80 for the readers, because the annotation
-leaves out whole kinds of relationships.
+[selective-export-934.md](selective-export-934.md) ajuste plusieurs estimateurs sur les relations et les juge sur des
+événements qu'ils n'ont jamais vus. Aucun ne trie mieux que le score livré de façon démontrée. Toutes les relations de son
+run ont aussi été lues dans les rapports : la précision de la tranche 90-100 y est de 0,41 selon l'annotation et de 0,80
+selon les lecteurs, car l'annotation laisse de côté des types entiers de relations.

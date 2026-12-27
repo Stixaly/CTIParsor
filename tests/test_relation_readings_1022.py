@@ -1,5 +1,7 @@
-"""Two blind readings of the relationships the gold calls false (#1022): agreement, precision, confusion."""
+"""Two readings of every relationship of a run (#1022): agreement, precision, confusion."""
 from __future__ import annotations
+
+import json
 
 import pytest
 
@@ -75,3 +77,9 @@ def test_a_filter_shows_the_right_ones_it_would_lose():
 def test_a_file_that_cannot_be_counted_is_refused(bad):
     with pytest.raises(SystemExit):
         rd.analyse(bad)
+
+
+def test_the_command_writes_the_result(tmp_path):
+    (tmp_path / "in.json").write_text(json.dumps(_data(_r(1, "right"), _r(2, "wrong"))), encoding="utf-8")
+    assert rd.main([str(tmp_path / "in.json"), "--json", str(tmp_path / "out.json")]) == 0
+    assert json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))["precision_read"] == 0.5

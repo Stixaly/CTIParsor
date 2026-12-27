@@ -429,6 +429,8 @@ def main(argv: list[str] | None = None) -> int:
               "drift": {f"{a} -> {b}": drift(runs[a][0], runs[b][0]) for a in runs for b in runs if a != b}}
     if args.readings:
         data = json.loads(args.readings.read_text(encoding="utf-8"))
+        if data["run"] not in runs:
+            raise SystemExit(f"--readings is about {data['run']}, which is not one of the --run folders")
         found, _, documents = runs[data["run"]]
         read_by, undecidable = apply_readings(found, data)
         result["read"] = {data["run"]: {"undecidable": undecidable, **analyse(read_by, 0, len(documents))}}

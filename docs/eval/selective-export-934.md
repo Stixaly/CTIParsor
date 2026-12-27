@@ -84,6 +84,19 @@ even turns the order over in some folds, because the slope it learns there is ne
 | 80–89 | 121 | 0.84 | 39 (0.32) | 76 (0.63) |
 | 90–100 | 207 | 0.93 | 85 (0.41) | 166 (0.80) |
 
+**Precision against coverage**, target: the readers. The share of right ones among the relationships an estimator puts
+first, all reports together. A held-out fit is at a disadvantage here, for the reason given under "Order".
+
+| First relationships kept | 10 % | 25 % | 50 % | 75 % | 100 % |
+|---|---:|---:|---:|---:|---:|
+| Shipped score | 0.82 | 0.82 | 0.81 | 0.77 | 0.70 |
+| Platt | 0.67 | 0.75 | 0.71 | 0.72 | 0.70 |
+| Isotonic | 0.62 | 0.67 | 0.78 | 0.69 | 0.70 |
+| Score + producer | 0.67 | 0.72 | 0.71 | 0.71 | 0.70 |
+| Score + evidence | 0.62 | 0.73 | 0.75 | 0.69 | 0.70 |
+| Score + verb and ends | 0.83 | 0.76 | 0.83 | 0.80 | 0.70 |
+| All | 0.67 | 0.73 | 0.82 | 0.80 | 0.70 |
+
 ## Export, review or reject, simulated
 
 Thresholds frozen on the other families. The reject threshold may lose at most 5 % of the right ones there. Target: the
@@ -102,9 +115,8 @@ At 90, 95, 98 and 99 %, nobody exports more than 8 relationships, and none reach
 is exported at 90 %.
 
 The aim of 75 % is **exploratory**: it is not one of the promises asked for, and 70 % are right with no threshold at
-all. It is the only place where the fits with the verb and the end types do better than the score, by one run. It is a
-lead for
-#1047, not a result.
+all. Of the aims tried, it is the one where the two fits with the verb and the end types export clearly more than the
+score, at a higher precision, on one run. It is a lead for #1047, not a result.
 
 ## Another version of the pipeline
 
@@ -147,7 +159,7 @@ By producer: 210 of 288 stated in a sentence, 28 of 34 titles of detection rules
 
 ## How many reports a promise takes
 
-With no error at all among the exported ones, for a one-sided 95 % bound. The relationships of a report are alike (an
+With no error at all among the exported ones, for a one-sided 95 % bound. The relationships of a report are alike (a
 correlation of 0.23, estimated inside the families and applied to the reports), so 43 of them are worth far fewer than
 43.
 

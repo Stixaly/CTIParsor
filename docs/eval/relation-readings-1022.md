@@ -21,9 +21,10 @@ The readers and the arbiter are **AI models, not people**. Nobody has checked th
 The run is `p1435-c3000`: 8 reports, Qwen4 35B, the code of 2026-12-27 before #954. It is scored against version 3 of
 the annotation (2026-12-27), whose optional fields and last additions were also decided by an AI.
 
-All its 346 relationships were read: the 222 that the annotation lacks and the 124 that it holds, in two shuffled batches. Two
-different models judged each one on the text of the report. They were not told the annotation, the automatic class, the
-score, nor that some were counted as right. Each gave a verdict and, for a wrong one, a single cause.
+All its 346 relationships were read: the 222 that the annotation lacks and the 124 that it holds, in two shuffled
+batches. Two different models judged each one on the text of the report. They were not told the annotation, the
+automatic class, the score, nor that some were counted as right. Each gave a verdict and, for a wrong one, a single
+cause.
 
 - **First batch, 224 relationships.** The readers also saw the quoted sentence and the reason the product gives. An
   arbiter, who knew both readings, settled the 13 on which they differ or cannot decide.
@@ -88,7 +89,8 @@ The table is also the comparison of filters: a filter that drops a class avoids 
 one. Two classes of some size lose clearly less than they avoid: `unsupported_inference`, here the transitive links (5
 for 19), and `entity_typing_error` (4 for 12). The second is better mended at its source, the type of the entity. An
 operator can already turn the transitive links off with `transitive` in the `completion` block of the relationship
-policy (ADR-0013). The other classes hold a dozen relationships or fewer, which is too few to decide on.
+policy (ADR-0013). The three other large classes lose more than they avoid, and the rest hold a dozen
+relationships or fewer, which is too few to decide on.
 
 For the wrong ones, the cause that both readers name most often is the **type** of an end, then a name that is not the
 right entity. The classifier reads words around the quote ("no", "may", a year), and mostly finds something else.

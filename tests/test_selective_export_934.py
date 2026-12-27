@@ -184,3 +184,19 @@ def test_the_report_counts_what_has_no_score_apart(monkeypatch):
     for estimator in out["estimators"].values():
         for r in estimator["routes"]:
             assert r["exported"] + r["review"] + r["rejected"] == 20
+
+
+def test_the_command_reads_the_run_that_the_readings_name(tmp_path, monkeypatch, capsys):
+    found = [_c(f"{f}{i}", family=f, right=i > 1, score=0.7 + i / 20) for f in "abc" for i in range(4)]
+    monkeypatch.setattr(se, "read", lambda path, gold: (found, 6, ["a", "b", "c"]))
+    data = _readings()
+    data["relations"] = [{"id": c.triple[0], "document": c.document, "triple": list(c.triple), "in_gold": c.right,
+                          "automatic": None, "kind": "k", "readers": [{"verdict": "right", "cause": None}] * 2,
+                          "arbitration": None} for c in found]
+    path = tmp_path / "readings.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert se.main(["--run", "x/run", "--run", "x/other", "--readings", str(path)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert (list(out["read"]), out["read"]["run"]["right"], out["runs"]["run"]["right"]) == (["run"], 12, 6)
+    with pytest.raises(SystemExit, match="not one of the --run"):
+        se.main(["--run", "x/other", "--readings", str(path)])

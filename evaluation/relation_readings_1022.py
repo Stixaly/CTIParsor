@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What two blind readings of the reports say of the relationships the gold calls false (#1022).
+"""What two readings of the reports say of every relationship of a run, in the gold or not (#1022).
 
     python -m evaluation.relation_readings_1022 <readings.json> [--json <file>]
 
