@@ -641,6 +641,8 @@
       
         
       
+        
+      
     
     
     
@@ -816,6 +818,34 @@
     
   
     Operations & Backups
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../webhooks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Webhooks
   
 
     
@@ -1775,6 +1805,8 @@
       
         
           
+        
+      
         
       
         
@@ -6301,6 +6333,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0157-webhooks-from-a-database-queue/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0157: The webhooks leave from a database queue
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6425,10 +6485,6 @@
   
     
     
-      
-        
-      
-        
       
         
       
@@ -7706,34 +7762,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../eval/lifecycle-webhooks-684/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Lifecycle Webhooks Delivery, Egress Policy, and Consumer Deduplication (#684)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../eval/llm-cache-669/" class="md-nav__link">
         
   
@@ -8162,34 +8190,6 @@
     
   
     Qualified Evaluation Summary Policy and Artifact (#700)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../eval/queue-priority-683/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Bounded Queue Priority, Aging Fairness, and Lease Recovery (#683)
   
 
     
@@ -9644,8 +9644,8 @@ gives the promise in short; this page gives what is needed to check it.</p>
 <td>an analyst</td>
 <td>a destination an administrator registered</td>
 <td>the validated bundle; for a draft, a request that creates the draft first</td>
-<td><code>max_tlp</code> of the destination, against the marking of the report and the one written in the bundle</td>
-<td>409 <code>tlp_too_high</code>, nothing sent</td>
+<td><code>max_tlp</code> and <code>max_pap</code> of the destination, against the markings of the report and those written in the bundle</td>
+<td>409 <code>tlp_too_high</code> or <code>pap_too_high</code>, nothing sent</td>
 <td>tried again, then the export is marked failed</td>
 </tr>
 <tr>
@@ -9756,6 +9756,14 @@ Leave them off for a report whose subject must not be known.</p>
 <td>back to the sign-in page</td>
 </tr>
 <tr>
+<td>Webhooks</td>
+<td>off: no webhook registered</td>
+<td>a report changes status</td>
+<td>an address an administrator registered</td>
+<td>the ids of the event and of the report, the status, the time, and a signature</td>
+<td>seven attempts in 14 hours, then an administrator can start it again</td>
+</tr>
+<tr>
 <td>Models</td>
 <td>when absent from the cache</td>
 <td>the bootstrap, or the first analysis that needs one</td>
@@ -9820,6 +9828,10 @@ Leave them off for a report whose subject must not be known.</p>
 <td><code>api/routes/export.py</code>, <code>api/opencti_client.py</code></td>
 </tr>
 <tr>
+<td>Webhooks</td>
+<td><code>api/webhooks.py</code></td>
+</tr>
+<tr>
 <td>TAXII push</td>
 <td><code>api/routes/export.py</code>, <code>main.py</code>, <code>api/taxii_client.py</code></td>
 </tr>
@@ -9855,7 +9867,6 @@ Leave them off for a report whose subject must not be known.</p>
   another site. Links to other sites open only when they are clicked.</li>
 <li><strong>Monitoring:</strong> Prometheus reads the metrics of the application. The usage reports, the
   update checks, the news feed and the plugin downloads of Grafana are off in <code>compose.yaml</code>.</li>
-<li><strong>Webhooks:</strong> the module exists and nothing starts it.</li>
 <li><strong>An install restored offline</strong> sets <code>HF_HUB_OFFLINE</code> and <code>TRANSFORMERS_OFFLINE</code>: a missing
   model is then an error, not a download. An ordinary install does not set them.</li>
 </ul>
@@ -9877,8 +9888,8 @@ Leave them off for a report whose subject must not be known.</p>
 <td><code>tests/test_egress.py</code></td>
 </tr>
 <tr>
-<td>An OpenCTI export above <code>max_tlp</code> is refused, and its preview before any call</td>
-<td><code>tests/test_opencti_export.py</code>, <code>tests/test_opencti_preview_issue_1142.py</code></td>
+<td>An OpenCTI export above <code>max_tlp</code> or <code>max_pap</code> is refused, and its preview before any call</td>
+<td><code>tests/test_opencti_export.py</code>, <code>tests/test_issue_677_pap.py</code>, <code>tests/test_opencti_preview_issue_1142.py</code></td>
 </tr>
 <tr>
 <td>A TAXII push above its limit, or with an unknown marking, is refused</td>
@@ -9887,6 +9898,10 @@ Leave them off for a report whose subject must not be known.</p>
 <tr>
 <td>The test of a model follows the TLP rule</td>
 <td><code>tests/test_issue_1445.py</code></td>
+</tr>
+<tr>
+<td>No webhook to a private address the operator has not named, nor after a redirect, and nothing of the report in it</td>
+<td><code>tests/test_issue_684.py</code></td>
 </tr>
 <tr>
 <td>CIRCL is not called by default</td>

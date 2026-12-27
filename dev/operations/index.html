@@ -14,7 +14,7 @@
         <link rel="prev" href="../configuration/">
       
       
-        <link rel="next" href="../upgrading/">
+        <link rel="next" href="../webhooks/">
       
       
         
@@ -641,6 +641,8 @@
       
         
       
+        
+      
     
     
     
@@ -915,6 +917,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../webhooks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Webhooks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -1736,6 +1766,8 @@
       
         
           
+        
+      
         
       
         
@@ -6262,6 +6294,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0157-webhooks-from-a-database-queue/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0157: The webhooks leave from a database queue
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6386,10 +6446,6 @@
   
     
     
-      
-        
-      
-        
       
         
       
@@ -7667,34 +7723,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../eval/lifecycle-webhooks-684/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Lifecycle Webhooks Delivery, Egress Policy, and Consumer Deduplication (#684)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../eval/llm-cache-669/" class="md-nav__link">
         
   
@@ -8123,34 +8151,6 @@
     
   
     Qualified Evaluation Summary Policy and Artifact (#700)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../eval/queue-priority-683/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Bounded Queue Priority, Aging Fairness, and Lease Recovery (#683)
   
 
     
@@ -9584,14 +9584,17 @@ reader or a token: add <code>-H "Authorization: Bearer ctp_..."</code> to the <c
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span><span class="w"> </span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"api"</span><span class="p">,</span><span class="w"> </span><span class="nt">"backend"</span><span class="p">:</span><span class="w"> </span><span class="s2">"postgresql"</span><span class="p">,</span>
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">"counts"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"queued"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"processing"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"failed"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="p">},</span>
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span><span class="nt">"queue"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"depth"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"max_depth"</span><span class="p">:</span><span class="w"> </span><span class="mi">50</span><span class="p">,</span>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">             </span><span class="nt">"oldest_queued_job_id"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="nt">"oldest_queued_seconds"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="w"> </span><span class="p">},</span>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span><span class="nt">"workers"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"worker_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"df6e6f3dc69f:7:e49bd3"</span><span class="p">,</span><span class="w"> </span><span class="nt">"state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"idle"</span><span class="p">,</span><span class="w"> </span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"worker"</span><span class="p">,</span>
-<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">                 </span><span class="nt">"max_concurrent"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"app_version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"0.2.0"</span><span class="p">,</span>
-<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">                 </span><span class="nt">"started_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-10-31T23:52:06.970369+00:00"</span><span class="p">,</span><span class="w"> </span><span class="nt">"running_jobs"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
-<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">                 </span><span class="nt">"heartbeat_seconds_ago"</span><span class="p">:</span><span class="w"> </span><span class="mf">2.3</span><span class="p">,</span><span class="w"> </span><span class="nt">"oldest_heartbeat_seconds_ago"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
-<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">                 </span><span class="nt">"stale"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">],</span>
-<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">  </span><span class="nt">"worker_summary"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"alive"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"busy"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"idle"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"stale"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
-<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="w">                      </span><span class="nt">"capacity"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"idle_slots"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">             </span><span class="nt">"oldest_queued_job_id"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="nt">"oldest_queued_seconds"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">             </span><span class="nt">"by_priority"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"low"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"depth"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"oldest_seconds"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="w"> </span><span class="p">},</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">                              </span><span class="nt">"normal"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"depth"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"oldest_seconds"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="w"> </span><span class="p">},</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">                              </span><span class="nt">"high"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"depth"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"oldest_seconds"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">},</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">  </span><span class="nt">"workers"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"worker_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"df6e6f3dc69f:7:e49bd3"</span><span class="p">,</span><span class="w"> </span><span class="nt">"state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"idle"</span><span class="p">,</span><span class="w"> </span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"worker"</span><span class="p">,</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">                 </span><span class="nt">"max_concurrent"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"app_version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"0.2.0"</span><span class="p">,</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">                 </span><span class="nt">"started_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-10-31T23:52:06.970369+00:00"</span><span class="p">,</span><span class="w"> </span><span class="nt">"running_jobs"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="w">                 </span><span class="nt">"heartbeat_seconds_ago"</span><span class="p">:</span><span class="w"> </span><span class="mf">2.3</span><span class="p">,</span><span class="w"> </span><span class="nt">"oldest_heartbeat_seconds_ago"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="w">                 </span><span class="nt">"stale"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">],</span>
+<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="w">  </span><span class="nt">"worker_summary"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"alive"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"busy"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"idle"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"stale"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="w">                      </span><span class="nt">"capacity"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"idle_slots"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span>
 </code></pre></div>
 <ul>
 <li><code>role</code> is this API process's (<code>CTIPARSOR_ROLE</code>). In role <code>api</code>, the
@@ -9603,7 +9606,7 @@ reader or a token: add <code>-H "Authorization: Bearer ctp_..."</code> to the <c
 <li><code>queue.depth</code> against <code>queue.max_depth</code> (<code>API_QUEUE_MAX_DEPTH</code>, 50; 0 = no
   limit). At the limit, an upload, a pasted text or a URL capture is answered
   503 ("The processing queue is full") and that report is marked failed.
-  <code>oldest_queued_seconds</code>: how long the next report has waited.</li>
+  <code>oldest_queued_seconds</code>: how long the oldest report has waited.</li>
 <li><code>workers</code>: one entry per queue loop that runs. Each loop writes its row in
   the database when it starts and every <code>WORKER_HEARTBEAT_S</code> (30 s), busy or
   idle, and deletes it when it stops cleanly (<code>docker compose stop</code>, a smaller
@@ -9813,6 +9816,29 @@ that were last touched before the upgrade.</p>
 <li>Measure it on your host: <code>docker compose run --rm dev python
   scripts/measure_cold_start.py</code> (<a href="../deployment/#5-workers-and-memory">deployment.md</a>).</li>
 <li><code>API_QUEUE_MAX_DEPTH</code> bounds the wait: past it, uploads get a 503.</li>
+<li>An urgent report: set its priority to High on its card of the dashboard, or with
+  <code>PUT /api/jobs/{id}/priority</code> (role <code>analyst</code>). See <a href="#priority-of-a-waiting-report">Priority of a waiting
+  report</a>.</li>
+</ul>
+<h3 id="priority-of-a-waiting-report">Priority of a waiting report<a class="headerlink" href="#priority-of-a-waiting-report" title="Permanent link">&para;</a></h3>
+<p>A report is <code>low</code>, <code>normal</code> (the default) or <code>high</code>. One level is a head start of
+<code>QUEUE_PRIORITY_HEAD_START_MIN</code> minutes (240): the queue takes a high report as if it
+had been sent four hours earlier, and a low one as if it had been sent four hours
+later. Reports of one level leave in the order they arrived.</p>
+<ul>
+<li>A normal report is only ever overtaken by the high ones sent in the four hours after
+  it, a low one by the high ones of the eight hours after it. A constant flow of urgent
+  reports does not hold it back for longer.</li>
+<li>The other side of that rule: a high report does not overtake a normal one that was
+  sent more than four hours before it.</li>
+<li>A report that has started is never stopped for another one, and its priority no longer
+  changes (409).</li>
+<li>A report given back by a worker that died keeps its priority and its place.</li>
+<li>Every change is in the audit log, with the priority before and after.</li>
+<li>A new value of the setting applies to the next changes of priority, not to the reports
+  already moved. A rerun starts at <code>normal</code>.</li>
+<li><code>GET /api/queue/status</code> (<code>queue.by_priority</code>) and <code>/metrics</code> give the number of waiting
+  reports of each priority and how long the oldest has waited.</li>
 </ul>
 <h2 id="backups">Backups<a class="headerlink" href="#backups" title="Permanent link">&para;</a></h2>
 <p>With the <code>backup</code> profile on, the status of the last run is in the file
@@ -9931,6 +9957,13 @@ default <code>LOG_LEVEL=INFO</code>.</p>
 <td>A TAXII 2.1 bundle push (#1023, ADR-0137): configuration/credentials/SSRF checks, TLS verification opt-out warning, delivered batch summary, and upstream/transport failures.</td>
 <td><code>[taxii] job &lt;id&gt; -&gt; collection &lt;cid&gt; (&lt;n&gt; objects, &lt;m&gt; batches, status=&lt;status&gt;, key=&lt;sha256-prefix&gt;)</code></td>
 <td><code>TAXII_TLS_VERIFY=false</code> in production, unusable <code>TAXII_AUTH_FILE</code> / <code>TAXII_*</code> config (503), or repeated <code>push failed</code> warnings (502).</td>
+</tr>
+<tr>
+<td><code>[webhook]</code></td>
+<td><code>api/webhooks.py</code></td>
+<td>A webhook delivery that failed (#684, <a href="../webhooks/">webhooks.md</a>): the webhook, the event, the attempt, the reason, and when it is sent again.</td>
+<td><code>[webhook] &lt;name&gt;: event &lt;id&gt; attempt 1 again in 30 s (the receiver answered 503)</code></td>
+<td><code>given up</code>: read <code>GET /api/webhooks/{name}/deliveries?state=dead</code>, repair the receiver, then replay.</td>
 </tr>
 <tr>
 <td><code>[rerun]</code></td>
@@ -10292,6 +10325,10 @@ not accepted there.</p>
 <td>age of the oldest <code>queued</code> job; 0 when the queue is empty</td>
 </tr>
 <tr>
+<td><code>ctiparsor_queued_jobs{priority}</code>, <code>ctiparsor_oldest_queued_job_age_by_priority_seconds{priority}</code></td>
+<td><code>queued</code> jobs of each priority (<code>low</code>, <code>normal</code>, <code>high</code>), and the age of the oldest; 0 when there is none</td>
+</tr>
+<tr>
 <td><code>ctiparsor_workers{state}</code></td>
 <td>worker loops: <code>busy</code>, <code>idle</code>, <code>stale</code> (the rule of <code>GET /api/queue/status</code>)</td>
 </tr>
@@ -10503,19 +10540,23 @@ throwaway instance; the in-app flow is the route below.</p>
 <li>Register the destination (admin role):</li>
 </ol>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>POST /api/export/destinations
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>{"name": "prod", "url": "https://opencti.example.org", "max_tlp": "AMBER"}
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>{"name": "prod", "url": "https://opencti.example.org", "max_tlp": "AMBER", "max_pap": "AMBER"}
 </code></pre></div>
 <p>The URL must be <code>https</code> (plain http only for a dev-allowlisted loopback host —
    see below) and every address its name resolves to must be public; the same check
-   runs again at each export and each redirect. <code>max_tlp</code> is the ceiling: a job more
-   restrictive than it is refused (409, fail-closed). <code>GET</code>/<code>DELETE
+   runs again at each export and each redirect. <code>max_tlp</code> and <code>max_pap</code> are the ceilings: a job more
+   restrictive than one of them is refused (409, fail-closed). <code>max_pap</code> is <code>AMBER</code> when
+   absent, and for a destination registered before it existed: to accept PAP:RED reports,
+   delete the destination and register it again with <code>"max_pap": "RED"</code>. A report without a
+   PAP is not refused for it. <code>GET</code>/<code>DELETE
    /api/export/destinations[/{name}]</code> list and remove them.</p>
 <h3 id="export-analyst">Export (analyst)<a class="headerlink" href="#export-analyst" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>POST /api/jobs/{job_id}/export/opencti   {"destination": "prod"}
 </code></pre></div>
 <ul>
 <li>409 when the job has no bundle yet or Stage 5's schemas refused it (ADR-0084), or
-  the job's TLP is above the destination's <code>max_tlp</code>.</li>
+  the job's TLP is above the destination's <code>max_tlp</code>, or its PAP above <code>max_pap</code>. The markings
+  written in the bundle count too.</li>
 <li>503 when <code>OPENCTI_TOKEN_FILE</code> is unset, unreadable, group/other-readable, or empty.</li>
 <li>The answer is the ledger row: <code>status</code> (<code>delivered</code>), <code>idempotency_key</code> (sha256 of
   the bundle bytes pushed), <code>attempts</code>, <code>result</code> (the per-object import result:

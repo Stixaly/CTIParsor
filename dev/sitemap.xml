@@ -121,6 +121,10 @@
          <lastmod>2026-12-27</lastmod>
     </url>
     <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/webhooks/</loc>
+         <lastmod>2026-12-27</lastmod>
+    </url>
+    <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/adr/</loc>
          <lastmod>2026-12-27</lastmod>
     </url>
@@ -721,6 +725,10 @@
          <lastmod>2026-12-27</lastmod>
     </url>
     <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/adr/0157-webhooks-from-a-database-queue/</loc>
+         <lastmod>2026-12-27</lastmod>
+    </url>
+    <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/</loc>
          <lastmod>2026-12-27</lastmod>
     </url>
@@ -877,10 +885,6 @@
          <lastmod>2026-12-27</lastmod>
     </url>
     <url>
-         <loc>https://stixaly.github.io/CTIParsor/dev/eval/lifecycle-webhooks-684/</loc>
-         <lastmod>2026-12-27</lastmod>
-    </url>
-    <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/llm-cache-669/</loc>
          <lastmod>2026-12-27</lastmod>
     </url>
@@ -942,10 +946,6 @@
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/qualified-summary/</loc>
-         <lastmod>2026-12-27</lastmod>
-    </url>
-    <url>
-         <loc>https://stixaly.github.io/CTIParsor/dev/eval/queue-priority-683/</loc>
          <lastmod>2026-12-27</lastmod>
     </url>
     <url>

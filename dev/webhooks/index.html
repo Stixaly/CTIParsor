@@ -8,31 +8,31 @@
       
       
       
-        <link rel="canonical" href="https://stixaly.github.io/CTIParsor/dev/eval/lifecycle-webhooks-684/">
+        <link rel="canonical" href="https://stixaly.github.io/CTIParsor/dev/webhooks/">
       
       
-        <link rel="prev" href="../legitimate-observables-enrichment/">
+        <link rel="prev" href="../operations/">
       
       
-        <link rel="next" href="../llm-cache-669/">
+        <link rel="next" href="../upgrading/">
       
       
         
       
       
-      <link rel="icon" href="../../assets/images/favicon.png">
+      <link rel="icon" href="../assets/images/favicon.png">
       <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
-        <title>Lifecycle Webhooks Delivery, Egress Policy, and Consumer Deduplication (#684) - CTIParsor</title>
+        <title>Webhooks - CTIParsor</title>
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -45,7 +45,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -70,7 +70,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#lifecycle-webhooks-delivery-egress-policy-and-consumer-deduplication-684" class="md-skip">
+        <a href="#webhooks" class="md-skip">
           Skip to content
         </a>
       
@@ -88,7 +88,7 @@
 
 <header class="md-header" data-md-component="header">
   <nav class="md-header__inner md-grid" aria-label="Header">
-    <a href="../.." title="CTIParsor" class="md-header__button md-logo" aria-label="CTIParsor" data-md-component="logo">
+    <a href=".." title="CTIParsor" class="md-header__button md-logo" aria-label="CTIParsor" data-md-component="logo">
       
   
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
@@ -108,7 +108,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Lifecycle Webhooks Delivery, Egress Policy, and Consumer Deduplication (#684)
+              Webhooks
             
           </span>
         </div>
@@ -223,7 +223,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../.." class="md-tabs__link">
+        <a href=".." class="md-tabs__link">
           
   
   
@@ -241,11 +241,13 @@
   
   
   
+    
+  
   
     
     
-      <li class="md-tabs__item">
-        <a href="../../docker/" class="md-tabs__link">
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../docker/" class="md-tabs__link">
           
   
   
@@ -267,7 +269,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../tutorial/first-report/" class="md-tabs__link">
+        <a href="../tutorial/first-report/" class="md-tabs__link">
           
   
   
@@ -289,7 +291,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../api/" class="md-tabs__link">
+        <a href="../api/" class="md-tabs__link">
           
   
   
@@ -311,7 +313,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../architecture/" class="md-tabs__link">
+        <a href="../architecture/" class="md-tabs__link">
           
   
   
@@ -329,13 +331,11 @@
   
   
   
-    
-  
   
     
     
-      <li class="md-tabs__item md-tabs__item--active">
-        <a href="../" class="md-tabs__link">
+      <li class="md-tabs__item">
+        <a href="../eval/" class="md-tabs__link">
           
   
   
@@ -357,7 +357,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../development/" class="md-tabs__link">
+        <a href="../development/" class="md-tabs__link">
           
   
   
@@ -393,7 +393,7 @@
 
 <nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
   <label class="md-nav__title" for="__drawer">
-    <a href="../.." title="CTIParsor" class="md-nav__button md-logo" aria-label="CTIParsor" data-md-component="logo">
+    <a href=".." title="CTIParsor" class="md-nav__button md-logo" aria-label="CTIParsor" data-md-component="logo">
       
   
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
@@ -454,7 +454,7 @@
         
           
           <div class="md-nav__link md-nav__container">
-            <a href="../.." class="md-nav__link ">
+            <a href=".." class="md-nav__link ">
               
   
   
@@ -498,7 +498,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../screenshots/" class="md-nav__link">
+      <a href="../screenshots/" class="md-nav__link">
         
   
   
@@ -526,7 +526,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../support-policy/" class="md-nav__link">
+      <a href="../support-policy/" class="md-nav__link">
         
   
   
@@ -554,7 +554,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../project/roadmap/" class="md-nav__link">
+      <a href="../project/roadmap/" class="md-nav__link">
         
   
   
@@ -582,7 +582,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../project/changelog/" class="md-nav__link">
+      <a href="../project/changelog/" class="md-nav__link">
         
   
   
@@ -614,8 +614,10 @@
       
   
   
+    
   
   
+  
     
     
       
@@ -639,23 +641,28 @@
       
         
       
+        
+      
     
     
     
+      
+        
+        
       
       
         
       
     
     
-    <li class="md-nav__item md-nav__item--nested">
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
         
           
-          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
             
   
   
@@ -673,7 +680,7 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
           <label class="md-nav__title" for="__nav_2">
             <span class="md-nav__icon md-icon"></span>
             
@@ -691,7 +698,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../docker/" class="md-nav__link">
+      <a href="../docker/" class="md-nav__link">
         
   
   
@@ -719,7 +726,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../inbox/" class="md-nav__link">
+      <a href="../inbox/" class="md-nav__link">
         
   
   
@@ -747,7 +754,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../deployment/" class="md-nav__link">
+      <a href="../deployment/" class="md-nav__link">
         
   
   
@@ -775,7 +782,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../configuration/" class="md-nav__link">
+      <a href="../configuration/" class="md-nav__link">
         
   
   
@@ -803,7 +810,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../operations/" class="md-nav__link">
+      <a href="../operations/" class="md-nav__link">
         
   
   
@@ -828,10 +835,140 @@
                 
   
   
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Webhooks
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Webhooks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#events" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Events
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#register-one" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Register one
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-receiver-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the receiver does
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-the-receiver-does-not-answer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the receiver does not answer
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#change-a-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Change a key
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
   
   
     <li class="md-nav__item">
-      <a href="../../upgrading/" class="md-nav__link">
+      <a href="../upgrading/" class="md-nav__link">
         
   
   
@@ -859,7 +996,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../maintenance-continuity/" class="md-nav__link">
+      <a href="../maintenance-continuity/" class="md-nav__link">
         
   
   
@@ -887,7 +1024,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../project/security/" class="md-nav__link">
+      <a href="../project/security/" class="md-nav__link">
         
   
   
@@ -915,7 +1052,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../security/" class="md-nav__link">
+      <a href="../security/" class="md-nav__link">
         
   
   
@@ -943,7 +1080,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../network-egress/" class="md-nav__link">
+      <a href="../network-egress/" class="md-nav__link">
         
   
   
@@ -1044,7 +1181,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../tutorial/first-report/" class="md-nav__link">
+      <a href="../tutorial/first-report/" class="md-nav__link">
         
   
   
@@ -1072,7 +1209,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../tutorial/example-llm/" class="md-nav__link">
+      <a href="../tutorial/example-llm/" class="md-nav__link">
         
   
   
@@ -1100,7 +1237,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../web-ui/" class="md-nav__link">
+      <a href="../web-ui/" class="md-nav__link">
         
   
   
@@ -1128,7 +1265,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../review-triage/" class="md-nav__link">
+      <a href="../review-triage/" class="md-nav__link">
         
   
   
@@ -1156,7 +1293,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../related-reports/" class="md-nav__link">
+      <a href="../related-reports/" class="md-nav__link">
         
   
   
@@ -1184,7 +1321,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../detection-coverage/" class="md-nav__link">
+      <a href="../detection-coverage/" class="md-nav__link">
         
   
   
@@ -1283,7 +1420,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../api/" class="md-nav__link">
+      <a href="../api/" class="md-nav__link">
         
   
   
@@ -1311,7 +1448,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../api-openapi/" class="md-nav__link">
+      <a href="../api-openapi/" class="md-nav__link">
         
   
   
@@ -1339,7 +1476,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../api-permissions/" class="md-nav__link">
+      <a href="../api-permissions/" class="md-nav__link">
         
   
   
@@ -1367,7 +1504,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../stix-output/" class="md-nav__link">
+      <a href="../stix-output/" class="md-nav__link">
         
   
   
@@ -1395,7 +1532,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../contracts/" class="md-nav__link">
+      <a href="../contracts/" class="md-nav__link">
         
   
   
@@ -1496,7 +1633,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../architecture/" class="md-nav__link">
+      <a href="../architecture/" class="md-nav__link">
         
   
   
@@ -1524,7 +1661,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../pipeline/" class="md-nav__link">
+      <a href="../pipeline/" class="md-nav__link">
         
   
   
@@ -1552,7 +1689,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../database-schema/" class="md-nav__link">
+      <a href="../database-schema/" class="md-nav__link">
         
   
   
@@ -1580,7 +1717,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../gazetteer-ordinary-words/" class="md-nav__link">
+      <a href="../gazetteer-ordinary-words/" class="md-nav__link">
         
   
   
@@ -1608,7 +1745,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../stix-relationships-review/" class="md-nav__link">
+      <a href="../stix-relationships-review/" class="md-nav__link">
         
   
   
@@ -1940,6 +2077,8 @@
       
         
       
+        
+      
     
     
     
@@ -1957,7 +2096,7 @@
         
           
           <div class="md-nav__link md-nav__container">
-            <a href="../../adr/" class="md-nav__link ">
+            <a href="../adr/" class="md-nav__link ">
               
   
   
@@ -2001,7 +2140,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0002-concurrent-report-ingestion/" class="md-nav__link">
+      <a href="../adr/0002-concurrent-report-ingestion/" class="md-nav__link">
         
   
   
@@ -2029,7 +2168,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0004-extraction-quality-enhancements/" class="md-nav__link">
+      <a href="../adr/0004-extraction-quality-enhancements/" class="md-nav__link">
         
   
   
@@ -2057,7 +2196,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0005-ioc-extraction-defang-robustness/" class="md-nav__link">
+      <a href="../adr/0005-ioc-extraction-defang-robustness/" class="md-nav__link">
         
   
   
@@ -2085,7 +2224,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0006-multi-corpus-detection-ingestion/" class="md-nav__link">
+      <a href="../adr/0006-multi-corpus-detection-ingestion/" class="md-nav__link">
         
   
   
@@ -2113,7 +2252,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0007-in-app-configuration-panel/" class="md-nav__link">
+      <a href="../adr/0007-in-app-configuration-panel/" class="md-nav__link">
         
   
   
@@ -2141,7 +2280,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0008-detection-coverage-matrix/" class="md-nav__link">
+      <a href="../adr/0008-detection-coverage-matrix/" class="md-nav__link">
         
   
   
@@ -2169,7 +2308,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0009-stix-trust-and-provenance/" class="md-nav__link">
+      <a href="../adr/0009-stix-trust-and-provenance/" class="md-nav__link">
         
   
   
@@ -2197,7 +2336,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0010-default-sigma-corpora-and-dedup/" class="md-nav__link">
+      <a href="../adr/0010-default-sigma-corpora-and-dedup/" class="md-nav__link">
         
   
   
@@ -2225,7 +2364,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0011-ttp-extraction-precision/" class="md-nav__link">
+      <a href="../adr/0011-ttp-extraction-precision/" class="md-nav__link">
         
   
   
@@ -2253,7 +2392,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0012-hallucination-measurement-and-canonicalization/" class="md-nav__link">
+      <a href="../adr/0012-hallucination-measurement-and-canonicalization/" class="md-nav__link">
         
   
   
@@ -2281,7 +2420,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0013-graph-completion/" class="md-nav__link">
+      <a href="../adr/0013-graph-completion/" class="md-nav__link">
         
   
   
@@ -2309,7 +2448,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0014-observable-driven-detection-proposals/" class="md-nav__link">
+      <a href="../adr/0014-observable-driven-detection-proposals/" class="md-nav__link">
         
   
   
@@ -2337,7 +2476,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0015-multi-format-detection-matching/" class="md-nav__link">
+      <a href="../adr/0015-multi-format-detection-matching/" class="md-nav__link">
         
   
   
@@ -2365,7 +2504,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0016-report-derived-sigma-synthesis/" class="md-nav__link">
+      <a href="../adr/0016-report-derived-sigma-synthesis/" class="md-nav__link">
         
   
   
@@ -2393,7 +2532,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0017-provenance-based-rule-dedup/" class="md-nav__link">
+      <a href="../adr/0017-provenance-based-rule-dedup/" class="md-nav__link">
         
   
   
@@ -2421,7 +2560,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0018-technique-idf-ranking/" class="md-nav__link">
+      <a href="../adr/0018-technique-idf-ranking/" class="md-nav__link">
         
   
   
@@ -2449,7 +2588,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0019-multi-format-corpus-management/" class="md-nav__link">
+      <a href="../adr/0019-multi-format-corpus-management/" class="md-nav__link">
         
   
   
@@ -2477,7 +2616,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0020-filtered-multi-format-export/" class="md-nav__link">
+      <a href="../adr/0020-filtered-multi-format-export/" class="md-nav__link">
         
   
   
@@ -2505,7 +2644,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0021-type-aware-alias-resolution/" class="md-nav__link">
+      <a href="../adr/0021-type-aware-alias-resolution/" class="md-nav__link">
         
   
   
@@ -2533,7 +2672,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0022-per-format-coverage-breakdown/" class="md-nav__link">
+      <a href="../adr/0022-per-format-coverage-breakdown/" class="md-nav__link">
         
   
   
@@ -2561,7 +2700,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0023-ttp-extraction-measurement-and-retrieval/" class="md-nav__link">
+      <a href="../adr/0023-ttp-extraction-measurement-and-retrieval/" class="md-nav__link">
         
   
   
@@ -2589,7 +2728,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0024-edge-synthesis-provenance-and-run-config/" class="md-nav__link">
+      <a href="../adr/0024-edge-synthesis-provenance-and-run-config/" class="md-nav__link">
         
   
   
@@ -2617,7 +2756,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0025-evidence-keyed-detection-coverage/" class="md-nav__link">
+      <a href="../adr/0025-evidence-keyed-detection-coverage/" class="md-nav__link">
         
   
   
@@ -2645,7 +2784,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0026-pin-budget-allocation-and-synthesis-stats/" class="md-nav__link">
+      <a href="../adr/0026-pin-budget-allocation-and-synthesis-stats/" class="md-nav__link">
         
   
   
@@ -2673,7 +2812,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0027-evidence-gated-pin-materialisation/" class="md-nav__link">
+      <a href="../adr/0027-evidence-gated-pin-materialisation/" class="md-nav__link">
         
   
   
@@ -2701,7 +2840,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0028-ttp-evidence-contract/" class="md-nav__link">
+      <a href="../adr/0028-ttp-evidence-contract/" class="md-nav__link">
         
   
   
@@ -2729,7 +2868,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0029-pasted-text-and-captured-url-ingestion/" class="md-nav__link">
+      <a href="../adr/0029-pasted-text-and-captured-url-ingestion/" class="md-nav__link">
         
   
   
@@ -2757,7 +2896,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0030-evidence-gated-coverage-and-corroboration-scoring/" class="md-nav__link">
+      <a href="../adr/0030-evidence-gated-coverage-and-corroboration-scoring/" class="md-nav__link">
         
   
   
@@ -2785,7 +2924,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0031-brand-evidence-from-campaign-domains/" class="md-nav__link">
+      <a href="../adr/0031-brand-evidence-from-campaign-domains/" class="md-nav__link">
         
   
   
@@ -2813,7 +2952,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0032-figure-derived-evidence/" class="md-nav__link">
+      <a href="../adr/0032-figure-derived-evidence/" class="md-nav__link">
         
   
   
@@ -2841,7 +2980,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0033-provider-agnostic-vision-calls/" class="md-nav__link">
+      <a href="../adr/0033-provider-agnostic-vision-calls/" class="md-nav__link">
         
   
   
@@ -2869,7 +3008,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0034-negated-selections-are-not-atoms/" class="md-nav__link">
+      <a href="../adr/0034-negated-selections-are-not-atoms/" class="md-nav__link">
         
   
   
@@ -2897,7 +3036,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0035-bundle-staleness-is-a-first-class-signal/" class="md-nav__link">
+      <a href="../adr/0035-bundle-staleness-is-a-first-class-signal/" class="md-nav__link">
         
   
   
@@ -2925,7 +3064,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0036-architecture-service-multi-utilisateur/" class="md-nav__link">
+      <a href="../adr/0036-architecture-service-multi-utilisateur/" class="md-nav__link">
         
   
   
@@ -2953,7 +3092,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0037-scaling-to-30-40-users/" class="md-nav__link">
+      <a href="../adr/0037-scaling-to-30-40-users/" class="md-nav__link">
         
   
   
@@ -2981,7 +3120,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0038-link-density-under-policy/" class="md-nav__link">
+      <a href="../adr/0038-link-density-under-policy/" class="md-nav__link">
         
   
   
@@ -3009,7 +3148,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0039-per-stage-observability/" class="md-nav__link">
+      <a href="../adr/0039-per-stage-observability/" class="md-nav__link">
         
   
   
@@ -3037,7 +3176,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0040-offline-installation-bundle/" class="md-nav__link">
+      <a href="../adr/0040-offline-installation-bundle/" class="md-nav__link">
         
   
   
@@ -3065,7 +3204,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0041-observables-route-through-indicators/" class="md-nav__link">
+      <a href="../adr/0041-observables-route-through-indicators/" class="md-nav__link">
         
   
   
@@ -3093,7 +3232,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0042-embedded-yara-rules-as-indicators/" class="md-nav__link">
+      <a href="../adr/0042-embedded-yara-rules-as-indicators/" class="md-nav__link">
         
   
   
@@ -3121,7 +3260,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0043-self-contained-bundle-embeds-source-pdf/" class="md-nav__link">
+      <a href="../adr/0043-self-contained-bundle-embeds-source-pdf/" class="md-nav__link">
         
   
   
@@ -3149,7 +3288,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0044-container-images/" class="md-nav__link">
+      <a href="../adr/0044-container-images/" class="md-nav__link">
         
   
   
@@ -3177,7 +3316,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0045-postgresql-for-the-job-store/" class="md-nav__link">
+      <a href="../adr/0045-postgresql-for-the-job-store/" class="md-nav__link">
         
   
   
@@ -3205,7 +3344,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0046-worker-container/" class="md-nav__link">
+      <a href="../adr/0046-worker-container/" class="md-nav__link">
         
   
   
@@ -3233,7 +3372,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0047-publish-image-to-ghcr/" class="md-nav__link">
+      <a href="../adr/0047-publish-image-to-ghcr/" class="md-nav__link">
         
   
   
@@ -3261,7 +3400,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0048-queue-status-endpoint/" class="md-nav__link">
+      <a href="../adr/0048-queue-status-endpoint/" class="md-nav__link">
         
   
   
@@ -3289,7 +3428,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0049-redos-guard-actually-wired-in/" class="md-nav__link">
+      <a href="../adr/0049-redos-guard-actually-wired-in/" class="md-nav__link">
         
   
   
@@ -3317,7 +3456,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0050-cyner-generic-language-filter/" class="md-nav__link">
+      <a href="../adr/0050-cyner-generic-language-filter/" class="md-nav__link">
         
   
   
@@ -3345,7 +3484,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0051-calibrated-ner-thresholds/" class="md-nav__link">
+      <a href="../adr/0051-calibrated-ner-thresholds/" class="md-nav__link">
         
   
   
@@ -3373,7 +3512,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0052-analyst-grown-deny-and-promote-lists/" class="md-nav__link">
+      <a href="../adr/0052-analyst-grown-deny-and-promote-lists/" class="md-nav__link">
         
   
   
@@ -3401,7 +3540,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0053-postgresql-only-sqlite-removed/" class="md-nav__link">
+      <a href="../adr/0053-postgresql-only-sqlite-removed/" class="md-nav__link">
         
   
   
@@ -3429,7 +3568,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0054-full-docker-installation/" class="md-nav__link">
+      <a href="../adr/0054-full-docker-installation/" class="md-nav__link">
         
   
   
@@ -3457,7 +3596,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0055-stage2-precision-and-alias-list-fixes/" class="md-nav__link">
+      <a href="../adr/0055-stage2-precision-and-alias-list-fixes/" class="md-nav__link">
         
   
   
@@ -3485,7 +3624,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0056-domain-file-tld-exclusion-sync/" class="md-nav__link">
+      <a href="../adr/0056-domain-file-tld-exclusion-sync/" class="md-nav__link">
         
   
   
@@ -3513,7 +3652,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0057-document-level-relation-extraction/" class="md-nav__link">
+      <a href="../adr/0057-document-level-relation-extraction/" class="md-nav__link">
         
   
   
@@ -3541,7 +3680,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0058-decision-provenance/" class="md-nav__link">
+      <a href="../adr/0058-decision-provenance/" class="md-nav__link">
         
   
   
@@ -3569,7 +3708,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0059-one-pipeline-for-every-entry-point/" class="md-nav__link">
+      <a href="../adr/0059-one-pipeline-for-every-entry-point/" class="md-nav__link">
         
   
   
@@ -3597,7 +3736,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0060-evaluation-protocol/" class="md-nav__link">
+      <a href="../adr/0060-evaluation-protocol/" class="md-nav__link">
         
   
   
@@ -3625,7 +3764,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0061-bundle-view-and-mapping-ledger/" class="md-nav__link">
+      <a href="../adr/0061-bundle-view-and-mapping-ledger/" class="md-nav__link">
         
   
   
@@ -3653,7 +3792,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0062-observables-keep-their-listed-relationships/" class="md-nav__link">
+      <a href="../adr/0062-observables-keep-their-listed-relationships/" class="md-nav__link">
         
   
   
@@ -3681,7 +3820,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0063-relationship-dates-keep-what-the-source-said/" class="md-nav__link">
+      <a href="../adr/0063-relationship-dates-keep-what-the-source-said/" class="md-nav__link">
         
   
   
@@ -3709,7 +3848,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0064-whole-document-relation-steps-read-the-whole-document/" class="md-nav__link">
+      <a href="../adr/0064-whole-document-relation-steps-read-the-whole-document/" class="md-nav__link">
         
   
   
@@ -3737,7 +3876,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0065-review-what-nobody-decided-and-ioc-indicates-technique/" class="md-nav__link">
+      <a href="../adr/0065-review-what-nobody-decided-and-ioc-indicates-technique/" class="md-nav__link">
         
   
   
@@ -3765,7 +3904,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0066-stix-ids-are-opencti-standard-ids/" class="md-nav__link">
+      <a href="../adr/0066-stix-ids-are-opencti-standard-ids/" class="md-nav__link">
         
   
   
@@ -3793,7 +3932,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0067-quoted-yara-rules-ship-only-if-they-compile/" class="md-nav__link">
+      <a href="../adr/0067-quoted-yara-rules-ship-only-if-they-compile/" class="md-nav__link">
         
   
   
@@ -3821,7 +3960,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0068-an-indicator-does-not-inherit-its-malwares-techniques/" class="md-nav__link">
+      <a href="../adr/0068-an-indicator-does-not-inherit-its-malwares-techniques/" class="md-nav__link">
         
   
   
@@ -3849,7 +3988,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0069-the-ui-the-policy-and-stage5-say-what-ships/" class="md-nav__link">
+      <a href="../adr/0069-the-ui-the-policy-and-stage5-say-what-ships/" class="md-nav__link">
         
   
   
@@ -3877,7 +4016,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0070-quoted-sigma-suricata-snort-rules-ship-only-if-opencti-parses-them/" class="md-nav__link">
+      <a href="../adr/0070-quoted-sigma-suricata-snort-rules-ship-only-if-opencti-parses-them/" class="md-nav__link">
         
   
   
@@ -3905,7 +4044,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0071-ci-blocks-on-every-deterministic-check/" class="md-nav__link">
+      <a href="../adr/0071-ci-blocks-on-every-deterministic-check/" class="md-nav__link">
         
   
   
@@ -3933,7 +4072,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0072-ttp-retrieve-then-select/" class="md-nav__link">
+      <a href="../adr/0072-ttp-retrieve-then-select/" class="md-nav__link">
         
   
   
@@ -3961,7 +4100,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0073-tlp-fail-closed-and-amber-strict-as-opencti-defines-it/" class="md-nav__link">
+      <a href="../adr/0073-tlp-fail-closed-and-amber-strict-as-opencti-defines-it/" class="md-nav__link">
         
   
   
@@ -3989,7 +4128,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0074-report-text-is-delimited-data-not-redacted/" class="md-nav__link">
+      <a href="../adr/0074-report-text-is-delimited-data-not-redacted/" class="md-nav__link">
         
   
   
@@ -4017,7 +4156,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0075-verifiable-supply-chain/" class="md-nav__link">
+      <a href="../adr/0075-verifiable-supply-chain/" class="md-nav__link">
         
   
   
@@ -4045,7 +4184,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0076-postgresql-18-on-a-new-volume/" class="md-nav__link">
+      <a href="../adr/0076-postgresql-18-on-a-new-volume/" class="md-nav__link">
         
   
   
@@ -4073,7 +4212,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0077-versioned-database-migrations/" class="md-nav__link">
+      <a href="../adr/0077-versioned-database-migrations/" class="md-nav__link">
         
   
   
@@ -4101,7 +4240,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0078-repository-security-settings-and-workflow-hardening/" class="md-nav__link">
+      <a href="../adr/0078-repository-security-settings-and-workflow-hardening/" class="md-nav__link">
         
   
   
@@ -4129,7 +4268,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0079-python-3-14/" class="md-nav__link">
+      <a href="../adr/0079-python-3-14/" class="md-nav__link">
         
   
   
@@ -4157,7 +4296,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0080-hash-locked-installs/" class="md-nav__link">
+      <a href="../adr/0080-hash-locked-installs/" class="md-nav__link">
         
   
   
@@ -4185,7 +4324,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0081-fuzzing-the-attacker-facing-parsers/" class="md-nav__link">
+      <a href="../adr/0081-fuzzing-the-attacker-facing-parsers/" class="md-nav__link">
         
   
   
@@ -4213,7 +4352,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0082-what-the-model-could-not-decide-waits-for-an-analyst/" class="md-nav__link">
+      <a href="../adr/0082-what-the-model-could-not-decide-waits-for-an-analyst/" class="md-nav__link">
         
   
   
@@ -4241,7 +4380,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0083-a-hashless-file-keeps-its-path-in-name/" class="md-nav__link">
+      <a href="../adr/0083-a-hashless-file-keeps-its-path-in-name/" class="md-nav__link">
         
   
   
@@ -4269,7 +4408,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0084-a-bundle-stage-5-refuses-is-not-served/" class="md-nav__link">
+      <a href="../adr/0084-a-bundle-stage-5-refuses-is-not-served/" class="md-nav__link">
         
   
   
@@ -4297,7 +4436,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0085-releases-promote-the-image-main-built/" class="md-nav__link">
+      <a href="../adr/0085-releases-promote-the-image-main-built/" class="md-nav__link">
         
   
   
@@ -4325,7 +4464,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0086-a-bundle-names-its-build-and-a-slower-build-does-not-overwrite-it/" class="md-nav__link">
+      <a href="../adr/0086-a-bundle-names-its-build-and-a-slower-build-does-not-overwrite-it/" class="md-nav__link">
         
   
   
@@ -4353,7 +4492,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0087-an-attack-release-is-a-track-a-run-selects/" class="md-nav__link">
+      <a href="../adr/0087-an-attack-release-is-a-track-a-run-selects/" class="md-nav__link">
         
   
   
@@ -4381,7 +4520,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0088-cyner-actors-and-spacy-places-must-look-like-names/" class="md-nav__link">
+      <a href="../adr/0088-cyner-actors-and-spacy-places-must-look-like-names/" class="md-nav__link">
         
   
   
@@ -4409,7 +4548,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0089-the-malware-lead-measured-once-on-test/" class="md-nav__link">
+      <a href="../adr/0089-the-malware-lead-measured-once-on-test/" class="md-nav__link">
         
   
   
@@ -4437,7 +4576,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0090-enriching-an-existing-stix-bundle/" class="md-nav__link">
+      <a href="../adr/0090-enriching-an-existing-stix-bundle/" class="md-nav__link">
         
   
   
@@ -4465,7 +4604,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0091-a-name-that-denotes-several-objects-resolves-by-the-verb/" class="md-nav__link">
+      <a href="../adr/0091-a-name-that-denotes-several-objects-resolves-by-the-verb/" class="md-nav__link">
         
   
   
@@ -4493,7 +4632,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0092-one-type-per-name-before-stage-4-by-source-rank/" class="md-nav__link">
+      <a href="../adr/0092-one-type-per-name-before-stage-4-by-source-rank/" class="md-nav__link">
         
   
   
@@ -4521,7 +4660,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0093-context-in-stix-descriptions/" class="md-nav__link">
+      <a href="../adr/0093-context-in-stix-descriptions/" class="md-nav__link">
         
   
   
@@ -4549,7 +4688,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0094-what-1-0-promises/" class="md-nav__link">
+      <a href="../adr/0094-what-1-0-promises/" class="md-nav__link">
         
   
   
@@ -4577,7 +4716,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0095-a-legitimate-observable-is-never-an-indicator/" class="md-nav__link">
+      <a href="../adr/0095-a-legitimate-observable-is-never-an-indicator/" class="md-nav__link">
         
   
   
@@ -4605,7 +4744,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0096-score-the-exported-bundle/" class="md-nav__link">
+      <a href="../adr/0096-score-the-exported-bundle/" class="md-nav__link">
         
   
   
@@ -4633,7 +4772,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0097-1-0-is-a-shared-service-for-one-team/" class="md-nav__link">
+      <a href="../adr/0097-1-0-is-a-shared-service-for-one-team/" class="md-nav__link">
         
   
   
@@ -4661,7 +4800,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0098-stage-2e-asks-its-model/" class="md-nav__link">
+      <a href="../adr/0098-stage-2e-asks-its-model/" class="md-nav__link">
         
   
   
@@ -4689,7 +4828,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0099-cyner-off-by-default/" class="md-nav__link">
+      <a href="../adr/0099-cyner-off-by-default/" class="md-nav__link">
         
   
   
@@ -4717,7 +4856,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/" class="md-nav__link">
+      <a href="../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/" class="md-nav__link">
         
   
   
@@ -4745,7 +4884,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0101-the-targets-product-needs-one-actor/" class="md-nav__link">
+      <a href="../adr/0101-the-targets-product-needs-one-actor/" class="md-nav__link">
         
   
   
@@ -4773,7 +4912,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0102-bug-triage-2026-11-14-behaviour-decisions/" class="md-nav__link">
+      <a href="../adr/0102-bug-triage-2026-11-14-behaviour-decisions/" class="md-nav__link">
         
   
   
@@ -4801,7 +4940,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0103-bug-triage-2026-11-15-behaviour-decisions/" class="md-nav__link">
+      <a href="../adr/0103-bug-triage-2026-11-15-behaviour-decisions/" class="md-nav__link">
         
   
   
@@ -4829,7 +4968,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0104-a-stage-that-could-not-do-its-work-says-so/" class="md-nav__link">
+      <a href="../adr/0104-a-stage-that-could-not-do-its-work-says-so/" class="md-nav__link">
         
   
   
@@ -4857,7 +4996,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0105-a-name-two-attack-entities-share-is-resolved-by-its-context/" class="md-nav__link">
+      <a href="../adr/0105-a-name-two-attack-entities-share-is-resolved-by-its-context/" class="md-nav__link">
         
   
   
@@ -4885,7 +5024,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0106-attack-reference-edges-are-opt-in-for-the-exported-bundle/" class="md-nav__link">
+      <a href="../adr/0106-attack-reference-edges-are-opt-in-for-the-exported-bundle/" class="md-nav__link">
         
   
   
@@ -4913,7 +5052,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0107-an-exported-technique-carries-its-tactics-and-the-report-sentence-that-justifies-it/" class="md-nav__link">
+      <a href="../adr/0107-an-exported-technique-carries-its-tactics-and-the-report-sentence-that-justifies-it/" class="md-nav__link">
         
   
   
@@ -4941,7 +5080,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0109-the-funnel-accounts-losses-and-noise-per-stage/" class="md-nav__link">
+      <a href="../adr/0109-the-funnel-accounts-losses-and-noise-per-stage/" class="md-nav__link">
         
   
   
@@ -4969,7 +5108,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0110-partial-reads-are-said-in-the-stage-report/" class="md-nav__link">
+      <a href="../adr/0110-partial-reads-are-said-in-the-stage-report/" class="md-nav__link">
         
   
   
@@ -4997,7 +5136,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0111-reviewed-only-export-and-bundle-verdict/" class="md-nav__link">
+      <a href="../adr/0111-reviewed-only-export-and-bundle-verdict/" class="md-nav__link">
         
   
   
@@ -5025,7 +5164,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0112-first-run-without-an-llm-is-visible-and-guided/" class="md-nav__link">
+      <a href="../adr/0112-first-run-without-an-llm-is-visible-and-guided/" class="md-nav__link">
         
   
   
@@ -5053,7 +5192,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0113-office-formats-ingestion/" class="md-nav__link">
+      <a href="../adr/0113-office-formats-ingestion/" class="md-nav__link">
         
   
   
@@ -5081,7 +5220,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0114-readable-summary-export/" class="md-nav__link">
+      <a href="../adr/0114-readable-summary-export/" class="md-nav__link">
         
   
   
@@ -5109,7 +5248,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0115-paginated-search-in-reports/" class="md-nav__link">
+      <a href="../adr/0115-paginated-search-in-reports/" class="md-nav__link">
         
   
   
@@ -5137,7 +5276,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0116-an-observables-role-in-its-citing-sentence-decides-its-indicator/" class="md-nav__link">
+      <a href="../adr/0116-an-observables-role-in-its-citing-sentence-decides-its-indicator/" class="md-nav__link">
         
   
   
@@ -5165,7 +5304,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0117-an-analyst-chooses-the-stix-types-a-report-extracts/" class="md-nav__link">
+      <a href="../adr/0117-an-analyst-chooses-the-stix-types-a-report-extracts/" class="md-nav__link">
         
   
   
@@ -5193,7 +5332,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0118-export-a-validated-bundle-to-opencti/" class="md-nav__link">
+      <a href="../adr/0118-export-a-validated-bundle-to-opencti/" class="md-nav__link">
         
   
   
@@ -5221,7 +5360,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0119-the-assertion-status-of-a-relationship/" class="md-nav__link">
+      <a href="../adr/0119-the-assertion-status-of-a-relationship/" class="md-nav__link">
         
   
   
@@ -5249,7 +5388,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0120-report-published-is-the-source-date/" class="md-nav__link">
+      <a href="../adr/0120-report-published-is-the-source-date/" class="md-nav__link">
         
   
   
@@ -5277,7 +5416,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0121-entity-type-verification-is-off-by-default/" class="md-nav__link">
+      <a href="../adr/0121-entity-type-verification-is-off-by-default/" class="md-nav__link">
         
   
   
@@ -5305,7 +5444,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0122-monitoring-compose-profile-is-experimental/" class="md-nav__link">
+      <a href="../adr/0122-monitoring-compose-profile-is-experimental/" class="md-nav__link">
         
   
   
@@ -5333,7 +5472,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0123-ingestion-reads-the-document-parts-it-lost/" class="md-nav__link">
+      <a href="../adr/0123-ingestion-reads-the-document-parts-it-lost/" class="md-nav__link">
         
   
   
@@ -5361,7 +5500,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0124-mutexes-and-command-lines-are-extracted-on-request/" class="md-nav__link">
+      <a href="../adr/0124-mutexes-and-command-lines-are-extracted-on-request/" class="md-nav__link">
         
   
   
@@ -5389,7 +5528,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0125-an-import-can-ask-before-analysing-content-already-imported/" class="md-nav__link">
+      <a href="../adr/0125-an-import-can-ask-before-analysing-content-already-imported/" class="md-nav__link">
         
   
   
@@ -5417,7 +5556,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0126-graph-merge-split/" class="md-nav__link">
+      <a href="../adr/0126-graph-merge-split/" class="md-nav__link">
         
   
   
@@ -5445,7 +5584,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0127-triage-table-view/" class="md-nav__link">
+      <a href="../adr/0127-triage-table-view/" class="md-nav__link">
         
   
   
@@ -5473,7 +5612,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0131-related-reports-show-the-evidence-they-share/" class="md-nav__link">
+      <a href="../adr/0131-related-reports-show-the-evidence-they-share/" class="md-nav__link">
         
   
   
@@ -5501,7 +5640,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0132-object-aliases-come-from-attack-spellings-the-report-writes/" class="md-nav__link">
+      <a href="../adr/0132-object-aliases-come-from-attack-spellings-the-report-writes/" class="md-nav__link">
         
   
   
@@ -5529,7 +5668,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0133-two-images-one-commit-api-worker-targets/" class="md-nav__link">
+      <a href="../adr/0133-two-images-one-commit-api-worker-targets/" class="md-nav__link">
         
   
   
@@ -5557,7 +5696,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0134-confidence-score-policy/" class="md-nav__link">
+      <a href="../adr/0134-confidence-score-policy/" class="md-nav__link">
         
   
   
@@ -5585,7 +5724,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0135-comention-edges-are-identified-inferences/" class="md-nav__link">
+      <a href="../adr/0135-comention-edges-are-identified-inferences/" class="md-nav__link">
         
   
   
@@ -5613,7 +5752,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0136-read-opencti-before-export/" class="md-nav__link">
+      <a href="../adr/0136-read-opencti-before-export/" class="md-nav__link">
         
   
   
@@ -5641,7 +5780,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0137-taxii-21-push-client/" class="md-nav__link">
+      <a href="../adr/0137-taxii-21-push-client/" class="md-nav__link">
         
   
   
@@ -5669,7 +5808,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0138-verify3d-form/" class="md-nav__link">
+      <a href="../adr/0138-verify3d-form/" class="md-nav__link">
         
   
   
@@ -5697,7 +5836,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0139-stix-object-properties-with-citations/" class="md-nav__link">
+      <a href="../adr/0139-stix-object-properties-with-citations/" class="md-nav__link">
         
   
   
@@ -5725,7 +5864,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0140-two-pass-relations/" class="md-nav__link">
+      <a href="../adr/0140-two-pass-relations/" class="md-nav__link">
         
   
   
@@ -5753,7 +5892,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0141-versioned-documentation-site/" class="md-nav__link">
+      <a href="../adr/0141-versioned-documentation-site/" class="md-nav__link">
         
   
   
@@ -5781,7 +5920,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0142-intrusion-set-vs-threat-actor/" class="md-nav__link">
+      <a href="../adr/0142-intrusion-set-vs-threat-actor/" class="md-nav__link">
         
   
   
@@ -5809,7 +5948,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0143-opencti-draft-export/" class="md-nav__link">
+      <a href="../adr/0143-opencti-draft-export/" class="md-nav__link">
         
   
   
@@ -5837,7 +5976,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0144-exported-object-confidence/" class="md-nav__link">
+      <a href="../adr/0144-exported-object-confidence/" class="md-nav__link">
         
   
   
@@ -5865,7 +6004,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0145-taxii-interop-qualification/" class="md-nav__link">
+      <a href="../adr/0145-taxii-interop-qualification/" class="md-nav__link">
         
   
   
@@ -5893,7 +6032,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0146-retain-llm-related-to/" class="md-nav__link">
+      <a href="../adr/0146-retain-llm-related-to/" class="md-nav__link">
         
   
   
@@ -5921,7 +6060,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0148-administrable-settings-registry/" class="md-nav__link">
+      <a href="../adr/0148-administrable-settings-registry/" class="md-nav__link">
         
   
   
@@ -5949,7 +6088,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0149-settings-preview-and-write/" class="md-nav__link">
+      <a href="../adr/0149-settings-preview-and-write/" class="md-nav__link">
         
   
   
@@ -5977,7 +6116,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0150-settings-history-and-restore/" class="md-nav__link">
+      <a href="../adr/0150-settings-history-and-restore/" class="md-nav__link">
         
   
   
@@ -6005,7 +6144,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0151-ioc-associations-need-evidence/" class="md-nav__link">
+      <a href="../adr/0151-ioc-associations-need-evidence/" class="md-nav__link">
         
   
   
@@ -6033,7 +6172,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0152-provider-and-model-choice/" class="md-nav__link">
+      <a href="../adr/0152-provider-and-model-choice/" class="md-nav__link">
         
   
   
@@ -6061,7 +6200,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0153-json-schema-default/" class="md-nav__link">
+      <a href="../adr/0153-json-schema-default/" class="md-nav__link">
         
   
   
@@ -6089,7 +6228,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0154-relationship-score-and-review/" class="md-nav__link">
+      <a href="../adr/0154-relationship-score-and-review/" class="md-nav__link">
         
   
   
@@ -6117,7 +6256,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0155-figures-and-ocr-settings/" class="md-nav__link">
+      <a href="../adr/0155-figures-and-ocr-settings/" class="md-nav__link">
         
   
   
@@ -6145,7 +6284,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0156-opposite-assertions-are-not-merged/" class="md-nav__link">
+      <a href="../adr/0156-opposite-assertions-are-not-merged/" class="md-nav__link">
         
   
   
@@ -6153,6 +6292,34 @@
     
   
     ADR-0156: A statement and a denial of one relationship are not merged
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0157-webhooks-from-a-database-queue/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0157: The webhooks leave from a database queue
   
 
     
@@ -6185,8 +6352,6 @@
       
   
   
-    
-  
   
   
     
@@ -6206,23 +6371,20 @@
     
     
       
-        
-        
-      
       
         
       
     
     
-    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+    <li class="md-nav__item md-nav__item--nested">
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
-            <a href="../" class="md-nav__link ">
+            <a href="../eval/" class="md-nav__link ">
               
   
   
@@ -6240,13 +6402,13 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
           <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             
@@ -6266,7 +6428,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../performance/" class="md-nav__link">
+      <a href="../performance/" class="md-nav__link">
         
   
   
@@ -6291,16 +6453,10 @@
                 
   
   
-    
   
   
-  
     
     
-      
-        
-      
-        
       
         
       
@@ -6467,21 +6623,18 @@
     
       
       
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
         
           
-          
-        
-      
-    
-    
-    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" checked>
-        
-          
-          <label class="md-nav__link" for="__nav_6_3" id="__nav_6_3_label" tabindex="">
+          <label class="md-nav__link" for="__nav_6_3" id="__nav_6_3_label" tabindex="0">
             
   
   
@@ -6499,7 +6652,7 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_3_label" aria-expanded="true">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_3_label" aria-expanded="false">
           <label class="md-nav__title" for="__nav_6_3">
             <span class="md-nav__icon md-icon"></span>
             
@@ -6517,7 +6670,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../annotation-guide/" class="md-nav__link">
+      <a href="../eval/annotation-guide/" class="md-nav__link">
         
   
   
@@ -6545,7 +6698,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../assisted-vs-manual-1423/" class="md-nav__link">
+      <a href="../eval/assisted-vs-manual-1423/" class="md-nav__link">
         
   
   
@@ -6573,7 +6726,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../attack-v20-2026-10/" class="md-nav__link">
+      <a href="../eval/attack-v20-2026-10/" class="md-nav__link">
         
   
   
@@ -6601,7 +6754,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../baseline-2026-09/" class="md-nav__link">
+      <a href="../eval/baseline-2026-09/" class="md-nav__link">
         
   
   
@@ -6629,7 +6782,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../baseline-2026-10/" class="md-nav__link">
+      <a href="../eval/baseline-2026-10/" class="md-nav__link">
         
   
   
@@ -6657,7 +6810,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../campaign-f1-diagnostics-1366/" class="md-nav__link">
+      <a href="../eval/campaign-f1-diagnostics-1366/" class="md-nav__link">
         
   
   
@@ -6685,7 +6838,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../campaign-fp-936/" class="md-nav__link">
+      <a href="../eval/campaign-fp-936/" class="md-nav__link">
         
   
   
@@ -6713,7 +6866,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../chunk-signal-filter-971/" class="md-nav__link">
+      <a href="../eval/chunk-signal-filter-971/" class="md-nav__link">
         
   
   
@@ -6741,7 +6894,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../confidence-calibration-2026-12-17/" class="md-nav__link">
+      <a href="../eval/confidence-calibration-2026-12-17/" class="md-nav__link">
         
   
   
@@ -6769,7 +6922,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../detection-evidence-matrix-1726/" class="md-nav__link">
+      <a href="../eval/detection-evidence-matrix-1726/" class="md-nav__link">
         
   
   
@@ -6797,7 +6950,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../domain-and-file-shapes-1374/" class="md-nav__link">
+      <a href="../eval/domain-and-file-shapes-1374/" class="md-nav__link">
         
   
   
@@ -6825,7 +6978,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../economic-verification-668/" class="md-nav__link">
+      <a href="../eval/economic-verification-668/" class="md-nav__link">
         
   
   
@@ -6853,7 +7006,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../encoder-trial-2026-12/" class="md-nav__link">
+      <a href="../eval/encoder-trial-2026-12/" class="md-nav__link">
         
   
   
@@ -6881,7 +7034,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../entity-type-citation-2026-12-14-auto/" class="md-nav__link">
+      <a href="../eval/entity-type-citation-2026-12-14-auto/" class="md-nav__link">
         
   
   
@@ -6909,7 +7062,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../entity-type-citation-2026-12-14-off/" class="md-nav__link">
+      <a href="../eval/entity-type-citation-2026-12-14-off/" class="md-nav__link">
         
   
   
@@ -6937,7 +7090,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../event-grouping-eval-1725/" class="md-nav__link">
+      <a href="../eval/event-grouping-eval-1725/" class="md-nav__link">
         
   
   
@@ -6965,7 +7118,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../export-signing-692/" class="md-nav__link">
+      <a href="../eval/export-signing-692/" class="md-nav__link">
         
   
   
@@ -6993,7 +7146,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../fewshot-selection-956/" class="md-nav__link">
+      <a href="../eval/fewshot-selection-956/" class="md-nav__link">
         
   
   
@@ -7021,7 +7174,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../follow-ups-2026-12-19/" class="md-nav__link">
+      <a href="../eval/follow-ups-2026-12-19/" class="md-nav__link">
         
   
   
@@ -7049,7 +7202,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../follow-ups-2026-12-24/" class="md-nav__link">
+      <a href="../eval/follow-ups-2026-12-24/" class="md-nav__link">
         
   
   
@@ -7077,7 +7230,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../french-negation-aliases-1389/" class="md-nav__link">
+      <a href="../eval/french-negation-aliases-1389/" class="md-nav__link">
         
   
   
@@ -7105,7 +7258,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../funnel-baseline-dev/" class="md-nav__link">
+      <a href="../eval/funnel-baseline-dev/" class="md-nav__link">
         
   
   
@@ -7133,7 +7286,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../funnel-inhouse-bundle-0.6.0/" class="md-nav__link">
+      <a href="../eval/funnel-inhouse-bundle-0.6.0/" class="md-nav__link">
         
   
   
@@ -7161,7 +7314,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../funnel/" class="md-nav__link">
+      <a href="../eval/funnel/" class="md-nav__link">
         
   
   
@@ -7189,7 +7342,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../gazetteer-policy-2026-10/" class="md-nav__link">
+      <a href="../eval/gazetteer-policy-2026-10/" class="md-nav__link">
         
   
   
@@ -7217,7 +7370,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../gliner-calibration-671/" class="md-nav__link">
+      <a href="../eval/gliner-calibration-671/" class="md-nav__link">
         
   
   
@@ -7245,7 +7398,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../host-artifacts-974/" class="md-nav__link">
+      <a href="../eval/host-artifacts-974/" class="md-nav__link">
         
   
   
@@ -7273,7 +7426,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../inbox-drop-693/" class="md-nav__link">
+      <a href="../eval/inbox-drop-693/" class="md-nav__link">
         
   
   
@@ -7301,7 +7454,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../ingestion-983/" class="md-nav__link">
+      <a href="../eval/ingestion-983/" class="md-nav__link">
         
   
   
@@ -7329,7 +7482,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../inhouse-bundle-2026-11/" class="md-nav__link">
+      <a href="../eval/inhouse-bundle-2026-11/" class="md-nav__link">
         
   
   
@@ -7357,7 +7510,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../inhouse-bundle-2026-12-13/" class="md-nav__link">
+      <a href="../eval/inhouse-bundle-2026-12-13/" class="md-nav__link">
         
   
   
@@ -7385,7 +7538,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../inhouse-set/" class="md-nav__link">
+      <a href="../eval/inhouse-set/" class="md-nav__link">
         
   
   
@@ -7413,7 +7566,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../ioc-fp-causes-958/" class="md-nav__link">
+      <a href="../eval/ioc-fp-causes-958/" class="md-nav__link">
         
   
   
@@ -7441,7 +7594,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../ioc-layout-1144/" class="md-nav__link">
+      <a href="../eval/ioc-layout-1144/" class="md-nav__link">
         
   
   
@@ -7469,7 +7622,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../ioc-promotion-958/" class="md-nav__link">
+      <a href="../eval/ioc-promotion-958/" class="md-nav__link">
         
   
   
@@ -7497,7 +7650,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../ioc-role-2026-12/" class="md-nav__link">
+      <a href="../eval/ioc-role-2026-12/" class="md-nav__link">
         
   
   
@@ -7525,7 +7678,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../language-detection-685/" class="md-nav__link">
+      <a href="../eval/language-detection-685/" class="md-nav__link">
         
   
   
@@ -7553,7 +7706,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../legitimate-observables-enrichment/" class="md-nav__link">
+      <a href="../eval/legitimate-observables-enrichment/" class="md-nav__link">
         
   
   
@@ -7578,162 +7731,10 @@
                 
   
   
-    
-  
-  
-  
-    <li class="md-nav__item md-nav__item--active">
-      
-      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
-      
-      
-        
-      
-      
-        <label class="md-nav__link md-nav__link--active" for="__toc">
-          
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Lifecycle Webhooks Delivery, Egress Policy, and Consumer Deduplication (#684)
-  
-
-    
-  </span>
-  
-  
-
-          <span class="md-nav__icon md-icon"></span>
-        </label>
-      
-      <a href="./" class="md-nav__link md-nav__link--active">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Lifecycle Webhooks Delivery, Egress Policy, and Consumer Deduplication (#684)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-      
-        
-
-<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
-  
-  
-  
-    
-  
-  
-    <label class="md-nav__title" for="__toc">
-      <span class="md-nav__icon md-icon"></span>
-      Table of contents
-    </label>
-    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
-      
-        <li class="md-nav__item">
-  <a href="#delivery-semantics-and-consumer-deduplication" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Delivery semantics and consumer deduplication
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#administered-destinations-and-egressssrf-policy" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Administered destinations and egress/SSRF policy
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#minimal-payload-contract" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Minimal payload contract
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#hmac-sha256-signing-key-rotation-and-replay-protection" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        HMAC-SHA256 signing, key rotation, and replay protection
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#non-blocking-outbox-retries-backoff-and-dead-letter-queue" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Non-blocking outbox, retries, backoff, and dead-letter queue
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#verification-cli" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Verification CLI
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#scope-limits" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Scope limits
-      
-    </span>
-  </a>
-  
-</li>
-      
-    </ul>
-  
-</nav>
-      
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
   
   
     <li class="md-nav__item">
-      <a href="../llm-cache-669/" class="md-nav__link">
+      <a href="../eval/llm-cache-669/" class="md-nav__link">
         
   
   
@@ -7761,7 +7762,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../llm-inference-comparison/" class="md-nav__link">
+      <a href="../eval/llm-inference-comparison/" class="md-nav__link">
         
   
   
@@ -7789,7 +7790,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../llm-inference-live-2026-12/" class="md-nav__link">
+      <a href="../eval/llm-inference-live-2026-12/" class="md-nav__link">
         
   
   
@@ -7817,7 +7818,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../llm-json-schema-2026-12/" class="md-nav__link">
+      <a href="../eval/llm-json-schema-2026-12/" class="md-nav__link">
         
   
   
@@ -7845,7 +7846,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../llm-usage-3doc-1410/" class="md-nav__link">
+      <a href="../eval/llm-usage-3doc-1410/" class="md-nav__link">
         
   
   
@@ -7873,7 +7874,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../messaging-ingestion-1024/" class="md-nav__link">
+      <a href="../eval/messaging-ingestion-1024/" class="md-nav__link">
         
   
   
@@ -7901,7 +7902,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../multilingual-ocr-679/" class="md-nav__link">
+      <a href="../eval/multilingual-ocr-679/" class="md-nav__link">
         
   
   
@@ -7929,7 +7930,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../negative-relations-1407/" class="md-nav__link">
+      <a href="../eval/negative-relations-1407/" class="md-nav__link">
         
   
   
@@ -7957,7 +7958,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../ner-malware-2026-10/" class="md-nav__link">
+      <a href="../eval/ner-malware-2026-10/" class="md-nav__link">
         
   
   
@@ -7985,7 +7986,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../ner-precision-2026-10/" class="md-nav__link">
+      <a href="../eval/ner-precision-2026-10/" class="md-nav__link">
         
   
   
@@ -8013,7 +8014,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../ner-swap-2026-11/" class="md-nav__link">
+      <a href="../eval/ner-swap-2026-11/" class="md-nav__link">
         
   
   
@@ -8041,7 +8042,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../object-aliases-975/" class="md-nav__link">
+      <a href="../eval/object-aliases-975/" class="md-nav__link">
         
   
   
@@ -8069,7 +8070,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../opencti-preview-1142/" class="md-nav__link">
+      <a href="../eval/opencti-preview-1142/" class="md-nav__link">
         
   
   
@@ -8097,7 +8098,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../presentation-stability/" class="md-nav__link">
+      <a href="../eval/presentation-stability/" class="md-nav__link">
         
   
   
@@ -8125,7 +8126,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../public-benchmark-1156/" class="md-nav__link">
+      <a href="../eval/public-benchmark-1156/" class="md-nav__link">
         
   
   
@@ -8153,7 +8154,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../qualified-summary/" class="md-nav__link">
+      <a href="../eval/qualified-summary/" class="md-nav__link">
         
   
   
@@ -8181,35 +8182,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../queue-priority-683/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Bounded Queue Priority, Aging Fairness, and Lease Recovery (#683)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../recall-regression-1365/" class="md-nav__link">
+      <a href="../eval/recall-regression-1365/" class="md-nav__link">
         
   
   
@@ -8237,7 +8210,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../related-reports-694/" class="md-nav__link">
+      <a href="../eval/related-reports-694/" class="md-nav__link">
         
   
   
@@ -8265,7 +8238,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../related-to-1153/" class="md-nav__link">
+      <a href="../eval/related-to-1153/" class="md-nav__link">
         
   
   
@@ -8293,7 +8266,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../relation-false-positives-2026-11/" class="md-nav__link">
+      <a href="../eval/relation-false-positives-2026-11/" class="md-nav__link">
         
   
   
@@ -8321,7 +8294,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../relation-fn-reconcile-1724/" class="md-nav__link">
+      <a href="../eval/relation-fn-reconcile-1724/" class="md-nav__link">
         
   
   
@@ -8349,7 +8322,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../relation-fp-taxonomy-2026-12-13/" class="md-nav__link">
+      <a href="../eval/relation-fp-taxonomy-2026-12-13/" class="md-nav__link">
         
   
   
@@ -8377,7 +8350,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../relation-review-1364/" class="md-nav__link">
+      <a href="../eval/relation-review-1364/" class="md-nav__link">
         
   
   
@@ -8405,7 +8378,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../review-effort/" class="md-nav__link">
+      <a href="../eval/review-effort/" class="md-nav__link">
         
   
   
@@ -8433,7 +8406,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../selection-ceiling-2026-12/" class="md-nav__link">
+      <a href="../eval/selection-ceiling-2026-12/" class="md-nav__link">
         
   
   
@@ -8461,7 +8434,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../selection-cut-off-2026-10/" class="md-nav__link">
+      <a href="../eval/selection-cut-off-2026-10/" class="md-nav__link">
         
   
   
@@ -8489,7 +8462,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../selection-loop-2026-10/" class="md-nav__link">
+      <a href="../eval/selection-loop-2026-10/" class="md-nav__link">
         
   
   
@@ -8517,7 +8490,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../selection-once-2026-10/" class="md-nav__link">
+      <a href="../eval/selection-once-2026-10/" class="md-nav__link">
         
   
   
@@ -8545,7 +8518,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../settings-recommendation-1458/" class="md-nav__link">
+      <a href="../eval/settings-recommendation-1458/" class="md-nav__link">
         
   
   
@@ -8573,7 +8546,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../shipped-config-manifest-1377/" class="md-nav__link">
+      <a href="../eval/shipped-config-manifest-1377/" class="md-nav__link">
         
   
   
@@ -8601,7 +8574,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../stage-ablation-1424/" class="md-nav__link">
+      <a href="../eval/stage-ablation-1424/" class="md-nav__link">
         
   
   
@@ -8629,7 +8602,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../stage3-truncation-1148/" class="md-nav__link">
+      <a href="../eval/stage3-truncation-1148/" class="md-nav__link">
         
   
   
@@ -8657,7 +8630,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../taxii-readonly-701/" class="md-nav__link">
+      <a href="../eval/taxii-readonly-701/" class="md-nav__link">
         
   
   
@@ -8685,7 +8658,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../ttp-discrimination-1409/" class="md-nav__link">
+      <a href="../eval/ttp-discrimination-1409/" class="md-nav__link">
         
   
   
@@ -8713,7 +8686,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../ttp-exact-id-935-981/" class="md-nav__link">
+      <a href="../eval/ttp-exact-id-935-981/" class="md-nav__link">
         
   
   
@@ -8741,7 +8714,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../url-domain-perf-1413/" class="md-nav__link">
+      <a href="../eval/url-domain-perf-1413/" class="md-nav__link">
         
   
   
@@ -8769,7 +8742,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../verifier-bench-2026-12-13/" class="md-nav__link">
+      <a href="../eval/verifier-bench-2026-12-13/" class="md-nav__link">
         
   
   
@@ -8797,7 +8770,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../verifier-bench-2026-12-19-ecart/" class="md-nav__link">
+      <a href="../eval/verifier-bench-2026-12-19-ecart/" class="md-nav__link">
         
   
   
@@ -8825,7 +8798,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../verify-context-1551/" class="md-nav__link">
+      <a href="../eval/verify-context-1551/" class="md-nav__link">
         
   
   
@@ -8853,7 +8826,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../verify3d-forms-2026-12-18-r2/" class="md-nav__link">
+      <a href="../eval/verify3d-forms-2026-12-18-r2/" class="md-nav__link">
         
   
   
@@ -8881,7 +8854,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../verify3d-forms-2026-12-18/" class="md-nav__link">
+      <a href="../eval/verify3d-forms-2026-12-18/" class="md-nav__link">
         
   
   
@@ -8909,7 +8882,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../worker-model-inventory-699/" class="md-nav__link">
+      <a href="../eval/worker-model-inventory-699/" class="md-nav__link">
         
   
   
@@ -8965,20 +8938,17 @@
       
       
         
-          
-          
-        
       
     
     
-    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+    <li class="md-nav__item md-nav__item--nested">
       
         
         
         <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_4" >
         
           
-          <label class="md-nav__link" for="__nav_6_4" id="__nav_6_4_label" tabindex="">
+          <label class="md-nav__link" for="__nav_6_4" id="__nav_6_4_label" tabindex="0">
             
   
   
@@ -9014,7 +8984,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../releases/1.0-failure-recipe/" class="md-nav__link">
+      <a href="../releases/1.0-failure-recipe/" class="md-nav__link">
         
   
   
@@ -9042,7 +9012,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../releases/1.0-model-journey/" class="md-nav__link">
+      <a href="../releases/1.0-model-journey/" class="md-nav__link">
         
   
   
@@ -9070,7 +9040,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../releases/1.0-qualification/" class="md-nav__link">
+      <a href="../releases/1.0-qualification/" class="md-nav__link">
         
   
   
@@ -9098,7 +9068,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../releases/1.0-readiness/" class="md-nav__link">
+      <a href="../releases/1.0-readiness/" class="md-nav__link">
         
   
   
@@ -9126,7 +9096,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../releases/1.0-real-use/" class="md-nav__link">
+      <a href="../releases/1.0-real-use/" class="md-nav__link">
         
   
   
@@ -9154,7 +9124,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../releases/multi-analyst-qualification/" class="md-nav__link">
+      <a href="../releases/multi-analyst-qualification/" class="md-nav__link">
         
   
   
@@ -9265,7 +9235,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../development/" class="md-nav__link">
+      <a href="../development/" class="md-nav__link">
         
   
   
@@ -9293,7 +9263,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../project/testing/" class="md-nav__link">
+      <a href="../project/testing/" class="md-nav__link">
         
   
   
@@ -9321,7 +9291,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../project/contributing/" class="md-nav__link">
+      <a href="../project/contributing/" class="md-nav__link">
         
   
   
@@ -9349,7 +9319,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../releasing/" class="md-nav__link">
+      <a href="../releasing/" class="md-nav__link">
         
   
   
@@ -9377,7 +9347,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../dependencies/" class="md-nav__link">
+      <a href="../dependencies/" class="md-nav__link">
         
   
   
@@ -9405,7 +9375,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../nlp-models/" class="md-nav__link">
+      <a href="../nlp-models/" class="md-nav__link">
         
   
   
@@ -9433,7 +9403,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../openssf-best-practices/" class="md-nav__link">
+      <a href="../openssf-best-practices/" class="md-nav__link">
         
   
   
@@ -9488,10 +9458,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#delivery-semantics-and-consumer-deduplication" class="md-nav__link">
+  <a href="#events" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Delivery semantics and consumer deduplication
+        Events
       
     </span>
   </a>
@@ -9499,10 +9469,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#administered-destinations-and-egressssrf-policy" class="md-nav__link">
+  <a href="#register-one" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Administered destinations and egress/SSRF policy
+        Register one
       
     </span>
   </a>
@@ -9510,10 +9480,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#minimal-payload-contract" class="md-nav__link">
+  <a href="#what-the-receiver-does" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Minimal payload contract
+        What the receiver does
       
     </span>
   </a>
@@ -9521,10 +9491,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#hmac-sha256-signing-key-rotation-and-replay-protection" class="md-nav__link">
+  <a href="#when-the-receiver-does-not-answer" class="md-nav__link">
     <span class="md-ellipsis">
       
-        HMAC-SHA256 signing, key rotation, and replay protection
+        When the receiver does not answer
       
     </span>
   </a>
@@ -9532,32 +9502,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#non-blocking-outbox-retries-backoff-and-dead-letter-queue" class="md-nav__link">
+  <a href="#change-a-key" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Non-blocking outbox, retries, backoff, and dead-letter queue
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#verification-cli" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Verification CLI
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#scope-limits" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Scope limits
+        Change a key
       
     </span>
   </a>
@@ -9584,129 +9532,129 @@
   
 
 
-<h1 id="lifecycle-webhooks-delivery-egress-policy-and-consumer-deduplication-684">Lifecycle Webhooks Delivery, Egress Policy, and Consumer Deduplication (#684)<a class="headerlink" href="#lifecycle-webhooks-delivery-egress-policy-and-consumer-deduplication-684" title="Permanent link">&para;</a></h1>
-<p>This note documents the pure standard-library webhook delivery primitives added
-in <code>pipeline/webhook_delivery.py</code> and the standalone verification helper in
-<code>scripts/verify_webhook_signature.py</code>. They formalize outbound job lifecycle
-notifications in line with CTIParsor's redirect and security guarantees
-(<a href="../../security/">security.md</a>) and its 1.0 contract scope
-(<a href="../../support-policy/">support-policy.md</a>).</p>
-<h2 id="delivery-semantics-and-consumer-deduplication">Delivery semantics and consumer deduplication<a class="headerlink" href="#delivery-semantics-and-consumer-deduplication" title="Permanent link">&para;</a></h2>
-<p>Lifecycle webhooks use <strong>at-least-once</strong> delivery. Transient network errors,
-timeouts, HTTP <code>429</code>, and HTTP <code>5xx</code> responses may cause an event to be sent
-more than once, and independent retries can arrive out of order relative to
-subsequent job transitions.</p>
-<p>Consumers should:</p>
-<ol>
-<li>Verify the signature and timestamp window before parsing or acting on the body.</li>
-<li>Deduplicate using the <code>X-CTIParsor-Event-Id</code> header (or <code>event_id</code> field)
-   with an idempotency window. <code>ConsumerEventDeduplicator</code> provides a
-   thread-safe, bounded FIFO set (<code>mark_if_new(event_id)</code>) for this purpose.</li>
-<li>Treat job state transitions monotonically when handling out-of-order
-   deliveries (for example, do not overwrite a finalized state with an earlier
-   <code>job.started</code> notification).</li>
-</ol>
-<h2 id="administered-destinations-and-egressssrf-policy">Administered destinations and egress/SSRF policy<a class="headerlink" href="#administered-destinations-and-egressssrf-policy" title="Permanent link">&para;</a></h2>
-<p><code>WebhookDestination</code> models an administered endpoint (<code>destination_id</code>, <code>url</code>,
-<code>enabled</code>, <code>allowed_events</code>, <code>key_id</code>, <code>previous_key_id</code>, <code>timeout_seconds</code>,
-<code>allow_http_local</code>). It never stores raw HMAC signing bytes.</p>
-<p>Before any outbound transport call runs, <code>validate_destination_url</code> enforces:</p>
-<ul>
-<li><strong>HTTPS by default.</strong> Plain <code>http://</code> is rejected unless
-  <code>allow_http_local=True</code> <strong>and</strong> the host appears in <code>explicit_allowlist</code>.</li>
-<li><strong>No embedded credentials.</strong> URLs carrying <code>user:pass@</code> components are blocked.</li>
-<li><strong>No local, private, link-local, or special targets.</strong> <code>localhost</code>, <code>.local</code>,
-  <code>.internal</code>, <code>.localhost</code>, loopback (<code>127.0.0.0/8</code>, <code>::1</code>), RFC 1918 private
-  ranges (<code>10.0.0.0/8</code>, <code>172.16.0.0/12</code>, <code>192.168.0.0/16</code>), link-local and cloud
-  metadata ranges (<code>169.254.0.0/16</code>, <code>fe80::/10</code>), multicast, reserved, and
-  unspecified addresses (<code>0.0.0.0</code>, <code>::</code>) are denied unless explicitly listed in
-  <code>explicit_allowlist</code>.</li>
-<li><strong>DNS resolution checking.</strong> When <code>resolver_fn</code> is provided, every resolved
-  IP address is checked against the same forbidden ranges to block private DNS
-  and DNS rebinding targets.</li>
-<li><strong>No redirect following.</strong> Consistent with <a href="../../security/">security.md</a>,
-  HTTP redirect responses (<code>301</code>, <code>302</code>, <code>303</code>, <code>307</code>, <code>308</code>) are never followed.
-  They are recorded with outcome <code>redirect_blocked</code> and moved immediately to the
-  dead-letter queue.</li>
-</ul>
-<h2 id="minimal-payload-contract">Minimal payload contract<a class="headerlink" href="#minimal-payload-contract" title="Permanent link">&para;</a></h2>
-<p><code>WebhookEvent</code> uses schema version <code>ctiparsor-webhook-event/1</code> and carries only
-lifecycle metadata:</p>
-<ul>
-<li>Required: <code>schema_version</code>, <code>event_id</code>, <code>event_type</code>, <code>job_id</code>, <code>occurred_at</code>,
-  <code>status</code>.</li>
-<li>Optional: <code>tlp</code>, <code>report_sha256</code>.</li>
-</ul>
-<p>Allowed event types are <code>job.queued</code>, <code>job.started</code>, <code>job.completed</code>,
-<code>job.failed</code>, <code>job.finalized</code>, and <code>job.cancelled</code>. <code>validate_minimal_payload</code>
-rejects unexpected keys and explicitly blocks sensitive report fields such as
-<code>text</code>, <code>content</code>, <code>report_text</code>, <code>bundle</code>, <code>entities</code>, <code>relationships</code>, and
-<code>excerpt</code>. CTI report content is never emitted in webhook payloads.</p>
-<h2 id="hmac-sha256-signing-key-rotation-and-replay-protection">HMAC-SHA256 signing, key rotation, and replay protection<a class="headerlink" href="#hmac-sha256-signing-key-rotation-and-replay-protection" title="Permanent link">&para;</a></h2>
-<p>Every outbound attempt includes:</p>
-<ul>
-<li><code>X-CTIParsor-Event-Id</code>: unique event identifier.</li>
-<li><code>X-CTIParsor-Timestamp</code>: Unix epoch seconds when the attempt was signed.</li>
-<li><code>X-CTIParsor-Key-Id</code>: active signing key identifier.</li>
-<li><code>X-CTIParsor-Signature</code>: <code>v1=&lt;hex-digest&gt;</code> computed over
-  <code>"{timestamp}.{event_id}.".encode("utf-8") + body_bytes</code>.</li>
-</ul>
-<p><code>verify_webhook_signature</code> checks:</p>
-<ol>
-<li><code>key_id</code> is present in the consumer's <code>keyring</code> (allowing both the active
-   key and <code>previous_key_id</code> during rotation).</li>
-<li><code>abs(now_epoch - timestamp) &lt;= replay_window_seconds</code> (default <code>300</code> seconds;
-   otherwise fails with <code>replay_window_exceeded</code>).</li>
-<li>Constant-time comparison via <code>hmac.compare_digest</code> (otherwise fails with
-   <code>signature_mismatch</code>).</li>
-</ol>
-<h2 id="non-blocking-outbox-retries-backoff-and-dead-letter-queue">Non-blocking outbox, retries, backoff, and dead-letter queue<a class="headerlink" href="#non-blocking-outbox-retries-backoff-and-dead-letter-queue" title="Permanent link">&para;</a></h2>
-<p><code>WebhookDispatcher.enqueue_event</code> validates the minimal payload and appends the
-event to the in-memory outbox queue without performing any network or transport
-call. Callers can therefore enqueue events cleanly outside blocking database
-transactions.</p>
-<p><code>WebhookDispatcher.deliver_one</code> handles a single event/destination pair:</p>
-<ul>
-<li>Disabled destinations return <code>skipped_disabled</code>.</li>
-<li>Disallowed event types return <code>skipped_event_filter</code>.</li>
-<li>Blocked URLs return <code>blocked</code> with a single <code>blocked_egress</code> attempt.</li>
-<li><code>2xx</code> returns <code>delivered</code>.</li>
-<li><code>3xx</code> redirects record <code>redirect_blocked</code> and dead-letter immediately.</li>
-<li><code>429</code> retries using a numeric <code>Retry-After</code> header capped by
-  <code>max_backoff_seconds</code>.</li>
-<li><code>5xx</code>, <code>TimeoutError</code>, <code>OSError</code>, and a malformed HTTP answer retry with exponential backoff:
-  <code>min(base_delay_seconds * 2 ** (attempt_number - 1), max_backoff_seconds)</code>.</li>
-<li>Other <code>4xx</code> responses record <code>permanent_error</code> and dead-letter immediately
-  without wasting retries. So does a request the HTTP client itself refuses
-  (<code>invalid_request</code>).</li>
-<li>Exhausted retries and permanent/redirect failures are appended to
-  <code>dispatcher.dead_letters</code> as <code>DeadLetterEntry</code> records.</li>
-</ul>
-<h2 id="verification-cli">Verification CLI<a class="headerlink" href="#verification-cli" title="Permanent link">&para;</a></h2>
-<p>Consumers can validate captured webhook deliveries with
-<code>scripts/verify_webhook_signature.py</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>python<span class="w"> </span>scripts/verify_webhook_signature.py<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span>--payload<span class="w"> </span>event.json<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span>--signature<span class="w"> </span><span class="nv">v1</span><span class="o">=</span>&lt;digest&gt;<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span>--timestamp<span class="w"> </span><span class="m">1766590000</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">  </span>--event-id<span class="w"> </span>evt-123<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">  </span>--key-id<span class="w"> </span>primary<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">  </span>--key-env<span class="w"> </span>WEBHOOK_SIGNING_MATERIAL<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="w">  </span>--replay-window<span class="w"> </span><span class="m">300</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="w">  </span>--json
+<h1 id="webhooks">Webhooks<a class="headerlink" href="#webhooks" title="Permanent link">&para;</a></h1>
+<p>CTIParsor can call an address when a report changes status. A SOAR or a ticketing tool then does
+not have to ask the API again and again. Nothing is sent while no webhook is registered.</p>
+<h2 id="events">Events<a class="headerlink" href="#events" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Event</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>job.queued</code></td>
+<td>the report waits for a worker, also when it goes back to the queue</td>
+</tr>
+<tr>
+<td><code>job.started</code></td>
+<td>a worker takes it</td>
+</tr>
+<tr>
+<td><code>job.for_review</code></td>
+<td>the extraction is over: an analyst can review it</td>
+</tr>
+<tr>
+<td><code>job.completed</code></td>
+<td>the report is finalized</td>
+</tr>
+<tr>
+<td><code>job.failed</code></td>
+<td>the extraction failed</td>
+</tr>
+<tr>
+<td><code>job.cancelled</code></td>
+<td>somebody cancelled it</td>
+</tr>
+</tbody>
+</table>
+<p>No event tells that an analyst has started to review a report (status <code>reviewing</code>).</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="p">{</span><span class="nt">"schema_version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ctiparsor-webhook-event/1"</span><span class="p">,</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w"> </span><span class="nt">"event_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1d0f6f0e-6d1c-4f5e-9a53-1f3a0f4c7e55"</span><span class="p">,</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w"> </span><span class="nt">"event_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"job.for_review"</span><span class="p">,</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w"> </span><span class="nt">"job_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"8c0e…"</span><span class="p">,</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w"> </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"for_review"</span><span class="p">,</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w"> </span><span class="nt">"occurred_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-12-27T10:15:02.120000+00:00"</span><span class="p">}</span>
 </code></pre></div>
-<p>The command reads signing material solely from the environment variable named by
-<code>--key-env</code>, never prints that value, exits <code>0</code> when valid, and exits <code>1</code> when
-invalid, replayed, or misconfigured.</p>
-<h2 id="scope-limits">Scope limits<a class="headerlink" href="#scope-limits" title="Permanent link">&para;</a></h2>
-<p>This change delivers reusable standard-library primitives, CLI verification,
-tests, and documentation only:</p>
-<ul>
-<li>It does <strong>not</strong> add a database migration or change the PostgreSQL schema.</li>
-<li>It does <strong>not</strong> modify <code>api/worker.py</code>, HTTP routes, or OpenAPI contracts.</li>
-<li>It does <strong>not</strong> change existing stable surfaces described in
-  <a href="../../support-policy/">support-policy.md</a>.</li>
-</ul>
+<p>There is nothing else: no title, no marking, no text. Read the report with <code>GET /api/jobs/{job_id}</code>
+and a token of your own.</p>
+<h2 id="register-one">Register one<a class="headerlink" href="#register-one" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Write the signing keys in a file and set <code>WEBHOOK_KEYS_FILE</code> to its path:</li>
+</ol>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p">{</span><span class="nt">"soar-2026"</span><span class="p">:</span><span class="w"> </span><span class="s2">"a random text of 32 characters or more"</span><span class="p">}</span>
+</code></pre></div>
+<p><code>openssl rand -hex 32</code> makes one. Run <code>chmod 600</code> on the file. The API <strong>and</strong> the worker read
+   it: with Compose, mount it in both services, for example with an override file:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">services</span><span class="p">:</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">app</span><span class="p">:</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"./.secrets/webhook_keys:/run/secrets/webhook_keys:ro"</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span><span class="nt">worker</span><span class="p">:</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"./.secrets/webhook_keys:/run/secrets/webhook_keys:ro"</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<ol>
+<li>If the receiver is on a private network, add its host to <code>WEBHOOK_PRIVATE_HOSTS</code>. It still needs
+   HTTPS, with a certificate the application trusts. Restart the API and the worker.</li>
+<li>As an administrator:</li>
+</ol>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>POST /api/webhooks
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>{"name": "soar", "url": "https://soar.example.org/hooks/cti", "key_id": "soar-2026",
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a> "events": ["job.for_review", "job.failed"]}
+</code></pre></div>
+<p>The address and the key are checked at once. The webhook hears what happens from then on.</p>
+<h2 id="what-the-receiver-does">What the receiver does<a class="headerlink" href="#what-the-receiver-does" title="Permanent link">&para;</a></h2>
+<p>Each request has four headers: <code>X-CTIParsor-Event-Id</code>, <code>X-CTIParsor-Timestamp</code> (Unix seconds),
+<code>X-CTIParsor-Key-Id</code> and <code>X-CTIParsor-Signature</code>.</p>
+<ol>
+<li><strong>Check the signature</strong> before you read the body. It is <code>v1=</code> and the HMAC-SHA256, in
+   hexadecimal, of <code>timestamp + "." + event id + "." + body</code>, with the bytes of the body as they
+   arrived.</li>
+<li><strong>Refuse an old request:</strong> more than five minutes between the timestamp and your clock.</li>
+<li><strong>Drop an event id you have already handled.</strong> An event can arrive twice, for example when your
+   answer was lost.</li>
+<li><strong>Do not count on the order.</strong> <code>occurred_at</code> gives it.</li>
+<li><strong>Answer 2xx</strong> within ten seconds, and do the work after.</li>
+</ol>
+<p><code>scripts/verify_webhook_signature.py</code> checks one request from a command line.</p>
+<h2 id="when-the-receiver-does-not-answer">When the receiver does not answer<a class="headerlink" href="#when-the-receiver-does-not-answer" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Answer</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2xx</td>
+<td>delivered</td>
+</tr>
+<tr>
+<td>none, 408, 425, 429, 5xx</td>
+<td>sent again after 30 s, 2 min, 10 min, 1 h, 4 h, 8 h; a longer <code>Retry-After</code> is followed, up to 8 h</td>
+</tr>
+<tr>
+<td>a redirect</td>
+<td>never followed, and not sent again</td>
+</tr>
+<tr>
+<td>another 4xx</td>
+<td>not sent again</td>
+</tr>
+</tbody>
+</table>
+<p>A restart loses nothing: what waits is in the database. After the seventh attempt, or a refusal,
+the delivery is <code>dead</code>. <code>GET /api/webhooks/{name}/deliveries?state=dead</code> lists them with the
+reason, and <code>POST /api/webhooks/{name}/replay</code> sends them again. Deliveries that are over are kept
+30 days.</p>
+<h2 id="change-a-key">Change a key<a class="headerlink" href="#change-a-key" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Add the new key to the file, and to the receiver, next to the old one.</li>
+<li><code>PUT /api/webhooks/{name}/key</code> with <code>{"key_id": "soar-2027"}</code>. What waits is signed with it too.</li>
+<li>Remove the old key from the receiver, then from the file.</li>
+</ol>
 
 
 
@@ -9762,10 +9710,10 @@ tests, and documentation only:</p>
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "search.suggest", "search.highlight", "content.code.copy"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "search.suggest", "search.highlight", "content.code.copy"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
     
     
-      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

@@ -639,6 +639,8 @@
       
         
       
+        
+      
     
     
     
@@ -811,6 +813,34 @@
     
   
     Operations & Backups
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../webhooks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Webhooks
   
 
     
@@ -1647,6 +1677,8 @@
       
         
           
+        
+      
         
       
         
@@ -6176,6 +6208,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="0157-webhooks-from-a-database-queue/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0157: The webhooks leave from a database queue
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6300,10 +6360,6 @@
   
     
     
-      
-        
-      
-        
       
         
       
@@ -7581,34 +7637,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../eval/lifecycle-webhooks-684/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Lifecycle Webhooks Delivery, Egress Policy, and Consumer Deduplication (#684)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../eval/llm-cache-669/" class="md-nav__link">
         
   
@@ -8037,34 +8065,6 @@
     
   
     Qualified Evaluation Summary Policy and Artifact (#700)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../eval/queue-priority-683/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Bounded Queue Priority, Aging Fairness, and Lease Recovery (#683)
   
 
     
@@ -10147,6 +10147,11 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 <td><a href="0156-opposite-assertions-are-not-merged/">0156</a></td>
 <td>A statement and a denial of one relationship are not merged (#1406): neither takes the quote or the dates of the other; the statement ships, the denial waits for review with its quote; a denial nothing contradicts still ships marked <code>denied</code> (ADR-0119)</td>
 <td>Accepted (2026-12-26)</td>
+</tr>
+<tr>
+<td><a href="0157-webhooks-from-a-database-queue/">0157</a></td>
+<td>The webhooks leave from a database queue (#684): a trigger writes the event in the transaction of the status change, the queue loops deliver it at least once, signed, with nothing of the report in it; off while no webhook is registered</td>
+<td>Accepted (2026-12-27)</td>
 </tr>
 </tbody>
 </table>

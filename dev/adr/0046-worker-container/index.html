@@ -639,6 +639,8 @@
       
         
       
+        
+      
     
     
     
@@ -811,6 +813,34 @@
     
   
     Operations & Backups
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../webhooks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Webhooks
   
 
     
@@ -1647,6 +1677,8 @@
       
         
           
+        
+      
         
       
         
@@ -3393,6 +3425,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-27-the-priority-of-a-waiting-report-683" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-27): the priority of a waiting report (#683)
+      
+    </span>
+  </a>
   
 </li>
       
@@ -6345,6 +6388,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0157-webhooks-from-a-database-queue/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0157: The webhooks leave from a database queue
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6469,10 +6540,6 @@
   
     
     
-      
-        
-      
-        
       
         
       
@@ -7750,34 +7817,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../../eval/lifecycle-webhooks-684/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Lifecycle Webhooks Delivery, Egress Policy, and Consumer Deduplication (#684)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../../eval/llm-cache-669/" class="md-nav__link">
         
   
@@ -8206,34 +8245,6 @@
     
   
     Qualified Evaluation Summary Policy and Artifact (#700)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../eval/queue-priority-683/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Bounded Queue Priority, Aging Fairness, and Lease Recovery (#683)
   
 
     
@@ -9651,6 +9662,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-27-the-priority-of-a-waiting-report-683" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-27): the priority of a waiting report (#683)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -10051,6 +10073,21 @@ test container <code>ctiparsor_f1062</code>, 12 jobs each at 110 ms intervals, <
 <li><strong>Not executed</strong>: <code>docker compose up -d --scale worker=3</code> live multi-container
   smoke test (concurrent multi-worker behavior was tested in-process against
   PostgreSQL); full CI GATE pending before PR.</li>
+</ul>
+<h2 id="amendment-2026-12-27-the-priority-of-a-waiting-report-683">Amendment (2026-12-27): the priority of a waiting report (#683)<a class="headerlink" href="#amendment-2026-12-27-the-priority-of-a-waiting-report-683" title="Permanent link">&para;</a></h2>
+<p>The queue was strictly first in, first out. A report now has a priority, <code>low</code>, <code>normal</code> or <code>high</code>, and a priority
+is a <strong>head start</strong>: <code>claim_next_queued</code> orders by <code>COALESCE(queue_from, created_at)</code>, where <code>queue_from</code> is
+<code>created_at</code> moved by <code>QUEUE_PRIORITY_HEAD_START_MIN</code> (240 minutes) per level. Migration v0041.</p>
+<ul>
+<li><strong>Why a head start and not levels served one after the other.</strong> With strict levels, a flow of high reports holds the
+  normal ones back for ever. With a head start, a normal report is overtaken only by the high ones sent within the next
+  four hours. That bound holds whatever the flow, needs no process that raises priorities with time, and stays one
+  <code>ORDER BY</code> on a stored text, compared as <code>created_at</code> already was.</li>
+<li><strong>Who.</strong> The role <code>analyst</code> and above: the reports belong to the team (ADR-0097), and an analyst may already cancel or
+  rerun any of them. Each change is in the audit log.</li>
+<li><strong>A started report is never stopped</strong> for a more urgent one.</li>
+<li>The in-memory queue model that #1539 added (<code>BoundedPriorityQueue</code>, its benchmark and its note) is removed: nothing
+  called it, it was in no release, and its rule was not this one.</li>
 </ul>
 
 

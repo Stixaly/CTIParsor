@@ -639,6 +639,8 @@
       
         
       
+        
+      
     
     
     
@@ -811,6 +813,34 @@
     
   
     Operations & Backups
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../webhooks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Webhooks
   
 
     
@@ -1935,6 +1965,8 @@
       
         
           
+        
+      
         
       
         
@@ -6464,6 +6496,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0157-webhooks-from-a-database-queue/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0157: The webhooks leave from a database queue
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6588,10 +6648,6 @@
   
     
     
-      
-        
-      
-        
       
         
       
@@ -7869,34 +7925,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../eval/lifecycle-webhooks-684/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Lifecycle Webhooks Delivery, Egress Policy, and Consumer Deduplication (#684)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../eval/llm-cache-669/" class="md-nav__link">
         
   
@@ -8325,34 +8353,6 @@
     
   
     Qualified Evaluation Summary Policy and Artifact (#700)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../eval/queue-priority-683/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Bounded Queue Priority, Aging Fairness, and Lease Recovery (#683)
   
 
     
@@ -10698,6 +10698,7 @@ own (<code>pipeline/orchestrator.py</code>).</p>
 <p>Before Stage 4, the API worker holds every malware, tool, threat actor and campaign whose mentions are <strong>all</strong> denied ("We did not observe Mimikatz") with the denying sentence, like the other held rows (ADR-0082): out of the bundle until an analyst accepts it (<code>pipeline/entity_negation.py</code>). The rules are narrow: a denial bounded in time ("not observed since 2021"), an inability ("could not observe") or a denied link holds nothing, and the ends of an explicit denied relationship (ADR-0119) ship with it. The command line (<code>main.py</code>) does not hold them.</p>
 <h3 id="5b-entity-type-verification-stage-3t-issue-949">5b. Entity type verification (Stage 3t, issue #949)<a class="headerlink" href="#5b-entity-type-verification-stage-3t-issue-949" title="Permanent link">&para;</a></h3>
 <p>The type of a named entity used to come from whichever list put the name there (the LLM's) or from the source's rank when two sources disagreed (ADR-0092) — never from the report itself. Stage 3t closes that: one document-level pass, in batches of <code>ENTITY_TYPE_VERIFY_BATCH_SIZE</code> (default 40), asks the model for each candidate (every source: gazetteer, CyNER, GLiNER, LLM) a type from the closed list <code>malware | tool | threat_actor | campaign | aucun</code>, <strong>with the exact sentence that establishes it</strong>. The code verifies the citation as 3d verifies its quotes — located in the report word for word (<code>evidence_span.stated_in</code>, never a substring match) — and additionally that the quoted sentence <strong>contains the entity's name as a whole word</strong> (<code>APT28</code> is not cited by a sentence naming only <code>APT280</code>). A valid citation that establishes a different type retypes the candidate (the claimed type is recorded <code>dropped / type_retyped</code> in the MappingLedger). No valid citation — failed call, unparseable answer, silent answer, missing or out-of-list type, missing quote, quote not in the text, quote not naming the entity, or <code>aucun</code> — <strong>holds</strong> the candidate: stored pending with its <code>held_reason</code> (ADR-0082), out of the bundle until an analyst accepts it, listed in the MappingLedger as <code>held</code> with its reason, visible on the review card. Nothing is ever dropped silently. A provider outage holds every candidate it could not ask about and the stage reports <code>degraded</code> (ADR-0104). The unambiguous gazetteer ATT&amp;CK entries (one MITRE id, one type) are exempt from the pass. The pass is behind <code>ENABLE_ENTITY_TYPE_VERIFICATION</code>; its default is the one ADR-0121 fixed from the published measurement (<code>docs/eval/entity-type-citation-*.md</code>), with the neutral witness (pass off, same seed) and the cost in calls/tokens/seconds/cut answers. Stage report counters: <code>candidates</code>, <code>exempt</code>, <code>verified</code>, <code>retyped</code>, <code>held</code>, <code>calls</code>, <code>provider_failures</code>, <code>at_ceiling</code>, <code>prompt_tokens</code>, <code>completion_tokens</code>, <code>ok</code>, <code>unparsed</code>, <code>failed</code>.</p>
+<p>A candidate that is <strong>kept</strong> has its citation too: the mapping ledger lists it under <code>type_checks</code> (<code>claimed_type</code>, <code>entity_type</code>, <code>source</code>, <code>quote</code>), a list of its own because a check rewrites nothing. The quote is stored with the row, so the review card shows it and a rebuild writes it again; an analyst who changes the name or the type of the row clears it, since the sentence proved the former ones.</p>
 <h3 id="6-ttp-self-verification-stage-3f">6. TTP self-verification (Stage 3f)<a class="headerlink" href="#6-ttp-self-verification-stage-3f" title="Permanent link">&para;</a></h3>
 <p>The TTP analogue of Stage 3d (ADR-0011 Phase B). For each LLM-extracted technique, a second LLM call must quote the sentence describing that technique being <em>used</em> — annotated with the technique's expected ATT&amp;CK tactic so a behaviour-vs-tactic mismatch is also rejected. On by default; <code>ENABLE_TTP_VERIFICATION=false</code> turns it off (without it TTPs pass no evidence gate while relationships pass two).</p>
 <p>Only a <strong>high-confidence</strong> semantic match (cosine ≥ the model's high cut-point) waives the check. That floor matters: a <em>medium</em> match (≥ 0.48) is precisely the nearest-but-wrong tier the Phase A margin gate exists to suppress, so letting it grant a bypass would hand the weakest signal in the pipeline veto power over the strongest check. On a real 12-page report, 13 of 16 corroborators sat below the cut-point and were waving through techniques with no textual support at all.</p>

@@ -884,6 +884,8 @@
       
         
       
+        
+      
     
     
     
@@ -1056,6 +1058,34 @@
     
   
     Operations & Backups
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../webhooks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Webhooks
   
 
     
@@ -1885,6 +1915,8 @@
       
         
           
+        
+      
         
       
         
@@ -6411,6 +6443,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0157-webhooks-from-a-database-queue/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0157: The webhooks leave from a database queue
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6535,10 +6595,6 @@
   
     
     
-      
-        
-      
-        
       
         
       
@@ -7816,34 +7872,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../eval/lifecycle-webhooks-684/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Lifecycle Webhooks Delivery, Egress Policy, and Consumer Deduplication (#684)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../eval/llm-cache-669/" class="md-nav__link">
         
   
@@ -8272,34 +8300,6 @@
     
   
     Qualified Evaluation Summary Policy and Artifact (#700)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../eval/queue-priority-683/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Bounded Queue Priority, Aging Fairness, and Lease Recovery (#683)
   
 
     
@@ -10471,6 +10471,12 @@ distinguishes it from later runs against <code>main</code>.</p>
 <td><code>tests/test_taxii_client.py</code>, <code>tests/test_taxii_api_and_cli.py</code>, <code>fuzz/fuzz_taxii_response.py</code> (against local in-process mock and ephemeral TLS servers). Live qualification executed on 2026-12-22 (<a href="../adr/0145-taxii-interop-qualification/">ADR-0145</a>, <code>tests/test_issue_1044.py</code>, stack of <code>docker/opencti-test/compose.yaml</code>): medallion <code>ocddev/cti-taxii-server:latest@sha256:d87ce4798631a2d94cc8b604b48889bb937ede245cfb151db84a0718f1843fc8</code> — push, read-back, idempotent re-push and <code>modified</code> all pass; OpenCTI <code>7.261215.0</code> (<code>opencti/platform@sha256:83ffb14f5485c903c60868ad531d3360789627f86b833a6613fe2abd74a51279</code>) — TAXII push on an ingestion collection, status <code>complete</code> with 0 failures</td>
 </tr>
 <tr>
+<td>Webhooks (#684, <a href="../webhooks/">webhooks.md</a>)</td>
+<td>experimental</td>
+<td>off while an administrator registers none; at least once, no order; ids and a status, never the report</td>
+<td><code>tests/test_issue_684.py</code>, against a local receiver; not run against a SOAR product</td>
+</tr>
+<tr>
 <td>Import into MISP</td>
 <td>not supported in 1.0; a target after it (ADR-0094, decision 14)</td>
 <td>no connector and no import test. A MISP-shaped STIX 2.1 bundle is accepted as a baseline (row above)</td>
@@ -10721,7 +10727,7 @@ what it did not cover.</p>
 </tr>
 <tr>
 <td>Reports in languages other than English (experimental)</td>
-<td><strong>partly</strong>: ingestion can read non-English text; the named-entity models are English (spaCy <code>en_core_web_lg</code>, else <code>en_core_web_sm</code>)</td>
+<td><strong>partly</strong>: ingestion can read non-English text; the language is detected locally at each analysis, recorded in the stage report (<code>language</code>, or <code>mixed</code> or <code>unknown</code>) and a warning on the review page says that the extraction is qualified for English only, without stopping it (#685); the named-entity models are English (spaCy <code>en_core_web_lg</code>, else <code>en_core_web_sm</code>)</td>
 <td><strong>no</strong>: the <a href="../releases/1.0-qualification/#real-use-on-five-reports">1.0 real-use run</a> covered a French scanned PDF and a non-English text PDF but did not score their extraction accuracy</td>
 <td>Experimental; no French report in either gold set</td>
 <td>—</td>
