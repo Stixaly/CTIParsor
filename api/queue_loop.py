@@ -1108,6 +1108,9 @@ class WorkerLoop:
         if now - self._webhook_checked_mono < WEBHOOK_CHECK_S:
             return False
         self._webhook_checked_mono = now
+        from api.webhooks import work_due
+        if not work_due():               # no webhook: no thread, and no connection of its own
+            return False
         self._webhook_thread = threading.Thread(target=self._send_webhooks, name="worker-webhooks", daemon=True)
         self._webhook_thread.start()
         return True
