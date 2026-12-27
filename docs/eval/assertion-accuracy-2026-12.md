@@ -12,9 +12,9 @@ other three are seldom wrong here, but these reports hardly test them.
 
 - 2026-12-27, five archived runs of the eight in-house reports with `qwen4-35b-a3b`, made by different versions of the
   code. No model is called again.
-- `python -m evaluation.assertion_accuracy RUN --gold data/eval/inhouse-review/applied`. A relationship is compared when the bundle holds the annotated
-  triple with a status: 84 to 104 of the 320 annotated ones, according to the run. A wrong or a missing link says nothing
-  of the status.
+- `python -m evaluation.assertion_accuracy RUN --gold data/eval/inhouse-review/applied`. A relationship is
+  compared when the bundle holds the annotated triple with a status: 84 to 104 of the 320 annotated ones, according to
+  the run. A wrong or a missing link says nothing of the status.
 - **The annotated statuses are provisional.** An AI proposed and decided them; a person read a sample,
   seeing the AI's answer. On its 12 relations, they changed the certainty of one and the epoch of another, from current
   to past. Each such change moves the figures below a little.
