@@ -136,8 +136,9 @@ def test_a_preview_over_http_writes_no_revision(db, temp_db_client):
     body = response.json()
     assert body["valid"] is True and body["revision"] is None
     after = _snapshot(db)
-    after.pop("audit_events", None)                  # the audit trail records every POST, the preview included
-    before.pop("audit_events", None)
+    for table in ("audit_events", "rate_limits"):    # every POST is recorded and counted, the preview included
+        after.pop(table, None)
+        before.pop(table, None)
     assert after == before
 
 

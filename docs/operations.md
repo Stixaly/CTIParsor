@@ -423,6 +423,13 @@ Where the records go:
   standard output carries the token of `create-token`.
 - **A row of the table `audit_events`**, read with `GET /api/audit`.
 
+An anonymous request refused with 401 writes a JSON line and no row, except a failed
+sign-in, which has both. These lines are limited to 60 per minute and per API process, so
+that a client without an account cannot fill the disk. Beyond that they are counted, and
+one line gives the number in `anonymous_refusals_not_written`, with the next refusal after
+the minute or when the API stops. That line has only `audit`, `at`, `outcome`, `status` and the number. The access log of the server still has one line per
+request: keep a rotation on it, as `compose.yaml` does.
+
 Retention: `AUDIT_RETENTION_DAYS` (default 365; `0` keeps every row, see
 [configuration.md](configuration.md)). A row older than that is deleted. The check runs at
 most once an hour, on the write of a record. CTIParsor does not delete the lines on standard

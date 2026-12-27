@@ -1,6 +1,7 @@
 """AUTH_MODE, the session lifetime and the start guard (ADR-0097, Network posture)."""
 from __future__ import annotations
 
+import functools
 import ipaddress
 import os
 from dataclasses import dataclass
@@ -214,6 +215,36 @@ def tls_declared() -> bool:
         return True
     forwarded = forwarded_allow_ips()
     return bool(forwarded) and not _wildcard_forwarded()
+
+
+@functools.lru_cache(maxsize=256)
+def reached_refusal(address: str) -> str | None:
+    """Why a request that arrived at `address`, the machine's end of the connection, is refused:
+    what `check_startup` says of that address, or None (#1579).
+
+    At start the guard can only judge the settings: a bare `uvicorn --host 0.0.0.0` listens beyond
+    loopback with API_HOST unset.  The connection says where the API really listens.  A name or a
+    Unix socket is not judged, nor anything when API_PUBLISHED_HOST is set: the address inside the
+    container says nothing of who can reach it, and the guard judged the published one at start.
+    The answer is kept for the life of the process, as the settings are.
+    """
+    try:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return None
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    if ip.is_loopback or published_host():
+        return None
+    try:
+        check_startup(str(ip))
+    except AuthConfigError as exc:
+        # Imported here: it reads the log settings when imported, and run_api.py imports this
+        # module before it has loaded .env.
+        from api.logging_config import get_logger
+        get_logger(__name__).error(
+            "[auth] a request reached the API at %s, beyond loopback, and is refused: %s", ip, exc)
+        return str(exc)
+    return None
 
 
 def check_startup(host: str | None = None) -> None:

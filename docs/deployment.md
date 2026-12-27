@@ -119,7 +119,8 @@ before the password is checked, so the lock also stops the account's real owner 
 those 15 minutes; `python -m api.admin set-password --username NAME` lifts it at once.
 Sign-in is also limited per client address (`LOGIN_RATE_LIMIT`, default `10/minute`).
 Rate limits count per signed-in user, or per client address when no user is resolved; sign-in always counts per address.
-The counters live in memory in each API process: with several workers (`API_WORKERS`), each process has its own.
+The counters are in the database, shared by all the API processes, and a restart keeps them. While the database does
+not answer, each process counts in its own memory.
 `python -m api.admin list-tokens` and `revoke-token --id ID` manage the tokens.
 
 An admin can do the same from the web interface, on the Access page (sidebar): create a
@@ -246,7 +247,10 @@ as issuer.
 
 Start the API with `python run_api.py` or the Compose stack, the only supported
 launches: the start guard reads `API_HOST` (or `API_PUBLISHED_HOST`), and a bare
-`uvicorn --host ...` gives it nothing to judge (the start log then warns).
+`uvicorn --host ...` gives it nothing to judge (the start log then warns). Each request
+is then judged by the address it arrived at: beyond loopback, with settings
+the start guard would refuse for that address (`AUTH_MODE=off`, or no declared TLS proxy),
+it gets 503, and the log names the setting to change.
 `API_PUBLISHED_HOST` is set by Compose from `CTI_BIND`; do not set it by hand.
 When authentication is on, a request for `/api` or the interactive docs (`/docs`,
 `/redoc`, `/openapi.json`) without a valid session or token gets 401 before its body

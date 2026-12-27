@@ -71,8 +71,8 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
     if version == 11:                                       # v0.1.0: versions 12 to latest apply
         assert result.new_tables == ["admin_setting_revisions", "api_tokens", "audit_events", "diagnostic_requests",
                                      "export_destinations", "export_jobs", "inference_tests", "job_baselines",
-                                     "job_file_cleanups", "login_failures", "oidc_logins", "rebuild_jobs", "sessions",
-                                     "users", "worker_diagnostics", "worker_heartbeats"]
+                                     "job_file_cleanups", "login_failures", "oidc_logins", "rate_limits",
+                                     "rebuild_jobs", "sessions", "users", "worker_diagnostics", "worker_heartbeats"]
         assert result.new_columns["jobs"] == ["review_revision", "bundle_review_revision", "bundle_build_json",
                                               "pipeline_mode", "resolved_types_json", "attempts",
                                               "imported_by", "activity_at", "extraction_scope_json",
@@ -88,8 +88,8 @@ def test_a_seeded_release_migrates_with_every_value_kept(schema, monkeypatch, ve
     elif version == 13:                                     # v0.2.0: versions 14 to latest apply
         assert (result.new_tables, result.new_columns, result.new_rows) == (
             ["admin_setting_revisions", "api_tokens", "audit_events", "diagnostic_requests", "export_destinations",
-             "export_jobs", "inference_tests", "job_file_cleanups", "login_failures", "oidc_logins", "rebuild_jobs",
-             "sessions", "users", "worker_diagnostics", "worker_heartbeats"],
+             "export_jobs", "inference_tests", "job_file_cleanups", "login_failures", "oidc_logins", "rate_limits",
+             "rebuild_jobs", "sessions", "users", "worker_diagnostics", "worker_heartbeats"],
             {"jobs": ["resolved_types_json", "attempts", "imported_by", "activity_at",
                       "extraction_scope_json",
                       # version 29 (#690)
