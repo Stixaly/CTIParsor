@@ -157,6 +157,21 @@ describe('makeLabelOf & panels — malformed objects and ledger fields (#1094)',
     expect(() => labelOf(badVal as unknown as string)).not.toThrow()
   })
 
+  it('says why a technique has no tactic (#976)', () => {
+    const object = { id: 'attack-pattern--1', type: 'attack-pattern', name: 'From a later release' } as StixObject
+    render(
+      <BundleNodeDetail
+        node={{ id: object.id, type: 'attack-pattern', name: 'From a later release', confidence: 1, source: '', mitre_id: null, context: '', accepted: true }}
+        info={{ object, origin: 'entity', originInfo: { origin: 'entity', no_tactic: 'not_in_release' }, rows: [] }}
+        edges={[]}
+        byId={new Map()}
+        onClose={vi.fn()}
+        onPickEdge={vi.fn()}
+      />,
+    )
+    expect(screen.getByText(/No tactic: the ATT&CK release of the analysis does not hold its id/)).toBeInTheDocument()
+  })
+
   it('falls back to Unrecorded in BundleNodeDetail and EdgeDetail when ledger origin is missing or non-string', () => {
     const norm = normalizeLedger({
       version: 1,

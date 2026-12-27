@@ -692,9 +692,11 @@ def test_the_stage_1_record_counts_the_pages_read_by_ocr(mock_llm, sample_cti_te
         Document(file_path=str(source), original_filename="scan.txt", output_path=str(tmp_path / "b.json")),
         _opts(),
     )
-    assert result.outcome("1").details == {"ocr": {"pages": 2, "languages": {"eng+fra": 2}}}
+    details = result.outcome("1").details
+    assert details.pop("language")["language"] == "en"
+    assert details == {"ocr": {"pages": 2, "languages": {"eng+fra": 2}}}
 
 
 def test_a_text_without_ocr_has_no_ocr_record(mock_llm, sample_cti_text):
     result = run_document(Document(text=sample_cti_text), _opts())
-    assert result.outcome("1").details == {}
+    assert set(result.outcome("1").details) == {"language"}

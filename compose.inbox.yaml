@@ -1,0 +1,28 @@
+# The drop folder (docs/inbox.md, #693).  Off unless this file is named:
+#   docker compose -f compose.yaml -f compose.inbox.yaml up -d
+# CTI_INBOX_DIR is a host directory uid 1001 can write; CTI_INBOX_USER the account the
+# reports belong to (leave it empty only while AUTH_MODE=off).
+services:
+  inbox:
+    extends:
+      file: compose.yaml
+      service: worker
+    command: ["python", "-m", "api.inbox", "--dir", "/inbox", "--user", "${CTI_INBOX_USER:-}",
+              "--alive-file", "/tmp/ctiparsor-inbox.alive"]
+    environment:
+      CTIPARSOR_ROLE: api
+    volumes:
+      - ${CTI_INBOX_DIR:?set CTI_INBOX_DIR to the drop folder}:/inbox
+    healthcheck:
+      test: ["CMD-SHELL", "find /tmp/ctiparsor-inbox.alive -mmin -5 | grep -q ."]
+      start_period: 60s
+    # It loads no model: nothing of the worker's memory is needed.
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 1g
+          pids: 256
+        reservations:
+          memory: 256m
+    stop_grace_period: 30s

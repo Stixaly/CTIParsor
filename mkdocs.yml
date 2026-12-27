@@ -81,6 +81,7 @@ nav:
       - Changelog: project/changelog.md
   - Install & Operate:
       - Docker: docker.md
+      - Drop Folder: inbox.md
       - Deployment: deployment.md
       - Configuration: configuration.md
       - Operations & Backups: operations.md

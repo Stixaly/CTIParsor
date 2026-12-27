@@ -324,13 +324,13 @@ def test_truncation_does_not_change_exact_counts():
 
 
 REFERENCE_COUNTS = {
-    "apt_report": (0, 0, 0, 1, 0, 4, 0, 0),
-    "embedded_rules": (0, 0, 0, 0, 0, 0, 0, 0),
-    "long_distance": (0, 0, 0, 0, 0, 0, 0, 0),
-    "minimal": (0, 0, 0, 0, 0, 0, 0, 0),
-    "offline": (0, 0, 0, 0, 0, 4, 0, 0),
-    "opencti_enriched": (0, 0, 0, 0, 0, 1, 0, 0),
-    "policy_pin": (0, 0, 0, 0, 0, 0, 0, 0),
+    "apt_report": (0, 0, 0, 1, 0, 4, 0, 0, 0),
+    "embedded_rules": (0, 0, 0, 0, 0, 0, 0, 0, 0),
+    "long_distance": (0, 0, 0, 0, 0, 0, 0, 0, 0),
+    "minimal": (0, 0, 0, 0, 0, 0, 0, 0, 0),
+    "offline": (0, 0, 0, 0, 0, 4, 0, 0, 2),
+    "opencti_enriched": (0, 0, 0, 0, 0, 1, 0, 0, 0),
+    "policy_pin": (0, 0, 0, 0, 0, 0, 0, 0, 0),
 }
 REFERENCE_FILES = sorted((Path(__file__).parent / "fixtures/stage4_reference/expected").glob("*.json"))
 
@@ -339,7 +339,7 @@ REFERENCE_FILES = sorted((Path(__file__).parent / "fixtures/stage4_reference/exp
 def test_reference_bundle_counts(path):
     fixture = json.loads(path.read_text(encoding="utf-8"))
     result = lint_bundle(fixture, fixture["ledger"])
-    assert result["counts"] == dict(zip((f"L{i:02}" for i in range(1, 9)), REFERENCE_COUNTS[path.stem], strict=True))
+    assert result["counts"] == dict(zip((f"L{i:02}" for i in range(1, 10)), REFERENCE_COUNTS[path.stem], strict=True))
     assert result["not_evaluated"] == {}
     # The canonical fixtures use "<build-time>" in place of generated timestamps.
     placeholder_dates = {"embedded_rules": 7, "minimal": 2, "opencti_enriched": 1, "policy_pin": 3}
@@ -348,14 +348,14 @@ def test_reference_bundle_counts(path):
 
 
 BASELINE_COUNTS = {
-    "invalid_objects": (0, 0, 0, 0, 0, 5, 0, 0),
-    "misp_indicators_only": (0, 0, 0, 0, 0, 6, 0, 0),
-    "opencti_report": (0, 0, 0, 0, 0, 1, 0, 0),
-    "refs_outside": (6, 0, 0, 0, 0, 2, 0, 0),
-    "report_with_confidence": (0, 0, 0, 0, 0, 1, 0, 0),
-    "rules": (0, 0, 0, 0, 0, 4, 0, 0),
-    "stix20": (0, 0, 0, 0, 0, 0, 0, 0),
-    "two_reports": (0, 0, 0, 0, 0, 3, 0, 0),
+    "invalid_objects": (0, 0, 0, 0, 0, 5, 0, 0, 0),
+    "misp_indicators_only": (0, 0, 0, 0, 0, 6, 0, 0, 0),
+    "opencti_report": (0, 0, 0, 0, 0, 1, 0, 0, 0),
+    "refs_outside": (6, 0, 0, 0, 0, 2, 0, 0, 0),
+    "report_with_confidence": (0, 0, 0, 0, 0, 1, 0, 0, 0),
+    "rules": (0, 0, 0, 0, 0, 4, 0, 0, 0),
+    "stix20": (0, 0, 0, 0, 0, 0, 0, 0, 0),
+    "two_reports": (0, 0, 0, 0, 0, 3, 0, 0, 0),
 }
 
 
@@ -364,7 +364,7 @@ def test_baseline_bundle_counts(path):
     bundle = json.loads(path.read_text(encoding="utf-8"))
     result = lint_bundle(bundle, None)
     assert "bundle_error" not in result
-    rules = (f"L{i:02}" for i in range(1, 9))
+    rules = (f"L{i:02}" for i in range(1, 10))
     assert result["counts"] == dict(zip(rules, BASELINE_COUNTS[path.stem], strict=True))
     assert set(result["not_evaluated"]) == {"L04", "L08"}
     assert result["skipped_objects"] == result["unparsable_dates"] == 0

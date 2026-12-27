@@ -35,6 +35,7 @@ decisions behind the containerization itself.
   - `bootstrap`: one-shot initialisation (models, corpora, rule store), the `worker` image and the same hardening.
   - `ollama`: a local LLM with no published port, reachable by `app` at `http://ollama:11434`.
   - `proxy`: TLS + password (nginx, unprivileged) in front of `app`; the only thing worth publishing on a network.
+  - `inbox`: imports the files deposited in a folder ([drop folder](inbox.md)); it is in `compose.inbox.yaml`, not in a profile.
   - `monitoring` adds Prometheus and Grafana. Follow the [monitoring instructions](operations.md#grafana-dashboard-and-monitoring-profile-945) to set the admin password or restore the full Grafana image.
 - **Not in the images**: the models (2.6 GB) and corpora (0.2 GB) are downloaded once into `cti-cache` by `bootstrap`, so a code change rebuilds in minutes. `docs/`, `tests/`, `evaluation/`, `fuzz/` are left out too (`.dockerignore`, and the Dockerfile copies explicit paths, not `COPY . /app/`).
 

@@ -33,6 +33,7 @@ import PipelineRibbon, { type StageInfo } from '../components/review/PipelineRib
 import AutoAcceptBanner from '../components/review/AutoAcceptBanner'
 import StageRefusals from '../components/review/StageRefusals'
 import { LlmReportBanner } from '../components/LlmBanner'
+import LanguageNotice from '../components/review/LanguageNotice'
 import PartialReads from '../components/review/PartialReads'
 import RunDetails from '../components/review/RunDetails'
 import { RemovalAudit } from '../components/review/StageVolumes'
@@ -1590,6 +1591,9 @@ export default function Review() {
 
       {/* ── stages that failed, were degraded or were refused ── */}
       <StageRefusals stages={job?.stages} />
+
+      {/* ── a report outside the qualified language (#685) ── */}
+      <LanguageNotice stages={job?.stages} />
 
       {/* ── stages that read the document only in part (#940) ── */}
       <PartialReads stages={job?.stages} />

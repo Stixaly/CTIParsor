@@ -286,7 +286,7 @@ class TestApiRowShape:
             "id": "e1", "job_id": "j1", "value": "APT29", "entity_type": "threat_actor",
             "context": "", "confidence": 0.9, "mitre_id": None, "accepted": None,
             "source": "gazetteer", "decision_origin": None, "control_sample": 0,
-            "held_reason": None, "enrichment_status": None, "baseline_stix_id": None,
+            "held_reason": None, "evidence_text": None, "enrichment_status": None, "baseline_stix_id": None,
             "mentions_json": mentions_to_json(ents[0].mentions),
         }
         out = _row_to_dict(row)

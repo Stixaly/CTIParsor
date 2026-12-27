@@ -177,7 +177,7 @@ describe('Graph — an analyst keeps the link editor and the rebuild controls (#
 
 const EMPTY_LINT: BundleLint = {
   findings: [],
-  counts: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`L0${i + 1}`, 0])),
+  counts: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`L0${i + 1}`, 0])),
   truncated: {},
   not_evaluated: {},
   skipped_objects: 0,

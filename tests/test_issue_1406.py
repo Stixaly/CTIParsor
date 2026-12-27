@@ -8,7 +8,7 @@ import pytest
 
 from models.schemas import AssertionStatus, RawEntity
 from pipeline import llm_stats
-from pipeline.decisions import OPPOSITE_ASSERTION_REASON
+from pipeline.decisions import OPPOSITE_ASSERTION_REASON, WEAKER_ASSERTION_REASON
 from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipExtracted, RelationshipReview, _merge_results
 from pipeline.temporal import TemporalAssertion
 from tests.test_held_for_review import _job
@@ -184,3 +184,122 @@ def test_a_denial_adds_nothing_to_the_relationship_of_a_supplied_bundle():
         [edge] = [o for o in objects if o["type"] == "relationship"]
         assert edge["id"] == left["id"] and "2025" not in edge.serialize() and result.upserted == {}
         assert {"id": denial["id"], "reason": "opposite_polarity"} in result.removed_relationships
+
+
+# ── The same relationship, with more or less certainty (rule 7) ──────────────
+
+DOUBTFUL = "Orion may use Nacre in 2025, according to an analysis that covers only two of the hosts they examined."
+
+
+def _with(quote, year=None, **status):
+    rel = _rel(quote, year=year)
+    return rel.model_copy(update={"assertion": AssertionStatus(**status)})
+
+
+@pytest.mark.parametrize("weak", [{"modality": "hypothetical", "modality_word": "may"},
+                                  {"source": "named_third_party", "source_name": "Northwind"}])
+def test_the_surest_claim_ships_alone_with_its_own_dates(weak):
+    sure, doubtful = _rel(STATED, year="2022"), _with(DOUBTFUL, "2025", **weak)
+    for order in permutations((sure, doubtful, _rel(DENIED, denied=True))):
+        merged = _merge(*order)
+        assert _claims(merged.relationships) == [("affirmed", STATED, ["2022"])]
+        held = {r.reason: r for r in merged.rel_review}
+        assert set(held) == {WEAKER_ASSERTION_REASON, OPPOSITE_ASSERTION_REASON}
+        assert held[WEAKER_ASSERTION_REASON].model_dump(exclude={"reason"}) == doubtful.model_dump()
+        # The merge of the chunks, then of the document pass: nothing is lost on the second one.
+        again = _merge_results([merged, _merge(_rel(STATED, year="2022"))])
+        assert {r.reason for r in again.rel_review} == set(held)
+
+
+def test_the_certainty_counts_before_the_source_and_a_doubtful_claim_alone_ships():
+    third = _with("Northwind says so.", source="named_third_party", source_name="Northwind")
+    probable = _with("It likely does.", modality="probable", modality_word="likely")
+    merged = _merge(probable, third)
+    assert [r.evidence_text for r in merged.relationships] == ["Northwind says so."]
+    assert [r.evidence_text for r in merged.rel_review] == ["It likely does."]
+    alone = _merge(probable)
+    assert (len(alone.relationships), alone.rel_review) == (1, [])
+
+
+def test_an_undecided_claim_waits_only_while_nothing_as_sure_is_verified():
+    undecided = _rel(STATED, cls=RelationshipReview, reason="verification call failed")
+    doubtful = _with(DOUBTFUL, modality="hypothetical", modality_word="may")
+    assert [r.reason for r in _merge(undecided, doubtful).rel_review] == ["verification call failed"]
+    assert _merge(undecided, _rel(STATED)).rel_review == []
+
+
+def test_stage_4_and_the_alias_merge_keep_the_surest_claim():
+    from pipeline.stage4b_graph_completion import CompletionStats, _rewrite_refs
+    sure = _named(_rel(STATED, year="2022"), "APT29")
+    doubtful = _named(_with(DOUBTFUL, "2025", modality="hypothetical", modality_word="may"), "Cozy Bear")
+    for order in permutations((sure, doubtful)):
+        [sro], ledger = _bundle(list(order), actors=("APT29", "Cozy Bear"))
+        assert (sro["x_assertion_modality"], sro["x_evidence_text"]) == ("certain", STATED)
+        assert "2025" not in json.dumps(sro["x_temporal_assertions"])
+        assert [r["reason"] for r in ledger["relationships"] if r["outcome"] == "dropped"] == ["weaker_assertion"]
+
+    def edge(i, source, **status):
+        return {"type": "relationship", "id": f"relationship--{i}", "source_ref": source, "target_ref": "malware--1",
+                "relationship_type": "uses", **status}
+
+    for order in permutations((edge(1, "a", x_assertion_modality="probable", x_assertion_source="report"),
+                               edge(2, "b", x_assertion_modality="certain", x_assertion_source="report"))):
+        objects, stats = list(order), CompletionStats()
+        _rewrite_refs(objects, {"a": "b"}, stats)
+        assert [o["id"] for o in objects] == ["relationship--2"]
+        assert stats.removed_relationships == [{"id": "relationship--1", "reason": "weaker_assertion"}]
+
+
+def test_a_doubtful_claim_still_joins_an_edge_that_carries_no_status():
+    from pipeline.stage4b_graph_completion import CompletionStats, _rewrite_refs
+    edges = [{"type": "relationship", "id": f"relationship--{i}", "source_ref": "a", "target_ref": "b",
+              "relationship_type": "uses", **status}
+             for i, status in enumerate(({}, {"x_assertion_modality": "probable"}))]
+    stats = CompletionStats()
+    _rewrite_refs(edges, {}, stats)
+    assert [r["reason"] for r in stats.removed_relationships] == ["duplicate_after_alias_merge"]
+
+
+def test_the_doubtful_claim_and_its_proof_survive_the_database(temp_db, temp_db_client):
+    from api import worker
+    job = _job(temp_db)
+    doubtful = _with(DOUBTFUL, "2025", modality="hypothetical", modality_word="may")
+    worker._save_entities(job, [], _merge(doubtful, _rel(STATED, year="2022")), f"{STATED}\n\n{DOUBTFUL}")
+    [held] = [r for r in temp_db_client.get(f"/api/jobs/{job}/relationships").json() if r["held_reason"]]
+    assert (held["held_reason"], held["evidence_text"]) == (WEAKER_ASSERTION_REASON, DOUBTFUL)
+    assert held["assertion"]["modality"] == "hypothetical" and "2025" in json.dumps(held["times"])
+    temp_db_client.patch(f"/api/jobs/{job}/relationships/{held['id']}", json={"accepted": True})
+    [sro] = [o for o in json.loads(worker.re_run_final_stages(job, quick=True))["objects"]
+             if o["type"] == "relationship" and o["relationship_type"] == "uses"]
+    assert (sro["x_assertion_modality"], sro["x_evidence_text"]) == ("certain", STATED)
+    assert "2025" not in json.dumps(sro["x_temporal_assertions"])
+
+
+def test_of_two_denials_the_surest_ships_and_a_held_claim_keeps_its_coreference_chain():
+    from pipeline.coref import CorefNote
+    before = llm_stats.snapshot().get("rel_weaker_assertion_held", 0)
+    note = CorefNote(surface="it", start=27, end=29, resolves_to="Orion")
+    sure = _rel(DENIED, denied=True)
+    doubtful = _with("Orion probably did not use it.", polarity="denied", modality="probable", modality_word="probably")
+    undecided = RelationshipReview(**doubtful.model_dump(), reason="verification call failed").model_copy(
+        update={"coref_chain": [note]})
+    merged = _merge(doubtful, undecided, sure)
+    assert [r.evidence_text for r in merged.relationships] == [DENIED]
+    [held] = merged.rel_review
+    assert (held.reason, held.coref_chain) == (WEAKER_ASSERTION_REASON, [note])
+    assert llm_stats.snapshot()["rel_weaker_assertion_held"] == before + 1
+
+
+@pytest.mark.parametrize("weak", [{"modality": "hypothetical", "modality_word": "may"}, {"polarity": "denied"}])
+def test_an_edge_built_from_the_lists_takes_the_dates_of_the_surest_row_only(weak):
+    from pipeline.stage4_stix_mapping import build_stix_bundle
+
+    def aims(rel):
+        return rel.model_copy(update={"relationship_type": "targets", "target_value": "Energy"})
+
+    rows = aims(_rel(STATED, year="2022")), aims(_with(DOUBTFUL, "2025", **weak))
+    for order in permutations(rows):
+        bundle = build_stix_bundle([], LLMEnrichmentResult(threat_actors=["Orion"], targeted_sectors=["Energy"],
+                                                           relationships=list(order)), "r")
+        [sro] = [o for o in json.loads(bundle.serialize())["objects"] if o.get("relationship_type") == "targets"]
+        assert sro["x_evidence_text"] == STATED and "2025" not in json.dumps(sro["x_temporal_assertions"])
