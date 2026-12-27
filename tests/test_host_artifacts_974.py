@@ -562,3 +562,13 @@ def test_wordings_that_real_reports_use(text, value):
 ])
 def test_a_configuration_key_or_a_plain_sentence_is_no_mutex_name(text):
     assert _host(text) == []
+
+
+@pytest.mark.parametrize("line, rule", [
+    ("|---|---|", True), ("--- | :---: ", True), ("\t| :--- |---:|", True), ("|---|", True),
+    ("|--|--|", False), ("|---||", False), ("|", False), ("||", False), ("| a |---|", False), ("|-:-|---|", False),
+])
+def test_the_rule_under_a_table_header(line, rule):
+    from pipeline.host_artifacts import _table_rule
+
+    assert _table_rule(line) is rule

@@ -28,7 +28,6 @@ _GUID = compile_pattern(r"[{]?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[}]?", 
 _COMMAND_NAMES = ("powershell", "pwsh", "cmd", "rundll32", "reg", "schtasks", "certutil", "wmic", "bash", "curl")
 _COMMAND = compile_pattern(rf"(?:{'|'.join(_COMMAND_NAMES)})(?:\.exe)?", re.IGNORECASE | re.ASCII)
 _PHYSICAL_LINE = compile_pattern(r"[^\r\n]*(?:\r\n|\r|\n|$)")
-_TABLE_RULE = compile_pattern(r"[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*")
 # A next line that can only continue a command cut by the layout (#974 review): a
 # %NAME% or $NAME placeholder then a blank, a pipe, && or ||, a redirection. A path
 # (%NAME%\x), a known command, a list item or prose does not match.
@@ -458,6 +457,13 @@ def _sentence(text: str, lo: int, hi: int, start: int, end: int) -> str:
     return window.strip()
 
 
+def _table_rule(line: str) -> bool:
+    """Whether a line is the |---|:---:| rule under the header of a Markdown table. Read without a regex."""
+    cells = line.strip(" \t").removeprefix("|").removesuffix("|").split("|")
+    dashes = [cell.strip(" \t").removeprefix(":").removesuffix(":") for cell in cells]
+    return all(len(cell) >= 3 and not cell.strip("-") for cell in dashes)
+
+
 def _table_headers(lines: list[str]) -> dict[int, str]:
     """The header of each table row: the line above the |---|---| rule, for the rows right under it."""
     headers: dict[int, str] = {}
@@ -465,7 +471,7 @@ def _table_headers(lines: list[str]) -> dict[int, str]:
     for i, line in enumerate(lines):
         if "|" not in line:
             header = ""
-        elif len(line) <= MAX_ROW_CHARS and _TABLE_RULE.fullmatch(line):
+        elif len(line) <= MAX_ROW_CHARS and _table_rule(line):
             above = lines[i - 1] if i else ""
             header = above.strip(" \t") if "|" in above and len(above) <= MAX_ROW_CHARS else ""
         elif header:
