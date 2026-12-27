@@ -2173,6 +2173,8 @@
       
         
       
+        
+      
     
     
     
@@ -6430,6 +6432,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0158-the-checkpoint-lives-until-the-result-is-stored/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0158: The Stage 3 checkpoint lives until the result is stored
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -10483,7 +10513,8 @@ job adds, when the analyst also gives a STIX 2.1 bundle to enrich (ADR-0090);
   subprocess; an OOM kill or a native crash ends that process, the worker's
   watcher marks the job <code>failed</code> and frees the slot. A worker that dies
   mid-report leaves a row whose lease expires; the next worker resumes it
-  from its Stage 3 checkpoint. A job claimed <code>JOB_MAX_ATTEMPTS</code> times (default
+  from its Stage 3 checkpoint, which is kept until the result is stored
+  (ADR-0158). A job claimed <code>JOB_MAX_ATTEMPTS</code> times (default
   3) is marked failed, not requeued, so a report that kills its worker every
   time stops (ADR-0097 item 20).</li>
 <li><strong>The UI never talks to a worker.</strong> Progress, review and export all read
