@@ -6524,6 +6524,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -6699,6 +6703,34 @@
     
   
     Baseline — AnnoCTR, October 2026: the ADR-0072 decision, and test once
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bundle-lint-963/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bundle consistency: first measure (#963)
   
 
     
@@ -7203,6 +7235,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#signed-export-from-the-application" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Signed export from the application
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#explicit-limits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -7545,6 +7588,34 @@
     
   
     Mesure d’ingestion #983 — lot 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ingestion-losses-983/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Stage 1 does not read, by cause (#983)
   
 
     
@@ -9688,6 +9759,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#signed-export-from-the-application" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Signed export from the application
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#explicit-limits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -9891,13 +9973,29 @@ mappings (keys and values), sequences, sets, and dataclasses for PEM private
 key headers (<code>PRIVATE KEY</code>). It is enforced across <code>SigningKeyMetadata</code>,
 <code>SignedExportEnvelope</code>, <code>VerificationResult</code>, and <code>TrustStore</code> load/save paths.
 Key-loading errors never echo PEM contents or passphrases.</p>
+<h2 id="signed-export-from-the-application">Signed export from the application<a class="headerlink" href="#signed-export-from-the-application" title="Permanent link">&para;</a></h2>
+<p>Once the installation has a key, an analyst downloads a signed export:</p>
+<ol>
+<li>Create the key and the trust store with <code>keygen</code> (above), then set <code>EXPORT_SIGNING_KEY_FILE</code>, <code>EXPORT_SIGNING_KEY_ID</code>,
+   <code>EXPORT_SIGNING_TRUST_STORE</code> and, for an encrypted key, <code>EXPORT_SIGNING_PASSPHRASE_FILE</code>
+   (<a href="../../configuration/#signed-exports-692">configuration</a>).</li>
+<li>In the review page of a completed report, <strong>Signed</strong> downloads a ZIP. A script calls
+   <code>GET /api/jobs/{id}/bundle/signed</code>, with <code>?mode=reviewed_only</code> or <code>?mode=human_only</code> for the other exports.</li>
+<li>Give the recipient the <strong>trust store</strong> by a channel other than the export: it holds public keys only.</li>
+<li>The recipient extracts the ZIP and checks the file as it is:</li>
+</ol>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>python3<span class="w"> </span>scripts/verify_export_signature.py<span class="w"> </span>verify<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span>--payload<span class="w"> </span>report_stix.json<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span>--signature<span class="w"> </span>report_stix.sig.json<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span>--trust-store<span class="w"> </span>trust-store.json
+</code></pre></div>
+<p>The files are read at each export: after <code>rotate</code> or <code>revoke</code>, change the settings that name the key; the key itself needs no
+restart. A retired, revoked or expired key signs nothing (503). A bundle older than the review is not signed either (409).</p>
 <h2 id="explicit-limits">Explicit limits<a class="headerlink" href="#explicit-limits" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>No implicit key creation:</strong> missing signing configuration produces
   <code>RuntimeError</code> (<code>signing_not_configured: ...</code>) or an <code>unverified</code>/<code>refused</code> result.</li>
-<li><strong>No automatic API/UI export wiring or contract change:</strong> this issue delivers
-  the reusable signing library, standalone CLI, specification, and tests without
-  modifying existing HTTP routes, CLI contracts, database schemas, or UI flows.</li>
+<li><strong>Only the signed download is signed:</strong> the other downloads and the pushes to OpenCTI and TAXII carry no signature.</li>
 <li><strong>No revocation list distribution service:</strong> operators distribute updated
   public trust store JSON files out of band.</li>
 </ul>

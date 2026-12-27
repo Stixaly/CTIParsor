@@ -6895,6 +6895,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -7067,6 +7071,34 @@
     
   
     Baseline — AnnoCTR, October 2026: the ADR-0072 decision, and test once
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/bundle-lint-963/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bundle consistency: first measure (#963)
   
 
     
@@ -7767,6 +7799,34 @@
     
   
     Mesure d’ingestion #983 — lot 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/ingestion-losses-983/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Stage 1 does not read, by cause (#983)
   
 
     
@@ -10554,7 +10614,7 @@ alike.</p>
 <h3 id="3-three-tiers-and-the-free-one-does-most-of-the-work">3. Three tiers, and the free one does most of the work<a class="headerlink" href="#3-three-tiers-and-the-free-one-does-most-of-the-work" title="Permanent link">&para;</a></h3>
 <p><strong>Tier 0 — geometric triage, no model.</strong> <code>pdfplumber</code> gives every image its
 bbox. Reject <code>width &lt; 48 pt or height &lt; 48 pt</code>, <code>area &lt; 2 %</code> of the page,
-aspect &gt; 6:1, and any image whose SHA-256 repeats on ≥ 3 pages (running headers
+aspect &gt; 6:1 (12:1 since #983), and any image whose SHA-256 repeats on ≥ 3 pages (running headers
 and footers). On the measured corpus this discards <strong>194 of 341 images (56.9 %)
 for free</strong>, and it is the only tier that scales with corpus size.</p>
 <p><strong>Tier 1 — transcription, on the crop and never the page.</strong> One call per

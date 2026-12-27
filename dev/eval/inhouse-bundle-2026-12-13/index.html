@@ -6524,6 +6524,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -6699,6 +6703,34 @@
     
   
     Baseline — AnnoCTR, October 2026: the ADR-0072 decision, and test once
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bundle-lint-963/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bundle consistency: first measure (#963)
   
 
     
@@ -7419,6 +7451,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../ingestion-losses-983/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Stage 1 does not read, by cause (#983)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../inhouse-bundle-2026-11/" class="md-nav__link">
         
   
@@ -7569,6 +7629,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Comparison with the previous qualified run, rescored on the same gold v2">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#paired-intervals-added-on-2026-12-27-1022" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Paired intervals (added on 2026-12-27, #1022)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -9663,6 +9740,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Comparison with the previous qualified run, rescored on the same gold v2">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#paired-intervals-added-on-2026-12-27-1022" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Paired intervals (added on 2026-12-27, #1022)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -10298,6 +10392,113 @@ the worktree root; <code>only_in_a</code> / <code>only_in_b</code> empty):</p>
 <p>Run A raw counts (<code>qualified-vllm-inhouse-2/score-bundle.json</code>): relations.stated
 tp 128 / fp 2107 / fn 192; iocs 166 / 260 / 83; techniques 147 / 87 / 82.
 Source: <code>compare-ref.log</code> (micro deltas) and the two <code>score-bundle.json</code> files.</p>
+<h3 id="paired-intervals-added-on-2026-12-27-1022">Paired intervals (added on 2026-12-27, #1022)<a class="headerlink" href="#paired-intervals-added-on-2026-12-27-1022" title="Permanent link">&para;</a></h3>
+<p>The table above gives simple differences. These are the same differences with the 95 % interval of a paired
+bootstrap: 2,000 draws of whole reports, the same draw on both sides. <strong>Bold</strong> means that the interval leaves
+zero out.</p>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>ΔP</th>
+<th>ΔR</th>
+<th>ΔF1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>relations.stated</td>
+<td><strong>+0.150 [+0.043; +0.238]</strong></td>
+<td>0.000 [−0.046; +0.072]</td>
+<td><strong>+0.173 [+0.057; +0.249]</strong></td>
+</tr>
+<tr>
+<td>iocs</td>
+<td><strong>+0.115 [+0.020; +0.153]</strong></td>
+<td>−0.028 [−0.082; +0.005]</td>
+<td>+0.072 [−0.001; +0.103]</td>
+</tr>
+<tr>
+<td>techniques</td>
+<td><strong>+0.144 [+0.096; +0.175]</strong></td>
+<td>−0.035 [−0.096; +0.083]</td>
+<td>+0.045 [−0.010; +0.120]</td>
+</tr>
+<tr>
+<td>entity:malware</td>
+<td>+0.008 [−0.010; +0.014]</td>
+<td>−0.019 [−0.150; 0.000]</td>
+<td>+0.008 [−0.023; +0.020]</td>
+</tr>
+<tr>
+<td>entity:threat_actor</td>
+<td>+0.026 [−0.038; +0.075]</td>
+<td><strong>+0.130 [+0.048; +0.286]</strong></td>
+<td>+0.044 [−0.042; +0.115]</td>
+</tr>
+<tr>
+<td>entity:tool</td>
+<td>+0.028 [−0.069; +0.090]</td>
+<td>−0.034 [−0.098; +0.025]</td>
+<td>−0.010 [−0.084; +0.036]</td>
+</tr>
+</tbody>
+</table>
+<p>Campaigns are 0 on both sides. So the F1 gain is shown for the relations only. For the IoCs and the
+techniques, the precision rose, and the F1 gain is not shown. Eight reports are few: an interval drawn from
+them is itself uncertain, and 18 intervals are read here without a correction for their number.</p>
+<p>Then from this run to <code>main</code> at <code>14f155d8</code> (run <code>main-14f155d8</code>, same gold, same model, code of 2026-12-23),
+and from version 1.1.0 (run <code>inhouse-rel-1.1.0-b60d6d07</code>) to the same <code>main</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Change</th>
+<th>Layer</th>
+<th>ΔP</th>
+<th>ΔR</th>
+<th>ΔF1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2026-12-13 → <code>14f155d8</code></td>
+<td>relations.stated</td>
+<td><strong>+0.184 [+0.065; +0.300]</strong></td>
+<td>−0.019 [−0.138; +0.085]</td>
+<td>+0.113 [−0.003; +0.228]</td>
+</tr>
+<tr>
+<td>2026-12-13 → <code>14f155d8</code></td>
+<td>techniques</td>
+<td>+0.026 [−0.017; +0.084]</td>
+<td>+0.048 [−0.044; +0.152]</td>
+<td>+0.040 [−0.004; +0.098]</td>
+</tr>
+<tr>
+<td>1.1.0 → <code>14f155d8</code></td>
+<td>relations.stated</td>
+<td><strong>+0.169 [+0.059; +0.297]</strong></td>
+<td>−0.069 [−0.148; +0.052]</td>
+<td>+0.088 [−0.007; +0.215]</td>
+</tr>
+<tr>
+<td>1.1.0 → <code>14f155d8</code></td>
+<td>techniques</td>
+<td>+0.008 [−0.029; +0.049]</td>
+<td>+0.013 [−0.045; +0.064]</td>
+<td>+0.011 [−0.019; +0.042]</td>
+</tr>
+</tbody>
+</table>
+<p>The precision of the relations rose. <strong>The F1 gain is not shown</strong>: both intervals hold zero, by little. Under
+ADR-0060 these two F1 differences cannot be given as gains.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="c1"># the "bootstrap" key of the output; two runs of one draw each, so the noise of the model is not in the interval</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>python<span class="w"> </span>-m<span class="w"> </span>evaluation<span class="w"> </span>inhouse-compare<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span>data/eval/inhouse-runs/qualified-vllm-inhouse-2-gold2-20261221/score-bundle.json<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span>docs/eval/inhouse-bundle-2026-12-13-counts.json
+</code></pre></div>
+<p>The run <code>inhouse-ref-20261213-qwen4</code> is no longer kept. The file of counts holds the counts of the table
+"Per report" above, which add up to the totals of this page.</p>
 <p><strong>This delta is not attributable.</strong> It mixes at least two changes between the
 two runs: the code (the commits merged between the qualified run's code and
 <code>739be178</code> — ADR-0101 on the <code>targets</code> product of 2026-11-14, ADR-0106 on the

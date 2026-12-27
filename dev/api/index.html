@@ -6945,6 +6945,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -7117,6 +7121,34 @@
     
   
     Baseline — AnnoCTR, October 2026: the ADR-0072 decision, and test once
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/bundle-lint-963/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bundle consistency: first measure (#963)
   
 
     
@@ -7817,6 +7849,34 @@
     
   
     Mesure d’ingestion #983 — lot 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ingestion-losses-983/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Stage 1 does not read, by cause (#983)
   
 
     
@@ -10448,8 +10508,13 @@ own rule whatever the mode: loopback clients, or the <code>METRICS_TOKEN</code> 
 </tr>
 <tr>
 <td><code>GET</code></td>
+<td><code>/api/jobs/{id}/bundle/signed</code></td>
+<td>The export and its Ed25519 signature in one ZIP (#692; analyst, 10 requests/minute). Optional <code>?mode=…</code> as on the bundle route. The signature covers the exact bytes of the file in the archive (<a href="../eval/export-signing-692/#signed-export-from-the-application">how to check it</a>). 404 when no signing key is configured, 503 when the configured one cannot sign (the message names the setting), 409 for a refused bundle or a stored bundle older than the review</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
 <td><code>/api/jobs/{id}/bundle/meta</code></td>
-<td>What the download will carry before the analyst chooses an export (ADR-0111, #929/#930): <code>{ validation, export_mode, counts: { entities, relationships } × { accepted, rejected, pending, held }, unreviewed: { entities, relationships } }</code> — <code>unreviewed</code> counts the rows that ship in mode <code>all</code> but not in <code>reviewed_only</code> (the pending ones). 404 for an unknown job; <code>validation</code> is <code>unknown</code> when no bundle is stored yet</td>
+<td>What the download will carry before the analyst chooses an export (ADR-0111, #929/#930): <code>{ validation, export_mode, counts: { entities, relationships } × { accepted, rejected, pending, held }, unreviewed: { entities, relationships } }</code> — <code>unreviewed</code> counts the rows that ship in mode <code>all</code> but not in <code>reviewed_only</code> (the pending ones). 404 for an unknown job; <code>validation</code> is <code>unknown</code> when no bundle is stored yet. <code>signed_export: true</code> is added when a signing key is configured (#692)</td>
 </tr>
 <tr>
 <td><code>GET</code></td>
@@ -10459,7 +10524,7 @@ own rule whatever the mode: loopback clients, or the <code>METRICS_TOKEN</code> 
 <tr>
 <td><code>GET</code></td>
 <td><code>/api/jobs/{id}/bundle/lint</code></td>
-<td>Check the stored bundle and its mapping ledger on demand (reader, 10 requests/minute). Returns <code>findings</code>, exact <code>counts</code>, <code>truncated</code> and <code>not_evaluated</code> by rule, plus <code>skipped_objects</code> and <code>unparsable_dates</code>. A finding's object ID longer than 256 characters is cut to its first 256 characters and returned with the number of characters removed. If the JSON is readable but has no object list, <code>bundle_error</code> explains why all rules are marked <code>not_evaluated</code>. 404 when the job or bundle is missing; 409 for a refused bundle; 500 if the stored bundle JSON cannot be read. For a readable bundle, a missing or invalid ledger disables L04 and L08 only. See <a href="../stix-output/#bundle-consistency-checks-963">the ledger fields checked by lint</a>.</td>
+<td>The consistency report of the stored bundle and its mapping ledger, written with the bundle (reader, 10 requests/minute); computed on demand for a bundle stored before, or when the rules changed since. Returns <code>findings</code>, exact <code>counts</code>, <code>truncated</code> and <code>not_evaluated</code> by rule, plus <code>skipped_objects</code> and <code>unparsable_dates</code>. A finding's object ID longer than 256 characters is cut to its first 256 characters and returned with the number of characters removed. If the JSON is readable but has no object list, <code>bundle_error</code> explains why all rules are marked <code>not_evaluated</code>. 404 when the job or bundle is missing; 409 for a refused bundle; 500 if the stored bundle JSON cannot be read. For a readable bundle, a missing or invalid ledger disables L04 and L08 only. See <a href="../stix-output/#bundle-consistency-checks-963">the ledger fields checked by lint</a>.</td>
 </tr>
 <tr>
 <td><code>POST</code></td>
@@ -11807,6 +11872,11 @@ the docstring of each class says the same. The table is checked against the clas
 <td><code>DraftUnsupportedError</code> (<code>api/opencti_client.py</code>)</td>
 <td>The destination runs OpenCTI &lt; 6.6.0: no draft workspaces, so <code>mode: "draft"</code> is refused</td>
 <td>409 <code>{"error": "draft_not_supported", …}</code> before any ledger row and any mutation — never a silent push to the base (#1146, ADR-0143)</td>
+</tr>
+<tr>
+<td><code>SigningError</code> (<code>api/export_signing.py</code>)</td>
+<td>A signing setting is missing or wrong, or the key may no longer sign (retired, revoked, expired)</td>
+<td>503 with the name of the setting, never the key, its passphrase or a path</td>
 </tr>
 <tr>
 <td><code>TokenError</code> (<code>api/opencti_client.py</code>)</td>

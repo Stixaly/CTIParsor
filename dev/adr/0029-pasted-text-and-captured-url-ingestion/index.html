@@ -6762,6 +6762,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -6934,6 +6938,34 @@
     
   
     Baseline — AnnoCTR, October 2026: the ADR-0072 decision, and test once
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/bundle-lint-963/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bundle consistency: first measure (#963)
   
 
     
@@ -7634,6 +7666,34 @@
     
   
     Mesure d’ingestion #983 — lot 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/ingestion-losses-983/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Stage 1 does not read, by cause (#983)
   
 
     
@@ -10183,7 +10243,8 @@ sits 20px above the fold, and the page declares no <code>break-before</code>/<co
 rules. A slack constant was written and then removed, because its stated reason
 did not survive measurement. The sheet is empty — no text, no images — so it
 costs a scroll, not content.</p>
-<p>A capture whose DOM renders fewer than 200 characters is <strong>refused</strong>, with a
+<p>A capture whose DOM renders fewer than 200 characters (since #983, outside the
+menus, headers and footers of the site) is <strong>refused</strong>, with a
 message naming JavaScript as the likely cause. cert.gov.ua is why: it is fully
 client-rendered, so with JS off it produced a valid 944-byte PDF containing a
 blank page, from which Stage 1 extracts nothing. A zero-byte check does not

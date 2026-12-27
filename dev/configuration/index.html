@@ -1283,6 +1283,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#signed-exports-692" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Signed exports (#692)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -7011,6 +7022,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -7183,6 +7198,34 @@
     
   
     Baseline — AnnoCTR, October 2026: the ADR-0072 decision, and test once
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/bundle-lint-963/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bundle consistency: first measure (#963)
   
 
     
@@ -7883,6 +7926,34 @@
     
   
     Mesure d’ingestion #983 — lot 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ingestion-losses-983/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Stage 1 does not read, by cause (#983)
   
 
     
@@ -10376,6 +10447,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#signed-exports-692" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Signed exports (#692)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -10849,17 +10931,20 @@ environment resolves to and why, without starting the pipeline.</p>
 <a id="__codelineno-14-40" name="__codelineno-14-40" href="#__codelineno-14-40"></a># created_by_ref pointing at an authoring Identity (the pipeline, not the actor).
 <a id="__codelineno-14-41" name="__codelineno-14-41" href="#__codelineno-14-41"></a>STIX_TLP=amber               # clear | green | amber | amber+strict | red (ADR-0073)
 <a id="__codelineno-14-42" name="__codelineno-14-42" href="#__codelineno-14-42"></a>STIX_AUTHOR_NAME=CTIParsor
-<a id="__codelineno-14-43" name="__codelineno-14-43" href="#__codelineno-14-43"></a>
-<a id="__codelineno-14-44" name="__codelineno-14-44" href="#__codelineno-14-44"></a># Stage 4/5 export — the mode of the bundle a finalize stores (ADR-0111, #929):
-<a id="__codelineno-14-45" name="__codelineno-14-45" href="#__codelineno-14-45"></a># all (default, the historical behaviour) ships pending rows too; reviewed_only
-<a id="__codelineno-14-46" name="__codelineno-14-46" href="#__codelineno-14-46"></a># ships only elements with a recorded positive decision (accepted = 1),
-<a id="__codelineno-14-47" name="__codelineno-14-47" href="#__codelineno-14-47"></a># an analyst's or the auto-accept policy's; human_only ships only what an analyst
-<a id="__codelineno-14-48" name="__codelineno-14-48" href="#__codelineno-14-48"></a># accepted, plus the objects of a supplied STIX bundle.  Every
-<a id="__codelineno-14-49" name="__codelineno-14-49" href="#__codelineno-14-49"></a># export stays downloadable per report (?mode=… on GET /api/jobs/{id}/bundle).
-<a id="__codelineno-14-50" name="__codelineno-14-50" href="#__codelineno-14-50"></a># EXPORT_MODE=all
-<a id="__codelineno-14-51" name="__codelineno-14-51" href="#__codelineno-14-51"></a>
-<a id="__codelineno-14-52" name="__codelineno-14-52" href="#__codelineno-14-52"></a># HuggingFace token (removes rate limits on model downloads)
-<a id="__codelineno-14-53" name="__codelineno-14-53" href="#__codelineno-14-53"></a>HF_TOKEN=
+<a id="__codelineno-14-43" name="__codelineno-14-43" href="#__codelineno-14-43"></a># The positions of each entity in the report (x_ctiparsor_mentions, #966): true by
+<a id="__codelineno-14-44" name="__codelineno-14-44" href="#__codelineno-14-44"></a># default.  false leaves them out of the bundle; the review page keeps them.
+<a id="__codelineno-14-45" name="__codelineno-14-45" href="#__codelineno-14-45"></a># STIX_MENTIONS=true
+<a id="__codelineno-14-46" name="__codelineno-14-46" href="#__codelineno-14-46"></a>
+<a id="__codelineno-14-47" name="__codelineno-14-47" href="#__codelineno-14-47"></a># Stage 4/5 export — the mode of the bundle a finalize stores (ADR-0111, #929):
+<a id="__codelineno-14-48" name="__codelineno-14-48" href="#__codelineno-14-48"></a># all (default, the historical behaviour) ships pending rows too; reviewed_only
+<a id="__codelineno-14-49" name="__codelineno-14-49" href="#__codelineno-14-49"></a># ships only elements with a recorded positive decision (accepted = 1),
+<a id="__codelineno-14-50" name="__codelineno-14-50" href="#__codelineno-14-50"></a># an analyst's or the auto-accept policy's; human_only ships only what an analyst
+<a id="__codelineno-14-51" name="__codelineno-14-51" href="#__codelineno-14-51"></a># accepted, plus the objects of a supplied STIX bundle.  Every
+<a id="__codelineno-14-52" name="__codelineno-14-52" href="#__codelineno-14-52"></a># export stays downloadable per report (?mode=… on GET /api/jobs/{id}/bundle).
+<a id="__codelineno-14-53" name="__codelineno-14-53" href="#__codelineno-14-53"></a># EXPORT_MODE=all
+<a id="__codelineno-14-54" name="__codelineno-14-54" href="#__codelineno-14-54"></a>
+<a id="__codelineno-14-55" name="__codelineno-14-55" href="#__codelineno-14-55"></a># HuggingFace token (removes rate limits on model downloads)
+<a id="__codelineno-14-56" name="__codelineno-14-56" href="#__codelineno-14-56"></a>HF_TOKEN=
 </code></pre></div>
 <h2 id="ttp-mode-select-or-verify">TTP mode: select or verify<a class="headerlink" href="#ttp-mode-select-or-verify" title="Permanent link">&para;</a></h2>
 <p><code>TTP_MODE</code> (ADR-0072) decides how techniques are found.</p>
@@ -11347,7 +11432,8 @@ entry of the stage report holds, under <code>details.ocr</code>, how many pages 
 and the languages each was read with; with <code>auto</code>, also the scripts OSD found.
 These are counts only, no page text. The entry has no <code>details.ocr</code> when no page
 was OCR'd.</p>
-<p>A page is OCR'd when it has almost no text layer (under 50 characters) and
+<p>A page is OCR'd when it has almost no text layer (under 50 characters outside
+the top and bottom margins, where a scanner stamps its line) and
 either an image covers half of it or its text is drawn as glyph outlines
 (100 or more glyph-sized filled paths, as "Microsoft Print to PDF" writes a
 page whose fonts it cannot embed). A PDF whose every page is such a page is
@@ -11615,6 +11701,26 @@ scope.</p>
   (<code>chmod 600</code>), printable ASCII/control-char checked, and never logged or
   printed in errors.</li>
 </ul>
+<h2 id="signed-exports-692">Signed exports (#692)<a class="headerlink" href="#signed-exports-692" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-38-1" name="__codelineno-38-1" href="#__codelineno-38-1"></a># File of the Ed25519 private key that signs exports (PEM, chmod 600). Unset: no signed
+<a id="__codelineno-38-2" name="__codelineno-38-2" href="#__codelineno-38-2"></a># export. Create it with `scripts/verify_export_signature.py keygen`; read at each export.
+<a id="__codelineno-38-3" name="__codelineno-38-3" href="#__codelineno-38-3"></a># EXPORT_SIGNING_KEY_FILE=
+<a id="__codelineno-38-4" name="__codelineno-38-4" href="#__codelineno-38-4"></a># Its passphrase, in a second chmod 600 file, when the key is encrypted.
+<a id="__codelineno-38-5" name="__codelineno-38-5" href="#__codelineno-38-5"></a># EXPORT_SIGNING_PASSPHRASE_FILE=
+<a id="__codelineno-38-6" name="__codelineno-38-6" href="#__codelineno-38-6"></a># The key's identifier in the trust store, and the trust store: the public file that says
+<a id="__codelineno-38-7" name="__codelineno-38-7" href="#__codelineno-38-7"></a># whether the key may still sign (rotation, revocation, dates).
+<a id="__codelineno-38-8" name="__codelineno-38-8" href="#__codelineno-38-8"></a># EXPORT_SIGNING_KEY_ID=
+<a id="__codelineno-38-9" name="__codelineno-38-9" href="#__codelineno-38-9"></a># EXPORT_SIGNING_TRUST_STORE=
+</code></pre></div>
+<ul>
+<li><strong>Off by default.</strong> Without <code>EXPORT_SIGNING_KEY_FILE</code>, the route <code>GET /api/jobs/{id}/bundle/signed</code> answers 404, the button
+  does not appear, and every other download is the same as before.</li>
+<li><strong>The key stays on the server.</strong> Its file must be readable by its owner only (<code>chmod 600</code>); the installation refuses to sign
+  otherwise. Neither the API nor the logs show the key, its passphrase or their paths.</li>
+<li><strong>Under Docker</strong>, put the key and its passphrase in <code>./.secrets/</code> and mount them read-only on the <code>app</code> service in
+  <code>compose.override.yaml</code>, like the other secrets.</li>
+</ul>
+<p>The <a href="../eval/export-signing-692/">signature guide</a> explains how to create the key and how a recipient checks a file.</p>
 
 
 

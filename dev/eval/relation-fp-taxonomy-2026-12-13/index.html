@@ -6524,6 +6524,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -6699,6 +6703,34 @@
     
   
     Baseline — AnnoCTR, October 2026: the ADR-0072 decision, and test once
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bundle-lint-963/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bundle consistency: first measure (#963)
   
 
     
@@ -7399,6 +7431,34 @@
     
   
     Mesure d’ingestion #983 — lot 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ingestion-losses-983/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Stage 1 does not read, by cause (#983)
   
 
     
@@ -8487,6 +8547,39 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-same-taxonomy-on-main-at-14f155d8-added-on-2026-12-27-1022" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The same taxonomy on main at 14f155d8 (added on 2026-12-27, #1022)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#annoctr-not-measurable" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        AnnoCTR: not measurable
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reproducing-the-classification" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reproducing the classification
+      
+    </span>
+  </a>
   
 </li>
       
@@ -9982,6 +10075,39 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-same-taxonomy-on-main-at-14f155d8-added-on-2026-12-27-1022" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The same taxonomy on main at 14f155d8 (added on 2026-12-27, #1022)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#annoctr-not-measurable" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        AnnoCTR: not measurable
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reproducing-the-classification" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reproducing the classification
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#improvement-plan" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -10838,6 +10964,131 @@ enrichments excluded, issue #933). Source: <code>verifier-bench-2026-12-13.md</c
 triples of the projected bundle) are the same run read through two scorers;
 the gap is the counting path — raw <code>bundle_relations</code> rows vs distinct
 resolved triples of the bundle projection — not a different engine state.</p>
+<h2 id="the-same-taxonomy-on-main-at-14f155d8-added-on-2026-12-27-1022">The same taxonomy on <code>main</code> at <code>14f155d8</code> (added on 2026-12-27, #1022)<a class="headerlink" href="#the-same-taxonomy-on-main-at-14f155d8-added-on-2026-12-27-1022" title="Permanent link">&para;</a></h2>
+<p>The run <code>main-14f155d8</code> (code of 2026-12-23, same gold and same model) finds 312 relations: 122 are right and 190 are
+not. The script gives each of the 190 a cause with the same rules: 182 by a rule, 8 unclassified. Nobody has
+read them.</p>
+<table>
+<thead>
+<tr>
+<th>Primary cause</th>
+<th style="text-align: right;">2026-12-13</th>
+<th style="text-align: right;"><code>14f155d8</code></th>
+<th style="text-align: right;">Difference</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>unsupported_inference</td>
+<td style="text-align: right;">191</td>
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">−179</td>
+</tr>
+<tr>
+<td>co_mention</td>
+<td style="text-align: right;">82</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">−82</td>
+</tr>
+<tr>
+<td>entity_resolution_error</td>
+<td style="text-align: right;">73</td>
+<td style="text-align: right;">73</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>wrong_predicate</td>
+<td style="text-align: right;">40</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">−37</td>
+</tr>
+<tr>
+<td>wrong_direction</td>
+<td style="text-align: right;">34</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">−26</td>
+</tr>
+<tr>
+<td>speculation_error</td>
+<td style="text-align: right;">21</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">−11</td>
+</tr>
+<tr>
+<td>temporal_error</td>
+<td style="text-align: right;">11</td>
+<td style="text-align: right;">13</td>
+<td style="text-align: right;">+2</td>
+</tr>
+<tr>
+<td>coreference_error</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">11</td>
+<td style="text-align: right;">+1</td>
+</tr>
+<tr>
+<td>entity_typing_error</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">13</td>
+<td style="text-align: right;">+3</td>
+</tr>
+<tr>
+<td>unclassified</td>
+<td style="text-align: right;">9</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">−1</td>
+</tr>
+<tr>
+<td>negation_error</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">−2</td>
+</tr>
+<tr>
+<td>external_enrichment</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">34</td>
+<td style="text-align: right;">+31</td>
+</tr>
+<tr>
+<td>attribution_error</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">−1</td>
+</tr>
+<tr>
+<td>context_confusion</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">+3</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td style="text-align: right;"><strong>489</strong></td>
+<td style="text-align: right;"><strong>190</strong></td>
+<td style="text-align: right;"><strong>−299</strong></td>
+</tr>
+</tbody>
+</table>
+<p>The two largest causes of December are almost gone. <strong>The first cause is now a name that is not resolved to
+the right entity (73 of 190)</strong>: its number did not move. The second is a relation that comes from the title of
+a detection rule (34, <code>external_enrichment</code>).</p>
+<h2 id="annoctr-not-measurable">AnnoCTR: not measurable<a class="headerlink" href="#annoctr-not-measurable" title="Permanent link">&para;</a></h2>
+<p>The false positives of AnnoCTR cannot be classified with this taxonomy, because they cannot be counted.
+AnnoCTR annotates entities, techniques and dates. It annotates <strong>no relation</strong> (<code>evaluation/annoctr.py</code>,
+<code>evaluable()</code>: <code>"relations": False</code>). A relation that the application finds there is neither right nor wrong:
+nobody said. To count it as false would turn a missing annotation into an error, and most classes need the gold
+relation of the same pair (<code>wrong_predicate</code>, <code>wrong_direction</code>) to be given at all.</p>
+<p>It becomes measurable when a sample of these relations is judged by a person: that is a new annotation, and it
+belongs to #933.</p>
+<h2 id="reproducing-the-classification">Reproducing the classification<a class="headerlink" href="#reproducing-the-classification" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>python<span class="w"> </span>-m<span class="w"> </span>evaluation<span class="w"> </span>inhouse-run<span class="w"> </span>--name<span class="w"> </span>main-14f155d8<span class="w">          </span><span class="c1"># with the model of the run (LLM_PROVIDER, VLLM_*)</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>python<span class="w"> </span>-m<span class="w"> </span>evaluation<span class="w"> </span>inhouse-score<span class="w"> </span>--name<span class="w"> </span>main-14f155d8<span class="w"> </span>--from<span class="w"> </span>bundle
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>python<span class="w"> </span>scripts/relation_fp_taxonomy.py<span class="w"> </span>--run-dir<span class="w"> </span>data/eval/inhouse-runs/main-14f155d8<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span>--gold-dir<span class="w"> </span>data/eval/inhouse<span class="w"> </span>--out-dir<span class="w"> </span>data/eval/inhouse-runs/main-14f155d8/taxonomy
+</code></pre></div>
+<p>The last command gave the table of <code>14f155d8</code> above. The two others need the reports, which are not in the
+repository.</p>
 <h2 id="improvement-plan">Improvement plan<a class="headerlink" href="#improvement-plan" title="Permanent link">&para;</a></h2>
 <p><strong>Theoretical vs measured gain.</strong> Every gain below is a <em>maximum theoretical
 gain</em>: the precision the run would reach if that class's false positives

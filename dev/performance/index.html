@@ -6452,6 +6452,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#service-bench-686" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Service bench (#686)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#beforeafter-evidence-for-10621066" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6479,6 +6490,10 @@
   
     
     
+      
+        
+      
+        
       
         
       
@@ -6821,6 +6836,34 @@
     
   
     Baseline — AnnoCTR, October 2026: the ADR-0072 decision, and test once
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/bundle-lint-963/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bundle consistency: first measure (#963)
   
 
     
@@ -7521,6 +7564,34 @@
     
   
     Mesure d’ingestion #983 — lot 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ingestion-losses-983/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Stage 1 does not read, by cause (#983)
   
 
     
@@ -9642,6 +9713,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#service-bench-686" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Service bench (#686)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#beforeafter-evidence-for-10621066" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -10020,15 +10102,79 @@ turn (AB, BA, ...):</p>
 old one. The whole pipeline runs with a fixed answer in place of the LLM: with a
 real one, its calls take minutes and this gain is not visible. The mentions are
 the same: <code>tests/test_issue_1411.py</code> compares them.</p>
+<h2 id="service-bench-686">Service bench (#686)<a class="headerlink" href="#service-bench-686" title="Permanent link">&para;</a></h2>
+<p><code>scripts/service_bench.py</code> times the service itself: taking a job from the
+queue (claim), finalize, bundle delivery and bundle rebuild. It runs on a
+synthetic dataset in a scratch PostgreSQL schema. It calls no LLM and no
+network, and it starts no queue loop and no worker.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">CTIPARSOR_BENCH_DATABASE_URL</span><span class="o">=</span>postgresql://USER:PASSWORD@HOST:PORT/DATABASE
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>python<span class="w"> </span>scripts/service_bench.py<span class="w"> </span>run<span class="w"> </span>--out<span class="w"> </span>service-before.json
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>python<span class="w"> </span>scripts/service_bench.py<span class="w"> </span>run<span class="w"> </span>--entities<span class="w"> </span><span class="m">2000</span><span class="w"> </span>--reports<span class="w"> </span><span class="m">100</span><span class="w"> </span>--text-mb<span class="w"> </span><span class="m">8</span><span class="w"> </span>--job-entities<span class="w"> </span><span class="m">200</span><span class="w"> </span>--out<span class="w"> </span>small.json
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>python<span class="w"> </span>scripts/service_bench.py<span class="w"> </span>compare<span class="w"> </span>service-before.json<span class="w"> </span>service-after.json
+</code></pre></div>
+<p><code>run</code> never reads <code>DATABASE_URL</code>. Without <code>CTIPARSOR_BENCH_DATABASE_URL</code> it
+refuses with exit code 2, and it refuses any URL that is not <code>postgresql://</code>.
+The URL and its password never appear in the output or in the error messages.
+The run creates a schema named <code>bench_&lt;12 hex&gt;</code>, applies the migrations,
+loads the dataset, times the steps and drops the schema. It drops the schema
+even when a step fails. Use a disposable server: the run writes only to its
+own schema, but the load is heavy.</p>
+<p>What each line measures. Each line has one cold call and then <code>--repeat</code>
+warm calls (default 5). Each call is timed alone. Setup, such as inserting
+rows, runs before the timer starts:</p>
+<ul>
+<li><code>claim</code>: <code>api.queue_loop.claim_next_queued</code>, on a queued job that has its
+  upload file.</li>
+<li><code>finalize</code>: <code>api.worker.re_run_final_stages(job, quick=False)</code> on the
+  measured report.</li>
+<li><code>bundle_get</code>: <code>GET /api/jobs/&lt;id&gt;/bundle</code> for the measured report, through
+  FastAPI's test client. Its body size is written as <code>bundle_bytes</code>.</li>
+<li><code>bundle_304</code>: the same request with <code>If-None-Match</code> set to the tag of the
+  first read. It must answer 304 with no body.</li>
+<li><code>rebuild</code>: <code>api.queue_loop.claim_next_rebuild</code>, then <code>run_rebuild</code> with
+  <code>quick=True</code>. This is the queue path of an automatic rebuild.</li>
+</ul>
+<p>The dataset. A fixed seed (686) makes it the same on every run. The default
+sizes are <code>--entities 10000</code>, spread over <code>--reports 500</code> reports, which hold
+<code>--text-mb 40</code> MiB of report text in total. The measured report gets
+<code>--job-entities 500</code> entities of its own. Identifiers are uuid5 values. IPv4
+addresses are in the documentation ranges of RFC 5737 (192.0.2.0/24,
+198.51.100.0/24, 203.0.113.0/24), and domain names end in <code>.example</code>. The
+SHA-256 of the rows is written as <code>dataset.sha256</code>. <code>compare</code> refuses two
+results whose datasets differ.</p>
+<p>The JSON has <code>kind</code> (<code>service_bench</code>), <code>schema</code> (1), <code>metadata</code> (commit,
+dirty flag, Python, platform, CPU, and a machine key as in <code>perf_bench.py</code>),
+<code>postgresql</code> (the server version), <code>dataset</code>, <code>repeat</code>, <code>bundle_bytes</code> and
+<code>measures</code>. Each measure has <code>cold</code>, <code>samples</code>, <code>median</code>, <code>mad</code>, <code>min</code> and
+<code>max</code>, in seconds.</p>
+<p><code>compare</code> judges each measure on its median. A measure is slower when its
+median rises by more than the two MADs added together, and by more than
+<code>--tolerance</code> times the before median (default 0.10, that is 10 %). Exit code
+0 means no measure is slower, 1 means at least one is, and 2 means the two
+results cannot be compared: different machine, dataset, PostgreSQL version,
+schema or kind, or a missing measure.</p>
+<p>Not measured: LLM calls (the timed steps never run extraction, so no LLM is
+called), network calls, extraction stages 1 to 3 (text reading and entity
+recognition), the browser, the rate limiter (switched off during a run), and
+several workers or concurrent load: one process claims one job at a time.
+The test client skips the socket, so the bundle timings exclude network
+latency. A cold call is the first call in the process after setup. It is not
+a cold operating-system cache or a cold PostgreSQL buffer cache.</p>
+<p>This page gives no reference figures. Results depend on the machine and on
+the PostgreSQL server. To produce one, run on an idle machine: close other
+programs and keep it from sleeping. Repeat each run before you read a
+difference, and compare only two results taken on the same machine against
+the same PostgreSQL server.</p>
 <h2 id="beforeafter-evidence-for-10621066">Before/after evidence for #1062–#1066<a class="headerlink" href="#beforeafter-evidence-for-10621066" title="Permanent link">&para;</a></h2>
 <p>Capture a before and an after artifact with the same workload, hardware and
 settings. For #1066, the <code>complete_graph</code> case can isolate CPU growth; use
 the pipeline recipe or a measured rebuild for actual document costs. For</p>
 <h1 id="1062-claim-latency-1063-perceived-finalize-latency-and-1064-bundle">1062 (claim latency), #1063 (perceived finalize latency), and #1064 (bundle<a class="headerlink" href="#1062-claim-latency-1063-perceived-finalize-latency-and-1064-bundle" title="Permanent link">&para;</a></h1>
-<p>size and ETag), use the relevant service timings or payload measurements
-with the same reports and queue profile. The queue load driver
-(<code>scripts/measure_queue_load.py</code>) can replay the arrival pattern; the
-microbench does not exercise job claim, finalize or bundle delivery.
+<p>size and ETag), use the service bench (<code>scripts/service_bench.py</code>, section
+above) with the same dataset sizes, or the relevant payload measurements.
+The queue load driver (<code>scripts/measure_queue_load.py</code>) can replay the
+arrival pattern. The microbench does not exercise job claim, finalize or
+bundle delivery: the service bench measures those.
 For #1065, capture database plans and timings (<code>EXPLAIN ANALYZE</code>) for the
 same search and review-count queries against identical seeded data.</p>
 

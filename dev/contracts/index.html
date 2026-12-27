@@ -6663,6 +6663,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -6835,6 +6839,34 @@
     
   
     Baseline — AnnoCTR, October 2026: the ADR-0072 decision, and test once
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/bundle-lint-963/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bundle consistency: first measure (#963)
   
 
     
@@ -7535,6 +7567,34 @@
     
   
     Mesure d’ingestion #983 — lot 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ingestion-losses-983/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Stage 1 does not read, by cause (#983)
   
 
     
@@ -9923,9 +9983,9 @@ meaning is documented in <a href="../stix-output/">stix-output.md</a>.</p>
 </tr>
 <tr>
 <td><code>x_ctiparsor_mentions</code></td>
-<td>malware, threat-actor, tool, campaign, attack-pattern (and every object whose entity recorded spans)</td>
+<td>malware, threat-actor, intrusion-set, tool, campaign, attack-pattern (and every object whose entity recorded spans)</td>
 <td>array</td>
-<td>every mention of the object as <code>{start, end, sentence, mapped}</code> — character offsets in the report's original text (#966); <code>mapped: false</code> with null offsets marks a mention whose chunk→document mapping failed</td>
+<td>every mention of the object as <code>{start, end, sentence, mapped}</code> — character offsets in the report's original text (#966); <code>mapped: false</code> with null offsets marks a mention whose chunk→document mapping failed. Absent when <code>STIX_MENTIONS=false</code></td>
 <td><a href="../stix-output/">stix-output.md</a></td>
 </tr>
 </tbody>

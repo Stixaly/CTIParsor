@@ -2106,6 +2106,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#get-apijobsbundlesigned" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GET /api/jobs/{}/bundle/signed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#get-apijobsbundlestatus" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -8143,6 +8154,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -8315,6 +8330,34 @@
     
   
     Baseline — AnnoCTR, October 2026: the ADR-0072 decision, and test once
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/bundle-lint-963/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bundle consistency: first measure (#963)
   
 
     
@@ -9015,6 +9058,34 @@
     
   
     Mesure d’ingestion #983 — lot 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ingestion-losses-983/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Stage 1 does not read, by cause (#983)
   
 
     
@@ -11767,6 +11838,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#get-apijobsbundlesigned" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GET /api/jobs/{}/bundle/signed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#get-apijobsbundlestatus" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -12660,7 +12742,7 @@
 <h1 id="openapi-contract-reference">OpenAPI Contract Reference<a class="headerlink" href="#openapi-contract-reference" title="Permanent link">&para;</a></h1>
 <p>This reference is generated directly from <code>contract/openapi.json</code> (surface: <code>openapi</code>, generator: <code>scripts/contract.py</code>): the recorded API contract snapshot verified on every pull request by <code>scripts/contract.py check</code>.</p>
 <ul>
-<li><strong>Operations recorded:</strong> 119 (2430 contract entries)</li>
+<li><strong>Operations recorded:</strong> 120 (2436 contract entries)</li>
 <li><strong>Human guide:</strong> <a href="../api/">REST API Guide</a> · <strong>Contract rules:</strong> <a href="../contracts/">Recorded Contracts</a></li>
 <li><strong>Download snapshot:</strong> <a href="../openapi.json">openapi.json</a></li>
 </ul>
@@ -13045,6 +13127,12 @@
 <td><code>/api/jobs/{}/bundle/meta</code></td>
 <td>active</td>
 <td><code>200</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/jobs/{}/bundle/signed</code></td>
+<td>active</td>
+<td><code>200</code>, <code>409</code></td>
 </tr>
 <tr>
 <td><code>GET</code></td>
@@ -17647,6 +17735,12 @@
 <td>—</td>
 </tr>
 <tr>
+<td><code>signed_export</code></td>
+<td>no</td>
+<td>boolean, null</td>
+<td>—</td>
+</tr>
+<tr>
 <td><code>unreviewed</code></td>
 <td>yes</td>
 <td>object</td>
@@ -17666,6 +17760,40 @@
 </tr>
 </tbody>
 </table>
+<h3 id="get-apijobsbundlesigned">GET <code>/api/jobs/{}/bundle/signed</code><a class="headerlink" href="#get-apijobsbundlesigned" title="Permanent link">&para;</a></h3>
+<p><strong>Parameters</strong></p>
+<table>
+<thead>
+<tr>
+<th>In</th>
+<th>Name</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>path</code></td>
+<td><code>0</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>query</code></td>
+<td><code>mode</code></td>
+<td>no</td>
+<td>null, string</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Responses</strong></p>
+<ul>
+<li><strong>HTTP <code>200</code></strong> — Media: <code>application/json</code>, <code>application/zip</code> · Types: any</li>
+<li><strong>HTTP <code>409</code></strong> — Media: — · Types: —</li>
+</ul>
 <h3 id="get-apijobsbundlestatus">GET <code>/api/jobs/{}/bundle/status</code><a class="headerlink" href="#get-apijobsbundlestatus" title="Permanent link">&para;</a></h3>
 <p><strong>Parameters</strong></p>
 <table>

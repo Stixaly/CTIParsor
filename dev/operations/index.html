@@ -6613,6 +6613,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -6785,6 +6789,34 @@
     
   
     Baseline — AnnoCTR, October 2026: the ADR-0072 decision, and test once
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/bundle-lint-963/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bundle consistency: first measure (#963)
   
 
     
@@ -7485,6 +7517,34 @@
     
   
     Mesure d’ingestion #983 — lot 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ingestion-losses-983/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Stage 1 does not read, by cause (#983)
   
 
     
@@ -10028,6 +10088,13 @@ default <code>LOG_LEVEL=INFO</code>.</p>
 <td>An <code>error</code> line: the rebuild failed and the row is <code>failed</code>; the previous bundle stays served and <code>/bundle/status</code> reports <code>bundle_stale</code>.</td>
 </tr>
 <tr>
+<td><code>[lint]</code></td>
+<td><code>api/bundle_lint_store.py</code></td>
+<td>The consistency report of a bundle (#963) that could not be stored with it. The bundle itself is stored.</td>
+<td><code>[lint] job &lt;id&gt;: consistency report not stored: &lt;error&gt;</code></td>
+<td>Any line: the review page shows no consistency report for that bundle until it is built again.</td>
+</tr>
+<tr>
 <td><code>[export]</code></td>
 <td><code>api/routes/export.py</code></td>
 <td>An export push toward an administered OpenCTI destination (#677): enqueue, each attempt, delivered/failed.</td>
@@ -10425,6 +10492,14 @@ not accepted there.</p>
 <tr>
 <td><code>ctiparsor_bundles{validation}</code></td>
 <td>stored STIX bundles per Stage 5 verdict: <code>validated</code>, <code>unverified</code> (the JSON schemas were missing), <code>unknown</code> (no verdict stored) or <code>invalid</code> (refused, not served); every label is listed, at 0 when none — an installation without the schemas sees its <code>unverified</code> series (ADR-0111, #930)</td>
+</tr>
+<tr>
+<td><code>ctiparsor_bundle_lint_findings{rule}</code></td>
+<td><a href="../stix-output/#bundle-consistency-checks-963">consistency findings</a> of the stored bundles, per rule, those of a refused bundle excluded; every rule is listed, at 0 when none. No name and no id of a report is in it</td>
+</tr>
+<tr>
+<td><code>ctiparsor_bundles_linted</code></td>
+<td>stored bundles whose consistency report was written with them (a bundle stored before this version has none until it is rebuilt)</td>
 </tr>
 <tr>
 <td><code>ctiparsor_database_up</code></td>

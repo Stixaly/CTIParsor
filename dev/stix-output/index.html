@@ -6602,6 +6602,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -6774,6 +6778,34 @@
     
   
     Baseline — AnnoCTR, October 2026: the ADR-0072 decision, and test once
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/bundle-lint-963/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bundle consistency: first measure (#963)
   
 
     
@@ -7474,6 +7506,34 @@
     
   
     Mesure d’ingestion #983 — lot 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/ingestion-losses-983/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Stage 1 does not read, by cause (#983)
   
 
     
@@ -9748,7 +9808,7 @@ kept, and the merge still meets because both types are the <code>actor</code> fa
 </tr>
 <tr>
 <td>Entity mentions (#966)</td>
-<td><code>x_ctiparsor_mentions</code> custom property (array) on every object whose entity recorded spans: each entry is <code>{start, end, sentence, mapped}</code> — the character offsets of one occurrence of the entity in the report's <strong>original</strong> text, the sentence it sits in, and whether the span could be mapped into the document (<code>mapped: false</code> with null offsets when the chunk→document mapping failed; a position is never invented). The same spans are on the entity's <code>entities</code> row (<code>mentions_json</code>), served by the entities API as <code>mentions</code></td>
+<td><code>x_ctiparsor_mentions</code> custom property (array) on every object whose entity recorded spans: each entry is <code>{start, end, sentence, mapped}</code> — the character offsets of one occurrence of the entity in the report's <strong>original</strong> text, the sentence it sits in, and whether the span could be mapped into the document (<code>mapped: false</code> with null offsets when the chunk→document mapping failed; a position is never invented). The same spans are on the entity's <code>entities</code> row (<code>mentions_json</code>), served by the entities API as <code>mentions</code>. A name found by CyNER or GLiNER has every occurrence of it, not only those the model tagged; an occurrence written like the ordinary word of the same letters ("play" for the ransomware Play) is left out. At most 50 per entity. <code>STIX_MENTIONS=false</code> leaves the property out of the bundle; the application keeps the positions</td>
 </tr>
 <tr>
 <td>TTP evidence (ADR-0028)</td>
@@ -10393,7 +10453,7 @@ warnings separated by commas.</p>
 returns 503 (<code>ATT&amp;CK index unavailable</code>). An available matrix with no techniques
 in the bundle still returns an empty layer; Review downloads it and shows a notice.</p>
 <h3 id="bundle-consistency-checks-963">Bundle consistency checks (#963)<a class="headerlink" href="#bundle-consistency-checks-963" title="Permanent link">&para;</a></h3>
-<p>The graph's <strong>Consistency</strong> panel checks the stored bundle on demand.
+<p>The graph's <strong>Consistency</strong> panel shows the checks of the stored bundle.
 The checks are informative and do not change Stage 5's verdict or the bundle.</p>
 <table>
 <thead>
