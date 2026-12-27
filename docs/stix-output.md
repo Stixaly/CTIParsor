@@ -205,14 +205,15 @@ the role's sentence as citation, and an Indicator with no citable value ships
 without the property. `kill_chain_phases` is set when a mention sentence of the
 indicator names an ATT&CK phase, cited under `kill_chain_phases:mitre-attack/<phase>`.
 
-The pass is deterministic by default. `OBJECT_PROPERTIES=false` disables it
-entirely; `OBJECT_PROPERTY_<NAME>=false` (e.g.
-`OBJECT_PROPERTY_MALWARE_TYPES=false`) disables one property — that is how a
-property whose measured precision falls under the threshold stays off.
+**Every one of these properties is off by default, except `is_family`** (`true`, which STIX 2.1 requires): a property is
+written only once its precision was measured and published, and none was yet (#975).
+`OBJECT_PROPERTY_<NAME>=true` (e.g. `OBJECT_PROPERTY_MALWARE_TYPES=true`) writes one anyway, as described above.
+`OBJECT_PROPERTIES=false` disables the pass, whatever the other settings say. The record of a run lists the properties
+it wrote.
 Measurement (needs-eval): once the annotated sample of #933 exists, per property
 `pipeline/object_properties.precision_report(extracted, gold)` gives
 justes/fausses/absentes and the precision; the threshold is fixed in advance at
-`PRECISION_MIN = 0.80`, a property below it is disabled by its flag. Until the
+`PRECISION_MIN = 0.80`, and `MEASURED_PRECISION` lists the properties that reach it. Until the
 #933 data lands, the executable measurement is the inline annotated sample of
 `tests/test_issue_975.py`:
 

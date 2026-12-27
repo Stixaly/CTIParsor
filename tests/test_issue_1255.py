@@ -26,6 +26,7 @@ import json
 import os
 from pathlib import Path
 
+import pytest
 import stix2.v21 as v21
 from stix2validator import ValidationOptions, validate_instance
 
@@ -43,6 +44,17 @@ from pipeline.object_properties import (
 from pipeline.stage3_llm import LLMEnrichmentResult
 from pipeline.stage4_stix_mapping import build_stix_bundle
 from pipeline.stage5_validation import VALIDATED, validate_bundle
+
+
+@pytest.fixture(autouse=True)
+def every_property_on(monkeypatch):
+    """These tests are about how a value is written.  Without a published measure it is off by default (#975)."""
+    from models.schemas import GOVERNED_PROPERTIES
+
+    for prop in GOVERNED_PROPERTIES:
+        monkeypatch.setenv(f"OBJECT_PROPERTY_{prop.upper()}", "true")
+
+
 
 SCHEMAS_DIR = (Path(__file__).parent.parent / "pipeline" / "data"
                / "stix2_json_schemas" / "schemas")

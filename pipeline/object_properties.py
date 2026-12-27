@@ -32,9 +32,10 @@ Two sources, in confidence order:
 `malicious-activity` with the role's sentence, the lexicon and the question may
 add values, each cited.
 
-Per-property kill switch (ADR-0139 point 9): a property whose measured precision
-on the annotated sample (#933) falls under PRECISION_MIN is disabled with
-`OBJECT_PROPERTY_<NAME>=false`; `OBJECT_PROPERTIES=false` disables the pass.
+Per-property switch (ADR-0139 point 9): a property is on by default only when its
+published precision on the annotated sample (#933) reaches PRECISION_MIN, and
+none has one yet.  `OBJECT_PROPERTY_<NAME>=true` writes it anyway;
+`OBJECT_PROPERTIES=false` disables the pass.
 """
 from __future__ import annotations
 
@@ -62,9 +63,12 @@ logger = get_logger(__name__)
 #: The custom property carrying each value's citation on the STIX object.
 CITATIONS_PROPERTY = "x_ctiparsor_citations"
 
-#: Precision threshold fixed in advance (ADR-0139 point 9): a property under
-#: it on the annotated sample is disabled via its OBJECT_PROPERTY_<NAME> flag.
+#: Precision threshold fixed in advance (ADR-0139 point 9).
 PRECISION_MIN = 0.80
+
+#: The properties on by default: property -> its published precision, at least PRECISION_MIN.  Add one together with
+#: the page of docs/eval/ that publishes the measure.
+MEASURED_PRECISION: dict[str, float] = {}
 
 #: A citation must be at least this many words to be verifiable in the report
 #: (evidence_span refuses shorter quotes: a word or two matches anywhere).
@@ -77,10 +81,10 @@ def properties_enabled() -> bool:
 
 
 def property_enabled(prop: str) -> bool:
-    """Per-property switch: OBJECT_PROPERTY_MALWARE_TYPES=false disables one
-    property (ADR-0139 point 9: a property under the precision threshold stays
-    disabled this way)."""
-    return properties_enabled() and env_bool(f"OBJECT_PROPERTY_{prop.upper()}", default=True)
+    """Per-property switch: OBJECT_PROPERTY_MALWARE_TYPES=true writes one property.  Without the variable, only a
+    property measured at PRECISION_MIN or more is written (ADR-0139 point 9)."""
+    measured = MEASURED_PRECISION.get(prop, 0.0) >= PRECISION_MIN
+    return properties_enabled() and env_bool(f"OBJECT_PROPERTY_{prop.upper()}", default=measured)
 
 
 # ── Deterministic lexicon ─────────────────────────────────────────────────────

@@ -19,6 +19,17 @@ from stix2patterns.v21.pattern import Pattern
 from models.schemas import EntityType
 from pipeline.orchestrator import STAGES, Document, RunOptions, run_document
 
+
+@pytest.fixture(autouse=True)
+def every_property_on(monkeypatch):
+    """These tests are about how a value is written.  Without a published measure it is off by default (#975)."""
+    from models.schemas import GOVERNED_PROPERTIES
+
+    for prop in GOVERNED_PROPERTIES:
+        monkeypatch.setenv(f"OBJECT_PROPERTY_{prop.upper()}", "true")
+
+
+
 T = EntityType
 
 PATH_A = "https://demo.example.com/A"

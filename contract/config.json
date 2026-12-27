@@ -882,7 +882,7 @@
     "env OBJECT_PROPERTY_MALWARE_TYPES": {
       "set": false,
       "values": [
-        "false"
+        "true"
       ]
     },
     "env OCR_LANG": {

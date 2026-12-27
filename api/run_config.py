@@ -240,9 +240,11 @@ def captured_env() -> dict[str, str]:
     env["LLM_JSON_SCHEMA"] = "true" if env_bool("LLM_JSON_SCHEMA", default=True) else "false"
     # Off by default; when on, claims without a factual statement are held (#670).
     env["STIX_VERIFY_HOLD_NON_STATEMENT"] = "true" if env_bool("STIX_VERIFY_HOLD_NON_STATEMENT") else "false"
-    # #975: rich object properties, on by default but only ever cited values.
-    from pipeline.object_properties import properties_enabled
+    # #975: the pass, and each property it writes (none by default until one is measured).
+    from models.schemas import GOVERNED_PROPERTIES
+    from pipeline.object_properties import properties_enabled, property_enabled
     env["OBJECT_PROPERTIES"] = "true" if properties_enabled() else "false"
+    env.update({f"OBJECT_PROPERTY_{p.upper()}": "true" for p in sorted(GOVERNED_PROPERTIES) if property_enabled(p)})
     # The Stage 3f select knobs (#935/#981), recorded with their effective value
     # (false / 180 / 160 by default), so the record says which variant the run
     # used whether or not the variable was set.

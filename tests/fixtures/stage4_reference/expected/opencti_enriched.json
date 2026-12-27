@@ -48,9 +48,7 @@
     "ioc_value": "9f2b6c1d4a7e3085b1d6f4e2a9c37d58e0b4a1f6c2d93e7a5b80c4d1f6e3a972",
     "origin": "ioc_indicator",
     "properties": {
-     "indicator_types": {
-      "malicious-activity": "The dropped file svchost_update.dll has the SHA-256 9f2b6c1d4a7e3085b1d6f4e2a9c37d58e0b4a1f6c2d93e7a5b80c4d1f6e3a972."
-     }
+     "indicator_types": {}
     },
     "sco_id": "file--d96bf9cc-f445-5461-ae53-5f715c09cec8",
     "valid_from_basis": "build_time"
@@ -257,9 +255,6 @@
    "created": "<build-time>",
    "created_by_ref": "identity--df314057-d669-5e4d-aa9c-5257582a7ecd",
    "id": "indicator--3d494eea-8702-5c27-ba04-adee4ba42ec9",
-   "indicator_types": [
-    "malicious-activity"
-   ],
    "modified": "<build-time>",
    "name": "Indicator: 9f2b6c1d4a7e3085b1d6f4e2a9c37d58e0b4a1f6c2d93e7a5b80c4d1f6e3a972",
    "object_marking_refs": [
@@ -270,12 +265,7 @@
    "pattern_version": "2.1",
    "spec_version": "2.1",
    "type": "indicator",
-   "valid_from": "<build-time>",
-   "x_ctiparsor_citations": {
-    "indicator_types": {
-     "malicious-activity": "The dropped file svchost_update.dll has the SHA-256 9f2b6c1d4a7e3085b1d6f4e2a9c37d58e0b4a1f6c2d93e7a5b80c4d1f6e3a972."
-    }
-   }
+   "valid_from": "<build-time>"
   },
   {
    "confidence": 75,

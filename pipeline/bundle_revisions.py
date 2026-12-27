@@ -504,6 +504,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "x_ctiparsor_mentions holds every occurrence of a name found by CyNER or GLiNER, each once, and is also on an "
      "object that ships under another name than the report writes; STIX_MENTIONS=false leaves it out (#966)",
      "extraction"),
+    ("52cd90f7", "2026-12-27",
+     "A property of a STIX object whose precision was never measured is no longer written: malware_types, "
+     "primary_motivation, indicator_types and the others, except is_family (ADR-0139 amended; #975)",
+     "mapping"),
 )
 
 
