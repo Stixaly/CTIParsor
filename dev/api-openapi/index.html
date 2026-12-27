@@ -2524,6 +2524,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#get-apijobssource-info" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GET /api/jobs/{}/source-info
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#put-apijobssource-info" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PUT /api/jobs/{}/source-info
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#get-apijobssummary" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -12376,6 +12398,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#get-apijobssource-info" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GET /api/jobs/{}/source-info
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#put-apijobssource-info" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PUT /api/jobs/{}/source-info
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#get-apijobssummary" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -12862,7 +12906,7 @@
 <h1 id="openapi-contract-reference">OpenAPI Contract Reference<a class="headerlink" href="#openapi-contract-reference" title="Permanent link">&para;</a></h1>
 <p>This reference is generated directly from <code>contract/openapi.json</code> (surface: <code>openapi</code>, generator: <code>scripts/contract.py</code>): the recorded API contract snapshot verified on every pull request by <code>scripts/contract.py check</code>.</p>
 <ul>
-<li><strong>Operations recorded:</strong> 120 (2436 contract entries)</li>
+<li><strong>Operations recorded:</strong> 122 (2458 contract entries)</li>
 <li><strong>Human guide:</strong> <a href="../api/">REST API Guide</a> · <strong>Contract rules:</strong> <a href="../contracts/">Recorded Contracts</a></li>
 <li><strong>Download snapshot:</strong> <a href="../openapi.json">openapi.json</a></li>
 </ul>
@@ -13475,6 +13519,18 @@
 <td><code>/api/jobs/{}/source</code></td>
 <td>active</td>
 <td><code>200</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/jobs/{}/source-info</code></td>
+<td>active</td>
+<td><code>200</code>, <code>404</code></td>
+</tr>
+<tr>
+<td><code>PUT</code></td>
+<td><code>/api/jobs/{}/source-info</code></td>
+<td>active</td>
+<td><code>200</code>, <code>404</code>, <code>409</code>, <code>422</code></td>
 </tr>
 <tr>
 <td><code>GET</code></td>
@@ -23682,6 +23738,188 @@
 <ul>
 <li><strong>HTTP <code>200</code></strong> — Media: <code><em>/</em></code>, <code>application/json</code> · Types: any</li>
 </ul>
+<h3 id="get-apijobssource-info">GET <code>/api/jobs/{}/source-info</code><a class="headerlink" href="#get-apijobssource-info" title="Permanent link">&para;</a></h3>
+<p><strong>Parameters</strong></p>
+<table>
+<thead>
+<tr>
+<th>In</th>
+<th>Name</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>path</code></td>
+<td><code>0</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Responses</strong></p>
+<ul>
+<li><strong>HTTP <code>200</code></strong> — Media: <code>application/json</code> · Types: object</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>origin</code></td>
+<td>yes</td>
+<td>null, string</td>
+<td>enum: analyst, page</td>
+</tr>
+<tr>
+<td><code>publisher</code></td>
+<td>yes</td>
+<td>null, string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>reliability</code></td>
+<td>yes</td>
+<td>null, string</td>
+<td>enum: A, B, C, D, E, F</td>
+</tr>
+<tr>
+<td><code>url</code></td>
+<td>yes</td>
+<td>null, string</td>
+<td>—</td>
+</tr>
+<tr>
+<td>- <strong>HTTP <code>404</code></strong> — Media: — · Types: —</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h3 id="put-apijobssource-info">PUT <code>/api/jobs/{}/source-info</code><a class="headerlink" href="#put-apijobssource-info" title="Permanent link">&para;</a></h3>
+<p><strong>Parameters</strong></p>
+<table>
+<thead>
+<tr>
+<th>In</th>
+<th>Name</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>path</code></td>
+<td><code>0</code></td>
+<td>yes</td>
+<td>string</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Request body</strong></p>
+<ul>
+<li><strong>Schema:</strong> required · <strong>Media:</strong> <code>application/json</code> · <strong>Types:</strong> object · <strong>Constraints:</strong> —</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>publisher</code></td>
+<td>no</td>
+<td>null, string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>reliability</code></td>
+<td>no</td>
+<td>null, string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>url</code></td>
+<td>no</td>
+<td>null, string</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Responses</strong></p>
+<ul>
+<li><strong>HTTP <code>200</code></strong> — Media: <code>application/json</code> · Types: object</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Types</th>
+<th>Constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>origin</code></td>
+<td>yes</td>
+<td>null, string</td>
+<td>enum: analyst, page</td>
+</tr>
+<tr>
+<td><code>publisher</code></td>
+<td>yes</td>
+<td>null, string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>reliability</code></td>
+<td>yes</td>
+<td>null, string</td>
+<td>enum: A, B, C, D, E, F</td>
+</tr>
+<tr>
+<td><code>url</code></td>
+<td>yes</td>
+<td>null, string</td>
+<td>—</td>
+</tr>
+<tr>
+<td>- <strong>HTTP <code>404</code></strong> — Media: — · Types: —</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>- <strong>HTTP <code>409</code></strong> — Media: — · Types: —</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>- <strong>HTTP <code>422</code></strong> — Media: — · Types: —</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
 <h3 id="get-apijobssummary">GET <code>/api/jobs/{}/summary</code><a class="headerlink" href="#get-apijobssummary" title="Permanent link">&para;</a></h3>
 <p><strong>Parameters</strong></p>
 <table>

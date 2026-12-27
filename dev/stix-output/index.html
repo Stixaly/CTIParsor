@@ -10401,6 +10401,86 @@ Report's <code>object_refs</code> in that bundle. OpenCTI never removes a refere
 upsert outside a full synchronisation, so a Report OpenCTI already holds keeps
 the reference to the rejected object. Removing it takes an explicit call to
 OpenCTI's API, which CTIParsor does not make.</p>
+<h2 id="where-each-property-of-the-report-comes-from">Where each property of the Report comes from<a class="headerlink" href="#where-each-property-of-the-report-comes-from" title="Permanent link">&para;</a></h2>
+<p>The Report is the one object every other object of the bundle is listed in. Where each of its properties
+comes from, as the code sets it (Stage 4 unless stated):</p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Comes from</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>the file name without its extension, with each character other than a letter, digit, <code>_</code> or <code>-</code> replaced by <code>_</code></td>
+</tr>
+<tr>
+<td><code>published</code></td>
+<td>the source date of the document (<code>x_source_published</code>), at midnight UTC, when it is usable; otherwise the build time (ADR-0120)</td>
+</tr>
+<tr>
+<td><code>created</code>, <code>modified</code></td>
+<td>the build time, one clock reading per build</td>
+</tr>
+<tr>
+<td><code>report_types</code></td>
+<td>always <code>["threat-report"]</code></td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td><code>report_description</code>: a "Source document" block (file name, SHA-256, publication date, whether the file is attached), the count of each object type, then the text as it was read (ADR-0093)</td>
+</tr>
+<tr>
+<td><code>external_references</code></td>
+<td>first <code>original_document</code> (file name and SHA-256), when the file name is known; then the source's publisher (<code>source_name</code> is the publisher), or <code>source_page</code> with the address alone, from the captured page or the analyst (#978)</td>
+</tr>
+<tr>
+<td><code>x_opencti_files</code></td>
+<td>the source file itself, base64, when its bytes are known; OpenCTI attaches it on import</td>
+</tr>
+<tr>
+<td><code>x_opencti_reliability</code></td>
+<td>the reliability the analyst chose, as OpenCTI's label, for example <code>B - Usually reliable</code> (#978); absent when none was chosen</td>
+</tr>
+<tr>
+<td><code>confidence</code></td>
+<td>not set by CTIParsor; a re-issued baseline Report keeps the one it had (ADR-0090)</td>
+</tr>
+<tr>
+<td><code>object_refs</code></td>
+<td>the objects the document states, and the baseline objects kept for the Report</td>
+</tr>
+<tr>
+<td><code>object_marking_refs</code></td>
+<td>the TLP and PAP markings of the job, on every object</td>
+</tr>
+<tr>
+<td><code>created_by_ref</code></td>
+<td>the CTIParsor identity, on every SDO and SRO</td>
+</tr>
+<tr>
+<td><code>x_source_published</code></td>
+<td>the document's date and where it came from (<code>value</code>, <code>source</code>, <code>detail</code>); never a file-metadata date</td>
+</tr>
+<tr>
+<td><code>x_synthesis_stats</code></td>
+<td>the counters of the pin pass and of Stage 4b</td>
+</tr>
+<tr>
+<td><code>x_ctiparsor_enrichment</code></td>
+<td>a Report CTIParsor builds in enrichment mode (ADR-0090); a re-issued Report has its own</td>
+</tr>
+<tr>
+<td><code>x_ctiparsor_export_mode</code>, <code>x_ctiparsor_review_summary</code>, <code>x_ctiparsor_validation</code></td>
+<td>stamped when the bundle is built for export: the mode, the rows per review state, Stage 5's verdict</td>
+</tr>
+</tbody>
+</table>
+<p>A source the page or the analyst did not state is not written: no publisher is guessed from a host name or a
+title. A re-issued baseline Report (ADR-0090) keeps its own <code>external_references</code> and reliability; the source
+of the job is not added to it.</p>
 <h2 id="what-the-mapping-ledger-records">What the mapping ledger records<a class="headerlink" href="#what-the-mapping-ledger-records" title="Permanent link">&para;</a></h2>
 <p>The mapping ledger (<a href="../adr/0061-bundle-view-and-mapping-ledger/">ADR-0061</a>)
 records what Stage 4 did with each input, and why. The reasons below are the
