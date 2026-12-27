@@ -9816,7 +9816,7 @@
 
 
 <h1 id="adr-0145-qualifying-the-taxii-21-push-client-against-real-servers-medallion-opencti">ADR-0145: qualifying the TAXII 2.1 push client against real servers (medallion, OpenCTI)<a class="headerlink" href="#adr-0145-qualifying-the-taxii-21-push-client-against-real-servers-medallion-opencti" title="Permanent link">&para;</a></h1>
-<p><strong>Status:</strong> Proposed (issue #1044, sub-task #1023-d)
+<p><strong>Status:</strong> Accepted (2026-12-27, the maintainer's choice, #1044, after the run was repeated the same day; the push stays experimental until a run on a release candidate)
 <strong>Date:</strong> 2026-12-22
 <strong>Deciders:</strong> maintainer
 <strong>Relates to:</strong> <a href="../0137-taxii-21-push-client/">ADR-0137</a> (the TAXII 2.1 push client this
@@ -9931,17 +9931,36 @@ a real TAXII 2.1 server:</li>
    not the failure count, is the dedup evidence. OpenCTI only accepts pushes on an
    ingestion collection with <code>ingestion_running === true</code> (write-only: <code>can_read</code> is
    false there), so read-back against OpenCTI goes through GraphQL, not TAXII GET.</p>
+<ol>
+<li>
+<p><strong>Second run (2026-12-27, <code>main</code> at <code>cefd60fe</code>).</strong> The two live tests had started to fail on the maintainer's
+   machine. Both causes were in the test servers:</p>
+</li>
+<li>
+<p><strong>medallion</strong> answers HTTP 500 to a read that needs a second page (<code>KeyError: 'limit'</code> in its memory backend).
+     The collection had grown past one page, because each test run adds objects to it. A restart empties it.</p>
+</li>
+<li><strong>OpenCTI</strong> keeps a queue for each ingestion collection that was ever created, also after the collection is
+     deleted. Its worker opens a connection per queue, and had reached its limit of 1,024 open files: the pushes
+     were accepted and stayed <code>pending</code>. A restart was not enough. With the limit raised to 65,536, the worker
+     emptied the queues.</li>
+</ol>
+<p><code>tests/test_issue_1044.py</code> then passed twice in a row, 11 tests out of 11, against the medallion image of the table
+   and OpenCTI 7.261215.0 (platform and worker). <code>docker/opencti-test/compose.yaml</code> now sets that limit for the worker.
+   It names worker 7.261223.0 since then: this run did not test that version.</p>
 <h2 id="consequences">Consequences<a class="headerlink" href="#consequences" title="Permanent link">&para;</a></h2>
 <ul>
 <li>The TAXII push row of <code>docs/support-policy.md</code> now carries a dated live-qualification
   result with the versions and digests above; the capability stays <strong>experimental</strong>
-  until this ADR is accepted and a run is repeated on a release candidate.</li>
+  until a run is repeated on a release candidate.</li>
 <li>Re-running the qualification is one pytest file: <code>tests/test_issue_1044.py</code> (the two
   integration tests run wherever docker and the compose stack are available, skip
   cleanly elsewhere — "non vérifié localement" then applies).</li>
 <li>The route <code>POST /api/jobs/{job_id}/push/taxii</code> (<code>api/routes/export.py</code>, claim of
   #1146 in the same wave) needed no change for the qualification: env-configured push
   plus the new read-back methods were enough.</li>
+<li>Reading back a collection of more than one page is not qualified: this medallion build cannot serve it, and
+  OpenCTI does not allow a read. A push asks for its own objects by id.</li>
 <li>Out of scope, unchanged: TAXII server side, pull/polling, channels (#701); the push
   has no DB ledger (<code>export_destinations</code> is OpenCTI-only, ADR-0118).</li>
 </ul>
