@@ -25,7 +25,14 @@ from jsonschema import Draft202012Validator
 
 # Initialize logging
 from api.logging_config import get_logger
-from models.schemas import PROPERTIES_BY_STIX_TYPE, STIX_RELATIONSHIP_TYPES, EntityType, Mention, RawEntity
+from models.schemas import (
+    PROPERTIES_BY_STIX_TYPE,
+    STIX_RELATIONSHIP_TYPES,
+    EntityType,
+    Mention,
+    RawEntity,
+    assertion_doubt,
+)
 from pipeline import attack_data, attack_ids, gazetteer_policy, ioc_role, stix_ids
 from pipeline.aliases import (
     alias_surface_forms,
@@ -70,6 +77,7 @@ from pipeline.stage4b_graph_completion import (
     HELD_FOR_REVIEW,
     OPPOSITE_POLARITY,
     REJECTED_BY_ANALYST,
+    WEAKER_ASSERTION,
     CompletionStats,
     RefusedRelationship,
     both_directions,
@@ -906,6 +914,12 @@ def _denied(rel: Any) -> bool:
     """Whether the row says that the relationship does not hold (ADR-0119)."""
     polarity = getattr(getattr(rel, "assertion", None), "polarity", None)
     return str(getattr(polarity, "value", polarity)) == "denied"
+
+
+def _row_doubt(rel: Any) -> int:
+    """How far the row is from a plain statement of the report (ADR-0156)."""
+    assertion = getattr(rel, "assertion", None)
+    return assertion_doubt(getattr(assertion, "modality", None), getattr(assertion, "source", None))
 
 
 def _coref_chain_prop(rel: Any) -> list[dict[str, Any]] | None:
@@ -2385,9 +2399,11 @@ def build_stix_bundle(
     # --- SROs — semantic relationships (deduplicated, spec-validated) ---
     # Reuses the shared seen_rel_keys set so a semantic edge that duplicates a
     # targets/indicates edge created above is also collapsed.
-    # The denials come last, so the statement of the same triple is already there,
-    # whatever the order of the rows (ADR-0156).
-    for _row, rel in sorted(enumerate(llm_result.relationships), key=lambda item: _denied(item[1])):
+    # The denials come last, and the doubtful claims after the sure ones, so the
+    # row that ships for a triple is already there, whatever their order (ADR-0156).
+    _row_claims: dict[tuple, tuple[bool, int]] = {}      # triple -> (denied, doubt) of the row that ships for it
+    for _row, rel in sorted(enumerate(llm_result.relationships),
+                            key=lambda item: (_denied(item[1]), _row_doubt(item[1]))):
         if _row in _held_rows and generic_review is not None:
             _held = _held_rows[_row]
             led.relationship(rel, "dropped", reason=HELD_FOR_REVIEW, detail=generic_review.held[_row],
@@ -2466,13 +2482,21 @@ def build_stix_bundle(
             # normally below, never "merged" into a null stix_id.
             logger.warning(f"[Stage 4] seen triple {rel_key} has no SRO in the bundle; "
                            f"emitting this row instead of merging into None")
+        _shipped = _row_claims.get(rel_key) if _existing_id is not None else None
         if (_existing_id is not None and _denied(rel) and not _is_denial(_existing_id)
-                and led.objects.get(_existing_id, {}).get("origin") != "targeted_location"):
+                and (_shipped is not None
+                     or led.objects.get(_existing_id, {}).get("origin") != "targeted_location")):
             # ADR-0156: the bundle states this relationship.  A denial of it is
             # not a copy: it gives the edge neither its dates nor its quote.
             led.relationship(rel, "dropped", reason=OPPOSITE_POLARITY, source_ref=source.id,
                              target_ref=target.id)
             continue
+        if _shipped is not None and _row_doubt(rel) > _shipped[1]:
+            # The same for "may use" beside "uses": the sure claim keeps its own dates.
+            led.relationship(rel, "dropped", reason=WEAKER_ASSERTION, source_ref=source.id,
+                             target_ref=target.id)
+            continue
+        _row_claims.setdefault(rel_key, (_denied(rel), _row_doubt(rel)))
         if generic_review is not None:
             generic_review.shipped.add(_row)
         if _existing_id is not None:

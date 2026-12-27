@@ -108,6 +108,7 @@ const RELATIONSHIP_REASON: Record<string, string> = {
   benign_observable:            'the observable is named without being accused (a reference link, a popular domain, a non-routable address), so it has no Indicator to stand in for it',
   role_observable:              'the observable’s role in the report that cites it (victim, sinkholed, reference, abused legitimate service — ADR-0116) gives it no Indicator to stand in for it',
   opposite_polarity:            'the report denies this relationship in this passage and states it in another: the bundle carries the statement',
+  weaker_assertion:             'another passage of the report says this with more certainty: the bundle carries that one',
   invalid:                      'the STIX library rejected the relationship',
   stix2_refused:                'the STIX library refused to build this relationship, so it is not in the bundle — the detail says why',
   self_loop_after_alias_merge:  'the alias merge made both ends the same object',
