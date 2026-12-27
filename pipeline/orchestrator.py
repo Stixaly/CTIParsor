@@ -596,7 +596,7 @@ def build_bundle(
     (`rejected_by_analyst`, `denied`, `held_for_review`, `not_reviewed`): such a
     name is not published as an alias (#975).  Both production paths pass it; None
     means the names are unknown to the caller (Stage 4 documents what that allows).
-    `chosen_mentions` are the passages an analyst selected, by lower-case name (#1396).
+    `chosen_mentions` are the passages an analyst selected, by "entity type:lower-case name" (#1396).
     `generic_review` holds back the `related-to` rows nobody decided and says which
     (ADR-0146).  Both production paths pass it too."""
     from pipeline.stage4_stix_mapping import build_stix_bundle
@@ -1734,16 +1734,24 @@ class _Run:
                 # relationships (the highest hallucination-risk output).
                 second_run = False
                 if answered and res.relationships and consensus:
-                    second = call(consensus_provider())
-                    if last_chunk_answered():
-                        res = reconcile(res, second)
+                    second_run = True
+                    # Fail open: no answer, or a second pass that breaks, is not a
+                    # disagreement (#323, #1648).  The primary result was read: it stays.
+                    problem = "gave no usable answer"
+                    try:
+                        second = call(consensus_provider())
+                        agreed = reconcile(res, second) if last_chunk_answered() else None
+                    except Exception as exc:
+                        if _is_control_exception(exc):
+                            raise
+                        agreed, problem = None, f"stopped on {type(exc).__name__}"
+                    if agreed is not None:
+                        res = agreed
                     else:
-                        # Fail open: no answer is not a disagreement (#323).
                         llm_stats.bump("consensus_unanswered")
                         with log_lock:
                             logger.warning(f"[Stage 3e] chunk {idx}/{total} — {consensus_provider()} "
-                                           "gave no usable answer; the primary result is kept as is")
-                    second_run = True
+                                           f"{problem}; the primary result is kept as is")
             except Exception as exc:
                 # #1236: an unexpected exception while enriching one chunk makes that
                 # chunk a failed chunk (#969: second try below, then a note in
@@ -1883,6 +1891,7 @@ class _Run:
                       recovered_chunks=recovered,
                       provider_retries=d.get("provider_retries", 0),   # #968
                       ioc_omitted=d.get("ioc_omitted", 0),             # #970
+                      campaign_keyword_fallback=d.get("campaign_keyword_fallback", 0),   # #1610
                       **totals)
         attempted = sum(d.get(k, 0) for k in kinds)
         unusable = attempted - d.get("extraction_ok", 0)
@@ -1916,6 +1925,10 @@ class _Run:
                 notes.append(f"{counts['provider_retries']} provider call(s) retried")
             if counts["ioc_omitted"]:
                 notes.append(f"{counts['ioc_omitted']} IoC(s) not offered to the model (30 per passage)")
+            if counts["campaign_keyword_fallback"]:
+                # Times, not names: a second pass or a second try counts again.
+                notes.append(f"a campaign name kept on one word found in the report, not the whole name, "
+                             f"{counts['campaign_keyword_fallback']} time(s)")
             self.record("3", RAN, "; ".join(notes), time.monotonic() - t0, details=details, **counts)
         select = opts.ttp_mode == "select"
         from pipeline.stage3f_ttp_select import definitions_error
@@ -1935,8 +1948,10 @@ class _Run:
             lost = ("their candidates sent to review, none kept" if sid == "3f" and select
                     else "those claims held for review" if sid == "3d"
                     else "those claims kept unverified")
+            # Techniques the model proposed under an id ATT&CK does not hold (#1241).
+            no_id = d.get("ttp_selection_proposals_without_id", 0) if sid == "3f" and select else 0
             extra = ({"rejected": d.get("ttp_selection_rejected", 0), "truncated": cut,
-                      "at_ceiling": ceiling}
+                      "at_ceiling": ceiling, "proposals_without_id": no_id}
                      if sid == "3f" and select
                      else {"held": d.get("rel_verification_held", 0)} if sid == "3d" else {})
             answers = ok + cut + unparsed + failed
@@ -1948,6 +1963,9 @@ class _Run:
             at = (f"{ceiling} of {answers} selection answers stopped at the output-token ceiling "
                   f"(TTP_SELECT_MAX_OUTPUT_TOKENS)" if ceiling else "")
             notes += [at] if at else []
+            unknown = (f"{no_id} proposal(s) of the model left out, without an id the ATT&CK index holds"
+                       if no_id else "")
+            notes += [unknown] if unknown else []
             # #982: techniques selected without their ATT&CK definitions are degraded, not ran.
             # Only select mode reads the definitions (format_candidates); the error is
             # process-wide, so a verify-mode run must not inherit an earlier one.
@@ -1961,7 +1979,8 @@ class _Run:
                                                         if sid == "3f" and select else ""))
             elif answers == 0:
                 # Nothing was selected, so no definition was needed (nor read).
-                self.record(sid, RAN, "nothing to verify", 0.0, ok=0, unparsed=0, failed=0, **extra)
+                self.record(sid, RAN, "; ".join(filter(None, ["nothing to verify", unknown])), 0.0,
+                            ok=0, unparsed=0, failed=0, **extra)
             elif ok + cut == 0:
                 # A verification that never answers checked nothing — the
                 # stage was requested and did nothing.

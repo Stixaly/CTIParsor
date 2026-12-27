@@ -55,6 +55,19 @@ describe('RunDetails', () => {
     expect(within(volumes).getByText('nothing removed')).toBeInTheDocument()
   })
 
+  it('shows what a stage that ran left out (#1241)', async () => {
+    const noted: StageRecord = {
+      stage: '3f', label: 'technique selection', status: 'ran',
+      reason: '2 proposal(s) of the model left out, without an id the ATT&CK index holds',
+    }
+    const { container } = render(<RunDetails stages={[RAN, noted]} runConfig={undefined} funnel={null} />)
+    expect(container.querySelector('summary')!.textContent).toBe('Run details — 1 stage note')
+    await userEvent.setup().click(container.querySelector('summary')!)
+    const notes = screen.getByRole('region', { name: 'Stage notes' })
+    expect(notes).toHaveTextContent('2 proposal(s) of the model left out')
+    expect(notes).not.toHaveTextContent('regex IoCs')
+  })
+
   it('names only what the run has, and nothing when it has nothing', () => {
     const { container, rerender } = render(<RunDetails stages={[skipped('3d')]} runConfig={undefined} funnel={null} />)
     expect(container.querySelector('summary')!.textContent).toBe('Run details — 1 stage skipped (3d)')

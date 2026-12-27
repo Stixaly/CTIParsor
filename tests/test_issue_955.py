@@ -84,7 +84,9 @@ def test_verify_3d_schema_is_a_numbered_array_with_closed_lists():
     item = schema["items"]
     assert item["properties"]["n"]["enum"] == [1, 2, 3]
     assert item["properties"]["verified"]["type"] == "boolean"
-    assert item["properties"]["context"]["enum"] == list(VERIFY_CONTEXTS)
+    assert "context" not in item["properties"]      # asked only with the rule that reads it (#1551)
+    asked = verify_response_schema(3, context=True)["items"]
+    assert asked["properties"]["context"]["enum"] == list(VERIFY_CONTEXTS)
     assert "assertion" in item["properties"]
     assert item.get("additionalProperties") is False
     assert _no_refs(schema)

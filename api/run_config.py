@@ -69,7 +69,8 @@ _CAPTURED_ENV = (
 # and retrieval data of Stages 2b, 2c, 3c and 3f, the gazetteer's ordinary-word
 # policy and context rules, the benign-indicator warning lists and the list of
 # legitimate files and registry keys (ADR-0095).
-_DATA_DIR = Path(__file__).parent.parent / "pipeline" / "data"
+_ROOT = Path(__file__).resolve().parent.parent
+_DATA_DIR = _ROOT / "pipeline" / "data"
 _DATA_FILES = (
     "mitre_index.json", "attack_relationships.json", "gazetteer.json",
     "mitre_embeddings.npy", "mitre_embeddings_meta.json",
@@ -342,6 +343,41 @@ def run_build_record(run_config: dict | None, *, baseline_sha256: str | None = N
     return record
 
 
+def _rules_indexed() -> dict[str, int] | None:
+    """How many rules the store holds for each corpus; None when the store cannot be read."""
+    try:
+        from api.db import get_rule_conn
+        from pipeline.detection.store import corpus_counts
+        counts: dict[str, int] = {}
+        with get_rule_conn() as conn:
+            for row in corpus_counts(conn):      # one row per corpus and licence
+                counts[row["corpus"]] = counts.get(row["corpus"], 0) + row["rules"]
+        return counts
+    except Exception as exc:
+        logger.warning(f"[run config] the rule store could not be read: {type(exc).__name__}")
+        return None
+
+
+def data_versions() -> dict:
+    """Which ATT&CK release and which detection corpora this analysis had (#1467).
+
+    Read from the local files and the rule store, never from the network.  A corpus gives the
+    revision of its files on disk and the number of its rules in the store: the store keeps no
+    revision, so files synced since the last build are ahead of it.  What cannot be read is
+    `"unknown"`.  Private corpora are counted, not named."""
+    try:
+        from pipeline.detection.provenance import build_analysis_provenance_link
+        found = build_analysis_provenance_link(_ROOT)
+    except Exception as exc:
+        # The record says why it has no version, as `manifest.llm` does.
+        return {"status": "unknown", "error": type(exc).__name__}
+    indexed = _rules_indexed()
+    for corpus in found["corpora"]:
+        corpus["revision_or_hash"] = corpus["revision_or_hash"] or "unknown"
+        corpus["rules_indexed"] = "unknown" if indexed is None else indexed.get(corpus["name"], 0)
+    return {"status": "recorded", **{k: "unknown" if v is None else v for k, v in found.items()}}
+
+
 def build_run_config(policy: dict | None = None) -> dict:
     """Build a JSON-serializable dict capturing the run configuration.
 
@@ -351,7 +387,7 @@ def build_run_config(policy: dict | None = None) -> dict:
     Returns:
         A dict with keys: recorded_at, git_rev, policy, embedding_model,
         ttp_thresholds, ner_thresholds, entity_overrides, stages, env,
-        manifest.  The worker adds stage_report once the run is over.
+        manifest, data_versions.  The worker adds stage_report once the run is over.
     """
     # recorded_at
     recorded_at = utc_stamp()
@@ -457,6 +493,7 @@ def build_run_config(policy: dict | None = None) -> dict:
         "stages": stages,
         "env": captured_env(),
         "manifest": build_manifest(),
+        "data_versions": data_versions(),
     }
     # #1447: the revision of the administrable settings this run applied; the key is absent without one.
     from api.admin_settings import applied_revision

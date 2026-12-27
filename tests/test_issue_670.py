@@ -301,9 +301,11 @@ def test_the_prompts_ask_for_the_context_field():
         return json.dumps([{"n": 1, "verified": True, "quote": Q_STATEMENT, "context": "statement"}])
 
     rels = [RelationshipExtracted(source_value="APT29", relationship_type="uses", target_value="SUNBURST")]
-    v.verify_relationships(TEXT, LLMEnrichmentResult(relationships=rels), llm_fn, enabled=True)
+    v.verify_relationships(TEXT, LLMEnrichmentResult(relationships=rels), llm_fn, enabled=True,
+                           hold_non_statement=True)
     v.verify_relationships(TEXT, LLMEnrichmentResult(relationships=rels), llm_fn,
-                           enabled=True, document=True)
+                           enabled=True, document=True, hold_non_statement=True)
+    assert len(calls) == 2
     for system, _user in calls:
         assert '"context"' in system
         for ctx in ("statement", "denied", "partial_negation", "recommendation",

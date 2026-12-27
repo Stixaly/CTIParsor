@@ -74,7 +74,7 @@ def test_no_attack_index_drops_every_llm_proposal_issue_1241(monkeypatch):
                          evidence_text="did something")]
     cands, labels, no_id = sel.llm_proposals_as_candidates(ttps)
     # Even a well-formed id is not validated without the index: counted in no_id
-    # (reported by the caller as ttp_selection_proposals_without_id), not a candidate.
+    # (the caller counts it: `proposals_without_id` in the 3f stage report), not a candidate.
     assert cands == [] and labels == {}
     assert no_id == 2
 

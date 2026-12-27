@@ -431,6 +431,12 @@ which resolves the active `ATTACK_RELEASE` track (via `pipeline.attack_data.requ
 its manifest SHA-256, license, and per-file index hashes with the public detection-rule corpora
 summary (excluding private sources unless explicitly requested locally).
 
+Each analysis records it in its run configuration, under `data_versions`, which
+`GET /api/jobs/{job_id}` returns in `run_config`. A corpus carries the revision of its files on disk
+(`revision_or_hash`) and the number of its rules in the store (`rules_indexed`). The store keeps no
+revision of its own: files synced since the last `build_detection_index.py` are ahead of it. What
+cannot be read is `"unknown"`. An analysis made before this record existed has no `data_versions`.
+
 ### Provenance CLI Usage
 
 All operations are exposed through `scripts/audit_cti_corpora.py`:
