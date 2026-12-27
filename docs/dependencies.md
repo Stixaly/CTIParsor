@@ -280,6 +280,31 @@ For a release, write in its pull request the counts only: alerts open, advisorie
 behind them, fixed, accepted. A flaw that is not public yet, or that a user is still
 exposed to, is never described in an issue or a pull request.
 
+#### Images that wait for their publisher
+
+Some images hold a flaw that is fixed in the package but not yet in the image its publisher releases. The scan keeps their
+alerts open. This table says which ones wait, so none is forgotten. Update it at each step 8, and when a digest changes.
+
+| Image | Used for | What it waits for | Look again by |
+|---|---|---|---|
+| Grafana | production, `monitoring` profile | a Grafana release whose bundled Prometheus plugin is rebuilt with a newer Go | 2027-01-31 |
+| OpenCTI platform and worker | test bench | the next OpenCTI release | 2027-03-31 |
+| cti-taxii-server | test bench | nothing expected: the publisher's `latest` is the image already used | 2027-03-31 |
+| mock-oauth2-server, Elasticsearch, RabbitMQ, Silo | test bench | the next release of each | 2027-03-31 |
+| node | development only | the next `trixie-slim` build | 2027-03-31 |
+
+Test benches run on the developer's machine, without real reports, and are never deployed: their alerts come after those of
+production. An image leaves the table when its scan no longer reports a flaw with a fix. Past its date, a line is either
+renewed with a reason, or the image is replaced.
+
+**A new digest is a new image.** The analysis made for the previous one does not carry over:
+
+1. The pull request that changes a digest runs the image scan. Read its result before the merge: "it is only an update" is
+   not a result.
+2. Look at each accepted flaw again. A `.grype.yaml` rule stops by itself when the package version changes. A sentence in
+   SECURITY.md does not: check that its reason still holds for the new image.
+3. Update the line of the table, or remove it.
+
 #### Automated quarterly lock PR
 
 `.github/workflows/python-locks-maintenance.yml` runs the Python lock refresh
