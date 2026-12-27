@@ -88,13 +88,13 @@ def test_list_analyst_sees_names_only(temp_db, auth_client, make_user, sign_in):
     analyst = make_user("analyst", "amy")
     # reader: 403
     assert auth_client.get(PATH_LIST, headers=sign_in(reader)).status_code == 403
-    # analyst: 200, {name, max_tlp} only, sorted by name
+    # analyst: 200, {name, max_tlp, max_pap} only, sorted by name
     r = auth_client.get(PATH_LIST, headers=sign_in(analyst))
     assert r.status_code == 200, r.text
     got = r.json()
-    assert got == [{"name": "opencti", "max_tlp": "RED"}]
+    assert got == [{"name": "opencti", "max_tlp": "RED", "max_pap": "AMBER"}]
     for d in got:
-        assert set(d) == {"name", "max_tlp"}, d
+        assert set(d) == {"name", "max_tlp", "max_pap"}, d
     # empty DB -> []
     with temp_db.get_conn() as conn:
         conn.execute("DELETE FROM export_destinations")
