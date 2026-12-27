@@ -1478,6 +1478,20 @@ def _micro_common(pa: dict, pb: dict) -> dict:
     return {k: _delta(a.as_dict(), b.as_dict()) for k, (a, b) in sorted(sums.items())}
 
 
+def _paired_intervals(pa: dict, pb: dict) -> dict:
+    """The paired bootstrap of each layer (precision, recall, F1; B − A) over the documents scored on both
+    sides, #1022.  A layer in fewer than two documents has no interval, and is left out."""
+    pairs: dict[str, list[tuple[metrics.Counts, metrics.Counts]]] = {}
+    for doc_id in sorted(set(pa) & set(pb)):
+        ra, rb = _layer_rows(pa[doc_id]), _layer_rows(pb[doc_id])
+        for k in set(ra) & set(rb):
+            ca, cb = (metrics.Counts(r[k]["tp"], r[k]["fp"], r[k]["fn"]) for r in (ra, rb))
+            pairs.setdefault(k, []).append((ca, cb))
+    return {k: {m: metrics.paired_bootstrap([a for a, _ in rows], [b for _, b in rows], m)
+                for m in ("precision", "recall", "f1")}
+            for k, rows in sorted(pairs.items()) if len(rows) > 1}
+
+
 def _refuse(message: str) -> None:
     print(message, file=sys.stderr)
     sys.exit(2)
@@ -1532,7 +1546,8 @@ def cmd_inhouse_compare(args) -> None:
     """Two `inhouse-score` reports of the same gold, side by side.  Refuses (exit
     2) two reports that do not measure the same thing: another format (a /2
     report against a /3 one is refused), another source (run / bundle), or — by
-    default — a gold that changed between them.  With --allow-gold-change the
+    default — a gold that changed between them.  `bootstrap` holds the paired
+    95% interval of each layer's delta, resampling whole reports.  With --allow-gold-change the
     comparison runs and publishes what the gold change is: gold_changed,
     documents_added / documents_removed / documents_unchanged, the per-document
     gold sha256 and guide_version of both sides, the per-layer counts of both
@@ -1588,6 +1603,7 @@ def cmd_inhouse_compare(args) -> None:
             out["per_document"][doc_id] = {k: _delta(ra[k], rb[k]) for k in sorted(set(ra) & set(rb))}
         out["micro"] = {k: _delta(micro_a[k], micro_b[k]) for k in sorted(set(micro_a) & set(micro_b))}
         out["micro_common"] = _micro_common(pa, pb)
+        out["bootstrap"] = _paired_intervals(pa, pb)
     except (KeyError, ValueError, TypeError) as exc:
         _refuse(f"malformed score report: {exc}")
     print(json.dumps(out, indent=2))
