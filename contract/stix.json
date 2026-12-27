@@ -300,6 +300,11 @@
         "object"
       ]
     },
+    "property intrusion-set x_ctiparsor_mentions": {
+      "types": [
+        "array"
+      ]
+    },
     "property malware x_ctiparsor_citations": {
       "types": [
         "object"
