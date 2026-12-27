@@ -10055,6 +10055,11 @@ until this date: <code>pipeline/edge_justification.py</code> now puts it under t
 description for any status other than affirmed / certain / current / report, and the
 review badge shows the epoch and the source as well. A relationship that is not
 plainly affirmed still keeps its confidence: a ceiling is the open decision of #1047.</p>
+<p><em>Amendment 2026-12-27 (#954).</em> <code>past</code> is kept only when the quoted sentence places the claim in time: a year, or a
+word such as "previously". Without one, the epoch is <code>current</code>, the default. The model gave <code>past</code> to any verb in the
+past tense, so most links marked so were not. The claim is not held for review, unlike one whose modality word is
+missing: the link stays right without the mark. Stage 3d counts these in <code>llm_stats</code> (<code>rel_assertion_past_unbacked</code>).
+The words are looked for in English; a year is read in any language.</p>
 <h2 id="consequences">Consequences<a class="headerlink" href="#consequences" title="Permanent link">&para;</a></h2>
 <ul>
 <li>The evaluation gold's <code>negatives</code> (36 cases, 12 of them relations) must be
