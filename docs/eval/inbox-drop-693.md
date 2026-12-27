@@ -1,8 +1,9 @@
 # Atomic Drop-Folder Inbox and Quarantine Contract (#693)
 
 This document defines the stdlib-only drop-folder ingestion and quarantine
-contract implemented in `pipeline/inbox_drop.py` and exposed for local runs by
-`scripts/inbox_drop_worker.py`. It complements operational guidance in
+contract implemented in `pipeline/inbox_drop.py`. The service that creates reports
+from it is `api/inbox.py` ([drop folder](../inbox.md)); `scripts/inbox_drop_worker.py`
+runs it locally without the application. It complements operational guidance in
 [operations.md](../operations.md) and the surface boundaries in
 [support-policy.md](../support-policy.md).
 
@@ -59,22 +60,22 @@ For transports that cannot rename atomically, producers write `<filename>` into
 alongside it. Files missing `<filename>.ready` yield `skipped_partial`
 (`missing_ready_marker`) and stay untouched.
 
-The `.ready` marker is removed **only after** the file has been moved out to
-`done/` or `rejected/` — never before enqueue succeeds.
+The `.ready` marker is removed **only after** the enqueue is recorded, or the file
+is in `rejected/` — never before enqueue succeeds.
 
 ## Atomic multi-worker claiming
 
 1. Before claiming or moving any ready entry, the worker checks free disk space
    against `min_free_bytes`. Insufficient space yields `deferred_disk_full`
    (`insufficient_disk_space`) without modifying `incoming/`.
-2. The worker claims an entry atomically using `os.replace(incoming, claim_path)`
+2. The worker writes `<claim_path>.meta.json` atomically (temp file + fsync +
+   `os.replace`) with `enqueued_job_id: null`, then claims the entry atomically using `os.replace(incoming, claim_path)`
    where `claim_path` lives in `processing/` as
    `<stem>.<worker_id>.<token>.claim<ext>`.
 3. If `os.replace` raises `FileNotFoundError`, another worker won the race; the
    losing worker skips cleanly without error or double-enqueue.
 4. Immediately after claiming, the worker hashes the claimed file in 64 KiB
-   chunks and writes `<claim_path>.meta.json` atomically (temp file + fsync +
-   `os.replace`) with `enqueued_job_id: null`.
+   chunks and adds the digest to `<claim_path>.meta.json`.
 
 ## Deduplication and durable enqueue handoff
 
@@ -89,13 +90,14 @@ around:
 Duplicate content (same SHA-256 under any filename) is moved to `rejected/` with
 `status="duplicate"`, `reason_code="duplicate_content"`, and `prior_job_id`
 recorded in `<dest>.reason.json`. Only after `ledger.jsonl` is fsynced does the
-worker move the claimed file to `done/`, remove `<claim_path>.meta.json`, and
-clean up `.ready`/`.tlp` sidecars.
+worker clean up `.ready`/`.tlp` sidecars, move the claimed file to `done/`, and
+remove `<claim_path>.meta.json`.
 
 ## Crash recovery
 
 `InboxDropProcessor.recover_stale_claims(now_epoch=None)` scans `processing/`
-for `.meta.json` journals older than `claim_stale_seconds`:
+for `.meta.json` journals older than `claim_stale_seconds`. A worker holds a lock on the
+file it has claimed: while it runs, however slow, its claim is left alone.
 
 - **Crash after enqueue** (`enqueued_job_id` present in `.meta.json` or in
   `state/ledger.jsonl`): moves the claimed file to `done/` without re-enqueuing,
@@ -109,6 +111,9 @@ for `.meta.json` journals older than `claim_stale_seconds`:
   A file deposited under the same name meanwhile is never overwritten, except on a
   filesystem without hard links (FAT), where a deposit made between the check and the
   rename still can be.
+  Under another name, the file gets its own `.tlp` and `.ready`, so its marking follows it.
+- **Journal without a claim** (a crash before the file was taken, or after it left):
+  removes the journal, and the sidecars of an enqueued file.
 - **Unreadable journal** (a `.meta.json` a crash cut short): quarantines the claim
   with `reason_code="unreadable_claim_metadata"`. Its original name and marking are
   lost, so it is not returned under the default marking.
@@ -124,8 +129,8 @@ No source file is deleted prematurely in any branch.
 - **Symlinks**: checked with `os.lstat` / `stat.S_ISLNK` immediately; symlink
   targets are never opened, hashed, or deleted. The symlink entry itself is
   moved to `rejected/` with `reason_code="symlink_refused"` and a
-  `.reason.json` sidecar. Symlinked `.ready` and `.tlp` sidecars are refused
-  the same way.
+  `.reason.json` sidecar. A symlinked `.ready` is refused the same way, a
+  symlinked `.tlp` with `invalid_tlp_sidecar`.
 - **Unsafe filenames**: names containing `/`, `\`, `..`, NUL, or ASCII control
   characters are rejected with `unsafe_filename` without opening them.
 - **Subdirectories**: when `recursive=False` (default), subdirectories in
@@ -181,6 +186,6 @@ local IDs (`local-<sha256[:12]>`) in `<root>/state/enqueued.jsonl`.
 ## Scope limits
 
 - Non-recursive by default (`recursive=False`).
-- Local single-pass CLI only; does not start a background daemon or connect to
-  PostgreSQL or the HTTP API.
+- `scripts/inbox_drop_worker.py` is a local single-pass CLI: it does not connect to
+  PostgreSQL or the HTTP API. `api/inbox.py` creates the reports.
 - No change to the HTTP API, database schema, or STIX output contracts.

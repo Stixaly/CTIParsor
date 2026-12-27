@@ -115,6 +115,49 @@ def _looks_like_html(chunk: bytes) -> bool:
     return True
 
 
+def check_content(first_chunk: bytes, suffix: str) -> None:
+    """Refuse (400 or 415) a report whose first bytes are not what its extension says.
+
+    Shared by the upload route and the drop folder (api/inbox.py)."""
+    # Validate MIME type using python-magic with filetype as fallback.
+    # HTTPException is re-raised immediately so validation rejections always
+    # surface correctly.  Only actual library errors fall through to the fallback.
+    try:
+        mime_type = magic.from_buffer(first_chunk, mime=True)
+        allowed_mimes = SUPPORTED_MIME.get(suffix, [])
+        if allowed_mimes and mime_type not in allowed_mimes:
+            raise HTTPException(
+                415,
+                f"MIME type '{mime_type}' does not match expected type for '{suffix}'. "
+                f"Expected: {', '.join(allowed_mimes)}"
+            )
+    except HTTPException:
+        raise  # validation rejection — propagate as-is
+    except Exception:
+        # python-magic unavailable or raised an internal error — fall back to filetype.
+        # filetype knows no text format, so a text-like suffix (txt, md, csv) is
+        # accepted on valid UTF-8 (#490); it does know the OOXML containers.
+        if suffix in {".txt", ".md", ".csv"}:
+            try:
+                _check_utf8(first_chunk)
+            except UnicodeDecodeError as exc:
+                raise HTTPException(400, "Text file is not valid UTF-8.") from exc
+        else:
+            # The rejections below are filetype's verdict, not python-magic's
+            # failure: `from None` keeps that failure out of their traceback.
+            # filetype has no HTML kind, so an HTML page is accepted on its markup (#490).
+            kind = filetype.guess(first_chunk)
+            if kind is None and not (suffix in {".html", ".htm"} and _looks_like_html(first_chunk)):
+                raise HTTPException(400, "Could not determine file type. Please ensure the file is valid.") from None
+            allowed_mimes = SUPPORTED_MIME.get(suffix, [])
+            if kind is not None and allowed_mimes and kind.mime not in allowed_mimes:
+                raise HTTPException(
+                    415,
+                    f"File content appears to be '{kind.mime}' but extension is '{suffix}'. "
+                    f"Expected: {', '.join(allowed_mimes)}"
+                ) from None
+
+
 @router.post("/upload", response_model=UploadResult, response_model_exclude_unset=True,
              responses=IMPORT_RESPONSES)
 @limiter.limit("10/minute")
@@ -188,43 +231,7 @@ def upload_file(
     # FastAPI's threadpool rather than on the event loop.
     first_chunk = file.file.read(_MIME_READ_BYTES)  # Read 1MB for MIME check
 
-    # Validate MIME type using python-magic with filetype as fallback.
-    # HTTPException is re-raised immediately so validation rejections always
-    # surface correctly.  Only actual library errors fall through to the fallback.
-    try:
-        mime_type = magic.from_buffer(first_chunk, mime=True)
-        allowed_mimes = SUPPORTED_MIME.get(suffix, [])
-        if allowed_mimes and mime_type not in allowed_mimes:
-            raise HTTPException(
-                415,
-                f"MIME type '{mime_type}' does not match expected type for '{suffix}'. "
-                f"Expected: {', '.join(allowed_mimes)}"
-            )
-    except HTTPException:
-        raise  # validation rejection — propagate as-is
-    except Exception:
-        # python-magic unavailable or raised an internal error — fall back to filetype.
-        # filetype knows no text format, so a text-like suffix (txt, md, csv) is
-        # accepted on valid UTF-8 (#490); it does know the OOXML containers.
-        if suffix in {".txt", ".md", ".csv"}:
-            try:
-                _check_utf8(first_chunk)
-            except UnicodeDecodeError as exc:
-                raise HTTPException(400, "Text file is not valid UTF-8.") from exc
-        else:
-            # The rejections below are filetype's verdict, not python-magic's
-            # failure: `from None` keeps that failure out of their traceback.
-            # filetype has no HTML kind, so an HTML page is accepted on its markup (#490).
-            kind = filetype.guess(first_chunk)
-            if kind is None and not (suffix in {".html", ".htm"} and _looks_like_html(first_chunk)):
-                raise HTTPException(400, "Could not determine file type. Please ensure the file is valid.") from None
-            allowed_mimes = SUPPORTED_MIME.get(suffix, [])
-            if kind is not None and allowed_mimes and kind.mime not in allowed_mimes:
-                raise HTTPException(
-                    415,
-                    f"File content appears to be '{kind.mime}' but extension is '{suffix}'. "
-                    f"Expected: {', '.join(allowed_mimes)}"
-                ) from None
+    check_content(first_chunk, suffix)
 
     # The streaming loop below checks each chunk it reads, not this first one:
     # under a limit smaller than the 1 MB read, this is the check that refuses it.

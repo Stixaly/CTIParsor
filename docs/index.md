@@ -11,7 +11,7 @@ CTIParsor ingests threat-intelligence reports (PDF, DOCX, PPTX, XLSX, CSV, HTML,
 
 | Profile | Start here |
 |---|---|
-| **Operator / Self-hoster** | [Docker](docker.md) · [Deployment](deployment.md) · [Configuration](configuration.md) · [Operations & Backups](operations.md) · [Upgrading](upgrading.md) |
+| **Operator / Self-hoster** | [Docker](docker.md) · [Deployment](deployment.md) · [Configuration](configuration.md) · [Operations & Backups](operations.md) · [Drop Folder](inbox.md) · [Upgrading](upgrading.md) |
 | **CTI Analyst** | [Web UI & Enrich Mode](web-ui.md) · [Review & Triage](review-triage.md) · [Related Reports](related-reports.md) · [Detection Coverage](detection-coverage.md) |
 | **Integrator / Automation** | [REST API Guide](api.md) · [API Permissions](api-permissions.md) · [STIX 2.1 Output & OpenCTI](stix-output.md) · [Recorded Contracts](contracts.md) · [OpenAPI Contract Snapshot](../contract/openapi.json) |
 | **Contributor / Architect** | [Architecture](architecture.md) · [Extraction Pipeline](pipeline.md) · [Development](development.md) · [Testing](../TESTING.md) · [ADRs](adr/README.md) |
