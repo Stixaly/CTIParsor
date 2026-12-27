@@ -428,7 +428,7 @@ Measurement pages that the sections above do not link:
 - [coref-review-951.md](coref-review-951.md) — "the group" and "it" resolved for the verification of the relationships, before and after on the 8 in-house reports: almost no effect
 - [opencti-ranges-claims-2026-12-27.md](opencti-ranges-claims-2026-12-27.md) — IP ranges, claims and denied links imported into a test OpenCTI and read back
 - [assertion-status-readback-2026-12.md](assertion-status-readback-2026-12.md) — the status of a claim followed from the sentence to OpenCTI and a TAXII server, and what a true but unrelated quote does (#954)
-- [assertion-accuracy-2026-12.md](assertion-accuracy-2026-12.md) — are the shipped statuses right, on five archived runs and provisional annotations: polarity, certainty and source are, 233 of 270 claims shipped as past are not (#954)
+- [assertion-accuracy-2026-12.md](assertion-accuracy-2026-12.md) — are the shipped statuses right, on five archived runs and provisional annotations: 233 of 270 claims shipped as past are not, and the reports hardly test polarity, certainty and source (#954)
 - [selection-cut-off-2026-10.md](selection-cut-off-2026-10.md) — Stage 3f selection answers cut off at `LLM_MAX_OUTPUT_TOKENS` on dev, and the fix that keeps their complete choices (technique F1 0.584 → 0.610).
 - [ttp-barrier-bench-2026-12-27.md](ttp-barrier-bench-2026-12-27.md) — what Stage 3f keeps and refuses, on true and false techniques of the same passages, by kind of error (#960).
 - [selection-loop-2026-10.md](selection-loop-2026-10.md) — the Stage 3f selection loop (about one call in 65 on AnnoCTR dev) and three changes measured against it.

@@ -4,19 +4,20 @@ A relationship ships with four words on the claim behind it: affirmed or denied,
 the report or from a named third party (ADR-0119). The path of these words was
 [checked on 2026-12-27](assertion-status-readback-2026-12.md). This page asks whether the words themselves are right.
 
-**Three are, on these reports. The fourth is not: most claims shipped as past are not past**, and the description of
-such a link tells the reader "the report places it in the past".
+**The epoch is not: most claims shipped as past are not past**, and the description of
+such a link tells the reader "the report places it in the past". The
+other three are seldom wrong here, but these reports hardly test them.
 
 ## Run
 
 - 2026-12-27, five archived runs of the eight in-house reports with `qwen4-35b-a3b`, made by different versions of the
   code. No model is called again.
-- `python -m evaluation.assertion_accuracy RUN --gold DIR`. A relationship is compared when the bundle holds the annotated
+- `python -m evaluation.assertion_accuracy RUN --gold data/eval/inhouse-review/applied`. A relationship is compared when the bundle holds the annotated
   triple with a status: 84 to 104 of the 320 annotated ones, according to the run. A wrong or a missing link says nothing
   of the status.
 - **The annotated statuses are provisional.** An AI proposed and decided them; a person read a sample,
   seeing the AI's answer. On its 12 relations, they changed the certainty of one and the epoch of another, from current
-  to past.
+  to past. Each such change moves the figures below a little.
 
 ## Results
 
@@ -47,7 +48,7 @@ written in that tense. The prompts say only that "in 2019, X used Y" is past.
 | holds one | 156 | 28 |
 
 A check that refuses "past" when the sentence gives no time would remove 105 wrong marks and lose 9 right ones, over
-the five runs. The code already does so for "probable", whose word must be in the quote. It would not be enough: a year is often the
+the five runs. The code already does so for a claim less than certain, whose word must be in the quote. It would not be enough: a year is often the
 one of another name of the sentence, or the start of a use that continues.
 
 **The behaviour is not changed here.** What is left for #954: this check, and a definition of "past" in the prompts, to be

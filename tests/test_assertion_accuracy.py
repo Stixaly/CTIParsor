@@ -68,7 +68,8 @@ def test_the_sentence_stays_with_its_relationship_when_another_one_is_left_out()
 
 @pytest.mark.parametrize("sentence, cue", [
     ("The wiper was deployed by the group.", False), ("Previously used to deploy wipers.", True),
-    ("Deployed in February 2018.", True), ("Port 20180 was open.", False)])
+    ("Deployed in February 2018.", True), ("Port 20180 was open.", False),
+    ("Through CVE-2022-41040.", False)])
 def test_a_tense_is_no_time_cue(sentence, cue):
     assert bool(aa.TIME_CUE.search(sentence)) is cue
 
@@ -85,5 +86,8 @@ def test_the_command(tmp_path, monkeypatch, capsys):
     assert "run: 1 reports, 1 of 1 annotated" in out
     assert "epoch: right 0/1, default alone 1/1; marked 1, right 0, to mark 0" in out
     assert "past with a time cue: right 0/0; without: 0/1" in out
+    (tmp_path / "gold" / "r1" / "gold.json").write_text(json.dumps({"relations": [{"source": "a"}]}))
+    with pytest.raises(SystemExit, match="no annotated relation"):       # the plain gold, not the annotated one
+        aa.main(["run", "--gold", str(tmp_path / "gold")])
     with pytest.raises(SystemExit, match="no exported bundle"):
         aa.main(["absent", "--gold", str(tmp_path / "gold")])

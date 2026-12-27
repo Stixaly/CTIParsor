@@ -25,8 +25,8 @@ DIMENSIONS = {"polarity": ("polarity", "affirmed"), "modality": ("modality", "ce
               "epoch": ("epoch", "current"), "source": ("assertion_source", "report")}
 
 #: What places a claim in time, in English: a tense alone does not ("the malware was used to").
-TIME_CUE = re.compile(r"\b(?:(?:19|20)\d\d|previously|formerly|historically|in the past|no longer|used to be|until"
-                      r"|earlier|former|years ago|once used)\b", re.IGNORECASE)
+TIME_CUE = re.compile(r"\b(?:(?<!CVE-)(?:19|20)\d\d|previously|formerly|historically|in the past|no longer"
+                      r"|used to be|until|earlier|former|years ago|once used)\b", re.IGNORECASE)
 
 Pairs = dict[str, Counter]
 
@@ -117,6 +117,8 @@ def measure(run_dir: Path, gold_dir: Path) -> dict:
         seen.update(found)
         for name, counts in pairs.items():
             total[name].update(counts)
+    if not seen["annotated"]:
+        raise SystemExit(f"{gold_dir}: no annotated relation with a status for the reports of {run_dir.name}")
     return {"run": run_dir.name, "reports": docs, "relations": dict(seen),
             "dimensions": {d: {**summary(total[d], DIMENSIONS[d][1]),
                                "pairs": [[w, g, n] for (w, g), n in sorted(total[d].items())]} for d in DIMENSIONS}}
