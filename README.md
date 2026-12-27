@@ -27,6 +27,9 @@ HTML, TXT or Markdown file, pasted text, or a URL — and produces a valid **STI
 ready for OpenCTI — qualified per OpenCTI version, see the
 [compatibility table](docs/support-policy.md#opencti-compatibility) in the
 support policy.
+It can also push a validated bundle to a **TAXII 2.1** server (experimental): the
+[capability table](docs/support-policy.md#capabilities-implemented-qualified-limits)
+says which servers it was tested with.
 MISP is not supported in 1.0. Given a STIX 2.1 bundle you already hold, it
 enriches that bundle instead: the bundle's objects ship as received (what it
 cannot keep is listed with the reason), CTIParsor adds what the report states,

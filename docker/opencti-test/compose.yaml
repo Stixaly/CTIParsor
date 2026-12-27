@@ -110,6 +110,10 @@ services:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN:?set it in .env}
       - WORKER_LOG_LEVEL=error
+    # One connection per queue, and each run of tests/test_issue_1044.py leaves a queue: at the usual limit of 1024
+    # the worker stops reading after about two hundred runs, and every push stays pending (ADR-0145).
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
     depends_on: [opencti]
     deploy:
       replicas: 1
