@@ -39,6 +39,52 @@ def _problems(environ: dict, dotenv: dict | None = None, provider: str = "vllm")
     return measure.check(environ, dotenv or {}, provider)[1]
 
 
+# ── a candidate, before it is qualified (#944) ───────────────────────────────
+
+CANDIDATE = "Org/Qwen4_35B-a3b"
+CANDIDATE_RUNS = ("candidate-org-qwen4-35b-a3b-inhouse-1", "candidate-org-qwen4-35b-a3b-inhouse-2")
+
+
+def test_a_candidate_runs_twice_on_the_inhouse_set_and_never_reads_annoctr_test(eval_dir):
+    assert measure.run_names("vllm", CANDIDATE) == {"inhouse": CANDIDATE_RUNS}
+    commands = [" ".join(argv) for _, argv, _ in measure.plan("python", "vllm", CANDIDATE)]
+    assert len(commands) == 5 and not any("--split" in c or " compare " in c for c in commands)
+    assert [c for c in commands if "inhouse-run" in c.split()] == [
+        f"python -m evaluation inhouse-run --name {n}" for n in CANDIDATE_RUNS]
+
+
+def test_a_candidate_keeps_every_other_setting_of_the_qualified_configuration(eval_dir):
+    environ = {**QUALIFIED_ENV, "VLLM_MODEL": CANDIDATE}
+    settings, problems = measure.check(environ, {}, "vllm", CANDIDATE)
+    assert problems == []
+    assert measure.child_environment(settings, {})["VLLM_MODEL"] == CANDIDATE
+    assert settings == {**measure.check(QUALIFIED_ENV, {})[0], "model": CANDIDATE, "candidate": CANDIDATE}
+    assert any("the candidate is" in p for p in measure.check(QUALIFIED_ENV, {}, "vllm", CANDIDATE)[1])
+    assert any("LLM_SEED" in p for p in measure.check({**environ, "LLM_SEED": "1"}, {}, "vllm", CANDIDATE)[1])
+    (eval_dir / "inhouse-runs" / CANDIDATE_RUNS[1]).mkdir(parents=True)
+    assert any("already exists" in p for p in measure.check(environ, {}, "vllm", CANDIDATE)[1])
+
+
+def test_the_summary_of_a_candidate_says_that_nothing_is_decided(eval_dir):
+    def runner(argv, **kwargs):
+        if "inhouse-score" in argv:
+            path = eval_dir / "inhouse-runs" / argv[argv.index("--name") + 1] / "score-bundle.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({"documents": 8, "micro": {"iocs": {"precision": 0.5, "recall": 1, "f1": 0.7}}}))
+        return SimpleNamespace(returncode=0, stdout='{"layers": {}}')
+    settings = measure.check({**QUALIFIED_ENV, "VLLM_MODEL": CANDIDATE}, {}, "vllm", CANDIDATE)[0]
+    assert measure.measure(measure.plan("python", "vllm", CANDIDATE), settings, {}, runner) == 0
+    summary = json.loads(next(eval_dir.glob("default-provider-*.json")).read_text())
+    assert summary["decision"].startswith("none yet") and summary["model"] == CANDIDATE
+    assert "annoctr_test" not in summary
+    assert summary["inhouse"]["spread_micro"]["iocs"]["f1"]["difference"] == 0
+
+
+def test_a_candidate_is_for_vllm_only(eval_dir):
+    with pytest.raises(SystemExit):
+        measure.main(["--provider", "anthropic", "--candidate", CANDIDATE], environ={}, dotenv={})
+
+
 # ── the qualified configuration (ADR-0100) ───────────────────────────────────
 
 def test_qualified_vllm_configuration_is_accepted_by_dry_run(eval_dir, capsys, monkeypatch):

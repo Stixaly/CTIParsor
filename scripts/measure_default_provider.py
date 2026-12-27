@@ -9,12 +9,18 @@ vLLM serving `Inferact/Qwen3.8-27B-NVFP4`, thinking off. vLLM is not billed.
 `--provider anthropic` runs the same steps with the default `LLM_PROVIDER` of
 the code. Every run of it is billed per call, and Anthropic takes no seed.
 
+`--candidate MODEL` measures another model of a vLLM-compatible server under the
+settings of the qualified configuration, before it is qualified: two runs on the
+in-house set only. Reading AnnoCTR test is a decision of its own (ADR-0060). Its
+runs are named after the model.
+
 In both cases the scores and the spread between the two runs of each set are
 written, and the spread is what gets published.
 
     python scripts/measure_default_provider.py --dry-run
     python scripts/measure_default_provider.py
     python scripts/measure_default_provider.py --provider anthropic --dry-run
+    python scripts/measure_default_provider.py --candidate qwen4-35b-a3b --dry-run
     python scripts/measure_default_provider.py --estimate qualified-vllm-inhouse-1 \
         --provider anthropic --price-in <USD per million input tokens> --price-out <USD per million output tokens>
 
@@ -84,8 +90,11 @@ PROVIDERS = ("vllm", "anthropic")
 RUN_PREFIX = {"vllm": "qualified-vllm", "anthropic": "default-provider"}
 
 
-def run_names(provider: str) -> dict[str, tuple[str, str]]:
-    """The two AnnoCTR test runs and the two in-house runs of a provider."""
+def run_names(provider: str, candidate: str | None = None) -> dict[str, tuple[str, str]]:
+    """The two AnnoCTR test runs and the two in-house runs of a provider; the in-house ones only for a candidate."""
+    if candidate:
+        slug = re.sub(r"[^a-z0-9.]+", "-", candidate.lower()).strip("-.")
+        return {"inhouse": (f"candidate-{slug}-inhouse-1", f"candidate-{slug}-inhouse-2")}
     prefix = RUN_PREFIX[provider]
     return {"annoctr": (f"{prefix}-annoctr-1", f"{prefix}-annoctr-2"),
             "inhouse": (f"{prefix}-inhouse-1", f"{prefix}-inhouse-2")}
@@ -137,8 +146,11 @@ def run_exists(name: str) -> bool:
     return (EVAL / "runs" / name).exists() or (EVAL / "inhouse-runs" / name).exists()
 
 
-def check(environ: dict, dotenv: dict, provider: str = "vllm") -> tuple[dict, list[str]]:
+def check(environ: dict, dotenv: dict, provider: str = "vllm",
+          candidate: str | None = None) -> tuple[dict, list[str]]:
     """The settings the measurement runs with, and why it must not start."""
+    expected = candidate or QUALIFIED_VLLM_MODEL
+
     def get(key: str, default: str | None = None) -> str | None:
         return effective(key, environ, dotenv, default)
 
@@ -159,8 +171,9 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm") -> tuple[dict, li
         if not (get("VLLM_BASE_URL") or "").strip():
             problems.append("VLLM_BASE_URL is not set (in the environment or .env)")
         model = (get("VLLM_MODEL") or "").strip()
-        if model != QUALIFIED_VLLM_MODEL:
-            problems.append(f"VLLM_MODEL is {model!r}: the qualified model is {QUALIFIED_VLLM_MODEL!r}")
+        if model != expected:
+            which = "candidate" if candidate else "qualified model"
+            problems.append(f"VLLM_MODEL is {model!r}: the {which} is {expected!r}")
         thinking = (get("VLLM_ENABLE_THINKING") or "").strip().lower()
         if thinking not in ("false", "0", "no", "off"):
             problems.append(f"VLLM_ENABLE_THINKING is {thinking!r}: the qualified configuration has it off")
@@ -170,7 +183,7 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm") -> tuple[dict, li
         seed = (get("LLM_SEED") or "").strip()
         if seed != QUALIFIED_VLLM_SEED:
             problems.append(f"LLM_SEED is {seed!r}: the qualified configuration uses {QUALIFIED_VLLM_SEED}")
-        model_or_default = QUALIFIED_VLLM_MODEL
+        model_or_default = expected
         vision_allowed = ("", "auto", "vllm")
 
     temperature = get("LLM_TEMPERATURE")
@@ -188,7 +201,7 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm") -> tuple[dict, li
     elif vision not in vision_allowed:
         problems.append(f"VISION_PROVIDER is {vision!r}: figures would go to another provider than the text's")
 
-    for name in (n for pair in run_names(provider).values() for n in pair):
+    for name in (n for pair in run_names(provider, candidate).values() for n in pair):
         if run_exists(name):
             problems.append(f"run {name!r} already exists: a measurement uses fresh run names")
 
@@ -199,6 +212,8 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm") -> tuple[dict, li
         settings = {"provider": provider, "temperature": "0", "seed": QUALIFIED_VLLM_SEED,
                     "timeout": QUALIFIED_VLLM_TIMEOUT, "vision_provider": "vllm",
                     "model": model_or_default}
+        if candidate:
+            settings["candidate"] = candidate
     return settings, problems
 
 
@@ -220,11 +235,11 @@ def child_environment(settings: dict, environ: dict) -> dict:
 
 # ── the steps ────────────────────────────────────────────────────────────────
 
-def plan(python: str, provider: str = "vllm") -> list[tuple[str, list[str], bool]]:
+def plan(python: str, provider: str = "vllm", candidate: str | None = None) -> list[tuple[str, list[str], bool]]:
     """(label, argv, capture stdout). Only inhouse-compare prints its result."""
     ev = [python, "-m", "evaluation"]
-    annoctr, inhouse = run_names(provider)["annoctr"], run_names(provider)["inhouse"]
-    a1, a2 = annoctr
+    names = run_names(provider, candidate)
+    annoctr, inhouse = names.get("annoctr", ()), names["inhouse"]
     i1, i2 = inhouse
     steps: list[tuple[str, list[str], bool]] = []
     for name in annoctr:
@@ -233,7 +248,9 @@ def plan(python: str, provider: str = "vllm") -> list[tuple[str, list[str], bool
     for name in inhouse:
         steps.append((f"inhouse-run {name}", [*ev, "inhouse-run", "--name", name], False))
         steps.append((f"inhouse-score {name}", [*ev, "inhouse-score", "--name", name, "--from", "bundle"], False))
-    steps.append(("compare AnnoCTR", [*ev, "compare", "--a", a1, "--b", a2, "--task", "ttp"], False))
+    if annoctr:
+        steps.append(("compare AnnoCTR",
+                      [*ev, "compare", "--a", annoctr[0], "--b", annoctr[1], "--task", "ttp"], False))
     steps.append(("inhouse-compare", [*ev, "inhouse-compare",
                                       str(EVAL / "inhouse-runs" / i1 / "score-bundle.json"),
                                       str(EVAL / "inhouse-runs" / i2 / "score-bundle.json")], True))
@@ -271,10 +288,11 @@ def _llm_manifest(run_json: Path) -> dict | None:
 
 
 def summarise(settings: dict) -> dict:
-    """The summary of the four runs, read from the files the steps wrote."""
-    names = run_names(settings["provider"])
+    """The summary of the runs, read from the files the steps wrote."""
+    candidate = settings.get("candidate")
+    names = run_names(settings["provider"], candidate)
     annoctr = {}
-    for name in names["annoctr"]:
+    for name in names.get("annoctr", ()):
         score = _load(EVAL / "runs" / name / "score.json")
         annoctr[name] = {"documents_scored": score.get("documents_scored"),
                          "documents_failed": score.get("documents_failed"),
@@ -289,13 +307,12 @@ def summarise(settings: dict) -> dict:
                          "documents_unscored": score.get("documents_unscored"),
                          "micro": score.get("micro"),
                          "llm": _llm_manifest(EVAL / "inhouse-runs" / name / "run.json")}
-    a1, a2 = names["annoctr"]
     i1, i2 = names["inhouse"]
-    compare_file = EVAL / "compare" / f"{a1}__vs__{a2}__ttp.json"
     qualified = settings["provider"] == "vllm"
-    return {
+    summary = {
         "measured_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "decision": ("ADR-0100 (the qualified configuration; amends ADR-0094 item 11)" if qualified
+        "decision": (f"none yet: {candidate} is a candidate, measured on the in-house set only" if candidate
+                     else "ADR-0100 (the qualified configuration; amends ADR-0094 item 11)" if qualified
                      else "ADR-0094 item 11 (decision 13), the anthropic option"),
         "commit": git_head(),
         "provider": settings["provider"],
@@ -304,16 +321,20 @@ def summarise(settings: dict) -> dict:
         "llm_seed": int(settings["seed"]) if qualified else None,
         "vision_provider": settings["vision_provider"],
         "billed": not qualified,
-        "annoctr_test": {
-            "runs": annoctr,
-            "spread_technique_micro": spread(annoctr[a1]["technique_micro"], annoctr[a2]["technique_micro"]),
-            "compare": _load(compare_file).get("results") if compare_file.exists() else None,
-        },
         "inhouse": {
             "runs": inhouse,
             "spread_micro": inhouse_spread(inhouse[i1]["micro"] or {}, inhouse[i2]["micro"] or {}),
         },
     }
+    if annoctr:
+        a1, a2 = names["annoctr"]
+        compare_file = EVAL / "compare" / f"{a1}__vs__{a2}__ttp.json"
+        summary["annoctr_test"] = {
+            "runs": annoctr,
+            "spread_technique_micro": spread(annoctr[a1]["technique_micro"], annoctr[a2]["technique_micro"]),
+            "compare": _load(compare_file).get("results") if compare_file.exists() else None,
+        }
+    return summary
 
 
 def measure(steps: list[tuple[str, list[str], bool]], settings: dict, environ: dict,
@@ -418,6 +439,8 @@ def main(argv: list[str] | None = None, environ: dict | None = None,
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--provider", choices=PROVIDERS, default="vllm",
                         help="the configuration measured: vllm (the qualified one, ADR-0100) or anthropic (billed)")
+    parser.add_argument("--candidate", metavar="MODEL",
+                        help="another model of a vLLM-compatible server, not qualified: in-house set only")
     parser.add_argument("--dry-run", action="store_true", help="check, then print the commands; run nothing")
     parser.add_argument("--estimate", metavar="NAME", help="estimate the cost of a run already made")
     parser.add_argument("--price-in", type=float, help="USD per million input tokens (estimate, anthropic only)")
@@ -425,6 +448,8 @@ def main(argv: list[str] | None = None, environ: dict | None = None,
     parser.add_argument("--out-tokens-per-call", type=int,
                         help="assumed output tokens per LLM request (estimate; not recorded)")
     args = parser.parse_args(argv)
+    if args.candidate and args.provider != "vllm":
+        parser.error("--candidate needs --provider vllm")
 
     if args.estimate:
         result = estimate(args.estimate, args.out_tokens_per_call)
@@ -439,12 +464,12 @@ def main(argv: list[str] | None = None, environ: dict | None = None,
 
     environ = dict(os.environ) if environ is None else environ
     dotenv = read_dotenv(REPO / ".env") if dotenv is None else dotenv
-    settings, problems = check(environ, dotenv, args.provider)
+    settings, problems = check(environ, dotenv, args.provider, args.candidate)
     if problems:
         for p in problems:
             print(f"refused: {p}", file=sys.stderr)
         return 1
-    steps = plan(sys.executable, args.provider)
+    steps = plan(sys.executable, args.provider, args.candidate)
     if args.dry_run:
         print(f"settings: {settings}")
         for label, cmd, _ in steps:
