@@ -64,7 +64,7 @@ vi.mock('../../api/client', async () => ({
   exportToOpenCti: api.exportToOpenCti,
 }))
 
-function renderTopChrome(opts: { readOnly?: boolean; bundleValidation?: BundleValidation | null } = {}) {
+function renderTopChrome(opts: { readOnly?: boolean; bundleValidation?: BundleValidation | null; onDownloadSigned?: () => void } = {}) {
   const { readOnly = false, bundleValidation = 'validated' } = opts
   return render(
     <ThemeProvider>
@@ -81,6 +81,7 @@ function renderTopChrome(opts: { readOnly?: boolean; bundleValidation?: BundleVa
                 onCoverage={() => {}}
                 onFinalize={() => {}}
                 onDownload={() => {}}
+                onDownloadSigned={opts.onDownloadSigned}
                 onDownloadSummary={() => {}}
                 onPrintSummary={() => {}}
                 onDownloadSigma={() => {}}
@@ -478,5 +479,15 @@ describe('TopChrome — the OpenCTI export wiring (#1142)', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('The export was refused (HTTP 409).')
     expect(container.textContent).not.toContain('gateway')
+  })
+
+  it('offers the signed export only when the server can sign (#692)', () => {
+    const onDownloadSigned = vi.fn()
+    const { unmount } = renderTopChrome()
+    expect(screen.queryByRole('button', { name: 'Signed' })).toBeNull()
+    unmount()
+    renderTopChrome({ onDownloadSigned })
+    fireEvent.click(screen.getByRole('button', { name: 'Signed' }))
+    expect(onDownloadSigned).toHaveBeenCalledOnce()
   })
 })

@@ -373,6 +373,15 @@ export async function fetchBundleWithVerdict(
   }
 }
 
+/** GET /api/jobs/{id}/bundle/signed (#692): the export and its signature in one ZIP, kept as the
+ *  server wrote it — a file written again here would no longer match its signature. */
+export async function downloadSignedBundle(id: string): Promise<{ blob: Blob; filename: string }> {
+  const res = await apiFetch(`${BASE}/jobs/${encodeURIComponent(id)}/bundle/signed`)
+  if (!res.ok) await throwAnswerError(res)
+  const filename = /;\s*filename="([^"]+)"/i.exec(res.headers.get('content-disposition') ?? '')?.[1]
+  return { blob: await res.blob(), filename: filename ?? 'bundle_stix_signed.zip' }
+}
+
 /** GET /api/jobs/{id}/bundle/meta (ADR-0111): the verdict, the stored export
  *  mode and the review counts, before the analyst chooses an export. */
 export const fetchBundleMeta = (id: string) => req<BundleMeta>(`/jobs/${encodeURIComponent(id)}/bundle/meta`)

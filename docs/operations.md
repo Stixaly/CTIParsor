@@ -540,6 +540,8 @@ The endpoint answers while the database is down: `ctiparsor_database_up` is
 | `ctiparsor_queued_jobs{priority}`, `ctiparsor_oldest_queued_job_age_by_priority_seconds{priority}` | `queued` jobs of each priority (`low`, `normal`, `high`), and the age of the oldest; 0 when there is none |
 | `ctiparsor_workers{state}` | worker loops: `busy`, `idle`, `stale` (the rule of `GET /api/queue/status`) |
 | `ctiparsor_bundles{validation}` | stored STIX bundles per Stage 5 verdict: `validated`, `unverified` (the JSON schemas were missing), `unknown` (no verdict stored) or `invalid` (refused, not served); every label is listed, at 0 when none — an installation without the schemas sees its `unverified` series (ADR-0111, #930) |
+| `ctiparsor_bundle_lint_findings{rule}` | [consistency findings](stix-output.md#bundle-consistency-checks-963) of the stored bundles, per rule, those of a refused bundle excluded; every rule is listed, at 0 when none. No name and no id of a report is in it |
+| `ctiparsor_bundles_linted` | stored bundles whose consistency report was written with them (a bundle stored before this version has none until it is rebuilt) |
 | `ctiparsor_database_up` | 1 when PostgreSQL answers `SELECT 1`, else 0 |
 | `ctiparsor_state_dir_free_bytes`, `ctiparsor_state_dir_total_bytes` | free and total bytes of the filesystem holding the state directory |
 | `ctiparsor_backup_last_attempt_ok` | 1 when the last backup attempt succeeded, 0 when it failed; absent without a status file |

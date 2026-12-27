@@ -303,6 +303,8 @@ class BundleMeta(ApiResponse):
     counts: dict[str, ReviewCounts] = Field(description="Per-state row counts, keyed 'entities' and 'relationships'.")
     unreviewed: dict[str, int] = Field(description="Rows that ship in mode all but not in reviewed_only "
                                                  "(the pending ones), per table.")
+    signed_export: bool | None = Field(None, description="True when a signing key is configured: GET "
+                                       "/bundle/signed answers (#692). Absent otherwise.")
 
 
 class BundleLintFinding(ApiResponse):

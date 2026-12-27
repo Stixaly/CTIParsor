@@ -37,6 +37,7 @@ from api.paths import state_dir
 from api.response_models.jobs import JobStatus
 from api.routes.queue import _seconds_since, load_workers, waiting_by_priority
 from pipeline import overrides as pipeline_overrides
+from pipeline.bundle_lint import lint_bundle
 from pipeline.orchestrator import STAGES
 
 router = APIRouter(tags=["metrics"])
@@ -205,8 +206,28 @@ def _job_families(conn) -> list[Family]:
     for verdict in BUNDLE_VALIDATIONS:
         bundles.add(bundle_counts[verdict], validation=verdict)
 
+    # The consistency findings of the bundles served, per rule (#963).  Counts only: no name, no id.
+    lint_counts = dict.fromkeys(lint_bundle({"objects": []}, None)["counts"], 0)
+    linted = 0
+    for row in conn.execute(
+        "SELECT c.key AS rule, SUM(c.value::bigint) AS findings, COUNT(*) AS bundles "
+        "FROM jobs, jsonb_each_text(CASE jsonb_typeof(bundle_lint_counts) WHEN 'object' "
+        "THEN bundle_lint_counts END) AS c "
+        "WHERE bundle_json IS NOT NULL AND bundle_validation IS DISTINCT FROM 'invalid' GROUP BY c.key"
+    ).fetchall():
+        if row["rule"] in lint_counts:
+            lint_counts[row["rule"]] = int(row["findings"])
+            linted = max(linted, row["bundles"])
+    lint_findings = Family("ctiparsor_bundle_lint_findings",
+                           "Consistency findings of the stored bundles, by rule (GET /api/jobs/{id}/bundle/lint).")
+    for rule, count in lint_counts.items():
+        lint_findings.add(count, rule=rule)
+    lint_bundles = Family("ctiparsor_bundles_linted",
+                          "Stored bundles whose consistency report was written with them.")
+    lint_bundles.add(linted)
+
     return [jobs, failed, degraded_stages, failed_stages, partial_reads, oldest_age, waiting, waiting_age,
-            worker_family, bundles]
+            worker_family, bundles, lint_findings, lint_bundles]
 
 
 def _stage_report(run_config_json: str | None) -> list:

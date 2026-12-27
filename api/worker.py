@@ -27,6 +27,7 @@ from api.logging_config import error_text, get_logger, one_line
 logger = get_logger(__name__)
 
 from api.baseline_store import baseline_sha256, load_baseline, objects_by_id, validate_in_worker
+from api.bundle_lint_store import report_columns
 from api.db import (
     EVENT_DONE,
     EVENT_QUEUED,
@@ -267,6 +268,7 @@ def _finalize_job(
         "heartbeat_at = CASE WHEN status='processing' THEN NULL ELSE heartbeat_at END, "
     )
     errors_json = _validation_errors_json(validation_errors)
+    lint = report_columns(job_id, bundle_json, ledger_json)
     with _lock:
         with get_conn() as conn:
             with transaction(conn):
@@ -277,9 +279,10 @@ def _finalize_job(
                         conn.execute(
                             "UPDATE jobs SET bundle_json=?, bundle_ledger_json=?, bundle_validation=?, "
                             "bundle_validation_errors=?, bundle_build_json=?, "
+                            "bundle_lint_json=?, bundle_lint_counts=?, "
                             "bundle_review_revision=review_revision, "
                             + _LEASE_OUT + "status=?, updated_at=? WHERE id=?",
-                            (bundle_json, ledger_json, validation, errors_json, build_json, status, now_iso(),
+                            (bundle_json, ledger_json, validation, errors_json, build_json, *lint, status, now_iso(),
                              job_id),
                         )
                     else:
@@ -293,10 +296,11 @@ def _finalize_job(
                         cur = conn.execute(
                             "UPDATE jobs SET bundle_json=?, bundle_ledger_json=?, bundle_validation=?, "
                             "bundle_validation_errors=?, bundle_build_json=?, "
+                            "bundle_lint_json=?, bundle_lint_counts=?, "
                             "bundle_review_revision=review_revision, "
                             + _LEASE_OUT + "status=?, updated_at=? "
                             "WHERE id=? AND worker_id=? AND status<>'cancelled' AND status<>'completed'",
-                            (bundle_json, ledger_json, validation, errors_json, build_json, status, now_iso(),
+                            (bundle_json, ledger_json, validation, errors_json, build_json, *lint, status, now_iso(),
                              job_id, owner_worker_id),
                         )
                     else:
@@ -2225,6 +2229,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     # raised before the transaction, so nothing was published.
     # The commit follows the rename: a mark tells the next process, should this one
     # fail or die between the two, to bring the file back to the stored bundle (#1508).
+    lint = report_columns(job_id, bundle_json, ledger_json)
     tmp, final = stage_export(bundle_json, out_path, validation)
     mark: Path | None = None
     try:
@@ -2235,13 +2240,15 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
                         _lock_undecided_relationships(conn, job_id)
                     published = conn.execute(
                         "UPDATE jobs SET bundle_json=?, bundle_ledger_json=?, bundle_validation=?, "
-                        "bundle_validation_errors=?, bundle_build_json=?, bundle_review_revision=?, "
+                        "bundle_validation_errors=?, bundle_build_json=?, "
+                        "bundle_lint_json=?, bundle_lint_counts=?, "
+                        "bundle_review_revision=?, "
                         "status = CASE WHEN ? THEN 'completed' WHEN ? AND status = 'completed' THEN 'for_review' "
                         "ELSE status END, updated_at=? "
                         "WHERE id=? AND (bundle_review_revision IS NULL OR bundle_review_revision <= ?) "
                         "AND review_revision = ? "
                         "AND status NOT IN ('uploaded','queued','processing')",
-                        (bundle_json, ledger_json, *verdict, build, revision, not quick and not invalid, invalid,
+                        (bundle_json, ledger_json, *verdict, build, *lint, revision, not quick and not invalid, invalid,
                          now_iso(), job_id, revision, revision),
                     ).rowcount == 1
                     if published and (newly_held or released):

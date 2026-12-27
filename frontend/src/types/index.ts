@@ -807,6 +807,8 @@ export interface BundleMeta {
   export_mode: ExportMode
   counts: { entities: ReviewCounts; relationships: ReviewCounts }
   unreviewed: { entities: number; relationships: number }
+  /** True when the server holds a signing key (#692); absent otherwise. */
+  signed_export?: boolean | null
 }
 
 // ── Bundle status (#1063, async finalize) ────────────────────────────────────
