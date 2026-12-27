@@ -17,7 +17,6 @@ import http.client
 import json
 import os
 import re
-import ssl
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -35,6 +34,7 @@ from api.opencti_client import (
     _PinnedHTTPConnection,
     _PinnedHTTPSConnection,
     check_url,
+    tls_context,
 )
 from pipeline.webhook_signature import (
     EVENT_ID_HEADER,
@@ -132,7 +132,7 @@ def _post(url: str, body: bytes, headers: dict[str, str]) -> tuple[int, str | No
     conn: http.client.HTTPConnection
     if dest.scheme == "https":
         conn = _PinnedHTTPSConnection(dest.ips[0], hostname=dest.host, port=dest.port, timeout=TIMEOUT_S,
-                                      context=ssl.create_default_context())
+                                      context=tls_context())
     else:                                        # a dev-allowlisted loopback host
         conn = _PinnedHTTPConnection(dest.ips[0], hostname=dest.host, port=dest.port, timeout=TIMEOUT_S)
     alarm = None

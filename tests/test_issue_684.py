@@ -406,3 +406,21 @@ def test_the_command_line_check(tmp_path):
     ok, bad = run(good), run("v1=" + "0" * 64)
     assert ok.returncode == 0 and "VALID" in ok.stdout and "k" * 32 not in ok.stdout + ok.stderr
     assert bad.returncode == 1 and "signature_mismatch" in bad.stdout
+
+
+def test_the_outgoing_clients_refuse_a_tls_older_than_1_2(monkeypatch):
+    import ssl
+
+    from api import opencti_client, taxii_client, webhooks
+    real = ssl.create_default_context
+
+    def permissive(*args, **kwargs):            # a system policy that still allows the old versions
+        context = real(*args, **kwargs)
+        context.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+        return context
+
+    monkeypatch.setattr(ssl, "create_default_context", permissive)
+    context = opencti_client.tls_context()
+    assert context.minimum_version == ssl.TLSVersion.TLSv1_2
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+    assert webhooks.tls_context is taxii_client.tls_context is opencti_client.tls_context

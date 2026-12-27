@@ -541,6 +541,13 @@ def _read_capped(resp: http.client.HTTPResponse, cap: int) -> bytes:
     return b"".join(chunks)
 
 
+def tls_context() -> ssl.SSLContext:
+    """Python's default checks, with TLS 1.2 as the oldest version whatever the system allows."""
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
+
+
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     """HTTPS to the ORIGIN hostname (SNI and certificate check against it), dialed
     to `dial_ip`, an address check_url has just verified."""
@@ -1051,7 +1058,7 @@ class OpenCTIClient:
             else env_int("OPENCTI_MAX_RESPONSE_BYTES", default=DEFAULT_MAX_RESPONSE_BYTES)
         self._max_redirects = max_redirects if max_redirects is not None \
             else env_int("OPENCTI_MAX_REDIRECTS", default=DEFAULT_MAX_REDIRECTS)
-        self._ssl_context = ssl.create_default_context()
+        self._ssl_context = tls_context()
         # The address that answered the preview: its next requests start with it.
         self._preview_ip: str | None = None
 

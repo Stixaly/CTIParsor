@@ -49,6 +49,7 @@ from api.opencti_client import (
     _PinnedTransport,
     _resolve_all,
     parse_json_bounded,
+    tls_context,
 )
 from api.opencti_client import (
     DestinationError as _OpenCTIDestinationError,
@@ -914,7 +915,7 @@ class TaxiiClient:
                 "",
             )).rstrip("/")
 
-        self._ssl_context = ssl.create_default_context()
+        self._ssl_context = tls_context()
         if not config.tls_verify:
             self._ssl_context.check_hostname = False
             self._ssl_context.verify_mode = ssl.CERT_NONE
