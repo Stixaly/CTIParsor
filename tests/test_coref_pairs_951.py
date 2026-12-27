@@ -1,0 +1,87 @@
+"""The minimal pairs of the references, and the value of a right one for Stage 3d (#951)."""
+import json
+
+import pytest
+
+from evaluation import coref_pairs_951 as c
+
+GOLD = {
+    "doc_id": "d1", "layers": ["entities", "relations"],
+    "entities": [{"type": "threat_actor", "value": "Alder Wolf", "aliases": []},
+                 {"type": "threat_actor", "value": "Birch Fox", "aliases": []},
+                 {"type": "malware", "value": "Oldrat", "aliases": []}],
+    "relations": [
+        {"source": "Alder Wolf", "type": "uses", "target": "Oldrat", "quote": "The group used Oldrat.",
+         "anaphora": {"end": "source", "words": "the group"}},
+        {"source": "Alder Wolf", "type": "drops", "target": "Oldrat", "quote": "The group used Oldrat.",
+         "anaphora": {"end": "target", "words": "Oldrat"}},                       # no second malware for a twin
+        {"source": "Alder Wolf", "type": "targets", "target": "a bank", "quote": "Alder Wolf hit a bank.",
+         "anaphora": False},
+        {"source": "Alder Wolf", "type": "targets", "target": "Oldrat", "quote": "Not in the text.",
+         "anaphora": {"end": "source", "words": "Not"}},
+        {"source": "Alder Wolf", "type": "exploits", "target": "Oldrat", "quote": "The group used Oldrat.",
+         "anaphora": {"end": "source", "words": "both campaigns"}}]}
+TEXT = "Birch Fox is older. Alder Wolf hit a bank.\nThe group used Oldrat."
+
+
+def _chain(entity: str, start: int, end: int) -> str:
+    mention = {"surface": "The group", "start": start, "end": end}
+    return json.dumps({"chains": [{"entity": entity, "mentions": [mention]}]})
+
+
+def test_the_pairs_come_by_two_in_both_languages():
+    seen = [(k.pair, k.lang) for k in c.CASES]
+    assert all(seen.count(s) == 2 for s in seen) and {lang for _, lang in seen} == {"en", "fr"}
+    for case in c.CASES:
+        text, start, end = c.plain(case)
+        assert "[[" not in text and text[start:end] in case.text
+        assert case.answer == c.OPEN or any(case.answer == v for v, _ in case.names)
+        assert all(v in text for v, _ in case.names if v == case.answer)
+
+
+def test_the_rules_never_name_the_wrong_group_and_read_no_french():
+    totals = c.run_pairs("local")["totals"]
+    assert totals["en"] == {"right": 7, "not seen": 2, "held open": 1}
+    assert totals["fr"] == {"not seen": 10}                  # a known limit, published in docs/eval/coref-pairs-951.md
+
+
+@pytest.mark.parametrize("named, expected", [("Alder Wolf", "right"), ("Birch Fox", "wrong name")])
+def test_a_model_answer_is_scored_on_the_name(named, expected):
+    case = next(k for k in c.CASES if k.pair == "cited third party" and k.lang == "en" and k.answer == "Alder Wolf")
+    case = c.Case(case.pair, "en", case.text, case.answer, c._TWO)
+    _, start, end = c.plain(case)
+    answer = _chain(named, start, end)
+    assert c.outcome(case, "llm", lambda s, u: answer) == expected
+
+
+def test_guessing_between_two_groups_is_not_right():
+    case = next(k for k in c.CASES if k.pair == "second group" and k.lang == "en" and k.answer == c.OPEN)
+    _, start, end = c.plain(case)
+    answer = _chain("Birch Fox", start, end)
+    assert c.outcome(case, "llm", lambda s, u: answer) == "guessed"
+
+
+def test_only_a_reference_that_can_be_asked_is_asked():
+    claims, left = c.claims_of(GOLD, TEXT)
+    assert [k.triple(False) for k in claims] == [("Alder Wolf", "uses", "Oldrat")]
+    assert claims[0].triple(True) == ("Birch Fox", "uses", "Oldrat")
+    assert left == {"no other entity of that type": 1, "the sentence is not in the text as written": 1,
+                    "the reference is outside the sentence": 1}
+
+
+def test_the_annotated_name_reaches_the_prompt_only_in_its_arm(monkeypatch, tmp_path):
+    prompts: list[str] = []
+
+    def llm(system, user):
+        if "coreference" in system:
+            return json.dumps({"chains": []})
+        prompts.append(user)
+        return json.dumps([{"n": 1, "verified": "Birch Fox —" not in user, "quote": "The group used Oldrat."}])
+
+    doc = c.inhouse.InhouseDoc("d1", tmp_path / "source.txt", GOLD, frozenset({"relations"}))
+    monkeypatch.setattr(c.inhouse, "load", lambda root: [doc])
+    report = c.run_bound(tmp_path, lambda d: TEXT, llm)
+    assert report["claims"] == 1 and report["resolution"] == {"eligible": 1}
+    helped = ['"the group" = "Alder Wolf"' in p for p in prompts]
+    assert len(prompts) == 6 and helped == [False, False, False, False, True, False]
+    assert sum(report["arms"]["annotated"]["right"].values()) == 1
