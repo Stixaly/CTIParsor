@@ -241,7 +241,7 @@ _CLAIM_JOB_SQL = (
     " SELECT id"
     " FROM jobs"
     " WHERE status = 'queued'"
-    " ORDER BY created_at ASC, id ASC"
+    " ORDER BY COALESCE(queue_from, created_at) ASC, id ASC"   # queue_from: the priority (#683)
     " FOR UPDATE SKIP LOCKED"
     " LIMIT 1"
     ") "
@@ -301,7 +301,9 @@ def _fail_job_if_still_processing(job_id: str, error: str) -> bool:
 
 
 def claim_next_queued(worker_id: str = WORKER_ID) -> tuple[str, str, str] | None:
-    """Claim the oldest queued job for *worker_id*: (job_id, file_path, original_filename), or None.
+    """Claim the next queued job for *worker_id*: (job_id, file_path, original_filename), or None.
+
+    The next one is the oldest, once a priority has moved its place (pipeline/queue_priority.py).
 
     Uses an atomic CTE with ``FOR UPDATE SKIP LOCKED`` so concurrent workers
     never contend on the same row.  A job whose uploaded file is gone is marked

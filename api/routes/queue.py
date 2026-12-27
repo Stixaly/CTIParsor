@@ -20,6 +20,7 @@ from api.db import backend, get_conn
 from api.queue_loop import LEASE_TIMEOUT_S, role
 from api.response_models.queue import QueueStatus
 from api.worker import _QUEUE_MAX_DEPTH
+from pipeline import queue_priority
 
 router = APIRouter(prefix="/api", tags=["queue"])
 
@@ -98,6 +99,18 @@ def load_workers(conn) -> list[dict]:
     return _workers(loop_rows, job_rows)
 
 
+def waiting_by_priority(conn) -> dict[str, dict]:
+    """The queued jobs of each priority: how many, and how long the oldest has waited (None when there is none).
+
+    Shared by GET /api/queue/status and GET /metrics."""
+    rows = {r["priority"]: r for r in conn.execute(
+        "SELECT priority, COUNT(*) AS n, MIN(created_at) AS oldest FROM jobs WHERE status='queued' GROUP BY priority"
+    ).fetchall()}
+    return {label: {"depth": rows[level]["n"] if level in rows else 0,
+                    "oldest_seconds": _seconds_since(rows[level]["oldest"]) if level in rows else None}
+            for level, label in queue_priority.LABELS.items()}
+
+
 @router.get("/queue/status", response_model=QueueStatus, response_model_exclude_unset=True)
 def get_queue_status():
     """Return a snapshot of queue depth, job counts, and every worker loop's liveness."""
@@ -111,6 +124,7 @@ def get_queue_status():
             "SELECT id, created_at FROM jobs WHERE status='queued' ORDER BY created_at ASC LIMIT 1"
         ).fetchone()
 
+        waiting = waiting_by_priority(conn)
         workers = load_workers(conn)
 
     queue_depth = counts.get("queued", 0)
@@ -124,6 +138,7 @@ def get_queue_status():
             "max_depth": _QUEUE_MAX_DEPTH,
             "oldest_queued_job_id": oldest["id"] if oldest else None,
             "oldest_queued_seconds": _seconds_since(oldest["created_at"]) if oldest else None,
+            "by_priority": waiting,
         },
         "workers": workers,
         "worker_summary": _summary(workers),

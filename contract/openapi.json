@@ -1246,6 +1246,17 @@
         "string"
       ]
     },
+    "GET /api/jobs response:200[].priority": {
+      "enum": [
+        "high",
+        "low",
+        "normal"
+      ],
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
     "GET /api/jobs response:200[].relationship_count": {
       "required": true,
       "types": [
@@ -1544,6 +1555,17 @@
     },
     "GET /api/jobs/{} response:200.pipeline_mode": {
       "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{} response:200.priority": {
+      "enum": [
+        "high",
+        "low",
+        "normal"
+      ],
+      "required": false,
       "types": [
         "string"
       ]
@@ -6054,6 +6076,31 @@
       "required": true,
       "types": [
         "object"
+      ]
+    },
+    "GET /api/queue/status response:200.queue.by_priority": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/queue/status response:200.queue.by_priority{*}": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/queue/status response:200.queue.by_priority{*}.depth": {
+      "required": true,
+      "types": [
+        "integer"
+      ]
+    },
+    "GET /api/queue/status response:200.queue.by_priority{*}.oldest_seconds": {
+      "required": true,
+      "types": [
+        "null",
+        "number"
       ]
     },
     "GET /api/queue/status response:200.queue.depth": {
@@ -14117,6 +14164,66 @@
       "media": []
     },
     "POST /api/upload response:503": {
+      "media": []
+    },
+    "PUT /api/jobs/{}/priority": {
+      "deprecated": false
+    },
+    "PUT /api/jobs/{}/priority body": {
+      "media": [
+        "application/json"
+      ],
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "PUT /api/jobs/{}/priority body.priority": {
+      "enum": [
+        "high",
+        "low",
+        "normal"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/jobs/{}/priority param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/jobs/{}/priority response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "PUT /api/jobs/{}/priority response:200.job_id": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/jobs/{}/priority response:200.priority": {
+      "enum": [
+        "high",
+        "low",
+        "normal"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/jobs/{}/priority response:404": {
+      "media": []
+    },
+    "PUT /api/jobs/{}/priority response:409": {
       "media": []
     },
     "PUT /api/relationship-policy": {

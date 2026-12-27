@@ -14,6 +14,8 @@ export type JobStatus =
   | 'failed'
   | 'cancelled'
 
+export type JobPriority = 'low' | 'normal' | 'high'
+
 export interface Job {
   id: string
   original_filename: string
@@ -25,6 +27,8 @@ export interface Job {
   relationship_count?: number
   tlp_level?: string | null
   pap_level?: string | null
+  /** The report's place in the queue (#683). */
+  priority?: JobPriority
   pipeline_mode?: PipelineMode
   /** Only on enrich jobs (ADR-0090). */
   enrichment?: JobEnrichment

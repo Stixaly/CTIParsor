@@ -1,6 +1,6 @@
 import { Loader2, AlertTriangle, Ban, X } from 'lucide-react'
 import { useSSE } from '../../hooks/useSSE'
-import type { Job } from '../../types'
+import type { Job, JobPriority } from '../../types'
 import { stageOrder } from '../../types'
 
 const MONO = "'JetBrains Mono', ui-monospace, monospace"
@@ -40,7 +40,10 @@ interface Props {
    *  child job from the kept source.  Without it the cancelled card has no
    *  "Run again" button. */
   onRerun?: () => void
-  /** True while a writer request for this job (delete, cancel, rerun) is in
+  /** Change the place of a report that waits (#683).  Without it the card shows
+   *  the priority of a report only when it is not the normal one. */
+  onPriority?: (priority: JobPriority) => void
+  /** True while a writer request for this job (delete, cancel, rerun, priority) is in
    *  flight (#1240): Remove / Cancel / Run again are disabled, so a double
    *  click cannot send a second request. */
   busy?: boolean
@@ -58,11 +61,13 @@ const ghostBtn: React.CSSProperties = {
   flexShrink: 0,
 }
 
-export default function ActivityCard({ job, relTime, onViewProgress, onDelete, onCancel, onRerun, busy = false }: Props) {
+export default function ActivityCard({ job, relTime, onViewProgress, onDelete, onCancel, onRerun, onPriority, busy = false }: Props) {
   const isFailed = job.status === 'failed'
   const isCancelled = job.status === 'cancelled'
   // The run can still be stopped: queued or processing, and the page gave a handler.
   const cancellable = onCancel !== undefined && (job.status === 'queued' || job.status === 'processing')
+  const waiting = job.status === 'queued'
+  const priority = job.priority ?? 'normal'
   // A finished run (failed or cancelled) has no rail to follow anymore.
   const showRail = !isFailed && !isCancelled
 
@@ -162,6 +167,25 @@ export default function ActivityCard({ job, relTime, onViewProgress, onDelete, o
             >
               View progress →
             </button>
+            {waiting && onPriority ? (
+              <label style={{ fontSize: 11, color: 'var(--ink-3)' }}>
+                Priority{' '}
+                <select
+                  value={priority}
+                  disabled={busy}
+                  aria-label={`Priority of ${job.original_filename}`}
+                  title="A high report overtakes the ones that have not waited long; it never stops a running one"
+                  onChange={e => onPriority(e.target.value as JobPriority)}
+                  style={{ ...ghostBtn, padding: '1px 4px' }}
+                >
+                  <option value="low">Low</option>
+                  <option value="normal">Normal</option>
+                  <option value="high">High</option>
+                </select>
+              </label>
+            ) : waiting && priority !== 'normal' && (
+              <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>{priority === 'high' ? 'High' : 'Low'} priority</span>
+            )}
             {cancellable && (
               <button
                 onClick={onCancel}

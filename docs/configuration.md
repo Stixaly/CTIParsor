@@ -860,6 +860,10 @@ feature** (it was 50 MB). Behind another proxy, allow as much: 72 MiB, that is
 # Reports allowed to wait once every slot is busy; beyond it an upload gets
 # HTTP 503 instead of being silently dropped.  0 = unbounded.
 # API_QUEUE_MAX_DEPTH=50
+# What one level of priority is worth in the queue, in minutes: a "high" report is
+# taken as if it had been sent that much earlier, a "low" one that much later.
+# So no report waits for ever behind urgent ones.  Read when a priority is changed.
+# QUEUE_PRIORITY_HEAD_START_MIN=240
 
 # Delete finished jobs (rows and files) idle for more than N days.  0 = never.
 # Queued and running jobs are never swept.  A report is idle when nothing has

@@ -57,7 +57,10 @@ reader or a token: add `-H "Authorization: Bearer ctp_..."` to the `curl`. Only
 { "role": "api", "backend": "postgresql",
   "counts": { "queued": 0, "processing": 0, "failed": 0 },
   "queue": { "depth": 0, "max_depth": 50,
-             "oldest_queued_job_id": null, "oldest_queued_seconds": null },
+             "oldest_queued_job_id": null, "oldest_queued_seconds": null,
+             "by_priority": { "low": { "depth": 0, "oldest_seconds": null },
+                              "normal": { "depth": 0, "oldest_seconds": null },
+                              "high": { "depth": 0, "oldest_seconds": null } } },
   "workers": [ { "worker_id": "df6e6f3dc69f:7:e49bd3", "state": "idle", "role": "worker",
                  "max_concurrent": 1, "app_version": "0.2.0",
                  "started_at": "2026-10-31T23:52:06.970369+00:00", "running_jobs": 0,
@@ -76,7 +79,7 @@ reader or a token: add `-H "Authorization: Bearer ctp_..."` to the `curl`. Only
 - `queue.depth` against `queue.max_depth` (`API_QUEUE_MAX_DEPTH`, 50; 0 = no
   limit). At the limit, an upload, a pasted text or a URL capture is answered
   503 ("The processing queue is full") and that report is marked failed.
-  `oldest_queued_seconds`: how long the next report has waited.
+  `oldest_queued_seconds`: how long the oldest report has waited.
 - `workers`: one entry per queue loop that runs. Each loop writes its row in
   the database when it starts and every `WORKER_HEARTBEAT_S` (30 s), busy or
   idle, and deletes it when it stops cleanly (`docker compose stop`, a smaller
@@ -277,6 +280,30 @@ A report kept by the sweep keeps its rows, decisions and files. The sweep logs
 - Measure it on your host: `docker compose run --rm dev python
   scripts/measure_cold_start.py` ([deployment.md](deployment.md#5-workers-and-memory)).
 - `API_QUEUE_MAX_DEPTH` bounds the wait: past it, uploads get a 503.
+- An urgent report: set its priority to High on its card of the dashboard, or with
+  `PUT /api/jobs/{id}/priority` (role `analyst`). See [Priority of a waiting
+  report](#priority-of-a-waiting-report).
+
+### Priority of a waiting report
+
+A report is `low`, `normal` (the default) or `high`. One level is a head start of
+`QUEUE_PRIORITY_HEAD_START_MIN` minutes (240): the queue takes a high report as if it
+had been sent four hours earlier, and a low one as if it had been sent four hours
+later. Reports of one level leave in the order they arrived.
+
+- A normal report is only ever overtaken by the high ones sent in the four hours after
+  it, a low one by the high ones of the eight hours after it. A constant flow of urgent
+  reports does not hold it back for longer.
+- The other side of that rule: a high report does not overtake a normal one that was
+  sent more than four hours before it.
+- A report that has started is never stopped for another one, and its priority no longer
+  changes (409).
+- A report given back by a worker that died keeps its priority and its place.
+- Every change is in the audit log, with the priority before and after.
+- A new value of the setting applies to the next changes of priority, not to the reports
+  already moved. A rerun starts at `normal`.
+- `GET /api/queue/status` (`queue.by_priority`) and `/metrics` give the number of waiting
+  reports of each priority and how long the oldest has waited.
 
 ## Backups
 
@@ -509,6 +536,7 @@ The endpoint answers while the database is down: `ctiparsor_database_up` is
 | `ctiparsor_jobs_with_failed_stages` | jobs whose stage report holds a `failed` stage |
 | `ctiparsor_jobs_with_partial_reads{stage}` | jobs whose stage report holds a `partial_reads` entry for that stage — a bound made the stage read the document only in part (#940, ADR-0110); every stage id is listed, at 0 when none |
 | `ctiparsor_oldest_queued_job_age_seconds` | age of the oldest `queued` job; 0 when the queue is empty |
+| `ctiparsor_queued_jobs{priority}`, `ctiparsor_oldest_queued_job_age_by_priority_seconds{priority}` | `queued` jobs of each priority (`low`, `normal`, `high`), and the age of the oldest; 0 when there is none |
 | `ctiparsor_workers{state}` | worker loops: `busy`, `idle`, `stale` (the rule of `GET /api/queue/status`) |
 | `ctiparsor_bundles{validation}` | stored STIX bundles per Stage 5 verdict: `validated`, `unverified` (the JSON schemas were missing), `unknown` (no verdict stored) or `invalid` (refused, not served); every label is listed, at 0 when none — an installation without the schemas sees its `unverified` series (ADR-0111, #930) |
 | `ctiparsor_database_up` | 1 when PostgreSQL answers `SELECT 1`, else 0 |

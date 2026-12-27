@@ -76,6 +76,7 @@ is not falsely marked `recognised` instead of running.
 | 38 | `inference_tests.candidate_vision_provider` / `candidate_vision_model` (the figures' provider and model a test was asked for); existing rows stay NULL | 0155 (#1452) |
 | 39 | `rate_limits` (the counters of the API's rate limits, shared by its processes; UNLOGGED); no existing table changes | #1577 |
 | 40 | `export_destinations.max_pap`: the most restrictive PAP a destination accepts; existing rows get AMBER | 0118 (#677) |
+| 41 | `jobs.priority` (0 low, 1 normal, 2 high; default 1) and `jobs.queue_from`, the time the queue takes the report from when it is not `created_at` | 0046 (#683) |
 
 Index builds in a migration run inside its transaction — `CREATE INDEX`, not
 `CONCURRENTLY`, which PostgreSQL refuses inside a transaction block and which

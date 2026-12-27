@@ -29,6 +29,17 @@ class ExtractionScope(ApiResponse):
 _SCOPE_DESCRIPTION = "The STIX types the report extracts (ADR-0117); null = every type."
 
 
+JobPriority = Literal["low", "normal", "high"]
+_PRIORITY_DESCRIPTION = "The job's place in the queue (#683): low, normal or high."
+
+
+class PriorityResult(ApiResponse):
+    """PUT /api/jobs/{id}/priority."""
+
+    job_id: str
+    priority: JobPriority
+
+
 class JobSummary(ApiResponse):
     """One entry of GET /api/jobs."""
 
@@ -47,6 +58,7 @@ class JobSummary(ApiResponse):
     # versioned contract carry them, not only the detail's.
     entity_count: int
     relationship_count: int
+    priority: JobPriority = Field(default="normal", description=_PRIORITY_DESCRIPTION)
 
 
 class ExcludedObject(ApiResponse):
@@ -131,6 +143,7 @@ class JobDetail(ApiResponse):
     extraction_scope: ExtractionScope | None = Field(description=_SCOPE_DESCRIPTION)
     entity_count: int
     relationship_count: int
+    priority: JobPriority = Field(default="normal", description=_PRIORITY_DESCRIPTION)
     enrichment: EnrichmentSummary | None = None
     stages: list[StageRecord] | None = None
     run_config: JsonValue | None = None

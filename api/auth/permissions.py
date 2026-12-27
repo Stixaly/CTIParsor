@@ -52,6 +52,7 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/jobs/{job_id}/baseline/intake"): "reader",
     ("PATCH", "/api/jobs/{job_id}"): "analyst",
     ("POST", "/api/jobs/{job_id}/cancel"): "analyst",
+    ("PUT", "/api/jobs/{job_id}/priority"): "analyst",
     ("POST", "/api/jobs/{job_id}/finalize"): "analyst",
     ("DELETE", "/api/jobs/{job_id}"): "analyst",
     ("GET", "/api/jobs/{job_id}/source"): "reader",

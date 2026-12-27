@@ -35,7 +35,7 @@ from api.db import get_conn
 from api.logging_config import error_text, get_logger
 from api.paths import state_dir
 from api.response_models.jobs import JobStatus
-from api.routes.queue import _seconds_since, load_workers
+from api.routes.queue import _seconds_since, load_workers, waiting_by_priority
 from pipeline import overrides as pipeline_overrides
 from pipeline.orchestrator import STAGES
 
@@ -171,6 +171,15 @@ def _job_families(conn) -> list[Family]:
     age = _seconds_since(oldest["created_at"]) if oldest else None
     oldest_age.add(age or 0.0)
 
+    waiting = Family("ctiparsor_queued_jobs", "Jobs in the queue, by priority.")
+    waiting_age = Family(
+        "ctiparsor_oldest_queued_job_age_by_priority_seconds",
+        "Seconds since the oldest queued job of the priority was created; 0 when there is none.",
+    )
+    for label, group in waiting_by_priority(conn).items():
+        waiting.add(group["depth"], priority=label)
+        waiting_age.add(group["oldest_seconds"] or 0.0, priority=label)
+
     workers = load_workers(conn)
     worker_family = Family(
         "ctiparsor_workers", "Worker loops by state: busy, idle, or stale (no heartbeat within the lease)."
@@ -196,8 +205,8 @@ def _job_families(conn) -> list[Family]:
     for verdict in BUNDLE_VALIDATIONS:
         bundles.add(bundle_counts[verdict], validation=verdict)
 
-    return [jobs, failed, degraded_stages, failed_stages, partial_reads, oldest_age, worker_family,
-            bundles]
+    return [jobs, failed, degraded_stages, failed_stages, partial_reads, oldest_age, waiting, waiting_age,
+            worker_family, bundles]
 
 
 def _stage_report(run_config_json: str | None) -> list:

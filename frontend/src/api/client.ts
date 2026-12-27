@@ -4,7 +4,7 @@
 // STIX schemas refused becomes BundleRefusedError, any other status an Error whose
 // message starts with the status code. Job and entity ids in paths are URL-encoded here.
 
-import type { Job, Entity, TextSelection, Relationship, StixBundle, BundleLedger, BundleLint, BundleMeta, BundleStatus, FinalizeAccepted, CancelResult, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, InferenceTestRequested, InferenceTestStatus, LlmDiagnostic, SearchPage, RerunRequest, RerunResult, JobComparison, DestinationChoice, ExportPreview, ExportResult } from '../types'
+import type { Job, JobPriority, Entity, TextSelection, Relationship, StixBundle, BundleLedger, BundleLint, BundleMeta, BundleStatus, FinalizeAccepted, CancelResult, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, InferenceTestRequested, InferenceTestStatus, LlmDiagnostic, SearchPage, RerunRequest, RerunResult, JobComparison, DestinationChoice, ExportPreview, ExportResult } from '../types'
 
 import { sessionEnded, withCsrf } from './session'
 import { cacheBundle, dropBundle, cachedBundle, bundleEpoch } from './bundleCache'
@@ -278,6 +278,12 @@ export const deleteJob = (id: string) =>
  *  queued or processing (its own terminal state stands). */
 export const cancelJob = (id: string) =>
   req<CancelResult>(`/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
+
+/** PUT /api/jobs/{id}/priority (#683): change the place of a waiting report in the queue.
+ *  409 once a worker has started it. */
+export const setJobPriority = (id: string, priority: JobPriority) =>
+  req<{ job_id: string; priority: JobPriority }>(`/jobs/${encodeURIComponent(id)}/priority`,
+    { method: 'PUT', body: JSON.stringify({ priority }) })
 
 /** POST /api/jobs/{id}/rerun (#690): re-run the report as a child job — the parent
  *  stays consultable.  Answers 202 with the child's id; `body` carries the optional

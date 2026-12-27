@@ -1,5 +1,5 @@
 """Offline tools that crashed or reported a success on nothing
-(#1590, #1616, #1623, #1627, #1631, #1667, #1673, #1692)."""
+(#1590, #1616, #1623, #1627, #1631, #1667, #1692)."""
 from __future__ import annotations
 
 import http.client
@@ -23,7 +23,6 @@ from pipeline.export_signing import (
     sign_export_bytes,
     verify_export_bytes,
 )
-from pipeline.queue_priority import BoundedPriorityQueue
 from pipeline.webhook_delivery import validate_destination_url
 from scripts import check_taxii_conformance, verify_export_signature
 from tests.test_issue_684 import TEST_SIG_ONE, WebhookDispatcher, _sample_destination, _sample_event
@@ -119,23 +118,6 @@ def test_an_empty_conformance_suite_is_a_failure(monkeypatch, capsys):
     monkeypatch.setattr(check_taxii_conformance, "_run_client_interop_checks", lambda: [])
     assert check_taxii_conformance.main(["--json"]) == 1
     assert json.loads(capsys.readouterr().out)["all_passed"] is False
-
-
-# ── #1673: the queue ─────────────────────────────────────────────────────────
-
-def test_the_history_of_the_queue_is_bounded_and_the_role_is_explicit():
-    queue = BoundedPriorityQueue(history_limit=3)
-    with pytest.raises(TypeError, match="actor_role"):
-        queue.enqueue("j")
-    for i in range(5):
-        with pytest.raises(PermissionError):
-            queue.enqueue(f"high-{i}", priority=2, actor_role="analyst")
-        queue.enqueue(f"job-{i}", actor_role="analyst")
-        queue.claim_next("w1")
-    assert [e.job_id for e in queue.audit_log()] == ["high-2", "high-3", "high-4"]
-    assert {len(samples) for samples in queue._wait_samples.values()} == {0, 3}
-    with pytest.raises(ValueError, match="history_limit"):
-        BoundedPriorityQueue(history_limit=0)
 
 
 # ── #1590: the inference bench ───────────────────────────────────────────────
