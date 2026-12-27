@@ -170,6 +170,15 @@ class AssertionStatus(BaseModel):
         return v[:ASSERTION_TEXT_CAP]
 
 
+def assertion_doubt(modality: object, source: object) -> int:
+    """How far a claim is from a plain statement of the report (ADR-0156): 0 for "X uses Y".  The certainty
+    counts first, then who says it.  Takes the enum members or their values."""
+    modalities = [m.value for m in AssertionModality]      # from certain to hypothetical
+    value = str(getattr(modality, "value", modality))
+    third_party = str(getattr(source, "value", source)) == AssertionSource.NAMED_THIRD_PARTY.value
+    return 2 * (modalities.index(value) if value in modalities else 0) + third_party
+
+
 def coerce_assertion(value: object) -> AssertionStatus:
     """An LLM/JSON value as an AssertionStatus.  Anything unreadable falls back
     to the explicit default, field by field — a malformed status must never

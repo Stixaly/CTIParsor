@@ -496,6 +496,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "An exact quote of a word that a PDF cuts at the end of a line is found: the relationship or the technique it "
      "supports is no longer held back or dropped for it (#1759)",
      "extraction"),
+    ("f395d90d", "2026-12-27",
+     "Two passages that state one relationship with a different certainty, or from a different source, are no longer "
+     "merged: the surest ships with its own dates, the other waits for review (#1406)",
+     "extraction"),
 )
 
 

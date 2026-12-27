@@ -36,6 +36,7 @@ from models.schemas import (
     EntityType,
     EvidenceLabel,
     RawEntity,
+    assertion_doubt,
     coerce_assertion,
 )
 from pipeline import attack_data, decisions
@@ -3450,6 +3451,9 @@ def candidate_relationship_pairs(
     # Sentence co-presence first (the sharper signal), then text order; the cap
     # is applied in this order, so a crowded chunk keeps its sharpest pairs.
     candidates.sort(key=lambda c: (0 if c.proximity == "sentence" else 1, c.position))
+    if len(candidates) > limit:      # #940: the relations of the pairs left out are never asked for
+        llm_stats.bump("pair_chunks_capped", 1)
+        llm_stats.bump("pair_over_cap", len(candidates) - limit)
     return candidates[:limit]
 
 
@@ -3744,10 +3748,11 @@ def _prefer(incumbent, candidate):
     return incumbent
 
 
-def _claim_key(rel: RelationshipExtracted) -> tuple[str, str, str, bool]:
-    """What makes two relationships copies of one claim: the triple, and whether it is denied."""
+def _claim_key(rel: RelationshipExtracted) -> tuple[str, str, str, bool, int]:
+    """What makes two relationships copies of one claim: the triple, whether it is denied, and its doubt."""
     return (rel.source_value.lower(), rel.relationship_type, rel.target_value.lower(),
-            rel.assertion.polarity == AssertionPolarity.DENIED)
+            rel.assertion.polarity == AssertionPolarity.DENIED,
+            assertion_doubt(rel.assertion.modality, rel.assertion.source))
 
 
 def _merge_results(
@@ -3807,8 +3812,8 @@ def _merge_results(
                     ttp_map[name_key] = _prefer(ttp_map.get(name_key), t)
 
     # A statement and a denial of one relationship are two claims, not two copies
-    # of one (ADR-0156): each is merged with its own kind only, so neither takes
-    # the quote or the dates of the other.
+    # of one (ADR-0156), and so are "X uses Y" and "X may use Y": each is merged
+    # with its own kind only, so neither takes the quote or the dates of the other.
     rel_map: dict[tuple, RelationshipExtracted] = {}
     for r in results:
         for rel in r.relationships:
@@ -3848,7 +3853,7 @@ def _merge_results(
         for rv in r.ttp_review:
             review_map.setdefault(rv.attack_id.upper(), rv)
     # Undecided relationships (ADR-0082), the same way: once per claim, and
-    # only while no chunk (nor the document pass) verified it.
+    # only while no chunk (nor the document pass) verified it, with as much certainty.
     rel_review_map: dict[tuple, RelationshipReview] = {}
     for r in results:
         for held in r.rel_review:
@@ -3862,19 +3867,32 @@ def _merge_results(
                 rel_review_map[key] = incumbent.model_copy(
                     update={"coref_chain": list(held.coref_chain)})
 
-    # The report says both: the statement ships, the denial waits for an analyst
-    # with what it quotes.  Which one has the longer quote, or comes first, does
-    # not matter (ADR-0156).  A denial nothing contradicts ships (ADR-0119).
-    opposed = [key for key in rel_map if key[-1] and (*key[:-1], False) in rel_map]
-    for key in opposed:
-        denial = rel_map.pop(key)
-        undecided = rel_review_map.get(key)
-        if undecided is not None and not denial.coref_chain:        # #951: the chain is kept, as above
-            denial = denial.model_copy(update={"coref_chain": list(undecided.coref_chain)})
-        rel_review_map[key] = RelationshipReview(
-            **denial.model_dump(), reason=decisions.OPPOSITE_ASSERTION_REASON)
-    if opposed:
-        llm_stats.bump("rel_opposite_assertion_held", len(opposed))
+    # One relationship ships per triple: a statement before a denial, then the
+    # one with the least doubt.  The others wait for an analyst with what they
+    # quote.  Which one has the longer quote, or comes first, does not matter
+    # (ADR-0156).  A denial nothing contradicts ships (ADR-0119).
+    surest: dict[tuple, int] = {}                                    # (triple, denied) -> its least doubt
+    for *claim, doubt in rel_map:
+        surest[tuple(claim)] = min(doubt, surest.get(tuple(claim), doubt))
+    undecided_map = rel_review_map
+    rel_review_map = {
+        key: held for key, held in undecided_map.items()
+        # Held here by an earlier merge of the same document: verified, and still not the surest.
+        if held.reason == decisions.WEAKER_ASSERTION_REASON or surest.get(key[:-1], key[-1] + 1) > key[-1]}
+    for key in list(rel_map):
+        *triple, denied, doubt = key
+        if denied and (*triple, False) in surest:
+            reason, stat = decisions.OPPOSITE_ASSERTION_REASON, "rel_opposite_assertion_held"
+        elif doubt > surest[(*triple, denied)]:
+            reason, stat = decisions.WEAKER_ASSERTION_REASON, "rel_weaker_assertion_held"
+        else:
+            continue
+        claim_held = rel_map.pop(key)
+        undecided = undecided_map.get(key)
+        if undecided is not None and not claim_held.coref_chain:     # #951: the chain is kept, as above
+            claim_held = claim_held.model_copy(update={"coref_chain": list(undecided.coref_chain)})
+        rel_review_map[key] = RelationshipReview(**claim_held.model_dump(), reason=reason)
+        llm_stats.bump(stat)
 
     all_actors = [a for r in results for a in r.threat_actors]
     all_malware = [m for r in results for m in r.malware_families]
@@ -3959,5 +3977,5 @@ def _merge_results(
         campaign_name=campaign_name,
         course_of_action=_dedup_names(all_coas),
         ttp_review=[rv for key, rv in review_map.items() if key not in selected_ids],
-        rel_review=[held for key, held in rel_review_map.items() if key not in rel_map],
+        rel_review=list(rel_review_map.values()),
     )

@@ -11,7 +11,7 @@ from stix2.v21 import TLP_AMBER, TLP_GREEN, TLP_RED, TLP_WHITE
 from pipeline.bundle_ledger import LEDGER_VERSION
 from pipeline.stix_rel_spec import SCO_TYPES, SDO_TYPES
 
-_RULES = ("L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08")
+_RULES = ("L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09")
 # Measured 2026-12-14 on synthetic bundles: 50,000 objects (7,291,699 bytes)
 # yielded 7,580,695 bytes of JSON uncapped and 110,072 bytes at 100 per rule.
 # The 1,000-object bundle (145,299 bytes) yielded 151,634 bytes uncapped and
@@ -173,6 +173,27 @@ class _Findings:
             })
 
 
+#: What the mapping ledger says of an attack-pattern without a tactic (pipeline/mitre_db.no_tactic_reason).
+_NO_TACTIC = {
+    "no_attack_id": "it has no ATT&CK id",
+    "tactic": "its id is the one of a tactic",
+    "not_attack": "its id is not an ATT&CK technique id",
+    "not_in_release": "the ATT&CK release of the analysis does not hold its id",
+    "release_without_tactic": "the ATT&CK release gives it none",
+    "no_index": "the ATT&CK index could not be read during the analysis",
+}
+
+
+def _no_tactic_why(ledger: object, oid: str) -> str | None:
+    """None for an object received in the baseline: its tactics are not CTIParsor's to give."""
+    objects = ledger.get("objects") if isinstance(ledger, dict) else None
+    entry = objects.get(oid) if isinstance(objects, dict) else None
+    if isinstance(entry, dict) and entry.get("origin") == "baseline":
+        return None
+    reason = _text(entry.get("no_tactic")) if isinstance(entry, dict) else ""
+    return _NO_TACTIC.get(reason, "the mapping ledger gives no reason")
+
+
 def _check_name(found: _Findings, names: dict[str, dict[str, str]], oid: str, kind: str, name: str) -> None:
     normalized = " ".join(name.casefold().split())
     if not normalized:
@@ -330,6 +351,11 @@ def lint_bundle(bundle: object, ledger: object) -> LintResult:
                 marked.add(marking)
         references += [(oid, "granular_markings", ref) for ref in sorted(marked)]
         referenced.update(ref for ref in _nested_sco_references(obj, kind) if ref != oid)
+
+        if kind == "attack-pattern" and not obj.get("kill_chain_phases"):
+            why = _no_tactic_why(ledger, oid)
+            if why is not None:
+                found.add("L09", "info", f"Technique without a tactic: {why}.", oid)
 
         if kind == "relationship":
             source, verb, target = (_text(obj.get(key)) for key in ("source_ref", "relationship_type", "target_ref"))

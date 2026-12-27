@@ -406,3 +406,26 @@ def test_a_negative_figures_cap_is_clamped_to_zero(monkeypatch, tmp_path):
     assert pr.read == 0 and pr.total == 3 and pr.limit == 0
     assert "read 0 of 3 figures" in pr.message()
     assert "FIGURES_MAX_READ=0" in pr.message()
+
+
+# ── Stage 3, two-pass relations: the pairs past the cap ──────────────────────
+
+@pytest.mark.parametrize(("cap", "cut"), [("1", True), ("500", False)])
+def test_the_pairs_past_the_cap_are_a_partial_read_of_stage_3(monkeypatch, mock_llm, tmp_path, cap, cut):
+    monkeypatch.setenv("TWO_PASS_RELATIONS", "true")
+    monkeypatch.setenv("TWO_PASS_PAIR_CAP", cap)
+    names = "APT29, Lazarus Group and Sandworm Team used Mimikatz, Cobalt Strike and PlugX in this campaign."
+    text = "\n\n".join([names + " The analysts describe the intrusion in detail."] * 3)
+    result = run_document(Document(text=text, original_filename="pairs.txt",
+                                   output_path=str(tmp_path / "bundle.json")), _opts())
+    report = result.stage_report()
+    [stage] = [s for s in report if s["stage"] == "3"]
+    pairs = stage["two_pass"]
+    assert pairs["pair_candidates"] >= 1
+    if not cut:
+        assert "partial_reads" not in stage and pairs["pair_over_cap"] == pairs["pair_chunks_capped"] == 0
+        return
+    [read] = stage["partial_reads"]
+    assert (read["bound"], read["read"]) == ("two_pass_pair_cap", pairs["pair_candidates"])
+    assert read["total"] == pairs["pair_candidates"] + pairs["pair_over_cap"] > read["read"]
+    assert f"{pairs['pair_chunks_capped']} passage(s) cut" in read["message"]

@@ -108,6 +108,7 @@ const RELATIONSHIP_REASON: Record<string, string> = {
   benign_observable:            'the observable is named without being accused (a reference link, a popular domain, a non-routable address), so it has no Indicator to stand in for it',
   role_observable:              'the observable’s role in the report that cites it (victim, sinkholed, reference, abused legitimate service — ADR-0116) gives it no Indicator to stand in for it',
   opposite_polarity:            'the report denies this relationship in this passage and states it in another: the bundle carries the statement',
+  weaker_assertion:             'another passage of the report says this with more certainty: the bundle carries that one',
   invalid:                      'the STIX library rejected the relationship',
   stix2_refused:                'the STIX library refused to build this relationship, so it is not in the bundle — the detail says why',
   self_loop_after_alias_merge:  'the alias merge made both ends the same object',
@@ -179,6 +180,16 @@ export function benignReason(code: unknown): string {
   if (c === 'no_ioc_type:device') return 'a device name, not a file'
   if (c === 'no_ioc_type:messenger_handle') return 'a messaging handle, not an indicator type'
   return c || 'no reason recorded'
+}
+
+/** Why a technique ships without a tactic (#976, pipeline/mitre_db.no_tactic_reason). */
+export const NO_TACTIC_LABEL: Record<string, string> = {
+  no_attack_id:           'the technique has no ATT&CK id',
+  tactic:                 'its id is the one of a tactic',
+  not_attack:             'its id is not an ATT&CK technique id',
+  not_in_release:         'the ATT&CK release of the analysis does not hold its id',
+  release_without_tactic: 'the ATT&CK release gives it none',
+  no_index:               'the ATT&CK index could not be read during the analysis',
 }
 
 /** Why an observable got no Indicator because of its role in the citing sentence (ADR-0116, #958). */

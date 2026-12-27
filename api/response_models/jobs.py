@@ -320,7 +320,7 @@ class BundleMeta(ApiResponse):
 
 
 class BundleLintFinding(ApiResponse):
-    """One consistency finding of GET /bundle/lint (#963): its rule (L01-L08), severity,
+    """One consistency finding of GET /bundle/lint (#963): its rule (L01-L09), severity,
     message and the ids of the objects it names (each cut past 256 characters)."""
     rule: str
     severity: Literal["warning", "info"]

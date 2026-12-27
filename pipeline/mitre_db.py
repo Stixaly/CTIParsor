@@ -200,6 +200,24 @@ _KILL_CHAIN_BY_DOMAIN = {
 }
 
 
+def no_tactic_reason(mitre_id: str | None) -> str | None:
+    """Why `technique_stix_fields` gives an attack-pattern no `kill_chain_phases` (#976), None when it gives
+    one: `no_attack_id`, `tactic` (a TA… id), `not_attack` (a CAPEC id), `not_in_release` (the run's
+    ATT&CK release does not hold the id), `release_without_tactic` or `no_index` (its index could not be read)."""
+    mid = mitre_id.strip().upper() if isinstance(mitre_id, str) else ""
+    if not mid:
+        return "no_attack_id"
+    if mid.startswith("TA"):
+        return "tactic"
+    if not (mid.isascii() and _TECHNIQUE_ID.fullmatch(mid)):
+        return "not_attack"
+    if technique_stix_fields(mid).get("kill_chain_phases"):
+        return None
+    if lookup_by_id(mid):
+        return "release_without_tactic"
+    return "not_in_release" if _load().get("techniques") else "no_index"
+
+
 def technique_stix_fields(mitre_id: str | None) -> dict:
     """The `kill_chain_phases` and `x_mitre_*` properties of an ATT&CK technique,
     as MITRE's own bundle writes them (ADR-0107), from the run's ATT&CK release.

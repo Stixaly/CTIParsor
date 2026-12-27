@@ -38,7 +38,7 @@ from pipeline import attack_data, egress
 from pipeline.egress import EgressDecision
 from pipeline.env_flags import ENV_NUMBER_BOUNDS, env_bool, env_bounded_int
 from pipeline.extraction_scope import REASON as SCOPE_REASON
-from pipeline.partial_reads import PartialRead, merge_into
+from pipeline.partial_reads import PartialRead, merge_into, partial_read
 from pipeline.temporal import DocumentTime
 
 if TYPE_CHECKING:
@@ -1931,23 +1931,34 @@ class _Run:
                   f"{d.get('extraction_empty', 0)} empty answers, "
                   f"{d.get('extraction_invalid', 0)} unparseable answers")
         from pipeline import stage3b_validate
+        from pipeline.stage3_llm import _pair_cap
         details = {"egress": self.text_decision.record(), "failed_chunks": failed_chunks,
                    "dropped_by_3b": stage3b_validate.dropped_trace()}
         # Issue #964: the two-pass pair statistics (zeros in free mode).
         details["two_pass"] = {"rel_mode": rel_mode,
                                **{k: d.get(k, 0) for k in (
-                                   "pair_candidates", "pair_calls", "pair_pairs",
+                                   "pair_candidates", "pair_over_cap", "pair_chunks_capped",
+                                   "pair_calls", "pair_pairs",
                                    "pair_call_ok", "pair_call_unparsed", "pair_call_failed",
                                    "pair_call_empty", "pair_verdict_not_allowed",
                                    "pair_verdict_quote_not_in_text",
                                    "pair_relations")}}
+        # #940: the pairs past the cap were never asked about.  A passage read again (consensus, retry) counts again.
+        asked, capped = d.get("pair_candidates", 0), d.get("pair_chunks_capped", 0)
+        cap = max(0, _pair_cap())
+        pairs_cut = partial_read("two_pass_pair_cap", "two-pass relations", "candidate pairs", read=asked,
+                                 total=asked + d.get("pair_over_cap", 0), limit=cap, env="TWO_PASS_PAIR_CAP",
+                                 note=f"TWO_PASS_PAIR_CAP={cap} per passage, {capped} passage(s) cut, "
+                                      "one read again counts again")
+        partial_reads = [pairs_cut.as_dict()] if pairs_cut else None
         if attempted and unusable == attempted:
             # No usable answer at all (wrong model name, server down, a model
             # that answers nothing or no JSON): the empty result is not
             # "nothing found", and must not read as such.
             last = f" — last error: {stats_after['last_error']}" if d.get("provider_failures") else ""
             self.record("3", FAILED, f"no usable LLM answer in {attempted} extraction calls: "
-                        f"{detail}{last}", time.monotonic() - t0, details=details, **counts)
+                        f"{detail}{last}", time.monotonic() - t0, details=details,
+                        partial_reads=partial_reads, **counts)
         else:
             notes = [f"{unusable} of {attempted} extraction calls unusable: {detail}"] if unusable else []
             if failed_chunks:
@@ -1961,7 +1972,8 @@ class _Run:
                 # Times, not names: a second pass or a second try counts again.
                 notes.append(f"a campaign name kept on one word found in the report, not the whole name, "
                              f"{counts['campaign_keyword_fallback']} time(s)")
-            self.record("3", RAN, "; ".join(notes), time.monotonic() - t0, details=details, **counts)
+            self.record("3", RAN, "; ".join(notes), time.monotonic() - t0, details=details,
+                        partial_reads=partial_reads, **counts)
         select = opts.ttp_mode == "select"
         from pipeline.stage3f_ttp_select import definitions_error
         for sid, on, prefix in (("3d", verify_rels, "rel_verification"),
