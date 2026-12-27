@@ -77,6 +77,11 @@ of 0.80 (ADR-0139).
 
 - 47 of the 66 annotated malware types come from one report, whose annex describes each malware in one sentence. There
   the precision is 44/54. On the seven other reports together it is 3/8, for 19 annotated values.
-- The other properties (`capabilities`, `aliases`, languages, architectures) are not annotated, so not measured.
+- The other properties are not annotated, so not measured, and **a property without a measure is off by default**:
+  `capabilities`, `implementation_languages`, `architecture_execution_envs`, `threat_actor_types`,
+  `secondary_motivations`, `sophistication`, `resource_level`, `goals`, `roles`, `indicator_types` and
+  `kill_chain_phases`. `is_family` is the exception: STIX 2.1 requires it, so it is written, always `true` (ADR-0139).
+- `aliases` follow another rule (ADR-0132): an ATT&CK spelling that the report writes. Their check is in
+  [object-aliases-975.md](object-aliases-975.md).
 - A property that the annotator overlooked counts as wrong.
 - Decisions of default need values read by two people (#933).

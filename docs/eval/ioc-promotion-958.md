@@ -70,10 +70,12 @@ to compare a later run with, by `python -m evaluation.ioc_promotion_958`.
 | Example, contact address, research observatory | No rule | **Yes** |
 
 Without an Indicator, the ledger keeps the role, the rule and the passage, which the review card shows. The last
-row is a known limit: these values get an Indicator, unless a list, a section title or another rule holds them
-back. `tests/test_issue_958_promotion.py` fixes one sentence per stratum.
+row is a limit **accepted for 1.2**: these values get an Indicator, unless a list, a section title or another rule holds
+them back. The annotated reports have no value of these three strata marked as such, so a rule for them could not be
+measured, and a wrong one would hide a real detection. The analyst rejects such a value in the review. `tests/test_issue_958_promotion.py` fixes one sentence per stratum.
 
 ## Not measured
 
-- **Exactness of a role.** The gold has no role per occurrence. It takes a human annotation (#933).
+- **Exactness of a role**, by this program: the gold has no role per occurrence. It is measured apart, on provisional
+  annotations decided by an AI: 145 of 183, in [annotated-fields-2026-12.md](annotated-fields-2026-12.md).
 - **Transitions between two versions**: #1400.
