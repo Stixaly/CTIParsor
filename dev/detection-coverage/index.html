@@ -6705,6 +6705,8 @@
       
         
       
+        
+      
     
     
     
@@ -8829,6 +8831,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../eval/verify-context-1551/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The Stage 3d prompt with the context option off (#1551)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../eval/verify3d-forms-2026-12-18-r2/" class="md-nav__link">
         
   
@@ -10273,6 +10303,11 @@ integrity checks, updates, and rollbacks treat them separately:</p>
 which resolves the active <code>ATTACK_RELEASE</code> track (via <code>pipeline.attack_data.requested()</code>) and pairs
 its manifest SHA-256, license, and per-file index hashes with the public detection-rule corpora
 summary (excluding private sources unless explicitly requested locally).</p>
+<p>Each analysis records it in its run configuration, under <code>data_versions</code>, which
+<code>GET /api/jobs/{job_id}</code> returns in <code>run_config</code>. A corpus carries the revision of its files on disk
+(<code>revision_or_hash</code>) and the number of its rules in the store (<code>rules_indexed</code>). The store keeps no
+revision of its own: files synced since the last <code>build_detection_index.py</code> are ahead of it. What
+cannot be read is <code>"unknown"</code>. An analysis made before this record existed has no <code>data_versions</code>.</p>
 <h3 id="provenance-cli-usage">Provenance CLI Usage<a class="headerlink" href="#provenance-cli-usage" title="Permanent link">&para;</a></h3>
 <p>All operations are exposed through <code>scripts/audit_cti_corpora.py</code>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="c1"># Public inventory (ATT&amp;CK tracks + detection corpora; private entries redacted)</span>
