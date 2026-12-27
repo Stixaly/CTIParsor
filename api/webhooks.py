@@ -150,6 +150,16 @@ def _post(url: str, body: bytes, headers: dict[str, str]) -> tuple[int, str | No
         conn.close()
 
 
+def work_due() -> bool:
+    """Whether `deliver_due` has something to do: a delivery to send, or an old one to drop."""
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM webhook_deliveries WHERE state='pending' AND next_attempt_at <= now()) "
+            "OR EXISTS (SELECT 1 FROM webhook_deliveries WHERE state<>'pending' "
+            " AND updated_at < now() - make_interval(days => ?)) AS due", (HISTORY_DAYS,)).fetchone()
+    return bool(row["due"])
+
+
 def _take() -> Any:
     """One due delivery with its destination, kept from the other workers for LEASE_S; None when there is none."""
     with get_conn() as conn, transaction(conn):

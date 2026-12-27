@@ -379,6 +379,7 @@ def test_the_loop_sends_on_a_thread_of_its_own_and_survives_a_database_error(mon
         raise psycopg.OperationalError("down")
 
     monkeypatch.setattr(webhooks, "deliver_due", held)
+    monkeypatch.setattr(webhooks, "work_due", lambda: True)
     loop = WorkerLoop(max_concurrent=1)
     assert loop.webhooks_if_due(now=100.0) and started.wait(5)
     assert not loop.webhooks_if_due(now=200.0)                  # the first one still runs
@@ -389,6 +390,27 @@ def test_the_loop_sends_on_a_thread_of_its_own_and_survives_a_database_error(mon
     loop._webhook_thread.join(5)
     loop.stop()
     assert not loop.webhooks_if_due(now=400.0)
+
+
+def test_the_loop_starts_no_thread_when_nothing_is_due(db, receiver):
+    from api.queue_loop import WorkerLoop
+
+    def starts():
+        loop = WorkerLoop(max_concurrent=1)
+        started = loop.webhooks_if_due(now=100.0)
+        if started:
+            loop._webhook_thread.join(10)
+        return started
+
+    assert not starts()                                         # no webhook at all
+    _hook(db, receiver.url)
+    _job(db)
+    _due_now(db)
+    assert starts() and _rows(db)[0]["state"] == "delivered"
+    assert not starts()
+    db.execute("UPDATE webhook_deliveries SET updated_at = now() - make_interval(days => ?)",
+               (webhooks.HISTORY_DAYS + 1,))
+    assert starts() and _rows(db) == []                         # an old delivery is still dropped
 
 
 def test_the_command_line_check(tmp_path):
