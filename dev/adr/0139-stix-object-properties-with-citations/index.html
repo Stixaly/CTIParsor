@@ -5842,6 +5842,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-27-975-no-measure-no-default" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-27, #975): no measure, no default
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -9765,6 +9776,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-27-975-no-measure-no-default" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-27, #975): no measure, no default
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -9813,7 +9835,7 @@
 <li><strong>Vocabulary.</strong> The allowed values are the STIX 2.1 open vocabularies as shipped by <code>stix2.v21.vocab</code> (<code>MALWARE_TYPE</code>, <code>MALWARE_CAPABILITIES</code>, <code>IMPLEMENTATION_LANGUAGE</code>, <code>PROCESSOR_ARCHITECTURE</code>, <code>THREAT_ACTOR_TYPE</code>, <code>ATTACK_MOTIVATION</code>, <code>THREAT_ACTOR_SOPHISTICATION</code>, <code>ATTACK_RESOURCE_LEVEL</code>, <code>THREAT_ACTOR_ROLE</code>, <code>TOOL_TYPE</code>, <code>INDICATOR_TYPE</code>), plus the producer extensions the open-vocabulary rule allows and CTI text needs: <code>primary_motivation</code> and <code>secondary_motivations</code> gain <code>financial-gain</code> and <code>espionage</code> (STIX 2.1's motivation-ov has neither; "financially motivated" is the most common actor description in the corpus), and <code>implementation_languages</code> gains <code>rust</code> (STIX 2.1's implementation-language-ov omits it; "written in Rust" is among the most common CTI phrasings). The last line of defense is <code>apply_to_object</code> itself, which refuses any value outside the property's vocabulary whatever the source. A test pins the in-code lists to <code>stix2.v21.vocab</code> plus exactly those extensions, and another pins every lexicon value to its property's vocabulary, so a stix2 upgrade or a lexicon typo fails loudly instead of silently shipping an unvalidated value.</li>
 <li><strong>Nothing the model returns is dropped silently.</strong> The answer model (<code>ObjectPropertiesAnswer</code> in <code>models/schemas.py</code>) is <code>extra="allow"</code>; <code>ignored_fields()</code> counts every extra key, and the pipeline bumps <code>llm_stats</code> with <code>object_property_ignored_field.&lt;name&gt;</code> per field, so a field the model fills and the schema does not read is counted, not thrown away. (The legacy Stage 3 list-flattening in <code>pipeline/stage3_llm.py</code> still drops <code>category</code>/<code>aliases</code>-style keys uncounted: that file is claimed by #951, the counting there belongs to #951.)</li>
 <li><strong>Review.</strong> The properties of the focused entity are shown on its review card (<code>frontend/src/pages/Review.tsx</code>), each value with its citation sentence, read from the bundle ledger. Persisted per-value editing needs a write on the entity row API (<code>api/routes/entities.py</code>, claimed by #1040) and stays open; accept/reject of the row already removes the object and its properties from the bundle.</li>
-<li><strong>Measurement, threshold fixed in advance.</strong> The gold does not annotate these properties (#933 delivers the annotated sample). When it lands, per property, on the sample: <code>precision = justes / (justes + fausses)</code>, plus the absent rate; <strong>a property with precision &lt; 0.80 is disabled</strong> by setting <code>OBJECT_PROPERTY_&lt;NAME&gt;=false</code> (per-property kill switch, read through <code>env_flags</code>, e.g. <code>OBJECT_PROPERTY_MALWARE_TYPES=false</code>; <code>OBJECT_PROPERTIES=false</code> disables the whole pass). The measurement runs with <code>pipeline/object_properties.precision_report</code> over the annotated sample (command in <code>docs/stix-output.md</code>); until #933's data exists the only executable measurement is the inline annotated sample of <code>tests/test_issue_975.py</code>, which the test runs.</li>
+<li><strong>Measurement, threshold fixed in advance.</strong> The gold does not annotate these properties (#933 delivers the annotated sample). When it lands, per property, on the sample: <code>precision = justes / (justes + fausses)</code>, plus the absent rate; <strong>a property is on by default only when its published precision is 0.80 or more</strong> (amended on 2026-12-27, see the end; <code>OBJECT_PROPERTY_&lt;NAME&gt;=true</code> or <code>false</code> decides for one property, and <code>OBJECT_PROPERTIES=false</code> disables the whole pass). The measurement runs with <code>pipeline/object_properties.precision_report</code> over the annotated sample (command in <code>docs/stix-output.md</code>); until #933's data exists the only executable measurement is the inline annotated sample of <code>tests/test_issue_975.py</code>, which the test runs.</li>
 </ol>
 <h2 id="alternatives-rejected">Alternatives rejected<a class="headerlink" href="#alternatives-rejected" title="Permanent link">&para;</a></h2>
 <ul>
@@ -9829,6 +9851,20 @@
 <li>The LLM closed question costs one call per named entity only when an inferer is injected; by default the pass is deterministic and free.</li>
 <li>Stage 5 validation accepts the new properties (standard STIX 2.1 SDO properties + one custom property, parsed with <code>allow_custom=True</code>).</li>
 <li>Only properties the target STIX 2.1 type actually declares are ever governed (#1255): an <code>intrusion-set</code> ships <code>primary_motivation</code>/<code>secondary_motivations</code>/<code>resource_level</code>/<code>goals</code> and never <code>threat_actor_types</code>/<code>sophistication</code>/<code>roles</code>, so strict STIX 2.1 validators (<code>stix2.v21.IntrusionSet</code>, <code>stix2validator</code> strict) accept the exported bundle instead of failing it with <code>{401}</code> while Stage 5 called it <code>validated</code>.</li>
+</ul>
+<h2 id="amendment-2026-12-27-975-no-measure-no-default">Amendment (2026-12-27, #975): no measure, no default<a class="headerlink" href="#amendment-2026-12-27-975-no-measure-no-default" title="Permanent link">&para;</a></h2>
+<p>The first version wrote every property by default and left a switch to turn a bad one off. No measure was ever published,
+so properties of unknown precision went into every bundle, against the rule that this ADR sets in point 9.</p>
+<ul>
+<li><code>MEASURED_PRECISION</code> in <code>pipeline/object_properties.py</code> lists the properties with a published measure. <strong>It is empty</strong>,
+  so none is written by default. A property is added with the page of <code>docs/eval/</code> that measures it.</li>
+<li><code>OBJECT_PROPERTY_&lt;NAME&gt;=true</code> writes a property anyway, with its citation as before.</li>
+<li><code>is_family</code> stays <code>true</code> on every malware, because STIX 2.1 requires it. A report that speaks of one sample no longer
+  turns it to <code>false</code> unless the property is on.</li>
+<li><strong><code>indicator_types</code> is not written either</strong>, not even <code>malicious-activity</code> from the role of the observable: that role has
+  no published precision (#958). STIX 2.1 makes the property optional. Whether an observable becomes an Indicator does
+  not change.</li>
+<li>Aliases do not change: they follow <a href="../0132-object-aliases-come-from-attack-spellings-the-report-writes/">ADR-0132</a>.</li>
 </ul>
 
 

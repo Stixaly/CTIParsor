@@ -10092,14 +10092,15 @@ is counted, not dropped (<code>object_property_ignored_field.&lt;name&gt;</code>
 the role's sentence as citation, and an Indicator with no citable value ships
 without the property. <code>kill_chain_phases</code> is set when a mention sentence of the
 indicator names an ATT&amp;CK phase, cited under <code>kill_chain_phases:mitre-attack/&lt;phase&gt;</code>.</p>
-<p>The pass is deterministic by default. <code>OBJECT_PROPERTIES=false</code> disables it
-entirely; <code>OBJECT_PROPERTY_&lt;NAME&gt;=false</code> (e.g.
-<code>OBJECT_PROPERTY_MALWARE_TYPES=false</code>) disables one property — that is how a
-property whose measured precision falls under the threshold stays off.
+<p><strong>Every one of these properties is off by default, except <code>is_family</code></strong> (<code>true</code>, which STIX 2.1 requires): a property is
+written only once its precision was measured and published, and none was yet (#975).
+<code>OBJECT_PROPERTY_&lt;NAME&gt;=true</code> (e.g. <code>OBJECT_PROPERTY_MALWARE_TYPES=true</code>) writes one anyway, as described above.
+<code>OBJECT_PROPERTIES=false</code> disables the pass, whatever the other settings say. The record of a run lists the properties
+it wrote.
 Measurement (needs-eval): once the annotated sample of #933 exists, per property
 <code>pipeline/object_properties.precision_report(extracted, gold)</code> gives
 justes/fausses/absentes and the precision; the threshold is fixed in advance at
-<code>PRECISION_MIN = 0.80</code>, a property below it is disabled by its flag. Until the</p>
+<code>PRECISION_MIN = 0.80</code>, and <code>MEASURED_PRECISION</code> lists the properties that reach it. Until the</p>
 <h1 id="933-data-lands-the-executable-measurement-is-the-inline-annotated-sample-of">933 data lands, the executable measurement is the inline annotated sample of<a class="headerlink" href="#933-data-lands-the-executable-measurement-is-the-inline-annotated-sample-of" title="Permanent link">&para;</a></h1>
 <p><code>tests/test_issue_975.py</code>:</p>
 <div class="highlight"><pre><span></span><code>SKIP_HEAVY_MODELS=1 pytest -q tests/test_issue_975.py -k precision
