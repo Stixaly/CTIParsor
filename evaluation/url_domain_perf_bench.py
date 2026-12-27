@@ -1128,7 +1128,8 @@ def run_live_stage2_parity_check() -> LiveParityReport:
         LiveParityCaseResult(
             case_id="defanged_tech_1392",
             issue_ref="#1392",
-            passed="asp.net" in doms_defanged and "asp.net" not in doms_prose,
+            passed=any(d == "asp.net" for d in doms_defanged)
+            and all(d != "asp.net" for d in doms_prose),
             expected="defanged yields asp.net; prose yields none",
             actual=f"defanged={doms_defanged}, prose={doms_prose}",
         )
