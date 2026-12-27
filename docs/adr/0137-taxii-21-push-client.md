@@ -88,7 +88,7 @@ Four requirements shape the design:
      without issuing an empty `POST`.
    - **Bounded retries:** transient network errors, HTTP `429`, and `5xx` are
      retried up to `TAXII_MAX_ATTEMPTS` times; `4xx` client rejections fail
-     immediately.
+     immediately. For a `POST`, see the [amendment](#amendment-2026-12-26-a-batch-is-not-sent-again-blindly-1556).
 
 4. **Idempotency, STIX versions/tombstones, and ADR-0090 `enrich` mode.**
    - **UUIDv5 deduplication:** CTIParsor emits deterministic UUIDv5 STIX 2.1
@@ -180,3 +180,25 @@ Four requirements shape the design:
 - **Administered DB table (`export_destinations`):** would require schema
   migrations and UI changes to manage collection IDs, auth modes, and optional
   TLS fingerprints; environment variables keep #1023 minimal and explicit.
+
+## Amendment (2026-12-26): a batch is not sent again blindly (#1556)
+
+A batch whose answer was lost, or answered with a `5xx` other than `503`, may have
+been stored. It was sent again at once, and also to the next address of the server.
+A server that does not deduplicate then held its objects twice.
+
+The client now asks the collection for the objects of the batch (`match[id]`,
+`match[version]=all`) and sends only those it does not hold, by `id` and `modified`.
+Objects already held count as successes. When the check itself fails (a collection
+that cannot be read, or a server that ignores the filter), the push stops and says that the state of the
+batch is unknown.
+
+`429`, `503` and a connection that never opened are retried as before: the server did
+not take the request. A server that answers `202` and stores later may not show the
+objects yet; they are then sent again, and the deduplication of item 4 applies.
+
+This covers one push. A push started again by the analyst sends every batch, and
+relies on the deduplication of item 4.
+
+An `Idempotency-Key` header was not chosen: TAXII 2.1 does not define one, so a server
+may ignore it without a word.

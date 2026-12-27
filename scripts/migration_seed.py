@@ -47,6 +47,8 @@ FIXTURES = ROOT / "tests" / "fixtures"
 # ("table.column") that stay NULL in every seeded row, and why.  The version
 # table is the migration runner's own, and so are its `_pre_vNNNN_<table>` copies.
 NOT_SEEDED: dict[str, str] = {
+    # process state of the running API (#1577, version 39): UNLOGGED, a row lives as long as its window
+    "rate_limits": "written by the running API, dropped when the window is over",
     # written only by the administration screens (#1447, version 35), never by a release
     "admin_setting_revisions": "written by the administration screens (#1447), not by a release",
     # NULL for a job submitted while no revision exists: the seed holds no revision

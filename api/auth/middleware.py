@@ -37,6 +37,24 @@ def is_gated(method: str, path: str) -> bool:
     return path.startswith("/api/") or path in DOC_PATHS
 
 
+class ReachGuardMiddleware:
+    """Refuses a request that arrived from beyond loopback when the start guard would have refused
+    to listen there (#1579): it judges the socket, where the guard at start judges the settings.
+    The reason goes to the log, not to the caller."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        server = scope.get("server") if scope["type"] == "http" else None
+        if server and config.reached_refusal(str(server[0])) is not None:
+            answer = JSONResponse({"detail": "This API does not serve other machines with its current "
+                                             "settings. Its log says which one to change."}, status_code=503)
+            await answer(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
 class AuthGateMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app

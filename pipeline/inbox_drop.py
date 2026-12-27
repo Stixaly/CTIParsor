@@ -48,6 +48,7 @@ VALID_RECEIPT_STATUSES = frozenset(
         "rejected",
         "skipped_partial",
         "deferred_disk_full",
+        "deferred",
         "recovered",
     }
 )
@@ -218,8 +219,51 @@ def _file_lock(lock_path: Path) -> Iterator[None]:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
+@contextmanager
+def _claim_lock(claim_path: Path) -> Iterator[bool]:
+    """Hold the claimed file itself: yields False when another process does, or when it is gone.
+    The kernel drops the lock with the process, so a held one means a worker that is alive."""
+    try:
+        fd = os.open(claim_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as err:
+        # Unreadable, or a link: nobody can hold it, so nothing says that it is in use.
+        yield err.errno != errno.ENOENT
+        return
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        # Taken from a process that has just moved the file: the path no longer leads to it.
+        yield os.path.lexists(claim_path)
+    finally:
+        os.close(fd)
+
+
 # What os.link answers on a filesystem without hard links (EPERM on FAT).
 _NO_HARD_LINK_ERRNOS = frozenset({errno.EPERM, errno.EOPNOTSUPP, errno.ENOTSUP, errno.ENOSYS})
+
+
+class DepositRefused(Exception):
+    """Raised by `enqueue_fn`: this file will never be accepted.  It goes to `rejected/`."""
+
+    def __init__(self, reason_code: str, detail: str) -> None:
+        super().__init__(detail)
+        self.reason_code = reason_code
+        self.detail = detail
+
+
+class AlreadyImported(Exception):
+    """Raised by `enqueue_fn`: the application holds this content, received another way."""
+
+    def __init__(self, job_id: str) -> None:
+        super().__init__(job_id)
+        self.job_id = job_id
+
+
+class EnqueueUnavailable(Exception):
+    """Raised by `enqueue_fn`: not now.  The file goes back to `incoming/`."""
 
 
 class InboxLayoutError(RuntimeError):
@@ -666,12 +710,31 @@ class InboxDropProcessor:
         token = uuid.uuid4().hex[:12]
         return self.layout.processing / f"{stem}.{worker_safe}.{token}.claim{suffix}"
 
-    def _restore_claim_to_incoming(self, claim_path: Path, original_name: str) -> Path:
+    def _restore_claim_to_incoming(self, claim_path: Path, original_name: str,
+                                   meta: dict[str, Any] | None = None) -> Path:
         """Give a claimed file back.  A producer may deposit the same name meanwhile, without
-        our lock: a hard link fails on a name that is taken, where a rename overwrites it."""
+        our lock: a hard link fails on a name that is taken, where a rename overwrites it.
+
+        Under another name the file gets its own sidecars, before it appears: its marking
+        must not become the default one, nor its ready marker be missing.  That name is
+        unique, so they are never those of a producer's file."""
         with _file_lock(self.layout.destinations_lock_path):
+            first = self.layout.incoming / original_name
+            try:
+                if os.path.samestat(os.lstat(first), os.lstat(claim_path)):     # a crash cut a give-back short
+                    claim_path.unlink()
+                    return first
+            except FileNotFoundError as err:
+                if not os.path.lexists(claim_path):
+                    raise err
             while True:
                 dest = _unique_dest_path(self.layout.incoming, original_name)
+                if meta is not None and dest.name != original_name:
+                    dest = first.with_name(f"{first.stem}.{uuid.uuid4().hex[:12]}{first.suffix}")
+                    if meta.get("tlp_sidecar_name"):
+                        dest.with_name(f"{dest.name}.tlp").write_text(f"{meta['tlp']}\n", encoding="utf-8")
+                    if meta.get("ready_marker_name"):
+                        dest.with_name(f"{dest.name}.ready").touch()
                 try:
                     os.link(claim_path, dest, follow_symlinks=False)
                 except FileExistsError:
@@ -683,6 +746,27 @@ class InboxDropProcessor:
                     return dest
                 claim_path.unlink()
                 return dest
+
+    def _remove_old_sidecars(self, meta: dict[str, Any], claimed_epoch: float) -> None:
+        """Remove the sidecars of an enqueued deposit that a crash left in `incoming/`, where the
+        next file of that name would take them.  Those of a new deposit are kept: written after
+        the claim, or standing beside a file."""
+        original = meta.get("original_name")
+        if not isinstance(original, str) or _is_unsafe_filename(original):
+            return
+        if os.path.lexists(self.layout.incoming / original):
+            return
+        for key in ("ready_marker_name", "tlp_sidecar_name"):
+            name = meta.get(key)
+            if not isinstance(name, str) or _is_unsafe_filename(name):
+                continue
+            sidecar = self.layout.incoming / name
+            try:
+                if os.lstat(sidecar).st_mtime > claimed_epoch:
+                    continue
+            except FileNotFoundError:
+                continue
+            _remove_file_if_present(sidecar)
 
     def _process_entry(self, entry_path: Path, *, dry_run: bool) -> DepositReceipt | None:
         entry_name = entry_path.name
@@ -894,11 +978,45 @@ class InboxDropProcessor:
         tlp_path = entry_path.with_name(tlp_sidecar_name) if tlp_sidecar_name else None
         cleanup_sidecars = tuple(p for p in (ready_path, tlp_path) if p is not None)
 
+        # The journal comes first: a crash right after the move then leaves a claim that
+        # `recover_stale_claims` finds, with its name and its marking (#693).
+        claimed_epoch, claimed_iso = self._now()
+        meta: dict[str, Any] = {
+            "schema_version": INBOX_SCHEMA_VERSION,
+            "original_name": entry_name,
+            "claim_filename": claim_path.name,
+            "worker_id": self.config.worker_id,
+            "claimed_at": claimed_iso,
+            "claimed_at_epoch": claimed_epoch,
+            "actor_identity": self.config.actor_identity,
+            "tlp": tlp_value,
+            "sha256": None,
+            "size_bytes": None,
+            "enqueued_job_id": None,
+            "ready_marker_name": ready_marker_name,
+            "tlp_sidecar_name": tlp_sidecar_name,
+            "source_path": str(entry_path),
+        }
+        try:
+            _atomic_write_json(meta_path, meta)
+        except OSError as err:
+            if err.errno != errno.ENOSPC:
+                raise
+            return self._make_receipt(
+                filename=entry_name,
+                status="deferred_disk_full",
+                reason_code="enospc",
+                source_path=entry_path,
+                tlp=tlp_value,
+            )
+
         try:
             os.replace(entry_path, claim_path)
         except FileNotFoundError:
+            _remove_file_if_present(meta_path)
             return None
         except OSError as err:
+            _remove_file_if_present(meta_path)
             if err.errno == errno.ENOSPC:
                 return self._make_receipt(
                     filename=entry_name,
@@ -919,50 +1037,71 @@ class InboxDropProcessor:
                 )
             raise
 
-        claimed_epoch, claimed_iso = self._now()
+        with _claim_lock(claim_path):       # `recover_stale_claims` leaves it alone, however long this takes
+            return self._process_claim(
+                entry_path=entry_path, entry_name=entry_name, claim_path=claim_path, meta_path=meta_path,
+                meta=meta, cleanup_sidecars=cleanup_sidecars)
+
+    def _process_claim(
+        self,
+        *,
+        entry_path: Path,
+        entry_name: str,
+        claim_path: Path,
+        meta_path: Path,
+        meta: dict[str, Any],
+        cleanup_sidecars: tuple[Path, ...],
+    ) -> DepositReceipt | None:
+        """Hash the claimed file, enqueue it, record it and move it to `done/`."""
+        tlp_value, claimed_iso = meta["tlp"], meta["claimed_at"]
         try:
             claim_st = os.lstat(claim_path)
         except FileNotFoundError:       # another worker recovered the claim
             return None
-        if not stat.S_ISREG(claim_st.st_mode) or stat.S_ISLNK(claim_st.st_mode):
-            return self._quarantine_entry(
+        regular = stat.S_ISREG(claim_st.st_mode)
+        if not regular or claim_st.st_size > self.config.max_file_bytes:     # changed since it was listed
+            refused = self._quarantine_entry(
                 entry_path=claim_path,
                 filename=entry_name,
                 status="rejected",
-                reason_code="non_regular_file",
-                detail="Claimed entry is no longer a regular file",
+                reason_code="file_too_large" if regular else "non_regular_file",
+                detail=(f"File size {claim_st.st_size} exceeds max_file_bytes {self.config.max_file_bytes}"
+                        if regular else "Claimed entry is no longer a regular file"),
                 tlp=tlp_value,
                 cleanup_paths=cleanup_sidecars,
             )
+            if refused is not None and refused.status == "rejected":
+                _remove_file_if_present(meta_path)
+            return refused
 
         try:
             digest = _sha256_file(claim_path)
         except FileNotFoundError:
             return None
+        except PermissionError:
+            refused = self._quarantine_entry(
+                entry_path=claim_path,
+                filename=entry_name,
+                status="rejected",
+                reason_code="unreadable_file",
+                detail="The service has no permission to read this file",
+                size_bytes=claim_st.st_size,
+                tlp=tlp_value,
+                cleanup_paths=cleanup_sidecars,
+            )
+            if refused is not None and refused.status == "rejected":
+                _remove_file_if_present(meta_path)
+            return refused
         size_bytes = claim_st.st_size
-        meta: dict[str, Any] = {
-            "schema_version": INBOX_SCHEMA_VERSION,
-            "original_name": entry_name,
-            "claim_filename": claim_path.name,
-            "worker_id": self.config.worker_id,
-            "claimed_at": claimed_iso,
-            "claimed_at_epoch": claimed_epoch,
-            "actor_identity": self.config.actor_identity,
-            "tlp": tlp_value,
-            "sha256": digest,
-            "size_bytes": size_bytes,
-            "enqueued_job_id": None,
-            "ready_marker_name": ready_marker_name,
-            "tlp_sidecar_name": tlp_sidecar_name,
-            "source_path": str(entry_path),
-        }
+        meta["sha256"], meta["size_bytes"] = digest, size_bytes
 
         try:
             _atomic_write_json(meta_path, meta)
         except OSError as err:
             if err.errno == errno.ENOSPC:
                 try:
-                    self._restore_claim_to_incoming(claim_path, entry_name)
+                    self._restore_claim_to_incoming(claim_path, entry_name, meta)
+                    _remove_file_if_present(meta_path)
                 except OSError as restore_err:
                     _ = restore_err
                 return self._make_receipt(
@@ -1010,10 +1149,42 @@ class InboxDropProcessor:
             }
             try:
                 job_id = self.enqueue_fn(claim_path, metadata)
+            except (DepositRefused, AlreadyImported) as verdict:
+                known = verdict.job_id if isinstance(verdict, AlreadyImported) else None
+                refused = self._quarantine_entry(
+                    entry_path=claim_path,
+                    filename=entry_name,
+                    status="duplicate" if isinstance(verdict, AlreadyImported) else "rejected",
+                    reason_code="already_imported" if isinstance(verdict, AlreadyImported) else verdict.reason_code,
+                    detail=(f"The application already holds this content as job {known}"
+                            if isinstance(verdict, AlreadyImported) else verdict.detail),
+                    sha256=digest,
+                    size_bytes=size_bytes,
+                    tlp=tlp_value,
+                    job_id=known,
+                    prior_job_id=known,
+                    cleanup_paths=cleanup_sidecars,
+                )
+                if refused is not None and refused.status != "deferred_disk_full":
+                    _remove_file_if_present(meta_path)
+                return refused
+            except EnqueueUnavailable as unavailable:
+                logger.warning("[inbox] %s stays in incoming/ for now: %s", claim_path.name, unavailable)
+                self._restore_claim_to_incoming(claim_path, entry_name, meta)
+                _remove_file_if_present(meta_path)
+                return self._make_receipt(
+                    filename=entry_name,
+                    status="deferred",
+                    reason_code="service_unavailable",
+                    source_path=entry_path,
+                    sha256=digest,
+                    size_bytes=size_bytes,
+                    tlp=tlp_value,
+                )
             except OSError as err:
                 if err.errno == errno.ENOSPC:
                     try:
-                        self._restore_claim_to_incoming(claim_path, entry_name)
+                        self._restore_claim_to_incoming(claim_path, entry_name, meta)
                         _remove_file_if_present(meta_path)
                     except OSError as restore_err:
                         _ = restore_err
@@ -1071,6 +1242,11 @@ class InboxDropProcessor:
                     job_id=job_id,
                 )
 
+        # Recorded, so the file never goes back to incoming/: its sidecars leave now, not
+        # after the move, where a crash would hand them to the next file of that name.
+        for sidecar in cleanup_sidecars:
+            _remove_file_if_present(sidecar)
+
         done_path: Path | None = None
         try:
             done_path = self._move_into(claim_path, self.layout.done, entry_name)
@@ -1094,8 +1270,6 @@ class InboxDropProcessor:
             raise
 
         _remove_file_if_present(meta_path)
-        for sidecar in cleanup_sidecars:
-            _remove_file_if_present(sidecar)
 
         return self._make_receipt(
             filename=entry_name,
@@ -1204,90 +1378,57 @@ class InboxDropProcessor:
 
             claim_path = self.layout.processing / claim_filename
             if not os.path.lexists(claim_path):
+                # The crash came before the file was taken, or after it left: the journal is all there is.
+                if meta.get("enqueued_job_id"):
+                    self._remove_old_sidecars(meta, claimed_epoch)
+                _remove_file_if_present(meta_path)
                 continue
 
-            digest = meta.get("sha256")
-            size_bytes = meta.get("size_bytes")
-            tlp_value = str(meta.get("tlp") or self.config.default_tlp)
-            enqueued_job_id = meta.get("enqueued_job_id")
-            if not enqueued_job_id and isinstance(digest, str):
-                with _file_lock(self.layout.ledger_lock_path):
-                    enqueued_job_id = self._load_ledger_map().get(digest)
-
-            if isinstance(enqueued_job_id, str) and enqueued_job_id:
-                try:
-                    done_path = self._move_into(claim_path, self.layout.done, original_name)
-                except FileNotFoundError:       # another worker recovered it
+            with _claim_lock(claim_path) as ours:
+                if not ours:            # a worker is still on it, or has just finished
                     continue
-                except OSError as err:
-                    if err.errno == errno.ENOSPC:
-                        receipts.append(
-                            self._make_receipt(
-                                filename=original_name,
-                                status="deferred_disk_full",
-                                reason_code="enospc",
-                                source_path=claim_path,
-                                sha256=digest if isinstance(digest, str) else None,
-                                size_bytes=size_bytes if isinstance(size_bytes, int) else None,
-                                tlp=tlp_value,
-                                job_id=enqueued_job_id,
-                            )
-                        )
-                        continue
-                    raise
-
-                _remove_file_if_present(meta_path)
-                for key in ("ready_marker_name", "tlp_sidecar_name"):
-                    sidecar_name = meta.get(key)
-                    if isinstance(sidecar_name, str) and not _is_unsafe_filename(sidecar_name):
-                        _remove_file_if_present(self.layout.incoming / sidecar_name)
-
-                receipts.append(
-                    self._make_receipt(
-                        filename=original_name,
-                        status="recovered",
-                        reason_code="completed_after_enqueue_crash",
-                        source_path=claim_path,
-                        destination_path=done_path,
-                        sha256=digest if isinstance(digest, str) else None,
-                        size_bytes=size_bytes if isinstance(size_bytes, int) else None,
-                        tlp=tlp_value,
-                        job_id=enqueued_job_id,
-                    )
-                )
-            else:
-                try:
-                    restored_path = self._restore_claim_to_incoming(claim_path, original_name)
-                except FileNotFoundError:       # another worker recovered it
-                    continue
-                except OSError as err:
-                    if err.errno == errno.ENOSPC:
-                        receipts.append(
-                            self._make_receipt(
-                                filename=original_name,
-                                status="deferred_disk_full",
-                                reason_code="enospc",
-                                source_path=claim_path,
-                                sha256=digest if isinstance(digest, str) else None,
-                                size_bytes=size_bytes if isinstance(size_bytes, int) else None,
-                                tlp=tlp_value,
-                            )
-                        )
-                        continue
-                    raise
-
-                _remove_file_if_present(meta_path)
-                receipts.append(
-                    self._make_receipt(
-                        filename=original_name,
-                        status="recovered",
-                        reason_code="returned_to_incoming",
-                        source_path=claim_path,
-                        destination_path=restored_path,
-                        sha256=digest if isinstance(digest, str) else None,
-                        size_bytes=size_bytes if isinstance(size_bytes, int) else None,
-                        tlp=tlp_value,
-                    )
-                )
+                receipt = self._recover_claim(claim_path, meta_path, original_name, meta, claimed_epoch)
+            if receipt is not None:
+                receipts.append(receipt)
 
         return receipts
+
+    def _recover_claim(self, claim_path: Path, meta_path: Path, original_name: str, meta: dict[str, Any],
+                       claimed_epoch: float) -> DepositReceipt | None:
+        """Finish an enqueued claim, or give the other back to `incoming/`."""
+        digest = meta["sha256"] if isinstance(meta.get("sha256"), str) else None
+        job_id = meta.get("enqueued_job_id")
+        if not job_id and digest is not None:
+            with _file_lock(self.layout.ledger_lock_path):
+                job_id = self._load_ledger_map().get(digest)
+        enqueued = isinstance(job_id, str) and bool(job_id)
+
+        def receipt(status: str, reason_code: str, destination: Path | None = None) -> DepositReceipt:
+            size_bytes = meta.get("size_bytes")
+            return self._make_receipt(
+                filename=original_name,
+                status=status,
+                reason_code=reason_code,
+                source_path=claim_path,
+                destination_path=destination,
+                sha256=digest,
+                size_bytes=size_bytes if isinstance(size_bytes, int) else None,
+                tlp=str(meta.get("tlp") or self.config.default_tlp),
+                job_id=job_id if enqueued else None,
+            )
+
+        try:
+            if enqueued:
+                moved = self._move_into(claim_path, self.layout.done, original_name)
+            else:
+                moved = self._restore_claim_to_incoming(claim_path, original_name, meta)
+        except FileNotFoundError:       # another worker recovered it
+            return None
+        except OSError as err:
+            if err.errno == errno.ENOSPC:
+                return receipt("deferred_disk_full", "enospc")
+            raise
+        if enqueued:
+            self._remove_old_sidecars(meta, claimed_epoch)
+        _remove_file_if_present(meta_path)
+        return receipt("recovered", "completed_after_enqueue_crash" if enqueued else "returned_to_incoming", moved)

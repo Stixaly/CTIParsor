@@ -39,7 +39,7 @@ logger = get_logger(__name__)
 from api.audit import AuditMiddleware
 from api.auth import config as auth_config
 from api.auth.deps import current_user
-from api.auth.middleware import AuthGateMiddleware
+from api.auth.middleware import AuthGateMiddleware, ReachGuardMiddleware
 from api.body_limit import DEFAULT_BUDGET_BYTES, BodyLimitMiddleware
 from api.db import get_conn, init_db
 from api.paths import output_dir, uploads_dir
@@ -87,6 +87,7 @@ async def lifespan(app: FastAPI):
     # A bad AUTH_MODE, authentication off beyond loopback, or OIDC without its
     # settings stops the process here (ADR-0097, Network posture).
     try:
+        auth_config.reached_refusal.cache_clear()     # the settings may differ from an earlier start (tests)
         auth_config.check_startup()
     except auth_config.AuthConfigError as exc:
         logger.error("[startup] %s", exc)
@@ -98,10 +99,11 @@ async def lifespan(app: FastAPI):
                        "anyone who reaches the port has full access")
         if not (os.environ.get("API_HOST") or "").strip() and not auth_config.published_host():
             # Started by hand (a bare `uvicorn --host ...`): the guard above judged the default
-            # loopback, which is not what the socket may be bound to.
+            # loopback, which is not what the socket may be bound to.  ReachGuardMiddleware judges
+            # the socket, request by request (#1579).
             logger.warning("[startup] neither API_HOST nor API_PUBLISHED_HOST is set, so the start guard cannot "
-                           "know the bind address. Start the API with `python run_api.py` or the Compose stack, "
-                           "the only supported launches")
+                           "know the bind address: a request that comes from another machine will be refused. "
+                           "Start the API with `python run_api.py` or the Compose stack, the only supported launches")
     # A bad STIX_TLP stops the process here, not at the first bundle — a
     # marking is never guessed (ADR-0073).
     from pipeline.stage4_stix_mapping import tlp_default
@@ -166,6 +168,8 @@ async def lifespan(app: FastAPI):
     # it, and the lease requeues their jobs for the next start.
     from api import queue_loop as _ql
     _ql.stop_embedded()
+    from api.audit import anonymous_lines
+    anonymous_lines.flush()
 
 
 app = FastAPI(title="CTI to STIX", version=__version__, lifespan=lifespan)
@@ -428,9 +432,13 @@ app.add_middleware(AuthGateMiddleware)
 # what the gate decided; inside the Host check, so a refused Host writes no row.
 app.add_middleware(AuditMiddleware)
 
-# Added last, so it runs first: an unknown Host is answered 400 before the
+# Added after the others, so it runs before them: an unknown Host is answered 400 before the
 # request-id middleware or the write guard see it.
 app.add_middleware(HostGuard, allowed_hosts=_ALLOWED_HOSTS, www_redirect=False)
+
+# Before everything: the address the connection arrived at is judged as the start guard judges
+# API_HOST, which a bare `uvicorn --host 0.0.0.0` does not set (#1579).
+app.add_middleware(ReachGuardMiddleware)
 
 # No CORSMiddleware: one uvicorn process serves both the API and the built
 # React UI (see the SPA mount below), so the browser only ever calls this API

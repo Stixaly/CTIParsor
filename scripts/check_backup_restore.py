@@ -191,8 +191,9 @@ def read(url: str, connect: Any) -> Read:
 #: Append-only tables the app writes on its own: the audit trail records the
 #: read-back's state-changing requests (api/audit.py).  After the app's start,
 #: a row added there, and its id sequence moved forward, are expected; a row of
-#: the source missing or changed is not.
-APPEND_ONLY = ("audit_events",)
+#: the source missing or changed is not.  The same requests open windows in the
+#: counters of the rate limits (api/rate_limit.py, #1577).
+APPEND_ONLY = ("audit_events", "rate_limits")
 
 #: Work queues the app drains at its start: a file cleanup that a filesystem error
 #: left (api/routes/jobs.py, `retry_pending_cleanups`, #724) is retried, and its row

@@ -641,6 +641,12 @@ class _PinnedTransport(httpx.BaseTransport):
                 alarm = Timer(_preview_remaining(self._deadline), _interrupt)
                 alarm.daemon = True
                 alarm.start()
+            else:
+                try:
+                    conn.connect()
+                except OSError as exc:
+                    exc.never_sent = True   # type: ignore[attr-defined]  # the push may try again (#1556)
+                    raise
             conn.request(request.method, path, body=request.content,
                          headers={k: v for k, v in request.headers.items()})
             # Kept here: http.client drops conn.sock once it has read "Connection: close".

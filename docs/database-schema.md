@@ -74,6 +74,7 @@ is not falsely marked `recognised` instead of running.
 | 36 | `inference_tests` (the on-demand inference test: one row, `id` = 1, the API's request, the worker that took it, when it started and ended, and its two answers in `result_json`); no existing table changes | 0035 (#1445) |
 | 37 | `inference_tests.candidate_provider` / `candidate_model` (the provider and model a test was asked for); existing rows stay NULL | 0152 (#1450) |
 | 38 | `inference_tests.candidate_vision_provider` / `candidate_vision_model` (the figures' provider and model a test was asked for); existing rows stay NULL | 0155 (#1452) |
+| 39 | `rate_limits` (the counters of the API's rate limits, shared by its processes; UNLOGGED); no existing table changes | #1577 |
 
 Index builds in a migration run inside its transaction — `CREATE INDEX`, not
 `CONCURRENTLY`, which PostgreSQL refuses inside a transaction block and which
@@ -369,6 +370,14 @@ CREATE TABLE worker_diagnostics (
 CREATE TABLE diagnostic_requests (
     id           INTEGER PRIMARY KEY CHECK (id = 1),
     requested_at TEXT NOT NULL      -- database clock
+);
+
+-- The counters of the rate limits (api/rate_limit.py, #1577), one row per limited route and
+-- caller while its window is open.  UNLOGGED: a crash of PostgreSQL empties it.
+CREATE UNLOGGED TABLE rate_limits (
+    key        TEXT PRIMARY KEY,           -- route, limit, and the user id or the client address
+    hits       INTEGER NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL   -- end of the window, database clock (epoch seconds)
 );
 
 -- The on-demand inference test (POST /api/llm/inference-test, #1445): one row, id = 1, written

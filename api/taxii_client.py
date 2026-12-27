@@ -31,8 +31,9 @@ import os
 import ssl
 import stat
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
@@ -145,6 +146,41 @@ class _TaxiiTransientRetry(Exception):
     def __init__(self, message: str, *, status_code: int | None = None):
         super().__init__(message)
         self.status_code = status_code
+
+
+class _TaxiiOutcomeUnknown(Exception):
+    """A POST that may have been stored although no usable answer came back (#1556): sent again
+    only after the server was asked what it holds."""
+
+    def __init__(self, message: str, *, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+# The two answers of a server that did not take the request: any other 5xx may follow the storage.
+_NOT_TAKEN = frozenset({429, 503})
+# How many ids one read-back asks for: an id is 40 to 80 characters, and servers cap a URL near 8 KB.
+_IDS_PER_READ = 50
+
+
+# More pages than this for _IDS_PER_READ ids: the server does not filter, and would be read whole.
+_PAGES_PER_READ = 20
+
+
+def _never_sent(exc: Exception | None) -> bool:
+    """Did the connection fail to open, so that no request left?  `_PinnedTransport` says so."""
+    return getattr(exc, "never_sent", False) is True
+
+
+def _version(obj: Mapping[str, Any]) -> tuple[Any, Any]:
+    """(id, modified) of an object, the time as a moment: a server may write it with other digits."""
+    modified = obj.get("modified")
+    if isinstance(modified, str):
+        try:
+            return obj.get("id"), datetime.fromisoformat(modified)
+        except ValueError:
+            pass
+    return obj.get("id"), modified
 
 
 @dataclass(frozen=True)
@@ -956,11 +992,15 @@ class TaxiiClient:
                     raise TaxiiResponseError(str(exc)) from None
                 except (OSError, http.client.HTTPException, httpx.HTTPError) as exc:
                     last_error = exc
+                    if method == "POST" and not _never_sent(exc):
+                        break                   # the next address would send it a second time
                 except (ValueError, httpx.InvalidURL) as exc:
                     raise TaxiiResponseError(
                         f"the TAXII server gave an unusable URL: {type(exc).__name__}") from None
 
             if resp is None:
+                if method == "POST" and not _never_sent(last_error):
+                    raise _TaxiiOutcomeUnknown(f"the TAXII server did not answer: {type(last_error).__name__}")
                 raise _TaxiiTransientRetry(
                     f"cannot reach TAXII server: {type(last_error).__name__}"
                 )
@@ -986,6 +1026,12 @@ class TaxiiClient:
 
             if resp.status_code in expected_statuses:
                 return resp
+
+            if method == "POST" and 500 <= resp.status_code < 600 and resp.status_code not in _NOT_TAKEN:
+                raise _TaxiiOutcomeUnknown(
+                    f"TAXII server returned HTTP {resp.status_code}",
+                    status_code=resp.status_code,
+                )
 
             if resp.status_code == 429 or 500 <= resp.status_code < 600:
                 raise _TaxiiTransientRetry(
@@ -1098,15 +1144,26 @@ class TaxiiClient:
         resp = self._request("GET", status_url, expected_statuses=(200,))
         return parse_taxii_status(resp.content)
 
-    def get_objects(self, api_root: str, collection_id: str, *, max_pages: int = 10000) -> list[dict[str, Any]]:
+    def get_objects(
+        self,
+        api_root: str,
+        collection_id: str,
+        *,
+        max_pages: int = 10000,
+        ids: Sequence[str] | None = None,
+    ) -> list[dict[str, Any]]:
         """Read back the objects of a TAXII 2.1 collection (GET .../objects/).
 
         Follows the `more`/`next` pagination of the TAXII envelope, bounded by
         `max_pages`. Used to qualify a push against a real server (ADR-0145).
+        `ids` asks for these objects only, in all their versions.
         """
         cid = validate_collection_id(collection_id)
         base_url = f"{api_root.rstrip('/')}/collections/{cid}/objects/"
-        url = base_url
+        match = ""
+        if ids is not None:
+            match = f"match%5Bid%5D={quote(','.join(ids), safe='')}&match%5Bversion%5D=all"
+        url = f"{base_url}?{match}" if match else base_url
         objects: list[dict[str, Any]] = []
         for _page in range(max_pages):
             resp = self._request("GET", url, expected_statuses=(200,))
@@ -1117,10 +1174,70 @@ class TaxiiClient:
             if not nxt:
                 raise TaxiiResponseError("objects response: 'more' is true without a 'next' cursor")
             try:
-                url = f"{base_url}?next={quote(nxt, safe='')}"
+                url = f"{base_url}?{match}{'&' if match else ''}next={quote(nxt, safe='')}"
             except UnicodeEncodeError:
                 raise TaxiiResponseError("objects response: 'next' is not valid Unicode text") from None
         raise TaxiiResponseError(f"objects pagination exceeded {max_pages} pages")
+
+    def _held(self, api_root: str, chunk: list[dict[str, Any]]) -> set[tuple[Any, Any]]:
+        """The (id, modified) of the objects of `chunk` that the collection already holds."""
+        ids = list(dict.fromkeys(o["id"] for o in chunk if isinstance(o.get("id"), str)))
+        held: set[tuple[Any, Any]] = set()
+        for start in range(0, len(ids), _IDS_PER_READ):
+            asked = ids[start : start + _IDS_PER_READ]
+            try:
+                found = self.get_objects(
+                    api_root, self._config.collection_id, ids=asked, max_pages=_PAGES_PER_READ)
+            except TaxiiUpstreamError as exc:
+                if exc.status_code != 404:      # some servers answer 404 when nothing matches
+                    raise
+                found = []
+            held.update(_version(o) for o in found)
+        return held
+
+    def _push_batch(
+        self, api_root: str, chunk: list[dict[str, Any]], *, can_read: bool,
+    ) -> tuple[TaxiiStatus | None, int]:
+        """Send one batch: (its status, how many objects the server already held).
+
+        When the answer to a POST is lost, or is a 5xx that may follow the storage, the batch is
+        not sent again blindly: the server is asked what it holds, and only the rest is sent
+        (#1556).  The status is None when nothing was left to send.
+        """
+        objects_url = f"{api_root.rstrip('/')}/collections/{self._config.collection_id}/objects/"
+        left = chunk
+        for attempt in range(1, self._config.max_attempts + 1):
+            try:
+                resp = self._request(
+                    "POST",
+                    objects_url,
+                    body=json.dumps({"objects": left}, allow_nan=False).encode("utf-8"),
+                    expected_statuses=(200, 202),
+                    extra_headers={"Content-Type": TAXII_MEDIA_TYPE},
+                )
+                return parse_taxii_status(resp.content), len(chunk) - len(left)
+            except _TaxiiOutcomeUnknown as exc:
+                try:
+                    if not can_read:
+                        raise TaxiiCollectionError("the collection cannot be read")
+                    held = self._held(api_root, left)
+                except TaxiiError as check:
+                    raise TaxiiUpstreamError(
+                        f"{exc}; it may have stored this batch, and the check failed ({check}): "
+                        "not sent again",
+                        status_code=exc.status_code,
+                    ) from None
+                left = [o for o in left if _version(o) not in held]
+                if not left:
+                    return None, len(chunk)
+                if attempt >= self._config.max_attempts:
+                    raise TaxiiUpstreamError(
+                        f"{exc}; it does not hold {len(left)} of the {len(chunk)} objects of this batch",
+                        status_code=exc.status_code,
+                    ) from None
+                if self._config.retry_backoff_s > 0:
+                    time.sleep(self._config.retry_backoff_s * attempt)
+        raise TaxiiUpstreamError("TAXII request exhausted attempts")
 
     def push_bundle(self, bundle: dict[str, Any] | bytes) -> TaxiiPushResult:
         """Validate, batch, and push a STIX 2.1 bundle to the configured TAXII collection.
@@ -1173,9 +1290,8 @@ class TaxiiClient:
 
         idempotency_key = hashlib.sha256(raw_bytes).hexdigest()
         api_root = self.discover()
-        self.get_collection(api_root, self._config.collection_id)
+        collection = self.get_collection(api_root, self._config.collection_id)
 
-        objects_url = f"{api_root.rstrip('/')}/collections/{self._config.collection_id}/objects/"
         batch_size = self._config.batch_size
         objects_sent = 0
         batches = 0
@@ -1187,17 +1303,12 @@ class TaxiiClient:
 
         for start in range(0, len(objects), batch_size):
             chunk = objects[start : start + batch_size]
-            payload = json.dumps({"objects": chunk}, allow_nan=False).encode("utf-8")
-            resp = self._request(
-                "POST",
-                objects_url,
-                body=payload,
-                expected_statuses=(200, 202),
-                extra_headers={"Content-Type": TAXII_MEDIA_TYPE},
-            )
-            st = parse_taxii_status(resp.content)
+            st, already_held = self._push_batch(api_root, chunk, can_read=collection.can_read)
             objects_sent += len(chunk)
             batches += 1
+            success_count += already_held
+            if st is None:
+                continue
             success_count += st.success_count
             failure_count += st.failure_count
             pending_count += st.pending_count
