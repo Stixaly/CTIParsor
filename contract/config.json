@@ -1065,6 +1065,12 @@
         "true"
       ]
     },
+    "env STIX_MENTIONS": {
+      "set": false,
+      "values": [
+        "true"
+      ]
+    },
     "env STIX_TLP": {
       "set": true,
       "values": [

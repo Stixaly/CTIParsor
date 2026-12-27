@@ -63,6 +63,7 @@ from pipeline.object_mentions import (
     MENTION_TYPES,
     MentionIndex,
     entity_mentions,
+    export_mentions,
     find_mentions,
     mention_description,
     quote_key,
@@ -2914,6 +2915,10 @@ def build_stix_bundle(
         # the spans their extractor recorded; a name that only the LLM's lists
         # hold is located in the report text here, once (its citation from
         # entity_quotes when it has one).
+        def _add_mentions(known: list[dict], new: list[dict]) -> None:
+            """Two rows of one name (two types, two extractors) hold the same occurrences: each once."""
+            known.extend(m for m in new if m not in known)
+
         def _mention_dicts(ms) -> list[dict]:
             return [{"start": m.start, "end": m.end, "sentence": m.sentence, "mapped": m.mapped}
                     for m in ms]
@@ -2921,7 +2926,7 @@ def build_stix_bundle(
         mentions_by_key: dict[str, list[dict]] = {}
         for e in raw_entities:
             if e.mentions and not has_literal_value(e):
-                mentions_by_key.setdefault(_url_value_key(e.value), []).extend(_mention_dicts(e.mentions))
+                _add_mentions(mentions_by_key.setdefault(_url_value_key(e.value), []), _mention_dicts(e.mentions))
         _quotes = {q.name.lower(): (q.evidence_text or "").strip()
                    for q in getattr(llm_result, "entity_quotes", []) if q.name}
         _llm_names = {n for n in (*llm_result.threat_actors, *llm_result.malware_families,
@@ -2970,6 +2975,16 @@ def build_stix_bundle(
                 if key in mentions_by_key:
                     mention_spans_by_id[oid] = mentions_by_key[key]
                     break
+        # An object can carry another name than the report writes ("Play" ships as Playcrypt), and two
+        # names can be one object: the ledger says which rows it comes from (#966).
+        _typed = {str(_field(o, "id")): _field(o, "type") for o in stix_objects}
+        for entry in led.entities:
+            oid, written = str(entry.get("stix_id") or ""), mentions_by_key.get(_url_value_key(entry["value"]))
+            if not written or _typed.get(oid) not in MENTION_TYPES or mention_spans_by_id.get(oid) is written:
+                continue
+            merged = list(mention_spans_by_id.get(oid, []))
+            _add_mentions(merged, written)
+            mention_spans_by_id[oid] = sorted(merged, key=lambda m: (m["start"] is None, m["start"] or 0))[:MENTION_CAP]
         # #1396: the ledger says which object each entity became, under any name.  Two
         # objects of one name keep their own passages.
         chosen_by_id: dict[str, list[dict]] = {}
@@ -3000,13 +3015,15 @@ def build_stix_bundle(
         }, cased=_cased_forms())
         mention_text = {oid: mention_description(report_name, s) for oid, s in mentions.items()}
 
+        _export_mentions = export_mentions()
+
         def _describe(d: dict) -> None:
             # #966 — x_ctiparsor_mentions: the entity's mention spans in the
             # report's original coordinates (x_ prefix is spec-legal; the parse
             # below runs with allow_custom=True).  Unmapped mentions carry
             # null start/end and mapped=false — never an invented position.
             _ms = mention_spans_by_id.get(str(d.get("id") or ""))
-            if _ms:
+            if _ms and _export_mentions:
                 d["x_ctiparsor_mentions"] = _ms
             if d["type"] == "relationship":
                 d["description"] = justify(d, led.objects.get(d["id"]), names)
