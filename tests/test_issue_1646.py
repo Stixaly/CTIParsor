@@ -1,5 +1,7 @@
 """campaign_fp_936.campaign_contexts: a document whose source is missing or cannot
 be read gets an empty context, and is named as such, not measured silently (#1646)."""
+from pathlib import Path
+
 import pipeline.stage1_ingestion as stage1
 from evaluation import campaign_fp_936
 
@@ -12,7 +14,7 @@ def test_missing_and_unreadable_sources_are_named(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(campaign_fp_936, "INHOUSE", tmp_path)
 
     def _ingest(path):
-        if "d3" in path:
+        if Path(path).parent.name == "d3":      # not "d3" in path: a temporary folder can hold it
             raise OSError("cannot decode")
         return "APT28 used X."
     monkeypatch.setattr(stage1, "ingest", _ingest)
