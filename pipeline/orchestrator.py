@@ -19,6 +19,7 @@ Stage ids are the ones the progress events already use: 1, 1f, 2, 2b, 2c, 2d,
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -372,11 +373,19 @@ class FileCheckpoint:
     Stage 3 output.  The chunk COUNT alone used to be the check, so a job
     re-run on an edited document, another model or another prompt with the
     same number of chunks resumed results that belonged to a different run.
+
+    The run writes it and never deletes it: only the caller knows when the result is stored, and it calls `clear`
+    then (ADR-0158).  `may_write` says whether this run still owns the file: a worker that lost its job must not
+    write over what its successor saved.
     """
 
-    def __init__(self, path: Path, job_id: str):
+    def __init__(self, path: Path, job_id: str, may_write: Callable[[], bool] | None = None):
         self.path = path
         self.job_id = job_id
+        self.may_write = may_write
+        #: What the saved passages cost and lost: the counters of llm_stats, the removals of Stage 3b, the passages
+        #: read twice.  Set by `load`; empty when nothing was resumed.
+        self.tally: dict[str, Any] = {}
 
     def load(self, fingerprint: str, total: int) -> tuple[dict[int, Any], str]:
         """Read the saved Stage 3 chunk results. Return (results by chunk index, saved_at). Return an empty result when
@@ -387,28 +396,34 @@ class FileCheckpoint:
             return {}, ""
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            if data.get("fingerprint") != fingerprint or data.get("total_chunks") != total:
-                logger.warning("[Stage 3] Checkpoint belongs to another run (fingerprint or "
+            if (data.get("job_id") != self.job_id or data.get("fingerprint") != fingerprint
+                    or data.get("total_chunks") != total):
+                logger.warning("[Stage 3] Checkpoint belongs to another run (job, fingerprint or "
                                "chunk count differs) — ignoring")
                 return {}, ""
             loaded = {int(k): LLMEnrichmentResult.model_validate_json(v)
                       for k, v in data.get("chunks", {}).items()}
+            self.tally = data.get("tally") or {}
             return loaded, data.get("saved_at", "")
         except Exception as exc:
             logger.warning(f"[Stage 3] Could not load checkpoint ({exc}) — starting fresh")
             return {}, ""
 
-    def save(self, fingerprint: str, total: int, results: dict[int, Any]) -> None:
-        """Write the Stage 3 chunk results to the checkpoint file, through a temporary file that is then renamed. A
-        failed write is logged and does not stop the stage."""
+    def save(self, fingerprint: str, total: int, results: dict[int, Any], tally: dict[str, Any] | None = None) -> None:
+        """Write the Stage 3 chunk results and their tally to the checkpoint file, through a temporary file that is
+        then renamed. A failed write is logged and does not stop the stage."""
         from api.db import now_iso
 
+        if self.may_write is not None and not self.may_write():
+            logger.info("[Stage 3] Checkpoint not saved: the job is no longer this run's")
+            return
         data = {
             "job_id": self.job_id,
             "fingerprint": fingerprint,
             "total_chunks": total,
             "saved_at": now_iso(),
             "chunks": {str(k): v.model_dump_json() for k, v in results.items()},
+            "tally": tally or {},
         }
         tmp = self.path.with_suffix(".tmp")
         try:
@@ -418,11 +433,14 @@ class FileCheckpoint:
             logger.debug(f"[Stage 3] Checkpoint saved ({len(results)}/{total} chunks)")
         except Exception as exc:
             logger.warning(f"[Stage 3] Checkpoint save failed: {exc}")
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)      # a full disk: give back what the partial file took
 
     def clear(self) -> None:
-        """Delete the checkpoint file. A failure is logged and the file is left on disk."""
+        """Delete the checkpoint file and its temporary file. A failure is logged and the file is left on disk."""
         try:
             self.path.unlink(missing_ok=True)
+            self.path.with_suffix(".tmp").unlink(missing_ok=True)
         except OSError as exc:
             # Harmless for results (a checkpoint resumes only on a matching
             # fingerprint, see load), but the file stays on disk.
@@ -1633,7 +1651,7 @@ class _Run:
         r.scope_removed, r.scope_relationships_removed = scoped.removed, scoped.relationships_removed
 
     def _chunks_to_llm(self) -> list[LLMEnrichmentResult]:
-        from pipeline import llm_stats
+        from pipeline import llm_stats, stage3b_validate
         from pipeline.stage3_llm import (
             LLMEnrichmentResult,
             enrich_chunk,
@@ -1726,13 +1744,30 @@ class _Run:
 
         t0 = time.monotonic()
         stats_before = llm_stats.snapshot()
+        # The stage report speaks of the whole report, not of what this process had left to do (ADR-0158).
+        resumed = checkpoint.tally if checkpoint is not None and chunk_results else {}
         parallelism = max(1, min(int(ENV_NUMBER_BOUNDS["LLM_PARALLELISM"].hi),
                                  self.opts.llm_parallelism))   # ceiling #1246
         logger.info(f"[Stage 3] {len(work)} chunks → LLM ({skipped} skipped, "
                     f"{len(select_only)} technique selection only, "
                     f"{len(chunk_results)} from checkpoint, parallelism={parallelism})")
         log_lock = threading.Lock()
-        doubled = 0
+        doubled = int(resumed.get("doubled", 0))
+
+        def llm_counts() -> dict[str, int]:
+            """What Stage 3 counted for this report, by this run and by the ones it resumes."""
+            counted = llm_stats.delta(stats_before, llm_stats.snapshot())
+            for key, n in resumed.get("counts", {}).items():
+                counted[key] = counted.get(key, 0) + n
+            return counted
+
+        def dropped_by_3b() -> list[dict]:
+            return [*resumed.get("dropped_by_3b", []), *stage3b_validate.dropped_trace()]
+
+        def save_checkpoint() -> None:
+            if checkpoint is not None:
+                checkpoint.save(fingerprint, total, chunk_results, {
+                    "counts": llm_counts(), "dropped_by_3b": dropped_by_3b(), "doubled": doubled})
 
         def process(idx: int, chunk: str, ents: list) -> tuple[int, LLMEnrichmentResult, bool, str | None]:
             # The last element is None when the model's answer was read, else why it was not (#969).
@@ -1860,8 +1895,8 @@ class _Run:
                                                   "start": start if start >= 0 else None,
                                                   "reason": failure})
 
-                    if checkpoint is not None and since_ckpt >= self.opts.checkpoint_every:
-                        checkpoint.save(fingerprint, total, chunk_results)
+                    if since_ckpt >= self.opts.checkpoint_every:
+                        save_checkpoint()
                         since_ckpt = 0
 
                     hooks.progress("stage", {
@@ -1874,6 +1909,11 @@ class _Run:
                 # the calls already running still finish (at most llm_parallelism).
                 executor.shutdown(wait=False, cancel_futures=True)
                 raise
+
+        # The passages since the last save, before the second tries, which can be slow.  The file outlives the stage:
+        # until the result is stored, a run that stops would pay for every call again (ADR-0158).
+        if since_ckpt:
+            save_checkpoint()
 
         # #969: one second try, one chunk at a time, for each chunk whose answer was not read.
         retried = recovered = 0
@@ -1906,15 +1946,15 @@ class _Run:
                 failed_chunks.append({"chunk": idx, "chars": len(chunk),
                                       "start": start if start >= 0 else None, "reason": failure})
 
-        if checkpoint is not None:
-            checkpoint.clear()   # only reached on clean completion
+        if recovered:
+            save_checkpoint()
 
         logger.info(f"[Stage 3] done — {len(work)} LLM calls, {skipped} skipped, "
                     f"total elapsed {time.monotonic() - t0:.0f}s")
         logger.info(f"[Stage 3] totals: {totals['malware']} malware, {totals['actors']} actors, "
                     f"{totals['tools']} tools, {totals['relationships']} relationships")
         stats_after = llm_stats.snapshot()
-        d = llm_stats.delta(stats_before, stats_after)
+        d = llm_counts()
         kinds = ("extraction_ok", "extraction_empty", "extraction_invalid", "extraction_provider_failed")
         counts = dict(llm_calls=len(work), selection_only_chunks=len(select_only),
                       provider_calls=d.get("provider_calls", 0),
@@ -1934,10 +1974,9 @@ class _Run:
         detail = (f"{d.get('extraction_provider_failed', 0)} failed requests, "
                   f"{d.get('extraction_empty', 0)} empty answers, "
                   f"{d.get('extraction_invalid', 0)} unparseable answers")
-        from pipeline import stage3b_validate
         from pipeline.stage3_llm import _pair_cap
         details = {"egress": self.text_decision.record(), "failed_chunks": failed_chunks,
-                   "dropped_by_3b": stage3b_validate.dropped_trace()}
+                   "dropped_by_3b": dropped_by_3b()}
         # Issue #964: the two-pass pair statistics (zeros in free mode).
         details["two_pass"] = {"rel_mode": rel_mode,
                                **{k: d.get(k, 0) for k in (

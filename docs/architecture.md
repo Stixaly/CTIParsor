@@ -263,7 +263,8 @@ Three properties fall out of this:
   subprocess; an OOM kill or a native crash ends that process, the worker's
   watcher marks the job `failed` and frees the slot. A worker that dies
   mid-report leaves a row whose lease expires; the next worker resumes it
-  from its Stage 3 checkpoint. A job claimed `JOB_MAX_ATTEMPTS` times (default
+  from its Stage 3 checkpoint, which is kept until the result is stored
+  (ADR-0158). A job claimed `JOB_MAX_ATTEMPTS` times (default
   3) is marked failed, not requeued, so a report that kills its worker every
   time stops (ADR-0097 item 20).
 - **The UI never talks to a worker.** Progress, review and export all read

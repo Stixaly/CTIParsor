@@ -98,7 +98,8 @@ def test_a_resumed_run_replays_only_the_chunk_that_failed(mock_llm, mock_llm_res
 
     assert mock_llm.call_count == calls + 1
     assert stage3.counts["from_checkpoint"] == 1 and stage3.counts["llm_calls"] == 1
-    assert (stage3.counts["failed_chunks"], stage3.counts["extraction_ok"]) == (0, 1)
+    # Both passages: the counters of the first run are in the checkpoint (ADR-0158).
+    assert (stage3.counts["failed_chunks"], stage3.counts["extraction_ok"]) == (0, 2)
     assert stage3.details["failed_chunks"] == [] and "not analysed" not in stage3.reason
 
 
