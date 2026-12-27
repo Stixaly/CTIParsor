@@ -20,6 +20,7 @@ from pipeline.regex_safety import compile_pattern
 
 MAX_VALUE_CHARS = 2048
 MAX_MENTIONS = 256
+MAX_ROW_CHARS = 480
 
 _MUTEX_WORDS = ("mutexes", "mutex", "mutant")
 _MUTEX = compile_pattern("|".join(_MUTEX_WORDS), re.IGNORECASE | re.ASCII)
@@ -27,6 +28,7 @@ _GUID = compile_pattern(r"[{]?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[}]?", 
 _COMMAND_NAMES = ("powershell", "pwsh", "cmd", "rundll32", "reg", "schtasks", "certutil", "wmic", "bash", "curl")
 _COMMAND = compile_pattern(rf"(?:{'|'.join(_COMMAND_NAMES)})(?:\.exe)?", re.IGNORECASE | re.ASCII)
 _PHYSICAL_LINE = compile_pattern(r"[^\r\n]*(?:\r\n|\r|\n|$)")
+_TABLE_RULE = compile_pattern(r"[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*")
 # A next line that can only continue a command cut by the layout (#974 review): a
 # %NAME% or $NAME placeholder then a blank, a pipe, && or ||, a redirection. A path
 # (%NAME%\x), a known command, a list item or prose does not match.
@@ -45,7 +47,9 @@ _INVOCATION = frozenset({
 # Lowercase words that join clauses. After the first argument of a command that a
 # verb introduced in prose, one of them may be the sentence's, not the command's.
 _CONNECTORS = frozenset({"and", "by", "to", "for", "with", "from", "in", "on", "at", "of", "as", "then"})
-_MISSING_NAME = frozenset({"none", "n/a", "unknown", "not applicable"})
+_MISSING_NAME = frozenset({
+    "none", "n/a", "unknown", "not applicable", "nan", "null", "nil", "true", "false", "yes", "no",
+})
 _QUOTES = {"`": "`", '"': '"', "'": "'", "“": "”", "‘": "’"}
 _WORD_MARKS = {"Mn", "Mc", "Me"}
 _CONTINUATION = {"bash": "\\", "curl": "\\", "powershell": "`", "pwsh": "`", "cmd": "^"}
@@ -138,7 +142,7 @@ def _mutex_values(line: str, counts: Counter[str], *, list_start: int | None = N
     if list_start is not None:
         triggers = iter(((list_start, list_start),))
     for start, end in triggers:
-        cell = False
+        cell = key = False
         if list_start is None:
             preceding = line[max(0, start - 1):start]
             following = line[end:end + 1]
@@ -147,8 +151,18 @@ def _mutex_values(line: str, counts: Counter[str], *, list_start: int | None = N
             # A possessive (mutex's lock) is not a trigger: an apostrophe and a letter follow it.
             if following in {"'", "’"} and _word(line[end + 1:end + 2]):
                 continue
-            # A quoted JSON/property name is not a prose trigger.
-            if following and _QUOTES.get(preceding) == following:
+            # A quoted JSON/property name is not a prose trigger. The key "Mutex" labels the
+            # quoted value after its colon; a longer key ('Use a mutex': True) labels nothing.
+            quoted_key = bool(following) and _QUOTES.get(preceding) == following
+            colon = _skip_space(line, end + 1) if following in _QUOTES.values() and following else -1
+            if colon >= 0 and line[colon:colon + 1] == ":":
+                opening = _skip_space(line, colon + 1)
+                if line[opening:opening + 1] == "b":   # a Python bytes literal
+                    opening += 1
+                if not quoted_key or line[opening:opening + 1] not in {'"', "'"}:
+                    continue
+                end, key = opening, True
+            elif quoted_key:
                 continue
             # A table cell that holds only the trigger starts the line or follows a pipe.
             lead = start
@@ -161,7 +175,9 @@ def _mutex_values(line: str, counts: Counter[str], *, list_start: int | None = N
             separator = _skip_space(line, pos + len("name"))
             if line[separator:separator + 1] in {":", "=", "|"}:
                 pos = separator
-        table = False
+        elif _word_at(line, pos, "value"):
+            pos = _skip_space(line, pos + len("value"))
+        table = key   # one value only: what follows is the next cell, or the next key
         if cell and line[pos:pos + 1] == "|":
             # "Mutex | Global\Foo": the next cell holds the name, and only one.
             pos = _skip_space(line, pos + 1)
@@ -170,7 +186,7 @@ def _mutex_values(line: str, counts: Counter[str], *, list_start: int | None = N
             pos = _skip_space(line, pos + 1)
             intro = True
         else:
-            for label in ("named", "called"):
+            for label in ("named", "called", "with the name"):
                 if _word_at(line, pos, label):
                     pos = _skip_space(line, pos + len(label))
                     intro = True
@@ -424,7 +440,9 @@ def _lines(text: str) -> tuple[list[str], list[int]]:
     start = 0
     for match in _PHYSICAL_LINE.finditer(text):
         raw = match[0]
-        lines.append(raw.rstrip("\r\n"))
+        line = raw.rstrip("\r\n")
+        # A no-break space that ends a line is layout: glued to the value, it had it refused.
+        lines.append(line.rstrip("\u00a0 \t") if line.endswith("\u00a0") else line)
         starts.append(start)
         start += len(raw)
     return lines, starts
@@ -440,18 +458,34 @@ def _sentence(text: str, lo: int, hi: int, start: int, end: int) -> str:
     return window.strip()
 
 
+def _table_headers(lines: list[str]) -> dict[int, str]:
+    """The header of each table row: the line above the |---|---| rule, for the rows right under it."""
+    headers: dict[int, str] = {}
+    header = ""
+    for i, line in enumerate(lines):
+        if "|" not in line:
+            header = ""
+        elif len(line) <= MAX_ROW_CHARS and _TABLE_RULE.fullmatch(line):
+            above = lines[i - 1] if i else ""
+            header = above.strip(" \t") if "|" in above and len(above) <= MAX_ROW_CHARS else ""
+        elif header:
+            headers[i] = header
+    return headers
+
+
 def extract_host_artifacts(text: str) -> tuple[list[RawEntity], dict[str, int]]:
     """Return unique literal values with exact source spans, plus refusal counts.
 
     `text` is the report Stage 2 reads, already refanged by run_document: each
     span is an offset into that text. Scan once per report. No normalization or
     interpretation of arguments; only explicit, unescaped continuation markers are removed.
+    The sentence of a value in a table is its row, under the header of that table (#974).
     """
     counts: Counter[str] = Counter()
     entities: dict[tuple[EntityType, str], RawEntity] = {}
     kept = 0
 
-    def emit(kind: EntityType, value: str, start: int, end: int, lo: int, hi: int) -> None:
+    def emit(kind: EntityType, value: str, start: int, end: int, lo: int, hi: int, header: str = "") -> None:
         nonlocal kept
         if len(value) > MAX_VALUE_CHARS:
             counts["host_artifact_value_cap"] += 1
@@ -460,7 +494,8 @@ def extract_host_artifacts(text: str) -> tuple[list[RawEntity], dict[str, int]]:
         elif kept >= MAX_MENTIONS:
             counts["host_artifact_report_cap"] += 1
         else:
-            sentence = _sentence(text, lo, hi, start, end)
+            row = text[lo:hi].strip(" \t") if header and hi - lo <= MAX_ROW_CHARS else ""
+            sentence = "\n".join(filter(None, (header, row or _sentence(text, lo, hi, start, end))))
             key = kind, value
             if key not in entities:
                 entities[key] = RawEntity(entity_type=kind, value=value, context=sentence)
@@ -468,6 +503,7 @@ def extract_host_artifacts(text: str) -> tuple[list[RawEntity], dict[str, int]]:
             kept += 1
 
     lines, starts = _lines(text)
+    headers = _table_headers(lines)
     through_line = -1
     mutex_list = False
     for i, line in enumerate(lines):
@@ -475,7 +511,8 @@ def extract_host_artifacts(text: str) -> tuple[list[RawEntity], dict[str, int]]:
         bullet = _after_marker(line, "-*+") if mutex_list else None
         read_item = False
         for value, start, end in _mutex_values(line, counts, list_start=bullet):
-            emit(EntityType.MUTEX, value, starts[i] + start, starts[i] + end, starts[i], line_end)
+            emit(EntityType.MUTEX, value, starts[i] + start, starts[i] + end, starts[i], line_end,
+                 headers.get(i, ""))
             read_item = True
         label = line.strip(" \t")
         list_header = label.endswith(":") and label[:-1].rstrip(" \t").lower() in _MUTEX_WORDS
@@ -534,5 +571,6 @@ def extract_host_artifacts(text: str) -> tuple[list[RawEntity], dict[str, int]]:
                     counts["host_artifact_ambiguous"] += 1
                     continue
                 lo, hi = starts[i] + start, starts[last] + stop
-                emit(EntityType.COMMAND_LINE, command, lo, hi, starts[i], starts[last] + len(lines[last]))
+                emit(EntityType.COMMAND_LINE, command, lo, hi, starts[i], starts[last] + len(lines[last]),
+                     headers.get(i, ""))
     return list(entities.values()), dict(counts)

@@ -496,3 +496,69 @@ def test_setting_off_still_ships_a_stored_command_line(monkeypatch):
     raw = [RawEntity(entity_type=EntityType.COMMAND_LINE, value="cmd /c whoami", context="")]
     bundle = build_stix_bundle(raw, LLMEnrichmentResult(), "Host evidence", graph_completion=False)
     assert [o.command_line for o in bundle.objects if o.type == "process"] == ["cmd /c whoami"]
+
+
+def test_a_value_repeated_in_two_tables_keeps_each_row_under_its_own_header():
+    text = (
+        "| Type | Value | Seen in |\n|---|---|---|\n"
+        "| IP | 192.0.2.1 | server |\n"
+        "| Mutex | Global\\Shared | the loader. Version 2 |\n"
+        "\n"
+        "| Kind | Name | Role |\n| :--- | --- | ---: |\n"
+        "| Mutex | Global\\Shared | the wiper |\n"
+    )
+    entity, = _host(text)
+    assert [m.sentence for m in entity.mentions] == [
+        "| Type | Value | Seen in |\n| Mutex | Global\\Shared | the loader. Version 2 |",
+        "| Kind | Name | Role |\n| Mutex | Global\\Shared | the wiper |",
+    ]
+    assert entity.context == entity.mentions[0].sentence
+    assert all(text[m.start:m.end] == entity.value for m in entity.mentions)
+    assert restored_mentions(entity) == entity.mentions
+
+
+def restored_mentions(entity):
+    from pipeline.object_mentions import mentions_from_json, mentions_to_json
+
+    return mentions_from_json(mentions_to_json(entity.mentions))
+
+
+def test_a_header_does_not_reach_past_its_table():
+    text = ("| Type | Value |\n|---|---|\n| Mutex | Global\\One |\n"
+            "The mutex Global\\Two is created.\n"
+            "| Mutex | Global\\Three |\n")
+    assert [e.context for e in _host(text)] == [
+        "| Type | Value |\n| Mutex | Global\\One |", "The mutex Global\\Two is created.", "| Mutex | Global\\Three |"]
+
+
+def test_a_command_in_a_table_cell_keeps_its_header():
+    text = "| Command | Stage |\n|---|---|\n| `cmd /c whoami` | discovery |\n"
+    entity, = _host(text)
+    assert entity.context == "| Command | Stage |\n| `cmd /c whoami` | discovery |"
+
+
+@pytest.mark.parametrize("text, value", [
+    ("checks for the hardcoded mutex value {99ed2fc7-0fdc-42ef-8b82-78d1c7c554e3} and exits.",
+     "{99ed2fc7-0fdc-42ef-8b82-78d1c7c554e3}"),
+    ("The binary creates a mutex with the name “OnlyOnce” to run once.", "OnlyOnce"),
+    ("'Host ID': b'Loader', 'Mutex': b'mKsWHTbK', 'Path': b'-'", "mKsWHTbK"),
+    ('  "Mutex": "Global\\Lock",', "Global\\Lock"),
+    ("\u00a0 Mutex: Global\\Lock\u00a0", "Global\\Lock"),
+])
+def test_wordings_that_real_reports_use(text, value):
+    entity, = _host(text)
+    assert entity.value == value
+    mention, = entity.mentions
+    assert text[mention.start:mention.end] == value
+
+
+@pytest.mark.parametrize("text", [
+    "'Use a mutex': True, 'Offline keylogger': True}",
+    "Mutex: nan",
+    '"Mutex": "-", "Path": "C:\\x"',
+    '"Mutex": true, "Path": "C:\\x"',
+    "The key is the hardcoded mutex value] and is set.",
+    "The mutex value is read, then 'compared' to a list.",
+])
+def test_a_configuration_key_or_a_plain_sentence_is_no_mutex_name(text):
+    assert _host(text) == []
