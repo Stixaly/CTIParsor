@@ -237,7 +237,7 @@ resolved triples of the bundle projection — not a different engine state.
 
 ## The same taxonomy on `main` at `14f155d8` (added on 2026-12-27, #1022)
 
-The run `main-14f155d8` (2026-12-22, same gold and same model) finds 312 relations: 122 are right and 190 are
+The run `main-14f155d8` (code of 2026-12-23, same gold and same model) finds 312 relations: 122 are right and 190 are
 not. The script gives each of the 190 a cause with the same rules: 182 by a rule, 8 unclassified. Nobody has
 read them.
 

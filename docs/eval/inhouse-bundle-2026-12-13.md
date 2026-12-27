@@ -186,7 +186,7 @@ Campaigns are 0 on both sides. So the F1 gain is shown for the relations only. F
 techniques, the precision rose, and the F1 gain is not shown. Eight reports are few: an interval drawn from
 them is itself uncertain, and 18 intervals are read here without a correction for their number.
 
-Then from this run to `main` at `14f155d8` (run `main-14f155d8`, same gold, same model, code of 2026-12-22),
+Then from this run to `main` at `14f155d8` (run `main-14f155d8`, same gold, same model, code of 2026-12-23),
 and from version 1.1.0 (run `inhouse-rel-1.1.0-b60d6d07`) to the same `main`:
 
 | Change | Layer | ΔP | ΔR | ΔF1 |
