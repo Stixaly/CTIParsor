@@ -158,8 +158,9 @@ def _indicated_values(o: dict) -> list[Pair]:
 
 def _pattern_values(pattern: object, pattern_type: object) -> tuple[list[Pair], list[Pair], str]:
     """(IoCs, indicated values, reason) of a pattern.  The IoCs are the `=`
-    comparisons that map to a gold type; every `=` comparison is indicated.  The
-    reason is set when the pattern gives nothing."""
+    comparisons that map to a gold type, and an IP range, which Stage 4 writes with
+    ISSUBSET (#1385); every one of these comparisons is indicated.  The reason is
+    set when the pattern gives nothing."""
     if pattern_type != "stix":
         return [], [], "rule pattern, not scored as an IoC"
     if not isinstance(pattern, str):
@@ -174,7 +175,7 @@ def _pattern_values(pattern: object, pattern_type: object) -> tuple[list[Pair], 
     indicated: list[Pair] = []
     for obj_type, items in comparisons.items():
         for path, op, raw in items:
-            if op != "=":
+            if op != "=" and not (op == "ISSUBSET" and obj_type in ("ipv4-addr", "ipv6-addr")):
                 continue
             props, value = tuple(path), _literal(raw)
             pair: Pair | None = None
@@ -189,7 +190,7 @@ def _pattern_values(pattern: object, pattern_type: object) -> tuple[list[Pair], 
             else:
                 indicated.append((obj_type, value))
     if not indicated:
-        return [], [], "no equality comparison"
+        return [], [], "no equality comparison nor IP range"
     return list(dict.fromkeys(iocs)), list(dict.fromkeys(indicated)), ""
 
 
