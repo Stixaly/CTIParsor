@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections.abc import Collection, Mapping, Sequence
 from functools import cached_property
 from typing import TYPE_CHECKING
 
 from api.logging_config import get_logger
 from models.schemas import Mention
+from pipeline.env_flags import env_bool
 from pipeline.evidence_span import Span, locate, sentence_bounds, sentence_index_of
 from pipeline.markdown_text import blockquote, collapse_whitespace, escape_inline, escape_line
 from pipeline.regex_safety import compile_pattern, continues_a_word, glued_to_a_word
@@ -35,6 +37,16 @@ MENTION_TYPES: frozenset[str] = frozenset(
 
 # Shorter names are noise: "US" and "C2" occur inside ordinary sentences.
 _MIN_NAME_LENGTH = 3
+
+#: The extractors that report only the occurrences their model tagged.  The gazetteer is not one of
+#: them: it reads the whole report, and leaves out on purpose the uses of a name as an ordinary word.
+_MODEL_SOURCES: frozenset[str] = frozenset({"cyner", "gliner"})
+
+#: Characters of a model's quote shown on a review card.
+_QUOTE_SHOWN = 300
+
+#: A name in capitals this short must be written in capitals to be the name.
+_ACRONYM_LENGTH = 3
 
 #: Trailing punctuation ignored when two quotes are compared for sameness: the
 #: extractor's quote and the report's sentence can end one with and one without
@@ -396,11 +408,24 @@ def spans_to_mentions(index: MentionIndex, spans: Sequence[tuple[int, int]], *,
     return out, dropped
 
 
+def _written_as_a_name(form: str, names: Collection[str]) -> bool:
+    """Is this occurrence written like the name the model tagged, and not like the ordinary word of the same
+    letters ("play" for the ransomware Play, "us" for the US)?  `names`: the forms the model tagged."""
+    if form in names or not any(n[:1].isupper() for n in names):
+        return True
+    if all(len(n) <= _ACRONYM_LENGTH and n.isupper() for n in names):
+        return False            # "Us" opens a sentence, "US" is the country
+    return not form[:1].islower()
+
+
 def locate_mentions(text: str, entities: Sequence[RawEntity], *,
                     limit: int = MENTION_CAP) -> dict[str, int]:
-    """Fill `mentions` on every entity that does not have them yet, by locating
-    its value in the ORIGINAL report text.  Entities whose extractor already
-    recorded exact spans (gazetteer, CyNER, GLiNER) are left as they are.
+    """Fill `mentions` by locating each entity's value in the ORIGINAL report text.
+
+    An entity of a model (CyNER, GLiNER) keeps the spans its model tagged and gets the other
+    occurrences of its value, which the model did not tag.  A mention that could not be placed in the
+    document goes once the value is found there: it is one of these occurrences.  An entity of
+    another extractor that recorded its spans (the gazetteer) is left as it is.
 
     Returns {"<type>:<value lower>": dropped} for the entities whose mention
     list hit the cap, and logs each truncation — never silent.
@@ -410,12 +435,19 @@ def locate_mentions(text: str, entities: Sequence[RawEntity], *,
     index = MentionIndex(text)
     truncated: dict[str, int] = {}
     for e in entities:
-        if e.mentions:
+        if e.mentions and e.source not in _MODEL_SOURCES:
             continue
         etype = e.entity_type.value if hasattr(e.entity_type, "value") else str(e.entity_type)
         spans = index.spans(e.value, entity_type=etype, written=getattr(e, "written", None),
                             limit=limit)
-        mentions, dropped = spans_to_mentions(index, spans, limit=limit)
+        tagged = [(m.start, m.end) for m in e.mentions
+                  if m.mapped and m.start is not None and m.end is not None]
+        if e.mentions:
+            names = {e.value, *(text[start:end] for start, end in tagged)}
+            spans = [s for s in spans if _written_as_a_name(text[s[0]:s[1]], names)]
+            if not spans and not tagged:
+                continue        # nothing found: a mention that could not be placed stays
+        mentions, dropped = spans_to_mentions(index, sorted({*spans, *tagged}), limit=limit)
         e.mentions = mentions
         if dropped:
             key = f"{etype}:{e.value.lower()}"
@@ -454,6 +486,27 @@ def entity_mentions(text: str, value: str, *, entity_type: str = "",
             mentions = [Mention(start=span.start, end=span.end,
                                 sentence=index.sentence_of(span.start, span.end))]
     return mentions
+
+
+def absent_from_quote(name: str, quote: str | None) -> str | None:
+    """What the review card says when the sentence a model quoted for `name` does not contain it (#966).
+
+    None when it does, or without a quote.  Case, spaces and punctuation are ignored ("APT 28" is
+    "APT28"), so a sentence that holds the name inside a longer word is not reported either."""
+    needle = "".join(c for c in unicodedata.normalize("NFKC", name).casefold() if c.isalnum())
+    sentence = collapse_whitespace(quote or "")
+    if not needle or not sentence:
+        return None
+    if needle in "".join(c for c in unicodedata.normalize("NFKC", sentence).casefold() if c.isalnum()):
+        return None
+    shown = sentence if len(sentence) <= _QUOTE_SHOWN else sentence[:_QUOTE_SHOWN].rstrip() + "…"
+    return f"The sentence the model quoted for this name does not contain it: “{shown}”"
+
+
+def export_mentions() -> bool:
+    """Do the objects of the bundle carry `x_ctiparsor_mentions` (STIX_MENTIONS, on by default)?
+    The application keeps the positions either way."""
+    return env_bool("STIX_MENTIONS", default=True)
 
 
 def mentions_to_json(mentions: Sequence[Mention]) -> str | None:

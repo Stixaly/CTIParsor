@@ -505,6 +505,9 @@ CONSENSUS_PROVIDER=mistral
 # created_by_ref pointing at an authoring Identity (the pipeline, not the actor).
 STIX_TLP=amber               # clear | green | amber | amber+strict | red (ADR-0073)
 STIX_AUTHOR_NAME=CTIParsor
+# The positions of each entity in the report (x_ctiparsor_mentions, #966): true by
+# default.  false leaves them out of the bundle; the review page keeps them.
+# STIX_MENTIONS=true
 
 # Stage 4/5 export — the mode of the bundle a finalize stores (ADR-0111, #929):
 # all (default, the historical behaviour) ships pending rows too; reviewed_only

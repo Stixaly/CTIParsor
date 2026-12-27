@@ -1409,7 +1409,21 @@
     "marking-definition--a6f20d4d-0360-59b6-ba22-3b48707828b1"
    ],
    "spec_version": "2.1",
-   "type": "intrusion-set"
+   "type": "intrusion-set",
+   "x_ctiparsor_mentions": [
+    {
+     "end": 89,
+     "mapped": true,
+     "sentence": "Cozy Bear sent spearphishing emails with a malicious attachment from alerts@mail-notice-ministry.test to staff of foreign ministries in Germany and Poland.",
+     "start": 80
+    },
+    {
+     "end": 1005,
+     "mapped": true,
+     "sentence": "Cozy Bear dumped credentials from LSASS memory with Mimikatz.",
+     "start": 996
+    }
+   ]
   },
   {
    "id": "ipv4-addr--ab2d6146-cc21-57a2-941a-aaa29f36f27d",

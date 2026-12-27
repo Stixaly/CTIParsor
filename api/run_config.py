@@ -42,7 +42,7 @@ _CAPTURED_ENV = (
     # The ATT&CK release the data files below are read from (ADR-0087).
     "ATTACK_RELEASE",
     # Stage 4: the marking and the author of the bundle.
-    "STIX_TLP", "STIX_AUTHOR_NAME",
+    "STIX_TLP", "STIX_AUTHOR_NAME", "STIX_MENTIONS",
     # Stage 2 filters and switches.
     "GAZETTEER_POLICY", "BENIGN_IOC_FILTER", "GLINER_ENABLED", "GLINER_ENTITY_TYPES", "EXTRACT_HOST_ARTIFACTS",
     "GLINER_CHUNK_CHARS", "CYNER_CHUNK_CHARS", "NER_PRECISION_FILTERS", "SPACY_MAX_TEXT_CHARS",
@@ -235,6 +235,7 @@ def captured_env() -> dict[str, str]:
     if not env.get("CYNER_ENABLED", "").strip():
         env["CYNER_ENABLED"] = "false"
     env["EXTRACT_HOST_ARTIFACTS"] = "true" if env_bool("EXTRACT_HOST_ARTIFACTS") else "false"
+    env["STIX_MENTIONS"] = "true" if env_bool("STIX_MENTIONS", default=True) else "false"
     # On by default (#955): constrain LLM answers to a JSON schema where the provider supports it.
     env["LLM_JSON_SCHEMA"] = "true" if env_bool("LLM_JSON_SCHEMA", default=True) else "false"
     # Off by default; when on, claims without a factual statement are held (#670).

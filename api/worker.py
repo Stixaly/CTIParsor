@@ -538,7 +538,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
     # its occurrences, else the span of its verbatim citation (`entity_quotes`,
     # the citation the prompt now asks for).  A name without a locatable
     # citation keeps an empty mention list — "no proof" stays visible.
-    from pipeline.object_mentions import MentionIndex, entity_mentions, mentions_to_json
+    from pipeline.object_mentions import MentionIndex, absent_from_quote, entity_mentions, mentions_to_json
     _index = MentionIndex(report_text or "")      # one for every name of the report (#1411)
     _quotes = {q.name.lower(): (q.evidence_text or "").strip()
                for q in getattr(llm_result, "entity_quotes", []) if q.name}
@@ -554,9 +554,11 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
             return None
 
     def _llm_row(name: str, etype: str) -> tuple:
-        # 14 fields: the 9 base ones, the 4 evidence ones NULL, mentions_json.
-        return (str(uuid4()), job_id, name, etype, "", LLM_NAME_CONFIDENCE, None, None, "llm",
-                None, None, None, None, _llm_mentions_json(name, _quotes.get(name.lower())))
+        # 14 fields: the 9 base ones, the 4 evidence ones NULL, mentions_json.  The context, empty
+        # otherwise, tells the analyst when the quoted sentence does not contain the name (#966).
+        quote = _quotes.get(name.lower())
+        return (str(uuid4()), job_id, name, etype, absent_from_quote(name, quote) or "", LLM_NAME_CONFIDENCE,
+                None, None, "llm", None, None, None, None, _llm_mentions_json(name, quote))
 
     # #949 — the sentence that establishes the type of a name Stage 3t checked, as the row's evidence.
     _type_quotes = {(c.name.strip().lower(), c.entity_type): c.quote
