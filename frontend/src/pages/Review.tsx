@@ -36,6 +36,7 @@ import { LlmReportBanner } from '../components/LlmBanner'
 import LanguageNotice from '../components/review/LanguageNotice'
 import PartialReads from '../components/review/PartialReads'
 import RunDetails from '../components/review/RunDetails'
+import SourceInfo from '../components/review/SourceInfo'
 import { RemovalAudit } from '../components/review/StageVolumes'
 import TypeRail from '../components/review/TypeRail'
 import DocumentReader from '../components/review/DocumentReader'
@@ -1603,6 +1604,7 @@ export default function Review() {
 
       {/* ── skipped stages, run configuration (ADR-0112), per-stage volumes (ADR-0109): one folded line ── */}
       <RunDetails stages={job?.stages} runConfig={job?.run_config} funnel={funnel} />
+      {jobId && <SourceInfo jobId={jobId} onSaved={markDirty} />}
 
       {/* ── auto-accept banner ── */}
       <AutoAcceptBanner

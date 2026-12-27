@@ -53,6 +53,9 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("PATCH", "/api/jobs/{job_id}"): "analyst",
     ("POST", "/api/jobs/{job_id}/cancel"): "analyst",
     ("PUT", "/api/jobs/{job_id}/priority"): "analyst",
+    # #978: the publisher, address and reliability of the report's source (the review page writes them)
+    ("GET", "/api/jobs/{job_id}/source-info"): "reader",
+    ("PUT", "/api/jobs/{job_id}/source-info"): "analyst",
     ("POST", "/api/jobs/{job_id}/finalize"): "analyst",
     ("DELETE", "/api/jobs/{job_id}"): "analyst",
     ("GET", "/api/jobs/{job_id}/source"): "reader",

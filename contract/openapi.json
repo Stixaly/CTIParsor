@@ -5066,6 +5066,66 @@
         "any"
       ]
     },
+    "GET /api/jobs/{}/source-info": {
+      "deprecated": false
+    },
+    "GET /api/jobs/{}/source-info param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/source-info response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/source-info response:200.origin": {
+      "enum": [
+        "analyst",
+        "page"
+      ],
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/source-info response:200.publisher": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/source-info response:200.reliability": {
+      "enum": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F"
+      ],
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/source-info response:200.url": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/source-info response:404": {
+      "media": []
+    },
     "GET /api/jobs/{}/summary": {
       "deprecated": false
     },
@@ -14662,6 +14722,102 @@
       "media": []
     },
     "PUT /api/jobs/{}/priority response:409": {
+      "media": []
+    },
+    "PUT /api/jobs/{}/source-info": {
+      "deprecated": false
+    },
+    "PUT /api/jobs/{}/source-info body": {
+      "media": [
+        "application/json"
+      ],
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "PUT /api/jobs/{}/source-info body.publisher": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "PUT /api/jobs/{}/source-info body.reliability": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "PUT /api/jobs/{}/source-info body.url": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "PUT /api/jobs/{}/source-info param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "PUT /api/jobs/{}/source-info response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "PUT /api/jobs/{}/source-info response:200.origin": {
+      "enum": [
+        "analyst",
+        "page"
+      ],
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "PUT /api/jobs/{}/source-info response:200.publisher": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "PUT /api/jobs/{}/source-info response:200.reliability": {
+      "enum": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F"
+      ],
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "PUT /api/jobs/{}/source-info response:200.url": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "PUT /api/jobs/{}/source-info response:404": {
+      "media": []
+    },
+    "PUT /api/jobs/{}/source-info response:409": {
+      "media": []
+    },
+    "PUT /api/jobs/{}/source-info response:422": {
       "media": []
     },
     "PUT /api/relationship-policy": {

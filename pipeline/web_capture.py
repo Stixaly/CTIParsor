@@ -380,6 +380,8 @@ class CaptureResult:
     # Publication-date candidates from the page's own metadata (ADR-0063 §4),
     # as pipeline.temporal.publication_candidates returns them.
     publication: list = field(default_factory=list)
+    # The publisher the page declares as og:site_name (#978); None when it declares none.  Never guessed.
+    site_name: str | None = None
 
 
 def _host_is_blocked(host: str) -> bool:
@@ -1255,6 +1257,7 @@ def capture_url_to_pdf(
                 dom_text = ""
             rendered_chars = len(dom_text)
             publication = publication_meta_from_page(page)
+            site_name = site_name_from_page(page)
 
             if rendered_chars < _MIN_RENDERED_CHARS:
                 raise CaptureError(
@@ -1313,7 +1316,26 @@ def capture_url_to_pdf(
         rendered_chars=rendered_chars,
         dom_text=dom_text,
         publication=publication,
+        site_name=site_name,
     )
+
+
+# The publisher a page states about itself (#978): og:site_name, the only publisher field read.
+_SITE_NAME_JS = """
+Array.from(document.querySelectorAll('meta[property="og:site_name"]'), (m) => m.getAttribute('content') || '')
+"""
+
+
+def site_name_from_page(page) -> str | None:
+    """The publisher the rendered page declares as og:site_name, or None.  Never raises, and nothing is inferred
+    from the host name or the title."""
+    try:
+        for content in page.evaluate(_SITE_NAME_JS) or []:
+            if isinstance(content, str) and content.strip():
+                return content.strip()
+    except Exception as exc:
+        logger.debug("Site name unreadable: %s", exc)
+    return None
 
 
 def publication_meta_from_page(page) -> list[dict]:

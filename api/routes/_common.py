@@ -30,9 +30,11 @@ from api.db_backend import DBConnection
 from api.logging_config import error_text, get_logger
 from api.response_models.upload import DuplicateDetail, DuplicateImportResponse, DuplicateReport, ImportSettings
 from pipeline import baseline_stix
+from pipeline import report_source as report_source_module
 from pipeline.baseline_stix import MAX_BASELINE_BYTES, BaselineError, BaselineIndex, Intake
 from pipeline.env_flags import env_bool
 from pipeline.extraction_scope import PRESETS, offered_types, parse_types
+from pipeline.report_source import SourceInfo
 from pipeline.stage4_stix_mapping import TLP_LEVELS, tlp_default
 
 logger = get_logger(__name__)
@@ -463,6 +465,7 @@ def start_job(
     *, baseline: StoredBaseline | None = None, imported_by: str | None = None,
     extraction_scope: dict | None = None,
     source_sha256: str | None = None, check_duplicate: bool = False,
+    report_source: SourceInfo | None = None,
 ) -> dict[str, object]:
     """Insert the `jobs` row and hand the file to the pipeline.
 
@@ -478,6 +481,8 @@ def start_job(
     is off): the owner a deletion by an analyst is checked against.
 
     `extraction_scope` is what `resolve_extraction_scope` returned (None = every type).
+
+    `report_source` is what the source is known to be (pipeline.report_source; None = nothing known, #978).
     """
     from api.queue_loop import notify_job_queued
     from api.worker import run_pipeline_async
@@ -502,11 +507,12 @@ def start_job(
                 conn.execute(
                     "INSERT INTO jobs (id, original_filename, status, tlp_level, pap_level, pipeline_mode, "
                     "imported_by, extraction_scope_json, source_sha256, settings_revision, settings_json, "
-                    "created_at, updated_at) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "source_info_json, created_at, updated_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (job_id, filename, "queued" if check_duplicate else "uploaded", tlp, pap, mode, imported_by,
                      json.dumps(extraction_scope) if extraction_scope is not None else None, source_sha256,
-                     settings_revision, settings_json, ts, ts),
+                     settings_revision, settings_json,
+                     report_source_module.dumps(report_source) if report_source is not None else None, ts, ts),
                 )
                 if baseline is not None:
                     # ASCII JSON: a NUL or a lone surrogate in a string is an escape, which PostgreSQL accepts.

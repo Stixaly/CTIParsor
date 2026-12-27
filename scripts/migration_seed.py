@@ -50,6 +50,8 @@ NOT_SEEDED: dict[str, str] = {
     # NULL for a bundle an older release stored: the report is computed when asked for (#963, version 43)
     "jobs.bundle_lint_json": "written with each bundle by the application, never by an older release",
     "jobs.bundle_lint_counts": "written with each bundle by the application, never by an older release",
+    # NULL for a job with no known source: only a URL capture or the review page writes it (#978, version 44)
+    "jobs.source_info_json": "NULL for a job whose source is not known: written by a capture or the review page",
     # NULL keeps the report at the time it was sent: only a change of priority writes it (#683, version 41)
     "jobs.queue_from": "NULL for a report whose priority was never changed",
     # registered through the API (#684, version 42), and the queue a trigger fills once one is

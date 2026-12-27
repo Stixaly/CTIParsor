@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from api import export_signing
 from api.auth.deps import current_user
@@ -42,9 +42,10 @@ from api.response_models.jobs import (
     JobPriority,
     JobSummary,
     PriorityResult,
+    ReportSource,
     StatusResult,
 )
-from api.routes._common import if_none_match_matches, require_job, storable_text, stored_extraction_scope
+from api.routes._common import if_none_match_matches, refuse_nul_id, require_job, storable_text, stored_extraction_scope
 from api.worker import (
     FINALIZE_REFUSED_STATUSES,
     BundleInvalidError,
@@ -53,7 +54,7 @@ from api.worker import (
     build_export_bundle,
     re_run_final_stages,
 )
-from pipeline import attack_data, bundle_export, mitre_db, queue_priority
+from pipeline import attack_data, bundle_export, mitre_db, queue_priority, report_source
 from pipeline.bundle_lint import LintResult, lint_bundle
 from pipeline.decisions import REVIEW_EXPORT_MODES as EXPORT_MODES
 from pipeline.env_flags import env_int
@@ -300,6 +301,30 @@ class PriorityChange(BaseModel):
     """The body of PUT /api/jobs/{id}/priority."""
 
     priority: JobPriority
+
+
+class ReportSourceChange(BaseModel):
+    """The body of PUT /api/jobs/{id}/source-info (#978).  The three values replace the stored ones; an empty
+    value clears it.  A refused value is a 422."""
+
+    publisher: str | None = None
+    url: str | None = None
+    reliability: str | None = None
+
+    @field_validator("publisher")
+    @classmethod
+    def _publisher_fits(cls, value: str | None) -> str | None:
+        return report_source.clean_publisher(value)
+
+    @field_validator("url")
+    @classmethod
+    def _url_fits(cls, value: str | None) -> str | None:
+        return report_source.clean_url(value)
+
+    @field_validator("reliability")
+    @classmethod
+    def _reliability_fits(cls, value: str | None) -> str | None:
+        return report_source.clean_reliability(value)
 
 
 # One code for "Stage 5's schemas refused this bundle", on every route that
@@ -772,6 +797,60 @@ def set_job_priority(request: Request, job_id: str, change: PriorityChange):
     request.state.audit_detail = {"priority_before": queue_priority.LABELS[row["priority"]],
                                   "priority": change.priority}
     return {"job_id": job_id, "priority": change.priority}
+
+
+_SOURCE_INFO_RESPONSES: dict[int | str, dict[str, Any]] = {
+    404: {"description": "No such job."},
+    409: {"description": "The job is uploaded, queued or processing: its run must finish first (`detail` names "
+                         "its status)."},
+    422: {"description": "A value is refused: a publisher over 200 characters or with a control character, an "
+                         "address that is not http(s) or carries a user name or a password, or a reliability "
+                         "outside A to F."},
+}
+
+
+def _source_info_out(info: report_source.SourceInfo | None) -> dict[str, Any]:
+    """The ReportSource answer for a stored source (all null when none is stored)."""
+    if info is None:
+        return {"publisher": None, "url": None, "reliability": None, "origin": None}
+    return dict(info)
+
+
+@router.get("/{job_id}/source-info", response_model=ReportSource, responses={404: {"description": "No such job."}})
+def get_source_info(job_id: str):
+    """The source of the report as the bundle's Report states it (#978): publisher, address, reliability and
+    who set them.  404 when the job does not exist."""
+    refuse_nul_id(job_id)
+    with get_conn() as conn:
+        row = conn.execute("SELECT source_info_json FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Job not found")
+    return _source_info_out(report_source.loads(row["source_info_json"]))
+
+
+@router.put("/{job_id}/source-info", response_model=ReportSource, responses=_SOURCE_INFO_RESPONSES)
+@limiter.limit("60/minute")
+def set_source_info(request: Request, job_id: str, change: ReportSourceChange):
+    """Set the source of the report (#978): the publisher, the address and the reliability, all three replaced.
+    An empty value clears it; origin becomes `analyst`.  The review revision moves with the write, so the stored
+    bundle is stale until the report is finalized again (ADR-0086).
+
+    409 while the job is uploaded, queued or processing (the same rule as finalize), 404 when it does not exist."""
+    refuse_nul_id(job_id)
+    info = report_source.make(change.publisher, change.url, change.reliability, "analyst")
+    with _lock, get_conn() as conn, transaction(conn):
+        # FOR UPDATE: a worker that claims the job in the same moment is either before (409) or after the write.
+        row = conn.execute("SELECT status FROM jobs WHERE id=? FOR UPDATE", (job_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Job not found")
+        if row["status"] in FINALIZE_REFUSED_STATUSES:
+            raise HTTPException(409, f"Cannot change the source of a job that is {row['status']!r}: wait until its "
+                                     "run has finished")
+        conn.execute(
+            "UPDATE jobs SET source_info_json=?, review_revision = review_revision + 1, updated_at=? WHERE id=?",
+            (report_source.dumps(info) if info is not None else None, now_iso(), job_id),
+        )
+    return _source_info_out(info)
 
 
 _FINALIZE_RESPONSES: dict[int | str, dict[str, Any]] = {

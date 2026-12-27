@@ -42,7 +42,7 @@ def _operations_of_the_four_modules() -> list[tuple[str, str]]:
 
 def test_every_operation_of_the_four_modules_declares_its_success_body():
     operations = _operations_of_the_four_modules()
-    assert len(operations) == 22, operations          # a route added or removed changes this count
+    assert len(operations) == 24, operations          # a route added or removed changes this count (#978: source-info)
 
     responses = api.main.app.openapi()["paths"]
     for method, path in operations:

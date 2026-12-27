@@ -40,6 +40,20 @@ class PriorityResult(ApiResponse):
     priority: JobPriority
 
 
+class ReportSource(ApiResponse):
+    """GET and PUT /api/jobs/{id}/source-info (#978): what the Report of the bundle says about its source.
+    Each value is null when nobody stated it."""
+
+    publisher: str | None = Field(description="The publisher of the source document: the page's og:site_name, "
+                                              "or the analyst's own value.")
+    url: str | None = Field(description="The address the source document was read from. A value for the "
+                                        "Report, not a link: the review page does not make it one.")
+    reliability: Literal["A", "B", "C", "D", "E", "F"] | None = Field(
+        description="The reliability the analyst gives the source, on OpenCTI's A to F scale.")
+    origin: Literal["page", "analyst"] | None = Field(
+        description="Who set the values: the captured page (page), or the analyst (analyst).")
+
+
 class JobSummary(ApiResponse):
     """One entry of GET /api/jobs."""
 

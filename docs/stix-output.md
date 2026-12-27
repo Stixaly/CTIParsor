@@ -537,6 +537,34 @@ upsert outside a full synchronisation, so a Report OpenCTI already holds keeps
 the reference to the rejected object. Removing it takes an explicit call to
 OpenCTI's API, which CTIParsor does not make.
 
+## Where each property of the Report comes from
+
+The Report is the one object every other object of the bundle is listed in. Where each of its properties
+comes from, as the code sets it (Stage 4 unless stated):
+
+| Property | Comes from |
+|---|---|
+| `name` | the file name without its extension, with each character other than a letter, digit, `_` or `-` replaced by `_` |
+| `published` | the source date of the document (`x_source_published`), at midnight UTC, when it is usable; otherwise the build time (ADR-0120) |
+| `created`, `modified` | the build time, one clock reading per build |
+| `report_types` | always `["threat-report"]` |
+| `description` | `report_description`: a "Source document" block (file name, SHA-256, publication date, whether the file is attached), the count of each object type, then the text as it was read (ADR-0093) |
+| `external_references` | first `original_document` (file name and SHA-256), when the file name is known; then the source's publisher (`source_name` is the publisher), or `source_page` with the address alone, from the captured page or the analyst (#978) |
+| `x_opencti_files` | the source file itself, base64, when its bytes are known; OpenCTI attaches it on import |
+| `x_opencti_reliability` | the reliability the analyst chose, as OpenCTI's label, for example `B - Usually reliable` (#978); absent when none was chosen |
+| `confidence` | not set by CTIParsor; a re-issued baseline Report keeps the one it had (ADR-0090) |
+| `object_refs` | the objects the document states, and the baseline objects kept for the Report |
+| `object_marking_refs` | the TLP and PAP markings of the job, on every object |
+| `created_by_ref` | the CTIParsor identity, on every SDO and SRO |
+| `x_source_published` | the document's date and where it came from (`value`, `source`, `detail`); never a file-metadata date |
+| `x_synthesis_stats` | the counters of the pin pass and of Stage 4b |
+| `x_ctiparsor_enrichment` | a Report CTIParsor builds in enrichment mode (ADR-0090); a re-issued Report has its own |
+| `x_ctiparsor_export_mode`, `x_ctiparsor_review_summary`, `x_ctiparsor_validation` | stamped when the bundle is built for export: the mode, the rows per review state, Stage 5's verdict |
+
+A source the page or the analyst did not state is not written: no publisher is guessed from a host name or a
+title. A re-issued baseline Report (ADR-0090) keeps its own `external_references` and reliability; the source
+of the job is not added to it.
+
 ## What the mapping ledger records
 
 The mapping ledger ([ADR-0061](adr/0061-bundle-view-and-mapping-ledger.md))
