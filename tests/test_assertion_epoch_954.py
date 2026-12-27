@@ -14,11 +14,16 @@ PAST = {"polarity": "denied", "modality": "probable", "modality_word": "likely",
 @pytest.mark.parametrize("sentence, epoch", [
     ("Alder Wolf used Oldrat.", "current"),
     ("Oldrat was deployed through CVE-2022-41040.", "current"),      # the year of an identifier is no date
+    ("Oldrat was deployed through CVE-2020-2021.", "current"),
+    ("Oldrat was deployed through CVE\u20112022\u201141040.", "current"),
+    ("Oldrat was deployed through CVE-2022-41040 in 2022.", "past"),
     ("The server listened on port 20190.", "current"),
     ("", "current"),
     ("In 2019, Alder Wolf used Oldrat.", "past"),
     ("In mid-2019, Alder Wolf used Oldrat.", "past"),
     ("У 2019 році група використала Oldrat.", "past"),
+    ("2019年にOldratが使用された。", "past"),
+    ("Alder Wolf used Oldrat in the 2010s.", "past"),
     ("Previously, Alder Wolf used Oldrat.", "past"),
     ("Alder Wolf no longer uses Oldrat.", "past"),
 ])
