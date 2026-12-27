@@ -165,6 +165,89 @@ def test_report_counts_duration_bulk_and_gold(temp_db, tmp_path):
     assert "| rapport | job |" in md and "rapport-x.txt" in md
 
 
+def _patched(db, job_id, row_id, at, *, rel=False):
+    """The audit row of one PATCH, `at` seconds after the start."""
+    kind = "relationships/{rel_id}" if rel else "entities/{entity_id}"
+    with db.get_conn() as conn:
+        conn.execute(
+            "INSERT INTO audit_events (at, auth, method, route, target, status, outcome) VALUES (?,?,?,?,?,?,?)",
+            (_ts(at), "session", "PATCH", "/api/jobs/{job_id}/" + kind,
+             json.dumps({"job_id": job_id, "rel_id" if rel else "entity_id": row_id}), 200, "ok"))
+        conn.commit()
+
+
+def test_order_corrections_cards_and_additions(temp_db):
+    job = _job(temp_db)
+    mal = _entity(temp_db, job, value="A", etype="malware")
+    tool = _entity(temp_db, job, value="B", etype="tool")
+    for i in range(3):
+        _entity(temp_db, job, value=f"d{i}.example", etype="domain")
+    auto = _entity(temp_db, job, value="C", etype="tool", accepted=1, origin=decisions.AUTO_POLICY)
+    rel = _rel(temp_db, job)
+    seen_only = _entity(temp_db, job, value="D", etype="tool", accepted=1, origin=decisions.AUTO_POLICY)
+    cited = _entity(temp_db, job, value="E", etype="tool", source="manual", accepted=1, origin=decisions.LEGACY)
+    _entity(temp_db, job, value="F", etype="tool", source="manual", accepted=1, origin=decisions.LEGACY)
+    with temp_db.get_conn() as conn:
+        conn.execute("UPDATE entities SET mentions_json=? WHERE id=?",
+                     (json.dumps([{"start": 0, "end": 1, "sentence": "E.", "mapped": True}]), cited))
+        conn.commit()
+
+    # refused, then accepted after all: the page sends each through PATCH, which is not an edit
+    _decide(temp_db, "entity", "id=?", (mal,), accepted=False, origin=decisions.HUMAN, at=_ts(0))
+    _patched(temp_db, job, mal, 0.1)
+    _decide(temp_db, "relationship", "id=?", (rel,), accepted=False, origin=decisions.HUMAN, at=_ts(10))
+    _patched(temp_db, job, rel, 10.1, rel=True)
+    _decide(temp_db, "entity", "job_id=? AND entity_type='domain'", (job,),
+            accepted=True, origin=decisions.HUMAN_BULK, at=_ts(20))
+    _decide(temp_db, "entity", "id=?", (mal,), accepted=True, origin=decisions.HUMAN, at=_ts(30))
+    _patched(temp_db, job, mal, 30.1)
+    # a pending row edited twice, and an automatic one whose correction confirms it (edit_confirms)
+    _patched(temp_db, job, tool, 40)
+    _patched(temp_db, job, tool, 50)
+    _decide(temp_db, "entity", "id=?", (auto,), accepted=True, origin=decisions.HUMAN_BULK, at=_ts(60))
+    _patched(temp_db, job, auto, 60.1)
+    # a merge is an operation, not a decision on a card
+    with temp_db.get_conn() as conn:
+        conn.execute("INSERT INTO review_decisions (job_id, target_kind, target_id, previous, accepted, origin, "
+                     "created_at) VALUES (?,?,?,NULL,NULL,?,?)",
+                     (job, "entity_merge", "gone", decisions.HUMAN, _ts(70)))
+        conn.commit()
+
+    report = review_effort.build_report(temp_db.get_conn())
+    r = report["jobs"][0]
+    assert [(o["n"], o["a_s"], o["action"], o["lot"], o["decisions"], o["types"]) for o in r["ordre"]] == [
+        (1, 0.0, "refus", False, 1, {"malware": 1}), (2, 10.0, "refus", False, 1, {"uses": 1}),
+        (3, 20.0, "accept", True, 3, {"domain": 3}), (4, 30.0, "accept", False, 1, {"malware": 1}),
+        (5, 60.0, "accept", True, 1, {"tool": 1}), (6, 70.0, "fusion", False, 1, {"ligne supprimée": 1})]
+    assert r["operations"] == 6 and r["human"] == 8
+    assert (r["accept"], r["refus"], r["reset"]) == (5, 2, 0)       # the merge is no reset
+    assert r["corrections_par_type"] == {
+        "entity": {"malware": {"refus": 1, "inversees": 1, "modifications": 0},
+                   "tool": {"refus": 0, "inversees": 0, "modifications": 3}},
+        "relationship": {"uses": {"refus": 1, "inversees": 0, "modifications": 0}}}
+    assert r["modifications"] == 3
+    # nobody can say whether `seen_only` was read: the number of cards read is not known
+    assert seen_only and r["fiches"] == {"total": 10, "decidees_une_a_une": 2, "decidees_en_lot_seulement": 4,
+                                         "examinees": None}
+    assert r["ajouts"] == {"entites_avec_passage": 1, "entites_sans_passage": 1}
+    assert r["corrections_repetees"] == 3       # malware decided twice, tool edited twice, C confirmed and edited
+    text = review_effort.format_table(report)
+    assert "examinées : non mesurable" in text and "relation uses : 1 refus" in text
+    assert "d0.example" not in json.dumps(report)      # no value of the report leaves in the detail
+
+
+def test_edits_are_unknown_without_the_audit_table(temp_db):
+    job = _job(temp_db)
+    e = _entity(temp_db, job)
+    _decide(temp_db, "entity", "id=?", (e,), accepted=False, origin=decisions.HUMAN, at=_ts(0))
+    with temp_db.get_conn() as conn:
+        conn.execute("DROP TABLE audit_events")
+        conn.commit()
+    r = review_effort.build_report(temp_db.get_conn())["jobs"][0]
+    assert r["modifications"] is None
+    assert r["corrections_par_type"]["entity"]["malware"]["refus"] == 1
+
+
 def test_report_sans_decision_ni_gold(temp_db, tmp_path):
     _gold_root(tmp_path)                          # doc "rapport-x", ne correspond pas au job
     _job(temp_db, job_id="job-vide", filename="inconnu.txt")

@@ -37,6 +37,7 @@ from pipeline.llm_parse import JsonScan, ScanExhausted, fit_report, parse_number
 from pipeline.stage3_llm import (
     ENTITY_TYPE_CHOICES,
     TYPE_NONE,
+    EntityTypeCheck,
     EntityTypeReview,
     LLMEnrichmentResult,
 )
@@ -438,11 +439,17 @@ class TypeVerification:
     retyped: int = 0
     exempt: int = 0
     verified: dict[tuple[str, str], str] = field(default_factory=dict)
+    #: One entry per candidate kept on a citation, with that citation.
+    checks: list[EntityTypeCheck] = field(default_factory=list)
 
-    def keep(self, claimed: TypeCandidate, verified_type: str | None = None) -> None:
-        """Keep `claimed`, under `verified_type` when the citation established another."""
+    def keep(self, claimed: TypeCandidate, verified_type: str | None = None, quote: str | None = None) -> None:
+        """Keep `claimed`, under `verified_type` when the citation established another; `quote` is
+        that citation, absent for a candidate that was not asked about."""
         vtype = verified_type or claimed.entity_type
         self.verified[claimed.key] = vtype
+        if quote:
+            self.checks.append(EntityTypeCheck(name=claimed.name, claimed_type=claimed.entity_type, entity_type=vtype,
+                                               source=claimed.source, quote=_cut_type_quote(quote)))
         self.kept.append(TypeCandidate(name=claimed.name, entity_type=vtype,
                                        source=claimed.source, mitre_id=claimed.mitre_id))
 
@@ -710,8 +717,8 @@ def _verify_type_batch(text: str, text_words: str, batch: list[TypeCandidate], l
             held_reason, _, quote = checked[0]
             hold(c, held_reason or "", quote)     # every option failed: a reason is set
             continue
-        _, vtype, _ = ok
+        _, vtype, quote = ok
         if vtype != c.entity_type:
             out.retyped += 1
             llm_stats.bump("type_verification_retyped")
-        out.keep(c, vtype)
+        out.keep(c, vtype, quote)

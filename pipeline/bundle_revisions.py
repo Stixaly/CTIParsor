@@ -488,6 +488,18 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "The relationship check asks for the context of a claim only when its option is on, and a failure of the "
      "consensus pass keeps the result of the first model (#1551, #1648)",
      "extraction"),
+    ("041c8b4b", "2026-12-27",
+     "With COREF_RESOLUTION on, the relationship check reads what \"the group\" refers to, and a relationship whose "
+     "quote can mean two entities goes to review; off by default, bundles unchanged (#951)",
+     "extraction"),
+    ("fd292c48", "2026-12-27",
+     "An exact quote of a word that a PDF cuts at the end of a line is found: the relationship or the technique it "
+     "supports is no longer held back or dropped for it (#1759)",
+     "extraction"),
+    ("f395d90d", "2026-12-27",
+     "Two passages that state one relationship with a different certainty, or from a different source, are no longer "
+     "merged: the surest ships with its own dates, the other waits for review (#1406)",
+     "extraction"),
 )
 
 

@@ -50,6 +50,9 @@ Shape of `to_dict()` (version 1):
                      it has no stix id; `reason` is "reference_policy_off".
                      An alias or baseline merge follows each endpoint onto the
                      object that replaced it, as it does for `refused`.
+    type_checks    [{name, claimed_type, entity_type, source, quote}]
+                      Only when nonempty: the named entities whose type Stage 3t
+                      checked and kept (#949), with the sentence that says it.
     object_aliases [{stix_id, value, source, outcome, sentence?, reason?}]
                       Only when nonempty: ATT&CK spellings considered as aliases
                       of a generated named object. `source` is "attack_text": the
@@ -111,6 +114,9 @@ class MappingLedger:
         self.refused: list[dict] = []
         self.withheld: list[dict] = []
         self.object_aliases: list[dict] = []
+        #: The named entities whose type Stage 3t checked and kept (#949): `name`, `claimed_type`,
+        #: `entity_type`, `source` and the `quote` that establishes it.  Not a rewrite.
+        self.type_checks: list[dict] = []
 
     def object_alias(self, stix_id: str, value: str, source: str, sentence: str,
                      reason: str | None) -> None:
@@ -415,6 +421,8 @@ class MappingLedger:
             "relationships": self.relationships,
             "removed": self.removed,
         }
+        if self.type_checks:
+            out["type_checks"] = self.type_checks
         # Only when something was refused: a build without a rejection keeps
         # the ledger it always had.
         if self.refused:

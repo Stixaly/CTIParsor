@@ -19,8 +19,8 @@ def test_reader_can_check_the_stored_bundle(auth_client, temp_db, make_user, sig
     assert response.json() == {
         "findings": [{"rule": "L01", "severity": "warning",
                       "message": "object_refs points to missing object 'tool--b'.", "object_ids": ["report--a"]}],
-        "counts": {f"L{i:02}": int(i == 1) for i in range(1, 9)},
-        "truncated": {f"L{i:02}": False for i in range(1, 9)},
+        "counts": {f"L{i:02}": int(i == 1) for i in range(1, 10)},
+        "truncated": {f"L{i:02}": False for i in range(1, 10)},
         "not_evaluated": {}, "skipped_objects": 0, "unparsable_dates": 0,
     }
 

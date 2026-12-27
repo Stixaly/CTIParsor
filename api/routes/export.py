@@ -2,7 +2,7 @@
 
 An `admin` first registers the destination (POST /api/export/destinations): a name,
 a base URL (https, re-checked against the SSRF rules of api/opencti_client.py at
-creation and again at each export and redirect) and the most restrictive TLP the
+creation and again at each export and redirect) and the most restrictive TLP and PAP the
 destination accepts.  The OpenCTI API token is never stored nor configured in an
 env var: it is read from OPENCTI_TOKEN_FILE (a chmod 600 file) at each export.
 
@@ -10,7 +10,7 @@ An `analyst` then pushes the job's VALIDATED bundle (POST
 /api/jobs/{job_id}/export/opencti): 409 when the job has no bundle or Stage 5's
 verdict is not `validated` (ADR-0084 refused `invalid`; #1187 extends the refusal
 to `unverified`/`unknown`, aligned with the preview #1142), and fail-closed 409
-when the job's TLP is above the destination's max.  The push itself is bounded
+when the job's TLP or PAP is above the destination's max.  The push itself is bounded
 (OPENCTI_MAX_ATTEMPTS, 3, with backoff) and every attempt is written to
 `export_jobs` with the idempotency key
 (sha256 of the exact bundle bytes): a second export of the same bundle to the same
@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from typing import Any, Literal
 
@@ -76,7 +77,7 @@ from api.response_models.export import (
     ExportResult,
     TaxiiPushResponse,
 )
-from api.routes._common import require_job, storable_text, tlp_at_least
+from api.routes._common import pap_at_least, require_job, storable_text, tlp_at_least
 from api.routes.jobs import bundle_is_stale
 from api.taxii_client import (
     TaxiiAuthError,
@@ -91,8 +92,14 @@ from api.taxii_client import (
     enforce_tlp,
     extract_bundle_tlp,
 )
+from pipeline.baseline_stix import (
+    _KNOWN_MARKINGS,
+    _PAP_ORDER,
+    _marking_refs,
+    _marking_states,
+)
 from pipeline.env_flags import env_float, env_int
-from pipeline.regex_safety import compile_pattern
+from pipeline.regex_safety import PY_WHITESPACE, compile_pattern
 from pipeline.stage4_stix_mapping import TLP_LEVELS, normalise_tlp, tlp_default
 
 logger = get_logger(__name__)
@@ -117,6 +124,8 @@ class DestinationIn(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     url: str = Field(min_length=1, max_length=2048)
     max_tlp: str
+    max_pap: str = Field("AMBER", description="WHITE (or CLEAR), GREEN, AMBER or RED: a report with a more "
+                                              "restrictive PAP is refused.")
 
     @field_validator("name")
     @classmethod
@@ -139,6 +148,15 @@ class DestinationIn(BaseModel):
         v = v.strip().upper()
         if v not in TLP_LEVELS:
             raise ValueError(f"max_tlp must be one of {', '.join(TLP_LEVELS)}")
+        return v
+
+    @field_validator("max_pap")
+    @classmethod
+    def _valid_pap(cls, v: str) -> str:
+        v = v.strip().upper()
+        v = "WHITE" if v == "CLEAR" else v
+        if v not in _PAP_ORDER:
+            raise ValueError(f"max_pap must be one of {', '.join(_PAP_ORDER)}")
         return v
 
 
@@ -194,7 +212,7 @@ class ExportRequest(BaseModel):
 
 def _destination_row(conn, name: str):
     return conn.execute(
-        "SELECT id, name, url, max_tlp, created_at, updated_at FROM export_destinations WHERE name=?",
+        "SELECT id, name, url, max_tlp, max_pap, created_at, updated_at FROM export_destinations WHERE name=?",
         (name,),
     ).fetchone()
 
@@ -221,7 +239,7 @@ def list_destinations():
     """The administered OpenCTI destinations.  Admin only; the API token is never part of the answer."""
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT id, name, url, max_tlp, created_at, updated_at FROM export_destinations ORDER BY name"
+            "SELECT id, name, url, max_tlp, max_pap, created_at, updated_at FROM export_destinations ORDER BY name"
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -231,8 +249,8 @@ def list_destinations():
                                         "resolves to a loopback/private/link-local address, ...): `detail` says why."},
                         409: {"description": "A destination with this name already exists."}})
 def create_destination(body: DestinationIn):
-    """Register an OpenCTI destination: name, base URL, and the most restrictive TLP it
-    accepts.  The URL is validated NOW (scheme, and every address the host resolves
+    """Register an OpenCTI destination: name, base URL, and the most restrictive TLP and PAP it
+    accepts (`max_pap`: AMBER when absent).  The URL is validated NOW (scheme, and every address the host resolves
     to, per api/opencti_client.py) so a bad one never reaches the ledger; it is
     re-validated at each export."""
     try:
@@ -245,9 +263,9 @@ def create_destination(body: DestinationIn):
             with transaction(conn):
                 try:
                     row = conn.execute(
-                        "INSERT INTO export_destinations (name, url, max_tlp, created_at, updated_at) "
-                        "VALUES (?,?,?,?,?) RETURNING id, name, url, max_tlp, created_at, updated_at",
-                        (body.name, body.url.strip(), body.max_tlp, ts, ts),
+                        "INSERT INTO export_destinations (name, url, max_tlp, max_pap, created_at, updated_at) "
+                        "VALUES (?,?,?,?,?,?) RETURNING id, name, url, max_tlp, max_pap, created_at, updated_at",
+                        (body.name, body.url.strip(), body.max_tlp, body.max_pap, ts, ts),
                     ).fetchone()
                 except psycopg.errors.UniqueViolation:
                     raise HTTPException(409, f"a destination named {body.name!r} already exists") from None
@@ -271,13 +289,13 @@ def delete_destination(name: str):
 
 @router.get("/export/opencti-destinations", response_model=list[DestinationChoice], response_model_exclude_unset=True)
 def list_opencti_destinations():
-    """The administered OpenCTI destinations an analyst may export to: name and
-    max_tlp only, sorted by name.  The API token is never part of it."""
+    """The administered OpenCTI destinations an analyst may export to: name, max_tlp
+    and max_pap only, sorted by name.  The API token is never part of it."""
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT name, max_tlp FROM export_destinations ORDER BY name"
+            "SELECT name, max_tlp, max_pap FROM export_destinations ORDER BY name"
         ).fetchall()
-    return [{"name": r["name"], "max_tlp": r["max_tlp"]} for r in rows]
+    return [{"name": r["name"], "max_tlp": r["max_tlp"], "max_pap": r["max_pap"]} for r in rows]
 
 
 # ── The export itself (analyst) ──────────────────────────────────────────────
@@ -375,6 +393,51 @@ def _refuse_stale(stale: bool) -> None:
                                  "since may still be in it. Finalize the job again, then retry")
 
 
+_PAP_CLAIM = re.compile(rf"\bPAP[{PY_WHITESPACE}]*:", re.IGNORECASE)
+
+
+def _claims_pap(marking: dict) -> bool:
+    """Does a marking-definition present itself as a PAP?  A statement that only mentions the word,
+    or a name that starts with the same letters, does not."""
+    definition = marking.get("definition")
+    definition = definition if isinstance(definition, dict) else {}
+    kind = marking.get("definition_type")
+    return ((isinstance(kind, str) and kind.strip().casefold() == "pap") or "pap" in definition
+            or any(isinstance(text, str) and _PAP_CLAIM.search(text) is not None
+                   for text in (marking.get("name"), definition.get("statement"))))
+
+
+def _refuse_pap_above(job_pap: str | None, bundle: object, max_pap: str) -> None:
+    """409 when the more restrictive of the report's PAP and the one written in its bundle is above
+    what the destination accepts.  Without a PAP in either there is nothing to exceed.
+
+    Called once `extract_bundle_tlp` has refused a reference to a marking the bundle does not
+    hold, and one whose definition contradicts its well-known id."""
+    levels = [job_pap] if job_pap else []
+    objects = bundle.get("objects") if isinstance(bundle, dict) else None
+    objects = [o for o in objects if isinstance(o, dict)] if isinstance(objects, list) else []
+    refs = {ref for obj in objects for ref in _marking_refs(obj)}
+    levels += [level for kind, level in (_KNOWN_MARKINGS[ref] for ref in refs if ref in _KNOWN_MARKINGS)
+               if kind == "pap"]
+    for marking in objects:                  # every definition of an id: two may state different levels
+        if marking.get("type") != "marking-definition" or str(marking.get("id")) not in refs:
+            continue
+        stated = [level for kind, level in _marking_states(marking) if kind == "pap"]
+        if not stated and _claims_pap(marking):
+            raise HTTPException(409, "the bundle carries a PAP marking that states no known level")
+        levels += stated
+    if any(level not in _PAP_ORDER for level in (*levels, max_pap)):
+        raise HTTPException(409, "the job or destination PAP is unrecognized")
+    pap = max(levels, key=_PAP_ORDER.index, default=None)
+    if pap is not None and not pap_at_least(max_pap, pap):
+        raise HTTPException(409, detail={
+            "error": "pap_too_high",
+            "job_pap_level": pap,
+            "destination_max_pap": max_pap,
+            "detail": f"job PAP:{pap} is above the PAP:{max_pap} this destination accepts",
+        })
+
+
 def _export_input(job_id: str, destination: str) -> tuple[dict, bytes]:
     if "://" in destination:
         raise HTTPException(400, "destination is the name of an administered destination, not a URL — "
@@ -382,7 +445,8 @@ def _export_input(job_id: str, destination: str) -> tuple[dict, bytes]:
     with get_conn() as conn:
         require_job(conn, job_id)
         job = conn.execute(
-            "SELECT bundle_json, bundle_validation, bundle_validation_errors, tlp_level FROM jobs WHERE id=?",
+            "SELECT bundle_json, bundle_validation, bundle_validation_errors, tlp_level, pap_level "
+            "FROM jobs WHERE id=?",
             (job_id,),
         ).fetchone()
         if job is None:
@@ -438,6 +502,7 @@ def _export_input(job_id: str, destination: str) -> tuple[dict, bytes]:
             "destination_max_tlp": dest["max_tlp"],
             "detail": f"job TLP:{job_tlp} is above the TLP:{dest['max_tlp']} this destination accepts",
         })
+    _refuse_pap_above(job["pap_level"], parsed, dest["max_pap"])
     return dict(dest), bundle
 
 
@@ -491,7 +556,8 @@ def _preview_outcome(
                  400: {"description": "The destination is not an administered name, or does not exist."},
                  403: {"description": "The request requires analyst access."},
                  404: {"description": "Job not found."},
-                 409: {"description": "No validated bundle, an invalid or too high TLP, or a bundle over the cap."},
+                 409: {"description": "No validated bundle, an invalid or too high TLP or PAP, or a "
+                                       "bundle over the cap."},
                  429: {"description": "Preview rate limit exceeded (10 per minute)."},
                  503: {"description": "OPENCTI_TOKEN_FILE is not set, unreadable, too open (chmod 600), or empty."},
              })
@@ -559,8 +625,8 @@ def preview_opencti(request: Request, job_id: str, body: ExportRequest) -> Expor
                                        "objects may already have been sent)."},
                  409: {"description": "No STIX bundle yet, the bundle's Stage 5 verdict is not `validated` "
                                        "(ADR-0084 refused `invalid`; #1187 also refuses `unverified`/`unknown`, "
-                                       "like the preview #1142 — `detail` carries the verdict), the job's TLP is "
-                                       "above the destination's max (fail-closed), the bundle is too large, "
+                                       "like the preview #1142 — `detail` carries the verdict), the job's TLP or "
+                                       "PAP is above the destination's max (fail-closed), the bundle is too large, "
                                        "an export of this bundle is already in progress / already failed after "
                                        "its attempts, the bundle was already delivered in the other mode "
                                        "(#1146), or `mode: \"draft\"` on a destination without draft "
@@ -577,8 +643,8 @@ def export_opencti(request: Request, job_id: str, body: ExportRequest):
     The bundle is the stored one, sent as it stands (409 when absent or not
     `validated`: ADR-0084 refused `invalid`, #1187 refuses `unverified`/`unknown`
     too, like the preview #1142 — before any network call and any export_jobs
-    row).  Fail-closed on TLP: a job more restrictive than
-    the destination's max_tlp is refused with 409.  The answer carries the ledger
+    row).  Fail-closed on TLP and PAP: a job more restrictive than
+    the destination's max_tlp or max_pap is refused with 409.  The answer carries the ledger
     row: status, the idempotency key (sha256 of the bundle bytes), the attempts and
     the bounded result.  A second call with the same bundle and destination answers
     the delivered record without pushing again.

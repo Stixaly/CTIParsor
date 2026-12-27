@@ -17,17 +17,19 @@ class DestinationRecord(ApiResponse):
     url: str = Field(description="Base URL of the OpenCTI platform; the push goes to <url>/graphql.")
     max_tlp: str = Field(description="The most restrictive TLP this destination accepts; a job above it is "
                                      "refused (fail-closed).")
+    max_pap: str = Field(description="The most restrictive PAP this destination accepts, in the same way.")
     created_at: str
     updated_at: str
 
 
 class DestinationChoice(ApiResponse):
     """One administered destination an analyst may choose from (GET
-    /api/export/opencti-destinations): name and max_tlp only, sorted by name.
+    /api/export/opencti-destinations): name, max_tlp and max_pap only, sorted by name.
     The API token is never part of it: it lives in OPENCTI_TOKEN_FILE."""
 
     name: str
     max_tlp: str
+    max_pap: str
 
 
 class ExportRecord(ApiResponse):

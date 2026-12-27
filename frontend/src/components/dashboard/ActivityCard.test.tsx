@@ -96,3 +96,24 @@ describe('ActivityCard — cancelling and running again (#1150)', () => {
     expect(screen.queryByRole('button', { name: /Run again/ })).not.toBeInTheDocument()
   })
 })
+
+describe('ActivityCard — the priority of a waiting report (#683)', () => {
+  const card = (over: Partial<Job>, onPriority?: (p: string) => void) =>
+    render(<ActivityCard job={{ ...JOB, ...over }} relTime={relTime} onViewProgress={() => {}} onPriority={onPriority} />)
+
+  it('sends the chosen priority', () => {
+    const onPriority = vi.fn()
+    card({ status: 'queued' }, onPriority)
+    const select = screen.getByRole('combobox', { name: 'Priority of apt29.pdf' })
+    expect(select).toHaveValue('normal')
+    fireEvent.change(select, { target: { value: 'high' } })
+    expect(onPriority).toHaveBeenCalledWith('high')
+  })
+
+  it('offers no choice once the report has started, nor to a reader', () => {
+    card({ status: 'processing' }, vi.fn())
+    card({ status: 'queued', priority: 'high' })
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.getByText('High priority')).toBeInTheDocument()
+  })
+})

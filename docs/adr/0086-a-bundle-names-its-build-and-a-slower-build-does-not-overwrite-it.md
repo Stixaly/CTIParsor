@@ -426,3 +426,28 @@ What this changes, and what it does not:
 - **The stored rows are untouched.**  `rebuild_jobs` is a separate table, not a `kind`
   column on `jobs`, so `GET /api/jobs` and the job rows are unchanged; deleting a job
   deletes its rebuild row with it.
+
+## Amendment (2026-12-27): a change of a row does not rebuild the bundle by itself (#1063)
+
+To be confirmed by the maintainer.
+
+Changing an entity or a relationship, one by one or in bulk, only makes the stored bundle older than the
+review: `bundle_stale` becomes true. **Only `POST /api/jobs/{id}/finalize` asks for a rebuild.** This was already the
+behaviour. The pull request of #1063 announced one rebuild for ten quick changes, which holds for ten finalize requests, not
+for ten changes.
+
+Why not a rebuild after each change:
+
+- **The review page already does it.** It sends a quick finalize 4 s after the last change, so ten quick changes give one
+  request. The worker merges the requests that still pile up.
+- **A script knows when it has finished.** One that corrects 300 rows would trigger rebuilds of half-corrected reports.
+- **Nothing outdated leaves by mistake.** The download rebuilds an export on demand when the stored bundle is older than the
+  review (#1360), and the exports to OpenCTI and TAXII refuse it with 409.
+
+A rebuild that a crash interrupts starts again from the beginning: it reads the rows and writes once at the end, so there is
+no partial state to resume.
+
+| Option | Why not |
+|---|---|
+| A rebuild queued by each write | A burst of writes from a script gives several useless rebuilds, and each write route would need the same call |
+| A rebuild queued by a database trigger, after a delay | The delay needs a timer in the queue loop, for a case that the client can already ask for |

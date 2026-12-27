@@ -227,7 +227,7 @@ operator or an analyst; the running service makes no other outbound call:
   the job's validated bundle, sent with the token of `OPENCTI_TOKEN_FILE` to a destination an
   administrator registered. Its preview (`.../export/opencti/preview`) sends the names and
   aliases of the bundle's objects, to look them up. No destination is registered by default,
-  and a report above the destination's `max_tlp` is refused (`api/routes/export.py`,
+  and a report above the destination's `max_tlp` or `max_pap` is refused (`api/routes/export.py`,
   `api/opencti_client.py`);
 - **the TAXII push**, when an analyst starts it (`POST /api/jobs/{job_id}/push/taxii` or
   `main.py --push-taxii`): the same bundle, to the one collection of `TAXII_SERVER_URL`,

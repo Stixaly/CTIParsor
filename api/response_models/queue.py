@@ -6,12 +6,19 @@ from pydantic import Field
 from api.response_models import Response as ApiResponse
 
 
+class WaitingClass(ApiResponse):
+    """The waiting jobs of one priority."""
+    depth: int
+    oldest_seconds: float | None = Field(description="How long the oldest one has waited; None when there is none.")
+
+
 class QueueInfo(ApiResponse):
     """The job queue: its depth, its limit and the oldest queued job."""
     depth: int = Field(description="Jobs in the queued status.")
     max_depth: int = Field(description="API_QUEUE_MAX_DEPTH: the most queued jobs the API accepts.")
     oldest_queued_job_id: str | None
     oldest_queued_seconds: float | None
+    by_priority: dict[str, WaitingClass] = Field(description="The queued jobs by priority: low, normal and high.")
 
 
 class WorkerStatus(ApiResponse):

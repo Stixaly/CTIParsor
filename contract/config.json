@@ -1005,6 +1005,12 @@
         ""
       ]
     },
+    "env QUEUE_PRIORITY_HEAD_START_MIN": {
+      "set": false,
+      "values": [
+        "240"
+      ]
+    },
     "env REVIEW_CONTROL_SAMPLE_RATE": {
       "set": false,
       "values": [
@@ -1417,6 +1423,18 @@
       "set": true,
       "values": [
         "vllm-model"
+      ]
+    },
+    "env WEBHOOK_KEYS_FILE": {
+      "set": false,
+      "values": [
+        "/run/secrets/webhook_keys"
+      ]
+    },
+    "env WEBHOOK_PRIVATE_HOSTS": {
+      "set": false,
+      "values": [
+        ""
       ]
     },
     "env WORKER_ALIVE_FILE": {

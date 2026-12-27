@@ -95,6 +95,18 @@ function parseExportError(e: unknown): ExportErrorInfo {
   }
 }
 
+const PAP_LEVELS = ['WHITE', 'GREEN', 'AMBER', 'RED']
+
+/** The message of a `pap_too_high` refusal (#677), written here from the two
+ *  levels once each is a known one: the server's text is never shown. */
+function papRefusal(detail: unknown): string | null {
+  if (detail === null || typeof detail !== 'object') return null
+  const { error, job_pap_level: job, destination_max_pap: max } = detail as Record<string, unknown>
+  return error === 'pap_too_high' && PAP_LEVELS.includes(job as string) && PAP_LEVELS.includes(max as string)
+    ? `Refused: the report is PAP:${job as string}, above the PAP:${max as string} this destination accepts.`
+    : null
+}
+
 function describeExportError(info: ExportErrorInfo): string {
   switch (info.status) {
     case 502: {
@@ -115,7 +127,7 @@ function describeExportError(info: ExportErrorInfo): string {
       return info.fromJson && typeof info.detail === 'string' && info.detail.length > 0
         && info.detail.length <= 200
         ? info.detail
-        : ERROR_PUSH_409
+        : (info.fromJson ? papRefusal(info.detail) : null) ?? ERROR_PUSH_409
     default:
       return info.status != null ? `Export failed (HTTP ${info.status}).` : 'Export failed.'
   }

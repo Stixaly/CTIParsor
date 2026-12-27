@@ -26,8 +26,8 @@ import { previewOpenCtiExport, exportToOpenCti, errorDetail } from '../../api/cl
 import type { DestinationChoice, ExportPreview, ExportResult } from '../../types'
 
 const DESTINATIONS: DestinationChoice[] = [
-  { name: 'opencti', max_tlp: 'RED' },
-  { name: 'other', max_tlp: 'AMBER' },
+  { name: 'opencti', max_tlp: 'RED', max_pap: 'AMBER' },
+  { name: 'other', max_tlp: 'AMBER', max_pap: 'AMBER' },
 ]
 
 const PREVIEW: ExportPreview = {

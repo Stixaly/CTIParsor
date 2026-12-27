@@ -39,6 +39,12 @@ quotes, and on the order of the passages when they were equal.
    out, whatever the order of the rows, and gives the statement neither its dates nor its quote. The mapping ledger lists
    it as `dropped`, reason `opposite_polarity`.
 
+7. **The same goes for two passages that differ in certainty, or in who says it** (added on 2026-12-27, to be confirmed by
+   the maintainer). "Orion uses Nacre" and "Orion may use Nacre" are no longer merged. One relationship ships: the
+   certain one before the probable one, then the hypothetical one; at equal certainty, what the report says itself
+   before what it attributes to a third party. It keeps its own quote and dates. The other is stored pending with the reason
+   `another passage says this with more certainty`. In Stage 4 and the alias merge, the ledger reason is `weaker_assertion`.
+
 The rule holds whether the two passages carry disjoint dates, the same date or none: a missing date does not say that the
 periods are the same.
 
@@ -53,9 +59,11 @@ periods are the same.
 ## Consequences
 
 - The denial is not in the bundle while the statement is. The review lists it with its quote, and the number of held denials is counted
-  in the run's statistics (`rel_opposite_assertion_held`).
+  in the run's statistics (`rel_opposite_assertion_held`, and `rel_weaker_assertion_held` for rule 7).
+- Rule 7 adds a review card each time a report repeats a claim with less certainty, or first attributes it to someone.
+  How often is not measured.
 - A claim that the verification could not decide used to disappear when another chunk verified the same triple. It now disappears
-  only when the verified claim has the same polarity.
+  only when the verified claim has the same polarity, and is as sure or surer.
 - The denials that the evaluation counts in a bundle (`negatives_v2`, #1407) no longer include those that the report
   also contradicts: the bundle carries the statement. The effect on the in-house set is not measured.
 - No table, column or STIX property changes. Reports already processed keep their rows.
@@ -68,6 +76,7 @@ periods are the same.
 - **A target built from the report's lists.** A country or sector the report lists gives a `targets` relationship with no
   quote. A denial of it that has a quote still replaces it, as any quoted row does.
 - **Bundles already built** are not reported as out of date: the registry of bundle changes has no line for this one yet.
-- **The other statuses.** Two statements, one certain and one hypothetical, or one made by a named third party, are still
-  merged into one, whose status is that of the better quote.
+- **The period, and two third parties.** A current and a past claim are still merged, with the dates of both and the
+  period of the better quote. So are the same claims of two named third parties: the name kept is that of the better quote.
+- **A STIX bundle the analyst supplied.** Its relationships carry no status, so a doubtful claim still joins them.
 - **Whether the model reads a polarity correctly.** This rule changes what is done with it, not how it is read.

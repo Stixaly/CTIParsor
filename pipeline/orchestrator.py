@@ -38,7 +38,7 @@ from pipeline import attack_data, egress
 from pipeline.egress import EgressDecision
 from pipeline.env_flags import ENV_NUMBER_BOUNDS, env_bool, env_bounded_int
 from pipeline.extraction_scope import REASON as SCOPE_REASON
-from pipeline.partial_reads import PartialRead, merge_into
+from pipeline.partial_reads import PartialRead, merge_into, partial_read
 from pipeline.temporal import DocumentTime
 
 if TYPE_CHECKING:
@@ -651,6 +651,36 @@ def synthesis_stats(bundle) -> dict | None:
 # ── The run ──────────────────────────────────────────────────────────────────
 
 
+def language_record(text: str) -> dict[str, Any]:
+    """The language of the report, for the stage report (#685): what the detector found, with its warnings and
+    the passages in another language than the report's, as offsets of `text`.  Local, and never an error: a
+    detector that fails leaves the language unknown."""
+    from pipeline.language import UNKNOWN_LANGUAGE, detect_language
+    try:
+        found = detect_language(text)
+    except Exception as exc:
+        logger.warning(f"[Stage 1] language not detected: {exc}")
+        return {"language": UNKNOWN_LANGUAGE, "confidence": 0.0, "method": None,
+                "error": f"{type(exc).__name__}: language detection failed",
+                "warnings": ["The language of the report was not detected: the detector failed. "
+                             "Extraction is qualified for English only."]}
+    # Lists, code and sector names read as another language in most English reports (3 % of the letters at most in
+    # the seven measured): under 5 %, what the detector says of them is kept as notes, not shown as a warning.
+    foreign = sum(share for lang, share in found.language_shares.items() if lang != "en")
+    shown = found.language != "en" or foreign >= 0.05 or found.is_poor_ocr or found.fallback_reason is not None
+    others = [s for s in found.segments if s.language not in (UNKNOWN_LANGUAGE, "en", found.language)]
+    return {"language": found.language, "confidence": found.confidence, "method": found.method,
+            "shares": found.language_shares, "poor_ocr": found.is_poor_ocr, "short": found.is_short,
+            "other_passages": [{"start": s.start, "end": s.end, "language": s.language}
+                               for s in others[:_LANGUAGE_PASSAGES]],
+            "other_passages_total": len(others),
+            "warnings": list(found.warnings) if shown else [], "notes": [] if shown else list(found.warnings)}
+
+
+#: The passages in another language that the stage report lists; the rest is counted.
+_LANGUAGE_PASSAGES = 20
+
+
 def stage3_can_run(opts: RunOptions) -> bool:
     """Stage 3 is enabled and its provider ready; with `ttp_mode == "select"`, this
     is what makes Stage 2c retrieve candidates instead of detecting techniques."""
@@ -886,8 +916,9 @@ class _Run:
             details["ingestion_notes"] = notes
         if ref_error:
             details["reference_date_error"] = ref_error
+        details["language"] = language_record(self.r.text)
         self.record("1", DEGRADED if pages_failed or notes else RAN, reason, t_ingest + time.monotonic() - t0,
-                    details=details or None,
+                    details=details,
                     chars=len(self.r.text), chunks=len(self.r.chunks))
         self.hooks.progress("stage", {
             "stage": 1, "label": "Ingestion",
@@ -1454,6 +1485,7 @@ class _Run:
         update["campaigns"] = [CampaignExtracted(name=c.name, naming_phrase=phrase_by_key.get(key))
                               for key, c in campaigns.items()]
         update["entity_review"] = [*r.llm_result.entity_review, *ver.held]
+        update["entity_checks"] = [*r.llm_result.entity_checks, *ver.checks]
         r.llm_result = r.llm_result.model_copy(update=update)
 
         # The Stage 2 entities: a verified (name, type) stays (retyped when the
@@ -1899,23 +1931,34 @@ class _Run:
                   f"{d.get('extraction_empty', 0)} empty answers, "
                   f"{d.get('extraction_invalid', 0)} unparseable answers")
         from pipeline import stage3b_validate
+        from pipeline.stage3_llm import _pair_cap
         details = {"egress": self.text_decision.record(), "failed_chunks": failed_chunks,
                    "dropped_by_3b": stage3b_validate.dropped_trace()}
         # Issue #964: the two-pass pair statistics (zeros in free mode).
         details["two_pass"] = {"rel_mode": rel_mode,
                                **{k: d.get(k, 0) for k in (
-                                   "pair_candidates", "pair_calls", "pair_pairs",
+                                   "pair_candidates", "pair_over_cap", "pair_chunks_capped",
+                                   "pair_calls", "pair_pairs",
                                    "pair_call_ok", "pair_call_unparsed", "pair_call_failed",
                                    "pair_call_empty", "pair_verdict_not_allowed",
                                    "pair_verdict_quote_not_in_text",
                                    "pair_relations")}}
+        # #940: the pairs past the cap were never asked about.  A passage read again (consensus, retry) counts again.
+        asked, capped = d.get("pair_candidates", 0), d.get("pair_chunks_capped", 0)
+        cap = max(0, _pair_cap())
+        pairs_cut = partial_read("two_pass_pair_cap", "two-pass relations", "candidate pairs", read=asked,
+                                 total=asked + d.get("pair_over_cap", 0), limit=cap, env="TWO_PASS_PAIR_CAP",
+                                 note=f"TWO_PASS_PAIR_CAP={cap} per passage, {capped} passage(s) cut, "
+                                      "one read again counts again")
+        partial_reads = [pairs_cut.as_dict()] if pairs_cut else None
         if attempted and unusable == attempted:
             # No usable answer at all (wrong model name, server down, a model
             # that answers nothing or no JSON): the empty result is not
             # "nothing found", and must not read as such.
             last = f" — last error: {stats_after['last_error']}" if d.get("provider_failures") else ""
             self.record("3", FAILED, f"no usable LLM answer in {attempted} extraction calls: "
-                        f"{detail}{last}", time.monotonic() - t0, details=details, **counts)
+                        f"{detail}{last}", time.monotonic() - t0, details=details,
+                        partial_reads=partial_reads, **counts)
         else:
             notes = [f"{unusable} of {attempted} extraction calls unusable: {detail}"] if unusable else []
             if failed_chunks:
@@ -1929,7 +1972,8 @@ class _Run:
                 # Times, not names: a second pass or a second try counts again.
                 notes.append(f"a campaign name kept on one word found in the report, not the whole name, "
                              f"{counts['campaign_keyword_fallback']} time(s)")
-            self.record("3", RAN, "; ".join(notes), time.monotonic() - t0, details=details, **counts)
+            self.record("3", RAN, "; ".join(notes), time.monotonic() - t0, details=details,
+                        partial_reads=partial_reads, **counts)
         select = opts.ttp_mode == "select"
         from pipeline.stage3f_ttp_select import definitions_error
         for sid, on, prefix in (("3d", verify_rels, "rel_verification"),
@@ -2190,6 +2234,7 @@ class _Run:
         for value, claimed, verified, source in r.type_retyped:
             ledger.entity(value, claimed, "dropped", reason="type_retyped",
                           verified_type=verified, source=source)
+        ledger.type_checks.extend(c.model_dump() for c in r.llm_result.entity_checks)
         # The names that do not ship keep no alias (#975): the ones Stage 3t held, and every
         # active deny row, whether the LLM returned the name or only the text holds it (the
         # deny list is read whole, not only the names it met above).  Complete, never None.

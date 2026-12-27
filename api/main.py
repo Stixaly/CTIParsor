@@ -73,6 +73,7 @@ from api.routes import (
     settings,
     thresholds,
     upload,
+    webhooks,
 )
 
 
@@ -459,7 +460,7 @@ app.add_middleware(ReachGuardMiddleware)
 # would be open.  `GET /api/health`, below, is the one open route.
 _ROUTERS = (jobs, llm, upload, ingest, entities, relationships, progress, policy, coverage, settings, queue,
             thresholds, overrides, attack, baselines, auth, admin, audit, search, related, export,
-            extraction_scope, rerun, admin_settings)
+            extraction_scope, rerun, admin_settings, webhooks)
 for _module in _ROUTERS:
     app.include_router(_module.router, dependencies=[Depends(current_user)])
 # Routers with their own access rule instead of a user's role. `/metrics`: loopback,

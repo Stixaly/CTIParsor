@@ -83,7 +83,7 @@ when enabled, nginx (`proxy`), Ollama (`ollama`), Prometheus and Grafana
 to Docker Hub and the Alpine package repositories, plus Ubuntu repositories
 for Ollama. [The Dockerfile](../docker/patched/Dockerfile) pins the base
 images by digest and checks the minimum versions of `krb5-libs` in PostgreSQL,
-`zlib` in nginx and `perl-base`, `libc6` and `libc-bin` in Ollama. The backup
+`zlib` in nginx and `perl-base`, `libc6`, `libc-bin` and `libexpat1` in Ollama. The backup
 services share the PostgreSQL image.
 
 Allow extra time on the first `monitoring` build. It compiles `prometheus`

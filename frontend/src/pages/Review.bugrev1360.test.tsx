@@ -79,7 +79,7 @@ const JOB_COMPLETED: Job = { ...JOB, status: 'completed' }
 const STATUS_CURRENT: BundleStatus = { review_revision: 2, bundle_review_revision: 2, bundle_stale: false }
 const STATUS_STALE_9_8: BundleStatus = { review_revision: 9, bundle_review_revision: 8, bundle_stale: true }
 
-const DESTINATIONS: DestinationChoice[] = [{ name: 'opencti', max_tlp: 'RED' }]
+const DESTINATIONS: DestinationChoice[] = [{ name: 'opencti', max_tlp: 'RED', max_pap: 'AMBER' }]
 const PREVIEW: ExportPreview = {
   destination: 'opencti', bundle_sha256: 'a'.repeat(64), checked_at: '2026-01-01T00:00:00Z',
   objects: [], counts: { new: 1, joins: 0, ambiguous: 0, unverified: 0 },

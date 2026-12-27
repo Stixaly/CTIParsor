@@ -1,282 +1,134 @@
-"""Tests for bounded queue priority, aging fairness, and lease recovery (#683)."""
-from __future__ import annotations
-
-import json
-import subprocess
-import sys
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+"""The priority of a report in the real queue (#683)."""
+import threading
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from pipeline.queue_priority import (
-    PRIORITY_HIGH,
-    PRIORITY_LOW,
-    PRIORITY_NORMAL,
-    PRIORITY_URGENT,
-    BoundedPriorityQueue,
-    ClassWaitMetrics,
-    PriorityPolicy,
-)
+from api.auth.config import ROLES
+from api.auth.permissions import PERMISSIONS
+from pipeline import queue_priority
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-BENCH_SCRIPT = REPO_ROOT / "scripts" / "bench_queue_priority.py"
+_NOW = datetime(2026, 12, 27, 12, 0, tzinfo=timezone.utc)
+_URL = "/api/jobs/{}/priority"
 
 
-class _FakeClock:
-    def __init__(self, start: float = 0.0) -> None:
-        self.now = start
+@pytest.fixture
+def queue(temp_db, temp_db_client, monkeypatch):
+    """The API and a claim of the real queue; every report has its source file."""
+    from api import queue_loop, worker
+    monkeypatch.setenv("QUEUE_PRIORITY_HEAD_START_MIN", "60")
+    monkeypatch.setattr(worker, "_upload_path_for", lambda job_id: f"{job_id}.txt")
 
-    def __call__(self) -> float:
-        return self.now
-
-
-def test_concurrent_multi_worker_claims_exact_once() -> None:
-    clock = _FakeClock(10.0)
-    queue = BoundedPriorityQueue(clock_fn=clock)
-    total_jobs = 30
-    for idx in range(total_jobs):
-        priority = PRIORITY_NORMAL if idx % 3 != 0 else PRIORITY_HIGH
-        queue.enqueue(f"job-{idx:03d}", priority=priority, actor_id="lead-1", actor_role="lead_analyst")
-
-    def _worker(worker_id: str) -> list[str]:
-        claimed_ids: list[str] = []
-        while True:
-            job = queue.claim_next(worker_id)
-            if job is None:
-                break
-            claimed_ids.append(job.job_id)
-            queue.complete(job.job_id, worker_id)
-        return claimed_ids
-
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(_worker, ["w1", "w2", "w3", "w4"]))
-
-    all_claimed = [job_id for batch in results for job_id in batch]
-    assert len(all_claimed) == total_jobs
-    assert len(set(all_claimed)) == total_jobs
-    assert set(all_claimed) == {f"job-{idx:03d}" for idx in range(total_jobs)}
+    def claim(worker_id="w1"):
+        claimed = queue_loop.claim_next_queued(worker_id)
+        return claimed[0] if claimed else None
+    temp_db_client.claim = claim
+    return temp_db_client
 
 
-def test_fifo_ordering_for_equal_priorities() -> None:
-    clock = _FakeClock(100.0)
-    queue = BoundedPriorityQueue(clock_fn=clock)
-    for job_id in ("first", "second", "third", "fourth"):
-        queue.enqueue(job_id, priority=PRIORITY_NORMAL, actor_id="u1", actor_role="analyst")
-
-    claimed_order: list[str] = []
-    for _ in range(4):
-        job = queue.claim_next("worker-1")
-        assert job is not None
-        claimed_order.append(job.job_id)
-        queue.complete(job.job_id, "worker-1")
-
-    assert claimed_order == ["first", "second", "third", "fourth"]
+def _add(temp_db, job_id, minute, status="queued"):
+    sent = (_NOW + timedelta(minutes=minute)).isoformat()
+    with temp_db.get_conn() as conn:
+        conn.execute("INSERT INTO jobs (id, original_filename, status, created_at, updated_at) VALUES (?,?,?,?,?)",
+                     (job_id, f"{job_id}.txt", status, sent, sent))
+        conn.commit()
 
 
-def test_aging_prevents_starvation_under_continuous_high_priority_stream() -> None:
-    def _run(max_aging_boost: int) -> tuple[list[str], dict[str, ClassWaitMetrics]]:
-        clock = _FakeClock(0.0)
-        policy = PriorityPolicy(aging_step_seconds=60.0, max_aging_boost=max_aging_boost, lease_seconds=120.0)
-        queue = BoundedPriorityQueue(policy, clock_fn=clock)
-        queue.enqueue("ord-1", priority=PRIORITY_NORMAL, actor_id="a1", actor_role="analyst")
-        queue.enqueue("low-1", priority=PRIORITY_LOW, actor_id="a1", actor_role="analyst")
-        high_no = 0
-        completed: list[str] = []
-        for step in range(20):
-            clock.now = step * 20.0
-            high_no += 1
-            queue.enqueue(f"hi-{high_no:02d}", priority=PRIORITY_HIGH, actor_id="lead", actor_role="lead_analyst")
-            job = queue.claim_next("w1")
-            assert job is not None
-            clock.now += 20.0
-            queue.complete(job.job_id, "w1")
-            completed.append(job.job_id)
-        return completed, queue.wait_metrics()
-
-    completed_no_aging, _ = _run(max_aging_boost=0)
-    assert "ord-1" not in completed_no_aging
-    assert "low-1" not in completed_no_aging
-
-    completed_aging, metrics_aging = _run(max_aging_boost=4)
-    assert "ord-1" in completed_aging
-    assert "low-1" in completed_aging
-    assert metrics_aging["normal"].max_wait_seconds <= 400.0
-    assert metrics_aging["low"].max_wait_seconds <= 400.0
+def _claims(queue):
+    return list(iter(queue.claim, None))
 
 
-def test_lease_expiry_recovery_preserves_enqueued_at_and_sequence() -> None:
-    clock = _FakeClock(0.0)
-    policy = PriorityPolicy(aging_step_seconds=60.0, max_aging_boost=4, lease_seconds=120.0)
-    queue = BoundedPriorityQueue(policy, clock_fn=clock)
-    original = queue.enqueue("job-aged", priority=PRIORITY_NORMAL, actor_id="a1", actor_role="analyst")
-    clock.now = 10.0
-    queue.enqueue("job-newer", priority=PRIORITY_NORMAL, actor_id="a1", actor_role="analyst")
-
-    claimed = queue.claim_next("dead-worker")
-    assert claimed is not None and claimed.job_id == "job-aged"
-
-    # Renew succeeds while owned and before expiry.
-    clock.now = 60.0
-    renewed = queue.renew_lease("job-aged", "dead-worker")
-    assert renewed.lease_expires_at == 180.0
-
-    # Wrong worker cannot renew or complete.
-    with pytest.raises(PermissionError):
-        queue.renew_lease("job-aged", "other-worker")
-    with pytest.raises(PermissionError):
-        queue.complete("job-aged", "other-worker")
-
-    # Advance past lease expiration; recovery preserves original aging metadata.
-    clock.now = 180.0
-    recovered = queue.recover_expired_leases()
-    assert recovered == ["job-aged"]
-
-    after = queue.get_job("job-aged")
-    assert after is not None
-    assert after.status == "queued"
-    assert after.enqueued_at == original.enqueued_at
-    assert after.sequence_no == original.sequence_no
-    assert after.lease_recoveries == 1
-    assert after.worker_id is None
-
-    # Re-claim chooses the recovered aged job ahead of the newer job.
-    reclaimed = queue.claim_next("live-worker")
-    assert reclaimed is not None and reclaimed.job_id == "job-aged"
+def test_the_queue_takes_high_then_normal_then_low_and_keeps_the_order_of_a_level(temp_db, queue):
+    for minute, job_id in enumerate(["n1", "low", "h1", "n2", "h2"]):
+        _add(temp_db, job_id, minute)
+    for job_id, priority in {"low": "low", "h1": "high", "h2": "high"}.items():
+        answer = queue.put(_URL.format(job_id), json={"priority": priority})
+        assert answer.status_code == 200 and answer.json() == {"job_id": job_id, "priority": priority}
+    assert {j["id"]: j["priority"] for j in queue.get("/api/jobs").json()} == {
+        "n1": "normal", "n2": "normal", "low": "low", "h1": "high", "h2": "high"}
+    assert queue.get("/api/jobs/h1").json()["priority"] == "high"
+    assert _claims(queue) == ["h1", "h2", "n1", "n2", "low"]
 
 
-def test_role_authorization_and_audit_trail() -> None:
-    clock = _FakeClock(50.0)
-    queue = BoundedPriorityQueue(clock_fn=clock)
-    queue.enqueue("j1", priority=PRIORITY_NORMAL, actor_id="analyst-1", actor_role="analyst")
-
-    # Analyst cannot enqueue elevated priority directly.
-    with pytest.raises(PermissionError):
-        queue.enqueue("j-elev", priority=PRIORITY_HIGH, actor_id="analyst-1", actor_role="analyst")
-
-    # Analyst cannot escalate an existing queued job.
-    with pytest.raises(PermissionError):
-        queue.set_priority("j1", PRIORITY_URGENT, actor_id="analyst-1", actor_role="analyst", reason="self-escalate")
-
-    # Missing job audited as not_found for authorized role.
-    missing_evt = queue.set_priority("missing", PRIORITY_HIGH, actor_id="admin-1", actor_role="admin", reason="triage")
-    assert missing_evt.outcome == "not_found"
-
-    # Authorized lead_analyst updates queued job.
-    ok_evt = queue.set_priority("j1", PRIORITY_URGENT, actor_id="lead-1", actor_role="lead_analyst", reason="active IR")
-    assert ok_evt.outcome == "updated"
-    assert ok_evt.old_priority == PRIORITY_NORMAL
-    assert ok_evt.new_priority == PRIORITY_URGENT
-
-    outcomes = [event.outcome for event in queue.audit_log()]
-    assert outcomes == ["denied_role", "denied_role", "not_found", "updated"]
-    for event in queue.audit_log():
-        assert set(event.to_dict()) == {
-            "event_id",
-            "job_id",
-            "actor_id",
-            "actor_role",
-            "old_priority",
-            "new_priority",
-            "reason",
-            "outcome",
-            "recorded_at",
-        }
+def test_a_flow_of_high_reports_does_not_starve_a_normal_one(temp_db, queue):
+    """One high report every 10 minutes, one claim every 10 minutes: the normal one leaves after its hour."""
+    _add(temp_db, "normal", 0)
+    order = []
+    for i in range(12):
+        _add(temp_db, f"high-{i:02d}", 10 * i + 1)
+        queue.put(_URL.format(f"high-{i:02d}"), json={"priority": "high"})
+        order.append(queue.claim())
+    assert order.index("normal") == 6          # the six sent in the 60 minutes after it, and no other
 
 
-def test_non_preemption_leaves_running_job_untouched() -> None:
-    clock = _FakeClock(0.0)
-    queue = BoundedPriorityQueue(clock_fn=clock)
-    queue.enqueue("run-1", priority=PRIORITY_NORMAL, actor_id="a1", actor_role="analyst")
-    claimed = queue.claim_next("worker-a")
-    assert claimed is not None and claimed.status == "running"
-
-    event = queue.set_priority("run-1", PRIORITY_URGENT, actor_id="admin-1", actor_role="admin", reason="escalate")
-    assert event.outcome == "denied_running_non_preemptive"
-    current = queue.get_job("run-1")
-    assert current is not None
-    assert current.status == "running"
-    assert current.worker_id == "worker-a"
-    assert current.base_priority == PRIORITY_NORMAL
-
-    # Complete leaves job completed and also rejects priority changes non-preemptively.
-    queue.complete("run-1", "worker-a")
-    after_done = queue.set_priority(
-        "run-1",
-        PRIORITY_LOW,
-        actor_id="admin-1",
-        actor_role="admin",
-        reason="deprioritize",
-    )
-    assert after_done.outcome == "denied_running_non_preemptive"
+def test_a_priority_set_back_to_normal_gives_the_place_back(temp_db, queue):
+    _add(temp_db, "a", 0)
+    _add(temp_db, "b", 1)
+    for priority in ("high", "normal"):
+        queue.put(_URL.format("b"), json={"priority": priority})
+    assert _claims(queue) == ["a", "b"]
 
 
-def test_priority_bounds_and_policy_validation() -> None:
-    with pytest.raises(ValueError):
-        PriorityPolicy(min_priority=3, max_priority=1)
-    with pytest.raises(ValueError):
-        PriorityPolicy(aging_step_seconds=0.0)
-    with pytest.raises(ValueError):
-        PriorityPolicy(lease_seconds=-10.0)
-    with pytest.raises(ValueError):
-        PriorityPolicy(max_aging_boost=-1)
-
-    queue = BoundedPriorityQueue(clock_fn=_FakeClock(0.0))
-    with pytest.raises(ValueError):
-        queue.enqueue("too-low", priority=-1, actor_role="analyst")
-    with pytest.raises(ValueError):
-        queue.enqueue("too-high", priority=4, actor_role="analyst")
-    queue.enqueue("ok", priority=PRIORITY_NORMAL, actor_id="a1", actor_role="analyst")
-    with pytest.raises(ValueError):
-        queue.set_priority("ok", 99, actor_id="admin-1", actor_role="admin", reason="bad")
-
-    assert [e.outcome for e in queue.audit_log()] == ["denied_bounds", "denied_bounds", "denied_bounds"]
+def test_a_started_report_is_not_stopped_and_its_priority_does_not_change(temp_db, queue):
+    _add(temp_db, "a", 0)
+    _add(temp_db, "b", 1)
+    assert queue.claim() == "a"
+    queue.put(_URL.format("b"), json={"priority": "high"})
+    refused = queue.put(_URL.format("a"), json={"priority": "low"})
+    assert refused.status_code == 409 and "processing" in refused.json()["detail"]
+    job = queue.get("/api/jobs/a").json()
+    assert job["status"] == "processing" and job["priority"] == "normal"
 
 
-def test_wait_metrics_contain_only_numeric_fields() -> None:
-    clock = _FakeClock(0.0)
-    queue = BoundedPriorityQueue(clock_fn=clock)
-    queue.enqueue("job-001", priority=PRIORITY_NORMAL, actor_id="a1", actor_role="analyst")
-    clock.now = 42.5
-    claimed = queue.claim_next("w1")
-    assert claimed is not None
-    queue.complete("job-001", "w1")
-
-    metrics = queue.wait_metrics()
-    assert set(metrics) == {"low", "normal", "high", "urgent"}
-    normal = metrics["normal"].to_dict()
-    assert normal["completed_count"] == 1
-    assert normal["avg_wait_seconds"] == 42.5
-    assert normal["p95_wait_seconds"] == 42.5
-    assert normal["max_wait_seconds"] == 42.5
-    assert set(normal) == {
-        "priority_class",
-        "label",
-        "queued_count",
-        "running_count",
-        "completed_count",
-        "avg_wait_seconds",
-        "p95_wait_seconds",
-        "max_wait_seconds",
-    }
-    # Ensure no sensitive text keys exist on job records either.
-    job_keys = set(claimed.to_dict())
-    assert not (job_keys & {"title", "filename", "text", "content", "report_text"})
+def test_a_report_that_a_dead_worker_gives_back_keeps_its_place(temp_db, queue):
+    from api import queue_loop
+    for minute, job_id in enumerate(["n", "h"]):
+        _add(temp_db, job_id, minute)
+    queue.put(_URL.format("h"), json={"priority": "high"})
+    assert queue.claim("dead") == "h"
+    queue_loop.requeue_orphans(unconditional=True)
+    assert _claims(queue) == ["h", "n"]
 
 
-def test_bench_cli_json_and_outputs(tmp_path: Path) -> None:
-    out_json = tmp_path / "bench.json"
-    out_md = tmp_path / "bench.md"
-    proc = subprocess.run(
-        [sys.executable, str(BENCH_SCRIPT), "--json", "--out-json", str(out_json), "--out-md", str(out_md)],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    data = json.loads(proc.stdout)
-    assert out_json.exists() and out_md.exists()
-    sc_a = data["scenarios"]["A_strict_no_aging"]
-    sc_b = data["scenarios"]["B_bounded_with_aging"]
-    assert sc_a["ordinary_jobs_starved"] > 0
-    assert sc_b["ordinary_jobs_starved"] == 0
-    assert "Queue Priority Simulation Summary (#683)" in out_md.read_text(encoding="utf-8")
+def test_two_workers_never_take_the_same_report(temp_db, queue):
+    for i in range(12):
+        _add(temp_db, f"j{i:02d}", i)
+        queue.put(_URL.format(f"j{i:02d}"), json={"priority": ("low", "normal", "high")[i % 3]})
+    taken: list[str] = []
+    threads = [threading.Thread(target=lambda n=n: taken.extend(iter(lambda: queue.claim(f"w{n}"), None)))
+               for n in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(taken) == [f"j{i:02d}" for i in range(12)]
+
+
+@pytest.mark.parametrize("body", [{"priority": "urgent"}, {"priority": 3}, {}])
+def test_only_the_three_levels_are_accepted(temp_db, queue, body):
+    _add(temp_db, "a", 0)
+    assert queue.put(_URL.format("a"), json=body).status_code == 422
+    assert queue.put(_URL.format("nope"), json={"priority": "high"}).status_code == 404
+
+
+def test_an_analyst_may_change_it_and_a_reader_not():
+    assert ROLES.index(PERMISSIONS[("PUT", "/api/jobs/{job_id}/priority")]) == ROLES.index("analyst") > 0
+
+
+def test_the_waits_are_published_by_priority_without_any_report_data(temp_db, queue):
+    _add(temp_db, "secret-report", 0)
+    _add(temp_db, "other", 1)
+    queue.put(_URL.format("secret-report"), json={"priority": "high"})
+    waiting = queue.get("/api/queue/status").json()["queue"]["by_priority"]
+    assert {label: group["depth"] for label, group in waiting.items()} == {"low": 0, "normal": 1, "high": 1}
+    assert waiting["low"]["oldest_seconds"] is None and waiting["high"]["oldest_seconds"] is not None
+    from api.routes import metrics
+    with temp_db.get_conn() as conn:
+        text = metrics.render(metrics._job_families(conn))
+    assert 'ctiparsor_queued_jobs{priority="high"} 1' in text and "secret-report" not in text
+
+
+def test_a_time_that_cannot_be_moved_leaves_the_report_where_it_is():
+    assert queue_priority.queue_from("not a time", queue_priority.HIGH) is None
+    assert queue_priority.queue_from("0001-01-01T00:00:00+00:00", queue_priority.HIGH) is None
+    assert queue_priority.queue_from(_NOW.isoformat(), queue_priority.NORMAL) is None

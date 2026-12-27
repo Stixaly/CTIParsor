@@ -16,6 +16,12 @@ from pipeline import stage1f_figures as figs
 from pipeline.orchestrator import DEGRADED, RAN, Document, RunOptions, run_document
 
 
+def _beside_the_language(stage) -> dict:
+    """The details of Stage 1, without the language that every report has (#685)."""
+    assert stage.details["language"]["language"] == "en"
+    return {k: v for k, v in stage.details.items() if k != "language"}
+
+
 class _Pdf:
     def __init__(self, pages: list | None = None):
         self.pages = pages if pages is not None else []
@@ -175,7 +181,7 @@ def test_a_note_degrades_stage_1_with_the_note_in_reason_and_details(tmp_path, m
     assert stage1.status == DEGRADED
     assert stage1.reason == ("tables not read, IoCs wrapped in table cells may be lost: "
                              "RuntimeError: bad xref")
-    assert stage1.details == {"ingestion_notes": [
+    assert _beside_the_language(stage1) == {"ingestion_notes": [
         "tables not read, IoCs wrapped in table cells may be lost: RuntimeError: bad xref"]}
 
 
@@ -207,7 +213,7 @@ def test_an_unreadable_reference_date_is_in_stage_1_details_and_stage_1_ran(tmp_
 
     stage1 = result.outcome("1")
     assert stage1.status == RAN and stage1.reason == ""
-    assert stage1.details == {"reference_date_error": "RuntimeError: no metadata"}
+    assert _beside_the_language(stage1) == {"reference_date_error": "RuntimeError: no metadata"}
     assert result.reference_date is None
 
 
@@ -217,7 +223,7 @@ def test_an_ordinary_file_is_stage_1_ran(tmp_path, monkeypatch, mock_llm, sample
     result = run_document(Document(file_path=_a_report(tmp_path)), _opts())
 
     stage1 = result.outcome("1")
-    assert stage1.status == RAN and not stage1.details
+    assert stage1.status == RAN and _beside_the_language(stage1) == {}
 
 
 # ── The orchestrator: stage 1f ───────────────────────────────────────────────

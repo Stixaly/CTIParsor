@@ -29,13 +29,13 @@ The two risks that shape the decision:
 ## Decision
 
 1. **Destinations are administered, not typed per request.** An `admin` registers
-   each OpenCTI in the `export_destinations` table (name, base URL, max TLP) through
+   each OpenCTI in the `export_destinations` table (name, base URL, max TLP, max PAP) through
    `POST /api/export/destinations`; the export route takes the NAME only and answers
    400 to a URL. The URL is validated at registration and again at every export and
    every redirect hop.
 2. **The push is one route, analyst role:** `POST /api/jobs/{job_id}/export/opencti`.
    409 when the job has no bundle or Stage 5 refused it (ADR-0084); fail-closed 409
-   when the job's TLP is above the destination's `max_tlp`; 503 when the token file
+   when the job's TLP is above the destination's `max_tlp`, or its PAP above `max_pap`; 503 when the token file
    is missing/unreadable/too open. The bundle is sent **as it stands** — hostile
    report content included; OpenCTI is the one that must escape what it renders.
 3. **Network rules (api/opencti_client.py), enforced in code and tested:**
