@@ -3450,6 +3450,9 @@ def candidate_relationship_pairs(
     # Sentence co-presence first (the sharper signal), then text order; the cap
     # is applied in this order, so a crowded chunk keeps its sharpest pairs.
     candidates.sort(key=lambda c: (0 if c.proximity == "sentence" else 1, c.position))
+    if len(candidates) > limit:      # #940: the relations of the pairs left out are never asked for
+        llm_stats.bump("pair_chunks_capped", 1)
+        llm_stats.bump("pair_over_cap", len(candidates) - limit)
     return candidates[:limit]
 
 

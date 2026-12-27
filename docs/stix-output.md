@@ -33,7 +33,7 @@ kept, and the merge still meets because both types are the `actor` family.
 | User account † | `user-account` SCO |
 | Network traffic † | `network-traffic` SCO |
 | CVE | `vulnerability` SDO |
-| MITRE ATT&CK TTP (internal type `ttp`) | `attack-pattern` SDO. Its `external_references` holds the ATT&CK id as `external_id` and its URL (`/techniques/…`, or `/tactics/…` for a `TA…` tactic); a CAPEC id uses source `capec`. A technique the run's ATT&CK release holds also carries its `kill_chain_phases` — **all** its tactics, as MITRE's official bundle lists them, `kill_chain_name` per domain (`mitre-attack`, `mitre-mobile-attack`, `mitre-ics-attack`) — and `x_mitre_id`, `x_mitre_is_subtechnique`, `x_mitre_domains` (plus `x_mitre_platforms` once the index is rebuilt with them); its `description` quotes the report (below). A tactic (`TA…`), a CAPEC id or an unknown id ships with none of these, as before (ADR-0107) |
+| MITRE ATT&CK TTP (internal type `ttp`) | `attack-pattern` SDO. Its `external_references` holds the ATT&CK id as `external_id` and its URL (`/techniques/…`, or `/tactics/…` for a `TA…` tactic); a CAPEC id uses source `capec`. A technique the run's ATT&CK release holds also carries its `kill_chain_phases` — **all** its tactics, as MITRE's official bundle lists them, `kill_chain_name` per domain (`mitre-attack`, `mitre-mobile-attack`, `mitre-ics-attack`) — and `x_mitre_id`, `x_mitre_is_subtechnique`, `x_mitre_domains` (plus `x_mitre_platforms` once the index is rebuilt with them); its `description` quotes the report (below). A tactic (`TA…`), a CAPEC id or an unknown id ships with none of these, as before (ADR-0107). CTIParsor never guesses a tactic: the mapping ledger gives the reason in `no_tactic`, and the consistency check lists the technique (rule L09) |
 | Malware family | `malware` SDO (`is_family: true`) — produit automatiquement |
 | Threat actor | `threat-actor` SDO — **produit automatiquement** pour un groupe que le gazetteer ATT&CK ne connaît pas (ADR-0142) |
 | Offensive tool | `tool` SDO — produit automatiquement |
@@ -721,6 +721,7 @@ The checks are informative and do not change Stage 5's verdict or the bundle.
 | L06 | `pattern_type: stix` indicator without a `based-on` edge to an observable, unreferenced observable, or domain object without a relationship (excluding report, identity and STIX metadata) | Info |
 | L07 | End date before start date, or indicator validity ending at its start | Warning |
 | L08 | Relationship with neither an evidence label nor a known inference origin in the ledger, excluding relationships received in the baseline | Info |
+| L09 | `attack-pattern` without `kill_chain_phases`, with the reason the ledger gives (#976), excluding those received in the baseline | Info |
 
 A bundle without a readable `objects` array has a `bundle_error` and no rules
 are evaluated. For a readable array, malformed entries and unparseable dates
@@ -738,6 +739,7 @@ decoded, or its checked fields are malformed. Lint requires the current integer
 `origin` values, and a `relationships` list. Each relationship row must have a
 `changes` list and may have a string or null `stix_id`. Each change must have a
 nonempty string `kind`; verb changes also require string `from`, `to`, and
-`reason` values. Other ledger fields are not checked. L04 only sees Stage 4
+`reason` values. L09 reads `no_tactic` in the entries of `objects`; without a readable ledger it still lists the
+techniques, and says that no reason is given. Other ledger fields are not checked. L04 only sees Stage 4
 verb changes recorded in the ledger; downgrades inside `_add_relationship` are
 not recorded.

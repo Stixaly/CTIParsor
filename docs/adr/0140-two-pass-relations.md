@@ -68,7 +68,7 @@ blocs de prompt (BASE `8d7fa4eb09fbed5f` → `9388992576561d4b` avec la feature)
 `stage3_settings()` gagne `rel_mode` + `two_pass {pair_cap, group_size}` et les
 schémas `extraction_no_rels`/`pair_verdict` dans `json_schema.calls`, donc un
 checkpoint Stage 3 ne reprend jamais à travers le switch.  Stats `llm_stats` :
-`pair_candidates`, `pair_calls`, `pair_pairs`, `pair_call_ok/_unparsed/_failed/
+`pair_candidates`, `pair_over_cap`, `pair_chunks_capped`, `pair_calls`, `pair_pairs`, `pair_call_ok/_unparsed/_failed/
 _empty`, `pair_verdict_not_allowed`, `pair_verdict_quote_not_in_text`, `pair_relations`, reprises dans le détail
 du rapport d'étape « 3 » (`details["two_pass"]`).  Si la variante est adoptée,
 le commit devra être porté dans `BUNDLE_AFFECTING` (scope `extraction`,

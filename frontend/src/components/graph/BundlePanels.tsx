@@ -11,7 +11,7 @@ import type { BundleEdgeInfo, BundleNodeInfo, DiffItem, DiffKind } from './build
 import { isStixObject, stixLabel } from './buildBundleGraph'
 import { asArray, asObjectArray, isRecord, normalizeLedgerRel, ownGet, safeText } from './buildGraphData'
 import {
-  EDGE_KIND_ORDER, EDGE_KIND_STYLE, EDGE_ORIGIN_LABEL, OBJECT_ORIGIN_LABEL,
+  EDGE_KIND_ORDER, EDGE_KIND_STYLE, EDGE_ORIGIN_LABEL, NO_TACTIC_LABEL, OBJECT_ORIGIN_LABEL,
   benignReason, describeChange, describeTime, entityReason, entryReason, isRenamed, relationshipReason,
   roleReason,
 } from './provenance'
@@ -312,6 +312,11 @@ export function BundleNodeDetail({
             })()}
             {typeof info?.originInfo.ioc_value === 'string' && (
               <div style={{ fontSize: 10.5, color: 'var(--ink-3)', marginTop: 2 }}>from IoC {info.originInfo.ioc_value}</div>
+            )}
+            {typeof info?.originInfo.no_tactic === 'string' && (
+              <Note tone="warn">
+                No tactic: {ownGet(NO_TACTIC_LABEL, info.originInfo.no_tactic) ?? 'the reason is not recorded'}.
+              </Note>
             )}
             {info?.originInfo.no_indicator === 'benign' && (
               <Note tone="warn">

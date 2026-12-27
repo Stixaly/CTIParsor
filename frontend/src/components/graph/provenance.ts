@@ -181,6 +181,16 @@ export function benignReason(code: unknown): string {
   return c || 'no reason recorded'
 }
 
+/** Why a technique ships without a tactic (#976, pipeline/mitre_db.no_tactic_reason). */
+export const NO_TACTIC_LABEL: Record<string, string> = {
+  no_attack_id:           'the technique has no ATT&CK id',
+  tactic:                 'its id is the one of a tactic',
+  not_attack:             'its id is not an ATT&CK technique id',
+  not_in_release:         'the ATT&CK release of the analysis does not hold its id',
+  release_without_tactic: 'the ATT&CK release gives it none',
+  no_index:               'the ATT&CK index could not be read during the analysis',
+}
+
 /** Why an observable got no Indicator because of its role in the citing sentence (ADR-0116, #958). */
 export function roleReason(code: unknown): string {
   const c = typeof code === 'string' ? code : ''

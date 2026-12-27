@@ -48,7 +48,7 @@ from pipeline.generic_relations import GENERIC_VERB, HELD_REASONS, GenericReview
 from pipeline.host_artifacts import has_literal_value
 from pipeline.ioc_role import MALICIOUS as ROLE_MALICIOUS
 from pipeline.ioc_role import OBSERVABLE_IOC_TYPES as _OBSERVABLE_IOC_TYPES
-from pipeline.mitre_db import technique_stix_fields
+from pipeline.mitre_db import no_tactic_reason, technique_stix_fields
 from pipeline.network_traffic import parse_network_traffic
 from pipeline.object_aliases import collect_object_aliases
 from pipeline.object_mentions import (
@@ -1418,7 +1418,7 @@ def build_stix_bundle(
             name_to_stix.add(ttp_mitre_id.lower(), obj)
         led.entity(ttp.technique_name, EntityType.TTP.value, "emitted", obj=obj,
                    mitre_id=ttp_mitre_id)
-        led.object(obj, "entity")
+        led.object(obj, "entity", no_tactic=no_tactic_reason(ttp_mitre_id))
 
     # Manually annotated technique / tactic / procedure / ttp entities → AttackPattern SDOs.
     # Guard: skip if an AttackPattern with the same name or MITRE ID was already created
@@ -1512,7 +1512,7 @@ def build_stix_bundle(
                        reason=("attack_id_revoked" if revoked is not None else
                                "attack_id_named" if renamed else None),
                        mitre_id=mitre_id, **rename_info)
-            led.object(obj, "entity")
+            led.object(obj, "entity", no_tactic=no_tactic_reason(mitre_id))
 
     for entity in raw_entities:
         if entity.entity_type == EntityType.CVE:

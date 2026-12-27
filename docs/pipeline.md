@@ -446,6 +446,7 @@ produces no entry.
 | 2c verify mode (`detect_ttps_semantic`) | strided sample of the keyword-gated candidate sentences | candidate sentences | 200 | `TTP_MAX_CANDIDATES` | stage `2c` |
 | 2c select mode (retrieval) | candidates kept per chunk after the per-technique merge | candidates | 40 per chunk | `TTP_CANDIDATES_PER_CHUNK` | stage `2c` |
 | 2e (GLiNER) | the model reads only the first 384 tokens of each 1 600-char chunk | chunks | 384 tokens | — (the model's own limit) | stage `2e` |
+| 3 with `TWO_PASS_RELATIONS` on (two-pass relations, ADR-0140) | the pairs of names of one passage that the model is asked about, same-sentence pairs first | candidate pairs | 24 per passage | `TWO_PASS_PAIR_CAP` | stage `3`, with the number of passages cut (a passage the model reads again counts again) |
 
 Bounds that are not document reads and are therefore not signaled here:
 
