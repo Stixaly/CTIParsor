@@ -1593,6 +1593,12 @@
         "any"
       ]
     },
+    "GET /api/jobs/{} response:200.stages[].language": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
     "GET /api/jobs/{} response:200.stages[].partial_reads": {
       "required": false,
       "types": [
@@ -2026,6 +2032,48 @@
       ]
     },
     "GET /api/jobs/{}/bundle/ledger response:200.removed[].stix_id": {
+      "required": false,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/ledger response:200.type_checks": {
+      "required": false,
+      "types": [
+        "any"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/ledger response:200.type_checks[]": {
+      "required": true,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/ledger response:200.type_checks[].claimed_type": {
+      "required": false,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/ledger response:200.type_checks[].entity_type": {
+      "required": false,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/ledger response:200.type_checks[].name": {
+      "required": false,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/ledger response:200.type_checks[].quote": {
+      "required": false,
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/bundle/ledger response:200.type_checks[].source": {
       "required": false,
       "types": [
         "object"
@@ -4067,6 +4115,13 @@
       ]
     },
     "GET /api/jobs/{}/entities response:200[].source": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/entities response:200[].type_quote": {
       "required": false,
       "types": [
         "null",
@@ -7762,6 +7817,13 @@
         "string"
       ]
     },
+    "PATCH /api/jobs/{}/entities/{} response:200.type_quote": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
     "PATCH /api/jobs/{}/entities/{} response:200.value": {
       "required": true,
       "types": [
@@ -10001,6 +10063,13 @@
       ]
     },
     "POST /api/jobs/{}/entities response:200.source": {
+      "required": false,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "POST /api/jobs/{}/entities response:200.type_quote": {
       "required": false,
       "types": [
         "null",

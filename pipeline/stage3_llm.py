@@ -39,7 +39,7 @@ from models.schemas import (
     coerce_assertion,
 )
 from pipeline import attack_data, decisions
-from pipeline.coref import CorefNote, chunk_notes_enabled, coref_enabled, coref_setting
+from pipeline.coref import CorefNote, chunk_notes_enabled, coref_enabled, coref_setting, rests_on_ambiguous
 from pipeline.coref import resolve as resolve_coref
 from pipeline.env_flags import env_bool, env_bounded_int, env_int
 from pipeline.llm_parse import (
@@ -643,6 +643,16 @@ class RelationshipReview(RelationshipExtracted):
     reason: str
 
 
+class EntityTypeCheck(BaseModel):
+    """A named entity Stage 3t kept (#949), and the sentence of the report that establishes its type.
+    `claimed_type` is the type it was claimed with, `entity_type` the one it ships under."""
+    name: str
+    claimed_type: str
+    entity_type: str
+    source: str = "llm"
+    quote: str
+
+
 class EntityTypeReview(BaseModel):
     """A named-entity candidate Stage 3t could not type with a citation
     (issue #949, ADR-0082): its call failed, its answer was unreadable or
@@ -729,6 +739,8 @@ class LLMEnrichmentResult(BaseModel):
     # citation in the report.  Same treatment: out of the lists below, stored
     # pending with the reason; ships if an analyst accepts it.
     entity_review: list[EntityTypeReview] = []
+    # The ones it kept, each with its citation.
+    entity_checks: list[EntityTypeCheck] = []
 
 
 # --- Per-call JSON response schemas (issue #955) ------------------------------
@@ -778,7 +790,7 @@ def _strip_coref_from_rel_schema(rel_items: dict) -> None:
 #: Internal review-queue fields (#1274): Stage 3d/3f/3t fill them AFTER the
 #: answer, never the model — they leave the wire schemas (like `coref_chain`,
 #: #951) and are ignored when an answer carries them anyway.
-_REVIEW_FIELDS = ("ttp_review", "rel_review", "entity_review")
+_REVIEW_FIELDS = ("ttp_review", "rel_review", "entity_review", "entity_checks")
 
 
 def _strip_review_fields(schema: dict) -> None:
@@ -1664,7 +1676,7 @@ def all_prompts_fingerprint() -> str:
              stage3f_ttp_select._SELECT_SYSTEM, stage3f_ttp_select._SELECT_USER_TEMPLATE,
              _TYPE_VERIFY_SYSTEM, _TYPE_VERIFY_USER_TEMPLATE,
              SPOTLIGHT_RULE,
-             _coref._COREF_SYSTEM, _coref._COREF_USER_TEMPLATE]
+             _coref._COREF_SYSTEM, _coref._COREF_USER_TEMPLATE, stage3d_verify._REFERENCES_NOTE]
     return hashlib.sha256("\x00".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
@@ -2531,7 +2543,10 @@ def _attach_coref(result: "LLMEnrichmentResult", coref_res, text: str = "") -> "
 
     #1268: when the document `text` is given, each quote is located in it and
     only the notes whose document offsets fall inside that span are attached —
-    an identical anaphor in another paragraph no longer leaks into the quote."""
+    an identical anaphor in another paragraph no longer leaks into the quote.
+
+    A relationship that rests on an ambiguous anaphor is held for review
+    (ADR-0082): the text does not say which of the possible names it means."""
     if coref_res is None or not (result.relationships or result.rel_review):
         return result
     from pipeline import llm_stats
@@ -2539,7 +2554,7 @@ def _attach_coref(result: "LLMEnrichmentResult", coref_res, text: str = "") -> "
 
     def _with_chains(items):
         nonlocal attached, ambiguous
-        out = []
+        out: list = []
         for rel in items:
             quote = rel.evidence_text or ""
             notes = coref_res.attach(quote, span=_quote_span(quote, text))
@@ -2551,8 +2566,14 @@ def _attach_coref(result: "LLMEnrichmentResult", coref_res, text: str = "") -> "
             out.append(rel.model_copy(update={"coref_chain": notes}))
         return out
 
-    rels = _with_chains(result.relationships)
+    rels: list = []
     review = _with_chains(result.rel_review)
+    for rel in _with_chains(result.relationships):
+        if rests_on_ambiguous(rel) and _quote_span(rel.evidence_text or "", text) is not None:
+            review.append(RelationshipReview(**rel.model_dump(), reason=decisions.AMBIGUOUS_REFERENCE_REASON))
+            llm_stats.bump("coref_ambiguous_held")
+        else:
+            rels.append(rel)
     if attached:
         llm_stats.bump("coref_attached", attached)
     if ambiguous:
@@ -2821,7 +2842,7 @@ def enrich_chunk(
             # produced the claims.
             result = cast(LLMEnrichmentResult,
                           verify_relationships(text, result, _verify_call, enabled=True,
-                                               max_prompt_chars=_MAX_PROMPT_LENGTH))
+                                               max_prompt_chars=_MAX_PROMPT_LENGTH, coref=coref_res))
 
     # Issue #951 — keep the chain in the proof of every relationship whose
     # supporting quote carries an anaphor (resolved or ambiguous).
@@ -3169,7 +3190,7 @@ def enrich_document_relations(
             result = cast(LLMEnrichmentResult,
                           verify_relationships(full_text, result, _verify_call, enabled=True,
                                                max_prompt_chars=_DOC_MAX_PROMPT_LENGTH,
-                                               document=True))
+                                               document=True, coref=coref_res))
 
     # Issue #951 — keep the chain in the proof of every relationship whose
     # supporting quote carries an anaphor (resolved or ambiguous).

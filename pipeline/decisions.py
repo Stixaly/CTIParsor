@@ -103,6 +103,13 @@ DENIED_PRESENCE_REASON = "the report says it was not observed"
 # the merge of the chunks, so it is not in Stage 3d's own REL_HELD_REASONS.
 OPPOSITE_ASSERTION_REASON = "another passage states this relationship"
 
+#: The entity types Stage 3t checks against a sentence of the report (#949).
+TYPE_CHECKED: tuple[str, ...] = ("malware", "threat_actor", "tool", "campaign")
+
+# A relationship whose quote says "the group" where two groups are possible (#951, pipeline/coref.py).
+# Decided once the anaphors are resolved, whatever Stage 3d answered: not one of its reasons.
+AMBIGUOUS_REFERENCE_REASON = "quote does not say which entity it refers to"
+
 # ── held_reason vocabulary of Stage 3d, relationship verification (#670) ────────
 # Same rule as TYPE_HELD_REASONS above: one vocabulary shared by the producer
 # (pipeline/stage3d_verify.py, which refuses any reason outside it) and the

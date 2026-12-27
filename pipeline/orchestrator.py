@@ -651,6 +651,36 @@ def synthesis_stats(bundle) -> dict | None:
 # ── The run ──────────────────────────────────────────────────────────────────
 
 
+def language_record(text: str) -> dict[str, Any]:
+    """The language of the report, for the stage report (#685): what the detector found, with its warnings and
+    the passages in another language than the report's, as offsets of `text`.  Local, and never an error: a
+    detector that fails leaves the language unknown."""
+    from pipeline.language import UNKNOWN_LANGUAGE, detect_language
+    try:
+        found = detect_language(text)
+    except Exception as exc:
+        logger.warning(f"[Stage 1] language not detected: {exc}")
+        return {"language": UNKNOWN_LANGUAGE, "confidence": 0.0, "method": None,
+                "error": f"{type(exc).__name__}: language detection failed",
+                "warnings": ["The language of the report was not detected: the detector failed. "
+                             "Extraction is qualified for English only."]}
+    # Lists, code and sector names read as another language in most English reports (3 % of the letters at most in
+    # the seven measured): under 5 %, what the detector says of them is kept as notes, not shown as a warning.
+    foreign = sum(share for lang, share in found.language_shares.items() if lang != "en")
+    shown = found.language != "en" or foreign >= 0.05 or found.is_poor_ocr or found.fallback_reason is not None
+    others = [s for s in found.segments if s.language not in (UNKNOWN_LANGUAGE, "en", found.language)]
+    return {"language": found.language, "confidence": found.confidence, "method": found.method,
+            "shares": found.language_shares, "poor_ocr": found.is_poor_ocr, "short": found.is_short,
+            "other_passages": [{"start": s.start, "end": s.end, "language": s.language}
+                               for s in others[:_LANGUAGE_PASSAGES]],
+            "other_passages_total": len(others),
+            "warnings": list(found.warnings) if shown else [], "notes": [] if shown else list(found.warnings)}
+
+
+#: The passages in another language that the stage report lists; the rest is counted.
+_LANGUAGE_PASSAGES = 20
+
+
 def stage3_can_run(opts: RunOptions) -> bool:
     """Stage 3 is enabled and its provider ready; with `ttp_mode == "select"`, this
     is what makes Stage 2c retrieve candidates instead of detecting techniques."""
@@ -886,8 +916,9 @@ class _Run:
             details["ingestion_notes"] = notes
         if ref_error:
             details["reference_date_error"] = ref_error
+        details["language"] = language_record(self.r.text)
         self.record("1", DEGRADED if pages_failed or notes else RAN, reason, t_ingest + time.monotonic() - t0,
-                    details=details or None,
+                    details=details,
                     chars=len(self.r.text), chunks=len(self.r.chunks))
         self.hooks.progress("stage", {
             "stage": 1, "label": "Ingestion",
@@ -1454,6 +1485,7 @@ class _Run:
         update["campaigns"] = [CampaignExtracted(name=c.name, naming_phrase=phrase_by_key.get(key))
                               for key, c in campaigns.items()]
         update["entity_review"] = [*r.llm_result.entity_review, *ver.held]
+        update["entity_checks"] = [*r.llm_result.entity_checks, *ver.checks]
         r.llm_result = r.llm_result.model_copy(update=update)
 
         # The Stage 2 entities: a verified (name, type) stays (retyped when the
@@ -2190,6 +2222,7 @@ class _Run:
         for value, claimed, verified, source in r.type_retyped:
             ledger.entity(value, claimed, "dropped", reason="type_retyped",
                           verified_type=verified, source=source)
+        ledger.type_checks.extend(c.model_dump() for c in r.llm_result.entity_checks)
         # The names that do not ship keep no alias (#975): the ones Stage 3t held, and every
         # active deny row, whether the LLM returned the name or only the text holds it (the
         # deny list is read whole, not only the names it met above).  Complete, never None.

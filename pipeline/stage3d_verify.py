@@ -103,6 +103,7 @@ from models.schemas import (
     coerce_assertion,
 )
 from pipeline import decisions
+from pipeline.coref import CorefResolution, references_to
 from pipeline.env_flags import env_bool, env_bounded_int
 from pipeline.evidence_span import stated_in, words
 from pipeline.llm_parse import (
@@ -271,6 +272,13 @@ def verify_enabled() -> bool:
 
 # The prompts are written in full.  What they ask in `context` (#670) is read only with
 # hold_non_statement on; with the rule off, prompt_form() takes it out (#1551).
+
+# After the claims, only when the text's anaphors were resolved (#951).
+_REFERENCES_NOTE = """\
+In this text, these expressions refer to the entity after the "=" sign (only at
+that position, where one is given). A sentence that uses one states the claim
+about that entity as if it named it:"""
+
 
 def prompt_form(prompt: str, *, context: bool) -> str:
     """`prompt` as it is sent: with what it says of `context`, or without."""
@@ -591,6 +599,7 @@ def verify_relationships(
     blind: bool | None = None,
     multiclass: bool | None = None,
     paragraph_first: bool | None = None,
+    coref: CorefResolution | None = None,
 ) -> object:
     """
     Run a self-verification pass on the relationships in *result*.
@@ -626,6 +635,11 @@ def verify_relationships(
                  / "verification gave an unknown context"), per ADR-0082.  None
                  falls back to STIX_VERIFY_HOLD_NON_STATEMENT (default false:
                  no default change adopted by the ticket alone).
+
+        coref: what the text's anaphors ("the group") refer to (#951), when they
+                 were resolved.  The prompt lists the ones that mean an end of
+                 the batch's claims; without any it does not change.  The blind
+                 form does not use it.
 
     Returns:
         A new LLMEnrichmentResult.  `relationships` keeps the claims the model
@@ -740,7 +754,7 @@ def verify_relationships(
             if passage is not None:
                 first = _verify_batch(passage, words(passage), chunk, llm_fn, system,
                                       max_prompt_chars, quote_cap, hold_ns,
-                                      cite_first=cf, blind=bl, multiclass=mc)
+                                      cite_first=cf, blind=bl, multiclass=mc, coref=coref, whole_text=text)
                 verified_rels.extend(first.kept)
                 lot_kept += len(first.kept)
                 # Issue #1243 — a kept claim is identified by its INDEX in the
@@ -753,7 +767,7 @@ def verify_relationships(
                 if rest:
                     widened = _verify_batch(text, text_words, rest, llm_fn, system,
                                             max_prompt_chars, quote_cap, hold_ns,
-                                            cite_first=cf, blind=bl, multiclass=mc)
+                                            cite_first=cf, blind=bl, multiclass=mc, coref=coref, whole_text=text)
                     verified_rels.extend(widened.kept)
                     held.extend(widened.held)
                     lot_kept += len(widened.kept)
@@ -764,7 +778,7 @@ def verify_relationships(
                 continue
         batch = _verify_batch(text, text_words, chunk, llm_fn,
                               system, max_prompt_chars, quote_cap, hold_ns,
-                              cite_first=cf, blind=bl, multiclass=mc)
+                              cite_first=cf, blind=bl, multiclass=mc, coref=coref, whole_text=text)
         verified_rels.extend(batch.kept)
         held.extend(batch.held)
         removed += batch.removed
@@ -878,7 +892,8 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
                   system: str, max_prompt_chars: int | None, quote_cap: int,
                   hold_non_statement: bool = False, *,
                   cite_first: bool = False, blind: bool = False,
-                  multiclass: bool = False) -> _Batch:
+                  multiclass: bool = False, coref: CorefResolution | None = None,
+                  whole_text: str = "") -> _Batch:
     """Verify one batch of claims.  Issue #962: `blind` hides the claims and
     asks per actor which tools/malware the passage says it uses (the code then
     compares, not retrieved → review); `cite_first` / `multiclass` change the
@@ -914,6 +929,11 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
             f'{i + 1}. "{r.source_value}" {r.relationship_type} "{r.target_value}"'
             for i, r in enumerate(rels)
         )
+        references = references_to(coref, [v for r in rels for v in (r.source_value, r.target_value)],
+                                   whole_text or text, passage=text)
+        if references:
+            claims_str += "\n\n" + _REFERENCES_NOTE + "\n" + "\n".join(references)
+            llm_stats.bump("rel_verification_references", len(references))
         template = _VERIFY_USER_TEMPLATE_BASE
         if cite_first and multiclass:
             template = _VERIFY_USER_TEMPLATE_CITE_FIRST_MULTICLASS
