@@ -24,7 +24,9 @@ sentence is not marked. Guessing gives wrong detections.
    rebuild: the setting stops extraction only. The run configuration records the value.
 2. **A mutex needs its word.** The name follows `mutex`, `mutexes` or `mutant` as a
    whole word, in quotes, as a `Global\` or `Local\` name, as a GUID, or after a label;
-   in a table, in the cell after that word.
+   in a table, in the cell after that word. Since 2026-12-27, also after "mutex value",
+   "mutex with the name", and the quoted key `"Mutex"` of a configuration. A value of a table
+   keeps its row and the header of that table as its sentence.
 3. **A command needs a known program and an argument.** The programs are a fixed list
    (PowerShell as `powershell` or `pwsh`, cmd, rundll32, reg, schtasks, certutil, wmic,
    bash, curl), with their
@@ -53,7 +55,8 @@ On 24 reports (eight in-house, 16 of AnnoCTR dev), with the setting on: six comm
 lines, no mutex, 33 candidates left out as ambiguous and six refused for a character
 they may not hold. The gold annotates neither
 type, so recall is not measured and no precision is published. That is why the setting
-is off by default. The method and the counts: [docs/eval/host-artifacts-974.md](../eval/host-artifacts-974.md).
+is off by default. On 2026-12-27, 94 reports were read by an AI assistant to count both; the
+setting stays off, for the reasons in the page. The method and the counts: [docs/eval/host-artifacts-974.md](../eval/host-artifacts-974.md).
 
 ## Options rejected
 
